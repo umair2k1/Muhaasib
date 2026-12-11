@@ -1,69 +1,48 @@
-# StoreOS — Agent Instruction Rules & Architecture Guide
+# Agent Instructions
 
-> **STATUS: 157/157 PROMPTS COMPLETED (100% COMPLETE - BUILD GREEN)**
-> The initial sequential prompt-pack bootstrap (`docs/prompts/INDEX.md`) is fully implemented and verified.
-> The repository is currently in **Feature Development & Production Maintenance Mode**.
-> Sequential prompt-pack gating is retired for routine tasks, while core architecture invariants and anti-stub standards remain strictly enforced.
+This repository is a private, single-business, multi-location retail & inventory management system (2–5 shops + central warehouse, up to 10 concurrent Android devices) forked from `StoreOS`.
 
----
+## 1. Source of Truth (Read Before Editing)
+Before designing or changing code, consult:
+1. `requirements.md` — authoritative product, accounting, offline sync, and security specification.
+2. `CODING_STANDARDS.md` — engineering rules, YAGNI/SOLID conventions, MediatR/EF Core/RLS invariants, and testing bar.
+3. `backend/src/Muhaasib.Domain/BannedSymbols.txt`, `backend/src/BannedTimeSymbols.txt`, and `backend/Directory.Packages.props` — enforced compiler bans and centralized package versions.
 
-## 1. Multi-Device Setup (Windows Workstation & Android Termux)
-You may be running on a Windows PC or on an Android phone (Termux in Debian).
-- **Environment**:
-  - Python 3 is available on both devices.
-  - Line endings are normalized to `LF` in `.gitattributes`.
-  - Always verify git synchronization before starting: `python3 tools/vibe.py sync`.
-  - Before switching devices, always run `git push`. When arriving on the other device, run `git pull`.
-  - Repository status check: `python3 tools/vibe.py status`.
+If a requirement is ambiguous, check `requirements.md` first. Never invent accounting rules, tax behavior, or conflict-resolution shortcuts.
 
----
+## 2. Architecture Map
+- `backend/src/Muhaasib.Domain` — Pure C# domain models, value objects (`Money`), and invariants. Zero external/EF dependencies.
+- `backend/src/Muhaasib.Application` — CQRS vertical slices (Commands, Queries, FluentValidation validators, MediatR handlers) and pipeline behaviors (`IdempotencyBehavior`, `LiveDbPermissionBehavior`, `AuthorizationBehavior`, `TokenVersionBehavior`, `ValidationBehavior`). Never references `Muhaasib.Infrastructure`.
+- `backend/src/Muhaasib.Infrastructure` — EF Core `MuhaasibDbContext`, PostgreSQL configurations/migrations, Hangfire jobs, backups, PDF rendering, and object storage.
+- `backend/src/Muhaasib.Api` — Thin ASP.NET Core controllers, `CorrelationIdMiddleware`, `ExceptionHandlingMiddleware`, `BranchContextMiddleware`, `ErrorCatalog`, and OpenAPI generation (`generate-client.sh`).
+- `frontend/` — Angular web client.
+- `android/` — Kotlin + Jetpack Compose + Room + WorkManager cloud-first client (planned) with durable transactional outbox and offline Bluetooth/Wi-Fi printing.
 
-## 2. Architecture & Invariant Rules
-- **Layering**:
-  `StoreOS.Domain` $\leftarrow$ `StoreOS.Application` $\leftarrow$ `StoreOS.Infrastructure` $\leftarrow$ `StoreOS.Api`.
-  `StoreOS.Application` **NEVER** references `StoreOS.Infrastructure`.
-- **Database**:
-  - Two roles: `storeos_owner` (migrations/tools) and `storeos_app` (`NOSUPERUSER NOBYPASSRLS`).
-  - Mandatory RLS expression: `NULLIF(current_setting('app.tenant_id', true), '')::uuid`.
-- **Anti-Stub Policy**:
-  - No `TODO`, `FIXME`, `NotImplementedException`, `// rest omitted`, `for brevity`, or `of(mockData)`.
-- **Design & Invariants**:
-  - Always consult `docs/prompts/_shared/CONTRACTS.md` and `docs/prompts/_shared/DECISIONS.md`.
-  - Coding Standards: See [CODING_STANDARDS.md](CODING_STANDARDS.md) for MediatR open-behavior constraints, session cache invalidation, and EF Core composite key conventions.
+## 3. Hard Guardrails (Never Violate)
+- **No `Repairs` or public SaaS code:** This is a private single-business system. Do not reintroduce repair-shop modules or multi-tenant SaaS signup/subscription flows.
+- **No direct DB access from clients:** Android and web clients communicate exclusively through the versioned REST API.
+- **No `float` or `double` for money/cost/tax:** Always use `decimal` / `Money` (`numeric(18,2)` in PostgreSQL) and `BigDecimal`/paise on Android.
+- **No mutating or deleting posted financial/ledger rows:** Corrections must be append-only linked reversals, credit/debit notes, or adjustments.
+- **No negative recorded stock:** Keep `available_qty >= 0` (domain + DB `CHECK` constraint). Zero-stock sales create a `PendingStockDiscrepancy`.
+- **No `DateTime.Now` / `DateTime.UtcNow`:** Always use injected `TimeProvider` or `IBusinessClock` (enforced by `BannedTimeSymbols.txt`).
+- **No silently dropped offline operations:** Conflicts and permission failures move to `NEEDS_ATTENTION` or `FAILED` with an explicit reason; never auto-merge or overwrite financial transactions (especially same-shop, same-customer, same-SKU offline duplicates).
+- **No conflating sync with payment verification:** Offline UPI/card records upload with `PENDING_VERIFICATION` until reconciled.
+- **No EF Core InMemory tests:** Use real PostgreSQL integration tests.
+- **No secrets in logs or code:** Never log tokens, passwords, keys, or full payment details.
+- **No stubbing:** Never leave `TODO`, `FIXME`, `NotImplementedException`, or mock-data stubs in production code.
+- **PostgreSQL RLS & roles:** Preserve the two-role split (`storeos_owner` for migrations/tools, `storeos_app` with `NOSUPERUSER NOBYPASSRLS`) and the mandatory RLS tenant guard `NULLIF(current_setting('app.tenant_id', true), '')::uuid`.
 
----
+## 4. Working Rules for Agents
+1. **Plan before large edits:** For schema changes, new modules, or refactors touching >3 files, inspect existing vertical slices first and present a concise plan.
+2. **Follow existing patterns:** Reuse existing MediatR pipeline behaviors, `ErrorCatalog`, `IIdempotentRequest`, and `IRequiresPermission` instead of inventing parallel mechanisms.
+3. **Keep changes minimal and YAGNI:** Do not add speculative abstractions, extra layers, or unrelated formatting churn outside the task scope.
+4. **Central package management:** Add backend packages only via `backend/Directory.Packages.props`; do not put version numbers in `.csproj` files.
+5. **Migration discipline:** Never modify an existing applied EF Core migration. Create a new migration and verify it applies cleanly.
+6. **Always verify before finishing:** Run build and tests after every change and report exact command results. Do not claim a task is complete if compilation or tests fail.
 
-## 3. Development, Verification & Delivery Workflow
-
-### Step 1: Sync & Verify Working Tree
-```bash
-python3 tools/vibe.py sync
-python3 tools/vibe.py status
-```
-
-### Step 2: Implementation & Verification
-1. Implement the requested fix or feature with no placeholder stubs.
-2. Verify Backend:
-   ```bash
-   dotnet build backend/src/StoreOS.Api/StoreOS.Api.csproj
-   dotnet test backend/tests/StoreOS.Tests/StoreOS.Tests.csproj
-   ```
-3. Verify Frontend:
-   ```bash
-   cd frontend && npm test -- --watch=false
-   ```
-4. Verify Quality & Formatting:
-   - Ensure no forbidden patterns (`TODO`, `FIXME`, `NotImplementedException`) exist in modified files.
-
-### Step 3: Commit & Hand-off
-```bash
-git add <files>
-git commit -m "feat/fix(<scope>): <description>"
-git push
-```
-
----
-
-## 4. Role of `tools/vibe.py` & Historical Artifacts
-- `tools/vibe.py`: Preserved for multi-device sync (`vibe.py sync`), baseline status verification (`vibe.py status`), and code quality checking.
-- `docs/prompts/`, `docs/BUILD_LOG.md`, and `docs/ARTIFACTS.md`: Preserved as the permanent audit trail and design provenance for the 157-step foundational build.
+## 5. Verification Commands
+- Backend build: `dotnet build Muhaasib.sln`
+- Backend tests: `dotnet test Muhaasib.sln` (fast unit tests: `dotnet test backend/tests/Muhaasib.Domain.Tests`)
+- Frontend build & tests: `npm run build --prefix frontend -- --configuration production` and `npm test --prefix frontend -- --watch=false`
+- Android unit tests (once initialized): `./gradlew testDebugUnitTest`
+- OpenAPI client regeneration (when API contracts change): `backend/src/Muhaasib.Api/generate-client.sh`

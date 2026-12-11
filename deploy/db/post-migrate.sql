@@ -4,7 +4,7 @@ DO $$
 DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['audit_log','customer_ledger_entries','supplier_ledger_entries',
-      'inventory_movements','repair_job_status_history','customer_payments','liability_payments'] LOOP
+      'inventory_movements','customer_payments','liability_payments'] LOOP
     IF to_regclass('public.' || t) IS NOT NULL THEN
       EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON public.%I FROM storeos_app', t);
     END IF;
@@ -20,9 +20,6 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 AS $$
 BEGIN
-    DELETE FROM public.repair_job_status_history WHERE tenant_id = p_tenant_id;
-    DELETE FROM public.repair_job_parts WHERE tenant_id = p_tenant_id;
-    DELETE FROM public.repair_jobs WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_payments WHERE tenant_id = p_tenant_id;
     DELETE FROM public.sale_items WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_ledger_entries WHERE tenant_id = p_tenant_id;

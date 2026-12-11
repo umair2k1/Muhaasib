@@ -1,4 +1,4 @@
-namespace StoreOS.Seed;
+namespace Muhaasib.Seed;
 
 public record SeedResult
 {
@@ -16,5 +16,4 @@ public record SeedResult
     public int SaleCount { get; init; }
     public int ExpenseCount { get; init; }
     public int LiabilityCount { get; init; }
-    public int RepairJobCount { get; init; }
 }

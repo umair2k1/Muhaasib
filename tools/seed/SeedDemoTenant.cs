@@ -1,27 +1,26 @@
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
-using StoreOS.Domain.Catalog;
-using StoreOS.Domain.Customers;
-using StoreOS.Domain.Exceptions;
-using StoreOS.Domain.FinanceOps;
-using StoreOS.Domain.Identity;
-using StoreOS.Domain.Inventory;
-using StoreOS.Domain.Platform;
-using StoreOS.Domain.Purchasing;
-using StoreOS.Domain.Repairs;
-using StoreOS.Domain.Sales;
-using StoreOS.Domain.Suppliers;
-using StoreOS.Domain.Tenancy;
-using StoreOS.Infrastructure.Identity;
-using StoreOS.Infrastructure.Persistence;
-using StoreOS.Provisioning;
+using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Customers;
+using Muhaasib.Domain.Exceptions;
+using Muhaasib.Domain.FinanceOps;
+using Muhaasib.Domain.Identity;
+using Muhaasib.Domain.Inventory;
+using Muhaasib.Domain.Platform;
+using Muhaasib.Domain.Purchasing;
+using Muhaasib.Domain.Sales;
+using Muhaasib.Domain.Suppliers;
+using Muhaasib.Domain.Tenancy;
+using Muhaasib.Infrastructure.Identity;
+using Muhaasib.Infrastructure.Persistence;
+using Muhaasib.Provisioning;
 
-namespace StoreOS.Seed;
+namespace Muhaasib.Seed;
 
 public static class SeedDemoTenant
 {
     public static async Task<SeedResult> SeedAsync(
-        StoreOsDbContext db,
+        MuhaasibDbContext db,
         string tenantName = "Apex Mobiles Demo",
         string subdomain = "apex",
         bool force = false,
@@ -63,7 +62,6 @@ public static class SeedDemoTenant
             BranchName: "Main Branch",
             Gstin: "27AAAAA0000A1Z5",
             Timezone: "Asia/Kolkata",
-            Repairs: true,
             OwnerPassword: "Demo@12345"
         ), ct);
 
@@ -87,7 +85,6 @@ public static class SeedDemoTenant
         var roles = await db.Roles.IgnoreQueryFilters().Where(r => r.TenantId == tenantId).ToDictionaryAsync(r => r.Name, StringComparer.OrdinalIgnoreCase, ct);
         var managerRole = roles[StandardRoles.BranchManager];
         var cashierRole = roles[StandardRoles.Cashier];
-        var techRole = roles[StandardRoles.Technician];
 
         var hasher = new Argon2PasswordHasher();
         var demoPasswordHash = hasher.Hash("Demo@12345");
@@ -98,20 +95,15 @@ public static class SeedDemoTenant
         var cashierUser = User.Create(tenantId, "cashier@apex.example", demoPasswordHash, "Cashier User");
         await db.Users.AddAsync(cashierUser, ct);
 
-        var techUser = User.Create(tenantId, "technician@apex.example", demoPasswordHash, "Technician User");
-        await db.Users.AddAsync(techUser, ct);
-
         await db.SaveChangesAsync(ct);
 
         // Assign default branch
         await db.UserBranches.AddAsync(UserBranch.Create(managerUser.Id, branchB01Id, isDefault: true), ct);
         await db.UserBranches.AddAsync(UserBranch.Create(cashierUser.Id, branchB01Id, isDefault: true), ct);
-        await db.UserBranches.AddAsync(UserBranch.Create(techUser.Id, branchB01Id, isDefault: true), ct);
 
         // Assign branch-scoped roles to B01
         await db.UserRoleAssignments.AddAsync(UserRoleAssignment.Create(managerUser.Id, managerRole.Id, branchB01Id), ct);
         await db.UserRoleAssignments.AddAsync(UserRoleAssignment.Create(cashierUser.Id, cashierRole.Id, branchB01Id), ct);
-        await db.UserRoleAssignments.AddAsync(UserRoleAssignment.Create(techUser.Id, techRole.Id, branchB01Id), ct);
 
         await db.SaveChangesAsync(ct);
 
@@ -159,15 +151,6 @@ public static class SeedDemoTenant
             Product.Create(tenantId, "Portable Bluetooth Speaker 5W", ProductCategory.Accessory, 1499m, 850m, 18m, "85182100")
         };
         products.AddRange(accessories);
-
-        // 5.4 Repair Services (3 items)
-        var repairServices = new List<Product>
-        {
-            Product.Create(tenantId, "Screen Replacement Service", ProductCategory.RepairService, 2500m, 0m, 18m, "998713"),
-            Product.Create(tenantId, "Battery Replacement Service", ProductCategory.RepairService, 1500m, 0m, 18m, "998713"),
-            Product.Create(tenantId, "Charging Port Repair Service", ProductCategory.RepairService, 1200m, 0m, 18m, "998713")
-        };
-        products.AddRange(repairServices);
 
         await db.Products.AddRangeAsync(products, ct);
         await db.SaveChangesAsync(ct);
@@ -329,7 +312,7 @@ public static class SeedDemoTenant
             var sale = Sale.CreateTaxInvoice(
                 tenantId, branchB01Id, invNum, saleDate, customer.Id, customer.Name, customer.Gstin,
                 taxable, gstHalves, gstHalves, accessory.SellPrice, 0m, accessory.SellPrice,
-                PaymentMode.UPI, null, null, null, null, null, "Daily Sale", null, ownerUserId);
+                PaymentMode.UPI, null, null, null, null, null, "Daily Sale", ownerUserId);
 
             var item = SaleItem.Create(
                 tenantId, sale.Id, accessory.Id, accessory.Name, accessory.Category, 1, accessory.SellPrice,
@@ -345,7 +328,7 @@ public static class SeedDemoTenant
             tenantId, branchB01Id, "B01/E/26-27/000001", DateTimeOffset.UtcNow.AddDays(-2),
             customers[0].Id, customers[0].Name, customers[0].Gstin,
             114322.03m, 10288.985m, 10288.985m, 134900m, 0m, 0m,
-            null, null, null, null, null, null, "iPhone 15 Pro Quote", null, ownerUserId);
+            null, null, null, null, null, null, "iPhone 15 Pro Quote", ownerUserId);
         var estItem = SaleItem.Create(
             tenantId, estimate.Id, newPhones[0].Id, newPhones[0].Name, newPhones[0].Category, 1, 134900m,
             newPhones[0].PurchasePrice, newPhones[0].HsnCode, false, false, 114322.03m, 10288.985m, 10288.985m, null);
@@ -359,7 +342,7 @@ public static class SeedDemoTenant
             tenantId, branchB01Id, "B01/26-27/000040", DateTimeOffset.UtcNow.AddDays(-4),
             laxman.Id, laxman.Name, laxman.Gstin,
             42372.88m, 3813.56m, 3813.56m, 50000m, 0m, 5000m,
-            PaymentMode.Cash, null, null, null, null, null, "Credit Sale - Partial Paid", null, ownerUserId);
+            PaymentMode.Cash, null, null, null, null, null, "Credit Sale - Partial Paid", ownerUserId);
         var creditItem = SaleItem.Create(
             tenantId, creditSale.Id, usedPhones[0].Id, usedPhones[0].Name, usedPhones[0].Category, 1, 50000m,
             usedPhones[0].PurchasePrice, usedPhones[0].HsnCode, true, false, 42372.88m, 3813.56m, 3813.56m, null);
@@ -388,7 +371,7 @@ public static class SeedDemoTenant
             tenantId, branchB01Id, "B01/26-27/000050", DateTimeOffset.UtcNow.AddDays(-3),
             customers[1].Id, customers[1].Name, null,
             1610.17m, 144.915m, 144.915m, 1900m, 0m, 1900m,
-            PaymentMode.Cash, null, null, null, null, null, "Voided Sale Test", null, ownerUserId);
+            PaymentMode.Cash, null, null, null, null, null, "Voided Sale Test", ownerUserId);
         var voidItem = SaleItem.Create(
             tenantId, voidSale.Id, accessories[0].Id, accessories[0].Name, accessories[0].Category, 1, 1900m,
             accessories[0].PurchasePrice, accessories[0].HsnCode, false, false, 1610.17m, 144.915m, 144.915m, null);
@@ -402,7 +385,7 @@ public static class SeedDemoTenant
             tenantId, branchB01Id, "B01/26-27/000051", DateTimeOffset.UtcNow.AddDays(-2),
             customers[3].Id, customers[3].Name, null,
             3813.56m, 343.22m, 343.22m, 4500m, 0m, 4500m,
-            PaymentMode.Card, null, null, null, null, null, "Refunded Sale Test", null, ownerUserId);
+            PaymentMode.Card, null, null, null, null, null, "Refunded Sale Test", ownerUserId);
         var refundItem = SaleItem.Create(
             tenantId, refundSale.Id, accessories[1].Id, accessories[1].Name, accessories[1].Category, 1, 4500m,
             accessories[1].PurchasePrice, accessories[1].HsnCode, false, false, 3813.56m, 343.22m, 343.22m, null);
@@ -418,7 +401,7 @@ public static class SeedDemoTenant
             55083.90m, 4957.55m, 4957.55m, 64999m, 0m, 10000m,
             PaymentMode.Finance, "Bajaj Finserv", "Bajaj Finance Ltd", 10000m,
             "{\"scheme\":\"6_MONTH_ZERO_INT\",\"downPayment\":10000,\"emiAmount\":9166.50}", null,
-            "Financed OnePlus 12", null, ownerUserId);
+            "Financed OnePlus 12", ownerUserId);
         var financeItem = SaleItem.Create(
             tenantId, financeSale.Id, newPhones[3].Id, newPhones[3].Name, newPhones[3].Category, 1, 64999m,
             newPhones[3].PurchasePrice, newPhones[3].HsnCode, false, false, 55083.90m, 4957.55m, 4957.55m, null);
@@ -460,98 +443,6 @@ public static class SeedDemoTenant
         await db.LiabilityPayments.AddAsync(loanPayment, ct);
         await db.SaveChangesAsync(ct);
 
-        // 12. Full Repair Job Lifecycle (Each status represented)
-        var repairJobs = new List<RepairJob>();
-
-        // 12.1 Received
-        var r1 = RepairJob.Intake(
-            tenantId, branchB01Id, "REP-B01-20261001-0001", customers[0].Id, customers[0].Name, customers[0].Phone,
-            null, "Apple", "iPhone 13", "Phone", "SN112233", "351111111111111", null, "Light scratches", "Phone only",
-            "Screen shattered after drop", "Customer needs urgently", 2500m, 500m, DateTimeOffset.UtcNow.AddDays(2));
-        repairJobs.Add(r1);
-
-        // 12.2 Diagnosing
-        var r2 = RepairJob.Intake(
-            tenantId, branchB01Id, "REP-B01-20261001-0002", customers[1].Id, customers[1].Name, customers[1].Phone,
-            null, "Samsung", "Galaxy S22", "Phone", "SN223344", "352222222222222", null, "Good condition", "Phone + Charger",
-            "Not charging via USB-C", null, 1200m, null, DateTimeOffset.UtcNow.AddDays(1));
-        r2.TransitionTo(RepairStatus.Diagnosing);
-        r2.RecordDiagnosis("Charging port daughterboard damaged", "Requires USB-C sub-board replacement", "Part in stock", "Technician User");
-        repairJobs.Add(r2);
-
-        // 12.3 WaitingForApproval
-        var r3 = RepairJob.Intake(
-            tenantId, branchB01Id, "REP-B01-20261001-0003", customers[2].Id, customers[2].Name, customers[2].Phone,
-            null, "Google", "Pixel 7", "Phone", "SN334455", "353333333333333", null, "Minor dents", "Phone only",
-            "Water exposure, no sound", null, 3500m, null, DateTimeOffset.UtcNow.AddDays(3));
-        r3.TransitionTo(RepairStatus.Diagnosing);
-        r3.TransitionTo(RepairStatus.WaitingForApproval);
-        repairJobs.Add(r3);
-
-        // 12.4 WaitingForParts
-        var r4 = RepairJob.Intake(
-            tenantId, branchB01Id, "REP-B01-20261001-0004", customers[3].Id, customers[3].Name, customers[3].Phone,
-            null, "OnePlus", "OnePlus 11", "Phone", "SN445566", "354444444444444", null, "Camera glass cracked", "Phone only",
-            "Rear main lens broken", null, 2800m, null, DateTimeOffset.UtcNow.AddDays(5));
-        r4.TransitionTo(RepairStatus.Diagnosing);
-        r4.TransitionTo(RepairStatus.WaitingForParts);
-        repairJobs.Add(r4);
-
-        // 12.5 InRepair (with Parts Consumed)
-        var r5 = RepairJob.Intake(
-            tenantId, branchB01Id, "REP-B01-20261001-0005", customers[0].Id, customers[0].Name, customers[0].Phone,
-            null, "Apple", "iPhone 14", "Phone", "SN556677", "355555555555555", null, "Pristine", "Phone only",
-            "Battery health 71%, shuts down", null, 3200m, 1000m, DateTimeOffset.UtcNow.AddDays(1));
-        r5.TransitionTo(RepairStatus.Diagnosing);
-        r5.TransitionTo(RepairStatus.InRepair);
-        repairJobs.Add(r5);
-
-        // 12.6 ReadyForPickup
-        var r6 = RepairJob.Intake(
-            tenantId, branchB01Id, "REP-B01-20261001-0006", customers[1].Id, customers[1].Name, customers[1].Phone,
-            null, "Xiaomi", "Xiaomi 13", "Phone", "SN667788", "356666666666666", null, "Case attached", "Phone only",
-            "Speaker distortion at high volume", null, 1500m, null, DateTimeOffset.UtcNow.AddDays(-1));
-        r6.TransitionTo(RepairStatus.Diagnosing);
-        r6.TransitionTo(RepairStatus.InRepair);
-        r6.TransitionTo(RepairStatus.ReadyForPickup);
-        repairJobs.Add(r6);
-
-        // 12.7 Delivered & Billed (linked to a Sale)
-        var r7 = RepairJob.Intake(
-            tenantId, branchB01Id, "REP-B01-20261001-0007", customers[2].Id, customers[2].Name, customers[2].Phone,
-            null, "Apple", "iPhone 12", "Phone", "SN778899", "357777777777777", null, "Normal wear", "Phone only",
-            "Back glass shattered", null, 2500m, null, DateTimeOffset.UtcNow.AddDays(-2));
-        r7.TransitionTo(RepairStatus.Diagnosing);
-        r7.TransitionTo(RepairStatus.InRepair);
-        r7.TransitionTo(RepairStatus.ReadyForPickup);
-        r7.Deliver(DateTimeOffset.UtcNow.AddDays(-1), DateOnly.FromDateTime(DateTime.UtcNow.AddDays(29)));
-
-        // Create sale and link r7 to sale
-        var billedSale = Sale.CreateTaxInvoice(
-            tenantId, branchB01Id, "B01/26-27/000070", DateTimeOffset.UtcNow.AddDays(-1),
-            customers[2].Id, customers[2].Name, null,
-            2118.64m, 190.68m, 190.68m, 2500m, 0m, 2500m,
-            PaymentMode.UPI, null, null, null, null, null, "Back Glass Repair Bill", r7.Id, ownerUserId);
-        var billedSaleItem = SaleItem.Create(
-            tenantId, billedSale.Id, repairServices[0].Id, "iPhone 12 Back Glass Replacement", ProductCategory.RepairService,
-            1, 2500m, 0m, "998713", false, false, 2118.64m, 190.68m, 190.68m, null);
-        billedSale.AddItem(billedSaleItem);
-        await db.Sales.AddAsync(billedSale, ct);
-        await db.SaleItems.AddAsync(billedSaleItem, ct);
-
-        r7.LinkToSale(billedSale.Id, billedSale.InvoiceNumber);
-        repairJobs.Add(r7);
-
-        await db.RepairJobs.AddRangeAsync(repairJobs, ct);
-        await db.SaveChangesAsync(ct);
-
-        // Part consumed for job r5
-        var part = RepairJobPart.Reserve(
-            tenantId, r5.Id, null, "OEM Replacement Battery iPhone 14", 1, 1200m, 2000m);
-        part.MarkConsumed();
-        await db.RepairJobParts.AddAsync(part, ct);
-        await db.SaveChangesAsync(ct);
-
         return new SeedResult
         {
             Success = true,
@@ -565,10 +456,9 @@ public static class SeedDemoTenant
             ImeiCount = totalImeis.Count,
             CustomerCount = customers.Count,
             SupplierCount = 3,
-            SaleCount = sales.Count + 1, // sales + billedSale
+            SaleCount = sales.Count,
             ExpenseCount = expenses.Count,
-            LiabilityCount = 1,
-            RepairJobCount = repairJobs.Count
+            LiabilityCount = 1
         };
     }
 }

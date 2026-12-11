@@ -1,0 +1,5 @@
+P:System.DateTime.Now;Use injected TimeProvider or IBusinessClock instead of DateTime.Now.
+P:System.DateTime.UtcNow;Use injected TimeProvider or IBusinessClock instead of DateTime.UtcNow.
+P:System.DateTime.Today;Use injected IBusinessClock.BusinessDate instead of DateTime.Today.
+P:System.DateTimeOffset.Now;Use injected TimeProvider or IBusinessClock instead of DateTimeOffset.Now.
+P:System.DateTimeOffset.UtcNow;Use injected TimeProvider or IBusinessClock instead of DateTimeOffset.UtcNow.

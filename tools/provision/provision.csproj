@@ -5,11 +5,11 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <RootNamespace>StoreOS.Provision</RootNamespace>
+    <RootNamespace>Muhaasib.Provision</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\StoreOS.Provisioning\StoreOS.Provisioning.csproj" />
+    <ProjectReference Include="..\Muhaasib.Provisioning\Muhaasib.Provisioning.csproj" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,9 @@
+using MediatR;
+using Muhaasib.Application.Abstractions;
+
+namespace Muhaasib.Application.Sales.VoidSale;
+
+public record VoidSaleCommand(Guid SaleId, string Reason) : IRequest, IHighImpactOperation
+{
+    public string RequiredPermission => "sales:void";
+}

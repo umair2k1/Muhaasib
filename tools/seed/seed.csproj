@@ -1,10 +1,10 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
-    <ProjectReference Include="..\..\backend\src\StoreOS.Domain\StoreOS.Domain.csproj" />
-    <ProjectReference Include="..\..\backend\src\StoreOS.Infrastructure\StoreOS.Infrastructure.csproj" />
-    <ProjectReference Include="..\..\backend\src\StoreOS.Application\StoreOS.Application.csproj" />
-    <ProjectReference Include="..\StoreOS.Provisioning\StoreOS.Provisioning.csproj" />
+    <ProjectReference Include="..\..\backend\src\Muhaasib.Domain\Muhaasib.Domain.csproj" />
+    <ProjectReference Include="..\..\backend\src\Muhaasib.Infrastructure\Muhaasib.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\backend\src\Muhaasib.Application\Muhaasib.Application.csproj" />
+    <ProjectReference Include="..\Muhaasib.Provisioning\Muhaasib.Provisioning.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

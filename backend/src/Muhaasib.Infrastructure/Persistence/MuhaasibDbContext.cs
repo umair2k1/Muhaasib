@@ -1,0 +1,63 @@
+using Microsoft.EntityFrameworkCore;
+using Muhaasib.Application.Abstractions;
+using Muhaasib.Domain.Tenancy;
+using Muhaasib.Domain.Identity;
+using Muhaasib.Domain.Platform;
+using Muhaasib.Domain.Suppliers;
+using Muhaasib.Domain.Purchasing;
+using Muhaasib.Domain.Inventory;
+using Muhaasib.Domain.Catalog;
+namespace Muhaasib.Infrastructure.Persistence;
+
+public class MuhaasibDbContext : DbContext, Muhaasib.Application.Abstractions.IAppDbContext
+{
+    private readonly IAccessScope _scope;
+
+    public MuhaasibDbContext(DbContextOptions<MuhaasibDbContext> options, IAccessScope scope) : base(options)
+    {
+        _scope = scope;
+    }
+
+    public DbSet<Tenant> Tenants => Set<Tenant>();
+    public DbSet<Branch> Branches => Set<Branch>();
+    public DbSet<Setting> Settings => Set<Setting>();
+    public DbSet<User> Users => Set<User>();
+    public DbSet<Role> Roles => Set<Role>();
+    public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
+    public DbSet<UserBranch> UserBranches => Set<UserBranch>();
+    public DbSet<UserRoleAssignment> UserRoleAssignments => Set<UserRoleAssignment>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<AuditLogEntry> AuditLogEntries => Set<AuditLogEntry>();
+    public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
+    public DbSet<Product> Products => Set<Product>();
+    public DbSet<BranchInventory> BranchInventories => Set<BranchInventory>();
+    public DbSet<InventoryImei> InventoryImeis => Set<InventoryImei>();
+    public DbSet<InventoryMovement> InventoryMovements => Set<InventoryMovement>();
+    public DbSet<Purchase> Purchases => Set<Purchase>();
+    public DbSet<Supplier> Suppliers => Set<Supplier>();
+    public DbSet<ImportBatch> ImportBatches => Set<ImportBatch>();
+    public DbSet<InventoryTransfer> InventoryTransfers => Set<InventoryTransfer>();
+    public DbSet<Muhaasib.Domain.Sales.InvoiceSequence> InvoiceSequences => Set<Muhaasib.Domain.Sales.InvoiceSequence>();
+    public DbSet<Muhaasib.Domain.Sales.Sale> Sales => Set<Muhaasib.Domain.Sales.Sale>();
+    public DbSet<Muhaasib.Domain.Sales.SaleItem> SaleItems => Set<Muhaasib.Domain.Sales.SaleItem>();
+    public DbSet<Muhaasib.Domain.Customers.Customer> Customers => Set<Muhaasib.Domain.Customers.Customer>();
+    public DbSet<Muhaasib.Domain.Customers.CustomerLedgerEntry> CustomerLedgerEntries => Set<Muhaasib.Domain.Customers.CustomerLedgerEntry>();
+    public DbSet<Muhaasib.Domain.Sales.CustomerPayment> CustomerPayments => Set<Muhaasib.Domain.Sales.CustomerPayment>();
+    public DbSet<Muhaasib.Domain.Suppliers.SupplierTransaction> SupplierTransactions => Set<Muhaasib.Domain.Suppliers.SupplierTransaction>();
+    public DbSet<Muhaasib.Domain.Suppliers.SupplierLedgerEntry> SupplierLedgerEntries => Set<Muhaasib.Domain.Suppliers.SupplierLedgerEntry>();
+    public DbSet<Muhaasib.Domain.Suppliers.SupplierReturn> SupplierReturns => Set<Muhaasib.Domain.Suppliers.SupplierReturn>();
+    public DbSet<Muhaasib.Domain.Suppliers.SupplierReturnItem> SupplierReturnItems => Set<Muhaasib.Domain.Suppliers.SupplierReturnItem>();
+    public DbSet<Muhaasib.Domain.FinanceOps.Expense> Expenses => Set<Muhaasib.Domain.FinanceOps.Expense>();
+    public DbSet<Muhaasib.Domain.FinanceOps.Liability> Liabilities => Set<Muhaasib.Domain.FinanceOps.Liability>();
+    public DbSet<Muhaasib.Domain.FinanceOps.LiabilityPayment> LiabilityPayments => Set<Muhaasib.Domain.FinanceOps.LiabilityPayment>();
+    public Task<int> ExecuteRawSqlAsync(string sql, object[] parameters, CancellationToken ct = default)
+        => Database.ExecuteSqlRawAsync(sql, parameters, ct);
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+        modelBuilder.HasDefaultSchema("public");
+        // Entity configurations are added via IEntityTypeConfiguration<T> classes applied
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(MuhaasibDbContext).Assembly);
+        QueryFilters.ApplyAll(modelBuilder, () => _scope);
+    }
+}

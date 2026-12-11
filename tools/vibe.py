@@ -503,14 +503,14 @@ def cmd_verify(prompt_id: Optional[str] = None, run_integration: bool = False) -
         )
 
     # 5. Check dotnet build if dotnet is available and solution exists
-    sln_path = ROOT / "StoreOS.sln"
+    sln_path = ROOT / "Muhaasib.sln"
     if sln_path.exists():
         dotnet_bin = shutil_which("dotnet")
         if dotnet_bin:
-            print("  5. Running 'dotnet build StoreOS.sln'...", end=" ")
+            print("  5. Running 'dotnet build Muhaasib.sln'...", end=" ")
             try:
                 b_res = subprocess.run(
-                    [dotnet_bin, "build", "StoreOS.sln", "--nologo", "-v", "q"],
+                    [dotnet_bin, "build", "Muhaasib.sln", "--nologo", "-v", "q"],
                     cwd=ROOT,
                     capture_output=True,
                     text=True,
@@ -525,10 +525,10 @@ def cmd_verify(prompt_id: Optional[str] = None, run_integration: bool = False) -
                 errors.append(f"dotnet build execution error: {e}")
 
             # 6. Run fast Domain unit tests
-            print("  6. Running fast domain tests ('dotnet test StoreOS.Domain.Tests')...", end=" ")
+            print("  6. Running fast domain tests ('dotnet test Muhaasib.Domain.Tests')...", end=" ")
             try:
                 t_res = subprocess.run(
-                    [dotnet_bin, "test", "backend/tests/StoreOS.Domain.Tests", "--no-build", "--nologo", "-v", "q"],
+                    [dotnet_bin, "test", "backend/tests/Muhaasib.Domain.Tests", "--no-build", "--nologo", "-v", "q"],
                     cwd=ROOT,
                     capture_output=True,
                     text=True,

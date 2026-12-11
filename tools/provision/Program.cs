@@ -1,6 +1,6 @@
-using StoreOS.Provisioning;
+using Muhaasib.Provisioning;
 
-namespace StoreOS.Provision;
+namespace Muhaasib.Provision;
 
 public static class Program
 {
@@ -14,7 +14,6 @@ public static class Program
         string branchName = "Main Branch";
         string? gstin = null;
         string timezone = "Asia/Kolkata";
-        bool repairs = false;
         string? ownerPassword = null;
         string? connectionString = null;
 
@@ -60,18 +59,6 @@ public static class Program
             {
                 timezone = args[++i];
             }
-            else if (arg == "--repairs")
-            {
-                if (i + 1 < args.Length && bool.TryParse(args[i + 1], out var parsedRepairs))
-                {
-                    repairs = parsedRepairs;
-                    i++;
-                }
-                else
-                {
-                    repairs = true;
-                }
-            }
             else if (arg == "--owner-password" && i + 1 < args.Length)
             {
                 ownerPassword = args[++i];
@@ -101,7 +88,6 @@ public static class Program
             BranchName: branchName,
             Gstin: gstin,
             Timezone: timezone,
-            Repairs: repairs,
             OwnerPassword: ownerPassword
         );
 
@@ -150,7 +136,6 @@ public static class Program
         Console.WriteLine("  --branch-name <name>        Default branch name (default: Main Branch)");
         Console.WriteLine("  --gstin <gstin>             15-character GSTIN (optional)");
         Console.WriteLine("  --timezone <tz>             Tenant timezone (default: Asia/Kolkata)");
-        Console.WriteLine("  --repairs <true|false>      Enable repairs module (default: false)");
         Console.WriteLine("  --owner-password <password> Set specific owner password (optional)");
         Console.WriteLine("  --connection <conn_str>     Owner connection string (optional)");
     }

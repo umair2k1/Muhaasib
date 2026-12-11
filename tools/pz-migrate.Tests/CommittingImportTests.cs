@@ -2,15 +2,15 @@ using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using PzMigrate;
-using StoreOS.Domain.Customers;
-using StoreOS.Domain.Sales;
-using StoreOS.Infrastructure.Persistence;
-using StoreOS.Domain.Tenancy;
+using Muhaasib.Domain.Customers;
+using Muhaasib.Domain.Sales;
+using Muhaasib.Infrastructure.Persistence;
+using Muhaasib.Domain.Tenancy;
 
 namespace PzMigrate.Tests;
 
 [Collection("pz-migrate-postgres")]
-public class CommittingImportTests : IDisposable
+public class CommittingImportTests : IAsyncLifetime
 {
     private readonly MigrationPostgresFixture _fixture;
     private readonly string _tempDir;
@@ -22,8 +22,24 @@ public class CommittingImportTests : IDisposable
         Directory.CreateDirectory(_tempDir);
     }
 
-    public void Dispose()
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public async Task DisposeAsync()
     {
+        await using var db = _fixture.CreateDbContext();
+        var tenantIds = await db.Tenants.IgnoreQueryFilters()
+            .Select(t => t.Id)
+            .ToListAsync();
+
+        foreach (var tid in tenantIds)
+        {
+            await db.ExecuteRawSqlAsync("DELETE FROM public.inventory_imeis WHERE tenant_id = {0}", new object[] { tid });
+            await db.ExecuteRawSqlAsync("DELETE FROM public.purchases WHERE tenant_id = {0}", new object[] { tid });
+            await db.ExecuteRawSqlAsync("DELETE FROM public.invoice_sequences WHERE tenant_id = {0}", new object[] { tid });
+            await db.ExecuteRawSqlAsync("SELECT public.delete_tenant_data_for_restore({0})", new object[] { tid });
+            await db.ExecuteRawSqlAsync("DELETE FROM public.tenants WHERE id = {0}", new object[] { tid });
+        }
+
         try
         {
             if (Directory.Exists(_tempDir))
@@ -396,7 +412,7 @@ public class CommittingImportTests : IDisposable
             tenant.Id, branch.Id, "INV-MERGE-01", DateTimeOffset.UtcNow,
             duplicateCustomer.Id, duplicateCustomer.Name, null,
             1000m, 90m, 90m, 1180m, 0m, 1180m, "Cash",
-            null, null, null, null, null, null, null, Guid.Empty);
+            null, null, null, null, null, null, Guid.Empty);
         await db.Sales.AddAsync(sale);
 
         // Create ledger entry associated with duplicate customer

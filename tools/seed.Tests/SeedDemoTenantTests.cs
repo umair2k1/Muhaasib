@@ -1,11 +1,10 @@
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
-using StoreOS.Domain.Catalog;
-using StoreOS.Domain.Repairs;
-using StoreOS.Domain.Sales;
-using StoreOS.Infrastructure.Identity;
-using StoreOS.Seed;
+using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Sales;
+using Muhaasib.Infrastructure.Identity;
+using Muhaasib.Seed;
 
 namespace Seed.Tests;
 
@@ -42,23 +41,19 @@ public class SeedDemoTenantTests
         tenant.Subdomain.Should().Be("apex");
         tenant.IsActive.Should().BeTrue();
 
-        using var featuresDoc = JsonDocument.Parse(tenant.FeaturesJson);
-        featuresDoc.RootElement.GetProperty("repairs").GetBoolean().Should().BeTrue();
-
         var branches = await db.Branches.IgnoreQueryFilters().Where(b => b.TenantId == tenantId).ToListAsync();
         branches.Should().HaveCount(2);
         branches.Select(b => b.Code).Should().BeEquivalentTo(new[] { "B01", "B02" });
         branches.Select(b => b.Name).Should().BeEquivalentTo(new[] { "Main Branch", "Mall Branch" });
 
-        // 2. Users (4 users per role, password Demo@12345)
+        // 2. Users (3 users per role, password Demo@12345)
         var users = await db.Users.IgnoreQueryFilters().Where(u => u.TenantId == tenantId).ToListAsync();
-        users.Should().HaveCount(4);
+        users.Should().HaveCount(3);
         users.Select(u => u.Email).Should().BeEquivalentTo(new[]
         {
             "owner@apex.example",
             "manager@apex.example",
-            "cashier@apex.example",
-            "technician@apex.example"
+            "cashier@apex.example"
         });
 
         foreach (var u in users)
@@ -69,7 +64,7 @@ public class SeedDemoTenantTests
 
         // 3. Catalog Products
         var products = await db.Products.IgnoreQueryFilters().Where(p => p.TenantId == tenantId).ToListAsync();
-        products.Count.Should().BeGreaterThanOrEqualTo(23);
+        products.Count.Should().BeGreaterThanOrEqualTo(20);
 
         var newPhones = products.Where(p => p.Category == ProductCategory.NewPhone).ToList();
         newPhones.Count.Should().BeGreaterThanOrEqualTo(5);
@@ -80,9 +75,6 @@ public class SeedDemoTenantTests
 
         var accessories = products.Where(p => p.Category == ProductCategory.Accessory).ToList();
         accessories.Count.Should().BeGreaterThanOrEqualTo(10);
-
-        var repairServices = products.Where(p => p.Category == ProductCategory.RepairService).ToList();
-        repairServices.Count.Should().BeGreaterThanOrEqualTo(3);
 
         // 4. Stock & Inventories
         var inventories = await db.BranchInventories.IgnoreQueryFilters().Where(bi => bi.TenantId == tenantId).ToListAsync();
@@ -163,26 +155,6 @@ public class SeedDemoTenantTests
 
         var liabilityPayments = await db.LiabilityPayments.IgnoreQueryFilters().Where(lp => lp.TenantId == tenantId).ToListAsync();
         liabilityPayments.Count.Should().BeGreaterThanOrEqualTo(1);
-
-        // 11. Repair Jobs Lifecycle
-        var repairJobs = await db.RepairJobs.IgnoreQueryFilters().Where(rj => rj.TenantId == tenantId).ToListAsync();
-        repairJobs.Count.Should().BeGreaterThanOrEqualTo(7);
-
-        // Each status represented
-        repairJobs.Should().Contain(j => j.Status == RepairStatus.Received);
-        repairJobs.Should().Contain(j => j.Status == RepairStatus.Diagnosing);
-        repairJobs.Should().Contain(j => j.Status == RepairStatus.WaitingForApproval);
-        repairJobs.Should().Contain(j => j.Status == RepairStatus.WaitingForParts);
-        repairJobs.Should().Contain(j => j.Status == RepairStatus.InRepair);
-        repairJobs.Should().Contain(j => j.Status == RepairStatus.ReadyForPickup);
-        repairJobs.Should().Contain(j => j.Status == RepairStatus.Delivered);
-
-        // Parts consumed exists
-        var parts = await db.RepairJobParts.IgnoreQueryFilters().Where(p => p.TenantId == tenantId).ToListAsync();
-        parts.Should().Contain(p => p.Status == RepairPartStatus.Consumed);
-
-        // Billed repair job linked to a sale
-        repairJobs.Should().Contain(j => j.SaleId.HasValue && !string.IsNullOrEmpty(j.InvoiceNumber));
     }
 
     [Fact]

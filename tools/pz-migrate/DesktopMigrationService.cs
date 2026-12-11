@@ -1,15 +1,15 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
-using StoreOS.Domain.Catalog;
-using StoreOS.Domain.Customers;
-using StoreOS.Domain.Identity;
-using StoreOS.Domain.Inventory;
-using StoreOS.Domain.Purchasing;
-using StoreOS.Domain.Sales;
-using StoreOS.Domain.Suppliers;
-using StoreOS.Domain.Tenancy;
-using StoreOS.Infrastructure.Persistence;
+using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Customers;
+using Muhaasib.Domain.Identity;
+using Muhaasib.Domain.Inventory;
+using Muhaasib.Domain.Purchasing;
+using Muhaasib.Domain.Sales;
+using Muhaasib.Domain.Suppliers;
+using Muhaasib.Domain.Tenancy;
+using Muhaasib.Infrastructure.Persistence;
 
 namespace PzMigrate;
 
@@ -70,11 +70,7 @@ public static class DesktopMigrationService
             ["liability_payments"] = backup.LiabilityPayments?.Count ?? 0,
             ["inventory_imeis"] = backup.InventoryImeis?.Count ?? 0,
             ["supplier_returns"] = backup.SupplierReturns?.Count ?? 0,
-            ["supplier_return_items"] = backup.SupplierReturnItems?.Count ?? 0,
-            ["repair_services"] = backup.RepairServices?.Count ?? 0,
-            ["repair_jobs"] = backup.RepairJobs?.Count ?? 0,
-            ["repair_job_parts"] = backup.RepairJobParts?.Count ?? 0,
-            ["repair_job_status_history"] = backup.RepairJobStatusHistory?.Count ?? 0
+            ["supplier_return_items"] = backup.SupplierReturnItems?.Count ?? 0
         };
 
         var sumSaleGrandTotals = backup.Sales?.Sum(s => s.GrandTotal) ?? 0m;
@@ -135,7 +131,7 @@ public static class DesktopMigrationService
     public static async Task<ImportSummary> RunImportAsync(
         string backupPath,
         string tenantName,
-        StoreOsDbContext db,
+        MuhaasibDbContext db,
         CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(backupPath) || !File.Exists(backupPath))
@@ -389,7 +385,7 @@ public static class DesktopMigrationService
                         customerId, ds.CustomerName, ds.CustomerGstin,
                         ds.TotalTaxable, ds.TotalCgst, ds.TotalSgst, ds.GrandTotal,
                         ds.Discount, ds.AmountPaid, ds.PaymentMode,
-                        null, null, null, null, null, null, null, Guid.Empty);
+                        null, null, null, null, null, null, Guid.Empty);
 
                     sale.SetOriginalInvoiceNumber(ds.InvoiceNumber);
 
@@ -475,7 +471,7 @@ public static class DesktopMigrationService
     }
 
     public static async Task MergeCustomersAsync(
-        StoreOsDbContext db,
+        MuhaasibDbContext db,
         Guid survivingCustomerId,
         Guid duplicateCustomerId,
         CancellationToken ct = default)
@@ -502,7 +498,6 @@ public static class DesktopMigrationService
         var clean = rawCategory.Replace(" ", "").Trim();
         if (clean.Equals("NewPhone", StringComparison.OrdinalIgnoreCase)) return ProductCategory.NewPhone;
         if (clean.Equals("UsedPhone", StringComparison.OrdinalIgnoreCase) || clean.Equals("Used", StringComparison.OrdinalIgnoreCase)) return ProductCategory.UsedPhone;
-        if (clean.Equals("RepairService", StringComparison.OrdinalIgnoreCase) || clean.Equals("Repair", StringComparison.OrdinalIgnoreCase) || clean.Equals("Service", StringComparison.OrdinalIgnoreCase)) return ProductCategory.RepairService;
         return ProductCategory.Accessory;
     }
 }

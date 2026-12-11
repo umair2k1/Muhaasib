@@ -1,0 +1,17 @@
+using MediatR;
+using Muhaasib.Application.Abstractions;
+
+namespace Muhaasib.Application.Catalog.Products.CreateProduct;
+
+public record CreateProductCommand(
+    string Name,
+    string Category,
+    decimal SellPrice,
+    decimal PurchasePrice,
+    decimal GstRate,
+    string? HsnCode,
+    string? Description = null,
+    bool IsMarginScheme = false) : IRequest<Guid>, IRequiresPermission
+{
+    public string RequiredPermission => "inventory:manage";
+}

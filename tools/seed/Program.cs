@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
-using StoreOS.Infrastructure.Persistence;
+using Muhaasib.Infrastructure.Persistence;
 
-namespace StoreOS.Seed;
+namespace Muhaasib.Seed;
 
 public static class Program
 {
@@ -44,11 +44,11 @@ public static class Program
             ?? Environment.GetEnvironmentVariable("STOREOS_MIGRATIONS_CONNECTION")
             ?? "Host=localhost;Port=5432;Database=storeos;Username=storeos;Password=storeos_dev_password";
 
-        var options = new DbContextOptionsBuilder<StoreOsDbContext>()
+        var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
             .UseNpgsql(cs)
             .Options;
 
-        await using var db = new StoreOsDbContext(options, new NullAccessScope());
+        await using var db = new MuhaasibDbContext(options, new NullAccessScope());
 
         try
         {
@@ -73,7 +73,6 @@ public static class Program
             Console.WriteLine("  - Owner:          owner@apex.example (All Branches)");
             Console.WriteLine("  - Branch Manager: manager@apex.example (Branch B01)");
             Console.WriteLine("  - Cashier:        cashier@apex.example (Branch B01)");
-            Console.WriteLine("  - Technician:     technician@apex.example (Branch B01)");
             Console.WriteLine();
             Console.WriteLine("Entity Counts:");
             Console.WriteLine($"  - Products:        {result.ProductCount}");
@@ -84,7 +83,6 @@ public static class Program
             Console.WriteLine($"  - Sales:           {result.SaleCount}");
             Console.WriteLine($"  - Expenses:        {result.ExpenseCount}");
             Console.WriteLine($"  - Liabilities:     {result.LiabilityCount}");
-            Console.WriteLine($"  - Repair Jobs:     {result.RepairJobCount}");
             Console.WriteLine("=============================================================");
 
             return 0;

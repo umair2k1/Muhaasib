@@ -1,0 +1,13 @@
+using MediatR;
+using Muhaasib.Application.Abstractions;
+
+namespace Muhaasib.Application.Inventory.Transfers.TransferOut;
+
+public record TransferOutCommand(
+    Guid ToBranchId,
+    Guid ProductId,
+    int Qty,
+    IReadOnlyList<string>? ImeiStrings = null) : IRequest<Guid>, IRequiresPermission
+{
+    public string RequiredPermission => "inventory:manage";
+}

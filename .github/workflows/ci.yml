@@ -15,11 +15,11 @@ jobs:
         with:
           dotnet-version: "10.0.x"
       - name: Restore
-        run: dotnet restore StoreOS.sln
+        run: dotnet restore Muhaasib.sln
       - name: Build
-        run: dotnet build StoreOS.sln --no-restore -c Release
+        run: dotnet build Muhaasib.sln --no-restore -c Release
       - name: Unit tests (Domain)
-        run: dotnet test backend/tests/StoreOS.Domain.Tests --no-build -c Release --logger "trx;LogFileName=domain-tests.trx"
+        run: dotnet test backend/tests/Muhaasib.Domain.Tests --no-build -c Release --logger "trx;LogFileName=domain-tests.trx"
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4
@@ -38,7 +38,7 @@ jobs:
         with:
           node-version: "24"
       - name: Build backend for client generation
-        run: dotnet build backend/src/StoreOS.Api/StoreOS.Api.csproj
+        run: dotnet build backend/src/Muhaasib.Api/Muhaasib.Api.csproj
       - name: Install frontend dependencies
         run: npm ci --prefix frontend
       - name: Check API client drift
@@ -58,8 +58,8 @@ jobs:
           dotnet-version: "10.0.x"
       - name: Restore and build solution
         run: |
-          dotnet restore StoreOS.sln
-          dotnet build StoreOS.sln --no-restore -c Release
+          dotnet restore Muhaasib.sln
+          dotnet build Muhaasib.sln --no-restore -c Release
       - name: Start Postgres and MinIO services
         run: docker compose -f deploy/docker-compose.yml up -d --wait postgres minio
       - name: Apply schema migrations and grants
@@ -68,10 +68,10 @@ jobs:
           STOREOS_MIGRATIONS_CONNECTION_URI: "postgresql://storeos:storeos_dev_password@localhost:5432/storeos"
         run: |
           dotnet tool restore
-          dotnet ef database update --project backend/src/StoreOS.Infrastructure --startup-project backend/src/StoreOS.Api --context StoreOsDbContext
+          dotnet ef database update --project backend/src/Muhaasib.Infrastructure --startup-project backend/src/Muhaasib.Api --context MuhaasibDbContext
           sh deploy/db/apply-post-migrate.sh
-      - run: dotnet test backend/tests/StoreOS.IntegrationTests --no-build -c Release --logger "trx;LogFileName=integration-tests.trx"
-      - run: dotnet test backend/tests/StoreOS.ConcurrencyTests --no-build -c Release --logger "trx;LogFileName=concurrency-tests.trx"
+      - run: dotnet test backend/tests/Muhaasib.IntegrationTests --no-build -c Release --logger "trx;LogFileName=integration-tests.trx"
+      - run: dotnet test backend/tests/Muhaasib.ConcurrencyTests --no-build -c Release --logger "trx;LogFileName=concurrency-tests.trx"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -89,7 +89,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - run: dotnet restore StoreOS.sln
+      - run: dotnet restore Muhaasib.sln
       - run: docker compose -f deploy/docker-compose.yml up -d --wait postgres minio otel-collector
       - name: Migrate (owner role) and apply grants
         env:
@@ -97,7 +97,7 @@ jobs:
           STOREOS_MIGRATIONS_CONNECTION_URI: "postgresql://storeos:storeos_dev_password@localhost:5432/storeos"
         run: |
           dotnet tool restore
-          dotnet ef database update --project backend/src/StoreOS.Infrastructure --startup-project backend/src/StoreOS.Api --context StoreOsDbContext
+          dotnet ef database update --project backend/src/Muhaasib.Infrastructure --startup-project backend/src/Muhaasib.Api --context MuhaasibDbContext
           sh deploy/db/apply-post-migrate.sh
       - name: Seed demo tenant
         env:
@@ -105,7 +105,7 @@ jobs:
         run: dotnet run --project tools/seed -- --tenant-name "Apex Mobiles Demo" --subdomain apex --force
       - name: Start API (app role) and wait until ready
         run: |
-          nohup dotnet run --project backend/src/StoreOS.Api --urls http://localhost:5000 > api.log 2>&1 &
+          nohup dotnet run --project backend/src/Muhaasib.Api --urls http://localhost:5000 > api.log 2>&1 &
           for i in $(seq 1 60); do curl -fsS http://localhost:5000/health/ready && break; sleep 2; done
           curl -fsS http://localhost:5000/health/ready
       - run: npm ci --prefix frontend && npx --prefix frontend playwright install --with-deps chromium

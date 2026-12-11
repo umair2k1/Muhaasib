@@ -23,9 +23,9 @@ jobs:
           STOREOS_MIGRATIONS_CONNECTION: "Host=localhost;Port=5432;Database=storeos;Username=storeos;Password=storeos_dev_password"
           STOREOS_MIGRATIONS_CONNECTION_URI: "postgresql://storeos:storeos_dev_password@localhost:5432/storeos"
         run: |
-          dotnet restore StoreOS.sln
+          dotnet restore Muhaasib.sln
           dotnet tool restore
-          dotnet ef database update --project backend/src/StoreOS.Infrastructure --startup-project backend/src/StoreOS.Api --context StoreOsDbContext
+          dotnet ef database update --project backend/src/Muhaasib.Infrastructure --startup-project backend/src/Muhaasib.Api --context MuhaasibDbContext
           sh deploy/db/apply-post-migrate.sh
 
       - name: Seed demo tenant
@@ -34,7 +34,7 @@ jobs:
         run: dotnet run --project tools/seed -- --tenant-name "Restore Drill Seed" --subdomain drillspec
 
       - name: Export backup
-        run: dotnet run --project backend/src/StoreOS.Api -- --export-backup-and-exit --backup-path restore-drill-backup.json
+        run: dotnet run --project backend/src/Muhaasib.Api -- --export-backup-and-exit --backup-path restore-drill-backup.json
 
       - name: Wipe database
         run: |
@@ -47,14 +47,14 @@ jobs:
           STOREOS_MIGRATIONS_CONNECTION_URI: "postgresql://storeos:storeos_dev_password@localhost:5432/storeos"
         run: |
           dotnet tool restore
-          dotnet ef database update --project backend/src/StoreOS.Infrastructure --startup-project backend/src/StoreOS.Api --context StoreOsDbContext
+          dotnet ef database update --project backend/src/Muhaasib.Infrastructure --startup-project backend/src/Muhaasib.Api --context MuhaasibDbContext
           sh deploy/db/apply-post-migrate.sh
 
       - name: Restore from backup
-        run: dotnet run --project backend/src/StoreOS.Api -- --import-backup-and-exit --backup-path restore-drill-backup.json
+        run: dotnet run --project backend/src/Muhaasib.Api -- --import-backup-and-exit --backup-path restore-drill-backup.json
 
       - name: Reconciliation assertions
-        run: dotnet test backend/tests/StoreOS.IntegrationTests --filter RestoreDrillReconciliationTests
+        run: dotnet test backend/tests/Muhaasib.IntegrationTests --filter RestoreDrillReconciliationTests
 
       - name: Alert on failure
         if: failure()

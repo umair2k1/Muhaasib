@@ -3,8 +3,8 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY backend/ ./backend/
 WORKDIR /src/backend
-RUN dotnet restore src/StoreOS.Api/StoreOS.Api.csproj
-RUN dotnet publish src/StoreOS.Api/StoreOS.Api.csproj -c Release -o /app/publish --no-restore
+RUN dotnet restore src/Muhaasib.Api/Muhaasib.Api.csproj
+RUN dotnet publish src/Muhaasib.Api/Muhaasib.Api.csproj -c Release -o /app/publish --no-restore
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
@@ -16,4 +16,4 @@ ENV ASPNETCORE_URLS=http://+:8080
 ENV ASPNETCORE_ENVIRONMENT=Production
 EXPOSE 8080
 USER storeos
-ENTRYPOINT ["dotnet", "StoreOS.Api.dll"]
+ENTRYPOINT ["dotnet", "Muhaasib.Api.dll"]

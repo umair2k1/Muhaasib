@@ -1,0 +1,84 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Inventory;
+using Muhaasib.Domain.Tenancy;
+
+namespace Muhaasib.Infrastructure.Persistence.Configurations;
+
+public class InventoryTransferConfiguration : IEntityTypeConfiguration<InventoryTransfer>
+{
+    public void Configure(EntityTypeBuilder<InventoryTransfer> builder)
+    {
+        builder.ToTable("inventory_transfers");
+
+        builder.HasKey(x => x.Id);
+
+        builder.Property(x => x.Id)
+            .HasColumnName("id");
+
+        builder.Property(x => x.TenantId)
+            .HasColumnName("tenant_id")
+            .IsRequired();
+
+        builder.Property(x => x.FromBranchId)
+            .HasColumnName("from_branch_id")
+            .IsRequired();
+
+        builder.Property(x => x.ToBranchId)
+            .HasColumnName("to_branch_id")
+            .IsRequired();
+
+        builder.Property(x => x.ProductId)
+            .HasColumnName("product_id")
+            .IsRequired();
+
+        builder.Property(x => x.Qty)
+            .HasColumnName("qty")
+            .IsRequired();
+
+        builder.Property(x => x.Status)
+            .HasColumnName("status")
+            .IsRequired();
+
+        builder.Property(x => x.ImeiIds)
+            .HasColumnName("imei_ids")
+            .HasColumnType("uuid[]");
+
+        builder.Property(x => x.CreatedBy)
+            .HasColumnName("created_by")
+            .IsRequired();
+
+        builder.Property(x => x.CreatedAt)
+            .HasColumnName("created_at")
+            .HasDefaultValueSql("now()")
+            .IsRequired();
+
+        builder.Property(x => x.ReceivedBy)
+            .HasColumnName("received_by");
+
+        builder.Property(x => x.ReceivedAt)
+            .HasColumnName("received_at");
+
+        builder.HasIndex(x => new { x.TenantId, x.FromBranchId })
+            .HasDatabaseName("ix_transfers_tenant_from_branch");
+
+        builder.HasIndex(x => new { x.TenantId, x.ToBranchId })
+            .HasDatabaseName("ix_transfers_tenant_to_branch");
+
+        builder.HasOne<Branch>()
+            .WithMany()
+            .HasForeignKey(x => x.FromBranchId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<Branch>()
+            .WithMany()
+            .HasForeignKey(x => x.ToBranchId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<Product>()
+            .WithMany()
+            .HasForeignKey(x => x.ProductId)
+            .OnDelete(DeleteBehavior.Restrict);
+    }
+}

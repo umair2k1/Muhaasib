@@ -1,0 +1,68 @@
+using MediatR;
+using Microsoft.AspNetCore.Mvc;
+using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Reporting.Compare;
+using Muhaasib.Application.Reporting.DailySales;
+using Muhaasib.Application.Reporting.Dashboard;
+
+namespace Muhaasib.Api.Controllers;
+
+[ApiController]
+[Route("api/reports")]
+public class ReportsController : ControllerBase
+{
+    private readonly IMediator _mediator;
+    private readonly IBusinessClock _clock;
+
+    public ReportsController(IMediator mediator, IBusinessClock clock)
+    {
+        _mediator = mediator;
+        _clock = clock;
+    }
+
+    [HttpGet("dashboard")]
+    public async Task<IActionResult> GetDashboard([FromQuery] Guid[]? branchIds, CancellationToken ct)
+    {
+        var result = await _mediator.Send(new GetDashboardQuery(branchIds), ct);
+        return Ok(result);
+    }
+
+    [HttpGet("daily-sales")]
+    public async Task<IActionResult> GetDailySales(
+        [FromQuery] DateOnly? date,
+        [FromQuery] Guid[]? branchIds,
+        CancellationToken ct)
+    {
+        var targetDate = date ?? _clock.BusinessDate;
+        var result = await _mediator.Send(new GetDailySalesReportQuery(targetDate, branchIds), ct);
+        return Ok(result);
+    }
+
+    [HttpGet("daily-sales.pdf")]
+    public async Task<IActionResult> GetDailySalesPdf(
+        [FromQuery] DateOnly? date,
+        [FromQuery] Guid[]? branchIds,
+        [FromServices] Muhaasib.Infrastructure.Printing.ReportPdfRenderer renderer,
+        [FromServices] Muhaasib.Application.Abstractions.IAppDbContext db,
+        [FromServices] Muhaasib.Application.Abstractions.IObjectStorageService storage,
+        [FromServices] Muhaasib.Application.Abstractions.IAccessScope scope,
+        CancellationToken ct)
+    {
+        var targetDate = date ?? _clock.BusinessDate;
+        var result = await _mediator.Send(new GetDailySalesReportQuery(targetDate, branchIds), ct);
+        var targetBranchId = branchIds != null && branchIds.Length > 0 ? branchIds[0] : (Guid?)null;
+        var branding = await ShopBrandingHelper.ResolveAsync(targetBranchId, db, ct, storage, scope.TenantId);
+        var bytes = renderer.RenderDailySales(result, branding);
+        return File(bytes, "application/pdf", $"daily-sales-{targetDate:yyyyMMdd}.pdf");
+    }
+
+    [HttpGet("compare")]
+    public async Task<IActionResult> GetBranchComparison(
+        [FromQuery] DateOnly? date,
+        CancellationToken ct)
+    {
+        var targetDate = date ?? _clock.BusinessDate;
+        var result = await _mediator.Send(new GetBranchComparisonQuery(targetDate), ct);
+        return Ok(result);
+    }
+}

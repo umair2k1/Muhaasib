@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
-using StoreOS.Infrastructure.Persistence;
+using Muhaasib.Infrastructure.Persistence;
 using Testcontainers.PostgreSql;
 
 namespace Seed.Tests;
@@ -33,11 +33,11 @@ public sealed class SeedPostgresFixture : IAsyncLifetime
         }
 
         // 1. Run EF migrations
-        var options = new DbContextOptionsBuilder<StoreOsDbContext>()
+        var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
             .UseNpgsql(ConnectionString)
             .Options;
 
-        await using (var db = new StoreOsDbContext(options, new NullAccessScope()))
+        await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
         {
             await db.Database.MigrateAsync();
         }
@@ -59,12 +59,12 @@ public sealed class SeedPostgresFixture : IAsyncLifetime
         await _container.DisposeAsync();
     }
 
-    public StoreOsDbContext CreateDbContext()
+    public MuhaasibDbContext CreateDbContext()
     {
-        var options = new DbContextOptionsBuilder<StoreOsDbContext>()
+        var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
             .UseNpgsql(ConnectionString)
             .Options;
-        return new StoreOsDbContext(options, new NullAccessScope());
+        return new MuhaasibDbContext(options, new NullAccessScope());
     }
 
     private static string FindRepoFile(string relative)

@@ -298,8 +298,8 @@ def show_infrastructure_status(repo_root: Path) -> None:
 def run_migrations(repo_root: Path) -> bool:
     """Run EF Core database update and apply post-migrate SQL grants."""
     dotnet_bin = check_tool_exists("dotnet") or "dotnet"
-    infra_proj = repo_root / "backend" / "src" / "StoreOS.Infrastructure"
-    api_proj = repo_root / "backend" / "src" / "StoreOS.Api"
+    infra_proj = repo_root / "backend" / "src" / "Muhaasib.Infrastructure"
+    api_proj = repo_root / "backend" / "src" / "Muhaasib.Api"
 
     log_sys("Applying EF Core database schema migrations...")
     conn_str = os.environ.get(
@@ -317,7 +317,7 @@ def run_migrations(repo_root: Path) -> bool:
         "--startup-project",
         str(api_proj),
         "--context",
-        "StoreOsDbContext",
+        "MuhaasibDbContext",
         "--connection",
         conn_str,
     ]
@@ -512,7 +512,7 @@ def run_stack(
         if check_port_open(api_port):
             log_warn(f"Port {api_port} is already in use. Ensure no other StoreOS API instance is running.")
 
-        api_proj = repo_root / "backend" / "src" / "StoreOS.Api"
+        api_proj = repo_root / "backend" / "src" / "Muhaasib.Api"
         api_env = os.environ.copy()
         api_env["ASPNETCORE_ENVIRONMENT"] = "Development"
         api_env["DOTNET_WATCH_SUPPRESS_EMOJIS"] = "1"

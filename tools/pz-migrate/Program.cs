@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using PzMigrate;
-using StoreOS.Infrastructure.Persistence;
+using Muhaasib.Infrastructure.Persistence;
 
 public class Program
 {
@@ -35,7 +35,7 @@ public class Program
         }
     }
 
-    public static async Task<int> HandleImportAsync(string[] args, StoreOsDbContext? externalDb = null)
+    public static async Task<int> HandleImportAsync(string[] args, MuhaasibDbContext? externalDb = null)
     {
         string? backupPath = null;
         string? tenantName = null;
@@ -92,7 +92,7 @@ public class Program
             return 0;
         }
 
-        StoreOsDbContext db;
+        MuhaasibDbContext db;
         bool disposeDb = false;
 
         if (externalDb != null)
@@ -105,11 +105,11 @@ public class Program
                 ?? Environment.GetEnvironmentVariable("ConnectionStrings__Default")
                 ?? "Host=localhost;Port=5432;Database=storeos;Username=storeos_owner;Password=storeos_dev_password";
 
-            var options = new DbContextOptionsBuilder<StoreOsDbContext>()
+            var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
                 .UseNpgsql(connStr)
                 .Options;
 
-            db = new StoreOsDbContext(options, new NullAccessScope());
+            db = new MuhaasibDbContext(options, new NullAccessScope());
             disposeDb = true;
         }
 
@@ -134,7 +134,7 @@ public class Program
         }
     }
 
-    public static async Task<int> HandleReconcileCustomersAsync(string[] args, StoreOsDbContext? externalDb = null, TextReader? inputReader = null)
+    public static async Task<int> HandleReconcileCustomersAsync(string[] args, MuhaasibDbContext? externalDb = null, TextReader? inputReader = null)
     {
         Guid? tenantId = null;
         string? connectionString = null;
@@ -172,7 +172,7 @@ public class Program
             return 1;
         }
 
-        StoreOsDbContext db;
+        MuhaasibDbContext db;
         bool disposeDb = false;
 
         if (externalDb != null)
@@ -185,11 +185,11 @@ public class Program
                 ?? Environment.GetEnvironmentVariable("ConnectionStrings__Default")
                 ?? "Host=localhost;Port=5432;Database=storeos;Username=storeos_owner;Password=storeos_dev_password";
 
-            var options = new DbContextOptionsBuilder<StoreOsDbContext>()
+            var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
                 .UseNpgsql(connStr)
                 .Options;
 
-            db = new StoreOsDbContext(options, new NullAccessScope());
+            db = new MuhaasibDbContext(options, new NullAccessScope());
             disposeDb = true;
         }
 
