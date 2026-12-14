@@ -22,13 +22,13 @@ public class ReportPdfRenderer
 
     public byte[] RenderDailySales(DailySalesReportDto dto, string? shopName = null)
     {
-        var branding = new ShopBranding(string.IsNullOrWhiteSpace(shopName) ? "StoreOS" : shopName);
+        var branding = new ShopBranding(string.IsNullOrWhiteSpace(shopName) ? "Muhaasib" : shopName);
         return RenderDailySales(dto, branding);
     }
 
     public byte[] RenderDailySales(DailySalesReportDto dto, ShopBranding? branding)
     {
-        var shopName = !string.IsNullOrWhiteSpace(branding?.ShopName) ? branding.ShopName : "StoreOS";
+        var shopName = !string.IsNullOrWhiteSpace(branding?.ShopName) ? branding.ShopName : "Muhaasib";
 
         var document = Document.Create(container =>
         {
@@ -129,7 +129,6 @@ public class ReportPdfRenderer
 
                             box.Item().Row(r => { r.RelativeItem().Text("Cash:").FontSize(7.5f).FontColor("#475569"); r.AutoItem().Text($"₹{dto.Payments.Cash:N2}").FontSize(8).Bold(); });
                             box.Item().Row(r => { r.RelativeItem().Text("UPI / Digital:").FontSize(7.5f).FontColor("#475569"); r.AutoItem().Text($"₹{dto.Payments.Upi:N2}").FontSize(8).Bold(); });
-                            box.Item().Row(r => { r.RelativeItem().Text("Finance:").FontSize(7.5f).FontColor("#475569"); r.AutoItem().Text($"₹{dto.Payments.Finance:N2}").FontSize(8).Bold(); });
                             box.Item().Row(r => { r.RelativeItem().Text("Other:").FontSize(7.5f).FontColor("#475569"); r.AutoItem().Text($"₹{dto.Payments.Other:N2}").FontSize(8).Bold(); });
                             box.Item().Row(r => { r.RelativeItem().Text("TOTAL:").FontSize(8).Bold().FontColor("#0f172a"); r.AutoItem().Text($"₹{dto.Payments.Total:N2}").FontSize(8.5f).Bold().FontColor("#0f172a"); });
 
@@ -287,7 +286,7 @@ public class ReportPdfRenderer
                 // ── Footer ────────────────────────────────────────────────────────
                 page.Footer().AlignCenter().Row(fRow =>
                 {
-                    fRow.RelativeItem().AlignLeft().Text("StoreOS Daily Sales Reconciliation Audit").FontSize(7).FontColor("#94a3b8");
+                    fRow.RelativeItem().AlignLeft().Text("Muhaasib Daily Sales Reconciliation Audit").FontSize(7).FontColor("#94a3b8");
                     fRow.RelativeItem().AlignRight().Text(x =>
                     {
                         x.Span("Page ").FontSize(7).FontColor("#94a3b8");
@@ -304,13 +303,13 @@ public class ReportPdfRenderer
 
     public byte[] RenderInventoryExport(InventoryExportDto dto, string? shopName = null)
     {
-        var branding = new ShopBranding(string.IsNullOrWhiteSpace(shopName) ? "StoreOS" : shopName);
+        var branding = new ShopBranding(string.IsNullOrWhiteSpace(shopName) ? "Muhaasib" : shopName);
         return RenderInventoryExport(dto, branding);
     }
 
     public byte[] RenderInventoryExport(InventoryExportDto dto, ShopBranding? branding)
     {
-        var shopName = !string.IsNullOrWhiteSpace(branding?.ShopName) ? branding.ShopName : "StoreOS";
+        var shopName = !string.IsNullOrWhiteSpace(branding?.ShopName) ? branding.ShopName : "Muhaasib";
 
         var document = Document.Create(container =>
         {
@@ -426,7 +425,7 @@ public class ReportPdfRenderer
                 // ── Footer ────────────────────────────────────────────────────────
                 page.Footer().AlignCenter().Row(fRow =>
                 {
-                    fRow.RelativeItem().AlignLeft().Text("StoreOS Master Inventory Catalog Export").FontSize(7).FontColor("#94a3b8");
+                    fRow.RelativeItem().AlignLeft().Text("Muhaasib Master Inventory Catalog Export").FontSize(7).FontColor("#94a3b8");
                     fRow.RelativeItem().AlignRight().Text(x =>
                     {
                         x.Span("Page ").FontSize(7).FontColor("#94a3b8");

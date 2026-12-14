@@ -41,7 +41,7 @@ public class InventoryStockServiceTests : IAsyncLifetime
         typeof(Branch).GetProperty(nameof(Branch.Id))!.SetValue(branch, _branchId);
         db.Branches.Add(branch);
 
-        var product = Product.Create(_tenantId, "Stock Test Item", ProductCategory.Accessory, 500m, 200m, 18m, "85444299");
+        var product = Product.Create(_tenantId, "Stock Test Item", "Kitchen Accessories", 500m, 200m, 18m, "73239390");
         db.Products.Add(product);
         _productId = product.Id;
 

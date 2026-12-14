@@ -4,25 +4,7 @@
       <span class="icon" aria-hidden="true">💳</span>
       <h3 class="panel-title">Payment & Settlement</h3>
     </div>
-    <button type="button" class="btn-finance-toggle" [class.active]="!!financeDetails()" (click)="openFinanceDialog()">
-      {{ financeDetails() ? '⚙️ Edit EMI' : '🏦 Finance / EMI' }}
-    </button>
   </div>
-
-  <!-- Active Financing Notice -->
-  @if (financeDetails(); as fin) {
-  <div class="finance-active-badge">
-    <div class="fin-details">
-      <span class="fin-title">Financed via {{ fin.financeProvider }}</span>
-      <span class="fin-sub">
-        Down Payment: {{ (fin.downPayment ?? 0) | pzMoney }} &bull;
-        Financed: {{ financedPrincipal() | pzMoney }} &bull;
-        {{ fin.tenureMonths }} mos @ {{ fin.annualInterestRate }}%
-      </span>
-    </div>
-    <button type="button" class="btn-remove-finance" (click)="removeFinance()" aria-label="Remove finance">✕</button>
-  </div>
-  }
 
   <!-- Split Payment Lines -->
   <div class="payment-lines-list">
@@ -64,13 +46,6 @@
       <span class="label">Grand Total:</span>
       <span class="val">{{ totalPayable() | pzMoney }}</span>
     </div>
-
-    @if (financedPrincipal() > 0) {
-    <div class="summary-line text-accent">
-      <span class="label">Financed Principal:</span>
-      <span class="val">-{{ financedPrincipal() | pzMoney }}</span>
-    </div>
-    }
 
     <div class="summary-line">
       <span class="label">Total Tendered:</span>

@@ -1,20 +1,11 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { ExportsClient } from '../../core/api/generated-client';
+import { ExportsClient, InventoryClient } from '../../core/api/generated-client';
 import type { FileResponse } from '../../core/api/generated-client';
 import { ToastService } from '../../shared/services/toast.service';
-
-export const INVENTORY_CATEGORIES: readonly string[] = [
-  'MobilePhone',
-  'Tablet',
-  'Laptop',
-  'Accessory',
-  'SparePart',
-  'Wearable'
-];
 
 @Component({
   selector: 'app-exports',
@@ -23,16 +14,26 @@ export const INVENTORY_CATEGORIES: readonly string[] = [
   templateUrl: './exports.component.html',
   styleUrl: './exports.component.scss'
 })
-export class ExportsComponent {
+export class ExportsComponent implements OnInit {
   private readonly exportsClient = inject(ExportsClient);
+  private readonly inventoryClient = inject(InventoryClient);
   private readonly toastService = inject(ToastService);
 
-  readonly availableCategories = INVENTORY_CATEGORIES;
+  readonly availableCategories = signal<string[]>([]);
 
-  // Inventory Export State
-  readonly selectedCategories = signal<string[]>(['MobilePhone', 'Accessory']);
+  // Inventory Export State (empty = export all categories)
+  readonly selectedCategories = signal<string[]>([]);
   readonly isExportingInventory = signal<boolean>(false);
   readonly isExportingInventoryPdf = signal<boolean>(false);
+
+  async ngOnInit(): Promise<void> {
+    try {
+      const cats = await firstValueFrom(this.inventoryClient.categories());
+      this.availableCategories.set(cats ?? []);
+    } catch {
+      this.availableCategories.set([]);
+    }
+  }
 
   // GSTR-1 Export State
   readonly gstr1From = signal<string>(this.computeFirstOfMonth());

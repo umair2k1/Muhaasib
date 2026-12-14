@@ -12,7 +12,6 @@ public class SaleItem
     public decimal PricePerUnit { get; private set; }
     public decimal? PurchasePriceSnapshot { get; private set; }
     public string? HsnSnapshot { get; private set; }
-    public bool IsMarginScheme { get; private set; }
     public bool IsGift { get; private set; }
     public decimal Taxable { get; private set; }
     public decimal Cgst { get; private set; }
@@ -31,7 +30,6 @@ public class SaleItem
         decimal pricePerUnit,
         decimal? purchasePriceSnapshot,
         string? hsnSnapshot,
-        bool isMarginScheme,
         bool isGift,
         decimal taxable,
         decimal cgst,
@@ -50,7 +48,6 @@ public class SaleItem
             PricePerUnit = pricePerUnit,
             PurchasePriceSnapshot = purchasePriceSnapshot,
             HsnSnapshot = hsnSnapshot,
-            IsMarginScheme = isMarginScheme,
             IsGift = isGift,
             Taxable = taxable,
             Cgst = cgst,
@@ -62,7 +59,7 @@ public class SaleItem
     public static SaleItem Rehydrate(
         Guid id, Guid tenantId, Guid saleId, Guid? productId, string itemName, string category,
         int qty, decimal pricePerUnit, decimal? purchasePriceSnapshot, string? hsnSnapshot,
-        bool isMarginScheme, bool isGift, decimal taxable, decimal cgst, decimal sgst, string? imei)
+        bool isGift, decimal taxable, decimal cgst, decimal sgst, string? imei)
     {
         return new SaleItem
         {
@@ -76,7 +73,6 @@ public class SaleItem
             PricePerUnit = pricePerUnit,
             PurchasePriceSnapshot = purchasePriceSnapshot,
             HsnSnapshot = hsnSnapshot,
-            IsMarginScheme = isMarginScheme,
             IsGift = isGift,
             Taxable = taxable,
             Cgst = cgst,

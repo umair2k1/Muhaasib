@@ -36,11 +36,6 @@ public class UpdateProductHandler : IRequestHandler<UpdateProductCommand>
                 request.GstRate ?? product.GstRate);
         }
 
-        if (request.IsMarginScheme.HasValue)
-        {
-            product.SetMarginScheme(request.IsMarginScheme.Value);
-        }
-
         if (request.Description != null)
         {
             product.UpdateDescription(request.Description);

@@ -18,9 +18,6 @@
       <button type="button" class="tab-btn" [class.active]="activeTab() === 'bank'" (click)="setTab('bank')">
         Bank Account
       </button>
-      <button type="button" class="tab-btn" [class.active]="activeTab() === 'finance'" (click)="setTab('finance')">
-        Finance Providers
-      </button>
       <button type="button" class="tab-btn" [class.active]="activeTab() === 'theme'" (click)="setTab('theme')">
         Appearance & Theme
       </button>
@@ -46,7 +43,7 @@
           <div class="form-group">
             <label for="shopName">Store Name *</label>
             <input id="shopName" name="shopName" type="text" class="form-control" [ngModel]="shopName()"
-              (ngModelChange)="shopName.set($event)" placeholder="e.g. PhoneZone Electronics" required />
+              (ngModelChange)="shopName.set($event)" placeholder="e.g. Apex Kitchen Supply" required />
           </div>
 
           <div class="form-group">
@@ -158,43 +155,7 @@
       </section>
       }
 
-      <!-- 4. Finance Providers Tab -->
-      @if (activeTab() === 'finance') {
-      <section class="card tab-panel finance-panel">
-        <div class="card-header">
-          <h2 class="panel-title">Consumer Finance Providers</h2>
-        </div>
-        <div class="card-body">
-          <p class="panel-desc text-sm text-muted">
-            Configure available EMI and consumer loan financers selectable at POS checkout.
-          </p>
-
-          <div class="add-provider-form form-row">
-            <input type="text" class="form-control col-grow" placeholder="New Financier Name (e.g. Bajaj Finserv, HDB)"
-              [ngModel]="newProviderName()" (ngModelChange)="newProviderName.set($event)" />
-            <button type="button" class="btn btn-outline btn-add-provider" (click)="addFinanceProvider()">
-              + Add Provider
-            </button>
-          </div>
-
-          <div class="providers-list">
-            @for (provider of financeProviders(); track provider.displayName) {
-            <div class="provider-item">
-              <span class="provider-name font-semibold">{{ provider.displayName }}</span>
-              <button type="button" class="btn btn-sm btn-outline text-danger btn-remove-provider"
-                (click)="removeFinanceProvider(provider)">
-                Remove
-              </button>
-            </div>
-            } @empty {
-            <p class="empty-text text-muted text-sm">No external finance partners configured.</p>
-            }
-          </div>
-        </div>
-      </section>
-      }
-
-      <!-- 5. Appearance & Theme Tab -->
+      <!-- 4. Appearance & Theme Tab -->
       @if (activeTab() === 'theme') {
       <section class="card tab-panel theme-panel">
         <div class="card-header">

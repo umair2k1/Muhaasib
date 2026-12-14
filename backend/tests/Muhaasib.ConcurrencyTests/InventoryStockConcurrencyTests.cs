@@ -47,7 +47,7 @@ public class InventoryStockConcurrencyTests : IAsyncLifetime
         typeof(Branch).GetProperty(nameof(Branch.Id))!.SetValue(branch, _branchId);
         db.Branches.Add(branch);
 
-        var product = Product.Create(_tenantId, "Conc Test Phone", ProductCategory.NewPhone, 50000m, 40000m, 18m, "85171300");
+        var product = Product.Create(_tenantId, "Conc Test Mixer", "Mixer Grinder", 5000m, 4000m, 18m, "85094010");
         db.Products.Add(product);
         _productId = product.Id;
 

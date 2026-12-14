@@ -22,7 +22,6 @@ export interface SalesFilterState {
   invoiceType: string;
   paidOnly: boolean;
   dueOnly: boolean;
-  financedOnly: boolean;
   category: string;
   minAmount: number | null;
   maxAmount: number | null;
@@ -61,7 +60,6 @@ export class SalesHistoryComponent implements OnInit, OnDestroy {
   readonly invoiceType = signal<string>('');
   readonly paidOnly = signal<boolean>(false);
   readonly dueOnly = signal<boolean>(false);
-  readonly financedOnly = signal<boolean>(false);
   readonly category = signal<string>('');
   readonly minAmount = signal<number | null>(null);
   readonly maxAmount = signal<number | null>(null);
@@ -147,7 +145,6 @@ export class SalesHistoryComponent implements OnInit, OnDestroy {
     this.invoiceType.set(params['invoiceType'] || '');
     this.paidOnly.set(params['paidOnly'] === 'true');
     this.dueOnly.set(params['dueOnly'] === 'true');
-    this.financedOnly.set(params['financedOnly'] === 'true');
     this.category.set(params['category'] || '');
     this.minAmount.set(params['minAmount'] ? Number(params['minAmount']) : null);
     this.maxAmount.set(params['maxAmount'] ? Number(params['maxAmount']) : null);
@@ -176,7 +173,6 @@ export class SalesHistoryComponent implements OnInit, OnDestroy {
         this.invoiceType() || undefined,
         this.paidOnly() ? true : undefined,
         this.dueOnly() ? true : undefined,
-        this.financedOnly() ? true : undefined,
         this.category() || undefined,
         this.minAmount() !== null ? this.minAmount()! : undefined,
         this.maxAmount() !== null ? this.maxAmount()! : undefined,

@@ -270,9 +270,9 @@ public class TransactionBehaviorTests : IAsyncLifetime
         // Seed 1 user for Tenant A and 2 users for Tenant B
         await using var userCmd = new NpgsqlCommand(
             "INSERT INTO users (id, tenant_id, email, password_hash, display_name, token_version, is_active, created_at) " +
-            "VALUES (gen_random_uuid(), @idA, 'userA@storeos.io', 'hash', 'User A', 1, true, now()), " +
-            "       (gen_random_uuid(), @idB, 'userB1@storeos.io', 'hash', 'User B1', 1, true, now()), " +
-            "       (gen_random_uuid(), @idB, 'userB2@storeos.io', 'hash', 'User B2', 1, true, now());", conn);
+            "VALUES (gen_random_uuid(), @idA, 'userA@muhaasib.io', 'hash', 'User A', 1, true, now()), " +
+            "       (gen_random_uuid(), @idB, 'userB1@muhaasib.io', 'hash', 'User B1', 1, true, now()), " +
+            "       (gen_random_uuid(), @idB, 'userB2@muhaasib.io', 'hash', 'User B2', 1, true, now());", conn);
         userCmd.Parameters.AddWithValue("idA", _tenantAId);
         userCmd.Parameters.AddWithValue("idB", _tenantBId);
         await userCmd.ExecuteNonQueryAsync();

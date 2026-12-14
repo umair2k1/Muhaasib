@@ -13,7 +13,7 @@ import { LogoUploaderComponent } from './logo-uploader.component';
   imports: [CommonModule, ReactiveFormsModule, LogoUploaderComponent],
   template: `
     <div class="wizard-container">
-      <h1>Welcome to StoreOS</h1>
+      <h1>Welcome to Muhaasib</h1>
       <p class="step-subtitle">Step {{ currentStep() }} of 2: {{ currentStep() === 1 ? 'Shop Profile' : 'Initial Branch' }}</p>
 
       <form [formGroup]="form" (ngSubmit)="onSubmit()">

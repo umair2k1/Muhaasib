@@ -164,10 +164,6 @@ public class InvoicePdfRenderer
                                     {
                                         r.AutoItem().Background("#ede9fe").PaddingHorizontal(3).PaddingVertical(1).Text("FREE GIFT").FontSize(6.5f).Bold().FontColor("#6d28d9");
                                     }
-                                    if (line.IsMarginScheme)
-                                    {
-                                        r.AutoItem().PaddingLeft(3).Background("#fef3c7").PaddingHorizontal(3).PaddingVertical(1).Text("MARGIN SCHEME").FontSize(6.5f).Bold().FontColor("#b45309");
-                                    }
                                 });
 
                                 if (!string.IsNullOrWhiteSpace(line.Imei))
@@ -188,35 +184,16 @@ public class InvoicePdfRenderer
                     // ── Dual Bottom Column Section ────────────────────────────────────
                     content.Item().PaddingTop(10).Row(bottomRow =>
                     {
-                        // Left: Financing Details & Amount in Words
+                        // Left: Transaction Details & Amount in Words
                         bottomRow.RelativeItem(5.5f).Column(leftCol =>
                         {
                             leftCol.Item().Border(1).BorderColor("#e2e8f0").Background("#fafafa").Padding(6).Column(remarksBox =>
                             {
-                                remarksBox.Item().Text("TRANSACTION & FINANCING DETAILS").FontSize(7.5f).Bold().FontColor("#475569");
+                                remarksBox.Item().Text("TRANSACTION DETAILS").FontSize(7.5f).Bold().FontColor("#475569");
                                 remarksBox.Item().LineHorizontal(0.5f).LineColor("#e2e8f0");
                                 remarksBox.Item().PaddingTop(3);
 
                                 bool hasAnyMeta = false;
-                                if (!string.IsNullOrWhiteSpace(dto.FinanceProvider))
-                                {
-                                    hasAnyMeta = true;
-                                    var fn = !string.IsNullOrWhiteSpace(dto.FinancerName) ? $" ({dto.FinancerName})" : "";
-                                    remarksBox.Item().Text($"Finance Partner: {dto.FinanceProvider}{fn}").FontSize(8).Bold().FontColor("#0f172a");
-                                }
-
-                                if (dto.DownPayment.HasValue && dto.DownPayment.Value > 0)
-                                {
-                                    hasAnyMeta = true;
-                                    remarksBox.Item().Text($"Down Payment: ₹{dto.DownPayment.Value:F2}").FontSize(8).FontColor("#0f172a");
-                                }
-
-                                if (!string.IsNullOrWhiteSpace(dto.EmiDetails))
-                                {
-                                    hasAnyMeta = true;
-                                    remarksBox.Item().Text($"EMI Terms: {dto.EmiDetails}").FontSize(8).FontColor("#475569");
-                                }
-
                                 if (!string.IsNullOrWhiteSpace(dto.Description))
                                 {
                                     hasAnyMeta = true;

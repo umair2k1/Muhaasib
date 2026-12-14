@@ -39,7 +39,7 @@ describe('StockInFormComponent', () => {
     fixture = TestBed.createComponent(StockInFormComponent);
     component = fixture.componentInstance;
     component.productId = 'prod-123';
-    component.productCategory = 'NewPhone';
+    component.trackSerials.set(true);
     fixture.detectChanges();
   });
 

@@ -102,7 +102,7 @@ public class ReconciliationCorrelationTests : IAsyncLifetime
         db.UserRoleAssignments.Add(unprivUra);
 
         // Seed product with deliberate stock drift (stock_qty = 25, 0 movements)
-        var product = Product.Create(_tenantId, "Correlation Phone", ProductCategory.NewPhone, 1000m, 800m, 18m, "85171200");
+        var product = Product.Create(_tenantId, "Correlation Cooker", "Pressure Cooker", 1000m, 800m, 18m, "76151011");
         db.Products.Add(product);
 
         var inv = BranchInventory.Create(_tenantId, _branchId, product.Id);

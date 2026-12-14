@@ -70,9 +70,11 @@ public class GetTenantLogoHandler : IRequestHandler<GetTenantLogoQuery, LogoImag
                         var luStr = lu.GetString();
                         if (!string.IsNullOrWhiteSpace(luStr))
                         {
-                            logoKey = luStr.StartsWith("storeos-media/", StringComparison.OrdinalIgnoreCase)
-                                ? luStr["storeos-media/".Length..]
-                                : luStr;
+                            logoKey = luStr.StartsWith("muhaasib-media/", StringComparison.OrdinalIgnoreCase)
+                                ? luStr["muhaasib-media/".Length..]
+                                : luStr.StartsWith("storeos-media/", StringComparison.OrdinalIgnoreCase)
+                                    ? luStr["storeos-media/".Length..]
+                                    : luStr;
                         }
                     }
                 }
@@ -86,7 +88,8 @@ public class GetTenantLogoHandler : IRequestHandler<GetTenantLogoQuery, LogoImag
         StoredObject? stored = null;
         if (!string.IsNullOrWhiteSpace(logoKey))
         {
-            stored = await _storage.GetAsync("storeos-media", logoKey, ct);
+            stored = await _storage.GetAsync("muhaasib-media", logoKey, ct)
+                ?? await _storage.GetAsync("storeos-media", logoKey, ct);
         }
 
         if (stored != null && stored.Content.Length > 0)

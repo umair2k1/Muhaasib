@@ -6,7 +6,6 @@ namespace Muhaasib.Application.Inventory.Queries;
 public record GetInventoryQuery(
     string? Category = null,
     string? StockStatus = null,
-    bool? IsMarginScheme = null,
     string? Search = null,
     Guid[]? BranchIds = null,
     int Page = 1,
@@ -21,6 +20,5 @@ public record InventoryLineDto(
     decimal CostPrice,
     decimal EffectiveSellPrice,
     decimal GstRate,
-    bool IsMarginScheme,
     string? HsnCode,
     string StockStatus);

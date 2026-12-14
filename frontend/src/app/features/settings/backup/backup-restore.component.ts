@@ -92,7 +92,7 @@ export class BackupRestoreComponent {
       this.confirmationInput.set('');
       this.isConfirmDialogOpen.set(true);
     } catch {
-      this.errorMessage.set('Invalid JSON backup file. Please select a valid StoreOS backup export.');
+      this.errorMessage.set('Invalid JSON backup file. Please select a valid Muhaasib backup export.');
       this.toastService.error('Invalid backup file.');
     } finally {
       input.value = '';

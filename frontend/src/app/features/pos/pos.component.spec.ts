@@ -89,12 +89,11 @@ describe('PosComponent', () => {
     const mockResults: PosSearchResultDto[] = [
       {
         productId: 'prod-001',
-        name: 'iPhone 16 Pro',
-        category: 'Smartphones',
-        sellPrice: 119900,
+        name: 'Prestige Deluxe 5L Pressure Cooker',
+        category: 'Pressure Cooker',
+        sellPrice: 3499,
         gstRate: 18,
-        stockQty: 8,
-        isMarginScheme: false
+        stockQty: 8
       }
     ];
     const searchSpy = vi.spyOn(posClient, 'search').mockReturnValue(of(mockResults));
@@ -122,7 +121,7 @@ describe('PosComponent', () => {
     // Search request fired with buffered query
     expect(searchSpy).toHaveBeenCalledWith('89012345');
     expect(component.searchResults().length).toBe(1);
-    expect(component.searchResults()[0].name).toBe('iPhone 16 Pro');
+    expect(component.searchResults()[0].name).toBe('Prestige Deluxe 5L Pressure Cooker');
   }));
 
   it('(c) the search input is focused automatically on component init', () => {

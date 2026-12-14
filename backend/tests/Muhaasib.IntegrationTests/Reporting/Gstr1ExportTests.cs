@@ -128,9 +128,9 @@ public class Gstr1ExportTests : IAsyncLifetime
         }
 
         // 4. Products
-        var prodA = Product.Create(_tenantId, "Laptop A", ProductCategory.NewPhone, 10000m, 8000m, 18m, "8471");
-        var prodB = Product.Create(_tenantId, "Monitor B", ProductCategory.Accessory, 20000m, 15000m, 18m, "8528");
-        var prodC = Product.Create(_tenantId, "Keyboard C", ProductCategory.Accessory, 30000m, 22000m, 18m, "8471");
+        var prodA = Product.Create(_tenantId, "Cooker A", "Pressure Cooker", 10000m, 8000m, 18m, "7615");
+        var prodB = Product.Create(_tenantId, "Grinder B", "Mixer Grinder", 20000m, 15000m, 18m, "8509");
+        var prodC = Product.Create(_tenantId, "Cookware C", "Cookware", 30000m, 22000m, 18m, "7323");
         db.Products.AddRange(prodA, prodB, prodC);
 
         // 5. Seed Sales
@@ -141,12 +141,11 @@ public class Gstr1ExportTests : IAsyncLifetime
             customerId: null, customerName: "Cust Alpha", customerGstin: "29AABCU9603R1ZM",
             totalTaxable: 8474.58m, totalCgst: 762.71m, totalSgst: 762.71m, grandTotal: 10000m,
             discount: 0m, amountPaid: 10000m, paymentMode: PaymentMode.Cash,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Branch A Sale",
+            giftDetailsJson: null, description: "Branch A Sale",
             createdBy: _userId);
         saleA.AddItem(SaleItem.Create(
-            _tenantId, saleA.Id, prodA.Id, "Laptop A", ProductCategory.NewPhone,
-            1, 10000m, 8000m, "8471", false, false, 8474.58m, 762.71m, 762.71m, null));
+            _tenantId, saleA.Id, prodA.Id, "Cooker A", "Pressure Cooker",
+            1, 10000m, 8000m, "7615", false, 8474.58m, 762.71m, 762.71m, null));
         db.Sales.Add(saleA);
 
         // Sale 2: Branch B (GSTIN 27), In Range, Active TaxInvoice
@@ -156,12 +155,11 @@ public class Gstr1ExportTests : IAsyncLifetime
             customerId: null, customerName: "Cust Beta", customerGstin: "27AABCU9603R1ZL",
             totalTaxable: 16949.15m, totalCgst: 1525.425m, totalSgst: 1525.425m, grandTotal: 20000m,
             discount: 0m, amountPaid: 20000m, paymentMode: PaymentMode.UPI,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Branch B Sale",
+            giftDetailsJson: null, description: "Branch B Sale",
             createdBy: _userId);
         saleB.AddItem(SaleItem.Create(
-            _tenantId, saleB.Id, prodB.Id, "Monitor B", ProductCategory.Accessory,
-            1, 20000m, 15000m, "8528", false, false, 16949.15m, 1525.425m, 1525.425m, null));
+            _tenantId, saleB.Id, prodB.Id, "Grinder B", "Mixer Grinder",
+            1, 20000m, 15000m, "8509", false, 16949.15m, 1525.425m, 1525.425m, null));
         db.Sales.Add(saleB);
 
         // Sale 3: Branch C (GSTIN 29 - same as Branch A!), In Range, Active TaxInvoice
@@ -171,12 +169,11 @@ public class Gstr1ExportTests : IAsyncLifetime
             customerId: null, customerName: "Cust Gamma", customerGstin: null,
             totalTaxable: 25423.73m, totalCgst: 2288.135m, totalSgst: 2288.135m, grandTotal: 30000m,
             discount: 0m, amountPaid: 30000m, paymentMode: PaymentMode.Card,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Branch C Sale",
+            giftDetailsJson: null, description: "Branch C Sale",
             createdBy: _userId);
         saleC.AddItem(SaleItem.Create(
-            _tenantId, saleC.Id, prodC.Id, "Keyboard C", ProductCategory.Accessory,
-            1, 30000m, 22000m, "8471", false, false, 25423.73m, 2288.135m, 2288.135m, null));
+            _tenantId, saleC.Id, prodC.Id, "Cookware C", "Cookware",
+            1, 30000m, 22000m, "7323", false, 25423.73m, 2288.135m, 2288.135m, null));
         db.Sales.Add(saleC);
 
         // Sale 4 (Estimate on Branch A, In Range): MUST be excluded
@@ -185,12 +182,11 @@ public class Gstr1ExportTests : IAsyncLifetime
             customerId: null, customerName: "Cust Est", customerGstin: null,
             totalTaxable: 42372.88m, totalCgst: 3813.56m, totalSgst: 3813.56m, grandTotal: 50000m,
             discount: 0m, amountPaid: 0m, paymentMode: PaymentMode.Cash,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Estimate",
+            giftDetailsJson: null, description: "Estimate",
             createdBy: _userId);
         saleEstimate.AddItem(SaleItem.Create(
-            _tenantId, saleEstimate.Id, prodA.Id, "Laptop A", ProductCategory.NewPhone,
-            1, 50000m, 8000m, "8471", false, false, 42372.88m, 3813.56m, 3813.56m, null));
+            _tenantId, saleEstimate.Id, prodA.Id, "Cooker A", "Pressure Cooker",
+            1, 50000m, 8000m, "7615", false, 42372.88m, 3813.56m, 3813.56m, null));
         db.Sales.Add(saleEstimate);
 
         // Sale 5 (Voided on Branch A, In Range): MUST be excluded
@@ -199,12 +195,11 @@ public class Gstr1ExportTests : IAsyncLifetime
             customerId: null, customerName: "Cust Void", customerGstin: null,
             totalTaxable: 33898.31m, totalCgst: 3050.845m, totalSgst: 3050.845m, grandTotal: 40000m,
             discount: 0m, amountPaid: 40000m, paymentMode: PaymentMode.Cash,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Void Sale",
+            giftDetailsJson: null, description: "Void Sale",
             createdBy: _userId);
         saleVoid.AddItem(SaleItem.Create(
-            _tenantId, saleVoid.Id, prodA.Id, "Laptop A", ProductCategory.NewPhone,
-            1, 40000m, 8000m, "8471", false, false, 33898.31m, 3050.845m, 3050.845m, null));
+            _tenantId, saleVoid.Id, prodA.Id, "Cooker A", "Pressure Cooker",
+            1, 40000m, 8000m, "7615", false, 33898.31m, 3050.845m, 3050.845m, null));
         typeof(Sale).GetProperty(nameof(Sale.Status))!.SetValue(saleVoid, SaleStatus.Voided);
         db.Sales.Add(saleVoid);
 
@@ -214,12 +209,11 @@ public class Gstr1ExportTests : IAsyncLifetime
             customerId: null, customerName: "Cust Refund", customerGstin: null,
             totalTaxable: 21186.44m, totalCgst: 1906.78m, totalSgst: 1906.78m, grandTotal: 25000m,
             discount: 0m, amountPaid: 25000m, paymentMode: PaymentMode.Cash,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Refund Sale",
+            giftDetailsJson: null, description: "Refund Sale",
             createdBy: _userId);
         saleRefund.AddItem(SaleItem.Create(
-            _tenantId, saleRefund.Id, prodB.Id, "Monitor B", ProductCategory.Accessory,
-            1, 25000m, 15000m, "8528", false, false, 21186.44m, 1906.78m, 1906.78m, null));
+            _tenantId, saleRefund.Id, prodB.Id, "Grinder B", "Mixer Grinder",
+            1, 25000m, 15000m, "8509", false, 21186.44m, 1906.78m, 1906.78m, null));
         typeof(Sale).GetProperty(nameof(Sale.Status))!.SetValue(saleRefund, SaleStatus.Refunded);
         db.Sales.Add(saleRefund);
 
@@ -229,12 +223,11 @@ public class Gstr1ExportTests : IAsyncLifetime
             customerId: null, customerName: "Cust Out", customerGstin: null,
             totalTaxable: 8474.58m, totalCgst: 762.71m, totalSgst: 762.71m, grandTotal: 10000m,
             discount: 0m, amountPaid: 10000m, paymentMode: PaymentMode.Cash,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Out of range Sale",
+            giftDetailsJson: null, description: "Out of range Sale",
             createdBy: _userId);
         saleOutside.AddItem(SaleItem.Create(
-            _tenantId, saleOutside.Id, prodA.Id, "Laptop A", ProductCategory.NewPhone,
-            1, 10000m, 8000m, "8471", false, false, 8474.58m, 762.71m, 762.71m, null));
+            _tenantId, saleOutside.Id, prodA.Id, "Cooker A", "Pressure Cooker",
+            1, 10000m, 8000m, "7615", false, 8474.58m, 762.71m, 762.71m, null));
         db.Sales.Add(saleOutside);
 
         await db.SaveChangesAsync();

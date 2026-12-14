@@ -1021,22 +1021,13 @@
             "x-position": 2
           },
           {
-            "name": "IsMarginScheme",
-            "in": "query",
-            "schema": {
-              "type": "boolean",
-              "nullable": true
-            },
-            "x-position": 3
-          },
-          {
             "name": "Search",
             "in": "query",
             "schema": {
               "type": "string",
               "nullable": true
             },
-            "x-position": 4
+            "x-position": 3
           },
           {
             "name": "BranchIds",
@@ -1051,7 +1042,7 @@
                 "format": "guid"
               }
             },
-            "x-position": 5
+            "x-position": 4
           },
           {
             "name": "Page",
@@ -1060,7 +1051,7 @@
               "type": "integer",
               "format": "int32"
             },
-            "x-position": 6
+            "x-position": 5
           },
           {
             "name": "PageSize",
@@ -1069,7 +1060,7 @@
               "type": "integer",
               "format": "int32"
             },
-            "x-position": 7
+            "x-position": 6
           }
         ],
         "responses": {
@@ -1949,22 +1940,13 @@
             "x-position": 2
           },
           {
-            "name": "IsMarginScheme",
-            "in": "query",
-            "schema": {
-              "type": "boolean",
-              "nullable": true
-            },
-            "x-position": 3
-          },
-          {
             "name": "Search",
             "in": "query",
             "schema": {
               "type": "string",
               "nullable": true
             },
-            "x-position": 4
+            "x-position": 3
           },
           {
             "name": "Page",
@@ -1973,7 +1955,7 @@
               "type": "integer",
               "format": "int32"
             },
-            "x-position": 5
+            "x-position": 4
           },
           {
             "name": "PageSize",
@@ -1982,7 +1964,7 @@
               "type": "integer",
               "format": "int32"
             },
-            "x-position": 6
+            "x-position": 5
           }
         ],
         "responses": {
@@ -2524,22 +2506,13 @@
             "x-position": 9
           },
           {
-            "name": "FinancedOnly",
-            "in": "query",
-            "schema": {
-              "type": "boolean",
-              "nullable": true
-            },
-            "x-position": 10
-          },
-          {
             "name": "Category",
             "in": "query",
             "schema": {
               "type": "string",
               "nullable": true
             },
-            "x-position": 11
+            "x-position": 10
           },
           {
             "name": "MinAmount",
@@ -2549,7 +2522,7 @@
               "format": "decimal",
               "nullable": true
             },
-            "x-position": 12
+            "x-position": 11
           },
           {
             "name": "MaxAmount",
@@ -2559,7 +2532,7 @@
               "format": "decimal",
               "nullable": true
             },
-            "x-position": 13
+            "x-position": 12
           },
           {
             "name": "SortBy",
@@ -2567,7 +2540,7 @@
             "schema": {
               "type": "string"
             },
-            "x-position": 14
+            "x-position": 13
           },
           {
             "name": "SortDirection",
@@ -2575,7 +2548,7 @@
             "schema": {
               "type": "string"
             },
-            "x-position": 15
+            "x-position": 14
           },
           {
             "name": "Page",
@@ -2584,7 +2557,7 @@
               "type": "integer",
               "format": "int32"
             },
-            "x-position": 16
+            "x-position": 15
           },
           {
             "name": "PageSize",
@@ -2593,7 +2566,7 @@
               "type": "integer",
               "format": "int32"
             },
-            "x-position": 17
+            "x-position": 16
           }
         ],
         "responses": {
@@ -2804,92 +2777,6 @@
           "required": true,
           "x-position": 2
         },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/octet-stream": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/settings/finance-providers": {
-      "get": {
-        "tags": [
-          "Settings"
-        ],
-        "operationId": "Settings_GetFinanceProviders",
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/FinanceProviderDto"
-                  }
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "Settings"
-        ],
-        "operationId": "Settings_AddFinanceProvider",
-        "requestBody": {
-          "x-name": "request",
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AddFinanceProviderRequest"
-              }
-            }
-          },
-          "required": true,
-          "x-position": 1
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/octet-stream": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/settings/finance-providers/{normalizedName}": {
-      "delete": {
-        "tags": [
-          "Settings"
-        ],
-        "operationId": "Settings_RemoveFinanceProvider",
-        "parameters": [
-          {
-            "name": "normalizedName",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "x-position": 1
-          }
-        ],
         "responses": {
           "200": {
             "description": "",
@@ -4103,9 +3990,6 @@
           "paymentMode": {
             "type": "string",
             "nullable": true
-          },
-          "isFinanced": {
-            "type": "boolean"
           }
         }
       },
@@ -4438,9 +4322,6 @@
             "type": "string",
             "nullable": true
           },
-          "isMarginScheme": {
-            "type": "boolean"
-          },
           "stockQty": {
             "type": "integer",
             "format": "int32"
@@ -4475,9 +4356,6 @@
           "hsnCode": {
             "type": "string",
             "nullable": true
-          },
-          "isMarginScheme": {
-            "type": "boolean"
           },
           "stockQty": {
             "type": "integer",
@@ -4555,14 +4433,6 @@
               "$ref": "#/components/schemas/CheckoutPayment"
             }
           },
-          "finance": {
-            "nullable": true,
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/CheckoutFinanceDetails"
-              }
-            ]
-          },
           "description": {
             "type": "string",
             "nullable": true
@@ -4598,9 +4468,6 @@
             "type": "string",
             "nullable": true
           },
-          "useMarginScheme": {
-            "type": "boolean"
-          },
           "isGift": {
             "type": "boolean"
           },
@@ -4619,31 +4486,6 @@
             "type": "string"
           },
           "amount": {
-            "type": "number",
-            "format": "decimal"
-          }
-        }
-      },
-      "CheckoutFinanceDetails": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "financeProvider": {
-            "type": "string"
-          },
-          "financerName": {
-            "type": "string",
-            "nullable": true
-          },
-          "downPayment": {
-            "type": "number",
-            "format": "decimal"
-          },
-          "tenureMonths": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "annualInterestRate": {
             "type": "number",
             "format": "decimal"
           }
@@ -4727,9 +4569,6 @@
             "type": "string",
             "nullable": true
           },
-          "isMarginScheme": {
-            "type": "boolean"
-          },
           "requiredPermission": {
             "type": "string"
           }
@@ -4756,10 +4595,6 @@
           "gstRate": {
             "type": "number",
             "format": "decimal",
-            "nullable": true
-          },
-          "isMarginScheme": {
-            "type": "boolean",
             "nullable": true
           },
           "description": {
@@ -4908,23 +4743,6 @@
             "type": "string",
             "nullable": true
           },
-          "financeProvider": {
-            "type": "string",
-            "nullable": true
-          },
-          "financerName": {
-            "type": "string",
-            "nullable": true
-          },
-          "downPayment": {
-            "type": "number",
-            "format": "decimal",
-            "nullable": true
-          },
-          "emiDetailsJson": {
-            "type": "string",
-            "nullable": true
-          },
           "giftDetailsJson": {
             "type": "string",
             "nullable": true
@@ -4994,9 +4812,6 @@
           "sgst": {
             "type": "number",
             "format": "decimal"
-          },
-          "isMarginScheme": {
-            "type": "boolean"
           },
           "isGift": {
             "type": "boolean"
@@ -5090,27 +4905,6 @@
           "refundAmount": {
             "type": "number",
             "format": "decimal"
-          }
-        }
-      },
-      "FinanceProviderDto": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "normalizedName": {
-            "type": "string"
-          },
-          "displayName": {
-            "type": "string"
-          }
-        }
-      },
-      "AddFinanceProviderRequest": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "displayName": {
-            "type": "string"
           }
         }
       },

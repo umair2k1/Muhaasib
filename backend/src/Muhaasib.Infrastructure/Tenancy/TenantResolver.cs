@@ -10,7 +10,7 @@ namespace Muhaasib.Infrastructure.Tenancy;
 public class TenantResolver : ITenantResolver
 {
     private static readonly Regex SubdomainRegex = new(@"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", RegexOptions.Compiled);
-    private static readonly string[] DefaultBaseDomains = ["pos.storeos.io", "localhost"];
+    private static readonly string[] DefaultBaseDomains = ["pos.muhaasib.io", "localhost"];
 
     private readonly MuhaasibDbContext _dbContext;
     private readonly string[] _baseDomains;

@@ -168,8 +168,8 @@ public class PasswordTests : IAsyncLifetime
         var accessToken = json.GetProperty("accessToken").GetString()!;
 
         response.Headers.TryGetValues("Set-Cookie", out var cookies).Should().BeTrue();
-        var cookieHeader = cookies!.First(c => c.StartsWith("storeos_refresh_token="));
-        var refreshToken = cookieHeader.Split(';')[0].Substring("storeos_refresh_token=".Length);
+        var cookieHeader = cookies!.First(c => c.StartsWith("muhaasib_refresh_token="));
+        var refreshToken = cookieHeader.Split(';')[0].Substring("muhaasib_refresh_token=".Length);
 
         return (accessToken, refreshToken);
     }
@@ -184,14 +184,14 @@ public class PasswordTests : IAsyncLifetime
             Content = JsonContent.Create(new ChangePasswordCommand(CashierInitialPassword, "NewCashierPassword456!"))
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-        request.Headers.Add("Cookie", $"storeos_refresh_token={refreshToken}");
+        request.Headers.Add("Cookie", $"muhaasib_refresh_token={refreshToken}");
 
         var response = await _client.SendAsync(request);
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         // Verify Set-Cookie clears the refresh token
         response.Headers.TryGetValues("Set-Cookie", out var setCookies).Should().BeTrue();
-        var clearedCookie = setCookies!.FirstOrDefault(c => c.StartsWith("storeos_refresh_token="));
+        var clearedCookie = setCookies!.FirstOrDefault(c => c.StartsWith("muhaasib_refresh_token="));
         clearedCookie.Should().NotBeNull();
 
         // Old password no longer logs in
@@ -215,7 +215,7 @@ public class PasswordTests : IAsyncLifetime
             Content = JsonContent.Create(new ChangePasswordCommand("WrongPassword999!", "NewCashierPassword456!"))
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-        request.Headers.Add("Cookie", $"storeos_refresh_token={refreshToken}");
+        request.Headers.Add("Cookie", $"muhaasib_refresh_token={refreshToken}");
 
         var response = await _client.SendAsync(request);
         response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
@@ -235,7 +235,7 @@ public class PasswordTests : IAsyncLifetime
             Content = JsonContent.Create(new ChangePasswordCommand(CashierInitialPassword, "BrandNewPassword789!"))
         };
         changeRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", oldAccessToken);
-        changeRequest.Headers.Add("Cookie", $"storeos_refresh_token={oldRefreshToken}");
+        changeRequest.Headers.Add("Cookie", $"muhaasib_refresh_token={oldRefreshToken}");
 
         var changeResponse = await _client.SendAsync(changeRequest);
         changeResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
@@ -246,7 +246,7 @@ public class PasswordTests : IAsyncLifetime
 
         // Attempting to refresh with the old refresh cookie returns 401
         var refreshRequest = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
-        refreshRequest.Headers.Add("Cookie", $"storeos_refresh_token={oldRefreshToken}");
+        refreshRequest.Headers.Add("Cookie", $"muhaasib_refresh_token={oldRefreshToken}");
         var refreshResponse = await _client.SendAsync(refreshRequest);
         refreshResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }

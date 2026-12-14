@@ -71,14 +71,14 @@ public class SupplierInvoiceImportTests : IAsyncLifetime
         db.Suppliers.Add(supplier);
         _supplierId = supplier.Id;
 
-        // Exactly one product named "Unique USB Cable"
-        var pSingle = Product.Create(_tenantId, "Unique USB Cable", ProductCategory.Accessory, 500m, 200m, 18m, "85444299");
+        // Exactly one product named "Unique Mixer Jar"
+        var pSingle = Product.Create(_tenantId, "Unique USB Cable", "Kitchen Accessories", 500m, 200m, 18m, "73239390");
         db.Products.Add(pSingle);
         _singleMatchProdId = pSingle.Id;
 
         // Two products with same name "Dual Match Adapter" in different categories
-        var pDup1 = Product.Create(_tenantId, "Dual Match Adapter", ProductCategory.Accessory, 300m, 100m, 18m, null);
-        var pDup2 = Product.Create(_tenantId, "Dual Match Adapter", ProductCategory.UsedPhone, 400m, 150m, 18m, null);
+        var pDup1 = Product.Create(_tenantId, "Dual Match Adapter", "Kitchen Accessories", 300m, 100m, 18m, null);
+        var pDup2 = Product.Create(_tenantId, "Dual Match Adapter", "Cookware", 400m, 150m, 18m, null);
         db.Products.Add(pDup1);
         db.Products.Add(pDup2);
         _dupProd1Id = pDup1.Id;

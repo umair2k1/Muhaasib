@@ -67,7 +67,7 @@ public class SuppliersCrudTests : IAsyncLifetime
         typeof(Branch).GetProperty(nameof(Branch.Id))!.SetValue(branch, _branchId);
         db.Branches.Add(branch);
 
-        var product = Product.Create(_tenantId, "Supplier Test Cable", ProductCategory.Accessory, 500m, 200m, 18m, "85444299");
+        var product = Product.Create(_tenantId, "Supplier Test Ladle", "Kitchen Accessories", 500m, 200m, 18m, "73239390");
         db.Products.Add(product);
         _prodAccessoryId = product.Id;
 

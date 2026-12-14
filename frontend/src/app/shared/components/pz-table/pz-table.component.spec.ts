@@ -25,8 +25,8 @@ describe('PzTableComponent', () => {
   ];
 
   const rows: TestItem[] = [
-    { id: '1', name: 'MacBook Pro', price: 199990 },
-    { id: '2', name: 'iPhone 16 Pro', price: 119900 }
+    { id: '1', name: 'Prestige Pressure Cooker', price: 3499 },
+    { id: '2', name: 'Preethi Mixer Grinder', price: 6999 }
   ];
 
   beforeEach(() => {
@@ -53,8 +53,8 @@ describe('PzTableComponent', () => {
 
     const firstRowCells = bodyRows[0].queryAll(By.css('td'));
     expect(firstRowCells[0].nativeElement.textContent.trim()).toBe('1');
-    expect(firstRowCells[1].nativeElement.textContent.trim()).toBe('MacBook Pro');
-    expect(firstRowCells[2].nativeElement.textContent.trim()).toBe('₹199990');
+    expect(firstRowCells[1].nativeElement.textContent.trim()).toBe('Prestige Pressure Cooker');
+    expect(firstRowCells[2].nativeElement.textContent.trim()).toBe('₹3499');
   });
 
   it('renders emptyMessage when there are no rows', () => {

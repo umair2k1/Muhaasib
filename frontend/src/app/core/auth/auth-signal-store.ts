@@ -21,7 +21,7 @@ const EMPTY_STATE: AuthState = {
   branchIds: [],
   permissions: []
 };
-const STORAGE_KEY = 'storeos_auth_state';
+const STORAGE_KEY = 'muhaasib_auth_state';
 
 function loadStoredState(): AuthState {
   if (typeof window === 'undefined' || !window.localStorage) {

@@ -17,7 +17,6 @@ public class CheckoutValidatorTests
                     ProductId: Guid.NewGuid(),
                     Qty: 1,
                     Imei: null,
-                    UseMarginScheme: false,
                     IsGift: false,
                     OverridePricePerUnit: null)
             },
@@ -29,7 +28,6 @@ public class CheckoutValidatorTests
             {
                 new CheckoutPayment(PaymentMode.Cash, 1000m)
             },
-            Finance: null,
             Description: "Valid checkout"
         );
     }
@@ -51,7 +49,7 @@ public class CheckoutValidatorTests
         {
             Lines = new List<CheckoutCartLine>
             {
-                new CheckoutCartLine(Guid.NewGuid(), 0, null, false, false, null)
+                new CheckoutCartLine(Guid.NewGuid(), 0, null, false, null)
             }
         };
         var result = _validator.Validate(command);
@@ -94,24 +92,6 @@ public class CheckoutValidatorTests
 
         result.IsValid.Should().BeFalse();
         result.Errors.Should().Contain(e => e.PropertyName.StartsWith("Payments[0].PaymentMode"));
-    }
-
-    [Fact]
-    public void Validate_FinanceWithZeroTenureMonths_ShouldFailValidation()
-    {
-        var command = CreateValidCommand() with
-        {
-            Finance = new CheckoutFinanceDetails(
-                FinanceProvider: "Bajaj",
-                FinancerName: "Bajaj Finserv",
-                DownPayment: 1000m,
-                TenureMonths: 0,
-                AnnualInterestRate: 12m)
-        };
-        var result = _validator.Validate(command);
-
-        result.IsValid.Should().BeFalse();
-        result.Errors.Should().Contain(e => e.PropertyName.StartsWith("Finance.TenureMonths"));
     }
 
     [Fact]

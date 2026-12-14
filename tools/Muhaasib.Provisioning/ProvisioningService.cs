@@ -172,7 +172,7 @@ public class ProvisioningService
 
             await tx.CommitAsync(ct);
 
-            var loginUrl = $"https://{tenant.Subdomain}.pos.storeos.io";
+            var loginUrl = $"https://{tenant.Subdomain}.pos.muhaasib.io";
             return ProvisionResult.Succeeded(
                 tenant.Id,
                 branch.Id,

@@ -9,7 +9,6 @@ public record UpdateProductCommand(
     decimal? SellPrice = null,
     decimal? PurchasePrice = null,
     decimal? GstRate = null,
-    bool? IsMarginScheme = null,
     string? Description = null,
     bool? IsActive = null) : IRequest, IRequiresPermission
 {

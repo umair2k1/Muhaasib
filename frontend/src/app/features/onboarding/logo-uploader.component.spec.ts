@@ -40,7 +40,7 @@ describe('LogoUploaderComponent', () => {
     expect(req.request.method).toBe('POST');
     expect(req.request.body instanceof FormData).toBe(true);
 
-    const expectedUrl = 'https://media.storeos.io/tenants/t1/logo.webp';
+    const expectedUrl = 'https://media.muhaasib.io/tenants/t1/logo.webp';
     req.flush({ logoUrl: expectedUrl });
 
     expect(component.isUploading()).toBe(false);
@@ -50,8 +50,11 @@ describe('LogoUploaderComponent', () => {
   });
 
   it('sets previewUrl from initialUrl input when provided', () => {
-    component.initialUrl = 'https://media.storeos.io/tenants/t1/logo.webp';
-    expect(component.previewUrl()).toBe('https://media.storeos.io/tenants/t1/logo.webp');
+    component.initialUrl = 'https://media.muhaasib.io/tenants/t1/logo.webp';
+    expect(component.previewUrl()).toBe('https://media.muhaasib.io/tenants/t1/logo.webp');
+
+    component.initialUrl = 'muhaasib-media/tenants/t1/branding/logo_123.webp';
+    expect(component.previewUrl()).toContain('/api/tenant/logo.png');
 
     component.initialUrl = 'storeos-media/tenants/t1/branding/logo_123.webp';
     expect(component.previewUrl()).toContain('/api/tenant/logo.png');

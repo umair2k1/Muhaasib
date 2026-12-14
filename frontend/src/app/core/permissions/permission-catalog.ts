@@ -1,7 +1,7 @@
 /**
- * StoreOS Permission Catalog (Frontend Mirror)
+ * Muhaasib Permission Catalog (Frontend Mirror)
  *
- * NOTE: This list mirrors `StoreOS.Domain.Identity.PermissionCatalog` (P-115) exactly.
+ * NOTE: This list mirrors `Muhaasib.Domain.Identity.PermissionCatalog` (P-115) exactly.
  * The two lists MUST stay synchronized. Any added, renamed, or deleted permission code
  * on the backend must be reflected here immediately.
  */

@@ -53,7 +53,7 @@ public class CustomerLedgerServiceTests : IAsyncLifetime
             _tenantId, _branchAId, "INV-LEDGER-001", DateTimeOffset.UtcNow,
             _customerId, "Suresh Raina", null,
             5000m, 0m, 0m, 5000m, 0m, 0m,
-            null, null, null, null, null, null, null, Guid.NewGuid());
+            null, null, null, Guid.NewGuid());
         typeof(Sale).GetProperty(nameof(Sale.Id))!.SetValue(sale, _saleId);
         db.Sales.Add(sale);
 

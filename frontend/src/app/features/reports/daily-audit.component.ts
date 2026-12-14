@@ -30,7 +30,6 @@ export interface InventorySummary {
 export interface PaymentBreakdown {
   cash: number;
   upi: number;
-  finance: number;
   other: number;
   total: number;
 }

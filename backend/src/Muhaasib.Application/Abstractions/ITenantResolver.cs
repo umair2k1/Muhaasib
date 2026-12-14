@@ -10,7 +10,7 @@ public interface ITenantResolver
     Task<TenantPublicProfile?> ResolveActiveBusinessAsync(CancellationToken ct = default);
 
     /// <summary>
-    /// Resolves tenant from host like "apex.pos.storeos.io", "apex.localhost:4200"; null when no tenant matches.
+    /// Resolves tenant from host like "apex.pos.muhaasib.io", "apex.localhost:4200"; null when no tenant matches.
     /// </summary>
     Task<TenantPublicProfile?> ResolveFromHostAsync(string host, CancellationToken ct = default);
 

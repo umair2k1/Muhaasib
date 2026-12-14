@@ -65,9 +65,6 @@ describe('SettingsComponent', () => {
     brandingStore = TestBed.inject(BrandingSignalStore);
     router = TestBed.inject(Router);
 
-    vi.spyOn(settingsClient, 'getFinanceProviders').mockReturnValue(
-      of([{ displayName: 'Bajaj Finserv' }])
-    );
     vi.spyOn(settingsClient, 'patchSetting').mockReturnValue(
       of(createFileResponse({}))
     );
@@ -135,10 +132,10 @@ describe('SettingsComponent', () => {
 
     // 1. Shop Info Tab
     component.setTab('shop');
-    component.shopName.set('PhoneZone Prime');
+    component.shopName.set('Apex Kitchen Prime');
     component.shopAddress.set('42 Commercial St');
     component.shopPhone.set('9876543210');
-    component.shopEmail.set('store@phonezone.in');
+    component.shopEmail.set('store@apexkitchen.in');
     component.shopGstin.set('29AAAAA0000A1Z5');
     component.shopLogoUrl.set('https://cdn.example.com/logo.png');
 
@@ -146,15 +143,15 @@ describe('SettingsComponent', () => {
     expect(settingsClient.patchSetting).toHaveBeenCalledWith(
       'shop_profile',
       expect.objectContaining({
-        name: 'PhoneZone Prime',
+        name: 'Apex Kitchen Prime',
         address: '42 Commercial St',
         phone: '9876543210',
-        email: 'store@phonezone.in',
+        email: 'store@apexkitchen.in',
         gstin: '29AAAAA0000A1Z5',
         logoUrl: 'https://cdn.example.com/logo.png'
       })
     );
-    expect(brandingStore.tenantName()).toBe('PhoneZone Prime');
+    expect(brandingStore.tenantName()).toBe('Apex Kitchen Prime');
 
     // 2. Tax Settings Tab
     component.setTab('tax');
@@ -171,7 +168,7 @@ describe('SettingsComponent', () => {
     // 3. Bank Details Tab
     component.setTab('bank');
     component.bankName.set('HDFC Bank');
-    component.accountName.set('PhoneZone Retail Pvt Ltd');
+    component.accountName.set('Apex Kitchen Retail Pvt Ltd');
     component.accountNumber.set('50200012345678');
     component.ifsc.set('HDFC0001234');
     component.branch.set('MG Road');
@@ -181,7 +178,7 @@ describe('SettingsComponent', () => {
       'bank_details',
       expect.objectContaining({
         bankName: 'HDFC Bank',
-        accountName: 'PhoneZone Retail Pvt Ltd',
+        accountName: 'Apex Kitchen Retail Pvt Ltd',
         accountNumber: '50200012345678',
         ifsc: 'HDFC0001234',
         branch: 'MG Road'

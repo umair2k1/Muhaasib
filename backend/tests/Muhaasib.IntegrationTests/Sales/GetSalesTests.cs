@@ -115,24 +115,22 @@ public class GetSalesTests : IAsyncLifetime
             customerId: null, customerName: "Alice Walker", customerGstin: "29AAAAA0000A1Z5",
             totalTaxable: 800m, totalCgst: 100m, totalSgst: 100m, grandTotal: 1000m,
             discount: 0m, amountPaid: 1000m, paymentMode: PaymentMode.Cash,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Today Cash Sale",
+            giftDetailsJson: null, description: "Today Cash Sale",
             createdBy: _userId);
-        saleToday.AddItem(SaleItem.Create(_tenantId, saleToday.Id, null, "USB-C Fast Cable", "Accessory", 2, 500m, 200m, "8544", false, false, 800m, 100m, 100m, null));
+        saleToday.AddItem(SaleItem.Create(_tenantId, saleToday.Id, null, "Steel Serving Spoon", "Kitchen Accessories", 2, 500m, 200m, "7323", false, 800m, 100m, 100m, null));
         db.Sales.Add(saleToday);
         _saleTodayId = saleToday.Id;
 
-        // 2. Sale Yesterday: UPI, Due, TaxInvoice, Category Audio
+        // 2. Sale Yesterday: UPI, Due, TaxInvoice, Category Mixer Grinder
         var yesterday = localToday.AddDays(-1);
         var saleYesterday = Sale.CreateTaxInvoice(
             _tenantId, _branchId, "INV-1002", ToUtc(yesterday, 11, 0),
             customerId: null, customerName: "Bob Dylan", customerGstin: "29BBBBB0000B1Z5",
             totalTaxable: 4000m, totalCgst: 500m, totalSgst: 500m, grandTotal: 5000m,
             discount: 0m, amountPaid: 2000m, paymentMode: PaymentMode.UPI,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Yesterday UPI Sale",
+            giftDetailsJson: null, description: "Yesterday UPI Sale",
             createdBy: _userId);
-        saleYesterday.AddItem(SaleItem.Create(_tenantId, saleYesterday.Id, null, "Wireless Earbuds", "Audio", 1, 5000m, 3000m, "8518", false, false, 4000m, 500m, 500m, null));
+        saleYesterday.AddItem(SaleItem.Create(_tenantId, saleYesterday.Id, null, "Preethi Mixer", "Mixer Grinder", 1, 5000m, 3000m, "8509", false, 4000m, 500m, 500m, null));
         db.Sales.Add(saleYesterday);
         _saleYesterdayId = saleYesterday.Id;
 
@@ -144,10 +142,9 @@ public class GetSalesTests : IAsyncLifetime
             customerId: null, customerName: "Charlie Brown", customerGstin: null,
             totalTaxable: 1800m, totalCgst: 100m, totalSgst: 100m, grandTotal: 2000m,
             discount: 0m, amountPaid: 2000m, paymentMode: PaymentMode.Cash,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Monday Sale",
+            giftDetailsJson: null, description: "Monday Sale",
             createdBy: _userId);
-        saleThisWeek.AddItem(SaleItem.Create(_tenantId, saleThisWeek.Id, null, "Tempered Glass", "Accessory", 1, 2000m, 500m, "3926", false, false, 1800m, 100m, 100m, null));
+        saleThisWeek.AddItem(SaleItem.Create(_tenantId, saleThisWeek.Id, null, "Non-Stick Tawa", "Cookware", 1, 2000m, 500m, "7615", false, 1800m, 100m, 100m, null));
         db.Sales.Add(saleThisWeek);
         _saleThisWeekId = saleThisWeek.Id;
 
@@ -158,25 +155,23 @@ public class GetSalesTests : IAsyncLifetime
             customerId: null, customerName: "David Miller", customerGstin: null,
             totalTaxable: 7000m, totalCgst: 500m, totalSgst: 500m, grandTotal: 8000m,
             discount: 0m, amountPaid: 4000m, paymentMode: PaymentMode.UPI,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "First of Month Sale",
+            giftDetailsJson: null, description: "First of Month Sale",
             createdBy: _userId);
-        saleThisMonth.AddItem(SaleItem.Create(_tenantId, saleThisMonth.Id, null, "Smart Watch", "Wearables", 1, 8000m, 5000m, "8517", false, false, 7000m, 500m, 500m, null));
+        saleThisMonth.AddItem(SaleItem.Create(_tenantId, saleThisMonth.Id, null, "Dinner Set 27-Pc", "Dinner Set", 1, 8000m, 5000m, "7013", false, 7000m, 500m, 500m, null));
         db.Sales.Add(saleThisMonth);
         _saleThisMonthId = saleThisMonth.Id;
 
-        // 5. Sale Last Month: Finance, Category NewPhone with IMEI & Finance Provider
+        // 5. Sale Last Month: Card, Category Pressure Cooker with serial
         var firstOfCurrent = new DateOnly(localToday.Year, localToday.Month, 1);
         var lastMonthDate = firstOfCurrent.AddMonths(-1).AddDays(10);
         var saleLastMonth = Sale.CreateTaxInvoice(
             _tenantId, _branchId, "INV-1005", ToUtc(lastMonthDate, 15, 0),
-            customerId: null, customerName: "Emma Finance", customerGstin: "29EEEEE0000E1Z5",
+            customerId: null, customerName: "Emma Customer", customerGstin: "29EEEEE0000E1Z5",
             totalTaxable: 45000m, totalCgst: 2500m, totalSgst: 2500m, grandTotal: 50000m,
-            discount: 0m, amountPaid: 10000m, paymentMode: PaymentMode.Finance,
-            financeProvider: "Bajaj Finserv", financerName: "Bajaj", downPayment: 10000m,
-            emiDetailsJson: "{\"tenure\":6}", giftDetailsJson: null, description: "Financed Phone Sale",
+            discount: 0m, amountPaid: 10000m, paymentMode: PaymentMode.Card,
+            giftDetailsJson: null, description: "Last Month Cooker Sale",
             createdBy: _userId);
-        saleLastMonth.AddItem(SaleItem.Create(_tenantId, saleLastMonth.Id, null, "Pixel 8 Pro", "NewPhone", 1, 50000m, 40000m, "8517", false, false, 45000m, 2500m, 2500m, "359876543210987"));
+        saleLastMonth.AddItem(SaleItem.Create(_tenantId, saleLastMonth.Id, null, "Prestige Alpha 5L", "Pressure Cooker", 1, 50000m, 40000m, "7615", false, 45000m, 2500m, 2500m, "359876543210987"));
         db.Sales.Add(saleLastMonth);
         _saleLastMonthId = saleLastMonth.Id;
 
@@ -187,10 +182,9 @@ public class GetSalesTests : IAsyncLifetime
             customerId: null, customerName: "Frank Sinatra", customerGstin: null,
             totalTaxable: 3000m, totalCgst: 0m, totalSgst: 0m, grandTotal: 3000m,
             discount: 0m, amountPaid: 3000m, paymentMode: PaymentMode.Cash,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Early Year Sale",
+            giftDetailsJson: null, description: "Early Year Sale",
             createdBy: _userId);
-        saleThisYear.AddItem(SaleItem.Create(_tenantId, saleThisYear.Id, null, "Leather Case", "Accessory", 1, 3000m, 1000m, "4202", false, false, 3000m, 0m, 0m, null));
+        saleThisYear.AddItem(SaleItem.Create(_tenantId, saleThisYear.Id, null, "Thermosteel Flask", "Kitchen Accessories", 1, 3000m, 1000m, "9617", false, 3000m, 0m, 0m, null));
         db.Sales.Add(saleThisYear);
         _saleThisYearId = saleThisYear.Id;
 
@@ -200,10 +194,9 @@ public class GetSalesTests : IAsyncLifetime
             customerId: null, customerName: "Grace Hopper", customerGstin: null,
             totalTaxable: 2500m, totalCgst: 0m, totalSgst: 0m, grandTotal: 2500m,
             discount: 0m, amountPaid: 2500m, paymentMode: PaymentMode.Card,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Voided Sale",
+            giftDetailsJson: null, description: "Voided Sale",
             createdBy: _userId);
-        saleVoided.AddItem(SaleItem.Create(_tenantId, saleVoided.Id, null, "Screen Protector", "Accessory", 1, 2500m, 500m, "3926", false, false, 2500m, 0m, 0m, null));
+        saleVoided.AddItem(SaleItem.Create(_tenantId, saleVoided.Id, null, "Mixing Bowl Set", "Kitchen Accessories", 1, 2500m, 500m, "7013", false, 2500m, 0m, 0m, null));
         saleVoided.MarkVoided();
         db.Sales.Add(saleVoided);
         _saleVoidedId = saleVoided.Id;
@@ -214,10 +207,9 @@ public class GetSalesTests : IAsyncLifetime
             customerId: null, customerName: "Hannah Abbott", customerGstin: null,
             totalTaxable: 3500m, totalCgst: 0m, totalSgst: 0m, grandTotal: 3500m,
             discount: 0m, amountPaid: 3500m, paymentMode: PaymentMode.Card,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Refunded Sale",
+            giftDetailsJson: null, description: "Refunded Sale",
             createdBy: _userId);
-        saleRefunded.AddItem(SaleItem.Create(_tenantId, saleRefunded.Id, null, "Bluetooth Speaker", "Audio", 1, 3500m, 1500m, "8518", false, false, 3500m, 0m, 0m, null));
+        saleRefunded.AddItem(SaleItem.Create(_tenantId, saleRefunded.Id, null, "Glass Bowl Set", "Dinner Set", 1, 3500m, 1500m, "7013", false, 3500m, 0m, 0m, null));
         saleRefunded.MarkRefunded();
         db.Sales.Add(saleRefunded);
         _saleRefundedId = saleRefunded.Id;
@@ -228,10 +220,9 @@ public class GetSalesTests : IAsyncLifetime
             customerId: null, customerName: "Ian Malcolm", customerGstin: null,
             totalTaxable: 15000m, totalCgst: 0m, totalSgst: 0m, grandTotal: 15000m,
             discount: 0m, amountPaid: 0m, paymentMode: null,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Draft Estimate",
+            giftDetailsJson: null, description: "Draft Estimate",
             createdBy: _userId);
-        saleEstimate.AddItem(SaleItem.Create(_tenantId, saleEstimate.Id, null, "Tablet Pro", "Tablets", 1, 15000m, 10000m, "8471", false, false, 15000m, 0m, 0m, null));
+        saleEstimate.AddItem(SaleItem.Create(_tenantId, saleEstimate.Id, null, "Cookware Set", "Cookware", 1, 15000m, 10000m, "7323", false, 15000m, 0m, 0m, null));
         db.Sales.Add(saleEstimate);
         _saleEstimateId = saleEstimate.Id;
 
@@ -241,10 +232,9 @@ public class GetSalesTests : IAsyncLifetime
             customerId: null, customerName: "Julia Roberts", customerGstin: null,
             totalTaxable: 6000m, totalCgst: 0m, totalSgst: 0m, grandTotal: 6000m,
             discount: 0m, amountPaid: 6000m, paymentMode: PaymentMode.Card,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Card Payment Sale",
+            giftDetailsJson: null, description: "Card Payment Sale",
             createdBy: _userId);
-        saleCard.AddItem(SaleItem.Create(_tenantId, saleCard.Id, null, "Power Bank", "Accessory", 1, 6000m, 2000m, "8507", false, false, 6000m, 0m, 0m, null));
+        saleCard.AddItem(SaleItem.Create(_tenantId, saleCard.Id, null, "Induction Cooktop", "Appliances", 1, 6000m, 2000m, "8516", false, 6000m, 0m, 0m, null));
         db.Sales.Add(saleCard);
         _saleCardId = saleCard.Id;
 
@@ -254,10 +244,9 @@ public class GetSalesTests : IAsyncLifetime
             customerId: null, customerName: "Kevin Durant", customerGstin: null,
             totalTaxable: 4500m, totalCgst: 0m, totalSgst: 0m, grandTotal: 4500m,
             discount: 0m, amountPaid: 0m, paymentMode: PaymentMode.Credit,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Store Credit Sale",
+            giftDetailsJson: null, description: "Store Credit Sale",
             createdBy: _userId);
-        saleCredit.AddItem(SaleItem.Create(_tenantId, saleCredit.Id, null, "Gaming Mouse", "Accessory", 1, 4500m, 1500m, "8471", false, false, 4500m, 0m, 0m, null));
+        saleCredit.AddItem(SaleItem.Create(_tenantId, saleCredit.Id, null, "Triply Kadhai", "Cookware", 1, 4500m, 1500m, "7323", false, 4500m, 0m, 0m, null));
         db.Sales.Add(saleCredit);
         _saleCreditId = saleCredit.Id;
 
@@ -329,15 +318,6 @@ public class GetSalesTests : IAsyncLifetime
         result.Items.Should().ContainSingle();
         result.Items[0].Id.Should().Be(_saleLastMonthId);
         result.Items[0].InvoiceNumber.Should().Be("INV-1005");
-    }
-
-    [Fact]
-    public async Task Search_ByFinanceProvider_ReturnsMatchingSale()
-    {
-        var result = await ExecuteGetSalesAsync("search=Bajaj");
-        result.Items.Should().ContainSingle();
-        result.Items[0].Id.Should().Be(_saleLastMonthId);
-        result.Items[0].PaymentMode.Should().Be(PaymentMode.Finance);
     }
 
     // --- Date Filter Tests (All 7 Options + Custom) ---
@@ -447,7 +427,6 @@ public class GetSalesTests : IAsyncLifetime
     [InlineData(PaymentMode.UPI)]
     [InlineData(PaymentMode.Card)]
     [InlineData(PaymentMode.Credit)]
-    [InlineData(PaymentMode.Finance)]
     public async Task PaymentModeFilter_ReturnsOnlySalesWithMatchingMode(string mode)
     {
         var result = await ExecuteGetSalesAsync($"paymentMode={mode}");
@@ -497,32 +476,12 @@ public class GetSalesTests : IAsyncLifetime
         result.Items.Should().NotContain(x => x.Id == _saleTodayId);
     }
 
-    // --- FinancedOnly Tests ---
-
-    [Fact]
-    public async Task FinancedOnlyFilter_True_ReturnsOnlyFinancedSales()
-    {
-        var result = await ExecuteGetSalesAsync("financedOnly=true");
-        result.Items.Should().ContainSingle();
-        result.Items[0].Id.Should().Be(_saleLastMonthId);
-        result.Items[0].IsFinanced.Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task FinancedOnlyFilter_False_ReturnsOnlyNonFinancedSales()
-    {
-        var result = await ExecuteGetSalesAsync("financedOnly=false");
-        result.Items.Should().NotBeEmpty();
-        result.Items.Should().NotContain(x => x.Id == _saleLastMonthId);
-        result.Items.Should().OnlyContain(x => !x.IsFinanced);
-    }
-
     // --- Category Filter Tests ---
 
     [Fact]
     public async Task CategoryFilter_ReturnsSalesContainingCategoryItems()
     {
-        var result = await ExecuteGetSalesAsync("category=NewPhone");
+        var result = await ExecuteGetSalesAsync($"category={Uri.EscapeDataString("Pressure Cooker")}");
         result.Items.Should().ContainSingle();
         result.Items[0].Id.Should().Be(_saleLastMonthId);
     }

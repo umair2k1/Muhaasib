@@ -84,7 +84,7 @@ public class CheckoutControllerTests : IAsyncLifetime
         db.UserRoleAssignments.Add(ura);
 
         // Products with stock
-        var p1 = Product.Create(_tenantId, "Test Product 1", ProductCategory.Accessory, 500m, 200m, 18m, "39269099");
+        var p1 = Product.Create(_tenantId, "Test Product 1", "Kitchen Accessories", 500m, 200m, 18m, "73239390");
         db.Products.Add(p1);
         _prod1Id = p1.Id;
 
@@ -92,7 +92,7 @@ public class CheckoutControllerTests : IAsyncLifetime
         inv1.IncreaseStock(10, 200m);
         db.BranchInventories.Add(inv1);
 
-        var p2 = Product.Create(_tenantId, "Test Product 2", ProductCategory.Accessory, 1000m, 400m, 18m, "39269099");
+        var p2 = Product.Create(_tenantId, "Test Product 2", "Cookware", 1000m, 400m, 18m, "73239390");
         db.Products.Add(p2);
         _prod2Id = p2.Id;
 
@@ -162,13 +162,12 @@ public class CheckoutControllerTests : IAsyncLifetime
     public async Task Post_WithoutIdempotencyKeyHeader_Returns400IdempotencyKeyRequired()
     {
         var command = new CheckoutCommand(
-            Lines: new List<CheckoutCartLine> { new(_prod1Id, 1, null, false, false, null) },
+            Lines: new List<CheckoutCartLine> { new(_prod1Id, 1, null, false, null) },
             CustomerId: null,
             WalkInCustomerName: "No Key Buyer",
             InvoiceDiscount: 0m,
             InvoiceType: InvoiceType.TaxInvoice,
             Payments: new List<CheckoutPayment> { new(PaymentMode.Cash, 500m) },
-            Finance: null,
             Description: "No key test"
         );
 
@@ -186,13 +185,12 @@ public class CheckoutControllerTests : IAsyncLifetime
     {
         var key = Guid.NewGuid().ToString();
         var command = new CheckoutCommand(
-            Lines: new List<CheckoutCartLine> { new(_prod1Id, 1, null, false, false, null) },
+            Lines: new List<CheckoutCartLine> { new(_prod1Id, 1, null, false, null) },
             CustomerId: null,
             WalkInCustomerName: "Valid Buyer",
             InvoiceDiscount: 0m,
             InvoiceType: InvoiceType.TaxInvoice,
             Payments: new List<CheckoutPayment> { new(PaymentMode.Cash, 500m) },
-            Finance: null,
             Description: "Valid checkout test"
         );
 
@@ -218,13 +216,12 @@ public class CheckoutControllerTests : IAsyncLifetime
     {
         var key = Guid.NewGuid().ToString();
         var command = new CheckoutCommand(
-            Lines: new List<CheckoutCartLine> { new(_prod1Id, 1, null, false, false, null) },
+            Lines: new List<CheckoutCartLine> { new(_prod1Id, 1, null, false, null) },
             CustomerId: null,
             WalkInCustomerName: "Replay Buyer",
             InvoiceDiscount: 0m,
             InvoiceType: InvoiceType.TaxInvoice,
             Payments: new List<CheckoutPayment> { new(PaymentMode.Cash, 500m) },
-            Finance: null,
             Description: "Replay test"
         );
 
@@ -257,24 +254,22 @@ public class CheckoutControllerTests : IAsyncLifetime
     {
         var key = Guid.NewGuid().ToString();
         var command1 = new CheckoutCommand(
-            Lines: new List<CheckoutCartLine> { new(_prod1Id, 1, null, false, false, null) },
+            Lines: new List<CheckoutCartLine> { new(_prod1Id, 1, null, false, null) },
             CustomerId: null,
             WalkInCustomerName: "Initial Payload Buyer",
             InvoiceDiscount: 0m,
             InvoiceType: InvoiceType.TaxInvoice,
             Payments: new List<CheckoutPayment> { new(PaymentMode.Cash, 500m) },
-            Finance: null,
             Description: "Payload 1"
         );
 
         var command2 = new CheckoutCommand(
-            Lines: new List<CheckoutCartLine> { new(_prod2Id, 1, null, false, false, null) },
+            Lines: new List<CheckoutCartLine> { new(_prod2Id, 1, null, false, null) },
             CustomerId: null,
             WalkInCustomerName: "Conflicting Payload Buyer",
             InvoiceDiscount: 0m,
             InvoiceType: InvoiceType.TaxInvoice,
             Payments: new List<CheckoutPayment> { new(PaymentMode.Cash, 1000m) },
-            Finance: null,
             Description: "Payload 2"
         );
 

@@ -18,13 +18,11 @@ export class StockInFormComponent {
   private readonly toastService = inject(ToastService);
 
   @Input() productId = '';
-  @Input() set productCategory(val: string | undefined) {
-    this._category.set(val || '');
-  }
 
   @Output() stockInCompleted = new EventEmitter<void>();
 
-  private readonly _category = signal<string>('');
+  // Optional serial / batch tracking toggle
+  readonly trackSerials = signal<boolean>(false);
 
   // Form signals
   readonly qty = signal<number>(1);
@@ -33,13 +31,10 @@ export class StockInFormComponent {
   readonly supplierInvoiceNo = signal<string>('');
   readonly isSubmitting = signal<boolean>(false);
 
-  // Dynamic IMEI list
+  // Dynamic serial list
   readonly imeis = signal<string[]>(['']);
 
-  readonly isImeiTracked = computed(() => {
-    const cat = this._category().toLowerCase().replace(/[\s_-]/g, '');
-    return cat === 'newphone' || cat === 'usedphone' || cat.includes('phone');
-  });
+  readonly isImeiTracked = this.trackSerials.asReadonly();
 
   readonly hasDuplicates = computed(() => {
     if (!this.isImeiTracked()) return false;
@@ -136,6 +131,7 @@ export class StockInFormComponent {
     this.purchaseRate.set(0);
     this.supplierName.set('');
     this.supplierInvoiceNo.set('');
+    this.trackSerials.set(false);
     this.imeis.set(['']);
   }
 }

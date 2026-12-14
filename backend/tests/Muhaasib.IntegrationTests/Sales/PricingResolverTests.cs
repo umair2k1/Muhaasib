@@ -49,8 +49,8 @@ public class PricingResolverTests : IAsyncLifetime
         typeof(Branch).GetProperty(nameof(Branch.Id))!.SetValue(branch, _branchId);
         db.Branches.Add(branch);
 
-        // 1. New Phone: product sell price 50000, branch override 52000
-        var newPhone = Product.Create(_tenantId, "Galaxy S24", ProductCategory.NewPhone, 50000m, 40000m, 18m, "85171300");
+        // 1. Pressure Cooker: product sell price 50000, branch override 52000
+        var newPhone = Product.Create(_tenantId, "Prestige Alpha 5L", "Pressure Cooker", 50000m, 40000m, 18m, "76151011");
         db.Products.Add(newPhone);
         _newPhoneId = newPhone.Id;
 
@@ -59,8 +59,8 @@ public class PricingResolverTests : IAsyncLifetime
         invNewPhone.IncreaseStock(10, 40000m);
         db.BranchInventories.Add(invNewPhone);
 
-        // 2. Used Phone: sell price 30000, product purchase price 20000, branch inventory cost 22000
-        var usedPhone = Product.Create(_tenantId, "iPhone 12 Used", ProductCategory.UsedPhone, 30000m, 20000m, 18m, "85171200");
+        // 2. Mixer Grinder: sell price 30000, product purchase price 20000, branch inventory cost 22000
+        var usedPhone = Product.Create(_tenantId, "Preethi Grinder 750W", "Mixer Grinder", 30000m, 20000m, 18m, "85094010");
         db.Products.Add(usedPhone);
         _usedPhoneId = usedPhone.Id;
 
@@ -68,14 +68,14 @@ public class PricingResolverTests : IAsyncLifetime
         invUsedPhone.IncreaseStock(5, 22000m); // cost price 22000
         db.BranchInventories.Add(invUsedPhone);
 
-        // IMEI for Used Phone with purchase price 25000 (different from branch cost 22000)
+        // Serial for Mixer Grinder with purchase price 25000
         var usedImei = InventoryImei.Create(
             _tenantId, _branchId, _usedPhoneId, purchaseId: null,
             imei: PhoneImei, purchaseDate: DateOnly.FromDateTime(DateTime.UtcNow), purchasePrice: 25000m);
         db.InventoryImeis.Add(usedImei);
 
-        // 3. Accessory: sell price 999, margin scheme invalid
-        var accessory = Product.Create(_tenantId, "Charger 65W", ProductCategory.Accessory, 999m, 400m, 18m, "85044090");
+        // 3. Kitchen Accessories: sell price 999
+        var accessory = Product.Create(_tenantId, "Steel Serving Set", "Kitchen Accessories", 999m, 400m, 18m, "73239390");
         db.Products.Add(accessory);
         _accessoryId = accessory.Id;
 
@@ -83,8 +83,8 @@ public class PricingResolverTests : IAsyncLifetime
         invAcc.IncreaseStock(20, 400m);
         db.BranchInventories.Add(invAcc);
 
-        // 4. Inactive Phone
-        var inactivePhone = Product.Create(_tenantId, "Old Inactive Phone", ProductCategory.NewPhone, 15000m, 10000m, 18m, "85171300");
+        // 4. Inactive Product
+        var inactivePhone = Product.Create(_tenantId, "Old Inactive Mixer", "Mixer Grinder", 15000m, 10000m, 18m, "85094010");
         inactivePhone.Deactivate();
         db.Products.Add(inactivePhone);
         _inactivePhoneId = inactivePhone.Id;
@@ -146,16 +146,15 @@ public class PricingResolverTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Resolve_StandardNewPhone_UsesBranchOverridePriceAndStandardGst()
+    public async Task Resolve_StandardProduct_UsesBranchOverridePriceAndStandardGst()
     {
         var (db, resolver, _) = await CreateContextAsync();
         await using (db)
         {
-            var line = new CheckoutCartLine(_newPhoneId, 1, null, false, false, null);
+            var line = new CheckoutCartLine(_newPhoneId, 1, null, false, null);
             var resolved = await resolver.ResolveAsync(_branchId, line, CancellationToken.None);
 
             resolved.PricePerUnit.Should().Be(52000m); // Branch override
-            resolved.IsMarginScheme.Should().BeFalse();
             resolved.LineTaxable.Should().Be(44067.80m);
             resolved.LineCgst.Should().Be(3966.10m);
             resolved.LineSgst.Should().Be(3966.10m);
@@ -164,95 +163,20 @@ public class PricingResolverTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Resolve_UsedPhoneWithImeiAndMarginScheme_ImeiPurchasePriceWinsAsCostBasis()
+    public async Task Resolve_SerializedProductWithImei_SetsImeiCostBasisAndStandardGst()
     {
         var (db, resolver, _) = await CreateContextAsync();
         await using (db)
         {
-            var line = new CheckoutCartLine(_usedPhoneId, 1, PhoneImei, true, false, null);
+            var line = new CheckoutCartLine(_usedPhoneId, 1, PhoneImei, false, null);
             var resolved = await resolver.ResolveAsync(_branchId, line, CancellationToken.None);
 
             resolved.PricePerUnit.Should().Be(30000m);
-            resolved.PurchasePriceSnapshot.Should().Be(25000m); // IMEI cost 25000 wins over branch cost 22000
-            resolved.IsMarginScheme.Should().BeTrue();
-
-            // Margin = 30000 - 25000 = 5000; Tax on 5000 with 18%: Taxable = 4237.29, CGST = 381.36, SGST = 381.35
-            resolved.LineTaxable.Should().Be(4237.29m);
-            resolved.LineCgst.Should().Be(381.36m);
-            resolved.LineSgst.Should().Be(381.35m);
-        }
-    }
-
-    [Fact]
-    public async Task Resolve_UsedPhoneWithoutImei_UsesBranchInventoryCostPrice()
-    {
-        var (db, resolver, _) = await CreateContextAsync();
-        await using (db)
-        {
-            var line = new CheckoutCartLine(_usedPhoneId, 1, null, true, false, null);
-            var resolved = await resolver.ResolveAsync(_branchId, line, CancellationToken.None);
-
-            resolved.PurchasePriceSnapshot.Should().Be(22000m); // branch_inventory.cost_price
-            resolved.IsMarginScheme.Should().BeTrue();
-            // Margin = 30000 - 22000 = 8000; 18% GST on 8000: Taxable = 6779.66, CGST = 610.17, SGST = 610.17
-            resolved.LineTaxable.Should().Be(6779.66m);
-            resolved.LineCgst.Should().Be(610.17m);
-            resolved.LineSgst.Should().Be(610.17m);
-        }
-    }
-
-    [Fact]
-    public async Task Resolve_UsedPhoneWithoutImeiAndZeroBranchCost_FallsBackToProductPurchasePrice()
-    {
-        // Create used phone with zero branch cost
-        var (db, resolver, scope) = await CreateContextAsync();
-        await using (db)
-        {
-            var fallbackPhone = Product.Create(_tenantId, "Used Phone Fallback", ProductCategory.UsedPhone, 20000m, 15000m, 18m, "85171200");
-            db.Products.Add(fallbackPhone);
-            var inv = BranchInventory.Create(_tenantId, _branchId, fallbackPhone.Id); // CostPrice = 0
-            db.BranchInventories.Add(inv);
-            await db.SaveChangesAsync();
-
-            var line = new CheckoutCartLine(fallbackPhone.Id, 1, null, true, false, null);
-            var resolved = await resolver.ResolveAsync(_branchId, line, CancellationToken.None);
-
-            resolved.PurchasePriceSnapshot.Should().Be(15000m); // Product purchase price
-            resolved.IsMarginScheme.Should().BeTrue();
-        }
-    }
-
-    [Fact]
-    public async Task Resolve_MarginSchemeOnAccessory_ThrowsMarginSchemeInvalidCategory()
-    {
-        var (db, resolver, _) = await CreateContextAsync();
-        await using (db)
-        {
-            var line = new CheckoutCartLine(_accessoryId, 1, null, true, false, null);
-            var act = () => resolver.ResolveAsync(_branchId, line, CancellationToken.None);
-
-            await act.Should().ThrowAsync<DomainValidationException>()
-                .Where(e => e.Code == "margin_scheme_invalid_category");
-        }
-    }
-
-    [Fact]
-    public async Task Resolve_MarginSchemeWithZeroCost_ThrowsMarginSchemeInvalidCostBasis()
-    {
-        var (db, resolver, _) = await CreateContextAsync();
-        await using (db)
-        {
-            var zeroCostPhone = Product.Create(_tenantId, "Zero Cost Used", ProductCategory.UsedPhone, 20000m, 0m, 18m, "85171200");
-            db.Products.Add(zeroCostPhone);
-            var inv = BranchInventory.Create(_tenantId, _branchId, zeroCostPhone.Id); // Cost = 0
-            db.BranchInventories.Add(inv);
-            await db.SaveChangesAsync();
-
-            var line = new CheckoutCartLine(zeroCostPhone.Id, 1, null, true, false, null);
-            var act = () => resolver.ResolveAsync(_branchId, line, CancellationToken.None);
-
-            await act.Should().ThrowAsync<DomainValidationException>()
-                .Where(e => e.Code == "margin_scheme_invalid_cost_basis");
+            resolved.PurchasePriceSnapshot.Should().Be(25000m); // Serial cost 25000 wins over branch cost 22000
+            resolved.LineTaxable.Should().Be(25423.73m);
+            resolved.LineCgst.Should().Be(2288.14m);
+            resolved.LineSgst.Should().Be(2288.13m);
+            (resolved.LineTaxable + resolved.LineCgst + resolved.LineSgst).Should().Be(30000m);
         }
     }
 
@@ -262,7 +186,7 @@ public class PricingResolverTests : IAsyncLifetime
         var (db, resolver, _) = await CreateContextAsync();
         await using (db)
         {
-            var line = new CheckoutCartLine(_accessoryId, 1, null, false, true, null);
+            var line = new CheckoutCartLine(_accessoryId, 1, null, true, null);
             var resolved = await resolver.ResolveAsync(_branchId, line, CancellationToken.None);
 
             resolved.IsGift.Should().BeTrue();
@@ -279,8 +203,7 @@ public class PricingResolverTests : IAsyncLifetime
         var (db, resolver, _) = await CreateContextAsync();
         await using (db)
         {
-            // PhoneImei belongs to _usedPhoneId, but line requests _newPhoneId
-            var line = new CheckoutCartLine(_newPhoneId, 1, PhoneImei, false, false, null);
+            var line = new CheckoutCartLine(_newPhoneId, 1, PhoneImei, false, null);
             var act = () => resolver.ResolveAsync(_branchId, line, CancellationToken.None);
 
             await act.Should().ThrowAsync<DomainValidationException>()
@@ -294,7 +217,7 @@ public class PricingResolverTests : IAsyncLifetime
         var (db, resolver, _) = await CreateContextAsync();
         await using (db)
         {
-            var line = new CheckoutCartLine(_inactivePhoneId, 1, null, false, false, null);
+            var line = new CheckoutCartLine(_inactivePhoneId, 1, null, false, null);
             var act = () => resolver.ResolveAsync(_branchId, line, CancellationToken.None);
 
             await act.Should().ThrowAsync<DomainValidationException>()

@@ -99,7 +99,7 @@ public class GetCreditBalanceTests : IAsyncLifetime
 
         var saleUnlimited = Sale.CreateTaxInvoice(_tenantId, _branchAId, "INV-UNLIM-1", DateTimeOffset.UtcNow,
             _customerUnlimitedId, "Unlimited Customer", null, 4000m, 0m, 0m, 4000m, 0m, 0m,
-            null, null, null, null, null, null, null, Guid.NewGuid());
+            null, null, null, Guid.NewGuid());
         typeof(Sale).GetProperty(nameof(Sale.Id))!.SetValue(saleUnlimited, _saleUnlimitedId);
         db.Sales.Add(saleUnlimited);
 
@@ -111,7 +111,7 @@ public class GetCreditBalanceTests : IAsyncLifetime
 
         var saleUnder = Sale.CreateTaxInvoice(_tenantId, _branchAId, "INV-UNDER-1", DateTimeOffset.UtcNow,
             _customerUnderLimitId, "Under Limit Customer", null, 3000m, 0m, 0m, 3000m, 0m, 0m,
-            null, null, null, null, null, null, null, Guid.NewGuid());
+            null, null, null, Guid.NewGuid());
         typeof(Sale).GetProperty(nameof(Sale.Id))!.SetValue(saleUnder, _saleUnderLimitId);
         db.Sales.Add(saleUnder);
 
@@ -123,7 +123,7 @@ public class GetCreditBalanceTests : IAsyncLifetime
 
         var saleOver = Sale.CreateTaxInvoice(_tenantId, _branchAId, "INV-OVER-1", DateTimeOffset.UtcNow,
             _customerOverLimitId, "Over Limit Customer", null, 5000m, 0m, 0m, 5000m, 0m, 0m,
-            null, null, null, null, null, null, null, Guid.NewGuid());
+            null, null, null, Guid.NewGuid());
         typeof(Sale).GetProperty(nameof(Sale.Id))!.SetValue(saleOver, _saleOverLimitId);
         db.Sales.Add(saleOver);
 
@@ -135,13 +135,13 @@ public class GetCreditBalanceTests : IAsyncLifetime
 
         var saleCross1 = Sale.CreateTaxInvoice(_tenantId, _branchAId, "INV-CROSS-1", DateTimeOffset.UtcNow,
             _customerCrossBranchId, "Cross Branch Customer", null, 3000m, 0m, 0m, 3000m, 0m, 0m,
-            null, null, null, null, null, null, null, Guid.NewGuid());
+            null, null, null, Guid.NewGuid());
         typeof(Sale).GetProperty(nameof(Sale.Id))!.SetValue(saleCross1, _saleCrossBranch1Id);
         db.Sales.Add(saleCross1);
 
         var saleCross2 = Sale.CreateTaxInvoice(_tenantId, _branchBId, "INV-CROSS-2", DateTimeOffset.UtcNow,
             _customerCrossBranchId, "Cross Branch Customer", null, 2000m, 0m, 0m, 2000m, 0m, 0m,
-            null, null, null, null, null, null, null, Guid.NewGuid());
+            null, null, null, Guid.NewGuid());
         typeof(Sale).GetProperty(nameof(Sale.Id))!.SetValue(saleCross2, _saleCrossBranch2Id);
         db.Sales.Add(saleCross2);
 

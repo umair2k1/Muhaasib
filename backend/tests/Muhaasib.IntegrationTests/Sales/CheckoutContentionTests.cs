@@ -83,7 +83,7 @@ public class CheckoutContentionTests : IAsyncLifetime
         db.UserRoleAssignments.Add(ura);
 
         // Product with stock = 1 (last unit)
-        var product = Product.Create(_tenantId, "Limited Edition Phone", ProductCategory.NewPhone, 50000m, 40000m, 18m, "85171300");
+        var product = Product.Create(_tenantId, "Limited Edition Cooker", "Pressure Cooker", 50000m, 40000m, 18m, "76151011");
         db.Products.Add(product);
         _lastUnitProductId = product.Id;
 
@@ -94,7 +94,7 @@ public class CheckoutContentionTests : IAsyncLifetime
         // 20 products for sequence contention test
         for (var i = 1; i <= 20; i++)
         {
-            var p = Product.Create(_tenantId, $"Bulk Item {i}", ProductCategory.Accessory, 100m * i, 50m, 18m, "39269099");
+            var p = Product.Create(_tenantId, $"Bulk Item {i}", "Kitchen Accessories", 100m * i, 50m, 18m, "73239390");
             db.Products.Add(p);
 
             var bi = BranchInventory.Create(_tenantId, _branchId, p.Id);
@@ -164,25 +164,23 @@ public class CheckoutContentionTests : IAsyncLifetime
         var key2 = Guid.NewGuid().ToString();
 
         var cmd1 = new CheckoutCommand(
-            Lines: new List<CheckoutCartLine> { new(_lastUnitProductId, 1, null, false, false, null) },
+            Lines: new List<CheckoutCartLine> { new(_lastUnitProductId, 1, null, false, null) },
             CustomerId: null,
             WalkInCustomerName: "Customer 1",
             InvoiceDiscount: 0m,
             InvoiceType: InvoiceType.TaxInvoice,
             Payments: new List<CheckoutPayment> { new(PaymentMode.Cash, 50000m) },
-            Finance: null,
             Description: "Checkout 1"
         )
         { IdempotencyKey = key1 };
 
         var cmd2 = new CheckoutCommand(
-            Lines: new List<CheckoutCartLine> { new(_lastUnitProductId, 1, null, false, false, null) },
+            Lines: new List<CheckoutCartLine> { new(_lastUnitProductId, 1, null, false, null) },
             CustomerId: null,
             WalkInCustomerName: "Customer 2",
             InvoiceDiscount: 0m,
             InvoiceType: InvoiceType.TaxInvoice,
             Payments: new List<CheckoutPayment> { new(PaymentMode.Cash, 50000m) },
-            Finance: null,
             Description: "Checkout 2"
         )
         { IdempotencyKey = key2 };
@@ -226,13 +224,12 @@ public class CheckoutContentionTests : IAsyncLifetime
         {
             var key = Guid.NewGuid().ToString();
             var cmd = new CheckoutCommand(
-                Lines: new List<CheckoutCartLine> { new(p.Id, 1, null, false, false, null) },
+                Lines: new List<CheckoutCartLine> { new(p.Id, 1, null, false, null) },
                 CustomerId: null,
                 WalkInCustomerName: "Parallel Buyer",
                 InvoiceDiscount: 0m,
                 InvoiceType: InvoiceType.TaxInvoice,
                 Payments: new List<CheckoutPayment> { new(PaymentMode.Cash, p.SellPrice) },
-                Finance: null,
                 Description: "Bulk Parallel"
             )
             { IdempotencyKey = key };
@@ -271,13 +268,12 @@ public class CheckoutContentionTests : IAsyncLifetime
 
         var sharedKey = Guid.NewGuid().ToString();
         var cmd = new CheckoutCommand(
-            Lines: new List<CheckoutCartLine> { new(product.Id, 1, null, false, false, null) },
+            Lines: new List<CheckoutCartLine> { new(product.Id, 1, null, false, null) },
             CustomerId: null,
             WalkInCustomerName: "Parallel Same Key",
             InvoiceDiscount: 0m,
             InvoiceType: InvoiceType.TaxInvoice,
             Payments: new List<CheckoutPayment> { new(PaymentMode.Cash, product.SellPrice) },
-            Finance: null,
             Description: "Same Key Test"
         )
         { IdempotencyKey = sharedKey };
@@ -315,25 +311,23 @@ public class CheckoutContentionTests : IAsyncLifetime
 
         var key = Guid.NewGuid().ToString();
         var cmd1 = new CheckoutCommand(
-            Lines: new List<CheckoutCartLine> { new(p1.Id, 1, null, false, false, null) },
+            Lines: new List<CheckoutCartLine> { new(p1.Id, 1, null, false, null) },
             CustomerId: null,
             WalkInCustomerName: "Buyer 1",
             InvoiceDiscount: 0m,
             InvoiceType: InvoiceType.TaxInvoice,
             Payments: new List<CheckoutPayment> { new(PaymentMode.Cash, p1.SellPrice) },
-            Finance: null,
             Description: "First Request"
         )
         { IdempotencyKey = key };
 
         var cmd2 = new CheckoutCommand(
-            Lines: new List<CheckoutCartLine> { new(p2.Id, 1, null, false, false, null) },
+            Lines: new List<CheckoutCartLine> { new(p2.Id, 1, null, false, null) },
             CustomerId: null,
             WalkInCustomerName: "Buyer 2",
             InvoiceDiscount: 0m,
             InvoiceType: InvoiceType.TaxInvoice,
             Payments: new List<CheckoutPayment> { new(PaymentMode.Cash, p2.SellPrice) },
-            Finance: null,
             Description: "Different Payload Request"
         )
         { IdempotencyKey = key };

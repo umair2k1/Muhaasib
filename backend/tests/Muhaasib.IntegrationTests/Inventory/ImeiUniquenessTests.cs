@@ -44,7 +44,7 @@ public class ImeiUniquenessTests : IAsyncLifetime
         typeof(Branch).GetProperty(nameof(Branch.Id))!.SetValue(branch2, _branch2Id);
         db.Branches.Add(branch2);
 
-        var product = Product.Create(_tenantId, "IMEI Test Phone", ProductCategory.NewPhone, 60000m, 50000m, 18m, "85171300");
+        var product = Product.Create(_tenantId, "Serialized Test Cooker", "Pressure Cooker", 6000m, 5000m, 18m, "76151011");
         db.Products.Add(product);
         _productId = product.Id;
 

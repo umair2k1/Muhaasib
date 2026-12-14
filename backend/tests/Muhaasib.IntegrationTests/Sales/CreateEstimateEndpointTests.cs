@@ -79,7 +79,7 @@ public class CreateEstimateEndpointTests : IAsyncLifetime
         db.UserBranches.Add(UserBranch.Create(_cashierUserId, _branchId, isDefault: true));
         db.UserRoleAssignments.Add(UserRoleAssignment.Create(_cashierUserId, _cashierRoleId, _branchId));
 
-        var p1 = Product.Create(_tenantId, "Mechanical Keyboard", ProductCategory.Accessory, 4000m, 2000m, 18m, "84716060");
+        var p1 = Product.Create(_tenantId, "Cast Iron Kadhai", "Cookware", 4000m, 2000m, 18m, "73239390");
         db.Products.Add(p1);
         _prod1Id = p1.Id;
 
@@ -87,7 +87,7 @@ public class CreateEstimateEndpointTests : IAsyncLifetime
         inv1.IncreaseStock(10, 2000m);
         db.BranchInventories.Add(inv1);
 
-        var p2 = Product.Create(_tenantId, "Gaming Headset", ProductCategory.Accessory, 2500m, 1000m, 18m, "85183000");
+        var p2 = Product.Create(_tenantId, "Dinner Set 27-Pc", "Dinner Set", 2500m, 1000m, 18m, "70134900");
         db.Products.Add(p2);
         _prod2Id = p2.Id;
 
@@ -156,7 +156,7 @@ public class CreateEstimateEndpointTests : IAsyncLifetime
     {
         var body = new
         {
-            lines = new[] { new { productId = _prod1Id, qty = 2, imei = (string?)null, useMarginScheme = false, isGift = false, overridePricePerUnit = (decimal?)null } },
+            lines = new[] { new { productId = _prod1Id, qty = 2, imei = (string?)null, isGift = false, overridePricePerUnit = (decimal?)null } },
             customerId = (Guid?)null,
             walkInCustomerName = "Casual Shopper",
             invoiceDiscount = 0m,
@@ -200,7 +200,7 @@ public class CreateEstimateEndpointTests : IAsyncLifetime
 
         var body1 = new
         {
-            lines = new[] { new { productId = _prod1Id, qty = 1, imei = (string?)null, useMarginScheme = false, isGift = false, overridePricePerUnit = (decimal?)null } },
+            lines = new[] { new { productId = _prod1Id, qty = 1, imei = (string?)null, isGift = false, overridePricePerUnit = (decimal?)null } },
             customerId = (Guid?)null,
             walkInCustomerName = "Shopper 1",
             invoiceDiscount = 0m,
@@ -210,7 +210,7 @@ public class CreateEstimateEndpointTests : IAsyncLifetime
 
         var body2 = new
         {
-            lines = new[] { new { productId = _prod2Id, qty = 1, imei = (string?)null, useMarginScheme = false, isGift = false, overridePricePerUnit = (decimal?)null } },
+            lines = new[] { new { productId = _prod2Id, qty = 1, imei = (string?)null, isGift = false, overridePricePerUnit = (decimal?)null } },
             customerId = (Guid?)null,
             walkInCustomerName = "Shopper 2",
             invoiceDiscount = 0m,

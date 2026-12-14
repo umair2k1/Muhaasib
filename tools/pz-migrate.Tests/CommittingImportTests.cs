@@ -412,7 +412,7 @@ public class CommittingImportTests : IAsyncLifetime
             tenant.Id, branch.Id, "INV-MERGE-01", DateTimeOffset.UtcNow,
             duplicateCustomer.Id, duplicateCustomer.Name, null,
             1000m, 90m, 90m, 1180m, 0m, 1180m, "Cash",
-            null, null, null, null, null, null, Guid.Empty);
+            null, null, Guid.Empty);
         await db.Sales.AddAsync(sale);
 
         // Create ledger entry associated with duplicate customer

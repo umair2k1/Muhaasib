@@ -114,7 +114,7 @@ public class DashboardTests : IAsyncLifetime
 
         // 3. Products & Branch Inventory
         // Prod A: 10 in stock, threshold 3 -> Normal stock (10 > 3)
-        var prodA = Product.Create(_tenantId, "Phone A Alpha", ProductCategory.NewPhone, 10000m, 7000m, 18m, "8517");
+        var prodA = Product.Create(_tenantId, "Mixer A Alpha", "Mixer Grinder", 10000m, 7000m, 18m, "8509");
         _prodAId = prodA.Id;
         db.Products.Add(prodA);
         var invA = BranchInventory.Create(_tenantId, _branchId, prodA.Id);
@@ -123,7 +123,7 @@ public class DashboardTests : IAsyncLifetime
         db.BranchInventories.Add(invA);
 
         // Prod B: 2 in stock, threshold 5 -> LOW stock (2 > 0 && 2 <= 5)
-        var prodB = Product.Create(_tenantId, "Phone B Beta", ProductCategory.NewPhone, 20000m, 15000m, 18m, "8517");
+        var prodB = Product.Create(_tenantId, "Mixer B Beta", "Mixer Grinder", 20000m, 15000m, 18m, "8509");
         _prodBId = prodB.Id;
         db.Products.Add(prodB);
         var invB = BranchInventory.Create(_tenantId, _branchId, prodB.Id);
@@ -132,7 +132,7 @@ public class DashboardTests : IAsyncLifetime
         db.BranchInventories.Add(invB);
 
         // Prod C: 0 in stock, threshold 5 -> Out of stock (0 <= 5 but NOT > 0, excluded from low stock)
-        var prodC = Product.Create(_tenantId, "Phone C Gamma", ProductCategory.NewPhone, 5000m, 3000m, 18m, "8517");
+        var prodC = Product.Create(_tenantId, "Mixer C Gamma", "Mixer Grinder", 5000m, 3000m, 18m, "8509");
         _prodCId = prodC.Id;
         db.Products.Add(prodC);
         var invC = BranchInventory.Create(_tenantId, _branchId, prodC.Id);
@@ -142,7 +142,7 @@ public class DashboardTests : IAsyncLifetime
         db.BranchInventories.Add(invC);
 
         // Prod D: 6 in stock, threshold 5 -> Normal stock (6 > 5)
-        var prodD = Product.Create(_tenantId, "Phone D Delta", ProductCategory.NewPhone, 8000m, 5000m, 18m, "8517");
+        var prodD = Product.Create(_tenantId, "Mixer D Delta", "Mixer Grinder", 8000m, 5000m, 18m, "8509");
         _prodDId = prodD.Id;
         db.Products.Add(prodD);
         var invD = BranchInventory.Create(_tenantId, _branchId, prodD.Id);
@@ -150,8 +150,8 @@ public class DashboardTests : IAsyncLifetime
         invD.SetLowStockThreshold(5);
         db.BranchInventories.Add(invD);
 
-        // Prod Gift Cable: 1 in stock, threshold 3 -> LOW stock (1 > 0 && 1 <= 3)
-        var prodGift = Product.Create(_tenantId, "Gift Cable Special", ProductCategory.Accessory, 500m, 200m, 18m, "8544");
+        // Prod Gift Bowls: 1 in stock, threshold 3 -> LOW stock (1 > 0 && 1 <= 3)
+        var prodGift = Product.Create(_tenantId, "Gift Mixing Bowl Set", "Kitchen Accessories", 500m, 200m, 18m, "7323");
         _prodGiftCableId = prodGift.Id;
         db.Products.Add(prodGift);
         var invGift = BranchInventory.Create(_tenantId, _branchId, prodGift.Id);
@@ -162,31 +162,29 @@ public class DashboardTests : IAsyncLifetime
         // 4. Sales
         // Sale 1: Today, Active TaxInvoice.
         // Lines:
-        // - Phone A: Qty 2, Taxable 16000, CGST 2000, SGST 2000, GrandTotal 20000. Snapshot: 7000. COGS = 2 * 7000 = 14000. LineRevenue = 20000.
-        // - Gift Cable: Qty 10, IsGift = true, Taxable 0, CGST 0, SGST 0. Snapshot: 200. Must be excluded from Revenue and COGS and Top Sellers!
+        // - Mixer A: Qty 2, Taxable 16000, CGST 2000, SGST 2000, GrandTotal 20000. Snapshot: 7000. COGS = 2 * 7000 = 14000. LineRevenue = 20000.
+        // - Gift Bowl: Qty 10, IsGift = true, Taxable 0, CGST 0, SGST 0. Snapshot: 200. Must be excluded from Revenue and COGS and Top Sellers!
         var sale1 = Sale.CreateTaxInvoice(
             _tenantId, _branchId, "INV-DSH-001", ToUtc(_localToday, 10, 0),
             customerId: null, customerName: "Customer 1", customerGstin: null,
             totalTaxable: 16000m, totalCgst: 2000m, totalSgst: 2000m, grandTotal: 20000m,
             discount: 0m, amountPaid: 20000m, paymentMode: PaymentMode.Cash,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Sale 1",
+            giftDetailsJson: null, description: "Sale 1",
             createdBy: _userId);
-        sale1.AddItem(SaleItem.Create(_tenantId, sale1.Id, prodA.Id, "Phone A Alpha", ProductCategory.NewPhone, 2, 10000m, 7000m, "8517", false, false, 16000m, 2000m, 2000m, null));
-        sale1.AddItem(SaleItem.Create(_tenantId, sale1.Id, prodGift.Id, "Gift Cable Special", ProductCategory.Accessory, 10, 0m, 200m, "8544", false, true, 0m, 0m, 0m, null));
+        sale1.AddItem(SaleItem.Create(_tenantId, sale1.Id, prodA.Id, "Mixer A Alpha", "Mixer Grinder", 2, 10000m, 7000m, "8509", false, 16000m, 2000m, 2000m, null));
+        sale1.AddItem(SaleItem.Create(_tenantId, sale1.Id, prodGift.Id, "Gift Mixing Bowl Set", "Kitchen Accessories", 10, 0m, 200m, "7323", true, 0m, 0m, 0m, null));
         db.Sales.Add(sale1);
 
         // Sale 2: Today, Active TaxInvoice.
-        // Line: Phone B: Qty 3, Taxable 50000, CGST 5000, SGST 5000, GrandTotal 60000. Snapshot: 15000. COGS = 3 * 15000 = 45000. LineRevenue = 60000.
+        // Line: Mixer B: Qty 3, Taxable 50000, CGST 5000, SGST 5000, GrandTotal 60000. Snapshot: 15000. COGS = 3 * 15000 = 45000. LineRevenue = 60000.
         var sale2 = Sale.CreateTaxInvoice(
             _tenantId, _branchId, "INV-DSH-002", ToUtc(_localToday, 12, 0),
             customerId: null, customerName: "Customer 2", customerGstin: null,
             totalTaxable: 50000m, totalCgst: 5000m, totalSgst: 5000m, grandTotal: 60000m,
             discount: 0m, amountPaid: 60000m, paymentMode: PaymentMode.Card,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Sale 2",
+            giftDetailsJson: null, description: "Sale 2",
             createdBy: _userId);
-        sale2.AddItem(SaleItem.Create(_tenantId, sale2.Id, prodB.Id, "Phone B Beta", ProductCategory.NewPhone, 3, 20000m, 15000m, "8517", false, false, 50000m, 5000m, 5000m, null));
+        sale2.AddItem(SaleItem.Create(_tenantId, sale2.Id, prodB.Id, "Mixer B Beta", "Mixer Grinder", 3, 20000m, 15000m, "8509", false, 50000m, 5000m, 5000m, null));
         db.Sales.Add(sale2);
 
         // Sale 3: Today, VOIDED TaxInvoice. GrandTotal = 10000. MUST be excluded.
@@ -195,10 +193,9 @@ public class DashboardTests : IAsyncLifetime
             customerId: null, customerName: "Customer Void", customerGstin: null,
             totalTaxable: 8000m, totalCgst: 1000m, totalSgst: 1000m, grandTotal: 10000m,
             discount: 0m, amountPaid: 10000m, paymentMode: PaymentMode.Cash,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Sale Void",
+            giftDetailsJson: null, description: "Sale Void",
             createdBy: _userId);
-        saleVoid.AddItem(SaleItem.Create(_tenantId, saleVoid.Id, prodA.Id, "Phone A Alpha", ProductCategory.NewPhone, 1, 10000m, 7000m, "8517", false, false, 8000m, 1000m, 1000m, null));
+        saleVoid.AddItem(SaleItem.Create(_tenantId, saleVoid.Id, prodA.Id, "Mixer A Alpha", "Mixer Grinder", 1, 10000m, 7000m, "8509", false, 8000m, 1000m, 1000m, null));
         typeof(Sale).GetProperty(nameof(Sale.Status))!.SetValue(saleVoid, SaleStatus.Voided);
         db.Sales.Add(saleVoid);
 
@@ -208,10 +205,9 @@ public class DashboardTests : IAsyncLifetime
             customerId: null, customerName: "Customer Refund", customerGstin: null,
             totalTaxable: 16000m, totalCgst: 2000m, totalSgst: 2000m, grandTotal: 20000m,
             discount: 0m, amountPaid: 20000m, paymentMode: PaymentMode.Cash,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Sale Refund",
+            giftDetailsJson: null, description: "Sale Refund",
             createdBy: _userId);
-        saleRefund.AddItem(SaleItem.Create(_tenantId, saleRefund.Id, prodB.Id, "Phone B Beta", ProductCategory.NewPhone, 1, 20000m, 15000m, "8517", false, false, 16000m, 2000m, 2000m, null));
+        saleRefund.AddItem(SaleItem.Create(_tenantId, saleRefund.Id, prodB.Id, "Mixer B Beta", "Mixer Grinder", 1, 20000m, 15000m, "8509", false, 16000m, 2000m, 2000m, null));
         typeof(Sale).GetProperty(nameof(Sale.Status))!.SetValue(saleRefund, SaleStatus.Refunded);
         db.Sales.Add(saleRefund);
 
@@ -221,24 +217,22 @@ public class DashboardTests : IAsyncLifetime
             customerId: null, customerName: "Customer Estimate", customerGstin: null,
             totalTaxable: 40000m, totalCgst: 5000m, totalSgst: 5000m, grandTotal: 50000m,
             discount: 0m, amountPaid: 0m, paymentMode: PaymentMode.Cash,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Estimate",
+            giftDetailsJson: null, description: "Estimate",
             createdBy: _userId);
-        saleEstimate.AddItem(SaleItem.Create(_tenantId, saleEstimate.Id, prodB.Id, "Phone B Beta", ProductCategory.NewPhone, 2, 20000m, 15000m, "8517", false, false, 40000m, 5000m, 5000m, null));
+        saleEstimate.AddItem(SaleItem.Create(_tenantId, saleEstimate.Id, prodB.Id, "Mixer B Beta", "Mixer Grinder", 2, 20000m, 15000m, "8509", false, 40000m, 5000m, 5000m, null));
         db.Sales.Add(saleEstimate);
 
         // Sale 6: 4 days ago, Active TaxInvoice (falls within 7 days).
-        // Line: Phone D: Qty 4, Taxable 32000, GrandTotal 32000. Snapshot: 5000. COGS = 4 * 5000 = 20000. LineRevenue = 32000.
+        // Line: Mixer D: Qty 4, Taxable 32000, GrandTotal 32000. Snapshot: 5000. COGS = 4 * 5000 = 20000. LineRevenue = 32000.
         var date4DaysAgo = _localToday.AddDays(-4);
         var sale6 = Sale.CreateTaxInvoice(
             _tenantId, _branchId, "INV-DSH-006", ToUtc(date4DaysAgo, 11, 0),
             customerId: null, customerName: "Customer 4 Days Ago", customerGstin: null,
             totalTaxable: 32000m, totalCgst: 0m, totalSgst: 0m, grandTotal: 32000m,
             discount: 0m, amountPaid: 32000m, paymentMode: PaymentMode.Cash,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Sale 4 Days Ago",
+            giftDetailsJson: null, description: "Sale 4 Days Ago",
             createdBy: _userId);
-        sale6.AddItem(SaleItem.Create(_tenantId, sale6.Id, prodD.Id, "Phone D Delta", ProductCategory.NewPhone, 4, 8000m, 5000m, "8517", false, false, 32000m, 0m, 0m, null));
+        sale6.AddItem(SaleItem.Create(_tenantId, sale6.Id, prodD.Id, "Mixer D Delta", "Mixer Grinder", 4, 8000m, 5000m, "8509", false, 32000m, 0m, 0m, null));
         db.Sales.Add(sale6);
 
         // 5. Operational Expense: 5000 for current month
@@ -384,13 +378,13 @@ public class DashboardTests : IAsyncLifetime
         // (d) top-5 sellers correctly excludes a gift line's quantity from the ranking
         var dashboard = await GetDashboardAsync();
 
-        // Gift Cable had 10 qty sold as gift, but should NOT appear in top sellers
-        dashboard.TopSellingItems.Should().NotContain(x => x.ItemName == "Gift Cable Special");
+        // Gift Mixing Bowl Set had 10 qty sold as gift, but should NOT appear in top sellers
+        dashboard.TopSellingItems.Should().NotContain(x => x.ItemName == "Gift Mixing Bowl Set");
 
         // Top sellers should contain items with non-gift sales:
-        // Phone D (4 sold if in current month), Phone B (3 sold), Phone A (2 sold)
-        dashboard.TopSellingItems.Should().Contain(x => x.ItemName == "Phone B Beta" && x.TotalQtySold == 3);
-        dashboard.TopSellingItems.Should().Contain(x => x.ItemName == "Phone A Alpha" && x.TotalQtySold == 2);
+        // Mixer D (4 sold if in current month), Mixer B (3 sold), Mixer A (2 sold)
+        dashboard.TopSellingItems.Should().Contain(x => x.ItemName == "Mixer B Beta" && x.TotalQtySold == 3);
+        dashboard.TopSellingItems.Should().Contain(x => x.ItemName == "Mixer A Alpha" && x.TotalQtySold == 2);
     }
 
     [Fact]

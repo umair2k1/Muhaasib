@@ -8,17 +8,17 @@ export interface BrandingState {
 }
 
 const DEFAULT_STATE: BrandingState = {
-  tenantName: 'StoreOS',
+  tenantName: 'Muhaasib',
   activeBranchName: null,
   logoUrl: null,
   themeColor: '#1e293b'
 };
 
-const STORAGE_KEY = 'storeos_branding_state';
+const STORAGE_KEY = 'muhaasib_branding_state';
 
 function normalizeLogoUrl(url: string | null | undefined): string | null {
   if (!url) return null;
-  if (url.startsWith('storeos-media/')) {
+  if (url.startsWith('muhaasib-media/') || url.startsWith('storeos-media/')) {
     return '/api/tenant/logo.png?size=512';
   }
   return url;

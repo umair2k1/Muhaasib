@@ -4,7 +4,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import { SupplierInvoiceImportComponent } from './supplier-invoice-import.component';
-import { ImportsClient, PurchasesClient, SuppliersClient } from '../../../core/api/generated-client';
+import { ImportsClient, InventoryClient, PurchasesClient, SuppliersClient } from '../../../core/api/generated-client';
 import type { FileResponse, StockInCommand } from '../../../core/api/generated-client';
 import { ToastService } from '../../../shared/services/toast.service';
 
@@ -12,6 +12,7 @@ describe('SupplierInvoiceImportComponent', () => {
   let fixture: ComponentFixture<SupplierInvoiceImportComponent>;
   let component: SupplierInvoiceImportComponent;
   let importsClient: ImportsClient;
+  let inventoryClient: InventoryClient;
   let purchasesClient: PurchasesClient;
   let suppliersClient: SuppliersClient;
 
@@ -32,6 +33,7 @@ describe('SupplierInvoiceImportComponent', () => {
         provideHttpClientTesting(),
         provideRouter([]),
         ImportsClient,
+        InventoryClient,
         PurchasesClient,
         SuppliersClient,
         ToastService
@@ -39,9 +41,11 @@ describe('SupplierInvoiceImportComponent', () => {
     }).compileComponents();
 
     importsClient = TestBed.inject(ImportsClient);
+    inventoryClient = TestBed.inject(InventoryClient);
     purchasesClient = TestBed.inject(PurchasesClient);
     suppliersClient = TestBed.inject(SuppliersClient);
 
+    vi.spyOn(inventoryClient, 'categories').mockReturnValue(of(['Pressure Cooker', 'Mixer Grinder', 'Kitchen Accessories']));
     vi.spyOn(suppliersClient, 'list').mockReturnValue(of(createFileResponse({ items: [] })));
     vi.spyOn(purchasesClient, 'stockIn').mockReturnValue(of(createFileResponse({ success: true })));
 
@@ -288,11 +292,10 @@ describe('SupplierInvoiceImportComponent', () => {
 
     expect(postSpy).toHaveBeenCalledWith('/api/products', expect.objectContaining({
       name: 'Motorola Signature 27',
-      category: 'NewPhone',
+      category: 'Pressure Cooker',
       purchasePrice: 65000,
       sellPrice: 65000,
-      gstRate: 18,
-      isMarginScheme: false
+      gstRate: 18
     }));
 
     expect(stockInSpy).toHaveBeenCalledTimes(1);
@@ -310,11 +313,11 @@ describe('SupplierInvoiceImportComponent', () => {
     const mockProducts = [
       {
         id: 'prod-s24',
-        name: 'Samsung Galaxy S24 Ultra',
-        category: 'NewPhone',
-        purchasePrice: 90000,
-        sellPrice: 110000,
-        hsnCode: '8517'
+        name: 'Prestige Deluxe 5L Pressure Cooker',
+        category: 'Pressure Cooker',
+        purchasePrice: 2800,
+        sellPrice: 3499,
+        hsnCode: '7615'
       }
     ];
 
@@ -333,7 +336,7 @@ describe('SupplierInvoiceImportComponent', () => {
     fixture.detectChanges();
 
     // Trigger input on product name
-    component.onProductNameInput(0, 'Samsung');
+    component.onProductNameInput(0, 'Prestige');
     // Wait for debounce
     await new Promise(resolve => setTimeout(resolve, 300));
     fixture.detectChanges();
@@ -344,9 +347,9 @@ describe('SupplierInvoiceImportComponent', () => {
     const nativeEl = fixture.nativeElement as HTMLElement;
     const dropdownEl = nativeEl.querySelector('.product-suggestions-dropdown');
     expect(dropdownEl).toBeTruthy();
-    expect(dropdownEl?.textContent).toContain('Samsung Galaxy S24 Ultra');
-    expect(dropdownEl?.textContent).toContain('NewPhone');
-    expect(dropdownEl?.textContent).toContain('Cost: ₹90000');
+    expect(dropdownEl?.textContent).toContain('Prestige Deluxe 5L Pressure Cooker');
+    expect(dropdownEl?.textContent).toContain('Pressure Cooker');
+    expect(dropdownEl?.textContent).toContain('Cost: ₹2800');
 
     // Select suggestion
     const itemEl = dropdownEl?.querySelector('.suggestion-item') as HTMLElement;
@@ -356,9 +359,9 @@ describe('SupplierInvoiceImportComponent', () => {
 
     // Verify row is updated
     const updatedRow = component.rows()[0];
-    expect(updatedRow.productNameRaw).toBe('Samsung Galaxy S24 Ultra');
-    expect(updatedRow.hsnCode).toBe('8517');
-    expect(updatedRow.rate).toBe(90000);
+    expect(updatedRow.productNameRaw).toBe('Prestige Deluxe 5L Pressure Cooker');
+    expect(updatedRow.hsnCode).toBe('7615');
+    expect(updatedRow.rate).toBe(2800);
     expect(component.isDropdownOpen()).toBe(false);
   });
 });

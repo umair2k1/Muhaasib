@@ -82,7 +82,7 @@ public class BranchTransferTests : IAsyncLifetime
         typeof(Branch).GetProperty(nameof(Branch.Id))!.SetValue(branchC, _branchCId);
         db.Branches.Add(branchC);
 
-        var product = Product.Create(_tenantId, "Transfer Phone", ProductCategory.NewPhone, 80000m, 70000m, 18m, "85171300");
+        var product = Product.Create(_tenantId, "Transfer Cooker", "Pressure Cooker", 8000m, 6000m, 18m, "76151011");
         db.Products.Add(product);
         _prodPhoneId = product.Id;
 

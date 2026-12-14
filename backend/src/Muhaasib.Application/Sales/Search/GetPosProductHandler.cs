@@ -77,7 +77,6 @@ public class GetPosProductHandler : IRequestHandler<GetPosProductQuery, PosProdu
             product.SellPrice,
             product.GstRate,
             product.HsnCode,
-            product.IsMarginScheme,
             stockQty,
             stockStatus,
             availableImeis.AsReadOnly());

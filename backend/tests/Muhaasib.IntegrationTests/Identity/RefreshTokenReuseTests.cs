@@ -88,14 +88,14 @@ public class RefreshTokenReuseTests : IAsyncLifetime
     private static string ExtractRawRefreshToken(HttpResponseMessage response)
     {
         response.Headers.TryGetValues("Set-Cookie", out var cookies).Should().BeTrue();
-        var cookieHeader = cookies!.First(c => c.StartsWith("storeos_refresh_token="));
-        return cookieHeader.Split(';')[0].Substring("storeos_refresh_token=".Length);
+        var cookieHeader = cookies!.First(c => c.StartsWith("muhaasib_refresh_token="));
+        return cookieHeader.Split(';')[0].Substring("muhaasib_refresh_token=".Length);
     }
 
     private HttpRequestMessage CreateRefreshRequest(string rawToken)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
-        request.Headers.Add("Cookie", $"storeos_refresh_token={rawToken}");
+        request.Headers.Add("Cookie", $"muhaasib_refresh_token={rawToken}");
         return request;
     }
 

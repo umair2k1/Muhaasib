@@ -5,7 +5,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import { ExportsComponent } from './exports.component';
-import { ExportsClient } from '../../core/api/generated-client';
+import { ExportsClient, InventoryClient } from '../../core/api/generated-client';
 import type { FileResponse } from '../../core/api/generated-client';
 import { ToastService } from '../../shared/services/toast.service';
 
@@ -13,6 +13,7 @@ describe('ExportsComponent', () => {
   let fixture: ComponentFixture<ExportsComponent>;
   let component: ExportsComponent;
   let exportsClient: ExportsClient;
+  let inventoryClient: InventoryClient;
 
   function createFileResponse(payload: unknown, fileName = 'export.csv'): FileResponse {
     const text = typeof payload === 'string' ? payload : JSON.stringify(payload);
@@ -32,6 +33,7 @@ describe('ExportsComponent', () => {
         provideHttpClientTesting(),
         provideRouter([]),
         ExportsClient,
+        InventoryClient,
         {
           provide: ToastService,
           useValue: {
@@ -45,9 +47,13 @@ describe('ExportsComponent', () => {
     }).compileComponents();
 
     exportsClient = TestBed.inject(ExportsClient);
+    inventoryClient = TestBed.inject(InventoryClient);
 
+    vi.spyOn(inventoryClient, 'categories').mockReturnValue(
+      of(['Pressure Cooker', 'Mixer Grinder', 'Kitchen Accessories'])
+    );
     vi.spyOn(exportsClient, 'exportInventory').mockReturnValue(
-      of(createFileResponse('SKU,Name,Stock\n1,Phone,5', 'inventory.csv'))
+      of(createFileResponse('SKU,Name,Stock\n1,Cooker,5', 'inventory.csv'))
     );
     vi.spyOn(exportsClient, 'exportGstr1').mockReturnValue(
       of(createFileResponse('Invoice,GSTIN,Taxable\nINV-1,29AAAAA,1000', 'gstr1.csv'))
@@ -59,19 +65,21 @@ describe('ExportsComponent', () => {
 
   it('triggers inventory export endpoint with selected categories and csv format', async () => {
     fixture.detectChanges();
+    await fixture.whenStable();
 
-    // Default categories are ['MobilePhone', 'Accessory']
-    expect(component.selectedCategories()).toEqual(['MobilePhone', 'Accessory']);
+    // Default selection is empty (exports all categories)
+    expect(component.selectedCategories()).toEqual([]);
+    expect(component.availableCategories()).toEqual(['Pressure Cooker', 'Mixer Grinder', 'Kitchen Accessories']);
 
-    // Toggle 'Tablet' into selection
-    component.toggleCategory('Tablet');
-    expect(component.selectedCategories()).toContain('Tablet');
+    // Toggle 'Pressure Cooker' into selection
+    component.toggleCategory('Pressure Cooker');
+    expect(component.selectedCategories()).toContain('Pressure Cooker');
 
     // Trigger download
     await component.downloadInventoryExport();
 
     expect(exportsClient.exportInventory).toHaveBeenCalledWith(
-      ['MobilePhone', 'Accessory', 'Tablet'],
+      ['Pressure Cooker'],
       null,
       'csv'
     );
@@ -92,13 +100,13 @@ describe('ExportsComponent', () => {
     );
   });
 
-  it('triggers inventory export endpoint with selected categories and pdf format', async () => {
+  it('triggers inventory export endpoint with all categories (null) and pdf format by default', async () => {
     fixture.detectChanges();
 
     await component.downloadInventoryPdf();
 
     expect(exportsClient.exportInventory).toHaveBeenCalledWith(
-      ['MobilePhone', 'Accessory'],
+      null,
       null,
       'pdf'
     );

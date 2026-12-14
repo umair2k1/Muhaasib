@@ -46,7 +46,7 @@ public class SellImeiServiceTests : IAsyncLifetime
         typeof(Branch).GetProperty(nameof(Branch.Id))!.SetValue(branch2, _branch2Id);
         db.Branches.Add(branch2);
 
-        var product = Product.Create(_tenantId, "Sell Test Phone", ProductCategory.NewPhone, 70000m, 60000m, 18m, "85171300");
+        var product = Product.Create(_tenantId, "Sell Test Cooker", "Pressure Cooker", 7000m, 6000m, 18m, "76151011");
         db.Products.Add(product);
         _productId = product.Id;
 

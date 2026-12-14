@@ -9,7 +9,6 @@ public record ResolvedCartLine(
     decimal? PurchasePriceSnapshot,
     string? HsnCode,
     decimal GstRate,
-    bool IsMarginScheme,
     bool IsGift,
     string? Imei,
     Guid? ImeiRowId,

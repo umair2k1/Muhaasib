@@ -8,7 +8,6 @@ public record ProductDto(
     decimal PurchasePrice,
     decimal GstRate,
     bool IsTaxable,
-    bool IsMarginScheme,
     string? HsnCode,
     string? Description,
     bool IsActive);

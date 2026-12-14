@@ -102,7 +102,7 @@ public class PdfEndpointsTests : IAsyncLifetime
         db.Settings.Add(setting);
 
         // 5. Seed Sale on Branch A (With shop_profile setting)
-        var prodA = Product.Create(_tenantId, "Flagship Phone", ProductCategory.NewPhone, 50000m, 40000m, 18m, "8517");
+        var prodA = Product.Create(_tenantId, "Flagship Cooker", "Pressure Cooker", 50000m, 40000m, 18m, "7615");
         db.Products.Add(prodA);
 
         var saleA = Sale.CreateTaxInvoice(
@@ -110,12 +110,11 @@ public class PdfEndpointsTests : IAsyncLifetime
             customerId: null, customerName: "Rajesh Sharma", customerGstin: "29AABCU9603R1ZM",
             totalTaxable: 42372.88m, totalCgst: 3813.56m, totalSgst: 3813.56m, grandTotal: 50000m,
             discount: 0m, amountPaid: 50000m, paymentMode: PaymentMode.Cash,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Sale A Description",
+            giftDetailsJson: null, description: "Sale A Description",
             createdBy: _userId);
         saleA.AddItem(SaleItem.Create(
-            _tenantId, saleA.Id, prodA.Id, "Flagship Phone", ProductCategory.NewPhone,
-            1, 50000m, 40000m, "8517", false, false, 42372.88m, 3813.56m, 3813.56m, "354455667788990"));
+            _tenantId, saleA.Id, prodA.Id, "Flagship Cooker", "Pressure Cooker",
+            1, 50000m, 40000m, "7615", false, 42372.88m, 3813.56m, 3813.56m, "354455667788990"));
         db.Sales.Add(saleA);
         _saleWithSettingId = saleA.Id;
 
@@ -125,12 +124,11 @@ public class PdfEndpointsTests : IAsyncLifetime
             customerId: null, customerName: "Walk-in Guest", customerGstin: null,
             totalTaxable: 42372.88m, totalCgst: 3813.56m, totalSgst: 3813.56m, grandTotal: 50000m,
             discount: 0m, amountPaid: 50000m, paymentMode: PaymentMode.UPI,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Sale B Description",
+            giftDetailsJson: null, description: "Sale B Description",
             createdBy: _userId);
         saleB.AddItem(SaleItem.Create(
-            _tenantId, saleB.Id, prodA.Id, "Flagship Phone", ProductCategory.NewPhone,
-            1, 50000m, 40000m, "8517", false, false, 42372.88m, 3813.56m, 3813.56m, null));
+            _tenantId, saleB.Id, prodA.Id, "Flagship Cooker", "Pressure Cooker",
+            1, 50000m, 40000m, "7615", false, 42372.88m, 3813.56m, 3813.56m, null));
         db.Sales.Add(saleB);
         _saleWithoutSettingId = saleB.Id;
 

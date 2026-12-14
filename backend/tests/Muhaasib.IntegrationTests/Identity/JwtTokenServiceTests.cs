@@ -44,8 +44,8 @@ public class JwtTokenServiceTests : IClassFixture<WebApplicationFactory<Program>
         var handler = new JwtSecurityTokenHandler();
         var jwtToken = handler.ReadJwtToken(tokenString);
 
-        jwtToken.Issuer.Should().Be("storeos-cloud");
-        jwtToken.Audiences.Should().Contain("storeos-cloud-clients");
+        jwtToken.Issuer.Should().Be("muhaasib-cloud");
+        jwtToken.Audiences.Should().Contain("muhaasib-cloud-clients");
 
         jwtToken.Claims.First(c => c.Type == "sub").Value.Should().Be(userId.ToString());
         jwtToken.Claims.First(c => c.Type == "tenant_id").Value.Should().Be(tenantId.ToString());
@@ -136,7 +136,7 @@ public class JwtTokenServiceTests : IClassFixture<WebApplicationFactory<Program>
         // Sign token with an untrusted key
         var untrustedKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes("untrusted-signing-key-not-matching-configuration-32b!!"));
         var creds = new SigningCredentials(untrustedKey, SecurityAlgorithms.HmacSha256);
-        var jwt = new JwtSecurityToken("storeos-cloud", "storeos-cloud-clients",
+        var jwt = new JwtSecurityToken("muhaasib-cloud", "muhaasib-cloud-clients",
             new[] { new Claim("sub", Guid.NewGuid().ToString()) },
             expires: DateTime.UtcNow.AddMinutes(15), signingCredentials: creds);
         var tamperedToken = new JwtSecurityTokenHandler().WriteToken(jwt);

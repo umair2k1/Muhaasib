@@ -94,9 +94,9 @@ public class InventoryExportTests : IAsyncLifetime
         db.UserRoleAssignments.Add(UserRoleAssignment.Create(_cashierUserId, _cashierRoleId, _branchId));
         db.UserBranches.Add(UserBranch.Create(_cashierUserId, _branchId, isDefault: true));
 
-        // 4. Products & Stock & IMEIs
-        // Prod 1: New Phone with 12 in-stock IMEIs
-        var prodNew = Product.Create(_tenantId, "Flagship Phone 16", ProductCategory.NewPhone, 100000m, 80000m, 18m, "8517");
+        // 4. Products & Stock & Serials
+        // Prod 1: Pressure Cooker with 12 in-stock serials
+        var prodNew = Product.Create(_tenantId, "Flagship Cooker 5L", "Pressure Cooker", 100000m, 80000m, 18m, "7615");
         db.Products.Add(prodNew);
 
         var invNew = BranchInventory.Create(_tenantId, _branchId, prodNew.Id);
@@ -110,8 +110,8 @@ public class InventoryExportTests : IAsyncLifetime
             db.InventoryImeis.Add(imei);
         }
 
-        // Prod 2: Used Phone with 3 in-stock IMEIs
-        var prodUsed = Product.Create(_tenantId, "Pre-owned Phone X", ProductCategory.UsedPhone, 30000m, 20000m, 18m, "8517");
+        // Prod 2: Mixer Grinder with 3 in-stock serials
+        var prodUsed = Product.Create(_tenantId, "Heavy Grinder X", "Mixer Grinder", 30000m, 20000m, 18m, "8509");
         db.Products.Add(prodUsed);
 
         var invUsed = BranchInventory.Create(_tenantId, _branchId, prodUsed.Id);
@@ -125,8 +125,8 @@ public class InventoryExportTests : IAsyncLifetime
             db.InventoryImeis.Add(imei);
         }
 
-        // Prod 3: Accessory with supplier
-        var prodAcc = Product.Create(_tenantId, "Case Cover Armor", ProductCategory.Accessory, 1000m, 300m, 18m, "8544");
+        // Prod 3: Kitchen Accessories with supplier
+        var prodAcc = Product.Create(_tenantId, "Steel Serving Set", "Kitchen Accessories", 1000m, 300m, 18m, "7323");
         db.Products.Add(prodAcc);
 
         var invAcc = BranchInventory.Create(_tenantId, _branchId, prodAcc.Id);
@@ -206,36 +206,36 @@ public class InventoryExportTests : IAsyncLifetime
     [Fact]
     public async Task InventoryExport_AllThreeCategories_ReturnsPhysicalItems()
     {
-        var query = "categories=NewPhone&categories=UsedPhone&categories=Accessory";
+        var query = "categories=Pressure%20Cooker&categories=Mixer%20Grinder&categories=Kitchen%20Accessories";
         var export = await GetExportJsonAsync(query);
 
         export.PhysicalItems.Should().NotBeEmpty();
-        export.PhysicalItems.Select(x => x.Item).Should().Contain(new[] { "Flagship Phone 16", "Pre-owned Phone X", "Case Cover Armor" });
+        export.PhysicalItems.Select(x => x.Item).Should().Contain(new[] { "Flagship Cooker 5L", "Heavy Grinder X", "Steel Serving Set" });
     }
 
     [Fact]
     public async Task InventoryExport_ImeiSummary_TruncatesWithPlusMoreForOver10Imeis()
     {
         // (c) an IMEI-tracked item's ImeiSummary correctly summarizes/truncates for a product with more than 10 active IMEIs
-        var export = await GetExportJsonAsync("categories=NewPhone&categories=UsedPhone");
+        var export = await GetExportJsonAsync("categories=Pressure%20Cooker&categories=Mixer%20Grinder");
 
-        var flagship = export.PhysicalItems.First(p => p.Item == "Flagship Phone 16");
+        var flagship = export.PhysicalItems.First(p => p.Item == "Flagship Cooker 5L");
         flagship.ImeiSummary.Should().NotBeNull();
         flagship.ImeiSummary.Should().Be("IMEI0001, IMEI0002, IMEI0003, IMEI0004, IMEI0005, IMEI0006, IMEI0007, IMEI0008, IMEI0009, IMEI0010, +2 more");
 
-        var used = export.PhysicalItems.First(p => p.Item == "Pre-owned Phone X");
+        var used = export.PhysicalItems.First(p => p.Item == "Heavy Grinder X");
         used.ImeiSummary.Should().Be("USED001, USED002, USED003");
     }
 
     [Fact]
     public async Task InventoryExport_SubsetOfCategories_ReturnsOnlyRequestedCategory()
     {
-        // (d) requesting a subset of categories (e.g. just ["Accessory"]) returns only that category's physical items
-        var export = await GetExportJsonAsync("categories=Accessory");
+        // (d) requesting a subset of categories returns only that category's items
+        var export = await GetExportJsonAsync("categories=Kitchen%20Accessories");
 
         export.PhysicalItems.Should().NotBeEmpty();
-        export.PhysicalItems.Should().OnlyContain(p => p.Category == ProductCategory.Accessory);
-        export.PhysicalItems.Should().Contain(p => p.Item == "Case Cover Armor" && p.Supplier == "Global Acc Ltd");
+        export.PhysicalItems.Should().OnlyContain(p => p.Category == "Kitchen Accessories");
+        export.PhysicalItems.Should().Contain(p => p.Item == "Steel Serving Set" && p.Supplier == "Global Acc Ltd");
     }
 
     [Fact]
@@ -263,16 +263,16 @@ public class InventoryExportTests : IAsyncLifetime
         var csvText = Encoding.UTF8.GetString(bytes[3..]);
         csvText.Should().Contain("Item,Category,Qty,PurchasePrice,SellPrice,GstRate,Hsn,Supplier,ImeiCount");
         csvText.Should().NotContain("Service,Description,ServiceCharge,Taxable,GstRate,Sac");
-        csvText.Should().Contain("Flagship Phone 16");
-        csvText.Should().Contain("Pre-owned Phone X");
-        csvText.Should().Contain("Case Cover Armor");
+        csvText.Should().Contain("Flagship Cooker 5L");
+        csvText.Should().Contain("Heavy Grinder X");
+        csvText.Should().Contain("Steel Serving Set");
     }
 
     [Fact]
     public async Task InventoryExport_CallerLackingPermission_HidesPurchasePrice()
     {
         // Hide PurchasePrice when caller lacks inventory:cost:view
-        var export = await GetExportJsonAsync("categories=NewPhone", asManager: false);
+        var export = await GetExportJsonAsync("categories=Pressure%20Cooker", asManager: false);
 
         export.PhysicalItems.Should().NotBeEmpty();
         export.PhysicalItems.Should().OnlyContain(p => p.PurchasePrice == 0m);

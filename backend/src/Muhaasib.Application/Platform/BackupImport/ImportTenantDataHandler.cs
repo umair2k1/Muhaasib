@@ -167,7 +167,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             var productEntities = productDtos.Select(p => Product.Rehydrate(
                 p.Id, p.TenantId, p.Name, p.Category, p.SellPrice, p.PurchasePrice, p.GstRate,
-                p.IsTaxable, p.IsMarginScheme, p.HsnCode, p.Description, p.IsActive, p.CreatedAt
+                p.IsTaxable, p.HsnCode, p.Description, p.IsActive, p.CreatedAt
             )).ToList();
             await _db.Set<Product>().AddRangeAsync(productEntities, ct);
             counts["products"] = productEntities.Count;
@@ -241,8 +241,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 s.Id, s.TenantId, s.BranchId, s.InvoiceNumber, s.InvoiceType, s.SaleDate,
                 s.CustomerId, s.CustomerName, s.CustomerGstin, s.TotalTaxable, s.TotalCgst,
                 s.TotalSgst, s.GrandTotal, s.Discount, s.AmountPaid, s.Status, s.PaymentMode,
-                s.FinanceProvider, s.FinancerName, s.DownPayment, s.EmiDetailsJson, s.GiftDetailsJson,
-                s.Description, s.Irn, s.IrnAckNo, s.IrnQrData, s.CreatedBy,
+                s.GiftDetailsJson, s.Description, s.Irn, s.IrnAckNo, s.IrnQrData, s.CreatedBy,
                 s.CreatedAt, s.ConvertedFromEstimateId, s.LinkedTaxInvoiceId
             )).ToList();
             await _db.Set<Sale>().AddRangeAsync(saleEntities, ct);
@@ -256,7 +255,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             var saleItemEntities = saleItemDtos.Select(si => SaleItem.Rehydrate(
                 si.Id, si.TenantId, si.SaleId, si.ProductId, si.ItemName, si.Category,
                 si.Qty, si.PricePerUnit, si.PurchasePriceSnapshot, si.HsnSnapshot,
-                si.IsMarginScheme, si.IsGift, si.Taxable, si.Cgst, si.Sgst, si.Imei
+                si.IsGift, si.Taxable, si.Cgst, si.Sgst, si.Imei
             )).ToList();
             await _db.Set<SaleItem>().AddRangeAsync(saleItemEntities, ct);
             counts["sale_items"] = saleItemEntities.Count;

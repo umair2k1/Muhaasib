@@ -18,7 +18,6 @@ export interface CartItem {
   stockQty?: number;
   qty: number;
   imei?: string;
-  useMarginScheme: boolean;
   isGift: boolean;
   overridePricePerUnit?: number;
 }
@@ -50,7 +49,6 @@ export class CartStateService {
 
   addItem(product: CartProductInput, imei?: string, isGift = false): void {
     const currentItems = this.items();
-    const isUsedPhone = product.category === 'UsedPhone';
 
     // Rule: IMEI-bearing lines are ALWAYS quantity 1 and NEVER merge with any other line
     if (imei && imei.trim().length > 0) {
@@ -63,7 +61,6 @@ export class CartStateService {
         stockQty: product.stockQty,
         qty: 1,
         imei: imei.trim(),
-        useMarginScheme: isUsedPhone,
         isGift,
         overridePricePerUnit: undefined
       };
@@ -105,7 +102,6 @@ export class CartStateService {
       stockQty: product.stockQty,
       qty: 1,
       imei: undefined,
-      useMarginScheme: isUsedPhone,
       isGift,
       overridePricePerUnit: undefined
     };
@@ -167,24 +163,6 @@ export class CartStateService {
     if (this.selectedItemId() === id) {
       this.selectedItemId.set(updated.length > 0 ? updated[0].id : null);
     }
-  }
-
-  setMarginScheme(id: string, useMargin: boolean): void {
-    const current = this.items();
-    const index = current.findIndex(i => i.id === id);
-    if (index === -1) {
-      return;
-    }
-
-    const item = current[index];
-    // Rule: Setting margin scheme on a non-UsedPhone line is rejected/ignored
-    if (item.category !== 'UsedPhone') {
-      return;
-    }
-
-    const updated = [...current];
-    updated[index] = { ...item, useMarginScheme: useMargin };
-    this.items.set(updated);
   }
 
   setGift(id: string, isGift: boolean): void {

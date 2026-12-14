@@ -41,8 +41,6 @@ public class InvoicePdfRendererTests
             AmountPaid: 120000m,
             Balance: 0m,
             PaymentMode: "Cash",
-            FinanceProvider: "Bajaj Finserv",
-            FinancerName: "Bajaj",
             Description: "Retail Sale",
             IrnDisplay: null,
             IrnQrDataUrl: null
@@ -84,8 +82,6 @@ public class InvoicePdfRendererTests
             AmountPaid: 100m,
             Balance: 0m,
             PaymentMode: null,
-            FinanceProvider: null,
-            FinancerName: null,
             Description: null,
             IrnDisplay: null,
             IrnQrDataUrl: null
@@ -130,18 +126,16 @@ public class InvoicePdfRendererTests
             AmountPaid: 500m,
             Balance: 0m,
             PaymentMode: "Cash",
-            FinanceProvider: null,
-            FinancerName: null,
             Description: null,
             IrnDisplay: null,
             IrnQrDataUrl: null
         );
 
         var multiLineDto = new InvoicePdfDto(
-            ShopName: "Mobile Planet",
+            ShopName: "Kitchen Planet",
             ShopAddress: "Koramangala, Bangalore",
             ShopPhone: "9876543210",
-            ShopEmail: "info@mobileplanet.com",
+            ShopEmail: "info@kitchenplanet.com",
             ShopGstin: "29ABCDE1234F1Z5",
             InvoiceNumber: "INV-0004",
             InvoiceType: "Tax Invoice",
@@ -150,9 +144,9 @@ public class InvoicePdfRendererTests
             CustomerGstin: "29AABCU9603R1ZM",
             Lines: new List<InvoicePdfLineDto>
             {
-                new("Flagship Phone", "8517", 1, 80000m, 67796.61m, 6101.695m, 6101.695m, "990011223344556", false),
-                new("Free Bluetooth Headset", "8518", 1, 0m, 0m, 0m, 0m, null, true),
-                new("Adapter Fast Charger", "8504", 1, 2000m, 1694.92m, 152.54m, 152.54m, null, false)
+                new("Prestige Cooker", "7615", 1, 80000m, 67796.61m, 6101.695m, 6101.695m, "990011223344556", false),
+                new("Free Serving Spoon Set", "7323", 1, 0m, 0m, 0m, 0m, null, true),
+                new("Stainless Frypan", "7323", 1, 2000m, 1694.92m, 152.54m, 152.54m, null, false)
             },
             TotalTaxable: 69491.53m,
             TotalCgst: 6254.235m,
@@ -162,8 +156,6 @@ public class InvoicePdfRendererTests
             AmountPaid: 82000m,
             Balance: 0m,
             PaymentMode: "Card",
-            FinanceProvider: null,
-            FinancerName: null,
             Description: null,
             IrnDisplay: null,
             IrnQrDataUrl: null
@@ -182,7 +174,7 @@ public class InvoicePdfRendererTests
     }
 
     [Fact]
-    public void Render_WithCustomLogoAndFinancingDetails_SucceedsAndProducesValidPdf()
+    public void Render_WithCustomLogoAndRemarks_SucceedsAndProducesValidPdf()
     {
         var renderer = new InvoicePdfRenderer();
 
@@ -192,10 +184,10 @@ public class InvoicePdfRendererTests
         var logoBytes = ms.ToArray();
 
         var dto = new InvoicePdfDto(
-            ShopName: "Apex Electronics & Gadgets",
+            ShopName: "Apex Kitchen & Home",
             ShopAddress: "45 Commercial Road, Indiranagar, Bangalore",
             ShopPhone: "9876501234",
-            ShopEmail: "info@apexelectronics.in",
+            ShopEmail: "info@apexkitchen.in",
             ShopGstin: "29AAAAA0000A1Z5",
             InvoiceNumber: "INV-APEX-0099",
             InvoiceType: "Tax Invoice",
@@ -204,26 +196,22 @@ public class InvoicePdfRendererTests
             CustomerGstin: "29BBBBB1111B1Z2",
             Lines: new List<InvoicePdfLineDto>
             {
-                new("OnePlus 12 5G", "8517", 1, 64999m, 55083.90m, 4957.55m, 4957.55m, "359911223344556", false, false, "MobilePhone"),
-                new("Wireless Earbuds 2 Pro", "8518", 1, 4999m, 4236.44m, 381.28m, 381.28m, null, false, false, "Accessory")
+                new("Preethi Zodiac 750W", "8509", 1, 8490m, 7194.92m, 647.54m, 647.54m, "359911223344556", false, "Mixer Grinder"),
+                new("Thermosteel Flask", "9617", 1, 999m, 846.61m, 76.20m, 76.19m, null, false, "Kitchen Accessories")
             },
-            TotalTaxable: 59320.34m,
-            TotalCgst: 5338.83m,
-            TotalSgst: 5338.83m,
-            Discount: 1000m,
-            GrandTotal: 68998m,
-            AmountPaid: 20000m,
-            Balance: 48998m,
+            TotalTaxable: 8041.53m,
+            TotalCgst: 723.74m,
+            TotalSgst: 723.73m,
+            Discount: 0m,
+            GrandTotal: 9489m,
+            AmountPaid: 5000m,
+            Balance: 4489m,
             PaymentMode: "Credit",
-            FinanceProvider: "HDFC Consumer Finance",
-            FinancerName: "HDFC",
-            Description: "6-month no-cost EMI arrangement",
+            Description: "Standard retail credit invoice",
             IrnDisplay: null,
             IrnQrDataUrl: null,
             LogoBytes: logoBytes,
-            CustomerPhone: "9887766554",
-            DownPayment: 20000m,
-            EmiDetails: "6 x ₹8,166/month"
+            CustomerPhone: "9887766554"
         );
 
         var bytes = renderer.Render(dto);

@@ -31,7 +31,7 @@ describe('ShellComponent', () => {
   it('updates document title reactively when tenant or branch branding signals change', () => {
     // Initial state: default store values
     fixture.detectChanges();
-    expect(titleService.getTitle()).toBe('StoreOS');
+    expect(titleService.getTitle()).toBe('Muhaasib');
 
     // Update tenant name
     brandingStore.setBranding({ tenantName: 'Apex Electronics' });

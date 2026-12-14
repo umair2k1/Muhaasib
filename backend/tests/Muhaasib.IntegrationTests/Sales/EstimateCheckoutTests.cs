@@ -52,8 +52,8 @@ public class EstimateCheckoutTests : IAsyncLifetime
         typeof(Branch).GetProperty(nameof(Branch.Id))!.SetValue(branch, _branchId);
         db.Branches.Add(branch);
 
-        // 1. Phone with 1 InStock unit and 1 IMEI
-        var phone = Product.Create(_tenantId, "Flagship Phone", ProductCategory.NewPhone, 80000m, 60000m, 18m, "85171300");
+        // 1. Serialized product with 1 InStock unit and 1 IMEI/serial
+        var phone = Product.Create(_tenantId, "Smart Induction Hub", "Cookware", 80000m, 60000m, 18m, "85166000");
         db.Products.Add(phone);
         _phoneProductId = phone.Id;
 
@@ -66,8 +66,8 @@ public class EstimateCheckoutTests : IAsyncLifetime
             PhoneImei, DateOnly.FromDateTime(DateTime.UtcNow), 60000m);
         db.InventoryImeis.Add(imei);
 
-        // 2. Accessory with 10 InStock units
-        var accessory = Product.Create(_tenantId, "Wireless Mouse", ProductCategory.Accessory, 1500m, 600m, 18m, "84716070");
+        // 2. Non-serialized accessory with 10 InStock units
+        var accessory = Product.Create(_tenantId, "Steel Lid Set", "Kitchen Accessories", 1500m, 600m, 18m, "73239390");
         db.Products.Add(accessory);
         _accessoryProductId = accessory.Id;
 
@@ -173,15 +173,14 @@ public class EstimateCheckoutTests : IAsyncLifetime
             var command = new CheckoutCommand(
                 Lines: new List<CheckoutCartLine>
                 {
-                    new(_accessoryProductId, 3, null, false, false, null),
-                    new(_phoneProductId, 1, PhoneImei, false, false, null)
+                    new(_accessoryProductId, 3, null, false, null),
+                    new(_phoneProductId, 1, PhoneImei, false, null)
                 },
                 CustomerId: null,
                 WalkInCustomerName: "Estimate Prospect",
                 InvoiceDiscount: 0m,
                 InvoiceType: InvoiceType.Estimate,
                 Payments: new List<CheckoutPayment>(),
-                Finance: null,
                 Description: "Quotation only"
             )
             { IdempotencyKey = Guid.NewGuid().ToString() };
@@ -220,14 +219,13 @@ public class EstimateCheckoutTests : IAsyncLifetime
             var command = new CheckoutCommand(
                 Lines: new List<CheckoutCartLine>
                 {
-                    new(_accessoryProductId, 2, null, false, false, null) // 3000 INR
+                    new(_accessoryProductId, 2, null, false, null) // 3000 INR
                 },
                 CustomerId: _customerId,
                 WalkInCustomerName: null,
                 InvoiceDiscount: 0m,
                 InvoiceType: InvoiceType.Estimate,
                 Payments: new List<CheckoutPayment>(),
-                Finance: null,
                 Description: "Customer quote"
             )
             { IdempotencyKey = Guid.NewGuid().ToString() };
@@ -257,14 +255,13 @@ public class EstimateCheckoutTests : IAsyncLifetime
             var command = new CheckoutCommand(
                 Lines: new List<CheckoutCartLine>
                 {
-                    new(_phoneProductId, 1, PhoneImei, false, false, null) // 80000 INR
+                    new(_phoneProductId, 1, PhoneImei, false, null) // 80000 INR
                 },
                 CustomerId: _customerId,
                 WalkInCustomerName: null,
                 InvoiceDiscount: 0m,
                 InvoiceType: InvoiceType.Estimate,
                 Payments: new List<CheckoutPayment>(),
-                Finance: null,
                 Description: "Over-limit quotation"
             )
             { IdempotencyKey = Guid.NewGuid().ToString() };
@@ -282,13 +279,12 @@ public class EstimateCheckoutTests : IAsyncLifetime
         {
             // 1. Create an Estimate
             var estCommand = new CheckoutCommand(
-                Lines: new List<CheckoutCartLine> { new(_accessoryProductId, 1, null, false, false, null) },
+                Lines: new List<CheckoutCartLine> { new(_accessoryProductId, 1, null, false, null) },
                 CustomerId: null,
                 WalkInCustomerName: "Estimate First",
                 InvoiceDiscount: 0m,
                 InvoiceType: InvoiceType.Estimate,
                 Payments: new List<CheckoutPayment>(),
-                Finance: null,
                 Description: "Est 1"
             )
             { IdempotencyKey = Guid.NewGuid().ToString() };
@@ -298,13 +294,12 @@ public class EstimateCheckoutTests : IAsyncLifetime
 
             // 2. Create a Tax Invoice
             var taxCommand = new CheckoutCommand(
-                Lines: new List<CheckoutCartLine> { new(_accessoryProductId, 1, null, false, false, null) },
+                Lines: new List<CheckoutCartLine> { new(_accessoryProductId, 1, null, false, null) },
                 CustomerId: null,
                 WalkInCustomerName: "Tax Second",
                 InvoiceDiscount: 0m,
                 InvoiceType: InvoiceType.TaxInvoice,
                 Payments: new List<CheckoutPayment> { new(PaymentMode.Cash, 1500m) },
-                Finance: null,
                 Description: "Tax 1"
             )
             { IdempotencyKey = Guid.NewGuid().ToString() };

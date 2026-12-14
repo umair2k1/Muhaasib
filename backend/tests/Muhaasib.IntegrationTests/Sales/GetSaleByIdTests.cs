@@ -97,11 +97,11 @@ public class GetSaleByIdTests : IAsyncLifetime
         db.UserRoleAssignments.Add(UserRoleAssignment.Create(_cashierAUserId, _cashierARoleId, _branchA1Id));
 
         // Products for Tenant A
-        var prod1 = Product.Create(_tenantAId, "USB Cable", ProductCategory.Accessory, 500m, 200m, 18m, "8544");
+        var prod1 = Product.Create(_tenantAId, "Steel Serving Spoon", "Kitchen Accessories", 500m, 200m, 18m, "7323");
         db.Products.Add(prod1);
         _prod1Id = prod1.Id;
 
-        var prod2 = Product.Create(_tenantAId, "Power Adapter", ProductCategory.Accessory, 1000m, 500m, 18m, "8504");
+        var prod2 = Product.Create(_tenantAId, "Non-Stick Frypan", "Cookware", 1000m, 500m, 18m, "7615");
         db.Products.Add(prod2);
         _prod2Id = prod2.Id;
 
@@ -119,8 +119,8 @@ public class GetSaleByIdTests : IAsyncLifetime
             _tenantAId, _branchA2Id, "INV-A2-001", DateTimeOffset.UtcNow,
             null, "Branch 2 Customer", null,
             1000m, 90m, 90m, 1180m, 0m, 1180m,
-            PaymentMode.Cash, null, null, null, null, null, "Branch A2 Sale", _cashierAUserId);
-        saleA2.AddItem(SaleItem.Create(_tenantAId, saleA2.Id, _prod1Id, "USB Cable", "Accessory", 2, 500m, 200m, "8544", false, false, 1000m, 90m, 90m, null));
+            PaymentMode.Cash, null, "Branch A2 Sale", _cashierAUserId);
+        saleA2.AddItem(SaleItem.Create(_tenantAId, saleA2.Id, _prod1Id, "Steel Serving Spoon", "Kitchen Accessories", 2, 500m, 200m, "7323", false, 1000m, 90m, 90m, null));
         db.Sales.Add(saleA2);
         _saleBranchA2Id = saleA2.Id;
 
@@ -138,8 +138,8 @@ public class GetSaleByIdTests : IAsyncLifetime
             _tenantBId, _branchBId, "INV-B-001", DateTimeOffset.UtcNow,
             null, "Tenant B Customer", null,
             500m, 45m, 45m, 590m, 0m, 590m,
-            PaymentMode.Cash, null, null, null, null, null, "Tenant B Sale", Guid.NewGuid());
-        saleB.AddItem(SaleItem.Create(_tenantBId, saleB.Id, null, "Other Item", "Other", 1, 500m, 250m, "9999", false, false, 500m, 45m, 45m, null));
+            PaymentMode.Cash, null, "Tenant B Sale", Guid.NewGuid());
+        saleB.AddItem(SaleItem.Create(_tenantBId, saleB.Id, null, "Other Item", "Other", 1, 500m, 250m, "9999", false, 500m, 45m, 45m, null));
         db.Sales.Add(saleB);
         _saleTenantBId = saleB.Id;
 
@@ -201,8 +201,8 @@ public class GetSaleByIdTests : IAsyncLifetime
         var checkoutCommand = new CheckoutCommand(
             Lines: new List<CheckoutCartLine>
             {
-                new(_prod1Id, 2, null, false, false, null),
-                new(_prod2Id, 1, null, false, false, null)
+                new(_prod1Id, 2, null, false, null),
+                new(_prod2Id, 1, null, false, null)
             },
             CustomerId: null,
             WalkInCustomerName: "Dr. Gregory House",
@@ -213,8 +213,7 @@ public class GetSaleByIdTests : IAsyncLifetime
                 new(PaymentMode.Cash, 1000m),
                 new(PaymentMode.UPI, 900m)
             },
-            Finance: null,
-            Description: "Walk-in accessory bundle"
+            Description: "Walk-in kitchenware bundle"
         );
 
         var checkoutReq = new HttpRequestMessage(HttpMethod.Post, "/api/pos/checkout")
@@ -247,12 +246,12 @@ public class GetSaleByIdTests : IAsyncLifetime
         dto.GrandTotal.Should().Be(1900m);
         dto.Balance.Should().Be(0m);
         dto.Status.Should().Be(SaleStatus.Active);
-        dto.Description.Should().Be("Walk-in accessory bundle");
+        dto.Description.Should().Be("Walk-in kitchenware bundle");
 
         // Items verification
         dto.Items.Should().HaveCount(2);
-        dto.Items.Should().Contain(i => i.ItemName == "USB Cable" && i.Qty == 2);
-        dto.Items.Should().Contain(i => i.ItemName == "Power Adapter" && i.Qty == 1);
+        dto.Items.Should().Contain(i => i.ItemName == "Steel Serving Spoon" && i.Qty == 2);
+        dto.Items.Should().Contain(i => i.ItemName == "Non-Stick Frypan" && i.Qty == 1);
 
         // Payments verification
         dto.Payments.Should().HaveCount(2);
@@ -304,7 +303,7 @@ public class GetSaleByIdTests : IAsyncLifetime
         {
             lines = new[]
             {
-                new { productId = _prod1Id, qty = 1, imei = (string?)null, useMarginScheme = false, isGift = false, overridePricePerUnit = (decimal?)null }
+                new { productId = _prod1Id, qty = 1, imei = (string?)null, isGift = false, overridePricePerUnit = (decimal?)null }
             },
             customerId = (Guid?)null,
             walkInCustomerName = "Estimate Buyer",

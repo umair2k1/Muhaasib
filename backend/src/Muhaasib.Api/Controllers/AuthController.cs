@@ -49,7 +49,7 @@ public class AuthController : ControllerBase
 
         var result = await _mediator.Send(command, ct);
 
-        Response.Cookies.Append("storeos_refresh_token", result.RawRefreshToken, new CookieOptions
+        Response.Cookies.Append("muhaasib_refresh_token", result.RawRefreshToken, new CookieOptions
         {
             HttpOnly = true,
             Secure = true,
@@ -110,14 +110,14 @@ public class AuthController : ControllerBase
     [AllowAnonymous]
     public async Task<IActionResult> Refresh(CancellationToken ct)
     {
-        if (!Request.Cookies.TryGetValue("storeos_refresh_token", out var rawToken) || string.IsNullOrEmpty(rawToken))
+        if (!Request.Cookies.TryGetValue("muhaasib_refresh_token", out var rawToken) || string.IsNullOrEmpty(rawToken))
             return Unauthorized(new { code = "missing_refresh_token", message = "No refresh token cookie present." });
 
         var result = await _mediator.Send(new RefreshCommand(rawToken), ct);
 
         if (result.ReuseDetected)
         {
-            Response.Cookies.Delete("storeos_refresh_token", new CookieOptions { Path = "/api/auth" });
+            Response.Cookies.Delete("muhaasib_refresh_token", new CookieOptions { Path = "/api/auth" });
             return Unauthorized(new
             {
                 code = "refresh_token_reuse_detected",
@@ -125,7 +125,7 @@ public class AuthController : ControllerBase
             });
         }
 
-        Response.Cookies.Append("storeos_refresh_token", result.NewRawRefreshToken, new CookieOptions
+        Response.Cookies.Append("muhaasib_refresh_token", result.NewRawRefreshToken, new CookieOptions
         {
             HttpOnly = true,
             Secure = true,
@@ -150,14 +150,14 @@ public class AuthController : ControllerBase
     [HttpPost("logout")]
     public async Task<IActionResult> Logout(CancellationToken ct)
     {
-        if (Request.Cookies.TryGetValue("storeos_refresh_token", out var rawToken)
+        if (Request.Cookies.TryGetValue("muhaasib_refresh_token", out var rawToken)
             && !string.IsNullOrEmpty(rawToken)
             && RefreshTokenFormat.TryParseTenantId(rawToken, out _))
         {
             await _mediator.Send(new LogoutCommand(rawToken), ct);
         }
 
-        Response.Cookies.Delete("storeos_refresh_token", new CookieOptions { Path = "/api/auth" });
+        Response.Cookies.Delete("muhaasib_refresh_token", new CookieOptions { Path = "/api/auth" });
         return NoContent();
     }
 
@@ -182,7 +182,7 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordCommand command, CancellationToken ct)
     {
         await _mediator.Send(command, ct);
-        Response.Cookies.Delete("storeos_refresh_token", new CookieOptions { Path = "/api/auth" });
+        Response.Cookies.Delete("muhaasib_refresh_token", new CookieOptions { Path = "/api/auth" });
         return NoContent();
     }
 }

@@ -114,7 +114,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .AsNoTracking()
             .Select(p => new BackupProductDto(
                 p.Id, p.TenantId, p.Name, p.Category, p.SellPrice, p.PurchasePrice, p.GstRate,
-                p.IsTaxable, p.IsMarginScheme, p.HsnCode, p.Description, p.IsActive, p.CreatedAt
+                p.IsTaxable, p.HsnCode, p.Description, p.IsActive, p.CreatedAt
             ))
             .ToArrayAsync(ct);
 
@@ -162,8 +162,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 s.Id, s.TenantId, s.BranchId, s.InvoiceNumber, s.InvoiceType, s.SaleDate,
                 s.CustomerId, s.CustomerName, s.CustomerGstin, s.TotalTaxable, s.TotalCgst,
                 s.TotalSgst, s.GrandTotal, s.Discount, s.AmountPaid, s.Status, s.PaymentMode,
-                s.FinanceProvider, s.FinancerName, s.DownPayment, s.EmiDetailsJson, s.GiftDetailsJson,
-                s.Description, s.Irn, s.IrnAckNo, s.IrnQrData, s.CreatedBy,
+                s.GiftDetailsJson, s.Description, s.Irn, s.IrnAckNo, s.IrnQrData, s.CreatedBy,
                 s.CreatedAt, s.ConvertedFromEstimateId, s.LinkedTaxInvoiceId
             ))
             .ToArrayAsync(ct);
@@ -174,7 +173,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .Select(si => new BackupSaleItemDto(
                 si.Id, si.TenantId, si.SaleId, si.ProductId, si.ItemName, si.Category,
                 si.Qty, si.PricePerUnit, si.PurchasePriceSnapshot, si.HsnSnapshot,
-                si.IsMarginScheme, si.IsGift, si.Taxable, si.Cgst, si.Sgst, si.Imei
+                si.IsGift, si.Taxable, si.Cgst, si.Sgst, si.Imei
             ))
             .ToArrayAsync(ct);
 
@@ -318,7 +317,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
         var timestamp = exportedAt.ToString("yyyyMMddHHmmss");
         var key = $"{tenantId}/backup-{timestamp}.json";
 
-        await _objectStorage.UploadAsync("storeos-backups", key, jsonBytes, "application/json", ct);
+        await _objectStorage.UploadAsync("muhaasib-backups", key, jsonBytes, "application/json", ct);
 
         return dto;
     }

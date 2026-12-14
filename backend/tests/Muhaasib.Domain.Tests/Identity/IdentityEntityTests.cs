@@ -9,11 +9,11 @@ public class IdentityEntityTests
     public void User_Create_ValidParameters_NormalizesEmailAndSetsDefaults()
     {
         var tenantId = Guid.NewGuid();
-        var user = User.Create(tenantId, "  Admin@StoreOS.io  ", "argon2-hash-sample", "Store Admin");
+        var user = User.Create(tenantId, "  Admin@Muhaasib.io  ", "argon2-hash-sample", "Store Admin");
 
         user.Id.Should().NotBeEmpty();
         user.TenantId.Should().Be(tenantId);
-        user.Email.Should().Be("admin@storeos.io");
+        user.Email.Should().Be("admin@muhaasib.io");
         user.PasswordHash.Should().Be("argon2-hash-sample");
         user.DisplayName.Should().Be("Store Admin");
         user.TokenVersion.Should().Be(1);

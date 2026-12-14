@@ -88,7 +88,7 @@ public class RefreshTokenIssuanceTests : IAsyncLifetime
         response.StatusCode.Should().Be(HttpStatusCode.OK);
 
         response.Headers.TryGetValues("Set-Cookie", out var cookies).Should().BeTrue();
-        var cookieHeader = cookies!.FirstOrDefault(c => c.StartsWith("storeos_refresh_token="));
+        var cookieHeader = cookies!.FirstOrDefault(c => c.StartsWith("muhaasib_refresh_token="));
         cookieHeader.Should().NotBeNull();
 
         var normalizedCookie = cookieHeader!.ToLowerInvariant();
@@ -108,10 +108,10 @@ public class RefreshTokenIssuanceTests : IAsyncLifetime
         response.StatusCode.Should().Be(HttpStatusCode.OK);
 
         response.Headers.TryGetValues("Set-Cookie", out var cookies).Should().BeTrue();
-        var cookieHeader = cookies!.First(c => c.StartsWith("storeos_refresh_token="));
+        var cookieHeader = cookies!.First(c => c.StartsWith("muhaasib_refresh_token="));
 
         // Raw token value is between '=' and the first ';'
-        var rawToken = cookieHeader.Split(';')[0].Substring("storeos_refresh_token=".Length);
+        var rawToken = cookieHeader.Split(';')[0].Substring("muhaasib_refresh_token=".Length);
         rawToken.Should().NotBeNullOrWhiteSpace();
 
         var rawBody = await response.Content.ReadAsStringAsync();
@@ -134,8 +134,8 @@ public class RefreshTokenIssuanceTests : IAsyncLifetime
         response.StatusCode.Should().Be(HttpStatusCode.OK);
 
         response.Headers.TryGetValues("Set-Cookie", out var cookies).Should().BeTrue();
-        var cookieHeader = cookies!.First(c => c.StartsWith("storeos_refresh_token="));
-        var rawToken = cookieHeader.Split(';')[0].Substring("storeos_refresh_token=".Length);
+        var cookieHeader = cookies!.First(c => c.StartsWith("muhaasib_refresh_token="));
+        var rawToken = cookieHeader.Split(';')[0].Substring("muhaasib_refresh_token=".Length);
 
         await using var conn = new NpgsqlConnection(_fixture.OwnerConnectionString);
         await conn.OpenAsync();

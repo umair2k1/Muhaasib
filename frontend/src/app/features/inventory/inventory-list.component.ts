@@ -23,7 +23,6 @@ export interface InventoryLineDto {
   costPrice: number;
   effectiveSellPrice: number;
   gstRate: number;
-  isMarginScheme: boolean;
   hsnCode?: string | null;
   stockStatus: string;
 }
@@ -59,7 +58,6 @@ export class InventoryListComponent implements OnInit, OnDestroy {
   readonly search = signal<string>('');
   readonly category = signal<string>('');
   readonly stockStatus = signal<string>('');
-  readonly isMarginScheme = signal<string>('all'); // 'all' | 'true' | 'false'
 
   // Categories lookup
   readonly categories = signal<string[]>([]);
@@ -127,13 +125,6 @@ export class InventoryListComponent implements OnInit, OnDestroy {
       align: 'right',
       width: '130px',
       formatter: (val) => (val !== undefined && val !== null ? `₹${Number(val).toFixed(2)}` : '₹0.00')
-    },
-    {
-      key: 'isMarginScheme',
-      label: 'Scheme',
-      sortable: false,
-      width: '110px',
-      formatter: (val) => (val ? 'Margin' : 'Standard')
     }
   ];
 
@@ -164,7 +155,6 @@ export class InventoryListComponent implements OnInit, OnDestroy {
     this.search.set(params['search'] || params['name'] || '');
     this.category.set(params['category'] || '');
     this.stockStatus.set(params['stockStatus'] || '');
-    this.isMarginScheme.set(params['isMarginScheme'] || 'all');
 
     this.sortBy.set(params['sortBy'] || 'ProductName');
     this.sortDirection.set(params['sortDirection'] === 'desc' ? 'desc' : 'asc');
@@ -176,19 +166,11 @@ export class InventoryListComponent implements OnInit, OnDestroy {
     this.isLoading.set(true);
     this.errorMessage.set(null);
 
-    const marginParam =
-      this.isMarginScheme() === 'true'
-        ? true
-        : this.isMarginScheme() === 'false'
-        ? false
-        : undefined;
-
     try {
       const response = await firstValueFrom(
         this.inventoryClient.list(
           this.category() || undefined,
           this.stockStatus() || undefined,
-          marginParam,
           this.search() || undefined,
           undefined, // branchIds
           this.page(),

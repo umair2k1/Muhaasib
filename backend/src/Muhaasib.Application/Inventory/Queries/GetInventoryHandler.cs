@@ -30,7 +30,6 @@ public class GetInventoryHandler : IRequestHandler<GetInventoryQuery, PagedResul
                         bi.SellPriceOverride,
                         ProductSellPrice = p.SellPrice,
                         p.GstRate,
-                        p.IsMarginScheme,
                         p.HsnCode,
                         bi.LowStockThreshold
                     };
@@ -43,11 +42,6 @@ public class GetInventoryHandler : IRequestHandler<GetInventoryQuery, PagedResul
         if (!string.IsNullOrWhiteSpace(request.Category))
         {
             query = query.Where(x => x.Category == request.Category);
-        }
-
-        if (request.IsMarginScheme.HasValue)
-        {
-            query = query.Where(x => x.IsMarginScheme == request.IsMarginScheme.Value);
         }
 
         if (!string.IsNullOrWhiteSpace(request.Search))
@@ -110,7 +104,6 @@ public class GetInventoryHandler : IRequestHandler<GetInventoryQuery, PagedResul
                 x.CostPrice,
                 effectiveSellPrice,
                 x.GstRate,
-                x.IsMarginScheme,
                 x.HsnCode,
                 status);
         }).ToList();

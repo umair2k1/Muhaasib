@@ -16,11 +16,11 @@ public class EstimateConversionMarkersTests
             ? Sale.CreateTaxInvoice(
                 _tenantId, _branchId, invoiceNumber, DateTimeOffset.UtcNow,
                 null, "Customer", null, 1000m, 90m, 90m, 1180m, 0m, 1180m,
-                null, null, null, null, null, null, "Test Tax Invoice", _userId)
+                null, null, "Test Tax Invoice", _userId)
             : Sale.CreateEstimate(
                 _tenantId, _branchId, invoiceNumber, DateTimeOffset.UtcNow,
                 null, "Customer", null, 1000m, 90m, 90m, 1180m, 0m, 0m,
-                null, null, null, null, null, null, "Test Estimate", _userId);
+                null, null, "Test Estimate", _userId);
     }
 
     [Fact]

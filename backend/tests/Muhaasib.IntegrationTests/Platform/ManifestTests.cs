@@ -62,7 +62,7 @@ public class ManifestTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task GetManifest_WithValidTenantId_ReturnsCorrectManifestWithoutStoreOS()
+    public async Task GetManifest_WithValidTenantId_ReturnsCorrectManifestWithoutPlatformBrand()
     {
         var response = await _client.GetAsync($"/api/tenant/manifest.webmanifest?tenantId={_tenantId}");
 
@@ -72,8 +72,9 @@ public class ManifestTests : IAsyncLifetime
         var body = await response.Content.ReadAsStringAsync();
         body.Should().Contain("Apex Electronics");
 
-        // White-labeling constraint: must NEVER contain "StoreOS" for a named tenant
+        // White-labeling constraint: must NEVER contain platform brand for a named tenant
         body.Should().NotContain("StoreOS");
+        body.Should().NotContain("Muhaasib");
 
         using var doc = JsonDocument.Parse(body);
         var root = doc.RootElement;
@@ -102,6 +103,7 @@ public class ManifestTests : IAsyncLifetime
         var body = await response.Content.ReadAsStringAsync();
         body.Should().Contain("Apex Electronics");
         body.Should().NotContain("StoreOS");
+        body.Should().NotContain("Muhaasib");
     }
 
     [Fact]
@@ -113,6 +115,7 @@ public class ManifestTests : IAsyncLifetime
         var body = await response.Content.ReadAsStringAsync();
         body.Should().Contain("Apex Electronics");
         body.Should().NotContain("StoreOS");
+        body.Should().NotContain("Muhaasib");
     }
 
     [Fact]

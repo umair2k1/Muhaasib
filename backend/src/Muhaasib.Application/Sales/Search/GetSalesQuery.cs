@@ -17,7 +17,6 @@ public record GetSalesQuery(
     string? InvoiceType = null,
     bool? PaidOnly = null,
     bool? DueOnly = null,
-    bool? FinancedOnly = null,
     string? Category = null,
     decimal? MinAmount = null,
     decimal? MaxAmount = null,
@@ -37,8 +36,7 @@ public record SaleSummaryDto(
     decimal Balance,
     string Status,
     string InvoiceType,
-    string? PaymentMode,
-    bool IsFinanced
+    string? PaymentMode
 );
 
 public class GetSalesHandler : IRequestHandler<GetSalesQuery, PagedResult<SaleSummaryDto>>
@@ -79,8 +77,6 @@ public class GetSalesHandler : IRequestHandler<GetSalesQuery, PagedResult<SaleSu
                 EF.Functions.Like(s.InvoiceNumber.ToLower(), term) ||
                 EF.Functions.Like((s.CustomerName ?? "").ToLower(), term) ||
                 EF.Functions.Like((s.CustomerGstin ?? "").ToLower(), term) ||
-                EF.Functions.Like((s.FinanceProvider ?? "").ToLower(), term) ||
-                EF.Functions.Like((s.FinancerName ?? "").ToLower(), term) ||
                 EF.Functions.Like((s.Description ?? "").ToLower(), term) ||
                 _reportingDb.Set<SaleItem>().Any(si => si.SaleId == s.Id &&
                     (EF.Functions.Like(si.ItemName.ToLower(), term) || EF.Functions.Like((si.Imei ?? "").ToLower(), term))));
@@ -111,15 +107,6 @@ public class GetSalesHandler : IRequestHandler<GetSalesQuery, PagedResult<SaleSu
         if (request.DueOnly == true)
         {
             query = query.Where(s => s.AmountPaid < s.GrandTotal);
-        }
-
-        if (request.FinancedOnly == true)
-        {
-            query = query.Where(s => s.PaymentMode == "Finance");
-        }
-        else if (request.FinancedOnly == false)
-        {
-            query = query.Where(s => s.PaymentMode != "Finance" || s.PaymentMode == null);
         }
 
         if (!string.IsNullOrWhiteSpace(request.Category))
@@ -174,8 +161,7 @@ public class GetSalesHandler : IRequestHandler<GetSalesQuery, PagedResult<SaleSu
                 s.GrandTotal - s.AmountPaid,
                 s.Status,
                 s.InvoiceType,
-                s.PaymentMode,
-                s.PaymentMode == "Finance"
+                s.PaymentMode
             ))
             .ToListAsync(ct);
 

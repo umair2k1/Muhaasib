@@ -233,12 +233,14 @@
 
           <div class="form-group">
             <label class="form-label" for="newProductCategory">Category <span class="required">*</span></label>
-            <select id="newProductCategory" name="newProductCategory" class="form-control"
-              [ngModel]="newProductCategory()" (ngModelChange)="newProductCategory.set($event)" required>
-              <option value="NewPhone">New Phone</option>
-              <option value="UsedPhone">Used Phone</option>
-              <option value="Accessory">Accessory</option>
-            </select>
+            <input id="newProductCategory" name="newProductCategory" type="text" list="categoryOptions"
+              class="form-control" placeholder="e.g. Pressure Cooker, Mixer Grinder"
+              [ngModel]="newProductCategory()" (ngModelChange)="newProductCategory.set($event)" required />
+            <datalist id="categoryOptions">
+              @for (cat of availableCategories(); track cat) {
+              <option [value]="cat"></option>
+              }
+            </datalist>
           </div>
 
           <div class="form-row">

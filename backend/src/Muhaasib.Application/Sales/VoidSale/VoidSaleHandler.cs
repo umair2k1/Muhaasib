@@ -4,7 +4,6 @@ using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Customers;
 using Muhaasib.Application.Inventory;
 using Muhaasib.Application.Platform;
-using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Sales;
@@ -44,8 +43,8 @@ public class VoidSaleHandler : IRequestHandler<VoidSaleCommand>
 
         var businessDate = _clock.BusinessDate;
 
-        // All physical lines (including gift lines) have their stock restored on void
-        foreach (var item in sale.Items.Where(i => ProductCategory.IsPhysical(i.Category)))
+        // All sold lines with a backing product (including gift lines) have their stock restored on void
+        foreach (var item in sale.Items.Where(i => i.ProductId.HasValue))
         {
             if (!string.IsNullOrEmpty(item.Imei))
             {
@@ -77,8 +76,7 @@ public class VoidSaleHandler : IRequestHandler<VoidSaleCommand>
         }
 
         if (sale.CustomerId is not null &&
-            sale.InvoiceType == InvoiceType.TaxInvoice &&
-            sale.PaymentMode != PaymentMode.Finance)
+            sale.InvoiceType == InvoiceType.TaxInvoice)
         {
             await _ledgerService.RecordVoidReversalAsync(
                 sale.CustomerId.Value,

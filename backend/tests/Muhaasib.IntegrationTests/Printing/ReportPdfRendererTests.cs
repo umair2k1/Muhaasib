@@ -40,25 +40,24 @@ public class ReportPdfRendererTests
             Payments: new PaymentBreakdownDto(
                 Cash: 50000m,
                 Upi: 60000m,
-                Finance: 40000m,
-                Other: 0m,
+                Other: 40000m,
                 Total: 150000m
             ),
             ByCategory: new List<CategorySalesDto>
             {
-                new("NewPhone", 100000m, 2),
-                new("Accessory", 30000m, 4)
+                new("Pressure Cooker", 100000m, 2),
+                new("Kitchen Accessories", 30000m, 4)
             },
             ItemizedLog: new List<ItemizedSaleLineDto>
             {
-                new("INV-001", DateOnly.FromDateTime(DateTime.UtcNow), "John Doe", "Galaxy S24", 1, 80000m, 65000m, 12203.39m, "354455667788990", "Cash"),
-                new("INV-002", DateOnly.FromDateTime(DateTime.UtcNow), "Jane Smith", "Case Cover", 2, 2000m, 1200m, 305.08m, null, "UPI")
+                new("INV-001", DateOnly.FromDateTime(DateTime.UtcNow), "John Doe", "Prestige 5L Cooker", 1, 80000m, 65000m, 12203.39m, "354455667788990", "Cash"),
+                new("INV-002", DateOnly.FromDateTime(DateTime.UtcNow), "Jane Smith", "Thermosteel Flask", 2, 2000m, 1200m, 305.08m, null, "UPI")
             },
             CollectedAmount: 150000m,
             OutstandingAmount: 0m
         );
 
-        var bytes = renderer.RenderDailySales(dto, "Super Mobile Central");
+        var bytes = renderer.RenderDailySales(dto, "Apex Kitchen Central");
 
         bytes.Should().NotBeNull();
         bytes.Length.Should().BeGreaterThan(100);
@@ -73,12 +72,12 @@ public class ReportPdfRendererTests
         var dto = new InventoryExportDto(
             PhysicalItems: new List<PhysicalInventoryExportRowDto>
             {
-                new("iPhone 15", "NewPhone", 15, 65000m, 75000m, 18m, "8517", "Apple India", "351122334455667 +14 more"),
-                new("Type-C Cable", "Accessory", 50, 200m, 500m, 18m, "8544", "Cable Hub", null)
+                new("Prestige 5L Cooker", "Pressure Cooker", 15, 2600m, 3490m, 18m, "7615", "TTK Prestige", "351122334455667 +14 more"),
+                new("Thermosteel Flask", "Kitchen Accessories", 50, 680m, 999m, 18m, "9617", "Milton Hub", null)
             }
         );
 
-        var bytes = renderer.RenderInventoryExport(dto, "Super Mobile Central");
+        var bytes = renderer.RenderInventoryExport(dto, "Apex Kitchen Central");
 
         bytes.Should().NotBeNull();
         bytes.Length.Should().BeGreaterThan(100);
@@ -96,7 +95,7 @@ public class ReportPdfRendererTests
             Date: DateOnly.FromDateTime(DateTime.UtcNow),
             Sales: new SalesSummaryDto(0m, 0m, 0m, 0m, 0, 0),
             Inventory: new InventorySummaryDto(0, 0m, 0m, 0, 0),
-            Payments: new PaymentBreakdownDto(0m, 0m, 0m, 0m, 0m),
+            Payments: new PaymentBreakdownDto(0m, 0m, 0m, 0m),
             ByCategory: Array.Empty<CategorySalesDto>(),
             ItemizedLog: Array.Empty<ItemizedSaleLineDto>(),
             CollectedAmount: 0m,
@@ -141,15 +140,15 @@ public class ReportPdfRendererTests
             Date: DateOnly.FromDateTime(DateTime.UtcNow),
             Sales: new SalesSummaryDto(150000m, 120000m, 30000m, 22881.36m, 5, 7),
             Inventory: new InventorySummaryDto(120, 850000m, 1100000m, 4, 1),
-            Payments: new PaymentBreakdownDto(50000m, 60000m, 40000m, 0m, 150000m),
+            Payments: new PaymentBreakdownDto(50000m, 60000m, 40000m, 150000m),
             ByCategory: new List<CategorySalesDto>
             {
-                new("NewPhone", 100000m, 2),
-                new("Accessory", 30000m, 4)
+                new("Pressure Cooker", 100000m, 2),
+                new("Kitchen Accessories", 30000m, 4)
             },
             ItemizedLog: new List<ItemizedSaleLineDto>
             {
-                new("INV-001", DateOnly.FromDateTime(DateTime.UtcNow), "John Doe", "Galaxy S24", 1, 80000m, 65000m, 12203.39m, "354455667788990", "Cash")
+                new("INV-001", DateOnly.FromDateTime(DateTime.UtcNow), "John Doe", "Prestige 5L Cooker", 1, 80000m, 65000m, 12203.39m, "354455667788990", "Cash")
             },
             CollectedAmount: 150000m,
             OutstandingAmount: 0m

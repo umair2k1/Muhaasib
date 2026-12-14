@@ -148,7 +148,7 @@ public class RecordPaymentTests : IAsyncLifetime
                 _tenantId, _branchId, "INV-PAY-001", DateTimeOffset.UtcNow,
                 _customerId, "Credit Customer", null,
                 4237.29m, 381.36m, 381.35m, 5000m, 0m, 0m,
-                PaymentMode.Credit, null, null, null, null, null, "Credit Sale", _userId);
+                PaymentMode.Credit, null, "Credit Sale", _userId);
             db.Sales.Add(sale);
             await db.SaveChangesAsync();
         }
@@ -227,7 +227,7 @@ public class RecordPaymentTests : IAsyncLifetime
                 _tenantId, _branchId, "INV-PAY-EXCEED", DateTimeOffset.UtcNow,
                 _customerId, "Credit Customer", null,
                 1000m, 90m, 90m, 1180m, 0m, 500m,
-                PaymentMode.Credit, null, null, null, null, null, "Partial Sale", _userId);
+                PaymentMode.Credit, null, "Partial Sale", _userId);
             db.Sales.Add(sale);
             await db.SaveChangesAsync();
             saleId = sale.Id;
@@ -256,7 +256,7 @@ public class RecordPaymentTests : IAsyncLifetime
                 _tenantId, _branchId, "INV-PAY-VOID", DateTimeOffset.UtcNow,
                 _customerId, "Credit Customer", null,
                 1000m, 90m, 90m, 1180m, 0m, 0m,
-                PaymentMode.Credit, null, null, null, null, null, "Voided Sale", _userId);
+                PaymentMode.Credit, null, "Voided Sale", _userId);
             sale.MarkVoided();
             db.Sales.Add(sale);
             await db.SaveChangesAsync();
@@ -285,7 +285,7 @@ public class RecordPaymentTests : IAsyncLifetime
                 _tenantId, _branchId, "INV-PAY-LEDGER", DateTimeOffset.UtcNow,
                 _customerId, "Credit Customer", null,
                 2000m, 180m, 180m, 2360m, 0m, 0m,
-                PaymentMode.Credit, null, null, null, null, null, "Credit Sale for Ledger", _userId);
+                PaymentMode.Credit, null, "Credit Sale for Ledger", _userId);
             db.Sales.Add(sale);
             await db.SaveChangesAsync();
             saleId = sale.Id;
@@ -309,44 +309,6 @@ public class RecordPaymentTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task PaymentOnFinancedSale_DoesNotCreateLedgerEntry()
-    {
-        var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
-            .UseNpgsql(_fixture.OwnerConnectionString)
-            .Options;
-
-        Guid saleId;
-        await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
-        {
-            var sale = Sale.CreateTaxInvoice(
-                _tenantId, _branchId, "INV-PAY-FINANCE", DateTimeOffset.UtcNow,
-                _customerId, "Credit Customer", null,
-                10000m, 900m, 900m, 11800m, 0m, 2000m,
-                PaymentMode.Finance, "Bajaj", "Bajaj", 2000m,
-                "{}", null, "Financed Sale", _userId);
-            db.Sales.Add(sale);
-            await db.SaveChangesAsync();
-            saleId = sale.Id;
-        }
-
-        using var req = CreatePaymentRequest(saleId, 5000m, PaymentMode.Cash, Guid.NewGuid().ToString());
-        var res = await _client.SendAsync(req);
-        res.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        // Verify customer_payments row exists
-        await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
-        {
-            var payment = await db.CustomerPayments.IgnoreQueryFilters().FirstOrDefaultAsync(p => p.SaleId == saleId && p.Amount == 5000m);
-            payment.Should().NotBeNull();
-
-            // Guard verification: NO customer_ledger_entries created for financed sale payment!
-            var ledgerEntry = await db.CustomerLedgerEntries.IgnoreQueryFilters()
-                .FirstOrDefaultAsync(e => e.SaleId == saleId && e.CustomerId == _customerId);
-            ledgerEntry.Should().BeNull();
-        }
-    }
-
-    [Fact]
     public async Task ReplayingIdempotencyKey_DoesNotDoubleRecordPayment()
     {
         var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
@@ -360,7 +322,7 @@ public class RecordPaymentTests : IAsyncLifetime
                 _tenantId, _branchId, "INV-PAY-IDEM", DateTimeOffset.UtcNow,
                 _customerId, "Credit Customer", null,
                 2000m, 180m, 180m, 2360m, 0m, 0m,
-                PaymentMode.Credit, null, null, null, null, null, "Idempotency Sale", _userId);
+                PaymentMode.Credit, null, "Idempotency Sale", _userId);
             db.Sales.Add(sale);
             await db.SaveChangesAsync();
             saleId = sale.Id;

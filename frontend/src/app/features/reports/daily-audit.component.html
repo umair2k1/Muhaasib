@@ -49,7 +49,7 @@
   }
 
   @if (!isLoading() && report(); as r) {
-  <!-- Executive 3-Card Grid Inspired by Phone Zone -->
+  <!-- Executive 3-Card Grid -->
   <div class="executive-grid">
     <!-- 1. Inventory Summary Box -->
     <section class="card executive-card section-inventory">
@@ -101,10 +101,6 @@
         <div class="metric-row">
           <span class="metric-label">UPI / Digital</span>
           <span class="metric-val font-semibold">{{ r.payments.upi | pzMoney }}</span>
-        </div>
-        <div class="metric-row">
-          <span class="metric-label">Finance / EMI</span>
-          <span class="metric-val font-semibold">{{ r.payments.finance | pzMoney }}</span>
         </div>
         <div class="metric-row">
           <span class="metric-label">Other Modes</span>

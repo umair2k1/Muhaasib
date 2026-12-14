@@ -171,7 +171,7 @@ public class SupplierReturnPdfRenderer
                 // ── Footer ────────────────────────────────────────────────────────
                 page.Footer().AlignCenter().Row(fRow =>
                 {
-                    fRow.RelativeItem().AlignLeft().Text("StoreOS Supplier Returns & Accounts Payable").FontSize(7).FontColor("#94a3b8");
+                    fRow.RelativeItem().AlignLeft().Text("Muhaasib Supplier Returns & Accounts Payable").FontSize(7).FontColor("#94a3b8");
                     fRow.RelativeItem().AlignRight().Text(x =>
                     {
                         x.Span("Page ").FontSize(7).FontColor("#94a3b8");

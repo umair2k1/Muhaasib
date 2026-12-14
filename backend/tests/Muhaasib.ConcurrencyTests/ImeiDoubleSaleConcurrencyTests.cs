@@ -48,7 +48,7 @@ public class ImeiDoubleSaleConcurrencyTests : IAsyncLifetime
         typeof(Branch).GetProperty(nameof(Branch.Id))!.SetValue(branch, _branchId);
         db.Branches.Add(branch);
 
-        var product = Product.Create(_tenantId, "Imei Conc Phone", ProductCategory.NewPhone, 80000m, 70000m, 18m, "85171300");
+        var product = Product.Create(_tenantId, "Serialized Cooker Test", "Pressure Cooker", 3490m, 2600m, 18m, "76151011");
         db.Products.Add(product);
         _productId = product.Id;
 

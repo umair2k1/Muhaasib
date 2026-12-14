@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""StoreOS Local Development Runner.
+"""Muhaasib Local Development Runner.
 
-Orchestrates running the full StoreOS stack locally:
+Orchestrates running the full Muhaasib stack locally:
 - Docker backing services (PostgreSQL 16, MinIO S3, OpenTelemetry Collector)
 - Database schema migrations & post-migrate permissions
-- Demo tenant seeding (Apex Mobiles)
+- Demo tenant seeding (Apex Kitchen Demo)
 - Backend API (ASP.NET Core / .NET 10) on port 5000
 - Frontend Web (Angular 21) on port 4200 with API proxying
 
@@ -128,7 +128,7 @@ def wait_for_http(url: str, timeout: float = 45.0) -> bool:
     start = time.time()
     while time.time() - start < timeout:
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "StoreOS-Runner"})
+            req = urllib.request.Request(url, headers={"User-Agent": "Muhaasib-Runner"})
             with urllib.request.urlopen(req, timeout=2.0) as resp:
                 if 200 <= resp.status < 300:
                     return True
@@ -186,14 +186,14 @@ def verify_prerequisites(repo_root: Path, check_docker: bool = True) -> bool:
     dotnet_bin = check_tool_exists("dotnet")
     if not dotnet_bin:
         log_error(".NET SDK is not installed or not in PATH.")
-        log_error("StoreOS requires .NET 10 SDK: https://dotnet.microsoft.com/download/dotnet/10.0")
+        log_error("Muhaasib requires .NET 10 SDK: https://dotnet.microsoft.com/download/dotnet/10.0")
         all_ok = False
     else:
         res = subprocess.run([dotnet_bin, "--version"], capture_output=True, text=True)
         version_str = res.stdout.strip()
         log_success(f".NET SDK found: v{version_str}")
         if not version_str.startswith("10."):
-            log_warn(f"Warning: StoreOS is optimized for .NET 10.x (found {version_str}).")
+            log_warn(f"Warning: Muhaasib is optimized for .NET 10.x (found {version_str}).")
 
     # 3. Node.js & npm
     node_bin = check_tool_exists("node")
@@ -476,7 +476,7 @@ def run_migrations(repo_root: Path) -> bool:
 # -----------------------------------------------------------------------------
 
 def seed_demo_tenant(repo_root: Path, force: bool = False) -> Optional[dict]:
-    """Seed or verify demo tenant (Apex Mobiles Demo)."""
+    """Seed or verify demo tenant (Apex Kitchen Demo)."""
     dotnet_bin = check_tool_exists("dotnet") or "dotnet"
     seed_proj = repo_root / "tools" / "seed"
     if not seed_proj.exists():
@@ -490,7 +490,7 @@ def seed_demo_tenant(repo_root: Path, force: bool = False) -> Optional[dict]:
         str(seed_proj),
         "--",
         "--tenant-name",
-        "Apex Mobiles Demo",
+        "Apex Kitchen Demo",
         "--subdomain",
         "apex",
     ]
@@ -498,7 +498,7 @@ def seed_demo_tenant(repo_root: Path, force: bool = False) -> Optional[dict]:
         cmd.append("--force")
 
     res = subprocess.run(cmd, cwd=str(repo_root), capture_output=True, text=True)
-    tenant_info = {"subdomain": "apex", "name": "Apex Mobiles Demo"}
+    tenant_info = {"subdomain": "apex", "name": "Apex Kitchen Demo"}
 
     # Extract Tenant ID from stdout
     match = re.search(r"Tenant ID:\s*([a-f0-9\-]+)", res.stdout, re.IGNORECASE)
@@ -527,7 +527,7 @@ def print_banner(api_port: int, web_port: int, tenant_info: Optional[dict] = Non
 
     print()
     print(f"{Colors.BOLD}{Colors.CYAN}========================================================================{Colors.RESET}")
-    print(f"{Colors.BOLD}{Colors.CYAN}                   StoreOS — Local Development Stack                   {Colors.RESET}")
+    print(f"{Colors.BOLD}{Colors.CYAN}                   Muhaasib — Local Development Stack                  {Colors.RESET}")
     print(f"{Colors.BOLD}{Colors.CYAN}========================================================================{Colors.RESET}")
     print(f" {Colors.GREEN}●{Colors.RESET} {Colors.BOLD}Frontend Web App:{Colors.RESET}   http://localhost:{web_port}")
     print(f"   {Colors.DIM}(Subdomain mode):{Colors.RESET}   http://apex.localhost:{web_port}")
@@ -536,7 +536,7 @@ def print_banner(api_port: int, web_port: int, tenant_info: Optional[dict] = Non
     print(f" {Colors.GREEN}●{Colors.RESET} {Colors.BOLD}Health Live/Ready:{Colors.RESET}  http://localhost:{api_port}/health/ready")
     print(f" {Colors.GREEN}●{Colors.RESET} {Colors.BOLD}MinIO S3 Console:{Colors.RESET}   http://localhost:9001  {Colors.DIM}(user: storeos_minio / pass: storeos_minio_password){Colors.RESET}")
     print(f"------------------------------------------------------------------------")
-    print(f" {Colors.BOLD}Demo Tenant:{Colors.RESET}        Apex Mobiles Demo  {Colors.DIM}(subdomain: apex){Colors.RESET}")
+    print(f" {Colors.BOLD}Demo Tenant:{Colors.RESET}        Apex Kitchen Demo  {Colors.DIM}(subdomain: apex){Colors.RESET}")
     print(f" {Colors.BOLD}Tenant ID:{Colors.RESET}          {Colors.YELLOW}{t_id}{Colors.RESET}")
     print(f"------------------------------------------------------------------------")
     print(f" {Colors.BOLD}Demo Login Accounts{Colors.RESET} (Password for all: {Colors.YELLOW}Demo@12345{Colors.RESET}):")
@@ -608,7 +608,7 @@ def run_stack(
     # 1. Start Backend API
     if not web_only:
         if check_port_open(api_port):
-            log_warn(f"Port {api_port} is already in use. Ensure no other StoreOS API instance is running.")
+            log_warn(f"Port {api_port} is already in use. Ensure no other Muhaasib API instance is running.")
 
         api_proj = repo_root / "backend" / "src" / "Muhaasib.Api"
         api_env = os.environ.copy()
@@ -759,7 +759,7 @@ def run_stack(
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         prog="run.py",
-        description="StoreOS Local Development Runner — Starts Database, API, and Frontend stack.",
+        description="Muhaasib Local Development Runner — Starts Database, API, and Frontend stack.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""\
 examples:
@@ -771,7 +771,7 @@ examples:
   python run.py --infra-only      Start only Docker backing services (PostgreSQL, MinIO)
   python run.py --migrate         Apply database migrations and post-migrate SQL only
   python run.py --seed            Run demo tenant seeding only
-  python run.py --down            Stop all StoreOS Docker containers
+  python run.py --down            Stop all Muhaasib Docker containers
   python run.py --status          Check container and service status
 """,
     )
@@ -785,7 +785,7 @@ examples:
     parser.add_argument("--watch", action="store_true", help="Run backend API with dotnet watch (hot reload)")
     parser.add_argument("--spa", action="store_true", help="Serve prebuilt frontend via tools/serve-spa.js (faster)")
     parser.add_argument("--full-docker", action="store_true", help="Run entire stack in Docker (profile: full)")
-    parser.add_argument("--down", action="store_true", help="Stop StoreOS Docker containers and exit")
+    parser.add_argument("--down", action="store_true", help="Stop Muhaasib Docker containers and exit")
     parser.add_argument("--status", action="store_true", help="Check status of backing services and exit")
     parser.add_argument("--no-migrate", action="store_true", help="Skip database migrations check on startup")
     parser.add_argument("--no-seed", action="store_true", help="Skip demo tenant seed check on startup")
@@ -813,7 +813,7 @@ examples:
     if args.full_docker:
         compose_file = repo_root / "deploy" / "docker-compose.yml"
         docker_bin = check_tool_exists("docker") or "docker"
-        log_sys("Starting StoreOS full stack in Docker (profile: full)...")
+        log_sys("Starting Muhaasib full stack in Docker (profile: full)...")
         res = subprocess.run(
             [docker_bin, "compose", "-f", str(compose_file), "--profile", "full", "up", "-d"],
             cwd=str(repo_root),

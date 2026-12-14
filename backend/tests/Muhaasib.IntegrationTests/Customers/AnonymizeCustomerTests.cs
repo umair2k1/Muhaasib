@@ -96,7 +96,7 @@ public class AnonymizeCustomerTests : IAsyncLifetime
         db.UserRoleAssignments.Add(UserRoleAssignment.Create(_managerUserId, _managerRoleId, _branchId));
 
         var product = Product.Create(
-            _tenantId, "OnePlus 12", ProductCategory.NewPhone, 60000m, 50000m, 18m, "85171300");
+            _tenantId, "OnePlus 12", "Appliances", 60000m, 50000m, 18m, "85171300");
         typeof(Product).GetProperty(nameof(Product.Id))!.SetValue(product, _productId);
         db.Products.Add(product);
 
@@ -108,13 +108,13 @@ public class AnonymizeCustomerTests : IAsyncLifetime
         var saleDate = DateTimeOffset.UtcNow;
         var sale = Sale.CreateTaxInvoice(_tenantId, _branchId, "INV-DPDP-001", saleDate,
             _customerId, "John Doe", null, 60000m, 5400m, 5400m, 70800m, 0m, 70800m,
-            PaymentMode.Cash, null, null, null, null, null, null, Guid.NewGuid());
+            PaymentMode.Cash, null, null, Guid.NewGuid());
         typeof(Sale).GetProperty(nameof(Sale.Id))!.SetValue(sale, _saleId);
         db.Sales.Add(sale);
 
         var saleItem = SaleItem.Create(
-            _tenantId, _saleId, _productId, "OnePlus 12", ProductCategory.NewPhone, 1, 60000m,
-            50000m, "85171300", false, false, 60000m, 5400m, 5400m, null);
+            _tenantId, _saleId, _productId, "OnePlus 12", "Appliances", 1, 60000m,
+            50000m, "85171300", false, 60000m, 5400m, 5400m, null);
         typeof(SaleItem).GetProperty(nameof(SaleItem.Id))!.SetValue(saleItem, _saleItemId);
         db.SaleItems.Add(saleItem);
 
@@ -230,12 +230,11 @@ public class AnonymizeCustomerTests : IAsyncLifetime
             // 5. Verify SaleItem: completely unchanged
             var item = await dbPost.SaleItems.IgnoreQueryFilters().FirstAsync(i => i.Id == _saleItemId);
             item.ItemName.Should().Be("OnePlus 12");
-            item.Category.Should().Be(ProductCategory.NewPhone);
+            item.Category.Should().Be("Appliances");
             item.Qty.Should().Be(1);
             item.PricePerUnit.Should().Be(60000m);
             item.PurchasePriceSnapshot.Should().Be(50000m);
             item.HsnSnapshot.Should().Be("85171300");
-            item.IsMarginScheme.Should().BeFalse();
             item.IsGift.Should().BeFalse();
             item.Taxable.Should().Be(60000m);
             item.Cgst.Should().Be(5400m);

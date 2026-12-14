@@ -31,7 +31,6 @@ public class GetLowStockHandler : IRequestHandler<GetLowStockQuery, IReadOnlyLis
                         bi.SellPriceOverride,
                         ProductSellPrice = p.SellPrice,
                         p.GstRate,
-                        p.IsMarginScheme,
                         p.HsnCode,
                         bi.LowStockThreshold
                     };
@@ -60,7 +59,6 @@ public class GetLowStockHandler : IRequestHandler<GetLowStockQuery, IReadOnlyLis
                 x.CostPrice,
                 effectiveSellPrice,
                 x.GstRate,
-                x.IsMarginScheme,
                 x.HsnCode,
                 status);
         }).ToList();

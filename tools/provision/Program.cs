@@ -127,7 +127,7 @@ public static class Program
     {
         Console.WriteLine("Usage: dotnet run --project tools/provision -- [options]");
         Console.WriteLine("Required options:");
-        Console.WriteLine("  --name <name>               Tenant display name (e.g. \"Apex Mobiles\")");
+        Console.WriteLine("  --name <name>               Tenant display name (e.g. \"Apex Kitchenwares\")");
         Console.WriteLine("  --subdomain <subdomain>     Tenant subdomain (e.g. \"apex\")");
         Console.WriteLine("  --owner-email <email>       Owner user email address");
         Console.WriteLine("  --owner-name <name>         Owner user full name");

@@ -12,7 +12,6 @@ public class Product
     public decimal PurchasePrice { get; private set; }
     public decimal GstRate { get; private set; } = 18m;
     public bool IsTaxable { get; private set; } = true;
-    public bool IsMarginScheme { get; private set; }
     public string? HsnCode { get; private set; }
     public string? Description { get; private set; }
     public bool IsActive { get; private set; } = true;
@@ -24,8 +23,10 @@ public class Product
         decimal purchasePrice, decimal gstRate, string? hsnCode, DateTimeOffset? createdAt = null)
     {
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Product name is required.", nameof(name));
-        if (!ProductCategory.IsValid(category))
-            throw new DomainValidationException("invalid_product_category", $"Unknown category '{category}'.");
+        var trimmedCategory = category?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(trimmedCategory) || trimmedCategory.Length > 100)
+            throw new DomainValidationException("invalid_product_category",
+                "Product category is required and must be 100 characters or fewer.");
         if (sellPrice < 0) throw new DomainValidationException("invalid_sell_price", "Sell price cannot be negative.");
         if (purchasePrice < 0) throw new DomainValidationException("invalid_purchase_price", "Purchase price cannot be negative.");
         if (gstRate < 0) throw new DomainValidationException("invalid_gst_rate", "GST rate cannot be negative.");
@@ -35,7 +36,7 @@ public class Product
             Id = Guid.NewGuid(),
             TenantId = tenantId,
             Name = name.Trim(),
-            Category = category,
+            Category = trimmedCategory,
             SellPrice = sellPrice,
             PurchasePrice = purchasePrice,
             GstRate = gstRate,
@@ -46,7 +47,7 @@ public class Product
 
     public static Product Rehydrate(
         Guid id, Guid tenantId, string name, string category, decimal sellPrice,
-        decimal purchasePrice, decimal gstRate, bool isTaxable, bool isMarginScheme,
+        decimal purchasePrice, decimal gstRate, bool isTaxable,
         string? hsnCode, string? description, bool isActive, DateTimeOffset createdAt)
     {
         return new Product
@@ -59,20 +60,11 @@ public class Product
             PurchasePrice = purchasePrice,
             GstRate = gstRate,
             IsTaxable = isTaxable,
-            IsMarginScheme = isMarginScheme,
             HsnCode = hsnCode,
             Description = description,
             IsActive = isActive,
             CreatedAt = createdAt
         };
-    }
-
-    public void SetMarginScheme(bool enabled)
-    {
-        if (enabled && Category != ProductCategory.UsedPhone)
-            throw new DomainValidationException("margin_scheme_invalid_category",
-                "Margin scheme can only be enabled for Used Phone items.");
-        IsMarginScheme = enabled;
     }
 
     public void UpdatePricing(decimal sellPrice, decimal purchasePrice, decimal gstRate)

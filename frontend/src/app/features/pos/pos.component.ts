@@ -15,8 +15,7 @@ import { PosClient } from '../../core/api/generated-client';
 import type {
   PosSearchResultDto,
   CustomerListItemDto,
-  CheckoutPayment,
-  CheckoutFinanceDetails
+  CheckoutPayment
 } from '../../core/api/generated-client';
 import { CustomerSelectComponent } from './customer-select/customer-select.component';
 import { CartComponent } from './cart/cart.component';
@@ -59,7 +58,6 @@ export class PosComponent implements AfterViewInit {
   readonly checkoutService = inject(CheckoutService);
   readonly autoPrintInvoice = signal<boolean>(false);
   readonly payments = signal<CheckoutPayment[]>([]);
-  readonly financeDetails = signal<CheckoutFinanceDetails | null>(null);
 
   readonly searchControl = new FormControl('', { nonNullable: true });
   readonly isLoading = signal(false);
@@ -164,10 +162,6 @@ export class PosComponent implements AfterViewInit {
     this.payments.set(payments);
   }
 
-  onFinanceChange(finance: CheckoutFinanceDetails | null): void {
-    this.financeDetails.set(finance);
-  }
-
   toggleAutoPrint(event: Event): void {
     const input = event.target as HTMLInputElement;
     this.autoPrintInvoice.set(input.checked);
@@ -177,12 +171,11 @@ export class PosComponent implements AfterViewInit {
     const activePayments = this.payments().filter(p => (p.amount ?? 0) > 0);
     const paymentsToSend = activePayments.length > 0
       ? activePayments
-      : [{ paymentMode: 'Cash', amount: this.financeDetails() ? (this.financeDetails()?.downPayment ?? 0) : this.cartState.subtotal() }];
+      : [{ paymentMode: 'Cash', amount: this.cartState.subtotal() }];
     const shouldAutoPrint = this.autoPrintInvoice();
     const result = await this.checkoutService.checkout({
       customer: this.selectedCustomer(),
       payments: paymentsToSend,
-      finance: this.financeDetails(),
       invoiceDiscount: 0,
       autoPrint: shouldAutoPrint
     });

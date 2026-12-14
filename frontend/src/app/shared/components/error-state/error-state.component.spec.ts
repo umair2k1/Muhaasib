@@ -33,7 +33,7 @@ describe('ErrorStateComponent', () => {
 
   it('renders custom inputs and shows retry button when retryable is true', () => {
     component.title = 'Network Connection Lost';
-    component.message = 'Unable to reach StoreOS servers. Check your connection.';
+    component.message = 'Unable to reach Muhaasib servers. Check your connection.';
     component.icon = '📡';
     component.retryable = true;
     component.retryLabel = 'Reconnect Now';
@@ -43,7 +43,7 @@ describe('ErrorStateComponent', () => {
     expect(titleEl.nativeElement.textContent.trim()).toBe('Network Connection Lost');
 
     const msgEl = fixture.debugElement.query(By.css('.error-state-message'));
-    expect(msgEl.nativeElement.textContent.trim()).toBe('Unable to reach StoreOS servers. Check your connection.');
+    expect(msgEl.nativeElement.textContent.trim()).toBe('Unable to reach Muhaasib servers. Check your connection.');
 
     const iconEl = fixture.debugElement.query(By.css('.error-state-icon'));
     expect(iconEl.nativeElement.textContent.trim()).toBe('📡');
