@@ -14,10 +14,9 @@ import type {
 import { AuthSignalStore } from '../../core/auth/auth-signal-store';
 import { ToastService } from '../../shared/services/toast.service';
 import { LogoUploaderComponent } from '../onboarding/logo-uploader.component';
-import { PermissionDirective } from '../../core/directives/permission.directive';
 import { BrandingSignalStore } from '../../core/branding/branding-signal-store';
 
-export type SettingsTab = 'shop' | 'tax' | 'bank' | 'finance' | 'theme' | 'repairs' | 'account';
+export type SettingsTab = 'shop' | 'tax' | 'bank' | 'finance' | 'theme' | 'account';
 
 export interface FinanceProviderItem {
   id?: string;
@@ -31,8 +30,7 @@ export interface FinanceProviderItem {
   imports: [
     CommonModule,
     FormsModule,
-    LogoUploaderComponent,
-    PermissionDirective
+    LogoUploaderComponent
   ],
   templateUrl: './settings.component.html',
   styleUrl: './settings.component.scss'
@@ -73,10 +71,7 @@ export class SettingsComponent implements OnInit {
   // 5. Theme
   readonly currentTheme = signal<'light' | 'dark'>('light');
 
-  // 6. Repairs Module Flag
-  readonly repairsEnabled = signal<boolean>(false);
-
-  // 7. My Account (Change Password)
+  // 6. My Account (Change Password)
   readonly currentPassword = signal<string>('');
   readonly newPassword = signal<string>('');
   readonly confirmPassword = signal<string>('');
@@ -85,7 +80,6 @@ export class SettingsComponent implements OnInit {
     this.initThemeFromDom();
     this.loadSettings();
     this.loadFinanceProviders();
-    this.loadRepairsEnabled();
   }
 
   setTab(tab: SettingsTab): void {
@@ -111,20 +105,6 @@ export class SettingsComponent implements OnInit {
       this.financeProviders.set(Array.isArray(resp) ? resp : []);
     } catch {
       // Non-critical, ignore
-    }
-  }
-
-  async loadRepairsEnabled(): Promise<void> {
-    try {
-      const resp = await firstValueFrom(this.settingsClient.getRepairsEnabled());
-      const parsed = await this.parseFileResponse<{ enabled?: boolean } | boolean>(resp);
-      if (typeof parsed === 'boolean') {
-        this.repairsEnabled.set(parsed);
-      } else if (parsed && typeof parsed === 'object' && 'enabled' in parsed) {
-        this.repairsEnabled.set(parsed.enabled ?? false);
-      }
-    } catch {
-      // Non-critical
     }
   }
 
@@ -318,20 +298,6 @@ export class SettingsComponent implements OnInit {
       this.toastService.success(`Theme switched to ${theme} mode.`);
     } catch {
       // Keep local visual change even if API call errors
-    }
-  }
-
-  async saveRepairsEnabled(): Promise<void> {
-    this.isSaving.set(true);
-    try {
-      const enabled = this.repairsEnabled();
-      await firstValueFrom(this.settingsClient.setRepairsEnabled({ enabled }));
-      this.toastService.success(`Repairs module ${enabled ? 'enabled' : 'disabled'}.`);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to update repairs setting.';
-      this.toastService.error(msg);
-    } finally {
-      this.isSaving.set(false);
     }
   }
 

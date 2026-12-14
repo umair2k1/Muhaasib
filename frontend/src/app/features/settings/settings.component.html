@@ -24,9 +24,6 @@
       <button type="button" class="tab-btn" [class.active]="activeTab() === 'theme'" (click)="setTab('theme')">
         Appearance & Theme
       </button>
-      <button type="button" class="tab-btn" [class.active]="activeTab() === 'repairs'" (click)="setTab('repairs')">
-        Repairs Module
-      </button>
       <button type="button" class="tab-btn" [class.active]="activeTab() === 'account'" (click)="setTab('account')">
         My Account
       </button>
@@ -249,37 +246,7 @@
       </section>
       }
 
-      <!-- 6. Repairs Module Tab (*pzCan="'settings:manage'") -->
-      @if (activeTab() === 'repairs') {
-      <div *pzCan="'settings:manage'" class="repairs-tab-container">
-        <section class="card tab-panel repairs-panel">
-          <div class="card-header">
-            <h2 class="panel-title">Repairs & Service Center Module</h2>
-          </div>
-          <form (ngSubmit)="saveRepairsEnabled()" class="card-body">
-            <p class="panel-desc text-sm text-muted">
-              Enable or disable device service ticketing, bench diagnosis, and spare parts tracking for your store.
-            </p>
-
-            <div class="checkbox-container">
-              <label class="checkbox-label font-semibold">
-                <input type="checkbox" name="repairsEnabled" class="repairs-checkbox" [ngModel]="repairsEnabled()"
-                  (ngModelChange)="repairsEnabled.set($event)" />
-                Enable Repair Ticketing Module
-              </label>
-            </div>
-
-            <div class="panel-actions">
-              <button type="submit" class="btn btn-primary btn-save-repairs" [disabled]="isSaving()">
-                {{ isSaving() ? 'Saving...' : 'Save Module Setting' }}
-              </button>
-            </div>
-          </form>
-        </section>
-      </div>
-      }
-
-      <!-- 7. My Account (Change Password) Tab -->
+      <!-- 6. My Account (Change Password) Tab -->
       @if (activeTab() === 'account') {
       <section class="card tab-panel account-panel">
         <div class="card-header">

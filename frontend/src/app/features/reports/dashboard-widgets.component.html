@@ -45,21 +45,6 @@
       <span class="metric-value font-semibold text-success">{{ d.monthlyProfit | pzMoney }}</span>
       <span class="metric-hint">Sales less inventory cost</span>
     </div>
-
-    <!-- HARD CONSTRAINT: ENTIRELY HIDDEN when repairs feature is disabled -->
-    @if (isRepairsEnabled()) {
-    <div class="metric-card repairs-active-card">
-      <span class="metric-label">Active Repairs</span>
-      <span class="metric-value font-semibold text-warning">{{ d.activeRepairsCount }}</span>
-      <span class="metric-hint">Devices currently on bench</span>
-    </div>
-
-    <div class="metric-card repairs-ready-card">
-      <span class="metric-label">Ready For Pickup</span>
-      <span class="metric-value font-semibold text-info">{{ d.readyForPickupCount }}</span>
-      <span class="metric-hint">Awaiting customer collection</span>
-    </div>
-    }
   </div>
 
   <!-- Main Content Grid: Chart & Tables -->

@@ -13,8 +13,7 @@ export const INVENTORY_CATEGORIES: readonly string[] = [
   'Laptop',
   'Accessory',
   'SparePart',
-  'Wearable',
-  'RepairService'
+  'Wearable'
 ];
 
 @Component({

@@ -5,8 +5,7 @@ import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { Chart } from 'chart.js/auto';
 import {
-  ReportsClient,
-  SettingsClient
+  ReportsClient
 } from '../../core/api/generated-client';
 import type { FileResponse } from '../../core/api/generated-client';
 import { ToastService } from '../../shared/services/toast.service';
@@ -33,8 +32,6 @@ export interface DashboardData {
   todayRevenue: number;
   todayInvoiceCount: number;
   monthlyProfit: number;
-  activeRepairsCount: number;
-  readyForPickupCount: number;
   lowStockItems: LowStockItem[];
   topSellingItems: TopSellingItem[];
   sevenDayRevenue: DailyRevenuePoint[];
@@ -49,14 +46,12 @@ export interface DashboardData {
 })
 export class DashboardWidgetsComponent implements OnInit, AfterViewInit {
   private readonly reportsClient = inject(ReportsClient);
-  private readonly settingsClient = inject(SettingsClient);
   private readonly toastService = inject(ToastService);
 
   @ViewChild('revenueChart') chartCanvas?: ElementRef<HTMLCanvasElement>;
 
   private chartInstance: Chart | null = null;
 
-  readonly isRepairsEnabled = signal<boolean>(false);
   readonly dashboardData = signal<DashboardData | null>(null);
   readonly isLoading = signal<boolean>(false);
   readonly errorMessage = signal<string | null>(null);
@@ -75,29 +70,13 @@ export class DashboardWidgetsComponent implements OnInit, AfterViewInit {
     this.isLoading.set(true);
     this.errorMessage.set(null);
     try {
-      await Promise.all([this.checkRepairsEnabled(), this.loadDashboard()]);
+      await this.loadDashboard();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to load dashboard.';
       this.errorMessage.set(msg);
       this.toastService.error(msg);
     } finally {
       this.isLoading.set(false);
-    }
-  }
-
-  async checkRepairsEnabled(): Promise<void> {
-    try {
-      const resp = await firstValueFrom(this.settingsClient.getRepairsEnabled());
-      const parsed = await this.parseFileResponse<{ enabled?: boolean } | boolean>(resp);
-      if (typeof parsed === 'boolean') {
-        this.isRepairsEnabled.set(parsed);
-      } else if (parsed && typeof parsed === 'object' && 'enabled' in parsed) {
-        this.isRepairsEnabled.set(parsed.enabled ?? false);
-      } else {
-        this.isRepairsEnabled.set(false);
-      }
-    } catch {
-      this.isRepairsEnabled.set(false);
     }
   }
 

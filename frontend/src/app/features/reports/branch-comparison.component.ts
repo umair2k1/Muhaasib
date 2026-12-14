@@ -15,7 +15,6 @@ export interface BranchComparisonRow {
   revenue: number;
   invoiceCount: number;
   profit: number;
-  activeRepairs: number;
 }
 
 export interface BranchComparisonData {

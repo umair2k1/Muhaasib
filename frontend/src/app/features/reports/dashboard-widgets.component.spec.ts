@@ -6,7 +6,7 @@ import { provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import { DashboardWidgetsComponent } from './dashboard-widgets.component';
 import type { DashboardData } from './dashboard-widgets.component';
-import { ReportsClient, SettingsClient } from '../../core/api/generated-client';
+import { ReportsClient } from '../../core/api/generated-client';
 import type { FileResponse } from '../../core/api/generated-client';
 import { ToastService } from '../../shared/services/toast.service';
 
@@ -14,7 +14,6 @@ describe('DashboardWidgetsComponent', () => {
   let fixture: ComponentFixture<DashboardWidgetsComponent>;
   let component: DashboardWidgetsComponent;
   let reportsClient: ReportsClient;
-  let settingsClient: SettingsClient;
 
   function createFileResponse(payload: unknown): FileResponse {
     const json = JSON.stringify(payload);
@@ -30,8 +29,6 @@ describe('DashboardWidgetsComponent', () => {
     todayRevenue: 45000,
     todayInvoiceCount: 12,
     monthlyProfit: 125000,
-    activeRepairsCount: 8,
-    readyForPickupCount: 3,
     lowStockItems: [
       { productId: 'p1', name: 'USB-C Cable', stockQty: 2, threshold: 5 }
     ],
@@ -52,7 +49,6 @@ describe('DashboardWidgetsComponent', () => {
         provideHttpClientTesting(),
         provideRouter([]),
         ReportsClient,
-        SettingsClient,
         {
           provide: ToastService,
           useValue: {
@@ -66,18 +62,13 @@ describe('DashboardWidgetsComponent', () => {
     }).compileComponents();
 
     reportsClient = TestBed.inject(ReportsClient);
-    settingsClient = TestBed.inject(SettingsClient);
 
     vi.spyOn(reportsClient, 'getDashboard').mockReturnValue(
       of(createFileResponse(mockDashboard))
     );
   });
 
-  it('renders repair metrics when the repairs feature flag is enabled', async () => {
-    vi.spyOn(settingsClient, 'getRepairsEnabled').mockReturnValue(
-      of(createFileResponse({ enabled: true }))
-    );
-
+  it('renders revenue, invoice, profit, low stock, and top selling widgets', async () => {
     fixture = TestBed.createComponent(DashboardWidgetsComponent);
     component = fixture.componentInstance;
 
@@ -86,40 +77,11 @@ describe('DashboardWidgetsComponent', () => {
     fixture.detectChanges();
 
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(component.isRepairsEnabled()).toBe(true);
 
-    // Revenue metrics
     expect(compiled.querySelector('.revenue-card')?.textContent).toContain('45,000');
     expect(compiled.querySelector('.invoices-card')?.textContent).toContain('12');
-
-    // Repair metrics MUST be visible
-    expect(compiled.querySelector('.repairs-active-card')).toBeTruthy();
-    expect(compiled.querySelector('.repairs-active-card')?.textContent).toContain('8');
-    expect(compiled.querySelector('.repairs-ready-card')).toBeTruthy();
-    expect(compiled.querySelector('.repairs-ready-card')?.textContent).toContain('3');
-  });
-
-  it('HARD CONSTRAINT: dashboard repair widgets are ENTIRELY hidden when the repairs feature is disabled', async () => {
-    vi.spyOn(settingsClient, 'getRepairsEnabled').mockReturnValue(
-      of(createFileResponse({ enabled: false }))
-    );
-
-    fixture = TestBed.createComponent(DashboardWidgetsComponent);
-    component = fixture.componentInstance;
-
-    fixture.detectChanges();
-    await component.initData();
-    fixture.detectChanges();
-
-    const compiled = fixture.nativeElement as HTMLElement;
-    expect(component.isRepairsEnabled()).toBe(false);
-
-    // Core revenue widgets still render
-    expect(compiled.querySelector('.revenue-card')?.textContent).toContain('45,000');
-    expect(compiled.querySelector('.invoices-card')?.textContent).toContain('12');
-
-    // Repair metrics MUST BE ENTIRELY HIDDEN (null in DOM, not just 0)
-    expect(compiled.querySelector('.repairs-active-card')).toBeNull();
-    expect(compiled.querySelector('.repairs-ready-card')).toBeNull();
+    expect(compiled.querySelector('.profit-card')?.textContent).toContain('1,25,000');
+    expect(compiled.querySelector('.low-stock-card')?.textContent).toContain('USB-C Cable');
+    expect(compiled.querySelector('.top-sellers-card')?.textContent).toContain('iPhone 13 Case');
   });
 });

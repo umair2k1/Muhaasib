@@ -55,7 +55,7 @@
           @for (r of roles(); track r.id) {
           <tr class="role-row" [attr.data-role-id]="r.id">
             <td class="font-semibold col-role-name">{{ r.name }}</td>
-            <td class="text-center font-semibold col-perm-count">{{ r.permissions?.length || 0 }} / 17</td>
+            <td class="text-center font-semibold col-perm-count">{{ r.permissions?.length || 0 }} / {{ allCodes.length }}</td>
             <td class="col-permissions">
               <div class="permission-chips">
                 @for (code of r.permissions || []; track code) {
@@ -71,7 +71,7 @@
     }
   </section>
 
-  <!-- Create Role Modal with 17-Permission Matrix Grid -->
+  <!-- Create Role Modal with Permission Matrix Grid -->
   @if (isCreateModalOpen()) {
   <div class="modal-backdrop">
     <div class="modal-card modal-large">
@@ -90,7 +90,7 @@
 
           <div class="matrix-header-bar">
             <span class="matrix-title font-semibold">
-              Permission Matrix ({{ selectedPermissionCodes().length }} / 17 Selected)
+              Permission Matrix ({{ selectedPermissionCodes().length }} / {{ allCodes.length }} Selected)
             </span>
             <div class="matrix-quick-actions">
               <button type="button" class="btn btn-xs btn-outline" (click)="selectAllPermissions()">Select All</button>
@@ -98,7 +98,7 @@
             </div>
           </div>
 
-          <!-- PERMISSION MATRIX GRID (17 fixed permission codes) -->
+          <!-- PERMISSION MATRIX GRID -->
           <div class="table-responsive matrix-table-container">
             <table class="matrix-table">
               <thead>

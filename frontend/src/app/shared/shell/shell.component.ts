@@ -32,7 +32,6 @@ import { ToastContainerComponent } from '../components/toast-container/toast-con
         <a routerLink="/suppliers">Suppliers</a>
         <a routerLink="/expenses">Expenses</a>
         <a routerLink="/liabilities">Liabilities</a>
-        <a routerLink="/repairs">Repairs</a>
         <a routerLink="/reports">Reports</a>
         <a routerLink="/settings">Settings</a>
         <a routerLink="/admin/users">Admin</a>

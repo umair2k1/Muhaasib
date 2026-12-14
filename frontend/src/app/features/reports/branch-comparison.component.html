@@ -6,7 +6,7 @@
         <a routerLink="/reports/dashboard" class="back-link">&larr; Reports Dashboard</a>
       </div>
       <h1 class="page-title">Multi-Branch Performance Comparison</h1>
-      <p class="page-subtitle">Cross-branch comparison of daily revenue, order volume, and repair activity</p>
+      <p class="page-subtitle">Cross-branch comparison of daily revenue, order volume, and gross profit</p>
     </div>
     <div class="header-actions">
       <div class="date-filter-group">
@@ -46,7 +46,6 @@
               <th class="text-center">Invoices</th>
               <th class="text-right">Revenue</th>
               <th class="text-right">Gross Profit</th>
-              <th class="text-center">Active Repairs</th>
             </tr>
           </thead>
           <tbody>
@@ -56,7 +55,6 @@
               <td class="text-center">{{ b.invoiceCount }}</td>
               <td class="text-right font-semibold text-primary">{{ b.revenue | pzMoney }}</td>
               <td class="text-right text-success">{{ b.profit | pzMoney }}</td>
-              <td class="text-center">{{ b.activeRepairs }}</td>
             </tr>
             }
           </tbody>
@@ -67,7 +65,6 @@
               <td class="text-center font-bold">{{ cons.invoiceCount }}</td>
               <td class="text-right font-bold text-primary">{{ cons.revenue | pzMoney }}</td>
               <td class="text-right font-bold text-success">{{ cons.profit | pzMoney }}</td>
-              <td class="text-center font-bold">{{ cons.activeRepairs }}</td>
             </tr>
           </tfoot>
           }

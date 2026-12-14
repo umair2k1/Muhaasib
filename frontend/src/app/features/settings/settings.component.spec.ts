@@ -31,6 +31,7 @@ describe('SettingsComponent', () => {
   }
 
   beforeEach(async () => {
+    localStorage.clear();
     await TestBed.configureTestingModule({
       imports: [SettingsComponent],
       providers: [
@@ -66,12 +67,6 @@ describe('SettingsComponent', () => {
 
     vi.spyOn(settingsClient, 'getFinanceProviders').mockReturnValue(
       of([{ displayName: 'Bajaj Finserv' }])
-    );
-    vi.spyOn(settingsClient, 'getRepairsEnabled').mockReturnValue(
-      of(createFileResponse({ enabled: true }))
-    );
-    vi.spyOn(settingsClient, 'setRepairsEnabled').mockReturnValue(
-      of(createFileResponse({}))
     );
     vi.spyOn(settingsClient, 'patchSetting').mockReturnValue(
       of(createFileResponse({}))
@@ -110,6 +105,8 @@ describe('SettingsComponent', () => {
   });
 
   afterEach(() => {
+    brandingStore.reset();
+    localStorage.clear();
     document.documentElement.removeAttribute('data-theme');
   });
 
@@ -213,47 +210,6 @@ describe('SettingsComponent', () => {
       'theme',
       { theme: 'light' }
     );
-  });
-
-  it('the repairs toggle is hidden without settings:manage permission and visible with it', async () => {
-    // 1. Without permission
-    authStore.setAuthenticated({
-      accessToken: 'token-cashier',
-      expiresAt: null,
-      userId: 'u-cashier',
-      displayName: 'Cashier',
-      tenantId: 't-1',
-      allBranches: false,
-      branchIds: ['b-1'],
-      permissions: ['pos:create']
-    });
-
-    fixture.detectChanges();
-    component.setTab('repairs');
-    fixture.detectChanges();
-
-    const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('.repairs-tab-container')).toBeNull();
-
-    // 2. With settings:manage permission
-    authStore.setAuthenticated({
-      accessToken: 'token-admin',
-      expiresAt: null,
-      userId: 'u-admin',
-      displayName: 'Admin',
-      tenantId: 't-1',
-      allBranches: true,
-      branchIds: ['b-1'],
-      permissions: ['settings:manage']
-    });
-
-    fixture.detectChanges();
-    expect(compiled.querySelector('.repairs-tab-container')).toBeTruthy();
-
-    // Toggle and save repairs flag
-    component.repairsEnabled.set(true);
-    await component.saveRepairsEnabled();
-    expect(settingsClient.setRepairsEnabled).toHaveBeenCalledWith({ enabled: true });
   });
 
   it('change password calls API and clears auth session navigating to /login', async () => {

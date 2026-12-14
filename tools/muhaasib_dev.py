@@ -21,6 +21,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
@@ -827,15 +828,18 @@ def run_local_e2e(root: Path = ROOT) -> CheckResult:
             output_excerpt=(seed_proc.stdout + "\n" + seed_proc.stderr).strip()[-1500:],
         )
 
-    api_proc: Optional[subprocess.Popen[str]] = None
+    api_proc: Optional[subprocess.Popen[Any]] = None
+    api_log_file = None
     already_running = check_port_open(5000)
     try:
         if not already_running:
+            # File-backed output prevents a 64KB OS pipe buffer deadlock while API logs SQL queries during E2E.
+            api_log_file = tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace")
             api_proc = subprocess.Popen(
                 ["dotnet", "run", "--no-build", "--project", "backend/src/Muhaasib.Api", "--urls", "http://localhost:5000"],
                 cwd=str(root),
                 env=build_env(),
-                stdout=subprocess.PIPE,
+                stdout=api_log_file,
                 stderr=subprocess.STDOUT,
                 text=True,
                 encoding="utf-8",
@@ -852,7 +856,9 @@ def run_local_e2e(root: Path = ROOT) -> CheckResult:
                     break
                 time.sleep(1.5)
             if not ready:
-                out = api_proc.stdout.read() if api_proc.stdout else ""
+                api_log_file.flush()
+                api_log_file.seek(0)
+                out = api_log_file.read()
                 return CheckResult(
                     name="Playwright E2E Smoke",
                     command="dotnet run --project backend/src/Muhaasib.Api + npx playwright test",
@@ -884,6 +890,8 @@ def run_local_e2e(root: Path = ROOT) -> CheckResult:
                 api_proc.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 api_proc.kill()
+        if api_log_file is not None:
+            api_log_file.close()
 
 
 def determine_profiles(node: IssueNode, root: Path = ROOT) -> set[str]:
