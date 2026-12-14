@@ -29,7 +29,6 @@ describe('idempotencyInterceptor', () => {
     '/api/pos/checkout',
     '/api/pos/estimate/est-001/convert',
     '/api/sales/sale-002/payments',
-    '/api/repair-jobs/rep-003/bill',
     '/api/tenant/import'
   ];
 

@@ -20,7 +20,6 @@ export const PERMISSION_CODES = [
   'inventory:adjustments',
   'expenses:manage',
   'liabilities:manage',
-  'repairs:manage',
   'settings:manage',
   'users:manage',
   'branches:manage'
@@ -113,12 +112,6 @@ export const PERMISSION_DEFINITIONS: readonly PermissionDefinition[] = [
     label: 'Inventory Stock In/Out Adjustments',
     category: 'Inventory & Catalog',
     description: 'Perform ad-hoc stock count corrections, damaged stock write-offs, and inward receipts.'
-  },
-  {
-    code: 'repairs:manage',
-    label: 'Manage Service Center & Repairs',
-    category: 'Administration',
-    description: 'Manage repair intake, diagnosis bench, part consumption, and repair billing.'
   },
   {
     code: 'settings:manage',

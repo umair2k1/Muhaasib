@@ -79,10 +79,10 @@ describe('RolesAdminComponent', () => {
 
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.querySelector('.col-role-name')?.textContent).toContain('Cashier');
-    expect(compiled.querySelector('.col-perm-count')?.textContent).toContain('2 / 17');
+    expect(compiled.querySelector('.col-perm-count')?.textContent).toContain('2 / 16');
   });
 
-  it('permission matrix UI displays all 17 fixed permission codes and submits selected subset', async () => {
+  it('permission matrix UI displays all 16 fixed permission codes and submits selected subset', async () => {
     fixture.detectChanges();
     await component.loadRoles();
     fixture.detectChanges();
@@ -92,21 +92,21 @@ describe('RolesAdminComponent', () => {
 
     const compiled = fixture.nativeElement as HTMLElement;
 
-    // Verify matrix grid has exactly 17 permission rows
+    // Verify matrix grid has exactly 16 permission rows
     const matrixRows = compiled.querySelectorAll('.matrix-row');
-    expect(matrixRows.length).toBe(17);
+    expect(matrixRows.length).toBe(16);
 
-    // Verify all 17 catalog codes are present in the component definition
-    expect(component.allCodes.length).toBe(17);
-    expect(component.permissionDefinitions.length).toBe(17);
+    // Verify all 16 catalog codes are present in the component definition
+    expect(component.allCodes.length).toBe(16);
+    expect(component.permissionDefinitions.length).toBe(16);
     for (const code of PERMISSION_CODES) {
       expect(component.allCodes).toContain(code);
     }
 
     // Set role name and select a specific subset of permissions
-    component.newRoleName.set('Technician Lead');
+    component.newRoleName.set('Store Supervisor');
     component.clearAllPermissions();
-    component.togglePermission('repairs:manage');
+    component.togglePermission('settings:manage');
     component.togglePermission('inventory:cost:view');
     component.togglePermission('pos:checkout');
 
@@ -117,18 +117,18 @@ describe('RolesAdminComponent', () => {
 
     expect(rolesClient.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        name: 'Technician Lead',
-        permissionCodes: ['repairs:manage', 'inventory:cost:view', 'pos:checkout']
+        name: 'Store Supervisor',
+        permissionCodes: ['settings:manage', 'inventory:cost:view', 'pos:checkout']
       })
     );
   });
 
-  it('Select All selects all 17 permission codes', () => {
+  it('Select All selects all 16 permission codes', () => {
     component.openCreateModal();
     component.clearAllPermissions();
     expect(component.selectedPermissionCodes().length).toBe(0);
 
     component.selectAllPermissions();
-    expect(component.selectedPermissionCodes().length).toBe(17);
+    expect(component.selectedPermissionCodes().length).toBe(16);
   });
 });

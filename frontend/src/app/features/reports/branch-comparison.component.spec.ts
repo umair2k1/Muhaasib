@@ -34,16 +34,14 @@ describe('BranchComparisonComponent', () => {
         branchName: 'Downtown Store',
         revenue: 50000,
         invoiceCount: 10,
-        profit: 15000,
-        activeRepairs: 4
+        profit: 15000
       },
       {
         branchId: 'b2',
         branchName: 'Uptown Store',
         revenue: 35000,
         invoiceCount: 7,
-        profit: 10000,
-        activeRepairs: 2
+        profit: 10000
       }
     ],
     consolidated: {
@@ -51,8 +49,7 @@ describe('BranchComparisonComponent', () => {
       branchName: 'Consolidated (Total)',
       revenue: 85000,
       invoiceCount: 17,
-      profit: 25000,
-      activeRepairs: 6
+      profit: 25000
     }
   };
 

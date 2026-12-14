@@ -4,7 +4,6 @@ export const IDEMPOTENT_MUTATION_PATTERNS: RegExp[] = [
   /\/pos\/checkout$/,
   /\/pos\/estimate\/[^/]+\/convert$/,
   /\/sales\/[^/]+\/payments$/,
-  /\/repair-jobs\/[^/]+\/bill$/,
   /\/tenant\/import$/,
 ];
 

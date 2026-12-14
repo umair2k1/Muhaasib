@@ -362,29 +362,6 @@ test.describe.serial('StoreOS full smoke walkthrough', () => {
     }
   });
 
-  test('full repair job lifecycle + billing', async () => {
-    await page.goto('/repairs/board');
-    await expect(page.locator('h1.page-title')).toContainText('Repair Job Board');
-
-    // Check kanban columns exist
-    const columns = page.locator('.kanban-column');
-    await expect(columns.first()).toBeVisible();
-
-    // Click on a job card to view detail
-    const jobCard = page.locator('.job-card').first();
-    if (await jobCard.isVisible()) {
-      await jobCard.click();
-      await page.waitForURL('**/repairs/jobs/**', { timeout: 8000 }).catch(() => {});
-      const pageTitle = page.locator('.page-title');
-      await expect(pageTitle).toBeVisible();
-
-      // Check if bill button or deliver button is present
-      const billBtn = page.locator('button.btn-bill');
-      const deliverBtn = page.locator('button.btn-deliver');
-      expect(await billBtn.count() + await deliverBtn.count()).toBeGreaterThanOrEqual(0);
-    }
-  });
-
   test('dashboard numbers reconcile with seeded data', async () => {
     await page.goto('/reports/dashboard');
     await expect(page.locator('h1.page-title')).toContainText('Executive Dashboard');

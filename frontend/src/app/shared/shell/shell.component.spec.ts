@@ -64,4 +64,26 @@ describe('ShellComponent', () => {
     const img = el.querySelector('.brand-logo') as HTMLImageElement;
     expect(img.src).toBe('https://cdn.example.com/shop-logo.png');
   });
+
+  it('renders only expected navigation links', () => {
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    const navLinks = Array.from(el.querySelectorAll('nav a')).map(a => ({
+      text: a.textContent?.trim(),
+      href: a.getAttribute('href')
+    }));
+    expect(navLinks).toEqual([
+      { text: 'POS', href: '/pos' },
+      { text: 'Sales', href: '/sales' },
+      { text: 'Inventory', href: '/inventory' },
+      { text: 'Purchases', href: '/purchases/import' },
+      { text: 'Customers', href: '/customers' },
+      { text: 'Suppliers', href: '/suppliers' },
+      { text: 'Expenses', href: '/expenses' },
+      { text: 'Liabilities', href: '/liabilities' },
+      { text: 'Reports', href: '/reports' },
+      { text: 'Settings', href: '/settings' },
+      { text: 'Admin', href: '/admin/users' }
+    ]);
+  });
 });
