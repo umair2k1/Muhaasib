@@ -9,11 +9,13 @@ import type { DailySalesReportData } from './daily-audit.component';
 import { ReportsClient } from '../../core/api/generated-client';
 import type { FileResponse } from '../../core/api/generated-client';
 import { ToastService } from '../../shared/services/toast.service';
+import { BrandingSignalStore } from '../../core/branding/branding-signal-store';
 
 describe('DailyAuditComponent', () => {
   let fixture: ComponentFixture<DailyAuditComponent>;
   let component: DailyAuditComponent;
   let reportsClient: ReportsClient;
+  let brandingStore: BrandingSignalStore;
 
   function createFileResponse(payload: unknown): FileResponse {
     const json = JSON.stringify(payload);
@@ -72,6 +74,7 @@ describe('DailyAuditComponent', () => {
   };
 
   beforeEach(async () => {
+    localStorage.clear();
     await TestBed.configureTestingModule({
       imports: [DailyAuditComponent],
       providers: [
@@ -79,6 +82,7 @@ describe('DailyAuditComponent', () => {
         provideHttpClientTesting(),
         provideRouter([]),
         ReportsClient,
+        BrandingSignalStore,
         {
           provide: ToastService,
           useValue: {
@@ -91,6 +95,8 @@ describe('DailyAuditComponent', () => {
       ]
     }).compileComponents();
 
+    brandingStore = TestBed.inject(BrandingSignalStore);
+    brandingStore.reset();
     reportsClient = TestBed.inject(ReportsClient);
 
     vi.spyOn(reportsClient, 'getDailySales').mockReturnValue(

@@ -31,6 +31,7 @@ describe('SettingsComponent', () => {
   }
 
   beforeEach(async () => {
+    localStorage.clear();
     await TestBed.configureTestingModule({
       imports: [SettingsComponent],
       providers: [
@@ -104,6 +105,8 @@ describe('SettingsComponent', () => {
   });
 
   afterEach(() => {
+    brandingStore.reset();
+    localStorage.clear();
     document.documentElement.removeAttribute('data-theme');
   });
 
