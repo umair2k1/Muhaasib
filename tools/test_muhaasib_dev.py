@@ -3,11 +3,13 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import muhaasib_dev as dev  # noqa: E402
@@ -151,6 +153,72 @@ class GuardrailTests(unittest.TestCase):
         self.assertEqual(dev.parse_vitest_summary(vitest_out), "197 passed (197)")
         pw_out = "  14 passed (28.4s)"
         self.assertEqual(dev.parse_playwright_summary(pw_out), "14 passed (28.4s)")
+
+
+class PodmanRuntimeHelpersTests(unittest.TestCase):
+    """Test Podman socket fallback, environment wiring, and Postgres container lookup."""
+
+    def test_build_env_sets_podman_docker_host_and_disables_ryuk_when_docker_absent(self) -> None:
+        base_env = {"PATH": "/usr/bin"}
+        with (
+            mock.patch.dict(os.environ, base_env, clear=True),
+            mock.patch.object(dev.shutil, "which", return_value=None),
+            mock.patch.object(dev, "podman_socket_uri", return_value="unix:///run/user/1000/podman/podman.sock"),
+        ):
+            env = dev.build_env()
+            self.assertEqual(env["DOCKER_HOST"], "unix:///run/user/1000/podman/podman.sock")
+            self.assertEqual(env["TESTCONTAINERS_RYUK_DISABLED"], "true")
+
+    def test_build_env_preserves_explicit_docker_host(self) -> None:
+        base_env = {"PATH": "/usr/bin", "DOCKER_HOST": "tcp://127.0.0.1:2375"}
+        with (
+            mock.patch.dict(os.environ, base_env, clear=True),
+            mock.patch.object(dev.shutil, "which", return_value=None),
+            mock.patch.object(dev, "podman_socket_uri") as mock_sock,
+        ):
+            env = dev.build_env()
+            self.assertEqual(env["DOCKER_HOST"], "tcp://127.0.0.1:2375")
+            self.assertNotIn("TESTCONTAINERS_RYUK_DISABLED", env)
+            mock_sock.assert_not_called()
+
+    def test_podman_socket_uri_detects_or_starts_user_socket(self) -> None:
+        with (
+            mock.patch.object(dev.sys, "platform", "linux"),
+            mock.patch.object(dev.os, "getuid", return_value=1234, create=True),
+            mock.patch.object(Path, "exists", side_effect=[False, True]),
+            mock.patch.object(dev.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}"),
+            mock.patch.object(dev.subprocess, "run") as mock_run,
+        ):
+            uri = dev.podman_socket_uri()
+            self.assertEqual(uri, "unix:///run/user/1234/podman/podman.sock")
+            mock_run.assert_called_once()
+
+    def test_find_running_pg_container_prefers_known_names_then_fallback(self) -> None:
+        proc_pref = subprocess.CompletedProcess(
+            ["podman", "ps"], 0, stdout="other-postgres\nmuhaasib-test-postgres\n", stderr=""
+        )
+        with mock.patch.object(dev, "run_cmd", return_value=proc_pref):
+            self.assertEqual(dev.find_running_pg_container("podman"), "muhaasib-test-postgres")
+
+        proc_fallback = subprocess.CompletedProcess(["podman", "ps"], 0, stdout="minio\nlocal-postgres-db\n", stderr="")
+        with mock.patch.object(dev, "run_cmd", return_value=proc_fallback):
+            self.assertEqual(dev.find_running_pg_container("podman"), "local-postgres-db")
+
+        proc_fail = subprocess.CompletedProcess(["podman", "ps"], 1, stdout="", stderr="err")
+        with mock.patch.object(dev, "run_cmd", return_value=proc_fail):
+            self.assertIsNone(dev.find_running_pg_container("podman"))
+
+    def test_vitest_extra_env_appends_webstorage_opt_out_on_node_25_plus(self) -> None:
+        dev.node_requires_webstorage_disable.cache_clear()
+        with (
+            mock.patch.dict(os.environ, {"PATH": "/usr/bin", "NODE_OPTIONS": "--max-old-space-size=4096"}, clear=True),
+            mock.patch.object(dev.shutil, "which", return_value="/usr/bin/node"),
+            mock.patch.object(dev, "node_requires_webstorage_disable", return_value=True),
+        ):
+            self.assertEqual(
+                dev.vitest_extra_env(),
+                {"NODE_OPTIONS": "--max-old-space-size=4096 --no-experimental-webstorage"},
+            )
 
 
 if __name__ == "__main__":

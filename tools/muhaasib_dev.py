@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import datetime as dt
+import functools
 import json
 import os
 import re
@@ -101,8 +102,28 @@ class CheckResult:
     output_excerpt: str = ""
 
 
+def podman_socket_uri() -> Optional[str]:
+    """Return unix:// URI for user podman.socket if present (starting socket if needed)."""
+    if sys.platform.startswith("win"):
+        return None
+    uid = os.getuid() if hasattr(os, "getuid") else 1000
+    sock = Path(f"/run/user/{uid}/podman/podman.sock")
+    if sock.exists():
+        return f"unix://{sock}"
+    if shutil.which("podman") and shutil.which("systemctl"):
+        subprocess.run(
+            ["systemctl", "--user", "start", "podman.socket"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        if sock.exists():
+            return f"unix://{sock}"
+    return None
+
+
 def build_env(extra: Optional[Dict[str, str]] = None) -> Dict[str, str]:
-    """Return environment with ~/.dotnet and ~/.local/bin prepended to PATH."""
+    """Return environment with ~/.dotnet, ~/.local/bin, and Podman Testcontainers vars configured."""
     env = os.environ.copy()
     home = Path.home()
     prepend_dirs = [str(home / ".dotnet"), str(home / ".local" / "bin")]
@@ -113,6 +134,13 @@ def build_env(extra: Optional[Dict[str, str]] = None) -> Dict[str, str]:
             path_parts.insert(0, d)
     env["PATH"] = os.pathsep.join(path_parts)
     env.setdefault("DOTNET_ROLL_FORWARD", "Major")
+
+    if not env.get("DOCKER_HOST") and not shutil.which("docker", path=env["PATH"]):
+        sock_uri = podman_socket_uri()
+        if sock_uri:
+            env["DOCKER_HOST"] = sock_uri
+            env.setdefault("TESTCONTAINERS_RYUK_DISABLED", "true")
+
     if extra:
         env.update(extra)
     return env
@@ -432,12 +460,51 @@ def check_port_open(port: int, host: str = "127.0.0.1", timeout: float = 0.5) ->
         return sock.connect_ex((host, port)) == 0
 
 
+def find_running_pg_container(runtime: str) -> Optional[str]:
+    """Return the first matching Muhaasib/StoreOS PostgreSQL container name."""
+    proc = run_cmd([runtime, "ps", "--format", "{{.Names}}"])
+    if proc.returncode != 0:
+        return None
+    names = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    for candidate in ("muhaasib-test-postgres", "storeos-postgres"):
+        if candidate in names:
+            return candidate
+    for name in names:
+        if "postgres" in name.lower():
+            return name
+    return None
+
+
+def wait_for_port(port: int, host: str = "127.0.0.1", timeout_s: float = 30.0) -> bool:
+    """Poll until a TCP port accepts connections."""
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if check_port_open(port, host=host):
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def ensure_podman_container(runtime: str, names: Sequence[str], run_args: Sequence[str]) -> Tuple[bool, str]:
+    """Start an existing container from names or create one using run_args."""
+    existing = run_cmd([runtime, "ps", "-a", "--format", "{{.Names}}"])
+    all_names = {line.strip() for line in existing.stdout.splitlines() if line.strip()}
+    for name in names:
+        if name in all_names:
+            st = run_cmd([runtime, "start", name])
+            return st.returncode == 0, (st.stdout + "\n" + st.stderr).strip()
+    cr = run_cmd([runtime, "run", *run_args])
+    return cr.returncode == 0, (cr.stdout + "\n" + cr.stderr).strip()
+
+
 def ensure_local_backing_services(root: Path = ROOT) -> CheckResult:
-    """Verify PostgreSQL (5432) and MinIO (9000) are reachable; try docker compose if needed."""
+    """Verify PostgreSQL (5432) and MinIO (9000) are reachable; boot via Docker or Podman if needed."""
     start = time.monotonic()
     pg_up = check_port_open(5432)
     minio_up = check_port_open(9000)
-    docker_bin = shutil.which("docker", path=build_env().get("PATH"))
+    path = build_env().get("PATH")
+    docker_bin = shutil.which("docker", path=path)
+    podman_bin = shutil.which("podman", path=path)
 
     if (not pg_up or not minio_up) and docker_bin:
         up = run_cmd(
@@ -455,6 +522,78 @@ def ensure_local_backing_services(root: Path = ROOT) -> CheckResult:
                 summary=f"postgres:5432={'up' if pg_up else 'down'}, minio:9000={'up' if minio_up else 'down'}",
                 output_excerpt=(up.stdout + "\n" + up.stderr).strip()[:1000],
             )
+    elif (not pg_up or not minio_up) and podman_bin:
+        podman_socket_uri()
+        if not pg_up:
+            ok_pg, err_pg = ensure_podman_container(
+                podman_bin,
+                ("muhaasib-test-postgres", "storeos-postgres"),
+                [
+                    "-d",
+                    "--name",
+                    "muhaasib-test-postgres",
+                    "-e",
+                    "POSTGRES_USER=storeos",
+                    "-e",
+                    "POSTGRES_PASSWORD=storeos_dev_password",
+                    "-e",
+                    "POSTGRES_DB=storeos",
+                    "-e",
+                    "STOREOS_APP_PASSWORD=storeos_app_dev_password",
+                    "-p",
+                    "5432:5432",
+                    "-v",
+                    "storeos_pg_data:/var/lib/postgresql/data",
+                    "-v",
+                    f"{root / 'deploy' / 'db' / 'init'}:/docker-entrypoint-initdb.d:ro,Z",
+                    "docker.io/library/postgres:16-alpine",
+                ],
+            )
+            if not ok_pg:
+                return CheckResult(
+                    name="PostgreSQL & MinIO Preflight",
+                    command="podman start/run postgres",
+                    passed=False,
+                    duration_s=time.monotonic() - start,
+                    summary="Failed to start Postgres via Podman",
+                    output_excerpt=err_pg[:1000],
+                )
+        if not minio_up:
+            ok_m, err_m = ensure_podman_container(
+                podman_bin,
+                ("muhaasib-test-minio", "storeos-minio"),
+                [
+                    "-d",
+                    "--name",
+                    "muhaasib-test-minio",
+                    "-e",
+                    "MINIO_ROOT_USER=storeos_minio",
+                    "-e",
+                    "MINIO_ROOT_PASSWORD=storeos_minio_password",
+                    "-p",
+                    "9000:9000",
+                    "-p",
+                    "9001:9001",
+                    "-v",
+                    "storeos_minio_data:/data",
+                    "docker.io/elestio/minio:latest",
+                    "server",
+                    "/data",
+                    "--console-address",
+                    ":9001",
+                ],
+            )
+            if not ok_m:
+                return CheckResult(
+                    name="PostgreSQL & MinIO Preflight",
+                    command="podman start/run minio",
+                    passed=False,
+                    duration_s=time.monotonic() - start,
+                    summary="Failed to start MinIO via Podman",
+                    output_excerpt=err_m[:1000],
+                )
+        pg_up = wait_for_port(5432, timeout_s=25.0)
+        minio_up = wait_for_port(9000, timeout_s=25.0)
 
     if not pg_up or not minio_up:
         missing = []
@@ -464,8 +603,8 @@ def ensure_local_backing_services(root: Path = ROOT) -> CheckResult:
             missing.append("MinIO on 127.0.0.1:9000")
         hint = (
             f"Missing local backing service(s): {', '.join(missing)}. "
-            "Install/start Docker (`docker compose -f deploy/docker-compose.yml up -d --wait postgres minio`) "
-            "or run native PostgreSQL 16 + MinIO matching deploy/docker-compose.yml."
+            "Start Docker (`docker compose -f deploy/docker-compose.yml up -d --wait postgres minio`) "
+            "or Podman containers (`muhaasib-test-postgres`, `muhaasib-test-minio`)."
         )
         return CheckResult(
             name="PostgreSQL & MinIO Preflight",
@@ -522,16 +661,45 @@ def parse_playwright_summary(output: str) -> str:
     return m.group(1).strip() if m else "completed"
 
 
+@functools.lru_cache(maxsize=1)
+def node_requires_webstorage_disable(node_bin: str) -> bool:
+    """Return True if host Node.js enables WebStorage by default (Node 25+) needing opt-out for jsdom."""
+    try:
+        proc = subprocess.run(
+            [node_bin, "-p", "process.versions.node.split('.')[0]"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        return proc.returncode == 0 and int(proc.stdout.strip()) >= 25
+    except (OSError, ValueError):
+        return False
+
+
+def vitest_extra_env() -> Optional[Dict[str, str]]:
+    """Return NODE_OPTIONS override for Vitest when running on Node >= 25."""
+    node_bin = shutil.which("node", path=build_env().get("PATH"))
+    if not node_bin or not node_requires_webstorage_disable(node_bin):
+        return None
+    existing = os.environ.get("NODE_OPTIONS", "").strip()
+    flag = "--no-experimental-webstorage"
+    if flag in existing.split():
+        return None
+    return {"NODE_OPTIONS": f"{existing} {flag}".strip()}
+
+
 def run_timed_check(
     name: str,
     cmd: Sequence[str],
     cwd: Optional[Path] = None,
     parser: Optional[Callable[[str], str]] = None,
     extra_check: Optional[Callable[[], Tuple[bool, str]]] = None,
+    env: Optional[Dict[str, str]] = None,
 ) -> CheckResult:
     """Execute a subprocess check, parse its summary, and return CheckResult."""
     start = time.monotonic()
-    proc = run_cmd(cmd, cwd=cwd)
+    proc = run_cmd(cmd, cwd=cwd, env=env)
     combined = (proc.stdout + "\n" + proc.stderr).strip()
     passed = proc.returncode == 0
     summary = parser(combined) if (passed and parser) else (
@@ -579,6 +747,7 @@ def run_local_e2e(root: Path = ROOT) -> CheckResult:
     }
 
     steps_cmds: List[Tuple[str, Sequence[str], Path, Optional[Dict[str, str]]]] = [
+        ("dotnet tool restore", ["dotnet", "tool", "restore"], root, None),
         (
             "dotnet ef database update",
             [
@@ -592,14 +761,9 @@ def run_local_e2e(root: Path = ROOT) -> CheckResult:
                 "backend/src/Muhaasib.Api",
                 "--context",
                 "MuhaasibDbContext",
+                "--connection",
+                owner_conn,
             ],
-            root,
-            mig_env,
-        ),
-        ("post-migrate grants", ["sh", "deploy/db/apply-post-migrate.sh"], root, mig_env),
-        (
-            "seed demo business",
-            ["dotnet", "run", "--project", "tools/seed", "--", "--tenant-name", "Apex Kitchen Demo", "--subdomain", "apex", "--force"],
             root,
             mig_env,
         ),
@@ -616,6 +780,52 @@ def run_local_e2e(root: Path = ROOT) -> CheckResult:
                 summary=f"Failed at '{label}' (exit {proc.returncode})",
                 output_excerpt=(proc.stdout + "\n" + proc.stderr).strip()[-1500:],
             )
+
+    # Apply post-migrate.sql via host psql or container psql
+    env_path = build_env().get("PATH")
+    if shutil.which("psql", path=env_path):
+        grants_proc = run_cmd(["sh", "deploy/db/apply-post-migrate.sh"], cwd=root, env=mig_env)
+    else:
+        sql_text = (root / "deploy" / "db" / "post-migrate.sql").read_text(encoding="utf-8")
+        runtime = shutil.which("docker", path=env_path) or shutil.which("podman", path=env_path)
+        pg_ctr = find_running_pg_container(runtime) if runtime else None
+        if not runtime or not pg_ctr:
+            return CheckResult(
+                name="Playwright E2E Smoke",
+                command="apply deploy/db/post-migrate.sql",
+                passed=False,
+                duration_s=time.monotonic() - start,
+                summary="Failed at 'post-migrate grants': neither psql nor a running Postgres container found",
+            )
+        grants_proc = run_cmd(
+            [runtime, "exec", "-i", pg_ctr, "psql", "-v", "ON_ERROR_STOP=1", "-U", "storeos", "-d", "storeos"],
+            cwd=root,
+            input_text=sql_text,
+        )
+    if grants_proc.returncode != 0:
+        return CheckResult(
+            name="Playwright E2E Smoke",
+            command="apply deploy/db/post-migrate.sql",
+            passed=False,
+            duration_s=time.monotonic() - start,
+            summary=f"Failed at 'post-migrate grants' (exit {grants_proc.returncode})",
+            output_excerpt=(grants_proc.stdout + "\n" + grants_proc.stderr).strip()[-1500:],
+        )
+
+    seed_proc = run_cmd(
+        ["dotnet", "run", "--project", "tools/seed", "--", "--tenant-name", "Apex Kitchen Demo", "--subdomain", "apex", "--force"],
+        cwd=root,
+        env=mig_env,
+    )
+    if seed_proc.returncode != 0:
+        return CheckResult(
+            name="Playwright E2E Smoke",
+            command="local migrate + seed + API + npx playwright test",
+            passed=False,
+            duration_s=time.monotonic() - start,
+            summary=f"Failed at 'seed demo business' (exit {seed_proc.returncode})",
+            output_excerpt=(seed_proc.stdout + "\n" + seed_proc.stderr).strip()[-1500:],
+        )
 
     api_proc: Optional[subprocess.Popen[str]] = None
     already_running = check_port_open(5000)
@@ -652,7 +862,11 @@ def run_local_e2e(root: Path = ROOT) -> CheckResult:
                     output_excerpt=out[-1500:],
                 )
 
-        pw = run_cmd(["npx", "playwright", "test"], cwd=root / "frontend")
+        pw = run_cmd(
+            ["npx", "playwright", "test", "--reporter=list"],
+            cwd=root / "frontend",
+            env={"PLAYWRIGHT_HTML_OPEN": "never"},
+        )
         combined = (pw.stdout + "\n" + pw.stderr).strip()
         passed = pw.returncode == 0
         return CheckResult(
@@ -762,17 +976,23 @@ def load_verified_proof(issue_num: int, expected_sha: str) -> Tuple[bool, str, O
 
 
 def cmd_doctor() -> int:
-    """Inspect local tooling and Postgres/MinIO readiness."""
+    """Inspect local SDK, container runtime, Postgres, MinIO, and Playwright readiness."""
     env = build_env()
     print("=== Muhaasib Local Verification Doctor ===")
-    for tool in ("dotnet", "node", "npm", "git", "gh", "python3", "docker", "curl"):
+    for tool in ("dotnet", "node", "npm", "git", "gh", "python3", "docker", "podman", "psql", "curl"):
         found = shutil.which(tool, path=env["PATH"])
         status = found if found else "MISSING"
-        print(f"  {tool:10s}: {status}")
+        print(f"  {tool:12s}: {status}")
+    print(f"  DOCKER_HOST : {env.get('DOCKER_HOST', '(default)')}")
+    print(f"  RYUK_DISAB  : {env.get('TESTCONTAINERS_RYUK_DISABLED', 'false')}")
     pg = check_port_open(5432)
     minio = check_port_open(9000)
-    print(f"  postgres  : {'UP (127.0.0.1:5432)' if pg else 'DOWN (127.0.0.1:5432)'}")
-    print(f"  minio     : {'UP (127.0.0.1:9000)' if minio else 'DOWN (127.0.0.1:9000)'}")
+    node_mods = (ROOT / "frontend" / "node_modules").is_dir()
+    pw_cache = (Path.home() / ".cache" / "ms-playwright").is_dir()
+    print(f"  postgres    : {'UP (127.0.0.1:5432)' if pg else 'DOWN (127.0.0.1:5432)'}")
+    print(f"  minio       : {'UP (127.0.0.1:9000)' if minio else 'DOWN (127.0.0.1:9000)'}")
+    print(f"  node_modules: {'PRESENT' if node_mods else 'MISSING (run npm ci --prefix frontend)'}")
+    print(f"  playwright  : {'PRESENT' if pw_cache else 'MISSING (run npx --prefix frontend playwright install chromium)'}")
     return 0
 
 
@@ -1026,6 +1246,7 @@ def cmd_verify(issue_num: int, skip_e2e: bool = False, notes: str = "") -> int:
                 "Frontend Unit Tests (Vitest)",
                 ["npm", "test", "--prefix", "frontend", "--", "--watch=false"],
                 parser=parse_vitest_summary,
+                env=vitest_extra_env(),
             )
         )
         if not skip_e2e:

@@ -88,8 +88,22 @@ def get_repo_root() -> Path:
 
 
 def check_tool_exists(cmd: str) -> Optional[str]:
-    """Check if tool exists in PATH and return its absolute path."""
-    return shutil.which(cmd)
+    """Check if tool exists in PATH (or ~/.dotnet / ~/.local/bin) and return its path."""
+    home = Path.home()
+    extra = os.pathsep.join([str(home / ".dotnet"), str(home / ".local" / "bin")])
+    search_path = extra + os.pathsep + os.environ.get("PATH", "")
+    return shutil.which(cmd, path=search_path)
+
+
+def detect_container_runtime() -> Tuple[Optional[str], Optional[str]]:
+    """Return ('docker'|'podman', executable_path) for available container runtime."""
+    docker_bin = check_tool_exists("docker")
+    if docker_bin:
+        return "docker", docker_bin
+    podman_bin = check_tool_exists("podman")
+    if podman_bin:
+        return "podman", podman_bin
+    return None, None
 
 
 def check_port_open(port: int, host: str = "127.0.0.1", timeout: float = 0.5) -> bool:
@@ -154,21 +168,19 @@ def verify_prerequisites(repo_root: Path, check_docker: bool = True) -> bool:
     log_sys("Verifying development prerequisites...")
     all_ok = True
 
-    # 1. Docker
+    # 1. Docker / Podman
     if check_docker:
-        docker_bin = check_tool_exists("docker")
-        if not docker_bin:
-            log_error("Docker is not installed or not in PATH.")
-            log_error("Please install Docker Desktop: https://www.docker.com/products/docker-desktop/")
+        kind, runtime_bin = detect_container_runtime()
+        if not runtime_bin:
+            log_error("Neither Docker nor Podman is installed or in PATH.")
             all_ok = False
         else:
-            res = subprocess.run([docker_bin, "info"], capture_output=True, text=True)
+            res = subprocess.run([runtime_bin, "info"], capture_output=True, text=True)
             if res.returncode != 0:
-                log_error("Docker daemon is not running.")
-                log_error("Please start Docker Desktop or the docker service and retry.")
+                log_error(f"{kind.capitalize()} daemon/socket is not running.")
                 all_ok = False
             else:
-                log_success("Docker is running and healthy.")
+                log_success(f"{kind.capitalize()} is running and healthy.")
 
     # 2. .NET SDK
     dotnet_bin = check_tool_exists("dotnet")
@@ -227,31 +239,94 @@ def verify_prerequisites(repo_root: Path, check_docker: bool = True) -> bool:
 # -----------------------------------------------------------------------------
 
 def start_infrastructure(repo_root: Path) -> bool:
-    """Start Postgres, MinIO, and OpenTelemetry collector via Docker Compose."""
+    """Start Postgres, MinIO, and OpenTelemetry collector via Docker Compose or Podman."""
     compose_file = repo_root / "deploy" / "docker-compose.yml"
-    if not compose_file.exists():
-        log_error(f"Compose file not found at {compose_file}")
+    kind, runtime_bin = detect_container_runtime()
+    if not runtime_bin:
+        log_error("No container runtime found.")
         return False
 
-    docker_bin = check_tool_exists("docker") or "docker"
-    log_sys("Starting backing services (PostgreSQL, MinIO, OTel Collector)...")
-    cmd = [
-        docker_bin,
-        "compose",
-        "-f",
-        str(compose_file),
-        "up",
-        "-d",
-        "--wait",
-        "postgres",
-        "minio",
-        "otel-collector",
-    ]
-
-    res = subprocess.run(cmd, cwd=str(repo_root), capture_output=True, text=True)
-    if res.returncode != 0:
-        log_error(f"Failed to start Docker backing services:\n{res.stderr or res.stdout}")
-        return False
+    log_sys(f"Starting backing services (PostgreSQL, MinIO) via {kind}...")
+    if kind == "docker":
+        if not compose_file.exists():
+            log_error(f"Compose file not found at {compose_file}")
+            return False
+        cmd = [
+            runtime_bin,
+            "compose",
+            "-f",
+            str(compose_file),
+            "up",
+            "-d",
+            "--wait",
+            "postgres",
+            "minio",
+            "otel-collector",
+        ]
+        res = subprocess.run(cmd, cwd=str(repo_root), capture_output=True, text=True)
+        if res.returncode != 0:
+            log_error(f"Failed to start Docker backing services:\n{res.stderr or res.stdout}")
+            return False
+    else:
+        for names, run_args in [
+            (
+                ("muhaasib-test-postgres", "storeos-postgres"),
+                [
+                    "-d",
+                    "--name",
+                    "muhaasib-test-postgres",
+                    "-e",
+                    "POSTGRES_USER=storeos",
+                    "-e",
+                    "POSTGRES_PASSWORD=storeos_dev_password",
+                    "-e",
+                    "POSTGRES_DB=storeos",
+                    "-e",
+                    "STOREOS_APP_PASSWORD=storeos_app_dev_password",
+                    "-p",
+                    "5432:5432",
+                    "-v",
+                    "storeos_pg_data:/var/lib/postgresql/data",
+                    "-v",
+                    f"{repo_root / 'deploy' / 'db' / 'init'}:/docker-entrypoint-initdb.d:ro,Z",
+                    "docker.io/library/postgres:16-alpine",
+                ],
+            ),
+            (
+                ("muhaasib-test-minio", "storeos-minio"),
+                [
+                    "-d",
+                    "--name",
+                    "muhaasib-test-minio",
+                    "-e",
+                    "MINIO_ROOT_USER=storeos_minio",
+                    "-e",
+                    "MINIO_ROOT_PASSWORD=storeos_minio_password",
+                    "-p",
+                    "9000:9000",
+                    "-p",
+                    "9001:9001",
+                    "-v",
+                    "storeos_minio_data:/data",
+                    "docker.io/elestio/minio:latest",
+                    "server",
+                    "/data",
+                    "--console-address",
+                    ":9001",
+                ],
+            ),
+        ]:
+            existing = subprocess.run([runtime_bin, "ps", "-a", "--format", "{{.Names}}"], capture_output=True, text=True)
+            all_names = {l.strip() for l in existing.stdout.splitlines() if l.strip()}
+            matched = next((n for n in names if n in all_names), None)
+            res = (
+                subprocess.run([runtime_bin, "start", matched], capture_output=True, text=True)
+                if matched
+                else subprocess.run([runtime_bin, "run", *run_args], capture_output=True, text=True)
+            )
+            if res.returncode != 0:
+                log_error(f"Failed to start Podman container {names[0]}:\n{res.stderr or res.stdout}")
+                return False
 
     # Wait for PostgreSQL (5432) and MinIO (9000)
     if not wait_for_port(5432, "PostgreSQL", timeout=20.0):
@@ -261,34 +336,50 @@ def start_infrastructure(repo_root: Path) -> bool:
         log_error("Timeout waiting for MinIO port 9000.")
         return False
 
-    log_success("Backing infrastructure is healthy (PostgreSQL: 5432, MinIO: 9000, OTel: 4317).")
+    log_success("Backing infrastructure is healthy (PostgreSQL: 5432, MinIO: 9000).")
     return True
 
 
 def stop_infrastructure(repo_root: Path) -> bool:
-    """Stop all StoreOS Docker containers."""
+    """Stop all StoreOS/Muhaasib backing containers."""
     compose_file = repo_root / "deploy" / "docker-compose.yml"
-    docker_bin = check_tool_exists("docker") or "docker"
-    log_sys("Stopping StoreOS Docker containers...")
-    res = subprocess.run(
-        [docker_bin, "compose", "-f", str(compose_file), "down"],
-        cwd=str(repo_root),
-        capture_output=True,
-        text=True,
-    )
-    if res.returncode == 0:
-        log_success("Docker containers stopped successfully.")
-        return True
-    else:
-        log_error(f"Failed to stop containers:\n{res.stderr or res.stdout}")
+    kind, runtime_bin = detect_container_runtime()
+    if not runtime_bin:
+        log_error("No container runtime found.")
         return False
+    log_sys(f"Stopping backing containers ({kind})...")
+    if kind == "docker":
+        res = subprocess.run(
+            [runtime_bin, "compose", "-f", str(compose_file), "down"],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+        )
+    else:
+        ps = subprocess.run([runtime_bin, "ps", "--format", "{{.Names}}"], capture_output=True, text=True)
+        running = {l.strip() for l in ps.stdout.splitlines() if l.strip()}
+        targets = [c for c in ("muhaasib-test-postgres", "muhaasib-test-minio", "storeos-postgres", "storeos-minio") if c in running]
+        if not targets:
+            log_success("No running StoreOS/Muhaasib containers to stop.")
+            return True
+        res = subprocess.run([runtime_bin, "stop", *targets], capture_output=True, text=True)
+    if res.returncode == 0:
+        log_success("Containers stopped successfully.")
+        return True
+    log_error(f"Failed to stop containers:\n{res.stderr or res.stdout}")
+    return False
 
 
 def show_infrastructure_status(repo_root: Path) -> None:
-    """Print status of StoreOS Docker services."""
+    """Print status of backing containers."""
     compose_file = repo_root / "deploy" / "docker-compose.yml"
-    docker_bin = check_tool_exists("docker") or "docker"
-    subprocess.run([docker_bin, "compose", "-f", str(compose_file), "ps"], cwd=str(repo_root))
+    kind, runtime_bin = detect_container_runtime()
+    if not runtime_bin:
+        return
+    if kind == "docker":
+        subprocess.run([runtime_bin, "compose", "-f", str(compose_file), "ps"], cwd=str(repo_root))
+    else:
+        subprocess.run([runtime_bin, "ps", "-a"], cwd=str(repo_root))
 
 
 # -----------------------------------------------------------------------------
@@ -351,24 +442,32 @@ def run_migrations(repo_root: Path) -> bool:
             log_success("Post-migrate grants applied via local psql.")
             return True
 
-    # Fallback to docker exec inside storeos-postgres
+    # Fallback to container exec inside running postgres container
     try:
-        docker_bin = check_tool_exists("docker") or "docker"
+        kind, runtime_bin = detect_container_runtime()
+        if not runtime_bin:
+            log_error("Neither local psql nor docker/podman was found.")
+            return False
+        ps = subprocess.run([runtime_bin, "ps", "--format", "{{.Names}}"], capture_output=True, text=True)
+        running = [l.strip() for l in ps.stdout.splitlines() if l.strip()]
+        pg_ctr = next(
+            (c for c in ("muhaasib-test-postgres", "storeos-postgres") if c in running),
+            next((c for c in running if "postgres" in c.lower()), "storeos-postgres"),
+        )
         sql_bytes = post_migrate_sql.read_bytes()
         grant_res = subprocess.run(
-            [docker_bin, "exec", "-i", "storeos-postgres", "psql", "-U", "storeos", "-d", "storeos"],
+            [runtime_bin, "exec", "-i", pg_ctr, "psql", "-v", "ON_ERROR_STOP=1", "-U", "storeos", "-d", "storeos"],
             input=sql_bytes,
             capture_output=True,
             check=False,
         )
         if grant_res.returncode == 0:
-            log_success("Post-migrate grants applied via Docker PostgreSQL.")
+            log_success(f"Post-migrate grants applied via {kind} ({pg_ctr}).")
             return True
-        else:
-            log_error(f"Post-migrate grants failed:\n{grant_res.stderr.decode('utf-8', 'ignore')}")
-            return False
+        log_error(f"Post-migrate grants failed:\n{grant_res.stderr.decode('utf-8', 'ignore')}")
+        return False
     except Exception as ex:
-        log_error(f"Failed to execute post-migrate SQL in Docker: {ex}")
+        log_error(f"Failed to execute post-migrate SQL in container: {ex}")
         return False
 
 
