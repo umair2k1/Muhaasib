@@ -14,6 +14,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
+      - name: Verify issue orchestrator & DAG
+        run: python3 -m unittest tools/test_muhaasib_dev.py
       - name: Restore
         run: dotnet restore Muhaasib.sln
       - name: Build
@@ -45,6 +47,8 @@ jobs:
         run: |
           npm run --prefix frontend generate-client
           git diff --exit-code frontend/src/app/core/api/generated-client.ts
+      - name: Unit tests (Frontend Vitest)
+        run: npm test --prefix frontend -- --watch=false
       - name: Build frontend
         run: npm run build --prefix frontend -- --configuration production
 
@@ -72,6 +76,8 @@ jobs:
           sh deploy/db/apply-post-migrate.sh
       - run: dotnet test backend/tests/Muhaasib.IntegrationTests --no-build -c Release --logger "trx;LogFileName=integration-tests.trx"
       - run: dotnet test backend/tests/Muhaasib.ConcurrencyTests --no-build -c Release --logger "trx;LogFileName=concurrency-tests.trx"
+      - run: dotnet test tools/pz-migrate.Tests --no-build -c Release --logger "trx;LogFileName=pz-migrate-tests.trx"
+      - run: dotnet test tools/seed.Tests --no-build -c Release --logger "trx;LogFileName=seed-tests.trx"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

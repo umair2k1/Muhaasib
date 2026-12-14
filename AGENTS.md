@@ -46,3 +46,12 @@ If a requirement is ambiguous, check `requirements.md` first. Never invent accou
 - Frontend build & tests: `npm run build --prefix frontend -- --configuration production` and `npm test --prefix frontend -- --watch=false`
 - Android unit tests (once initialized): `./gradlew testDebugUnitTest`
 - OpenAPI client regeneration (when API contracts change): `backend/src/Muhaasib.Api/generate-client.sh`
+
+## 6. Autonomous Issue-Driven Workflow
+- All feature and bugfix work is tracked via GitHub issues (`#1`–`#42`) and ordered by `tools/issue_graph.json`.
+- Follow `.agents/skills/muhaasib-issue-driver/SKILL.md` and use `tools/muhaasib_dev.py`:
+  - `python3 tools/muhaasib_dev.py status` / `next` — inspect queue and pick next unblocked issue (`#7` and `#18` remain paused on `O-01`/`O-02` until CA sign-off; `#35` is deferred `later-phase`).
+  - `python3 tools/muhaasib_dev.py start <N>` — branch from up-to-date `main` (`feat/issue-<N>-<slug>`) and mark `#N` `in-progress`.
+  - If any conflict, ambiguity, or logic gap appears between `#N`, `requirements.md`, and code, **stop and ask the user** (or pause via `python3 tools/muhaasib_dev.py block <N> "<reason>"`) and update issue documentation before coding.
+  - `python3 tools/muhaasib_dev.py verify <N>` — run guardrails, migration immutability, Solution build, Domain/Integration/Concurrency/Tooling tests, OpenAPI drift check, Frontend build/Vitest, and Playwright E2E, saving commit-bound proof.
+  - `python3 tools/muhaasib_dev.py prove-and-pr <N> --merge` — post SHA-bound verification proof to `#N`, open PR (`Closes #<N>`), verify CI green, merge, and update tracker `#1`.

@@ -25,9 +25,9 @@ dist/
 __pycache__/
 *.pyc
 # Agent skills and IDE metadata
-.agents/
 .claude/
 skills-lock.json
+.muhaasib/
 
 # Playwright artifacts
 .seed-tenant-id

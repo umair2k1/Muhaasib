@@ -1,0 +1,365 @@
+{
+  "tracker_issue": 1,
+  "issues": {
+    "2": {
+      "phase": 0,
+      "order": 1,
+      "slug": "remove-repairs-frontend",
+      "depends_on": [],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["frontend"]
+    },
+    "37": {
+      "phase": 0,
+      "order": 2,
+      "slug": "remove-phonezone-domain-leftovers",
+      "depends_on": [2],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend", "tools"]
+    },
+    "3": {
+      "phase": 0,
+      "order": 3,
+      "slug": "rewrite-completeness-audit",
+      "depends_on": [2, 37],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["docs"]
+    },
+    "36": {
+      "phase": 1,
+      "order": 4,
+      "slug": "location-types-worker-access-approvals",
+      "depends_on": [37],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend"]
+    },
+    "13": {
+      "phase": 1,
+      "order": 5,
+      "slug": "device-enrollment-revocation",
+      "depends_on": [36],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend"]
+    },
+    "41": {
+      "phase": 1,
+      "order": 6,
+      "slug": "device-attribution-idempotency-json-logs",
+      "depends_on": [13],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend"]
+    },
+    "30": {
+      "phase": 1,
+      "order": 7,
+      "slug": "hybrid-encryption-key-management",
+      "depends_on": [13],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "docs"]
+    },
+    "16": {
+      "phase": 1,
+      "order": 8,
+      "slug": "android-client-foundation",
+      "depends_on": [13, 41],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["android"]
+    },
+    "17": {
+      "phase": 1,
+      "order": 9,
+      "slug": "android-offline-outbox-sync-engine",
+      "depends_on": [16, 41],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "android"]
+    },
+    "20": {
+      "phase": 2,
+      "order": 10,
+      "slug": "catalog-variants-category-attributes",
+      "depends_on": [37],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend"]
+    },
+    "21": {
+      "phase": 2,
+      "order": 11,
+      "slug": "pricing-wholesale-msp-discount-limits",
+      "depends_on": [20, 36],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend"]
+    },
+    "19": {
+      "phase": 2,
+      "order": 12,
+      "slug": "barcodes-camera-scanner-internal",
+      "depends_on": [20, 16],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend", "android"]
+    },
+    "24": {
+      "phase": 2,
+      "order": 13,
+      "slug": "serial-numbers-deferred-warranty",
+      "depends_on": [20, 36],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend"]
+    },
+    "4": {
+      "phase": 2,
+      "order": 14,
+      "slug": "pooled-wac-landed-cost-allocation",
+      "depends_on": [20, 41],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend"]
+    },
+    "5": {
+      "phase": 2,
+      "order": 15,
+      "slug": "transfer-in-transit-partial-receipt",
+      "depends_on": [4, 36, 41],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend"]
+    },
+    "25": {
+      "phase": 2,
+      "order": 16,
+      "slug": "inventory-damaged-counts-low-stock",
+      "depends_on": [5, 41],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend"]
+    },
+    "6": {
+      "phase": 2,
+      "order": 17,
+      "slug": "zero-stock-pending-discrepancy",
+      "depends_on": [25, 41],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend"]
+    },
+    "38": {
+      "phase": 3,
+      "order": 18,
+      "slug": "sales-card-split-line-discounts-exchanges-whatsapp",
+      "depends_on": [21, 25],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend"]
+    },
+    "18": {
+      "phase": 3,
+      "order": 19,
+      "slug": "android-offline-billing-printing-clearing",
+      "depends_on": [17, 38],
+      "blocked_by_human": ["O-01"],
+      "later_phase": false,
+      "profiles": ["backend", "android"]
+    },
+    "7": {
+      "phase": 3,
+      "order": 20,
+      "slug": "gst-documents-igst-credit-debit-notes",
+      "depends_on": [25, 36, 38],
+      "blocked_by_human": ["O-01", "O-02"],
+      "later_phase": false,
+      "profiles": ["backend", "frontend"]
+    },
+    "39": {
+      "phase": 3,
+      "order": 21,
+      "slug": "customers-address-optional-labels",
+      "depends_on": [37],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend"]
+    },
+    "8": {
+      "phase": 3,
+      "order": 22,
+      "slug": "customer-unallocated-payments-fifo-allocation",
+      "depends_on": [36, 39],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend"]
+    },
+    "22": {
+      "phase": 3,
+      "order": 23,
+      "slug": "credit-limit-breach-modes",
+      "depends_on": [8, 36],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend"]
+    },
+    "23": {
+      "phase": 3,
+      "order": 24,
+      "slug": "customer-payment-reminders-whatsapp-sms",
+      "depends_on": [8, 39, 16],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend", "android"]
+    },
+    "27": {
+      "phase": 4,
+      "order": 25,
+      "slug": "s3-document-attachments-archive-retention",
+      "depends_on": [30, 41],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend"]
+    },
+    "40": {
+      "phase": 4,
+      "order": 26,
+      "slug": "credit-purchases-expense-categories-receipts",
+      "depends_on": [4, 27],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend"]
+    },
+    "26": {
+      "phase": 4,
+      "order": 27,
+      "slug": "expense-supplier-payment-approvals-unbilled",
+      "depends_on": [36, 40],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend"]
+    },
+    "10": {
+      "phase": 4,
+      "order": 28,
+      "slug": "wasooli-assignments-collections-cash-in-hand",
+      "depends_on": [8, 36, 39, 41],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend"]
+    },
+    "11": {
+      "phase": 4,
+      "order": 29,
+      "slug": "employee-advances-loans-owner-approval",
+      "depends_on": [36, 41],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend"]
+    },
+    "9": {
+      "phase": 5,
+      "order": 30,
+      "slug": "customer-savings-scheme",
+      "depends_on": [8, 21, 36, 38, 41],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend"]
+    },
+    "12": {
+      "phase": 5,
+      "order": 31,
+      "slug": "cash-accounts-internal-transfers-daily-close",
+      "depends_on": [9, 10, 11, 26, 36, 40],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend"]
+    },
+    "15": {
+      "phase": 6,
+      "order": 32,
+      "slug": "opening-balance-wizard-csv-import",
+      "depends_on": [4, 9, 10, 12, 39],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend"]
+    },
+    "28": {
+      "phase": 6,
+      "order": 33,
+      "slug": "reports-monthly-sales-complete-ledger",
+      "depends_on": [9, 10, 11, 12, 38],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend"]
+    },
+    "42": {
+      "phase": 6,
+      "order": 34,
+      "slug": "reports-operational-pnl-summaries",
+      "depends_on": [4, 25, 28, 38],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend"]
+    },
+    "32": {
+      "phase": 6,
+      "order": 35,
+      "slug": "automated-encrypted-backups-restore-drill",
+      "depends_on": [27, 30],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend", "tools"]
+    },
+    "14": {
+      "phase": 7,
+      "order": 36,
+      "slug": "localization-en-hi-hinglish-ur",
+      "depends_on": [16, 38],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["frontend", "android"]
+    },
+    "29": {
+      "phase": 7,
+      "order": 37,
+      "slug": "realtime-push-refreshes-sse-ws",
+      "depends_on": [16, 17],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend", "android"]
+    },
+    "33": {
+      "phase": 7,
+      "order": 38,
+      "slug": "diagnostics-owner-log-view-export",
+      "depends_on": [30, 41],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "frontend"]
+    },
+    "34": {
+      "phase": 7,
+      "order": 39,
+      "slug": "performance-load-validation-target-scale",
+      "depends_on": [4, 12, 17, 28, 42],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "tools"]
+    },
+    "35": {
+      "phase": 7,
+      "order": 40,
+      "slug": "ocr-ai-invoice-extraction-later-phase",
+      "depends_on": [16, 27],
+      "blocked_by_human": [],
+      "later_phase": true,
+      "profiles": ["backend", "android"]
+    }
+  }
+}
