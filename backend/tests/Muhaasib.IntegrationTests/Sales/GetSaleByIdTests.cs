@@ -246,12 +246,12 @@ public class GetSaleByIdTests : IAsyncLifetime
         dto.GrandTotal.Should().Be(1900m);
         dto.Balance.Should().Be(0m);
         dto.Status.Should().Be(SaleStatus.Active);
-        dto.Description.Should().Be("Walk-in accessory bundle");
+        dto.Description.Should().Be("Walk-in kitchenware bundle");
 
         // Items verification
         dto.Items.Should().HaveCount(2);
-        dto.Items.Should().Contain(i => i.ItemName == "USB Cable" && i.Qty == 2);
-        dto.Items.Should().Contain(i => i.ItemName == "Power Adapter" && i.Qty == 1);
+        dto.Items.Should().Contain(i => i.ItemName == "Steel Serving Spoon" && i.Qty == 2);
+        dto.Items.Should().Contain(i => i.ItemName == "Non-Stick Frypan" && i.Qty == 1);
 
         // Payments verification
         dto.Payments.Should().HaveCount(2);
