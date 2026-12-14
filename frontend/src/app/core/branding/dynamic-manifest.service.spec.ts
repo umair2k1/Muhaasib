@@ -69,8 +69,8 @@ describe('DynamicManifestService', () => {
     expect(link?.getAttribute('href')).toBe('/api/tenant/manifest.webmanifest?tenantId=tenant-apex-123');
 
     const req = httpMock.expectOne('/api/tenant/public-profile?tenantId=tenant-apex-123');
-    req.flush({ tenantId: 'tenant-apex-123', name: 'Phone Zone', subdomain: 'phonezone' });
-    expect(brandingStore.tenantName()).toBe('Phone Zone');
+    req.flush({ tenantId: 'tenant-apex-123', name: 'Apex Kitchen', subdomain: 'apexkitchen' });
+    expect(brandingStore.tenantName()).toBe('Apex Kitchen');
   });
 
   it('reverts the DOM manifest link href when session is cleared', () => {
@@ -94,6 +94,6 @@ describe('DynamicManifestService', () => {
 
     const link = doc.querySelector<HTMLLinkElement>('link[rel="manifest"]');
     expect(link?.getAttribute('href')).toBe('/api/tenant/manifest.webmanifest');
-    expect(brandingStore.tenantName()).toBe('StoreOS');
+    expect(brandingStore.tenantName()).toBe('Muhaasib');
   });
 });

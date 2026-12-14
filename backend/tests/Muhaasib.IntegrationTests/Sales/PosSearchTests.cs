@@ -50,13 +50,13 @@ public class PosSearchTests : IAsyncLifetime
         typeof(Branch).GetProperty(nameof(Branch.Id))!.SetValue(branchB, _branchBId);
         db.Branches.Add(branchB);
 
-        // 1. Phone product
-        var phone = Product.Create(_tenantId, "Pixel 8 Pro", ProductCategory.NewPhone, 75000m, 60000m, 18m, "85171300");
+        // 1. Pressure Cooker product
+        var phone = Product.Create(_tenantId, "Pixel 8 Pro", "Pressure Cooker", 75000m, 60000m, 18m, "76151011");
         db.Products.Add(phone);
         _phoneId = phone.Id;
 
-        // 2. Accessory product
-        var accessory = Product.Create(_tenantId, "Screen Guard Glass", ProductCategory.Accessory, 499m, 150m, 18m, "39269099");
+        // 2. Kitchenware accessory product
+        var accessory = Product.Create(_tenantId, "Screen Guard Glass", "Kitchen Accessories", 499m, 150m, 18m, "73239390");
         db.Products.Add(accessory);
         _accessoryId = accessory.Id;
 

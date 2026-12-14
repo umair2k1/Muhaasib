@@ -56,8 +56,8 @@ public class CheckoutHandlerTests : IAsyncLifetime
         typeof(Branch).GetProperty(nameof(Branch.Id))!.SetValue(branch, _branchId);
         db.Branches.Add(branch);
 
-        // 1. Phone product with 1 stock and 1 IMEI
-        var phone = Product.Create(_tenantId, "iPhone 15 Pro", ProductCategory.NewPhone, 100000m, 80000m, 18m, "85171300");
+        // 1. Pressure Cooker product with 1 stock and 1 serial
+        var phone = Product.Create(_tenantId, "Prestige Alpha 5L", "Pressure Cooker", 100000m, 80000m, 18m, "76151011");
         db.Products.Add(phone);
         _phoneProductId = phone.Id;
 
@@ -70,8 +70,8 @@ public class CheckoutHandlerTests : IAsyncLifetime
             imei: PhoneImei, purchaseDate: DateOnly.FromDateTime(DateTime.UtcNow), purchasePrice: 80000m);
         db.InventoryImeis.Add(imei);
 
-        // 2. Accessory product with 10 stock
-        var acc = Product.Create(_tenantId, "Silicone Case", ProductCategory.Accessory, 2000m, 800m, 18m, "39269099");
+        // 2. Kitchen Accessories product with 10 stock
+        var acc = Product.Create(_tenantId, "Cast Iron Kadhai", "Cookware", 2000m, 800m, 18m, "73239390");
         db.Products.Add(acc);
         _accessoryProductId = acc.Id;
 
@@ -180,7 +180,7 @@ public class CheckoutHandlerTests : IAsyncLifetime
             var command = new CheckoutCommand(
                 Lines: new List<CheckoutCartLine>
                 {
-                    new CheckoutCartLine(_phoneProductId, 1, PhoneImei, false, false, null)
+                    new CheckoutCartLine(_phoneProductId, 1, PhoneImei, false, null)
                 },
                 CustomerId: null,
                 WalkInCustomerName: "Aman",
@@ -190,8 +190,7 @@ public class CheckoutHandlerTests : IAsyncLifetime
                 {
                     new CheckoutPayment(PaymentMode.Cash, 100000m)
                 },
-                Finance: null,
-                Description: "Phone sale test"
+                Description: "Cooker sale test"
             );
 
             var result = await handler.Handle(command, CancellationToken.None);
@@ -240,14 +239,13 @@ public class CheckoutHandlerTests : IAsyncLifetime
             var command = new CheckoutCommand(
                 Lines: new List<CheckoutCartLine>
                 {
-                    new CheckoutCartLine(_accessoryProductId, 2, null, false, false, null) // 2 * 2000 = 4000
+                    new CheckoutCartLine(_accessoryProductId, 2, null, false, null) // 2 * 2000 = 4000
                 },
                 CustomerId: _customerId,
                 WalkInCustomerName: null,
                 InvoiceDiscount: 0m,
                 InvoiceType: InvoiceType.TaxInvoice,
                 Payments: new List<CheckoutPayment>(), // Zero payment = 100% credit
-                Finance: null,
                 Description: "Credit sale test"
             );
 
@@ -279,14 +277,13 @@ public class CheckoutHandlerTests : IAsyncLifetime
             var command = new CheckoutCommand(
                 Lines: new List<CheckoutCartLine>
                 {
-                    new CheckoutCartLine(_accessoryProductId, 30, null, false, false, null)
+                    new CheckoutCartLine(_accessoryProductId, 30, null, false, null)
                 },
                 CustomerId: _customerId,
                 WalkInCustomerName: null,
                 InvoiceDiscount: 0m,
                 InvoiceType: InvoiceType.TaxInvoice,
                 Payments: new List<CheckoutPayment>(),
-                Finance: null,
                 Description: "Over limit test"
             );
 
@@ -312,7 +309,7 @@ public class CheckoutHandlerTests : IAsyncLifetime
             var command = new CheckoutCommand(
                 Lines: new List<CheckoutCartLine>
                 {
-                    new CheckoutCartLine(_accessoryProductId, 1, null, false, false, null)
+                    new CheckoutCartLine(_accessoryProductId, 1, null, false, null)
                 },
                 CustomerId: null,
                 WalkInCustomerName: "Discount Buyer",
@@ -322,7 +319,6 @@ public class CheckoutHandlerTests : IAsyncLifetime
                 {
                     new CheckoutPayment(PaymentMode.UPI, 1800m)
                 },
-                Finance: null,
                 Description: "Discount test"
             );
 
@@ -350,7 +346,7 @@ public class CheckoutHandlerTests : IAsyncLifetime
             var command = new CheckoutCommand(
                 Lines: new List<CheckoutCartLine>
                 {
-                    new CheckoutCartLine(_accessoryProductId, 99, null, false, false, null)
+                    new CheckoutCartLine(_accessoryProductId, 99, null, false, null)
                 },
                 CustomerId: null,
                 WalkInCustomerName: "OOS Buyer",
@@ -360,7 +356,6 @@ public class CheckoutHandlerTests : IAsyncLifetime
                 {
                     new CheckoutPayment(PaymentMode.Cash, 198000m)
                 },
-                Finance: null,
                 Description: "OOS test"
             );
 

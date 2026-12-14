@@ -72,7 +72,7 @@ describe('BackupRestoreComponent', () => {
       permissions: ['settings:manage']
     });
 
-    brandingStore.setBranding({ tenantName: 'PhoneZone Store' });
+    brandingStore.setBranding({ tenantName: 'Apex Kitchen Store' });
 
     vi.spyOn(platformClient, 'export').mockReturnValue(
       of(mockBackup)
@@ -109,7 +109,7 @@ describe('BackupRestoreComponent', () => {
     fixture.detectChanges();
 
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(component.expectedConfirmationPhrase()).toBe('PhoneZone Store');
+    expect(component.expectedConfirmationPhrase()).toBe('Apex Kitchen Store');
 
     // 1. Initially empty -> button must be disabled
     component.confirmationInput.set('');
@@ -129,7 +129,7 @@ describe('BackupRestoreComponent', () => {
     expect(platformClient.import).not.toHaveBeenCalled();
 
     // 3. Exactly typed confirmation phrase -> button enabled
-    component.confirmationInput.set('PhoneZone Store');
+    component.confirmationInput.set('Apex Kitchen Store');
     fixture.detectChanges();
     expect(component.isConfirmationMatching()).toBe(true);
     expect(confirmBtn.disabled).toBe(false);
@@ -139,7 +139,7 @@ describe('BackupRestoreComponent', () => {
     fixture.detectChanges();
 
     component.selectedBackup.set(mockBackup);
-    component.confirmationInput.set('PhoneZone Store');
+    component.confirmationInput.set('Apex Kitchen Store');
 
     await component.executeRestore();
     fixture.detectChanges();
@@ -167,7 +167,7 @@ describe('BackupRestoreComponent', () => {
     fixture.detectChanges();
 
     component.selectedBackup.set(mockBackup);
-    component.confirmationInput.set('PhoneZone Store');
+    component.confirmationInput.set('Apex Kitchen Store');
 
     await component.executeRestore();
     fixture.detectChanges();

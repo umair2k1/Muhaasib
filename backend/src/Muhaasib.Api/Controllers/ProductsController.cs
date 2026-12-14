@@ -41,7 +41,6 @@ public class ProductsController : ControllerBase
             body.SellPrice,
             body.PurchasePrice,
             body.GstRate,
-            body.IsMarginScheme,
             body.Description,
             body.IsActive), ct);
         return NoContent();
@@ -53,6 +52,5 @@ public record UpdateProductBody(
     decimal? SellPrice = null,
     decimal? PurchasePrice = null,
     decimal? GstRate = null,
-    bool? IsMarginScheme = null,
     string? Description = null,
     bool? IsActive = null);

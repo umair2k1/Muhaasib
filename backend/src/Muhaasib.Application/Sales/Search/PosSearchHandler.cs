@@ -117,7 +117,6 @@ public class PosSearchHandler : IRequestHandler<PosSearchQuery, IReadOnlyList<Po
                 product.SellPrice,
                 product.GstRate,
                 product.HsnCode,
-                product.IsMarginScheme,
                 stockQty,
                 stockStatus));
         }

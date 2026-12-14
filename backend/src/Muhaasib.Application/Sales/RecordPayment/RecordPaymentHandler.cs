@@ -62,10 +62,8 @@ public class RecordPaymentHandler : IRequestHandler<RecordPaymentCommand, Record
 
         sale.ApplyPayment(request.Amount);
 
-        // Financed sales do not touch the customer ledger (per P-515 and P-523 instructions)
         if (sale.CustomerId is not null &&
-            sale.InvoiceType == InvoiceType.TaxInvoice &&
-            sale.PaymentMode != PaymentMode.Finance)
+            sale.InvoiceType == InvoiceType.TaxInvoice)
         {
             await _ledgerService.RecordPaymentCreditAsync(
                 sale.CustomerId.Value,

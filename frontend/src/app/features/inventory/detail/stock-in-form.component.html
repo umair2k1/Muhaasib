@@ -18,7 +18,7 @@
 
     <div class="form-group">
       <label for="stockInSupplier" class="form-label">Supplier Name</label>
-      <input id="stockInSupplier" type="text" class="form-control" placeholder="e.g. Apex Telecom"
+      <input id="stockInSupplier" type="text" class="form-control" placeholder="e.g. Apex Kitchenware Distributors"
         [ngModel]="supplierName()" (ngModelChange)="supplierName.set($event)" />
     </div>
 
@@ -29,14 +29,21 @@
     </div>
   </div>
 
+  <div class="form-group serial-toggle-group">
+    <label class="checkbox-label">
+      <input type="checkbox" [ngModel]="trackSerials()" (ngModelChange)="trackSerials.set($event)" />
+      <span>Track individual serial / batch numbers</span>
+    </label>
+  </div>
+
   @if (isImeiTracked()) {
   <div class="imei-section">
     <div class="imei-section-header">
       <h3 class="imei-title">
-        IMEI Capture ({{ qty() }} required)
+        Serial Number Capture ({{ qty() }} required)
       </h3>
       <p class="imei-subtitle">
-        Phone devices require exact hardware serials. All IMEIs must be distinct.
+        Serialized units require distinct serial or batch numbers.
       </p>
     </div>
 
@@ -44,7 +51,7 @@
     <div class="duplicate-alert-banner">
       <span class="alert-icon">&#x26A0;</span>
       <span class="alert-text">
-        Duplicate IMEI detected in this batch. Repeated serials are rejected.
+        Duplicate serial number detected in this batch. Repeated serials are rejected.
       </span>
     </div>
     }
@@ -52,12 +59,12 @@
     <div class="imei-grid">
       @for (item of imeis(); track $index) {
       <div class="imei-field-box" [class.has-duplicate-error]="isDuplicate($index)">
-        <label class="imei-field-label">Unit #{{ $index + 1 }} IMEI</label>
+        <label class="imei-field-label">Unit #{{ $index + 1 }} Serial</label>
         <input type="text" class="form-control imei-input-row" [class.is-invalid]="isDuplicate($index)"
-          placeholder="Enter 15-digit IMEI..." [ngModel]="imeis()[$index]"
+          placeholder="Enter serial or batch number..." [ngModel]="imeis()[$index]"
           (ngModelChange)="updateImei($index, $event)" />
         @if (isDuplicate($index)) {
-        <span class="duplicate-pill">Duplicate IMEI</span>
+        <span class="duplicate-pill">Duplicate Serial</span>
         }
       </div>
       }

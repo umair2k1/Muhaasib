@@ -26,8 +26,7 @@ describe('SalesHistoryComponent', () => {
         balance: 0,
         status: 'completed',
         invoiceType: 'tax_invoice',
-        paymentMode: 'upi',
-        isFinanced: false
+        paymentMode: 'upi'
       }
     ],
     totalCount: 1,
@@ -84,7 +83,6 @@ describe('SalesHistoryComponent', () => {
       undefined, // invoiceType
       undefined, // paidOnly
       undefined, // dueOnly
-      undefined, // financedOnly
       undefined, // category
       undefined, // minAmount
       undefined, // maxAmount
@@ -106,7 +104,6 @@ describe('SalesHistoryComponent', () => {
     }));
     expect(salesClient.getSales).toHaveBeenCalledWith(
       'Samsung',
-      undefined,
       undefined,
       undefined,
       undefined,
@@ -142,7 +139,6 @@ describe('SalesHistoryComponent', () => {
       undefined,
       undefined,
       undefined,
-      undefined,
       'SaleDate',
       'desc',
       1,
@@ -160,7 +156,6 @@ describe('SalesHistoryComponent', () => {
       undefined,
       undefined,
       true,
-      undefined,
       undefined,
       undefined,
       undefined,
@@ -185,7 +180,6 @@ describe('SalesHistoryComponent', () => {
       true,
       undefined,
       undefined,
-      undefined,
       1000,
       50000,
       'SaleDate',
@@ -205,8 +199,7 @@ describe('SalesHistoryComponent', () => {
       invoiceType: 'estimate',
       paidOnly: 'true',
       dueOnly: 'false',
-      financedOnly: 'true',
-      category: 'Smartphones',
+      category: 'Pressure Cooker',
       minAmount: '500',
       maxAmount: '12000',
       sortBy: 'GrandTotal',
@@ -225,8 +218,7 @@ describe('SalesHistoryComponent', () => {
     expect(component.invoiceType()).toBe('estimate');
     expect(component.paidOnly()).toBe(true);
     expect(component.dueOnly()).toBe(false);
-    expect(component.financedOnly()).toBe(true);
-    expect(component.category()).toBe('Smartphones');
+    expect(component.category()).toBe('Pressure Cooker');
     expect(component.minAmount()).toBe(500);
     expect(component.maxAmount()).toBe(12000);
     expect(component.sortBy()).toBe('GrandTotal');

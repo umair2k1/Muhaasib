@@ -63,8 +63,8 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
         if (estimate.BranchId != branchId)
             throw new DomainValidationException("branch_mismatch", "Estimate belongs to a different branch.");
 
-        // Step 3: verify current stock/IMEI availability for every physical line
-        foreach (var item in estimate.Items.Where(i => Muhaasib.Domain.Catalog.ProductCategory.IsPhysical(i.Category)))
+        // Step 3: verify current stock/IMEI availability for every product line
+        foreach (var item in estimate.Items.Where(i => i.ProductId.HasValue))
         {
             if (!string.IsNullOrEmpty(item.Imei))
             {
@@ -108,7 +108,7 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
             estimate.CustomerId, estimate.CustomerName, estimate.CustomerGstin,
             estimate.TotalTaxable, estimate.TotalCgst, estimate.TotalSgst,
             estimate.GrandTotal, estimate.Discount, 0m,
-            null, null, null, null, null, null,
+            null, null,
             estimate.Description, _scope.UserId, now);
 
         newSale.MarkConvertedFrom(estimate.Id);
@@ -119,12 +119,12 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
             var newItem = SaleItem.Create(
                 _scope.TenantId, newSale.Id, item.ProductId, item.ItemName, item.Category,
                 item.Qty, item.PricePerUnit, item.PurchasePriceSnapshot, item.HsnSnapshot,
-                item.IsMarginScheme, item.IsGift, item.Taxable, item.Cgst, item.Sgst, item.Imei);
+                item.IsGift, item.Taxable, item.Cgst, item.Sgst, item.Imei);
 
             newSale.AddItem(newItem);
             await _db.Set<SaleItem>().AddAsync(newItem, ct);
 
-            if (Muhaasib.Domain.Catalog.ProductCategory.IsPhysical(item.Category) && !item.IsGift)
+            if (item.ProductId.HasValue && !item.IsGift)
             {
                 await _stockService.ReserveAndDecrementStockAsync(
                     branchId, item.ProductId!.Value, item.Qty,

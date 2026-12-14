@@ -8,7 +8,7 @@ using Muhaasib.Domain.Purchasing;
 
 namespace Muhaasib.Application.Reporting.InventoryExport;
 
-public record GetInventoryExportQuery(string[] Categories, Guid[]? BranchIds = null)
+public record GetInventoryExportQuery(string[]? Categories = null, Guid[]? BranchIds = null)
     : IRequest<InventoryExportDto>, IReportingRequest;
 
 public record PhysicalInventoryExportRowDto(
@@ -38,15 +38,20 @@ public class GetInventoryExportHandler : IRequestHandler<GetInventoryExportQuery
 
     public async Task<InventoryExportDto> Handle(GetInventoryExportQuery request, CancellationToken ct)
     {
-        var requestedCategories = (request.Categories == null || request.Categories.Length == 0)
-            ? ProductCategory.All
-            : request.Categories;
+        var requestedCategories = request.Categories?
+            .Where(c => !string.IsNullOrWhiteSpace(c))
+            .Select(c => c.Trim())
+            .Distinct()
+            .ToArray();
 
         var physicalRows = new List<PhysicalInventoryExportRowDto>();
-        if (requestedCategories.Count > 0)
         {
-            var physicalProducts = await _db.Set<Product>().AsNoTracking()
-                .Where(p => requestedCategories.Contains(p.Category))
+            var productsQuery = _db.Set<Product>().AsNoTracking();
+            if (requestedCategories is { Length: > 0 })
+            {
+                productsQuery = productsQuery.Where(p => requestedCategories.Contains(p.Category));
+            }
+            var physicalProducts = await productsQuery
                 .OrderBy(p => p.Name)
                 .ToListAsync(ct);
 

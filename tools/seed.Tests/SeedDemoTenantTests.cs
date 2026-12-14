@@ -25,7 +25,7 @@ public class SeedDemoTenantTests
         await using var db = _fixture.CreateDbContext();
 
         // Act: Run seed with force = true
-        var result = await SeedDemoTenant.SeedAsync(db, tenantName: "Apex Mobiles Demo", subdomain: "apex", force: true);
+        var result = await SeedDemoTenant.SeedAsync(db, tenantName: "Apex Kitchen Demo", subdomain: "apex", force: true);
 
         // Assert: Result summary
         result.Success.Should().BeTrue();
@@ -37,7 +37,7 @@ public class SeedDemoTenantTests
         // 1. Tenant & Branches
         var tenant = await db.Tenants.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Id == tenantId);
         tenant.Should().NotBeNull();
-        tenant!.Name.Should().Be("Apex Mobiles Demo");
+        tenant!.Name.Should().Be("Apex Kitchen Demo");
         tenant.Subdomain.Should().Be("apex");
         tenant.IsActive.Should().BeTrue();
 
@@ -66,15 +66,14 @@ public class SeedDemoTenantTests
         var products = await db.Products.IgnoreQueryFilters().Where(p => p.TenantId == tenantId).ToListAsync();
         products.Count.Should().BeGreaterThanOrEqualTo(20);
 
-        var newPhones = products.Where(p => p.Category == ProductCategory.NewPhone).ToList();
-        newPhones.Count.Should().BeGreaterThanOrEqualTo(5);
+        var cookers = products.Where(p => p.Category == "Pressure Cooker").ToList();
+        cookers.Count.Should().BeGreaterThanOrEqualTo(5);
 
-        var usedPhones = products.Where(p => p.Category == ProductCategory.UsedPhone).ToList();
-        usedPhones.Count.Should().BeGreaterThanOrEqualTo(5);
-        usedPhones.Should().OnlyContain(p => p.IsMarginScheme);
+        var grinders = products.Where(p => p.Category == "Mixer Grinder").ToList();
+        grinders.Count.Should().BeGreaterThanOrEqualTo(5);
 
-        var accessories = products.Where(p => p.Category == ProductCategory.Accessory).ToList();
-        accessories.Count.Should().BeGreaterThanOrEqualTo(10);
+        var otherCategories = products.Where(p => p.Category is "Cookware" or "Dinner Set" or "Kitchen Accessories").ToList();
+        otherCategories.Count.Should().BeGreaterThanOrEqualTo(10);
 
         // 4. Stock & Inventories
         var inventories = await db.BranchInventories.IgnoreQueryFilters().Where(bi => bi.TenantId == tenantId).ToListAsync();
@@ -137,8 +136,8 @@ public class SeedDemoTenantTests
         // Refunded sale exists
         sales.Should().Contain(s => s.Status == "Refunded");
 
-        // Financed sale exists
-        sales.Should().Contain(s => s.PaymentMode == "Finance" && !string.IsNullOrEmpty(s.FinanceProvider));
+        // Card sale exists
+        sales.Should().Contain(s => s.PaymentMode == PaymentMode.Card && s.Status == "Active");
 
         // Customer payment exists
         var payments = await db.CustomerPayments.IgnoreQueryFilters().Where(cp => cp.TenantId == tenantId).ToListAsync();
@@ -163,18 +162,18 @@ public class SeedDemoTenantTests
         await using var db = _fixture.CreateDbContext();
 
         // First run
-        var firstResult = await SeedDemoTenant.SeedAsync(db, tenantName: "Apex Mobiles Demo", subdomain: "apex", force: true);
+        var firstResult = await SeedDemoTenant.SeedAsync(db, tenantName: "Apex Kitchen Demo", subdomain: "apex", force: true);
         firstResult.Success.Should().BeTrue();
         firstResult.Skipped.Should().BeFalse();
 
         // Second run without force should skip
-        var secondResult = await SeedDemoTenant.SeedAsync(db, tenantName: "Apex Mobiles Demo", subdomain: "apex", force: false);
+        var secondResult = await SeedDemoTenant.SeedAsync(db, tenantName: "Apex Kitchen Demo", subdomain: "apex", force: false);
         secondResult.Success.Should().BeTrue();
         secondResult.Skipped.Should().BeTrue();
         secondResult.Message.Should().Contain("already exists");
 
         // Third run with force should wipe and reseed
-        var thirdResult = await SeedDemoTenant.SeedAsync(db, tenantName: "Apex Mobiles Demo", subdomain: "apex", force: true);
+        var thirdResult = await SeedDemoTenant.SeedAsync(db, tenantName: "Apex Kitchen Demo", subdomain: "apex", force: true);
         thirdResult.Success.Should().BeTrue();
         thirdResult.Skipped.Should().BeFalse();
     }

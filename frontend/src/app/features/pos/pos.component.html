@@ -38,9 +38,6 @@
             <span class="item-stock" [class.out-of-stock]="(item.stockQty ?? 0) <= 0">
               Stock: {{ item.stockQty ?? 0 }}
             </span>
-            @if (item.isMarginScheme) {
-            <span class="badge-margin">Margin Scheme</span>
-            }
           </div>
         </div>
         }
@@ -57,8 +54,7 @@
       <app-cart></app-cart>
     </div>
 
-    <app-payment-panel [grandTotal]="cartState.subtotal()" (paymentsChange)="onPaymentsChange($event)"
-      (financeChange)="onFinanceChange($event)"></app-payment-panel>
+    <app-payment-panel [grandTotal]="cartState.subtotal()" (paymentsChange)="onPaymentsChange($event)"></app-payment-panel>
 
     <div class="checkout-actions-wrapper">
       <label class="auto-print-label" for="autoPrintCheckbox">

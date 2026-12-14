@@ -16,13 +16,7 @@ import { ToastService } from '../../shared/services/toast.service';
 import { LogoUploaderComponent } from '../onboarding/logo-uploader.component';
 import { BrandingSignalStore } from '../../core/branding/branding-signal-store';
 
-export type SettingsTab = 'shop' | 'tax' | 'bank' | 'finance' | 'theme' | 'account';
-
-export interface FinanceProviderItem {
-  id?: string;
-  displayName?: string;
-  normalizedName?: string;
-}
+export type SettingsTab = 'shop' | 'tax' | 'bank' | 'theme' | 'account';
 
 @Component({
   selector: 'app-settings',
@@ -64,14 +58,10 @@ export class SettingsComponent implements OnInit {
   readonly ifsc = signal<string>('');
   readonly branch = signal<string>('');
 
-  // 4. Finance Providers
-  readonly financeProviders = signal<FinanceProviderItem[]>([]);
-  readonly newProviderName = signal<string>('');
-
-  // 5. Theme
+  // 4. Theme
   readonly currentTheme = signal<'light' | 'dark'>('light');
 
-  // 6. My Account (Change Password)
+  // 5. My Account (Change Password)
   readonly currentPassword = signal<string>('');
   readonly newPassword = signal<string>('');
   readonly confirmPassword = signal<string>('');
@@ -79,7 +69,6 @@ export class SettingsComponent implements OnInit {
   ngOnInit(): void {
     this.initThemeFromDom();
     this.loadSettings();
-    this.loadFinanceProviders();
   }
 
   setTab(tab: SettingsTab): void {
@@ -91,20 +80,11 @@ export class SettingsComponent implements OnInit {
     if (existing === 'dark' || existing === 'light') {
       this.currentTheme.set(existing);
     } else {
-      const stored = localStorage.getItem('storeos_theme');
+      const stored = localStorage.getItem('muhaasib_theme');
       if (stored === 'dark' || stored === 'light') {
         this.currentTheme.set(stored);
         document.documentElement.setAttribute('data-theme', stored);
       }
-    }
-  }
-
-  async loadFinanceProviders(): Promise<void> {
-    try {
-      const resp = await firstValueFrom(this.settingsClient.getFinanceProviders());
-      this.financeProviders.set(Array.isArray(resp) ? resp : []);
-    } catch {
-      // Non-critical, ignore
     }
   }
 
@@ -259,39 +239,11 @@ export class SettingsComponent implements OnInit {
     }
   }
 
-  async addFinanceProvider(): Promise<void> {
-    const name = this.newProviderName().trim();
-    if (!name) return;
-
-    try {
-      await firstValueFrom(this.settingsClient.addFinanceProvider({ displayName: name }));
-      this.toastService.success(`Finance provider '${name}' added.`);
-      this.newProviderName.set('');
-      await this.loadFinanceProviders();
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to add finance provider.';
-      this.toastService.error(msg);
-    }
-  }
-
-  async removeFinanceProvider(provider: FinanceProviderItem): Promise<void> {
-    const name = provider.normalizedName || (provider.displayName ? provider.displayName.toLowerCase().replace(/\s+/g, '-') : '');
-    if (!name) return;
-    try {
-      await firstValueFrom(this.settingsClient.removeFinanceProvider(name));
-      this.toastService.success(`Finance provider '${provider.displayName || name}' removed.`);
-      await this.loadFinanceProviders();
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to remove finance provider.';
-      this.toastService.error(msg);
-    }
-  }
-
   async applyTheme(theme: 'light' | 'dark'): Promise<void> {
     this.currentTheme.set(theme);
     // HARD CONSTRAINT: Actually change data-theme attribute on document root
     document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('storeos_theme', theme);
+    localStorage.setItem('muhaasib_theme', theme);
 
     try {
       await firstValueFrom(this.settingsClient.patchSetting('theme', { theme }));

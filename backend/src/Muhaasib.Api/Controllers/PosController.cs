@@ -82,7 +82,6 @@ public class PosController : ControllerBase
             body.InvoiceDiscount,
             Muhaasib.Domain.Sales.InvoiceType.Estimate,
             body.Payments,
-            Finance: null,
             body.Description)
         {
             IdempotencyKey = idempotencyKey,

@@ -7,20 +7,12 @@ public record CheckoutCartLine(
     Guid ProductId,
     int Qty,
     string? Imei,
-    bool UseMarginScheme,
     bool IsGift,
     decimal? OverridePricePerUnit);
 
 public record CheckoutPayment(
     string PaymentMode,
     decimal Amount);
-
-public record CheckoutFinanceDetails(
-    string FinanceProvider,
-    string? FinancerName,
-    decimal DownPayment,
-    int TenureMonths,
-    decimal AnnualInterestRate);
 
 public record CheckoutCommand(
     IReadOnlyList<CheckoutCartLine> Lines,
@@ -29,7 +21,6 @@ public record CheckoutCommand(
     decimal InvoiceDiscount,
     string InvoiceType,
     IReadOnlyList<CheckoutPayment> Payments,
-    CheckoutFinanceDetails? Finance,
     string? Description
 ) : IRequest<CheckoutResult>, IRequiresPermission, ISerializableRequest, IIdempotentRequest
 {

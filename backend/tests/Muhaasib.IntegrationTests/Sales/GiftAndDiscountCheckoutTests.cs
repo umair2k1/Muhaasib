@@ -51,7 +51,7 @@ public class GiftAndDiscountCheckoutTests : IAsyncLifetime
         db.Branches.Add(branch);
 
         // Paid product: 1000 INR, 18% GST (Taxable ~847.46, CGST ~76.27, SGST ~76.27)
-        var paidProduct = Product.Create(_tenantId, "Paid Phone Case", ProductCategory.Accessory, 1000m, 400m, 18m, "39269099");
+        var paidProduct = Product.Create(_tenantId, "Steel Tiffin Set", "Kitchen Accessories", 1000m, 400m, 18m, "73239390");
         db.Products.Add(paidProduct);
         _paidProductId = paidProduct.Id;
 
@@ -60,7 +60,7 @@ public class GiftAndDiscountCheckoutTests : IAsyncLifetime
         db.BranchInventories.Add(paidInv);
 
         // Gift product: nominal 500 INR, 18% GST rate
-        var giftProduct = Product.Create(_tenantId, "Free Screen Guard", ProductCategory.Accessory, 500m, 100m, 18m, "39269099");
+        var giftProduct = Product.Create(_tenantId, "Free Serving Ladle", "Kitchen Accessories", 500m, 100m, 18m, "73239390");
         db.Products.Add(giftProduct);
         _giftProductId = giftProduct.Id;
 
@@ -157,8 +157,8 @@ public class GiftAndDiscountCheckoutTests : IAsyncLifetime
             var command = new CheckoutCommand(
                 Lines: new List<CheckoutCartLine>
                 {
-                    new(_paidProductId, 1, null, false, false, null), // 1000 INR
-                    new(_giftProductId, 1, null, false, true, null)   // Free nominal 500 INR
+                    new(_paidProductId, 1, null, false, null), // 1000 INR
+                    new(_giftProductId, 1, null, true, null)   // Free nominal 500 INR
                 },
                 CustomerId: null,
                 WalkInCustomerName: "Gift Buyer",
@@ -168,7 +168,6 @@ public class GiftAndDiscountCheckoutTests : IAsyncLifetime
                 {
                     new(PaymentMode.Cash, 1000m)
                 },
-                Finance: null,
                 Description: "Scenario A"
             )
             { IdempotencyKey = Guid.NewGuid().ToString() };
@@ -226,8 +225,8 @@ public class GiftAndDiscountCheckoutTests : IAsyncLifetime
             var command = new CheckoutCommand(
                 Lines: new List<CheckoutCartLine>
                 {
-                    new(_paidProductId, 1, null, false, false, null),
-                    new(_giftProductId, 1, null, false, true, null)
+                    new(_paidProductId, 1, null, false, null),
+                    new(_giftProductId, 1, null, true, null)
                 },
                 CustomerId: null,
                 WalkInCustomerName: "Discount Gift Buyer",
@@ -237,7 +236,6 @@ public class GiftAndDiscountCheckoutTests : IAsyncLifetime
                 {
                     new(PaymentMode.UPI, 900m)
                 },
-                Finance: null,
                 Description: "Scenario B"
             )
             { IdempotencyKey = Guid.NewGuid().ToString() };
@@ -268,7 +266,7 @@ public class GiftAndDiscountCheckoutTests : IAsyncLifetime
             var commandWithPayment = new CheckoutCommand(
                 Lines: new List<CheckoutCartLine>
                 {
-                    new(_giftProductId, 1, null, false, true, null)
+                    new(_giftProductId, 1, null, true, null)
                 },
                 CustomerId: null,
                 WalkInCustomerName: "Giveaway Receiver",
@@ -278,7 +276,6 @@ public class GiftAndDiscountCheckoutTests : IAsyncLifetime
                 {
                     new(PaymentMode.Cash, 50m) // Non-zero payment for 0 total
                 },
-                Finance: null,
                 Description: "Scenario C Invalid"
             )
             { IdempotencyKey = Guid.NewGuid().ToString() };
@@ -291,14 +288,13 @@ public class GiftAndDiscountCheckoutTests : IAsyncLifetime
             var commandZeroPayment = new CheckoutCommand(
                 Lines: new List<CheckoutCartLine>
                 {
-                    new(_giftProductId, 1, null, false, true, null)
+                    new(_giftProductId, 1, null, true, null)
                 },
                 CustomerId: null,
                 WalkInCustomerName: "Giveaway Receiver",
                 InvoiceDiscount: 0m,
                 InvoiceType: InvoiceType.TaxInvoice,
                 Payments: new List<CheckoutPayment>(), // No payments
-                Finance: null,
                 Description: "Scenario C Valid"
             )
             { IdempotencyKey = Guid.NewGuid().ToString() };

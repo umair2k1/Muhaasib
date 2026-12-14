@@ -55,14 +55,6 @@
         </div>
 
         <div class="toggles-block">
-          @if (item.category === 'UsedPhone') {
-          <label class="toggle-label margin-toggle">
-            <input type="checkbox" [checked]="item.useMarginScheme" (change)="onToggleMargin(item.id, $event)"
-              (click)="$event.stopPropagation()" />
-            <span>Margin</span>
-          </label>
-          }
-
           <label *pzCan="'sales:discount:apply'" class="toggle-label gift-toggle">
             <input type="checkbox" class="gift-checkbox" [checked]="item.isGift"
               (change)="onToggleGift(item.id, $event)" (click)="$event.stopPropagation()" />

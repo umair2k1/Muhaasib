@@ -122,7 +122,7 @@ public class ImportTenantDataTests : IAsyncLifetime
         db.UserRoleAssignments.Add(unprivUra);
 
         // 7. Product & Inventories
-        var product = Product.Create(_tenantId, "Import Test Product", ProductCategory.NewPhone, 50000m, 40000m, 18m, "85171200");
+        var product = Product.Create(_tenantId, "Import Test Product", "Pressure Cooker", 5000m, 4000m, 18m, "76151011");
         db.Products.Add(product);
         _productId = product.Id;
 
@@ -143,8 +143,8 @@ public class ImportTenantDataTests : IAsyncLifetime
             _tenantId, _branchAId, "INV-A-101", DateTimeOffset.UtcNow,
             customer.Id, customer.Name, null,
             50000m, 4500m, 4500m, 59000m, 0m, 59000m,
-            "Cash", null, null, null, null, null, null, _userId);
-        var itemA = SaleItem.Create(_tenantId, saleA.Id, product.Id, product.Name, product.Category, 1, 50000m, 40000m, "85171200", false, false, 50000m, 4500m, 4500m, "350000000000010");
+            "Cash", null, null, _userId);
+        var itemA = SaleItem.Create(_tenantId, saleA.Id, product.Id, product.Name, product.Category, 1, 50000m, 40000m, "85171200", false, 50000m, 4500m, 4500m, "350000000000010");
         saleA.AddItem(itemA);
         db.Sales.Add(saleA);
         _saleAId = saleA.Id;
@@ -153,8 +153,8 @@ public class ImportTenantDataTests : IAsyncLifetime
             _tenantId, _branchBId, "INV-B-101", DateTimeOffset.UtcNow,
             customer.Id, customer.Name, null,
             50000m, 4500m, 4500m, 59000m, 0m, 59000m,
-            "UPI", null, null, null, null, null, null, _userId);
-        var itemB = SaleItem.Create(_tenantId, saleB.Id, product.Id, product.Name, product.Category, 1, 50000m, 40000m, "85171200", false, false, 50000m, 4500m, 4500m, "350000000000020");
+            "UPI", null, null, _userId);
+        var itemB = SaleItem.Create(_tenantId, saleB.Id, product.Id, product.Name, product.Category, 1, 50000m, 40000m, "85171200", false, 50000m, 4500m, 4500m, "350000000000020");
         saleB.AddItem(itemB);
         db.Sales.Add(saleB);
         _saleBId = saleB.Id;
@@ -347,8 +347,8 @@ public class ImportTenantDataTests : IAsyncLifetime
 
         // Inject a malformed SaleItem pointing to a nonexistent SaleId
         var malformedSaleItem = new BackupSaleItemDto(
-            Guid.NewGuid(), _tenantId, Guid.NewGuid(), _productId, "Ghost Item", "New Phone",
-            1, 50000m, 40000m, "85171200", false, false, 50000m, 4500m, 4500m, null
+            Guid.NewGuid(), _tenantId, Guid.NewGuid(), _productId, "Ghost Item", "Pressure Cooker",
+            1, 50000m, 40000m, "85171200", false, 50000m, 4500m, 4500m, null
         );
 
         var corruptedSaleItems = backup!.SaleItems.Concat(new object[] { malformedSaleItem }).ToArray();

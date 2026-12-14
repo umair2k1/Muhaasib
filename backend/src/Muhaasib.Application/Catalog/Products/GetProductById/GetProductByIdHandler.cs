@@ -34,7 +34,6 @@ public class GetProductByIdHandler : IRequestHandler<GetProductByIdQuery, Produc
             product.PurchasePrice,
             product.GstRate,
             product.IsTaxable,
-            product.IsMarginScheme,
             product.HsnCode,
             product.Description,
             product.IsActive);

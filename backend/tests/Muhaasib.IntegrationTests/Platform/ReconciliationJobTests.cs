@@ -114,7 +114,7 @@ public class ReconciliationJobTests : IAsyncLifetime
         await using var db = new MuhaasibDbContext(options, new NullAccessScope());
 
         // 1. Stock consistent
-        var p = Product.Create(_tenant1Id, "Phone Consistent", ProductCategory.NewPhone, 10000m, 8000m, 18m, "85171200");
+        var p = Product.Create(_tenant1Id, "Cooker Consistent", "Pressure Cooker", 10000m, 8000m, 18m, "76151011");
         db.Products.Add(p);
         var inv = BranchInventory.Create(_tenant1Id, _branch1Id, p.Id);
         inv.IncreaseStock(10, 8000m);
@@ -130,7 +130,7 @@ public class ReconciliationJobTests : IAsyncLifetime
 
         var sale = Sale.CreateTaxInvoice(_tenant1Id, _branch1Id, "INV-CON-01", DateTimeOffset.UtcNow,
             cust.Id, cust.Name, null, 1000m, 90m, 90m, 1180m, 0m, 1180m, "Cash",
-            null, null, null, null, null, null, Guid.Empty);
+            null, null, Guid.Empty);
         db.Sales.Add(sale);
 
         var pay = CustomerPayment.Create(_tenant1Id, sale.Id, 1180m, "Cash", DateOnly.FromDateTime(DateTime.UtcNow), Guid.Empty);
@@ -182,7 +182,7 @@ public class ReconciliationJobTests : IAsyncLifetime
         await using var db = new MuhaasibDbContext(options, new NullAccessScope());
 
         // Sweep 1 entities
-        var p = Product.Create(_tenant1Id, "Drift Test Phone", ProductCategory.NewPhone, 1000m, 800m, 18m, "85171200");
+        var p = Product.Create(_tenant1Id, "Drift Test Cooker", "Pressure Cooker", 1000m, 800m, 18m, "76151011");
         db.Products.Add(p);
         var inv = BranchInventory.Create(_tenant1Id, _branch1Id, p.Id);
         inv.IncreaseStock(10, 800m);
@@ -194,7 +194,7 @@ public class ReconciliationJobTests : IAsyncLifetime
         // Sweep 2 entities (Sale payment drift)
         var sale2 = Sale.CreateTaxInvoice(_tenant1Id, _branch1Id, "INV-DRIFT-02", DateTimeOffset.UtcNow,
             null, "Cash Customer", null, 1000m, 90m, 90m, 1180m, 0m, 1180m, "Cash",
-            null, null, null, null, null, null, Guid.Empty);
+            null, null, Guid.Empty);
         db.Sales.Add(sale2);
 
         var pay2 = CustomerPayment.Create(_tenant1Id, sale2.Id, 1180m, "Cash", DateOnly.FromDateTime(DateTime.UtcNow), Guid.Empty);
@@ -207,7 +207,7 @@ public class ReconciliationJobTests : IAsyncLifetime
 
         var sale3 = Sale.CreateTaxInvoice(_tenant1Id, _branch1Id, "INV-DRIFT-03", DateTimeOffset.UtcNow,
             cust3.Id, cust3.Name, null, 1000m, 90m, 90m, 1180m, 0m, 1180m, "Cash",
-            null, null, null, null, null, null, Guid.Empty);
+            null, null, Guid.Empty);
         db.Sales.Add(sale3);
         var pay3 = CustomerPayment.Create(_tenant1Id, sale3.Id, 1180m, "Cash", DateOnly.FromDateTime(DateTime.UtcNow), Guid.Empty);
         db.CustomerPayments.Add(pay3);
@@ -219,7 +219,7 @@ public class ReconciliationJobTests : IAsyncLifetime
 
         var sale4 = Sale.CreateTaxInvoice(_tenant1Id, _branch1Id, "INV-DRIFT-04", DateTimeOffset.UtcNow,
             cust4.Id, cust4.Name, null, 1000m, 90m, 90m, 1180m, 0m, 1180m, "Cash",
-            null, null, null, null, null, null, Guid.Empty);
+            null, null, Guid.Empty);
         db.Sales.Add(sale4);
 
         var pay4 = CustomerPayment.Create(_tenant1Id, sale4.Id, 1180m, "Cash", DateOnly.FromDateTime(DateTime.UtcNow), Guid.Empty);
@@ -360,13 +360,13 @@ public class ReconciliationJobTests : IAsyncLifetime
         await using var db = new MuhaasibDbContext(options, new NullAccessScope());
 
         // Seed drift in active business Branch 1 and Branch 2
-        var p1 = Product.Create(_tenant1Id, "Branch 1 Phone", ProductCategory.NewPhone, 1000m, 800m, 18m, "85171200");
+        var p1 = Product.Create(_tenant1Id, "Branch 1 Cooker", "Pressure Cooker", 1000m, 800m, 18m, "76151011");
         db.Products.Add(p1);
         var inv1 = BranchInventory.Create(_tenant1Id, _branch1Id, p1.Id);
         inv1.IncreaseStock(20, 800m); // actual 20, movements 0
         db.BranchInventories.Add(inv1);
 
-        var p2 = Product.Create(_tenant1Id, "Branch 2 Phone", ProductCategory.NewPhone, 2000m, 1600m, 18m, "85171200");
+        var p2 = Product.Create(_tenant1Id, "Branch 2 Cooker", "Pressure Cooker", 2000m, 1600m, 18m, "76151011");
         db.Products.Add(p2);
         var inv2 = BranchInventory.Create(_tenant1Id, _branch2Id, p2.Id);
         inv2.IncreaseStock(30, 1600m); // actual 30, movements 0
@@ -403,7 +403,7 @@ public class ReconciliationJobTests : IAsyncLifetime
         await using var db = new MuhaasibDbContext(options, new NullAccessScope());
 
         // Seed valid drift in Branch 2 of active business
-        var p2 = Product.Create(_tenant1Id, "Branch 2 Isolation Phone", ProductCategory.NewPhone, 2000m, 1600m, 18m, "85171200");
+        var p2 = Product.Create(_tenant1Id, "Branch 2 Isolation Cooker", "Pressure Cooker", 2000m, 1600m, 18m, "76151200");
         db.Products.Add(p2);
         var inv2 = BranchInventory.Create(_tenant1Id, _branch2Id, p2.Id);
         inv2.IncreaseStock(50, 1600m);

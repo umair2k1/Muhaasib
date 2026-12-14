@@ -28,11 +28,6 @@ public class GetProductsHandler : IRequestHandler<GetProductsQuery, PagedResult<
             query = query.Where(p => p.IsActive == request.IsActive.Value);
         }
 
-        if (request.IsMarginScheme.HasValue)
-        {
-            query = query.Where(p => p.IsMarginScheme == request.IsMarginScheme.Value);
-        }
-
         if (!string.IsNullOrWhiteSpace(request.Search))
         {
             var search = $"%{request.Search.Trim()}%";
@@ -56,7 +51,6 @@ public class GetProductsHandler : IRequestHandler<GetProductsQuery, PagedResult<
                 p.PurchasePrice,
                 p.GstRate,
                 p.IsTaxable,
-                p.IsMarginScheme,
                 p.HsnCode,
                 p.Description,
                 p.IsActive))

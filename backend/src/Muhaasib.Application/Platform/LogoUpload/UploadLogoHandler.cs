@@ -53,7 +53,7 @@ public class UploadLogoHandler : IRequestHandler<UploadLogoCommand, UploadLogoRe
         var hash = Convert.ToHexString(SHA256.HashData(processedBytes))[..16].ToLowerInvariant();
 
         var key = $"tenants/{_scope.TenantId}/branding/logo_{hash}.webp";
-        var url = await _storage.UploadAsync("storeos-media", key, processedBytes, "image/webp", ct);
+        var url = await _storage.UploadAsync("muhaasib-media", key, processedBytes, "image/webp", ct);
 
         // Revision Note v2: persist object key in settings table under 'branding.logo_key'
         var jsonValue = JsonSerializer.Serialize(key);

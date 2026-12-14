@@ -27,69 +27,6 @@
       color: var(--fg, #0f172a);
     }
   }
-
-  .btn-finance-toggle {
-    background: var(--muted-bg, #f8fafc);
-    border: 1px solid var(--border, #e2e8f0);
-    border-radius: var(--radius-sm, 4px);
-    font-size: 0.775rem;
-    font-weight: 600;
-    color: var(--fg, #0f172a);
-    padding: 0.25rem 0.6rem;
-    cursor: pointer;
-    transition: all 0.15s ease;
-
-    &:hover {
-      background: var(--surface-hover, #f1f5f9);
-      border-color: var(--accent, #2563eb);
-    }
-
-    &.active {
-      background: #eff6ff;
-      border-color: #93c5fd;
-      color: var(--accent, #2563eb);
-    }
-  }
-}
-
-.finance-active-badge {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  border-radius: var(--radius-sm, 4px);
-  padding: 0.5rem 0.75rem;
-
-  .fin-details {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
-
-    .fin-title {
-      font-size: 0.825rem;
-      font-weight: 600;
-      color: #1e40af;
-    }
-
-    .fin-sub {
-      font-size: 0.75rem;
-      color: #3b82f6;
-    }
-  }
-
-  .btn-remove-finance {
-    border: none;
-    background: none;
-    color: #64748b;
-    cursor: pointer;
-    font-size: 0.85rem;
-    padding: 0.2rem 0.4rem;
-
-    &:hover {
-      color: var(--error, #dc2626);
-    }
-  }
 }
 
 .payment-lines-list {

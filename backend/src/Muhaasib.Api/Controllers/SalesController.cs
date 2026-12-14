@@ -73,8 +73,7 @@ public class SalesController : ControllerBase
             Cgst: item.Cgst,
             Sgst: item.Sgst,
             Imei: item.Imei,
-            IsGift: item.IsGift,
-            IsMarginScheme: item.IsMarginScheme
+            IsGift: item.IsGift
         )).ToList();
 
         return new InvoicePdfDto(
@@ -97,15 +96,11 @@ public class SalesController : ControllerBase
             AmountPaid: detail.AmountPaid,
             Balance: detail.Balance,
             PaymentMode: detail.PaymentMode,
-            FinanceProvider: detail.FinanceProvider,
-            FinancerName: detail.FinancerName,
             Description: detail.Description,
             IrnDisplay: null,
             IrnQrDataUrl: null,
             LogoBytes: branding.LogoBytes,
-            CustomerPhone: null,
-            DownPayment: detail.DownPayment,
-            EmiDetails: detail.EmiDetailsJson
+            CustomerPhone: null
         );
     }
 

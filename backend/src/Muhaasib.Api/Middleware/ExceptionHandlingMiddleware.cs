@@ -59,7 +59,7 @@ public class ExceptionHandlingMiddleware
         {
             Status = (int)status,
             Title = title,
-            Type = $"https://storeos.io/errors/{code}",
+            Type = $"https://muhaasib.io/errors/{code}",
         };
         problem.Extensions["correlationId"] = correlationId;
         problem.Extensions["code"] = code;

@@ -121,9 +121,9 @@ public class BranchComparisonTests : IAsyncLifetime
         }
 
         // 6. Products
-        var prodA = Product.Create(_tenantId, "Gadget Alpha", ProductCategory.NewPhone, 50000m, 30000m, 18m, "8517");
-        var prodB = Product.Create(_tenantId, "Gadget Beta", ProductCategory.NewPhone, 80000m, 60000m, 18m, "8517");
-        var prodC = Product.Create(_tenantId, "Gadget Gamma", ProductCategory.NewPhone, 20000m, 10000m, 18m, "8517");
+        var prodA = Product.Create(_tenantId, "Appliance Alpha", "Mixer Grinder", 50000m, 30000m, 18m, "8509");
+        var prodB = Product.Create(_tenantId, "Appliance Beta", "Mixer Grinder", 80000m, 60000m, 18m, "8509");
+        var prodC = Product.Create(_tenantId, "Appliance Gamma", "Mixer Grinder", 20000m, 10000m, 18m, "8509");
         db.Products.AddRange(prodA, prodB, prodC);
 
         // 7. Seed Sales
@@ -133,12 +133,11 @@ public class BranchComparisonTests : IAsyncLifetime
             customerId: null, customerName: "B1 Cust", customerGstin: null,
             totalTaxable: 42372.88m, totalCgst: 3813.56m, totalSgst: 3813.56m, grandTotal: 50000m,
             discount: 0m, amountPaid: 50000m, paymentMode: PaymentMode.Cash,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "B1 Sale",
+            giftDetailsJson: null, description: "B1 Sale",
             createdBy: _allBranchesUserId);
         saleB1.AddItem(SaleItem.Create(
-            _tenantId, saleB1.Id, prodA.Id, "Gadget Alpha", ProductCategory.NewPhone,
-            1, 50000m, 30000m, "8517", false, false, 42372.88m, 3813.56m, 3813.56m, null));
+            _tenantId, saleB1.Id, prodA.Id, "Appliance Alpha", "Mixer Grinder",
+            1, 50000m, 30000m, "8509", false, 42372.88m, 3813.56m, 3813.56m, null));
         db.Sales.Add(saleB1);
 
         // Branch 2: Sale 2 -> Revenue = 80,000, BuyingCost = 60,000, Profit = 20,000
@@ -147,12 +146,11 @@ public class BranchComparisonTests : IAsyncLifetime
             customerId: null, customerName: "B2 Cust 1", customerGstin: null,
             totalTaxable: 67796.61m, totalCgst: 6101.695m, totalSgst: 6101.695m, grandTotal: 80000m,
             discount: 0m, amountPaid: 80000m, paymentMode: PaymentMode.UPI,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "B2 Sale 1",
+            giftDetailsJson: null, description: "B2 Sale 1",
             createdBy: _allBranchesUserId);
         saleB2_1.AddItem(SaleItem.Create(
-            _tenantId, saleB2_1.Id, prodB.Id, "Gadget Beta", ProductCategory.NewPhone,
-            1, 80000m, 60000m, "8517", false, false, 67796.61m, 6101.695m, 6101.695m, null));
+            _tenantId, saleB2_1.Id, prodB.Id, "Appliance Beta", "Mixer Grinder",
+            1, 80000m, 60000m, "8509", false, 67796.61m, 6101.695m, 6101.695m, null));
         db.Sales.Add(saleB2_1);
 
         // Branch 2: Sale 3 -> Revenue = 20,000, BuyingCost = 10,000, Profit = 10,000
@@ -162,12 +160,11 @@ public class BranchComparisonTests : IAsyncLifetime
             customerId: null, customerName: "B2 Cust 2", customerGstin: null,
             totalTaxable: 16949.15m, totalCgst: 1525.425m, totalSgst: 1525.425m, grandTotal: 20000m,
             discount: 0m, amountPaid: 20000m, paymentMode: PaymentMode.Card,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "B2 Sale 2",
+            giftDetailsJson: null, description: "B2 Sale 2",
             createdBy: _allBranchesUserId);
         saleB2_2.AddItem(SaleItem.Create(
-            _tenantId, saleB2_2.Id, prodC.Id, "Gadget Gamma", ProductCategory.NewPhone,
-            1, 20000m, 10000m, "8517", false, false, 16949.15m, 1525.425m, 1525.425m, null));
+            _tenantId, saleB2_2.Id, prodC.Id, "Appliance Gamma", "Mixer Grinder",
+            1, 20000m, 10000m, "8509", false, 16949.15m, 1525.425m, 1525.425m, null));
         db.Sales.Add(saleB2_2);
 
         await db.SaveChangesAsync();

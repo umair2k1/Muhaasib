@@ -18,39 +18,36 @@ describe('InventoryListComponent', () => {
     {
       productId: 'prod-001',
       branchId: 'branch-1',
-      productName: 'iPhone 15 Pro',
-      category: 'Smartphones',
+      productName: 'Prestige Deluxe Alpha 5L Pressure Cooker',
+      category: 'Pressure Cooker',
       stockQty: 10,
       costPrice: 95000,
       effectiveSellPrice: 119900,
       gstRate: 18,
-      isMarginScheme: false,
       hsnCode: '8517',
       stockStatus: 'In Stock'
     },
     {
       productId: 'prod-002',
       branchId: 'branch-1',
-      productName: 'OnePlus 12',
-      category: 'Smartphones',
+      productName: 'Preethi Zodiac Mixer Grinder',
+      category: 'Pressure Cooker',
       stockQty: 2,
       costPrice: 52000,
       effectiveSellPrice: 64999,
       gstRate: 18,
-      isMarginScheme: false,
       hsnCode: '8517',
       stockStatus: 'Low Stock'
     },
     {
       productId: 'prod-003',
       branchId: 'branch-1',
-      productName: 'Pixel 8',
-      category: 'Smartphones',
+      productName: 'Hawkins Futura Non-Stick Kadai',
+      category: 'Pressure Cooker',
       stockQty: 0,
       costPrice: 60000,
       effectiveSellPrice: 75999,
       gstRate: 18,
-      isMarginScheme: false,
       hsnCode: '8517',
       stockStatus: 'Out of Stock'
     }
@@ -96,7 +93,7 @@ describe('InventoryListComponent', () => {
     router = TestBed.inject(Router);
 
     vi.spyOn(inventoryClient, 'list').mockReturnValue(of(mockFileResponse));
-    vi.spyOn(inventoryClient, 'categories').mockReturnValue(of(['Smartphones', 'Tablets']));
+    vi.spyOn(inventoryClient, 'categories').mockReturnValue(of(['Pressure Cooker', 'Kitchen Accessories']));
     vi.spyOn(router, 'navigate').mockImplementation(async (_commands, extras) => {
       if (extras?.queryParams) {
         queryParams$.next(extras.queryParams);
@@ -117,9 +114,9 @@ describe('InventoryListComponent', () => {
     expect(component.items().length).toBe(3);
 
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.textContent).toContain('iPhone 15 Pro');
-    expect(el.textContent).toContain('OnePlus 12');
-    expect(el.textContent).toContain('Pixel 8');
+    expect(el.textContent).toContain('Prestige Deluxe Alpha 5L Pressure Cooker');
+    expect(el.textContent).toContain('Preethi Zodiac Mixer Grinder');
+    expect(el.textContent).toContain('Hawkins Futura Non-Stick Kadai');
 
     // Visual stock availability badges check
     const inStockBadge = el.querySelector('.badge-stock.in-stock');
@@ -133,27 +130,21 @@ describe('InventoryListComponent', () => {
 
   it('filters correctly update query parameters and trigger re-fetch', async () => {
     // 1. Search update
-    component.updateParam('search', 'iPhone');
+    component.updateParam('search', 'Prestige');
     expect(router.navigate).toHaveBeenCalledWith([], expect.objectContaining({
-      queryParams: expect.objectContaining({ search: 'iPhone' })
+      queryParams: expect.objectContaining({ search: 'Prestige' })
     }));
 
     // 2. Category update
-    component.updateParam('category', 'Smartphones');
+    component.updateParam('category', 'Pressure Cooker');
     expect(router.navigate).toHaveBeenCalledWith([], expect.objectContaining({
-      queryParams: expect.objectContaining({ category: 'Smartphones' })
+      queryParams: expect.objectContaining({ category: 'Pressure Cooker' })
     }));
 
     // 3. Stock Status update
     component.updateParam('stockStatus', 'low_stock');
     expect(router.navigate).toHaveBeenCalledWith([], expect.objectContaining({
       queryParams: expect.objectContaining({ stockStatus: 'low_stock' })
-    }));
-
-    // 4. Margin scheme update
-    component.updateParam('isMarginScheme', 'true');
-    expect(router.navigate).toHaveBeenCalledWith([], expect.objectContaining({
-      queryParams: expect.objectContaining({ isMarginScheme: 'true' })
     }));
   });
 
@@ -165,15 +156,15 @@ describe('InventoryListComponent', () => {
     expect(selectEl).not.toBeNull();
     const options = Array.from(selectEl.options).map(o => o.text.trim());
     expect(options).toContain('All Categories');
-    expect(options).toContain('Smartphones');
-    expect(options).toContain('Tablets');
+    expect(options).toContain('Pressure Cooker');
+    expect(options).toContain('Kitchen Accessories');
 
-    selectEl.value = 'Smartphones';
+    selectEl.value = 'Pressure Cooker';
     selectEl.dispatchEvent(new Event('change'));
     fixture.detectChanges();
 
     expect(router.navigate).toHaveBeenCalledWith([], expect.objectContaining({
-      queryParams: expect.objectContaining({ category: 'Smartphones' })
+      queryParams: expect.objectContaining({ category: 'Pressure Cooker' })
     }));
   });
 

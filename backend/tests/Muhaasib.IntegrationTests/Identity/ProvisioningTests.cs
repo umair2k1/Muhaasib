@@ -71,10 +71,10 @@ public class ProvisioningTests : IAsyncLifetime
         // Arrange
         var suffix = Guid.NewGuid().ToString("N")[..8];
         var subdomain = "apex-" + suffix;
-        var email = $"owner-{suffix}@apexmobiles.example";
+        var email = $"owner-{suffix}@apexkitchen.example";
 
         var request = new ProvisionRequest(
-            Name: "Apex Mobiles Test",
+            Name: "Apex Kitchen Test",
             Subdomain: subdomain,
             OwnerEmail: email,
             OwnerName: "Anil Kumar",
@@ -99,14 +99,14 @@ public class ProvisioningTests : IAsyncLifetime
         result.Subdomain.Should().Be(subdomain);
         result.OwnerPassword.Should().NotBeNullOrWhiteSpace();
         result.OwnerPassword.Length.Should().Be(16);
-        result.LoginUrl.Should().Be($"https://{subdomain}.pos.storeos.io");
+        result.LoginUrl.Should().Be($"https://{subdomain}.pos.muhaasib.io");
 
         // Assert: Database state
         await using var db = CreateOwnerDbContext();
 
         var tenant = await db.Tenants.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Id == result.TenantId);
         tenant.Should().NotBeNull();
-        tenant!.Name.Should().Be("Apex Mobiles Test");
+        tenant!.Name.Should().Be("Apex Kitchen Test");
         tenant.Subdomain.Should().Be(subdomain);
         tenant.IsActive.Should().BeTrue();
         tenant.Timezone.Should().Be("Asia/Kolkata");

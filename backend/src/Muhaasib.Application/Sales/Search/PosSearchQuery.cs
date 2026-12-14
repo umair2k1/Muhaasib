@@ -12,6 +12,5 @@ public record PosSearchResultDto(
     decimal SellPrice,
     decimal GstRate,
     string? HsnCode,
-    bool IsMarginScheme,
     int StockQty,
     string StockStatus);

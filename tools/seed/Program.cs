@@ -7,7 +7,7 @@ public static class Program
 {
     public static async Task<int> Main(string[] args)
     {
-        string tenantName = "Apex Mobiles Demo";
+        string tenantName = "Apex Kitchen Demo";
         string subdomain = "apex";
         bool force = false;
         string? connectionString = null;
@@ -62,7 +62,7 @@ public static class Program
             }
 
             Console.WriteLine("=============================================================");
-            Console.WriteLine("                StoreOS Demo Tenant Seeded                   ");
+            Console.WriteLine("                Muhaasib Demo Tenant Seeded                  ");
             Console.WriteLine("=============================================================");
             Console.WriteLine($"Tenant ID:    {result.TenantId}");
             Console.WriteLine("Branches:");
@@ -99,7 +99,7 @@ public static class Program
     {
         Console.WriteLine("Usage: dotnet run --project tools/seed -- [options]");
         Console.WriteLine("Options:");
-        Console.WriteLine("  --tenant-name <name>    Tenant display name (default: \"Apex Mobiles Demo\")");
+        Console.WriteLine("  --tenant-name <name>    Tenant display name (default: \"Apex Kitchen Demo\")");
         Console.WriteLine("  --subdomain <subdomain> Tenant subdomain (default: \"apex\")");
         Console.WriteLine("  --force                 Wipe and re-seed if tenant already exists");
         Console.WriteLine("  --connection <conn>     PostgreSQL owner connection string");

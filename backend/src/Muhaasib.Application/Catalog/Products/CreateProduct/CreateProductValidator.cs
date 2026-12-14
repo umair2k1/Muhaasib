@@ -1,5 +1,4 @@
 using FluentValidation;
-using Muhaasib.Domain.Catalog;
 
 namespace Muhaasib.Application.Catalog.Products.CreateProduct;
 
@@ -12,9 +11,9 @@ public class CreateProductValidator : AbstractValidator<CreateProductCommand>
 
         RuleFor(x => x.Category)
             .NotEmpty().WithMessage("Product category is required.")
-            .Must(ProductCategory.IsValid)
+            .Must(c => !string.IsNullOrWhiteSpace(c) && c.Trim().Length <= 100)
             .WithErrorCode("invalid_product_category")
-            .WithMessage("Unknown product category.");
+            .WithMessage("Product category is required and must be 100 characters or fewer.");
 
         RuleFor(x => x.SellPrice)
             .GreaterThanOrEqualTo(0)

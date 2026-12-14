@@ -88,9 +88,6 @@
                       @if (item.imei) {
                       <span class="meta-tag font-mono">IMEI: {{ item.imei }}</span>
                       }
-                      @if (item.isMarginScheme) {
-                      <span class="meta-tag margin-tag">Margin Scheme</span>
-                      }
                       @if (item.isGift) {
                       <span class="meta-tag gift-tag">Gift</span>
                       }
@@ -178,30 +175,6 @@
             </div>
           </div>
         </section>
-
-        @if (s.financeProvider || s.financerName || s.downPayment) {
-        <section class="card finance-card">
-          <h2 class="card-heading">Finance / EMI Details</h2>
-          <div class="info-row">
-            <span class="info-label">Provider:</span>
-            <span class="info-value font-semibold">
-              {{ s.financeProvider || s.financerName || 'External Finance' }}
-            </span>
-          </div>
-          @if (s.downPayment) {
-          <div class="info-row">
-            <span class="info-label">Down Payment:</span>
-            <span class="info-value">{{ s.downPayment | pzMoney }}</span>
-          </div>
-          }
-          @if (s.emiDetailsJson) {
-          <div class="info-row">
-            <span class="info-label">EMI Scheme:</span>
-            <span class="info-value">{{ s.emiDetailsJson }}</span>
-          </div>
-          }
-        </section>
-        }
 
         @if (s.convertedFromEstimateId) {
         <div class="card origin-card">

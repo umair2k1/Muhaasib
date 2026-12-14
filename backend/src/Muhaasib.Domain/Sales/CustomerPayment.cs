@@ -40,7 +40,6 @@ public class CustomerPayment
         if (string.Equals(mode, Sales.PaymentMode.UPI, StringComparison.OrdinalIgnoreCase)) return Sales.PaymentMode.UPI;
         if (string.Equals(mode, Sales.PaymentMode.Card, StringComparison.OrdinalIgnoreCase)) return Sales.PaymentMode.Card;
         if (string.Equals(mode, Sales.PaymentMode.Credit, StringComparison.OrdinalIgnoreCase)) return Sales.PaymentMode.Credit;
-        if (string.Equals(mode, Sales.PaymentMode.Finance, StringComparison.OrdinalIgnoreCase)) return Sales.PaymentMode.Finance;
         return mode;
     }
 

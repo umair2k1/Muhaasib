@@ -18,8 +18,7 @@ public class SaleTests
             customerId: null, customerName: "Rajesh", customerGstin: null,
             totalTaxable: 1000m, totalCgst: 90m, totalSgst: 90m,
             grandTotal: 1180m, discount: 0m, amountPaid: 500m,
-            paymentMode: PaymentMode.UPI, financeProvider: null, financerName: null,
-            downPayment: null, emiDetailsJson: null, giftDetailsJson: null,
+            paymentMode: PaymentMode.UPI, giftDetailsJson: null,
             description: "Test Sale", createdBy: _userId);
 
         sale.InvoiceType.Should().Be(InvoiceType.TaxInvoice);
@@ -38,8 +37,7 @@ public class SaleTests
             customerId: null, customerName: "Anita", customerGstin: null,
             totalTaxable: 2000m, totalCgst: 180m, totalSgst: 180m,
             grandTotal: 2360m, discount: 0m, amountPaid: 0m,
-            paymentMode: null, financeProvider: null, financerName: null,
-            downPayment: null, emiDetailsJson: null, giftDetailsJson: null,
+            paymentMode: null, giftDetailsJson: null,
             description: "Test Estimate", createdBy: _userId);
 
         sale.InvoiceType.Should().Be(InvoiceType.Estimate);
@@ -55,14 +53,13 @@ public class SaleTests
             customerId: null, customerName: null, customerGstin: null,
             totalTaxable: 1000m, totalCgst: 90m, totalSgst: 90m,
             grandTotal: 1180m, discount: 0m, amountPaid: 0m,
-            paymentMode: null, financeProvider: null, financerName: null,
-            downPayment: null, emiDetailsJson: null, giftDetailsJson: null,
+            paymentMode: null, giftDetailsJson: null,
             description: null, createdBy: _userId);
 
         var item1 = SaleItem.Create(
-            _tenantId, sale.Id, productId: Guid.NewGuid(), itemName: "Phone Case",
-            category: "Accessories", qty: 2, pricePerUnit: 500m, purchasePriceSnapshot: 200m,
-            hsnSnapshot: "39269099", isMarginScheme: false, isGift: false,
+            _tenantId, sale.Id, productId: Guid.NewGuid(), itemName: "Steel Frypan",
+            category: "Cookware", qty: 2, pricePerUnit: 500m, purchasePriceSnapshot: 200m,
+            hsnSnapshot: "73239390", isGift: false,
             taxable: 847.46m, cgst: 76.27m, sgst: 76.27m, imei: null);
 
         sale.AddItem(item1);
@@ -79,8 +76,7 @@ public class SaleTests
             customerId: null, customerName: null, customerGstin: null,
             totalTaxable: 1000m, totalCgst: 90m, totalSgst: 90m,
             grandTotal: 1180m, discount: 0m, amountPaid: 0m,
-            paymentMode: null, financeProvider: null, financerName: null,
-            downPayment: null, emiDetailsJson: null, giftDetailsJson: null,
+            paymentMode: null, giftDetailsJson: null,
             description: null, createdBy: _userId);
 
         sale.MarkVoided();
@@ -99,8 +95,7 @@ public class SaleTests
             customerId: null, customerName: null, customerGstin: null,
             totalTaxable: 1000m, totalCgst: 90m, totalSgst: 90m,
             grandTotal: 1180m, discount: 0m, amountPaid: 0m,
-            paymentMode: null, financeProvider: null, financerName: null,
-            downPayment: null, emiDetailsJson: null, giftDetailsJson: null,
+            paymentMode: null, giftDetailsJson: null,
             description: null, createdBy: _userId);
 
         sale.MarkRefunded();
@@ -119,8 +114,7 @@ public class SaleTests
             customerId: null, customerName: null, customerGstin: null,
             totalTaxable: 1000m, totalCgst: 90m, totalSgst: 90m,
             grandTotal: 1180m, discount: 0m, amountPaid: 1000m,
-            paymentMode: PaymentMode.Cash, financeProvider: null, financerName: null,
-            downPayment: null, emiDetailsJson: null, giftDetailsJson: null,
+            paymentMode: PaymentMode.Cash, giftDetailsJson: null,
             description: null, createdBy: _userId);
 
         var act = () => sale.ApplyPayment(200m);
@@ -136,8 +130,7 @@ public class SaleTests
             customerId: null, customerName: null, customerGstin: null,
             totalTaxable: 1000m, totalCgst: 90m, totalSgst: 90m,
             grandTotal: 1180m, discount: 0m, amountPaid: 1000m,
-            paymentMode: PaymentMode.Cash, financeProvider: null, financerName: null,
-            downPayment: null, emiDetailsJson: null, giftDetailsJson: null,
+            paymentMode: PaymentMode.Cash, giftDetailsJson: null,
             description: null, createdBy: _userId);
 
         sale.ApplyPayment(180m);

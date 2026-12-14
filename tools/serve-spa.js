@@ -94,7 +94,7 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(port, host, () => {
-  console.log(`StoreOS Web App serving from ${distDir}`);
+  console.log(`Muhaasib Web App serving from ${distDir}`);
   console.log(`Listening on http://${host}:${port}`);
 });
 

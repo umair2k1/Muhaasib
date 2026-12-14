@@ -43,16 +43,12 @@
               <span class="spec-value font-mono">{{ prod.hsnCode }}</span>
             </div>
             }
-            <div class="spec-item">
-              <span class="spec-label">Scheme:</span>
-              <span class="spec-value">{{ prod.isMarginScheme ? 'Margin Scheme' : 'Standard GST' }}</span>
-            </div>
           </div>
         </section>
 
         <section class="card stock-in-card">
           <h2 class="card-heading">Stock-In Inventory</h2>
-          <app-stock-in-form [productId]="productId()" [productCategory]="prod.category"
+          <app-stock-in-form [productId]="productId()"
             (stockInCompleted)="onStockInSuccess()"></app-stock-in-form>
         </section>
 

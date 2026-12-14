@@ -34,7 +34,7 @@ async function dismissPrintInvoicePrompt(page: Page): Promise<void> {
   }
 }
 
-test.describe.serial('StoreOS full smoke walkthrough', () => {
+test.describe.serial('Muhaasib full smoke walkthrough', () => {
   let page: Page;
 
   test.beforeAll(async ({ browser }) => {
@@ -62,12 +62,12 @@ test.describe.serial('StoreOS full smoke walkthrough', () => {
     }
   });
 
-  test('login -> checkout new phone with IMEI', async () => {
+  test('login -> checkout kitchenware product', async () => {
     await expect(page).toHaveURL(/\/pos/);
 
-    // Search for seeded NewPhone
+    // Search for seeded kitchenware product
     const searchInput = page.locator('input.search-input');
-    await searchInput.fill('iPhone 15 Pro');
+    await searchInput.fill('Prestige Deluxe Alpha');
     await page.waitForTimeout(500);
 
     const resultItem = page.locator('.search-result-item').first();
@@ -77,7 +77,7 @@ test.describe.serial('StoreOS full smoke walkthrough', () => {
     // Verify item in cart
     const cartRow = page.locator('.cart-row').first();
     await expect(cartRow).toBeVisible();
-    await expect(cartRow).toContainText('iPhone 15 Pro');
+    await expect(cartRow).toContainText('Prestige Deluxe Alpha 5L Pressure Cooker');
 
     // Fill remaining payment and complete checkout
     const fillBtn = page.locator('button.btn-fill-remaining');
@@ -90,42 +90,6 @@ test.describe.serial('StoreOS full smoke walkthrough', () => {
     await checkoutBtn.click();
 
     // Verify checkout succeeds (cart clears or toast notification appears)
-    await expect(page.locator('.cart-empty-wrapper, .pz-toast-item, .pz-toast').first()).toBeVisible({ timeout: 10000 });
-    await dismissPrintInvoicePrompt(page);
-  });
-
-  test('sell used phone under margin scheme', async () => {
-    if (!page.url().includes('/pos')) {
-      await page.goto('/pos');
-    }
-    await expect(page).toHaveURL(/\/pos/);
-
-    // Search for seeded UsedPhone
-    const searchInput = page.locator('input.search-input');
-    await searchInput.fill('iPhone 13');
-    await page.waitForTimeout(600);
-
-    const resultItem = page.locator('.search-result-item').first();
-    await expect(resultItem).toBeVisible({ timeout: 10000 });
-    await resultItem.click();
-
-    // Verify margin scheme toggle exists and is enabled
-    const marginToggle = page.locator('.margin-toggle input[type="checkbox"]');
-    await expect(marginToggle).toBeVisible();
-    if (!(await marginToggle.isChecked())) {
-      await marginToggle.check();
-    }
-
-    // Fill remaining payment and checkout
-    const fillBtn = page.locator('button.btn-fill-remaining');
-    if (await fillBtn.isVisible()) {
-      await fillBtn.click();
-    }
-
-    const checkoutBtn = page.locator('button.btn-complete-checkout');
-    await expect(checkoutBtn).toBeEnabled();
-    await checkoutBtn.click();
-
     await expect(page.locator('.cart-empty-wrapper, .pz-toast-item, .pz-toast').first()).toBeVisible({ timeout: 10000 });
     await dismissPrintInvoicePrompt(page);
   });
@@ -147,9 +111,9 @@ test.describe.serial('StoreOS full smoke walkthrough', () => {
       }
     }
 
-    // Search and add accessory
+    // Search and add kitchenware accessory
     const searchInput = page.locator('input.search-input');
-    await searchInput.fill('Apple 20W');
+    await searchInput.fill('Milton Duo');
     await page.waitForTimeout(500);
 
     const resultItem = page.locator('.search-result-item').first();
@@ -290,7 +254,7 @@ test.describe.serial('StoreOS full smoke walkthrough', () => {
 
       const itemNameInput = page.locator('input.input-item-name').first();
       if (await itemNameInput.isVisible()) {
-        await itemNameInput.fill('Apple MagSafe Charger');
+        await itemNameInput.fill('Hawkins Futura Non-Stick Tawa 28cm');
         await page.locator('input.input-qty').first().fill('1');
         await page.locator('input.input-return-rate').first().fill('3500');
 

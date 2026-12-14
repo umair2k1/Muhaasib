@@ -109,7 +109,7 @@ public static class DesktopMigrationService
             // If it has cloud backup schema markers like schemaVersion, reject
             if (root.TryGetProperty("schemaVersion", out _) || root.TryGetProperty("SchemaVersion", out _))
             {
-                throw new InvalidOperationException("Unrecognized desktop backup schema: File appears to be a StoreOS cloud backup, not a desktop SQLite backup.");
+                throw new InvalidOperationException("Unrecognized desktop backup schema: File appears to be a Muhaasib cloud backup, not a desktop SQLite backup.");
             }
 
             // Must contain at least recognized desktop keys: items, sales, or customers
@@ -202,11 +202,6 @@ public static class DesktopMigrationService
                     var product = Product.Create(
                         tenantId, item.Name, category,
                         item.SellPrice, item.PurchasePrice, item.GstRate, item.HsnCode);
-
-                    if (item.IsMarginScheme && category == ProductCategory.UsedPhone)
-                    {
-                        product.SetMarginScheme(true);
-                    }
 
                     await db.Products.AddAsync(product, ct);
                     itemMap[item.Id] = product.Id;
@@ -379,13 +374,17 @@ public static class DesktopMigrationService
                         : DateTimeOffset.UtcNow;
                     var cloudInvoiceNumber = $"INV-{DateTime.UtcNow:yyyyMMdd}-{ds.InvoiceNumber}";
 
+                    var salePaymentMode = string.Equals(ds.PaymentMode, "Finance", StringComparison.OrdinalIgnoreCase)
+                        ? PaymentMode.Credit
+                        : ds.PaymentMode;
+
                     var sale = Sale.CreateTaxInvoice(
                         tenantId, branchId, cloudInvoiceNumber,
                         sDate,
                         customerId, ds.CustomerName, ds.CustomerGstin,
                         ds.TotalTaxable, ds.TotalCgst, ds.TotalSgst, ds.GrandTotal,
-                        ds.Discount, ds.AmountPaid, ds.PaymentMode,
-                        null, null, null, null, null, null, Guid.Empty);
+                        ds.Discount, ds.AmountPaid, salePaymentMode,
+                        null, null, Guid.Empty);
 
                     sale.SetOriginalInvoiceNumber(ds.InvoiceNumber);
 
@@ -398,7 +397,7 @@ public static class DesktopMigrationService
                             var prodId = dsi.ItemId != null && itemMap.TryGetValue(dsi.ItemId, out var pi) ? pi : (Guid?)null;
                             var item = SaleItem.Create(
                                 tenantId, sale.Id, prodId, dsi.ItemName, dsi.Category ?? "General",
-                                dsi.Qty, dsi.PricePerUnit, null, null, dsi.IsMarginScheme,
+                                dsi.Qty, dsi.PricePerUnit, null, null,
                                 false, dsi.Taxable, dsi.Cgst, dsi.Sgst, dsi.Imei);
                             sale.AddItem(item);
                         }
@@ -494,10 +493,8 @@ public static class DesktopMigrationService
 
     private static string NormalizeCategory(string? rawCategory)
     {
-        if (string.IsNullOrWhiteSpace(rawCategory)) return ProductCategory.Accessory;
-        var clean = rawCategory.Replace(" ", "").Trim();
-        if (clean.Equals("NewPhone", StringComparison.OrdinalIgnoreCase)) return ProductCategory.NewPhone;
-        if (clean.Equals("UsedPhone", StringComparison.OrdinalIgnoreCase) || clean.Equals("Used", StringComparison.OrdinalIgnoreCase)) return ProductCategory.UsedPhone;
-        return ProductCategory.Accessory;
+        if (string.IsNullOrWhiteSpace(rawCategory)) return "General";
+        var trimmed = rawCategory.Trim();
+        return trimmed.Length > 100 ? trimmed[..100] : trimmed;
     }
 }

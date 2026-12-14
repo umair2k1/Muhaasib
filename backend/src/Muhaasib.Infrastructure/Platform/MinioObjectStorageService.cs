@@ -51,7 +51,7 @@ public class MinioObjectStorageService : IObjectStorageService
 
     public async Task EnsureBucketsAsync(CancellationToken ct = default)
     {
-        string[] buckets = ["storeos-media", "storeos-backups"];
+        string[] buckets = ["muhaasib-media", "muhaasib-backups"];
         foreach (var bucket in buckets)
         {
             await EnsureBucketExistsAsync(bucket, ct);

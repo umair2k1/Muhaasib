@@ -85,20 +85,6 @@ public class SaleConfiguration : IEntityTypeConfiguration<Sale>
         builder.Property(s => s.PaymentMode)
             .HasColumnName("payment_mode");
 
-        builder.Property(s => s.FinanceProvider)
-            .HasColumnName("finance_provider");
-
-        builder.Property(s => s.FinancerName)
-            .HasColumnName("financer_name");
-
-        builder.Property(s => s.DownPayment)
-            .HasColumnName("down_payment")
-            .HasPrecision(18, 2);
-
-        builder.Property(s => s.EmiDetailsJson)
-            .HasColumnName("emi_details")
-            .HasColumnType("jsonb");
-
         builder.Property(s => s.GiftDetailsJson)
             .HasColumnName("gift_details")
             .HasColumnType("jsonb");

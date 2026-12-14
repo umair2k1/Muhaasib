@@ -252,7 +252,7 @@ public class Program
 
     private static void PrintUsage()
     {
-        Console.WriteLine("pz-migrate — Desktop SQLite to StoreOS Cloud Migration Tool");
+        Console.WriteLine("pz-migrate — Desktop SQLite to Muhaasib Cloud Migration Tool");
         Console.WriteLine();
         Console.WriteLine("Usage:");
         Console.WriteLine("  pz-migrate import --backup <path> --tenant-name <name> [--dry-run] [--connection <conn>]");

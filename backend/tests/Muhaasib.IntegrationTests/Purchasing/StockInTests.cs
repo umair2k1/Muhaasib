@@ -65,11 +65,11 @@ public class StockInTests : IAsyncLifetime
         typeof(Branch).GetProperty(nameof(Branch.Id))!.SetValue(branch, _branchId);
         db.Branches.Add(branch);
 
-        var pAccessory = Product.Create(_tenantId, "Fast Charger", ProductCategory.Accessory, 1200m, 600m, 18m, "85044030");
+        var pAccessory = Product.Create(_tenantId, "Steel Ladle Set", "Kitchen Accessories", 1200m, 600m, 18m, "73239390");
         db.Products.Add(pAccessory);
         _prodAccessoryId = pAccessory.Id;
 
-        var pPhone = Product.Create(_tenantId, "Pixel 8", ProductCategory.NewPhone, 75000m, 65000m, 18m, "85171300");
+        var pPhone = Product.Create(_tenantId, "Preethi Mixer 8", "Mixer Grinder", 75000m, 65000m, 18m, "85094010");
         db.Products.Add(pPhone);
         _prodPhoneId = pPhone.Id;
 

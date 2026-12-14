@@ -111,11 +111,6 @@
           <input type="checkbox" [checked]="dueOnly()" (change)="updateParam('dueOnly', $any($event.target).checked)" />
           <span>Due Only</span>
         </label>
-        <label class="toggle-label">
-          <input type="checkbox" [checked]="financedOnly()"
-            (change)="updateParam('financedOnly', $any($event.target).checked)" />
-          <span>Financed Only</span>
-        </label>
       </div>
 
       <div class="filter-actions">

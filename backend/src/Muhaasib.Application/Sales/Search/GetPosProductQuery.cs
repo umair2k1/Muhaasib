@@ -12,7 +12,6 @@ public record PosProductDetailDto(
     decimal SellPrice,
     decimal GstRate,
     string? HsnCode,
-    bool IsMarginScheme,
     int StockQty,
     string StockStatus,
     IReadOnlyList<string> AvailableImeis);

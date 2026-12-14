@@ -184,9 +184,11 @@ public static class ShopBrandingHelper
                                 var luStr = lu.GetString();
                                 if (!string.IsNullOrWhiteSpace(luStr))
                                 {
-                                    logoKey = luStr.StartsWith("storeos-media/", StringComparison.OrdinalIgnoreCase)
-                                        ? luStr["storeos-media/".Length..]
-                                        : luStr;
+                                    logoKey = luStr.StartsWith("muhaasib-media/", StringComparison.OrdinalIgnoreCase)
+                                        ? luStr["muhaasib-media/".Length..]
+                                        : luStr.StartsWith("storeos-media/", StringComparison.OrdinalIgnoreCase)
+                                            ? luStr["storeos-media/".Length..]
+                                            : luStr;
                                 }
                             }
                         }
@@ -198,7 +200,8 @@ public static class ShopBrandingHelper
 
                     if (!string.IsNullOrWhiteSpace(logoKey))
                     {
-                        var stored = await storage.GetAsync("storeos-media", logoKey, ct);
+                        var stored = await storage.GetAsync("muhaasib-media", logoKey, ct)
+                            ?? await storage.GetAsync("storeos-media", logoKey, ct);
                         if (stored != null && stored.Content.Length > 0)
                         {
                             using var img = Image.Load(stored.Content);
@@ -218,7 +221,7 @@ public static class ShopBrandingHelper
                 ? shopName
                 : (!string.IsNullOrWhiteSpace(branch?.Name)
                     ? branch.Name
-                    : (!string.IsNullOrWhiteSpace(tenant?.Name) ? tenant.Name : "StoreOS"));
+                    : (!string.IsNullOrWhiteSpace(tenant?.Name) ? tenant.Name : "Muhaasib"));
 
             return new ResolvedShopBranding(
                 ShopName: resolvedShopName,

@@ -36,16 +36,16 @@ describe('CartStateService', () => {
   });
 
   it('adding two DIFFERENT IMEIs of the same product creates two separate lines', () => {
-    const phone: CartProductInput = {
-      productId: 'prod-phone-1',
-      name: 'Galaxy S24',
-      category: 'Smartphones',
-      sellPrice: 74999,
+    const serializedProduct: CartProductInput = {
+      productId: 'prod-serial-1',
+      name: 'Smart Induction Hub',
+      category: 'Cookware',
+      sellPrice: 7999,
       stockQty: 5
     };
 
-    service.addItem(phone, '358291048291041');
-    service.addItem(phone, '358291048291042');
+    service.addItem(serializedProduct, '358291048291041');
+    service.addItem(serializedProduct, '358291048291042');
 
     expect(service.items().length).toBe(2);
     expect(service.items()[0].imei).toBe('358291048291041');
@@ -53,38 +53,6 @@ describe('CartStateService', () => {
     expect(service.items()[1].imei).toBe('358291048291042');
     expect(service.items()[1].qty).toBe(1);
     expect(service.totalQty()).toBe(2);
-  });
-
-  it('setting margin scheme on a non-UsedPhone line is rejected/ignored', () => {
-    const newPhone: CartProductInput = {
-      productId: 'prod-new-1',
-      name: 'Brand New Phone',
-      category: 'Smartphones',
-      sellPrice: 50000,
-      stockQty: 10
-    };
-
-    service.addItem(newPhone);
-    const lineId = service.items()[0].id;
-    expect(service.items()[0].useMarginScheme).toBe(false);
-
-    service.setMarginScheme(lineId, true);
-    // Non-UsedPhone line rejects/ignores margin scheme setting
-    expect(service.items()[0].useMarginScheme).toBe(false);
-
-    const usedPhone: CartProductInput = {
-      productId: 'prod-used-1',
-      name: 'Refurbished Phone',
-      category: 'UsedPhone',
-      sellPrice: 25000,
-      stockQty: 1
-    };
-    service.addItem(usedPhone, '990011223344556');
-    const usedLineId = service.items()[1].id;
-    expect(service.items()[1].useMarginScheme).toBe(true);
-
-    service.setMarginScheme(usedLineId, false);
-    expect(service.items()[1].useMarginScheme).toBe(false);
   });
 
   it('removing a line works', () => {

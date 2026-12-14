@@ -88,8 +88,8 @@ public class VoidSaleTests : IAsyncLifetime
         db.UserBranches.Add(UserBranch.Create(_userId, _branchId, isDefault: true));
         db.UserRoleAssignments.Add(UserRoleAssignment.Create(_userId, _roleId, _branchId));
 
-        // 1. Non-IMEI product (Accessory)
-        var p1 = Product.Create(_tenantId, "Protective Case", ProductCategory.Accessory, 1000m, 500m, 18m, "3926");
+        // 1. Non-serialized product
+        var p1 = Product.Create(_tenantId, "Cast Iron Pan", "Cookware", 1000m, 500m, 18m, "7323");
         db.Products.Add(p1);
         _nonImeiProductId = p1.Id;
 
@@ -97,16 +97,16 @@ public class VoidSaleTests : IAsyncLifetime
         inv1.IncreaseStock(5, 500m);
         db.BranchInventories.Add(inv1);
 
-        // 2. IMEI product (NewPhone)
-        var p2 = Product.Create(_tenantId, "Smartphone X", ProductCategory.NewPhone, 50000m, 40000m, 18m, "8517");
+        // 2. Serialized product
+        var p2 = Product.Create(_tenantId, "Pressure Cooker X", "Pressure Cooker", 50000m, 40000m, 18m, "7615");
         db.Products.Add(p2);
         _imeiProductId = p2.Id;
 
         var inv2 = BranchInventory.Create(_tenantId, _branchId, _imeiProductId);
         db.BranchInventories.Add(inv2);
 
-        // 3. Gift product (Accessory)
-        var p3 = Product.Create(_tenantId, "Free Keyring", ProductCategory.Accessory, 0m, 50m, 18m, "7326");
+        // 3. Gift product
+        var p3 = Product.Create(_tenantId, "Free Spatula", "Kitchen Accessories", 0m, 50m, 18m, "7323");
         db.Products.Add(p3);
         _giftProductId = p3.Id;
 
@@ -125,11 +125,11 @@ public class VoidSaleTests : IAsyncLifetime
             _tenantId, _branchId, "INV-VOID-001", DateTimeOffset.UtcNow,
             _customerId, "Void Customer", null,
             44067.80m, 3966.10m, 3966.10m, 52000m, 0m, 52000m,
-            PaymentMode.Cash, null, null, null, null, null, "Sale to be voided", _userId);
+            PaymentMode.Cash, null, "Sale to be voided", _userId);
 
-        var item1 = SaleItem.Create(_tenantId, sale.Id, _nonImeiProductId, "Protective Case", "Accessory", 2, 1000m, 500m, "3926", false, false, 1694.92m, 152.54m, 152.54m, null);
-        var item2 = SaleItem.Create(_tenantId, sale.Id, _imeiProductId, "Smartphone X", "NewPhone", 1, 50000m, 40000m, "8517", false, false, 42372.88m, 3813.56m, 3813.56m, TestImei);
-        var item3 = SaleItem.Create(_tenantId, sale.Id, _giftProductId, "Free Keyring", "Accessory", 1, 0m, 50m, "7326", false, true, 0m, 0m, 0m, null);
+        var item1 = SaleItem.Create(_tenantId, sale.Id, _nonImeiProductId, "Cast Iron Pan", "Cookware", 2, 1000m, 500m, "7323", false, 1694.92m, 152.54m, 152.54m, null);
+        var item2 = SaleItem.Create(_tenantId, sale.Id, _imeiProductId, "Pressure Cooker X", "Pressure Cooker", 1, 50000m, 40000m, "7615", false, 42372.88m, 3813.56m, 3813.56m, TestImei);
+        var item3 = SaleItem.Create(_tenantId, sale.Id, _giftProductId, "Free Spatula", "Kitchen Accessories", 1, 0m, 50m, "7323", true, 0m, 0m, 0m, null);
 
         sale.AddItem(item1);
         sale.AddItem(item2);

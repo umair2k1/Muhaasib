@@ -41,16 +41,6 @@
         </select>
       </div>
 
-      <div class="filter-field">
-        <label for="invMarginScheme">Scheme</label>
-        <select id="invMarginScheme" class="form-control" [ngModel]="isMarginScheme()"
-          (ngModelChange)="updateParam('isMarginScheme', $event)">
-          <option value="all">All Schemes</option>
-          <option value="true">Margin Scheme Only</option>
-          <option value="false">Standard GST Only</option>
-        </select>
-      </div>
-
       <div class="filter-actions">
         <button type="button" class="btn btn-outline" (click)="resetFilters()">
           Reset

@@ -155,7 +155,7 @@ public class EndToEndCheckoutConcurrencyTests : IAsyncLifetime
     {
         for (var iteration = 1; iteration <= 5; iteration++)
         {
-            var product = Product.Create(_tenantId, $"Last Unit Item It{iteration}", ProductCategory.Accessory, 500m, 200m, 18m, "39269099");
+            var product = Product.Create(_tenantId, $"Last Unit Item It{iteration}", "Kitchen Accessories", 500m, 200m, 18m, "73239390");
             var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
                 .UseNpgsql(_fixture.OwnerConnectionString)
                 .Options;
@@ -178,13 +178,12 @@ public class EndToEndCheckoutConcurrencyTests : IAsyncLifetime
                 var mediator = serviceScope.ServiceProvider.GetRequiredService<IMediator>();
 
                 var cmd = new CheckoutCommand(
-                    Lines: new List<CheckoutCartLine> { new(product.Id, 1, null, false, false, null) },
+                    Lines: new List<CheckoutCartLine> { new(product.Id, 1, null, false, null) },
                     CustomerId: null,
                     WalkInCustomerName: $"Racer {i}",
                     InvoiceDiscount: 0m,
                     InvoiceType: InvoiceType.TaxInvoice,
                     Payments: new List<CheckoutPayment> { new(PaymentMode.Cash, 500m) },
-                    Finance: null,
                     Description: "Race last unit"
                 )
                 { IdempotencyKey = Guid.NewGuid().ToString() };
@@ -225,7 +224,7 @@ public class EndToEndCheckoutConcurrencyTests : IAsyncLifetime
     {
         for (var iteration = 1; iteration <= 5; iteration++)
         {
-            var product = Product.Create(_tenantId, $"Exclusive Phone It{iteration}", ProductCategory.NewPhone, 80000m, 60000m, 18m, "85171300");
+            var product = Product.Create(_tenantId, $"Exclusive Cooker It{iteration}", "Pressure Cooker", 80000m, 60000m, 18m, "76151011");
             var imeiNumber = $"35999999{iteration:D7}";
 
             var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
@@ -255,13 +254,12 @@ public class EndToEndCheckoutConcurrencyTests : IAsyncLifetime
                 var mediator = serviceScope.ServiceProvider.GetRequiredService<IMediator>();
 
                 var cmd = new CheckoutCommand(
-                    Lines: new List<CheckoutCartLine> { new(product.Id, 1, imeiNumber, false, false, null) },
+                    Lines: new List<CheckoutCartLine> { new(product.Id, 1, imeiNumber, false, null) },
                     CustomerId: null,
                     WalkInCustomerName: $"IMEI Buyer {i}",
                     InvoiceDiscount: 0m,
                     InvoiceType: InvoiceType.TaxInvoice,
                     Payments: new List<CheckoutPayment> { new(PaymentMode.Cash, 80000m) },
-                    Finance: null,
                     Description: "IMEI double sell test"
                 )
                 { IdempotencyKey = Guid.NewGuid().ToString() };
@@ -311,7 +309,7 @@ public class EndToEndCheckoutConcurrencyTests : IAsyncLifetime
     {
         for (var iteration = 1; iteration <= 5; iteration++)
         {
-            var product = Product.Create(_tenantId, $"Bulk Item It{iteration}", ProductCategory.Accessory, 100m, 50m, 18m, "39269099");
+            var product = Product.Create(_tenantId, $"Bulk Item It{iteration}", "Cookware", 100m, 50m, 18m, "73239390");
             var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
                 .UseNpgsql(_fixture.OwnerConnectionString)
                 .Options;
@@ -333,13 +331,12 @@ public class EndToEndCheckoutConcurrencyTests : IAsyncLifetime
                 var mediator = serviceScope.ServiceProvider.GetRequiredService<IMediator>();
 
                 var cmd = new CheckoutCommand(
-                    Lines: new List<CheckoutCartLine> { new(product.Id, 1, null, false, false, null) },
+                    Lines: new List<CheckoutCartLine> { new(product.Id, 1, null, false, null) },
                     CustomerId: null,
                     WalkInCustomerName: $"Sequential Buyer {i}",
                     InvoiceDiscount: 0m,
                     InvoiceType: InvoiceType.TaxInvoice,
                     Payments: new List<CheckoutPayment> { new(PaymentMode.Cash, 100m) },
-                    Finance: null,
                     Description: "Invoice numbering contention"
                 )
                 { IdempotencyKey = Guid.NewGuid().ToString() };

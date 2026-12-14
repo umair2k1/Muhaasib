@@ -23,10 +23,6 @@ public class Sale
     public decimal AmountPaid { get; private set; }
     public string Status { get; private set; } = default!;
     public string? PaymentMode { get; private set; }
-    public string? FinanceProvider { get; private set; }
-    public string? FinancerName { get; private set; }
-    public decimal? DownPayment { get; private set; }
-    public string? EmiDetailsJson { get; private set; }
     public string? GiftDetailsJson { get; private set; }
     public string? Description { get; private set; }
     public string? Irn { get; private set; }
@@ -58,10 +54,6 @@ public class Sale
         decimal discount,
         decimal amountPaid,
         string? paymentMode,
-        string? financeProvider,
-        string? financerName,
-        decimal? downPayment,
-        string? emiDetailsJson,
         string? giftDetailsJson,
         string? description,
         Guid createdBy,
@@ -96,10 +88,6 @@ public class Sale
             AmountPaid = amountPaid,
             Status = SaleStatus.Active,
             PaymentMode = paymentMode,
-            FinanceProvider = financeProvider,
-            FinancerName = financerName,
-            DownPayment = downPayment,
-            EmiDetailsJson = emiDetailsJson,
             GiftDetailsJson = giftDetailsJson,
             Description = description,
             CreatedBy = createdBy,
@@ -112,8 +100,7 @@ public class Sale
         DateTimeOffset saleDate, Guid? customerId, string? customerName, string? customerGstin,
         decimal totalTaxable, decimal totalCgst, decimal totalSgst, decimal grandTotal,
         decimal discount, decimal amountPaid, string status, string? paymentMode,
-        string? financeProvider, string? financerName, decimal? downPayment,
-        string? emiDetailsJson, string? giftDetailsJson, string? description,
+        string? giftDetailsJson, string? description,
         string? irn, string? irnAckNo, string? irnQrData,
         Guid createdBy, DateTimeOffset createdAt, Guid? convertedFromEstimateId, Guid? linkedTaxInvoiceId,
         string? originalInvoiceNumber = null)
@@ -137,10 +124,6 @@ public class Sale
             AmountPaid = amountPaid,
             Status = status,
             PaymentMode = paymentMode,
-            FinanceProvider = financeProvider,
-            FinancerName = financerName,
-            DownPayment = downPayment,
-            EmiDetailsJson = emiDetailsJson,
             GiftDetailsJson = giftDetailsJson,
             Description = description,
             Irn = irn,
@@ -171,10 +154,6 @@ public class Sale
         decimal discount,
         decimal amountPaid,
         string? paymentMode,
-        string? financeProvider,
-        string? financerName,
-        decimal? downPayment,
-        string? emiDetailsJson,
         string? giftDetailsJson,
         string? description,
         Guid createdBy,
@@ -183,8 +162,7 @@ public class Sale
         return CreateInternal(
             tenantId, branchId, invoiceNumber, Sales.InvoiceType.TaxInvoice, saleDate,
             customerId, customerName, customerGstin, totalTaxable, totalCgst, totalSgst,
-            grandTotal, discount, amountPaid, paymentMode, financeProvider, financerName,
-            downPayment, emiDetailsJson, giftDetailsJson, description, createdBy, createdAt);
+            grandTotal, discount, amountPaid, paymentMode, giftDetailsJson, description, createdBy, createdAt);
     }
 
     public static Sale CreateEstimate(
@@ -202,10 +180,6 @@ public class Sale
         decimal discount,
         decimal amountPaid,
         string? paymentMode,
-        string? financeProvider,
-        string? financerName,
-        decimal? downPayment,
-        string? emiDetailsJson,
         string? giftDetailsJson,
         string? description,
         Guid createdBy,
@@ -214,8 +188,7 @@ public class Sale
         return CreateInternal(
             tenantId, branchId, invoiceNumber, Sales.InvoiceType.Estimate, saleDate,
             customerId, customerName, customerGstin, totalTaxable, totalCgst, totalSgst,
-            grandTotal, discount, amountPaid, paymentMode, financeProvider, financerName,
-            downPayment, emiDetailsJson, giftDetailsJson, description, createdBy, createdAt);
+            grandTotal, discount, amountPaid, paymentMode, giftDetailsJson, description, createdBy, createdAt);
     }
 
     public void AddItem(SaleItem item)
@@ -264,15 +237,6 @@ public class Sale
         Irn = irn;
         IrnAckNo = irnAckNo;
         IrnQrData = irnQrData;
-    }
-
-    public void RecordFinanceDetails(string financeProvider, string? financerName, decimal downPayment, string emiDetailsJson)
-    {
-        PaymentMode = Sales.PaymentMode.Finance;
-        FinanceProvider = financeProvider;
-        FinancerName = financerName;
-        DownPayment = downPayment;
-        EmiDetailsJson = emiDetailsJson;
     }
 
     public void MarkConvertedFrom(Guid estimateId) => ConvertedFromEstimateId = estimateId;

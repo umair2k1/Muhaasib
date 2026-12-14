@@ -10,8 +10,7 @@ public record CreateProductCommand(
     decimal PurchasePrice,
     decimal GstRate,
     string? HsnCode,
-    string? Description = null,
-    bool IsMarginScheme = false) : IRequest<Guid>, IRequiresPermission
+    string? Description = null) : IRequest<Guid>, IRequiresPermission
 {
     public string RequiredPermission => "inventory:manage";
 }

@@ -107,7 +107,7 @@ public class ExceptionHandlingTests : IClassFixture<WebApplicationFactory<Progra
         body.GetProperty("status").GetInt32().Should().Be(422);
         body.GetProperty("title").GetString().Should().Be("test message");
         body.GetProperty("code").GetString().Should().Be("test_code");
-        body.GetProperty("type").GetString().Should().Be("https://storeos.io/errors/test_code");
+        body.GetProperty("type").GetString().Should().Be("https://muhaasib.io/errors/test_code");
         body.GetProperty("correlationId").GetString().Should().NotBeNullOrWhiteSpace();
     }
 

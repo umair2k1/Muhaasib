@@ -18,17 +18,19 @@
       <div class="card-body">
         <p class="export-desc">
           Export SKU-level inventory counts, purchase costs, retail valuations, and current branch stock.
-          Select specific categories to filter the generated spreadsheet:
+          Select specific categories to filter, or leave unselected to export all categories:
         </p>
 
         <div class="category-filter-section">
-          <span class="filter-label">Filter by Categories:</span>
+          <span class="filter-label">Filter by Categories (optional):</span>
           <div class="category-chips">
-            @for (cat of availableCategories; track cat) {
+            @for (cat of availableCategories(); track cat) {
             <label class="category-chip" [class.selected]="isCategorySelected(cat)">
               <input type="checkbox" [checked]="isCategorySelected(cat)" (change)="toggleCategory(cat)" />
               <span>{{ cat }}</span>
             </label>
+            } @empty {
+            <span class="text-muted text-sm">All product categories will be included.</span>
             }
           </div>
         </div>

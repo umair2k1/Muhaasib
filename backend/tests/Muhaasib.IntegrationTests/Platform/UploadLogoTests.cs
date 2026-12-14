@@ -177,7 +177,7 @@ public class UploadLogoTests : IAsyncLifetime
         // Verify stored object in MinIO
         var s3Obj = await s3Client.GetObjectAsync(new GetObjectRequest
         {
-            BucketName = "storeos-media",
+            BucketName = "muhaasib-media",
             Key = logoKey
         });
         s3Obj.Headers.ContentType.Should().Be("image/webp");

@@ -32,7 +32,8 @@ namespace Muhaasib.Infrastructure.Migrations
 
                     b.Property<string>("Category")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
                         .HasColumnName("category");
 
                     b.Property<DateTimeOffset>("CreatedAt")
@@ -61,12 +62,6 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(true)
                         .HasColumnName("is_active");
-
-                    b.Property<bool>("IsMarginScheme")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false)
-                        .HasColumnName("is_margin_scheme");
 
                     b.Property<bool>("IsTaxable")
                         .ValueGeneratedOnAdd()
@@ -1247,23 +1242,6 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasDefaultValue(0m)
                         .HasColumnName("discount");
 
-                    b.Property<decimal?>("DownPayment")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("down_payment");
-
-                    b.Property<string>("EmiDetailsJson")
-                        .HasColumnType("jsonb")
-                        .HasColumnName("emi_details");
-
-                    b.Property<string>("FinanceProvider")
-                        .HasColumnType("text")
-                        .HasColumnName("finance_provider");
-
-                    b.Property<string>("FinancerName")
-                        .HasColumnType("text")
-                        .HasColumnName("financer_name");
-
                     b.Property<string>("GiftDetailsJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("gift_details");
@@ -1392,12 +1370,6 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(false)
                         .HasColumnName("is_gift");
-
-                    b.Property<bool>("IsMarginScheme")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("boolean")
-                        .HasDefaultValue(false)
-                        .HasColumnName("is_margin_scheme");
 
                     b.Property<string>("ItemName")
                         .IsRequired()

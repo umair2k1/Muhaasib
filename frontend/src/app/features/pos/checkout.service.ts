@@ -5,7 +5,6 @@ import type {
   CheckoutCommand,
   CheckoutCartLine,
   CheckoutPayment,
-  CheckoutFinanceDetails,
   CustomerListItemDto,
   FileResponse,
   CreateEstimateBody
@@ -16,7 +15,6 @@ import { ToastService } from '../../shared/services/toast.service';
 export interface CheckoutOptions {
   customer?: CustomerListItemDto | null;
   payments: CheckoutPayment[];
-  finance?: CheckoutFinanceDetails | null;
   invoiceDiscount?: number;
   description?: string;
   autoPrint?: boolean;
@@ -75,7 +73,6 @@ export class CheckoutService {
       productId: item.productId,
       qty: item.qty,
       imei: item.imei,
-      useMarginScheme: item.useMarginScheme,
       isGift: item.isGift,
       overridePricePerUnit: item.overridePricePerUnit
     }));
@@ -85,7 +82,7 @@ export class CheckoutService {
 
     const effectivePayments: CheckoutPayment[] = options.payments && options.payments.length > 0
       ? options.payments
-      : [{ paymentMode: 'Cash', amount: options.finance ? (options.finance.downPayment || 0) : this.cartState.subtotal() }];
+      : [{ paymentMode: 'Cash', amount: this.cartState.subtotal() }];
 
     const command: CheckoutCommand = {
       lines,
@@ -94,7 +91,6 @@ export class CheckoutService {
       invoiceDiscount: options.invoiceDiscount ?? 0,
       invoiceType: 'TaxInvoice',
       payments: effectivePayments,
-      finance: options.finance || undefined,
       description: options.description
     };
 
@@ -172,7 +168,6 @@ export class CheckoutService {
       productId: item.productId,
       qty: item.qty,
       imei: item.imei,
-      useMarginScheme: item.useMarginScheme,
       isGift: item.isGift,
       overridePricePerUnit: item.overridePricePerUnit
     }));

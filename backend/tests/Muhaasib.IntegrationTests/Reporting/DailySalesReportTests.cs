@@ -106,8 +106,8 @@ public class DailySalesReportTests : IAsyncLifetime
         }
 
         // 3. Catalog Products & Branch Inventory
-        // New Phone: Stock 5, Threshold 2, Cost 100k, Sell 120k
-        var prodNew = Product.Create(_tenantId, "iPhone 15 Pro", ProductCategory.NewPhone, 120000m, 100000m, 18m, "8517");
+        // Pressure Cooker: Stock 5, Threshold 2, Cost 100k, Sell 120k
+        var prodNew = Product.Create(_tenantId, "Prestige Alpha 5L", "Pressure Cooker", 120000m, 100000m, 18m, "7615");
         _prodNewPhoneId = prodNew.Id;
         db.Products.Add(prodNew);
         var invNew = BranchInventory.Create(_tenantId, _branchId, prodNew.Id);
@@ -115,8 +115,8 @@ public class DailySalesReportTests : IAsyncLifetime
         invNew.SetLowStockThreshold(2);
         db.BranchInventories.Add(invNew);
 
-        // Used Phone: Stock 1, Threshold 2 -> LOW STOCK (1 > 0 && 1 <= 2), Cost 18k, Sell 25k
-        var prodUsed = Product.Create(_tenantId, "Used Galaxy S21", ProductCategory.UsedPhone, 25000m, 18000m, 18m, "8517");
+        // Mixer Grinder: Stock 1, Threshold 2 -> LOW STOCK (1 > 0 && 1 <= 2), Cost 18k, Sell 25k
+        var prodUsed = Product.Create(_tenantId, "Preethi Zodiac 750W", "Mixer Grinder", 25000m, 18000m, 18m, "8509");
         _prodUsedPhoneId = prodUsed.Id;
         db.Products.Add(prodUsed);
         var invUsed = BranchInventory.Create(_tenantId, _branchId, prodUsed.Id);
@@ -124,8 +124,8 @@ public class DailySalesReportTests : IAsyncLifetime
         invUsed.SetLowStockThreshold(2);
         db.BranchInventories.Add(invUsed);
 
-        // Accessory: Stock 0, Threshold 5 -> OUT OF STOCK (0 <= 0), Cost 500, Sell 1500
-        var prodAccessory = Product.Create(_tenantId, "USB-C Adapter", ProductCategory.Accessory, 1500m, 500m, 18m, "8544");
+        // Kitchen Accessories: Stock 0, Threshold 5 -> OUT OF STOCK (0 <= 0), Cost 500, Sell 1500
+        var prodAccessory = Product.Create(_tenantId, "Thermosteel Flask", "Kitchen Accessories", 1500m, 500m, 18m, "9617");
         _prodAccessoryId = prodAccessory.Id;
         db.Products.Add(prodAccessory);
         var invAcc = BranchInventory.Create(_tenantId, _branchId, prodAccessory.Id);
@@ -134,8 +134,8 @@ public class DailySalesReportTests : IAsyncLifetime
         invAcc.SetLowStockThreshold(5);
         db.BranchInventories.Add(invAcc);
 
-        // Gift Product (Accessory): Cost 50, Sell 300
-        var prodGift = Product.Create(_tenantId, "Screen Guard Gift", ProductCategory.Accessory, 300m, 50m, 18m, "8544");
+        // Gift Product (Kitchen Accessories): Cost 50, Sell 300
+        var prodGift = Product.Create(_tenantId, "Serving Spoon Gift", "Kitchen Accessories", 300m, 50m, 18m, "7323");
         db.Products.Add(prodGift);
 
         // 4. Sales & Payments on _reportDate
@@ -145,33 +145,31 @@ public class DailySalesReportTests : IAsyncLifetime
             customerId: null, customerName: "John Doe", customerGstin: null,
             totalTaxable: 101694.92m, totalCgst: 9152.54m, totalSgst: 9152.54m, grandTotal: 120000m,
             discount: 0m, amountPaid: 120000m, paymentMode: PaymentMode.Cash,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Sale 1 Full Cash",
+            giftDetailsJson: null, description: "Sale 1 Full Cash",
             createdBy: _userId);
         sale1.AddItem(SaleItem.Create(
-            _tenantId, sale1.Id, prodNew.Id, "iPhone 15 Pro", ProductCategory.NewPhone,
-            1, 120000m, 95000m, "8517", false, false, 101694.92m, 9152.54m, 9152.54m, "111222333444555"));
+            _tenantId, sale1.Id, prodNew.Id, "Prestige Alpha 5L", "Pressure Cooker",
+            1, 120000m, 95000m, "7615", false, 101694.92m, 9152.54m, 9152.54m, "111222333444555"));
         db.Sales.Add(sale1);
 
         var payment1 = CustomerPayment.Create(
             _tenantId, sale1.Id, 120000m, PaymentMode.Cash, _reportDate, _userId);
         db.CustomerPayments.Add(payment1);
 
-        // Sale 2: Active TaxInvoice, Partial payments (10,000 UPI + 5,000 Card), Gift line (Screen Guard Gift)
+        // Sale 2: Active TaxInvoice, Partial payments (10,000 UPI + 5,000 Card), Gift line (Serving Spoon Gift)
         var sale2 = Sale.CreateTaxInvoice(
             _tenantId, _branchId, "INV-DSR-002", ToUtc(_reportDate, 12, 0),
             customerId: null, customerName: "Jane Smith", customerGstin: null,
             totalTaxable: 21186.44m, totalCgst: 1906.78m, totalSgst: 1906.78m, grandTotal: 25000m,
             discount: 0m, amountPaid: 15000m, paymentMode: PaymentMode.Card,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Sale 2 Partial Card/UPI",
+            giftDetailsJson: null, description: "Sale 2 Partial Card/UPI",
             createdBy: _userId);
         sale2.AddItem(SaleItem.Create(
-            _tenantId, sale2.Id, prodUsed.Id, "Used Galaxy S21", ProductCategory.UsedPhone,
-            1, 25000m, 17000m, "8517", false, false, 21186.44m, 1906.78m, 1906.78m, "999888777666555"));
+            _tenantId, sale2.Id, prodUsed.Id, "Preethi Zodiac 750W", "Mixer Grinder",
+            1, 25000m, 17000m, "8509", false, 21186.44m, 1906.78m, 1906.78m, "999888777666555"));
         sale2.AddItem(SaleItem.Create(
-            _tenantId, sale2.Id, prodGift.Id, "Screen Guard Gift", ProductCategory.Accessory,
-            1, 0m, 50m, "8544", false, true, 0m, 0m, 0m, null));
+            _tenantId, sale2.Id, prodGift.Id, "Serving Spoon Gift", "Kitchen Accessories",
+            1, 0m, 50m, "7323", true, 0m, 0m, 0m, null));
         db.Sales.Add(sale2);
 
         var payment2Upi = CustomerPayment.Create(
@@ -181,23 +179,22 @@ public class DailySalesReportTests : IAsyncLifetime
         db.CustomerPayments.Add(payment2Upi);
         db.CustomerPayments.Add(payment2Card);
 
-        // Sale 3: Older Sale (5 days ago). Today customer pays 8,000 via Finance.
+        // Sale 3: Older Sale (5 days ago). Today customer pays 8,000 via Credit -> buckets into Other.
         var saleOld = Sale.CreateTaxInvoice(
             _tenantId, _branchId, "INV-DSR-OLD", ToUtc(_reportDate.AddDays(-5), 10, 0),
             customerId: null, customerName: "Old Cust", customerGstin: null,
             totalTaxable: 101694.92m, totalCgst: 9152.54m, totalSgst: 9152.54m, grandTotal: 120000m,
-            discount: 0m, amountPaid: 8000m, paymentMode: PaymentMode.Finance,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Older Sale",
+            discount: 0m, amountPaid: 8000m, paymentMode: PaymentMode.Credit,
+            giftDetailsJson: null, description: "Older Sale",
             createdBy: _userId);
         saleOld.AddItem(SaleItem.Create(
-            _tenantId, saleOld.Id, prodNew.Id, "iPhone 15 Pro", ProductCategory.NewPhone,
-            1, 120000m, 95000m, "8517", false, false, 101694.92m, 9152.54m, 9152.54m, null));
+            _tenantId, saleOld.Id, prodNew.Id, "Prestige Alpha 5L", "Pressure Cooker",
+            1, 120000m, 95000m, "7615", false, 101694.92m, 9152.54m, 9152.54m, null));
         db.Sales.Add(saleOld);
 
-        var paymentOldFinance = CustomerPayment.Create(
-            _tenantId, saleOld.Id, 8000m, PaymentMode.Finance, _reportDate, _userId);
-        db.CustomerPayments.Add(paymentOldFinance);
+        var paymentOldCredit = CustomerPayment.Create(
+            _tenantId, saleOld.Id, 8000m, PaymentMode.Credit, _reportDate, _userId);
+        db.CustomerPayments.Add(paymentOldCredit);
 
         // Sale 4: Voided TaxInvoice created today. Must be excluded.
         var saleVoid = Sale.CreateTaxInvoice(
@@ -205,12 +202,11 @@ public class DailySalesReportTests : IAsyncLifetime
             customerId: null, customerName: "Void Cust", customerGstin: null,
             totalTaxable: 42372.88m, totalCgst: 3813.56m, totalSgst: 3813.56m, grandTotal: 50000m,
             discount: 0m, amountPaid: 50000m, paymentMode: PaymentMode.Cash,
-            financeProvider: null, financerName: null, downPayment: null,
-            emiDetailsJson: null, giftDetailsJson: null, description: "Void Sale",
+            giftDetailsJson: null, description: "Void Sale",
             createdBy: _userId);
         saleVoid.AddItem(SaleItem.Create(
-            _tenantId, saleVoid.Id, prodNew.Id, "iPhone 15 Pro", ProductCategory.NewPhone,
-            1, 50000m, 95000m, "8517", false, false, 42372.88m, 3813.56m, 3813.56m, null));
+            _tenantId, saleVoid.Id, prodNew.Id, "Prestige Alpha 5L", "Pressure Cooker",
+            1, 50000m, 95000m, "7615", false, 42372.88m, 3813.56m, 3813.56m, null));
         typeof(Sale).GetProperty(nameof(Sale.Status))!.SetValue(saleVoid, SaleStatus.Voided);
         db.Sales.Add(saleVoid);
 
@@ -341,13 +337,10 @@ public class DailySalesReportTests : IAsyncLifetime
         // UPI: Sale 2 (10,000)
         report.Payments.Upi.Should().Be(10000m);
 
-        // Finance: Sale Old (8,000 payment recorded today)
-        report.Payments.Finance.Should().Be(8000m);
+        // Other: Card payment on Sale 2 (5,000) + Credit payment on Sale Old (8,000)
+        report.Payments.Other.Should().Be(13000m);
 
-        // Other: Card payment on Sale 2 (5,000)
-        report.Payments.Other.Should().Be(5000m);
-
-        // Total: 120,000 + 10,000 + 8,000 + 5,000 = 143,000
+        // Total: 120,000 + 10,000 + 13,000 = 143,000
         report.Payments.Total.Should().Be(143000m);
     }
 
@@ -371,18 +364,18 @@ public class DailySalesReportTests : IAsyncLifetime
         // (e) category breakdown zero-fills a category with no sales
         var report = await GetReportAsync();
 
-        var newPhone = report.ByCategory.FirstOrDefault(c => c.Category == ProductCategory.NewPhone);
-        newPhone.Should().NotBeNull();
-        newPhone!.Revenue.Should().Be(120000m);
-        newPhone.ItemsSold.Should().Be(1);
+        var cooker = report.ByCategory.FirstOrDefault(c => c.Category == "Pressure Cooker");
+        cooker.Should().NotBeNull();
+        cooker!.Revenue.Should().Be(120000m);
+        cooker.ItemsSold.Should().Be(1);
 
-        var usedPhone = report.ByCategory.FirstOrDefault(c => c.Category == ProductCategory.UsedPhone);
-        usedPhone.Should().NotBeNull();
-        usedPhone!.Revenue.Should().Be(25000m);
-        usedPhone.ItemsSold.Should().Be(1);
+        var grinder = report.ByCategory.FirstOrDefault(c => c.Category == "Mixer Grinder");
+        grinder.Should().NotBeNull();
+        grinder!.Revenue.Should().Be(25000m);
+        grinder.ItemsSold.Should().Be(1);
 
         // Zero-filled categories:
-        var accessory = report.ByCategory.FirstOrDefault(c => c.Category == ProductCategory.Accessory);
+        var accessory = report.ByCategory.FirstOrDefault(c => c.Category == "Kitchen Accessories");
         accessory.Should().NotBeNull();
         accessory!.Revenue.Should().Be(0m);
         accessory.ItemsSold.Should().Be(0);
@@ -396,30 +389,30 @@ public class DailySalesReportTests : IAsyncLifetime
 
         report.ItemizedLog.Should().HaveCount(3);
 
-        // Line 1: iPhone
-        var iphoneLine = report.ItemizedLog.First(l => l.ItemName == "iPhone 15 Pro");
-        iphoneLine.InvoiceNumber.Should().Be("INV-DSR-001");
-        iphoneLine.CustomerName.Should().Be("John Doe");
-        iphoneLine.Qty.Should().Be(1);
-        iphoneLine.SellingValue.Should().Be(120000m);
-        iphoneLine.CostValue.Should().Be(95000m);
-        iphoneLine.Gst.Should().Be(18305.08m);
-        iphoneLine.Imei.Should().Be("111222333444555");
-        iphoneLine.PaymentMode.Should().Be(PaymentMode.Cash);
+        // Line 1: Cooker
+        var cookerLine = report.ItemizedLog.First(l => l.ItemName == "Prestige Alpha 5L");
+        cookerLine.InvoiceNumber.Should().Be("INV-DSR-001");
+        cookerLine.CustomerName.Should().Be("John Doe");
+        cookerLine.Qty.Should().Be(1);
+        cookerLine.SellingValue.Should().Be(120000m);
+        cookerLine.CostValue.Should().Be(95000m);
+        cookerLine.Gst.Should().Be(18305.08m);
+        cookerLine.Imei.Should().Be("111222333444555");
+        cookerLine.PaymentMode.Should().Be(PaymentMode.Cash);
 
-        // Line 2: Used Galaxy
-        var galaxyLine = report.ItemizedLog.First(l => l.ItemName == "Used Galaxy S21");
-        galaxyLine.InvoiceNumber.Should().Be("INV-DSR-002");
-        galaxyLine.CustomerName.Should().Be("Jane Smith");
-        galaxyLine.Qty.Should().Be(1);
-        galaxyLine.SellingValue.Should().Be(25000m);
-        galaxyLine.CostValue.Should().Be(17000m);
-        galaxyLine.Gst.Should().Be(3813.56m);
-        galaxyLine.Imei.Should().Be("999888777666555");
-        galaxyLine.PaymentMode.Should().Be(PaymentMode.Card);
+        // Line 2: Mixer Grinder
+        var grinderLine = report.ItemizedLog.First(l => l.ItemName == "Preethi Zodiac 750W");
+        grinderLine.InvoiceNumber.Should().Be("INV-DSR-002");
+        grinderLine.CustomerName.Should().Be("Jane Smith");
+        grinderLine.Qty.Should().Be(1);
+        grinderLine.SellingValue.Should().Be(25000m);
+        grinderLine.CostValue.Should().Be(17000m);
+        grinderLine.Gst.Should().Be(3813.56m);
+        grinderLine.Imei.Should().Be("999888777666555");
+        grinderLine.PaymentMode.Should().Be(PaymentMode.Card);
 
-        // Line 3: Gift Screen Guard
-        var giftLine = report.ItemizedLog.First(l => l.ItemName == "Screen Guard Gift");
+        // Line 3: Gift Serving Spoon
+        var giftLine = report.ItemizedLog.First(l => l.ItemName == "Serving Spoon Gift");
         giftLine.InvoiceNumber.Should().Be("INV-DSR-002");
         giftLine.Qty.Should().Be(1);
         giftLine.SellingValue.Should().Be(0m);

@@ -76,16 +76,17 @@ public class InventoryQueriesTests : IAsyncLifetime
         db.Branches.Add(branchB);
 
         // Products
-        var pNewPhone = Product.Create(_tenantId, "Galaxy S23", ProductCategory.NewPhone, 50000m, 40000m, 18m, "85171300");
+        var pCooker = Product.Create(_tenantId, "Prestige Alpha 5L", "Pressure Cooker", 3490m, 40000m, 18m, "76151011");
+        // Wait: preserve exact prices so existing valuation hand-math assertions stay identical!
+        var pNewPhone = Product.Create(_tenantId, "Prestige Deluxe 5L", "Pressure Cooker", 50000m, 40000m, 18m, "76151011");
         db.Products.Add(pNewPhone);
         _prodNewPhoneId = pNewPhone.Id;
 
-        var pUsedPhone = Product.Create(_tenantId, "Used iPhone 11", ProductCategory.UsedPhone, 20000m, 15000m, 18m, "85171300");
-        pUsedPhone.SetMarginScheme(true);
+        var pUsedPhone = Product.Create(_tenantId, "Preethi Grinder 750W", "Mixer Grinder", 20000m, 15000m, 18m, "85094010");
         db.Products.Add(pUsedPhone);
         _prodUsedPhoneId = pUsedPhone.Id;
 
-        var pAccessory = Product.Create(_tenantId, "USB Cable", ProductCategory.Accessory, 500m, 200m, 18m, "85444299");
+        var pAccessory = Product.Create(_tenantId, "Thermosteel Flask", "Kitchen Accessories", 500m, 200m, 18m, "96170011");
         db.Products.Add(pAccessory);
         _prodAccessoryId = pAccessory.Id;
 
@@ -314,6 +315,6 @@ public class InventoryQueriesTests : IAsyncLifetime
 
         var categories = await res.Content.ReadFromJsonAsync<List<string>>();
         categories.Should().NotBeNull();
-        categories.Should().Contain(new[] { "Accessory", "NewPhone", "UsedPhone" });
+        categories.Should().Contain(new[] { "Kitchen Accessories", "Mixer Grinder", "Pressure Cooker" });
     }
 }

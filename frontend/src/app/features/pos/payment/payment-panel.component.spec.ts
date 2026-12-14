@@ -1,24 +1,15 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { OverlayModule } from '@angular/cdk/overlay';
-import { of } from 'rxjs';
 import { PaymentPanelComponent } from './payment-panel.component';
-import { FinanceDialogComponent } from './finance-dialog.component';
-import { PzDialogService } from '../../../shared/components/pz-dialog/pz-dialog.service';
-import type { PzDialogRef } from '../../../shared/components/pz-dialog/pz-dialog.service';
-import type { CheckoutFinanceDetails } from '../../../core/api/generated-client';
 
 describe('PaymentPanelComponent', () => {
   let fixture: ComponentFixture<PaymentPanelComponent>;
   let component: PaymentPanelComponent;
-  let dialogService: PzDialogService;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [PaymentPanelComponent, OverlayModule],
-      providers: [PzDialogService]
+      imports: [PaymentPanelComponent]
     }).compileComponents();
 
-    dialogService = TestBed.inject(PzDialogService);
     fixture = TestBed.createComponent(PaymentPanelComponent);
     component = fixture.componentInstance;
     component.grandTotal = 5000;
@@ -79,41 +70,5 @@ describe('PaymentPanelComponent', () => {
     component.fillRemaining(lineId);
     expect(component.payments()[0].amount).toBe(4500);
     expect(component.remainingBalance()).toBe(0);
-  });
-
-  it('opens FinanceDialogComponent and applies financed principal and down payment', () => {
-    const mockFinanceResult: CheckoutFinanceDetails = {
-      financeProvider: 'bajaj',
-      financerName: 'Executive',
-      downPayment: 1000,
-      tenureMonths: 12,
-      annualInterestRate: 0
-    };
-
-    // Mock partial PzDialogRef for test assertion
-    const mockDialogRef = {
-      afterClosed: () => of(mockFinanceResult)
-    } as unknown as PzDialogRef<unknown, unknown>;
-    const dialogSpy = vi.spyOn(dialogService, 'open').mockReturnValue(mockDialogRef);
-    component.openFinanceDialog();
-
-    expect(dialogSpy).toHaveBeenCalledWith(
-      FinanceDialogComponent,
-      expect.objectContaining({
-        data: expect.objectContaining({ grandTotal: 5000 })
-      })
-    );
-
-    // Grand total: 5000, Down payment: 1000 -> Financed principal: 4000
-    expect(component.financeDetails()).toEqual(mockFinanceResult);
-    expect(component.financedPrincipal()).toBe(4000);
-    // Down payment set on first payment line: 1000 -> remaining balance is 0
-    expect(component.remainingBalance()).toBe(0);
-
-    // Remove finance restores unfinanced balance
-    component.removeFinance();
-    expect(component.financeDetails()).toBeNull();
-    expect(component.financedPrincipal()).toBe(0);
-    expect(component.remainingBalance()).toBe(4000);
   });
 });

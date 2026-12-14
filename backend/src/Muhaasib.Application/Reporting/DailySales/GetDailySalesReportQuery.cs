@@ -30,7 +30,6 @@ public record InventorySummaryDto(
 public record PaymentBreakdownDto(
     decimal Cash,
     decimal Upi,
-    decimal Finance,
     decimal Other,
     decimal Total);
 
@@ -194,7 +193,7 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
 
         var paymentsToday = await paymentsQuery.ToListAsync(ct);
 
-        decimal cash = 0m, upi = 0m, finance = 0m, other = 0m;
+        decimal cash = 0m, upi = 0m, other = 0m;
         foreach (var p in paymentsToday)
         {
             var mode = p.PaymentMode.Trim();
@@ -206,10 +205,6 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
             {
                 upi += p.Amount;
             }
-            else if (string.Equals(mode, PaymentMode.Finance, StringComparison.OrdinalIgnoreCase))
-            {
-                finance += p.Amount;
-            }
             else
             {
                 // All other modes (Card, Credit, etc.) bucket into Other per Section 24
@@ -217,8 +212,8 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
             }
         }
 
-        decimal totalPayments = cash + upi + finance + other;
-        var paymentBreakdown = new PaymentBreakdownDto(cash, upi, finance, other, totalPayments);
+        decimal totalPayments = cash + upi + other;
+        var paymentBreakdown = new PaymentBreakdownDto(cash, upi, other, totalPayments);
 
         decimal collectedAmount = totalPayments;
 
@@ -229,13 +224,12 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
 
         decimal outstandingAmount = Math.Max(0m, revenue - collectedForTodaySales);
 
-        // 4. Sales by Category (standard categories, zero-filled if no sales)
-        var standardCategories = new[]
-        {
-            ProductCategory.NewPhone,
-            ProductCategory.UsedPhone,
-            ProductCategory.Accessory
-        };
+        // 4. Sales by Category (all tenant catalog + sold categories, zero-filled if no sales)
+        var catalogCategories = await _db.Set<Product>()
+            .AsNoTracking()
+            .Select(p => p.Category)
+            .Distinct()
+            .ToListAsync(ct);
 
         var categoryGroups = lines
             .GroupBy(l => l.Category)
@@ -247,9 +241,10 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
                     ItemsSold = g.Where(l => !l.IsGift).Sum(l => l.Qty)
                 });
 
-        var allCategoryNames = standardCategories
+        var allCategoryNames = catalogCategories
             .Union(categoryGroups.Keys)
             .Distinct()
+            .OrderBy(c => c, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
         var byCategory = allCategoryNames.Select(cat =>

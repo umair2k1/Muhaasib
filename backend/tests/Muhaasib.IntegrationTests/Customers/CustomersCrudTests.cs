@@ -264,7 +264,7 @@ public class CustomersCrudTests : IAsyncLifetime
         var saleId = Guid.NewGuid();
         var sale = Sale.CreateTaxInvoice(_tenantId, _branchId, "INV-ZK-01", DateTimeOffset.UtcNow,
             customer.Id, "Zaheer Khan", null, 8500m, 0m, 0m, 8500m, 0m, 0m,
-            null, null, null, null, null, null, null, Guid.NewGuid());
+            null, null, null, Guid.NewGuid());
         typeof(Sale).GetProperty(nameof(Sale.Id))!.SetValue(sale, saleId);
         db.Sales.Add(sale);
 

@@ -4,15 +4,12 @@ import {
   Output,
   EventEmitter,
   signal,
-  computed,
-  inject
+  computed
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { PzDialogService } from '../../../shared/components/pz-dialog/pz-dialog.service';
 import { PzMoneyAliasPipe } from '../../../shared/pipes/money.pipe';
-import type { CheckoutFinanceDetails, CheckoutPayment } from '../../../core/api/generated-client';
-import { FinanceDialogComponent } from './finance-dialog.component';
+import type { CheckoutPayment } from '../../../core/api/generated-client';
 
 export type PaymentMode = 'cash' | 'upi' | 'card' | 'credit';
 
@@ -34,8 +31,6 @@ export interface PaymentLine {
   styleUrl: './payment-panel.component.scss'
 })
 export class PaymentPanelComponent {
-  private readonly dialogService = inject(PzDialogService);
-
   @Input() set grandTotal(val: number) {
     this._grandTotal.set(val);
   }
@@ -53,7 +48,6 @@ export class PaymentPanelComponent {
   private readonly _invoiceDiscount = signal<number>(0);
 
   @Output() readonly paymentsChange = new EventEmitter<CheckoutPayment[]>();
-  @Output() readonly financeChange = new EventEmitter<CheckoutFinanceDetails | null>();
 
   readonly availableModes: ReadonlyArray<{ value: PaymentMode; label: string }> = [
     { value: 'cash', label: 'Cash' },
@@ -66,21 +60,9 @@ export class PaymentPanelComponent {
     { id: crypto.randomUUID(), mode: 'cash', amount: 0 }
   ]);
 
-  readonly financeDetails = signal<CheckoutFinanceDetails | null>(null);
-
   readonly totalPayable = computed(() =>
     Math.max(0, this._grandTotal() - this._invoiceDiscount())
   );
-
-  readonly financedPrincipal = computed(() => {
-    const f = this.financeDetails();
-    if (!f) {
-      return 0;
-    }
-    const payable = this.totalPayable();
-    const dp = f.downPayment ?? 0;
-    return Math.max(0, payable - dp);
-  });
 
   readonly totalPaid = computed(() =>
     this.payments().reduce((sum, p) => sum + (p.amount || 0), 0)
@@ -88,17 +70,14 @@ export class PaymentPanelComponent {
 
   readonly remainingBalance = computed(() => {
     const payable = this.totalPayable();
-    const financed = this.financedPrincipal();
     const paid = this.totalPaid();
-    return Math.max(0, payable - financed - paid);
+    return Math.max(0, payable - paid);
   });
 
   readonly changeDue = computed(() => {
     const payable = this.totalPayable();
-    const financed = this.financedPrincipal();
-    const target = payable - financed;
     const paid = this.totalPaid();
-    return paid > target ? paid - target : 0;
+    return paid > payable ? paid - payable : 0;
   });
 
   addPaymentLine(mode: PaymentMode = 'cash', amount?: number): void {
@@ -149,40 +128,6 @@ export class PaymentPanelComponent {
     if (line) {
       this.updateAmount(id, line.amount + remaining);
     }
-  }
-
-  openFinanceDialog(): void {
-    const dialogRef = this.dialogService.open<FinanceDialogComponent, unknown, CheckoutFinanceDetails | null>(
-      FinanceDialogComponent,
-      {
-        data: {
-          grandTotal: this.totalPayable(),
-          initialDownPayment: this.financeDetails()?.downPayment ?? this.totalPaid(),
-          initialTenureMonths: this.financeDetails()?.tenureMonths ?? 12,
-          initialInterestRate: this.financeDetails()?.annualInterestRate ?? 0
-        }
-      }
-    );
-
-    dialogRef.afterClosed().subscribe(result => {
-      if (result) {
-        this.financeDetails.set(result);
-        this.financeChange.emit(result);
-
-        // If down payment is specified, align the cash/payment line
-        if (result.downPayment !== undefined && result.downPayment > 0) {
-          const current = this.payments();
-          if (current.length === 1 && current[0].amount === 0) {
-            this.updateAmount(current[0].id, result.downPayment);
-          }
-        }
-      }
-    });
-  }
-
-  removeFinance(): void {
-    this.financeDetails.set(null);
-    this.financeChange.emit(null);
   }
 
   private emitPayments(lines: PaymentLine[]): void {

@@ -28,7 +28,7 @@ public class TenantResolverTests : IAsyncLifetime
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Tenancy:BaseDomains:0"] = "pos.storeos.io",
+                ["Tenancy:BaseDomains:0"] = "pos.muhaasib.io",
                 ["Tenancy:BaseDomains:1"] = "localhost"
             })
             .Build();
@@ -71,7 +71,7 @@ public class TenantResolverTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("apex.pos.storeos.io")]
+    [InlineData("apex.pos.muhaasib.io")]
     [InlineData("apex.localhost:4200")]
     public async Task ResolveFromHostAsync_ValidHost_ReturnsTenantProfile(string host)
     {
@@ -85,8 +85,8 @@ public class TenantResolverTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("unknown.pos.storeos.io")]
-    [InlineData("pos.storeos.io")]
+    [InlineData("unknown.pos.muhaasib.io")]
+    [InlineData("pos.muhaasib.io")]
     [InlineData("localhost")]
     [InlineData("evil.com")]
     [InlineData("")]

@@ -92,16 +92,16 @@ public class CreateSupplierReturnTests : IAsyncLifetime
         typeof(Supplier).GetProperty(nameof(Supplier.Id))!.SetValue(supplier, _supplierId);
         db.Suppliers.Add(supplier);
 
-        // Product 1: Accessory (Non-IMEI, stock = 10)
-        var prodAcc = Product.Create(_tenantId, "USB-C Fast Cable", ProductCategory.Accessory, 400m, 200m, 18m, "85444299");
+        // Product 1: Kitchen Accessories (Non-serialized, stock = 10)
+        var prodAcc = Product.Create(_tenantId, "Steel Ladle Set", "Kitchen Accessories", 400m, 200m, 18m, "73239390");
         _prodAccessoryId = prodAcc.Id;
         db.Products.Add(prodAcc);
         var invAcc = BranchInventory.Create(_tenantId, _branchId, _prodAccessoryId);
         invAcc.IncreaseStock(10, 200m);
         db.BranchInventories.Add(invAcc);
 
-        // Product 2: Handset (IMEI, stock = 2)
-        var prodHandset = Product.Create(_tenantId, "Pixel 9 Pro", ProductCategory.NewPhone, 80000m, 60000m, 18m, "85171300");
+        // Product 2: Serialized Cooker (Pressure Cooker, stock = 2)
+        var prodHandset = Product.Create(_tenantId, "Prestige Alpha 5L", "Pressure Cooker", 80000m, 60000m, 18m, "76151011");
         _prodHandsetId = prodHandset.Id;
         db.Products.Add(prodHandset);
         var invHandset = BranchInventory.Create(_tenantId, _branchId, _prodHandsetId);

@@ -4,7 +4,7 @@ import { HttpClient } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom, Subject, Subscription, of } from 'rxjs';
 import { debounceTime, distinctUntilChanged, switchMap, catchError, tap } from 'rxjs';
-import { ImportsClient, PurchasesClient, SuppliersClient } from '../../../core/api/generated-client';
+import { ImportsClient, InventoryClient, PurchasesClient, SuppliersClient } from '../../../core/api/generated-client';
 import type {
   ImportSupplierInvoiceCommand,
   SupplierInvoiceImportLine,
@@ -70,6 +70,7 @@ export interface SupplierOption {
 })
 export class SupplierInvoiceImportComponent implements OnInit, OnDestroy {
   private readonly importsClient = inject(ImportsClient);
+  private readonly inventoryClient = inject(InventoryClient);
   private readonly purchasesClient = inject(PurchasesClient);
   private readonly suppliersClient = inject(SuppliersClient);
   private readonly toastService = inject(ToastService);
@@ -86,9 +87,10 @@ export class SupplierInvoiceImportComponent implements OnInit, OnDestroy {
 
   // Create Product Modal State
   readonly isCreateProductModalOpen = signal<boolean>(false);
+  readonly availableCategories = signal<string[]>([]);
   readonly resolvingLine = signal<AmbiguousLineResolutionItem | null>(null);
   readonly newProductName = signal<string>('');
-  readonly newProductCategory = signal<string>('NewPhone');
+  readonly newProductCategory = signal<string>('');
   readonly newProductPurchasePrice = signal<number>(0);
   readonly newProductSellPrice = signal<number>(0);
   readonly newProductGstRate = signal<number>(18);
@@ -158,6 +160,16 @@ export class SupplierInvoiceImportComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.initProductSearch();
     this.loadSuppliers();
+    this.loadCategories();
+  }
+
+  private async loadCategories(): Promise<void> {
+    try {
+      const cats = await firstValueFrom(this.inventoryClient.categories());
+      this.availableCategories.set(cats ?? []);
+    } catch {
+      this.availableCategories.set([]);
+    }
   }
 
   ngOnDestroy(): void {
@@ -420,7 +432,7 @@ export class SupplierInvoiceImportComponent implements OnInit, OnDestroy {
   openCreateProductModal(item: AmbiguousLineResolutionItem): void {
     this.resolvingLine.set(item);
     this.newProductName.set(item.productNameRaw);
-    this.newProductCategory.set('NewPhone');
+    this.newProductCategory.set(this.availableCategories()[0] ?? '');
     const rate = item.originalRow?.rate ?? 0;
     this.newProductPurchasePrice.set(rate);
     this.newProductSellPrice.set(rate);
@@ -451,8 +463,7 @@ export class SupplierInvoiceImportComponent implements OnInit, OnDestroy {
       purchasePrice: this.newProductPurchasePrice(),
       sellPrice: this.newProductSellPrice(),
       gstRate: this.newProductGstRate(),
-      hsnCode: this.newProductHsnCode().trim() || undefined,
-      isMarginScheme: false
+      hsnCode: this.newProductHsnCode().trim() || undefined
     };
 
     try {

@@ -47,20 +47,19 @@ describe('DailyAuditComponent', () => {
     payments: {
       cash: 25000,
       upi: 40000,
-      finance: 20000,
       other: 0,
       total: 85000
     },
     byCategory: [
-      { category: 'MobilePhone', revenue: 65000, itemsSold: 3 },
-      { category: 'Accessory', revenue: 20000, itemsSold: 19 }
+      { category: 'Pressure Cooker', revenue: 65000, itemsSold: 3 },
+      { category: 'Kitchen Accessories', revenue: 20000, itemsSold: 19 }
     ],
     itemizedLog: [
       {
         invoiceNumber: 'INV-2026-0001',
         date: '2026-10-08',
         customerName: 'Rahul Verma',
-        itemName: 'iPhone 13 128GB',
+        itemName: 'Prestige 5L Pressure Cooker',
         qty: 1,
         sellingValue: 55000,
         costValue: 45000,
@@ -139,14 +138,14 @@ describe('DailyAuditComponent', () => {
     // 5. Category Sales Breakdown Section
     const catSec = compiled.querySelector('.section-category-sales');
     expect(catSec).toBeTruthy();
-    expect(catSec?.textContent).toContain('MobilePhone');
-    expect(catSec?.textContent).toContain('Accessory');
+    expect(catSec?.textContent).toContain('Pressure Cooker');
+    expect(catSec?.textContent).toContain('Kitchen Accessories');
 
     // 6. Itemized Sale Log Section
     const itemSec = compiled.querySelector('.section-itemized-log');
     expect(itemSec).toBeTruthy();
     expect(itemSec?.textContent).toContain('INV-2026-0001');
-    expect(itemSec?.textContent).toContain('iPhone 13 128GB');
+    expect(itemSec?.textContent).toContain('Prestige 5L Pressure Cooker');
     expect(itemSec?.textContent).toContain('359123456789012');
 
     // Print button exists
@@ -160,7 +159,7 @@ describe('DailyAuditComponent', () => {
     fixture.detectChanges();
 
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('.shop-name')?.textContent).toContain('StoreOS');
+    expect(compiled.querySelector('.shop-name')?.textContent).toContain('Muhaasib');
     const profitPill = compiled.querySelector('.profit-pill');
     expect(profitPill).toBeTruthy();
     expect(profitPill?.textContent).toContain('10,000'); // 55,000 - 45,000 = +10,000
@@ -178,8 +177,8 @@ describe('DailyAuditComponent', () => {
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.querySelector('.empty-log-state')).toBeTruthy();
 
-    component.searchQuery.set('iPhone');
+    component.searchQuery.set('Prestige');
     fixture.detectChanges();
-    expect(compiled.querySelector('.item-title')?.textContent).toContain('iPhone 13 128GB');
+    expect(compiled.querySelector('.item-title')?.textContent).toContain('Prestige 5L Pressure Cooker');
   });
 });

@@ -112,8 +112,8 @@ public class LogoutAndMeTests : IAsyncLifetime
     private static string ExtractRawRefreshToken(HttpResponseMessage response)
     {
         response.Headers.TryGetValues("Set-Cookie", out var cookies).Should().BeTrue();
-        var cookieHeader = cookies!.First(c => c.StartsWith("storeos_refresh_token="));
-        return cookieHeader.Split(';')[0].Substring("storeos_refresh_token=".Length);
+        var cookieHeader = cookies!.First(c => c.StartsWith("muhaasib_refresh_token="));
+        return cookieHeader.Split(';')[0].Substring("muhaasib_refresh_token=".Length);
     }
 
     [Fact]
@@ -166,14 +166,14 @@ public class LogoutAndMeTests : IAsyncLifetime
         // 2. Logout
         var logoutRequest = new HttpRequestMessage(HttpMethod.Post, "/api/auth/logout");
         logoutRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
-        logoutRequest.Headers.Add("Cookie", $"storeos_refresh_token={refreshToken}");
+        logoutRequest.Headers.Add("Cookie", $"muhaasib_refresh_token={refreshToken}");
 
         var logoutResponse = await _client.SendAsync(logoutRequest);
         logoutResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         // 3. Confirm cookie is cleared in response
         logoutResponse.Headers.TryGetValues("Set-Cookie", out var setCookies).Should().BeTrue();
-        var clearedCookie = setCookies!.FirstOrDefault(c => c.StartsWith("storeos_refresh_token="));
+        var clearedCookie = setCookies!.FirstOrDefault(c => c.StartsWith("muhaasib_refresh_token="));
         clearedCookie.Should().NotBeNull();
         var normalizedCleared = clearedCookie!.ToLowerInvariant();
         (normalizedCleared.Contains("expires=thu, 01 jan 1970") || normalizedCleared.Contains("max-age=0")).Should().BeTrue();
@@ -191,7 +191,7 @@ public class LogoutAndMeTests : IAsyncLifetime
 
         // 5. Attempting to refresh with the logged-out token returns 401
         var refreshRequest = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
-        refreshRequest.Headers.Add("Cookie", $"storeos_refresh_token={refreshToken}");
+        refreshRequest.Headers.Add("Cookie", $"muhaasib_refresh_token={refreshToken}");
         var refreshResponse = await _client.SendAsync(refreshRequest);
         refreshResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }

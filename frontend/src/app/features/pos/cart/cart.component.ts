@@ -43,13 +43,6 @@ export class CartComponent {
     }
   }
 
-  onToggleMargin(id: string, event: Event): void {
-    const input = event.target as HTMLInputElement | null;
-    if (input) {
-      this.cartState.setMarginScheme(id, input.checked);
-    }
-  }
-
   onToggleGift(id: string, event: Event): void {
     const input = event.target as HTMLInputElement | null;
     if (input) {

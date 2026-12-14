@@ -158,9 +158,9 @@ public class ProductsControllerTests : IAsyncLifetime
 
         var categories = new[]
         {
-            (ProductCategory.NewPhone, "Galaxy S24", "85171300"),
-            (ProductCategory.UsedPhone, "Used Pixel 7", "85171300"),
-            (ProductCategory.Accessory, "Type-C Cable", "85444299")
+            ("Pressure Cooker", "Prestige Alpha 5L", "76151011"),
+            ("Mixer Grinder", "Preethi Zodiac 750W", "85094010"),
+            ("Dinner Set", "La Opala 27-Pc Set", "70134900")
         };
 
         foreach (var (category, name, hsn) in categories)
@@ -202,12 +202,12 @@ public class ProductsControllerTests : IAsyncLifetime
         var token = IssueToken(_cashierUserId, allBranches: false, new[] { _branchId }, new[] { "pos:checkout" });
 
         var command = new CreateProductCommand(
-            Name: "Test Phone",
-            Category: ProductCategory.NewPhone,
+            Name: "Test Cooker",
+            Category: "Pressure Cooker",
             SellPrice: 1000m,
             PurchasePrice: 500m,
             GstRate: 18m,
-            HsnCode: "85171300");
+            HsnCode: "76151011");
 
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/products");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -223,10 +223,10 @@ public class ProductsControllerTests : IAsyncLifetime
     {
         var token = IssueToken(_managerUserId, allBranches: true, Array.Empty<Guid>(), new[] { "inventory:manage" });
 
-        var usedCommand = new CreateProductCommand("Used iPhone 11", ProductCategory.UsedPhone, 20000m, 15000m, 18m, null);
-        var accCommand = new CreateProductCommand("Case", ProductCategory.Accessory, 500m, 200m, 18m, null);
+        var grinderCommand = new CreateProductCommand("Preethi Grinder", "Mixer Grinder", 4500m, 3400m, 18m, null);
+        var cookwareCommand = new CreateProductCommand("Cast Iron Tawa", "Cookware", 1200m, 800m, 12m, null);
 
-        foreach (var cmd in new[] { usedCommand, accCommand })
+        foreach (var cmd in new[] { grinderCommand, cookwareCommand })
         {
             var req = new HttpRequestMessage(HttpMethod.Post, "/api/products");
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -236,7 +236,7 @@ public class ProductsControllerTests : IAsyncLifetime
             res.StatusCode.Should().Be(HttpStatusCode.Created);
         }
 
-        var listRequest = new HttpRequestMessage(HttpMethod.Get, $"/api/products?category={ProductCategory.UsedPhone}");
+        var listRequest = new HttpRequestMessage(HttpMethod.Get, $"/api/products?category={Uri.EscapeDataString("Mixer Grinder")}");
         listRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         var listResponse = await _client.SendAsync(listRequest);
         listResponse.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -244,7 +244,7 @@ public class ProductsControllerTests : IAsyncLifetime
         var result = await listResponse.Content.ReadFromJsonAsync<PagedResult<ProductDto>>();
         result.Should().NotBeNull();
         result!.Items.Should().NotBeEmpty();
-        result.Items.Should().OnlyContain(p => p.Category == ProductCategory.UsedPhone);
+        result.Items.Should().OnlyContain(p => p.Category == "Mixer Grinder");
     }
 
     [Fact]
@@ -252,8 +252,8 @@ public class ProductsControllerTests : IAsyncLifetime
     {
         var token = IssueToken(_managerUserId, allBranches: true, Array.Empty<Guid>(), new[] { "inventory:manage" });
 
-        var cmd1 = new CreateProductCommand("Apple iPhone 15", ProductCategory.NewPhone, 80000m, 70000m, 18m, null);
-        var cmd2 = new CreateProductCommand("Samsung Galaxy S24", ProductCategory.NewPhone, 75000m, 65000m, 18m, null);
+        var cmd1 = new CreateProductCommand("Prestige Cooker 5L", "Pressure Cooker", 3490m, 2600m, 18m, null);
+        var cmd2 = new CreateProductCommand("Hawkins Tawa 28cm", "Cookware", 1150m, 820m, 12m, null);
 
         foreach (var cmd in new[] { cmd1, cmd2 })
         {
@@ -265,7 +265,7 @@ public class ProductsControllerTests : IAsyncLifetime
             res.StatusCode.Should().Be(HttpStatusCode.Created);
         }
 
-        var searchReq = new HttpRequestMessage(HttpMethod.Get, "/api/products?search=iphone");
+        var searchReq = new HttpRequestMessage(HttpMethod.Get, "/api/products?search=prestige");
         searchReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         var searchRes = await _client.SendAsync(searchReq);
         searchRes.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -273,7 +273,7 @@ public class ProductsControllerTests : IAsyncLifetime
         var result = await searchRes.Content.ReadFromJsonAsync<PagedResult<ProductDto>>();
         result.Should().NotBeNull();
         result!.Items.Should().NotBeEmpty();
-        result.Items.Should().OnlyContain(p => p.Name.Contains("iPhone", StringComparison.OrdinalIgnoreCase));
+        result.Items.Should().OnlyContain(p => p.Name.Contains("Prestige", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -290,7 +290,7 @@ public class ProductsControllerTests : IAsyncLifetime
         {
             for (var i = 1; i <= 60; i++)
             {
-                var prod = Product.Create(_tenantId, $"PagedItem {i:D3}", ProductCategory.Accessory, 100m, 50m, 18m, null);
+                var prod = Product.Create(_tenantId, $"PagedItem {i:D3}", "Kitchen Accessories", 100m, 50m, 18m, null);
                 db.Products.Add(prod);
             }
             await db.SaveChangesAsync();
@@ -324,31 +324,16 @@ public class ProductsControllerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task UpdateProduct_MarginSchemeOnNonUsedPhone_Returns422()
+    public async Task CreateProduct_BlankCategory_Returns400()
     {
         var token = IssueToken(_managerUserId, allBranches: true, Array.Empty<Guid>(), new[] { "inventory:manage" });
 
-        var createCmd = new CreateProductCommand("Accessory Test", ProductCategory.Accessory, 500m, 200m, 18m, null);
+        var createCmd = new CreateProductCommand("Blank Category Item", "   ", 500m, 200m, 18m, null);
         var createReq = new HttpRequestMessage(HttpMethod.Post, "/api/products");
         createReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         createReq.Headers.Add(BranchContextMiddleware.HeaderName, _branchId.ToString());
         createReq.Content = JsonContent.Create(createCmd);
         var createRes = await _client.SendAsync(createReq);
-        createRes.StatusCode.Should().Be(HttpStatusCode.Created);
-
-        var json = await createRes.Content.ReadFromJsonAsync<JsonElement>();
-        var prodId = json.GetProperty("id").GetGuid();
-
-        var updateBody = new UpdateProductBody(IsMarginScheme: true);
-        var patchReq = new HttpRequestMessage(HttpMethod.Patch, $"/api/products/{prodId}");
-        patchReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        patchReq.Headers.Add(BranchContextMiddleware.HeaderName, _branchId.ToString());
-        patchReq.Content = JsonContent.Create(updateBody);
-
-        var patchRes = await _client.SendAsync(patchReq);
-        patchRes.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
-
-        var errorJson = await patchRes.Content.ReadFromJsonAsync<JsonElement>();
-        errorJson.GetProperty("code").GetString().Should().Be("margin_scheme_invalid_category");
+        createRes.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 }

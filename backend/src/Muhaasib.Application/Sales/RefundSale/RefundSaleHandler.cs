@@ -4,7 +4,6 @@ using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Customers;
 using Muhaasib.Application.Inventory;
 using Muhaasib.Application.Platform;
-using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Sales;
@@ -62,7 +61,7 @@ public class RefundSaleHandler : IRequestHandler<RefundSaleCommand>
 
         var businessDate = _clock.BusinessDate;
 
-        foreach (var item in linesToRefund.Where(i => ProductCategory.IsPhysical(i.Category)))
+        foreach (var item in linesToRefund.Where(i => i.ProductId.HasValue))
         {
             if (!string.IsNullOrEmpty(item.Imei))
             {
@@ -91,8 +90,7 @@ public class RefundSaleHandler : IRequestHandler<RefundSaleCommand>
         }
 
         if (sale.CustomerId is not null &&
-            sale.InvoiceType == InvoiceType.TaxInvoice &&
-            sale.PaymentMode != PaymentMode.Finance)
+            sale.InvoiceType == InvoiceType.TaxInvoice)
         {
             await _ledgerService.RecordRefundCreditAsync(
                 sale.CustomerId.Value,

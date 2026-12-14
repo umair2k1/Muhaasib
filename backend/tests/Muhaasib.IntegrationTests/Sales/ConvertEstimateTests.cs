@@ -83,7 +83,7 @@ public class ConvertEstimateTests : IAsyncLifetime
         db.UserRoleAssignments.Add(UserRoleAssignment.Create(_cashierUserId, _cashierRoleId, _branchId));
 
         // Phone product with 1 InStock unit and 1 IMEI
-        var phone = Product.Create(_tenantId, "Convertible Phone", ProductCategory.NewPhone, 60000m, 45000m, 18m, "85171300");
+        var phone = Product.Create(_tenantId, "Convertible Cooker", "Pressure Cooker", 60000m, 45000m, 18m, "76151011");
         db.Products.Add(phone);
         _phoneProductId = phone.Id;
 
@@ -96,8 +96,8 @@ public class ConvertEstimateTests : IAsyncLifetime
             PhoneImei, DateOnly.FromDateTime(DateTime.UtcNow), 45000m);
         db.InventoryImeis.Add(imei);
 
-        // Accessory with 5 InStock units
-        var acc = Product.Create(_tenantId, "Phone Case", ProductCategory.Accessory, 1000m, 400m, 18m, "39269099");
+        // Kitchenware accessory with 5 InStock units
+        var acc = Product.Create(_tenantId, "Steel Pan", "Cookware", 1000m, 400m, 18m, "73239390");
         db.Products.Add(acc);
         _accessoryProductId = acc.Id;
 
@@ -178,7 +178,6 @@ public class ConvertEstimateTests : IAsyncLifetime
                 productId = l.ProductId,
                 qty = l.Qty,
                 imei = l.Imei,
-                useMarginScheme = l.UseMarginScheme,
                 isGift = l.IsGift,
                 overridePricePerUnit = l.OverridePricePerUnit
             }).ToArray(),
@@ -206,8 +205,8 @@ public class ConvertEstimateTests : IAsyncLifetime
     public async Task HappyPath_ConvertEstimate_CreatesTaxInvoice_DecrementsStockAndImei_SetsBidirectionalLinks()
     {
         var estimateId = await CreateEstimateAsync(
-            new CheckoutCartLine(_accessoryProductId, 2, null, false, false, null),
-            new CheckoutCartLine(_phoneProductId, 1, PhoneImei, false, false, null));
+            new CheckoutCartLine(_accessoryProductId, 2, null, false, null),
+            new CheckoutCartLine(_phoneProductId, 1, PhoneImei, false, null));
 
         var key = Guid.NewGuid().ToString();
         var convertBody = new
@@ -265,7 +264,7 @@ public class ConvertEstimateTests : IAsyncLifetime
     public async Task ConvertingSameEstimateTwice_ThrowsEstimateAlreadyConverted()
     {
         var estimateId = await CreateEstimateAsync(
-            new CheckoutCartLine(_accessoryProductId, 1, null, false, false, null));
+            new CheckoutCartLine(_accessoryProductId, 1, null, false, null));
 
         var key1 = Guid.NewGuid().ToString();
         var key2 = Guid.NewGuid().ToString();
@@ -291,17 +290,16 @@ public class ConvertEstimateTests : IAsyncLifetime
     public async Task StockSoldOutBeforeConversion_ThrowsInsufficientStock_AndEstimateRemainsUnconverted()
     {
         var estimateId = await CreateEstimateAsync(
-            new CheckoutCartLine(_accessoryProductId, 5, null, false, false, null)); // wants all 5
+            new CheckoutCartLine(_accessoryProductId, 5, null, false, null)); // wants all 5
 
         // Deplete stock in another checkout
         var checkoutBody = new CheckoutCommand(
-            Lines: new List<CheckoutCartLine> { new(_accessoryProductId, 5, null, false, false, null) },
+            Lines: new List<CheckoutCartLine> { new(_accessoryProductId, 5, null, false, null) },
             CustomerId: null,
             WalkInCustomerName: "Quick Buyer",
             InvoiceDiscount: 0m,
             InvoiceType: InvoiceType.TaxInvoice,
             Payments: new List<CheckoutPayment> { new(PaymentMode.Cash, 5000m) },
-            Finance: null,
             Description: "Deplete stock"
         );
         var checkoutReq = new HttpRequestMessage(HttpMethod.Post, "/api/pos/checkout")
@@ -337,17 +335,16 @@ public class ConvertEstimateTests : IAsyncLifetime
     public async Task ImeiSoldBeforeConversion_FailsCleanly()
     {
         var estimateId = await CreateEstimateAsync(
-            new CheckoutCartLine(_phoneProductId, 1, PhoneImei, false, false, null));
+            new CheckoutCartLine(_phoneProductId, 1, PhoneImei, false, null));
 
         // Sell IMEI in another checkout
         var checkoutBody = new CheckoutCommand(
-            Lines: new List<CheckoutCartLine> { new(_phoneProductId, 1, PhoneImei, false, false, null) },
+            Lines: new List<CheckoutCartLine> { new(_phoneProductId, 1, PhoneImei, false, null) },
             CustomerId: null,
             WalkInCustomerName: "IMEI Grabber",
             InvoiceDiscount: 0m,
             InvoiceType: InvoiceType.TaxInvoice,
             Payments: new List<CheckoutPayment> { new(PaymentMode.Cash, 60000m) },
-            Finance: null,
             Description: "Sell IMEI"
         );
         var checkoutReq = new HttpRequestMessage(HttpMethod.Post, "/api/pos/checkout")
@@ -375,7 +372,7 @@ public class ConvertEstimateTests : IAsyncLifetime
     public async Task Idempotency_SameKeyReplaysWithoutDoubleConverting()
     {
         var estimateId = await CreateEstimateAsync(
-            new CheckoutCartLine(_accessoryProductId, 1, null, false, false, null));
+            new CheckoutCartLine(_accessoryProductId, 1, null, false, null));
 
         var key = Guid.NewGuid().ToString();
 
@@ -401,13 +398,12 @@ public class ConvertEstimateTests : IAsyncLifetime
     {
         // Create regular tax invoice
         var checkoutBody = new CheckoutCommand(
-            Lines: new List<CheckoutCartLine> { new(_accessoryProductId, 1, null, false, false, null) },
+            Lines: new List<CheckoutCartLine> { new(_accessoryProductId, 1, null, false, null) },
             CustomerId: null,
             WalkInCustomerName: "Regular Tax Customer",
             InvoiceDiscount: 0m,
             InvoiceType: InvoiceType.TaxInvoice,
             Payments: new List<CheckoutPayment> { new(PaymentMode.Cash, 1000m) },
-            Finance: null,
             Description: "Tax invoice test"
         );
         var checkoutReq = new HttpRequestMessage(HttpMethod.Post, "/api/pos/checkout")

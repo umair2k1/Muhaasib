@@ -93,13 +93,13 @@ public class CustomerLedgerAndSalesViewTests : IAsyncLifetime
 
         var saleA = Sale.CreateTaxInvoice(_tenantId, _branchAId, "INV-A-101", DateTimeOffset.UtcNow,
             _customerId, "Sourav Ganguly", null, 6000m, 0m, 0m, 6000m, 0m, 1000m,
-            null, null, null, null, null, null, null, Guid.NewGuid());
+            null, null, null, Guid.NewGuid());
         typeof(Sale).GetProperty(nameof(Sale.Id))!.SetValue(saleA, _saleBranchAId);
         db.Sales.Add(saleA);
 
         var saleB = Sale.CreateTaxInvoice(_tenantId, _branchBId, "INV-B-201", DateTimeOffset.UtcNow,
             _customerId, "Sourav Ganguly", null, 4000m, 0m, 0m, 4000m, 0m, 0m,
-            null, null, null, null, null, null, null, Guid.NewGuid());
+            null, null, null, Guid.NewGuid());
         typeof(Sale).GetProperty(nameof(Sale.Id))!.SetValue(saleB, _saleBranchBId);
         db.Sales.Add(saleB);
 

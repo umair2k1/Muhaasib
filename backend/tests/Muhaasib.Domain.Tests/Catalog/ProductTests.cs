@@ -8,30 +8,33 @@ public class ProductTests
     private static readonly Guid TenantId = Guid.NewGuid();
 
     [Fact]
-    public void Create_NewPhone_SucceedsWithoutServiceDefaults()
+    public void Create_CustomKitchenwareCategory_SucceedsAndTrimsCategory()
     {
         var product = Product.Create(
             tenantId: TenantId,
-            name: "iPhone 13",
-            category: ProductCategory.NewPhone,
-            sellPrice: 60000m,
-            purchasePrice: 50000m,
+            name: "Prestige 5L Cooker",
+            category: "  Pressure Cooker  ",
+            sellPrice: 3490m,
+            purchasePrice: 2600m,
             gstRate: 18m,
-            hsnCode: "85171300");
+            hsnCode: "76151011");
 
-        Assert.Equal("85171300", product.HsnCode);
+        Assert.Equal("Pressure Cooker", product.Category);
+        Assert.Equal("76151011", product.HsnCode);
         Assert.Equal(18m, product.GstRate);
     }
 
-    [Fact]
-    public void Create_UnknownCategory_ThrowsDomainValidationException()
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Create_EmptyOrWhitespaceCategory_ThrowsDomainValidationException(string category)
     {
         var ex = Assert.Throws<DomainValidationException>(() => Product.Create(
             tenantId: TenantId,
-            name: "Repair Service",
-            category: "RepairService",
+            name: "Unknown Item",
+            category: category,
             sellPrice: 1500m,
-            purchasePrice: 0m,
+            purchasePrice: 800m,
             gstRate: 18m,
             hsnCode: null));
 
@@ -39,42 +42,11 @@ public class ProductTests
     }
 
     [Fact]
-    public void SetMarginScheme_True_OnAccessory_ThrowsDomainValidationException()
+    public void Create_CategoryExceedingMaxLength_ThrowsDomainValidationException()
     {
-        var product = Product.Create(
-            tenantId: TenantId,
-            name: "Fast Charger",
-            category: ProductCategory.Accessory,
-            sellPrice: 1000m,
-            purchasePrice: 400m,
-            gstRate: 18m,
-            hsnCode: "85044030");
-
-        var ex = Assert.Throws<DomainValidationException>(() => product.SetMarginScheme(true));
-        Assert.Equal("margin_scheme_invalid_category", ex.Code);
-    }
-
-    [Fact]
-    public void SetMarginScheme_True_OnUsedPhone_Succeeds()
-    {
-        var product = Product.Create(
-            tenantId: TenantId,
-            name: "Used iPhone 12",
-            category: ProductCategory.UsedPhone,
-            sellPrice: 30000m,
-            purchasePrice: 22000m,
-            gstRate: 18m,
-            hsnCode: "85171300");
-
-        product.SetMarginScheme(true);
-        Assert.True(product.IsMarginScheme);
-    }
-
-    [Fact]
-    public void Create_InvalidCategory_ThrowsDomainValidationException()
-    {
+        var tooLong = new string('A', 101);
         var ex = Assert.Throws<DomainValidationException>(() =>
-            Product.Create(TenantId, "Unknown Item", "InvalidCategory", 100m, 50m, 18m, null));
+            Product.Create(TenantId, "Long Cat Item", tooLong, 100m, 50m, 18m, null));
 
         Assert.Equal("invalid_product_category", ex.Code);
     }
@@ -87,7 +59,7 @@ public class ProductTests
         decimal sellPrice, decimal purchasePrice, decimal gstRate, string expectedCode)
     {
         var ex = Assert.Throws<DomainValidationException>(() =>
-            Product.Create(TenantId, "Test Product", ProductCategory.Accessory, sellPrice, purchasePrice, gstRate, null));
+            Product.Create(TenantId, "Test Product", "Cookware", sellPrice, purchasePrice, gstRate, null));
 
         Assert.Equal(expectedCode, ex.Code);
     }

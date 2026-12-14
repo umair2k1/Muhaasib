@@ -47,27 +47,8 @@ public class PricingResolver
             imeiRowId = imeiSnapshot.Id;
             costBasis = imeiSnapshot.PurchasePrice;
         }
-        else if (line.UseMarginScheme)
-        {
-            costBasis = (branchInv?.CostPrice ?? 0m) > 0 ? branchInv!.CostPrice : product.PurchasePrice;
-        }
 
-        LineTax tax;
-        if (line.UseMarginScheme)
-        {
-            if (product.Category != ProductCategory.UsedPhone)
-                throw new DomainValidationException("margin_scheme_invalid_category",
-                    "Margin scheme can only be applied to Used Phone items.");
-            if (costBasis is null || costBasis <= 0)
-                throw new DomainValidationException("margin_scheme_invalid_cost_basis",
-                    $"Margin scheme requires a known positive cost basis for '{product.Name}'. " +
-                    "Please update inventory cost before billing under margin scheme.");
-            tax = TaxEngine.MarginSchemeGst(pricePerUnit * line.Qty, costBasis.Value * line.Qty, product.GstRate);
-        }
-        else
-        {
-            tax = line.IsGift ? LineTax.Zero : TaxEngine.StandardGst(pricePerUnit * line.Qty, product.GstRate);
-        }
+        var tax = line.IsGift ? LineTax.Zero : TaxEngine.StandardGst(pricePerUnit * line.Qty, product.GstRate);
 
         return new ResolvedCartLine(
             product.Id,
@@ -78,7 +59,6 @@ public class PricingResolver
             costBasis,
             product.HsnCode,
             product.GstRate,
-            line.UseMarginScheme,
             line.IsGift,
             line.Imei,
             imeiRowId,

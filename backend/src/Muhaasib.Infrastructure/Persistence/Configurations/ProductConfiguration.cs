@@ -25,6 +25,7 @@ public class ProductConfiguration : IEntityTypeConfiguration<Product>
 
         builder.Property(p => p.Category)
             .HasColumnName("category")
+            .HasMaxLength(100)
             .IsRequired();
 
         builder.Property(p => p.SellPrice)
@@ -47,11 +48,6 @@ public class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.Property(p => p.IsTaxable)
             .HasColumnName("is_taxable")
             .HasDefaultValue(true)
-            .IsRequired();
-
-        builder.Property(p => p.IsMarginScheme)
-            .HasColumnName("is_margin_scheme")
-            .HasDefaultValue(false)
             .IsRequired();
 
         builder.Property(p => p.HsnCode)

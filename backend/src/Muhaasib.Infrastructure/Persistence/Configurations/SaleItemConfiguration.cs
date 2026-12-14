@@ -51,11 +51,6 @@ public class SaleItemConfiguration : IEntityTypeConfiguration<SaleItem>
         builder.Property(i => i.HsnSnapshot)
             .HasColumnName("hsn_snapshot");
 
-        builder.Property(i => i.IsMarginScheme)
-            .HasColumnName("is_margin_scheme")
-            .HasDefaultValue(false)
-            .IsRequired();
-
         builder.Property(i => i.IsGift)
             .HasColumnName("is_gift")
             .HasDefaultValue(false)

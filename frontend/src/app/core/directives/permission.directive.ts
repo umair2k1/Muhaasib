@@ -7,7 +7,7 @@ import { AuthSignalStore } from '../auth/auth-signal-store';
  * SECURITY NOTICE:
  * This directive controls UI affordances and visibility for UX convenience ONLY.
  * It is NOT a security boundary. Client-side state can be inspected or altered in
- * browser devtools. The StoreOS backend remains the sole, authoritative enforcer
+ * browser devtools. The Muhaasib backend remains the sole, authoritative enforcer
  * of authorization via MediatR pipeline behaviors (P-114/P-308) and live DB checks.
  */
 @Directive({

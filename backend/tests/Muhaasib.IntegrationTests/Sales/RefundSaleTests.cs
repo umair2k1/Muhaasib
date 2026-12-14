@@ -89,7 +89,7 @@ public class RefundSaleTests : IAsyncLifetime
         db.Customers.Add(customer);
 
         // Products
-        var p1 = Product.Create(_tenantId, "Wireless Mouse", ProductCategory.Accessory, 1000m, 500m, 18m, "8471");
+        var p1 = Product.Create(_tenantId, "Steel Serving Set", "Kitchen Accessories", 1000m, 500m, 18m, "7323");
         db.Products.Add(p1);
         _prodAccessoryId = p1.Id;
 
@@ -97,7 +97,7 @@ public class RefundSaleTests : IAsyncLifetime
         inv1.IncreaseStock(10, 500m);
         db.BranchInventories.Add(inv1);
 
-        var p2 = Product.Create(_tenantId, "Flagship Phone", ProductCategory.NewPhone, 50000m, 40000m, 18m, "8517");
+        var p2 = Product.Create(_tenantId, "Flagship Cooker", "Pressure Cooker", 50000m, 40000m, 18m, "7615");
         db.Products.Add(p2);
         _prodPhoneId = p2.Id;
 
@@ -163,10 +163,10 @@ public class RefundSaleTests : IAsyncLifetime
             _tenantId, _branchId, invoiceNumber, DateTimeOffset.UtcNow,
             _customerId, "Refund Customer", null,
             total * 0.85m, total * 0.075m, total * 0.075m, total, 0m, total,
-            PaymentMode.Cash, null, null, null, null, null, "Sale for refund test", _userId);
+            PaymentMode.Cash, null, "Sale for refund test", _userId);
 
-        var item1 = SaleItem.Create(_tenantId, sale.Id, _prodAccessoryId, "Wireless Mouse", "Accessory", 2, item1Price / 2, 250m, "8471", false, false, item1Price * 0.85m, item1Price * 0.075m, item1Price * 0.075m, null);
-        var item2 = SaleItem.Create(_tenantId, sale.Id, _prodPhoneId, "Flagship Phone", "NewPhone", 1, item2Price, 40000m, "8517", false, false, item2Price * 0.85m, item2Price * 0.075m, item2Price * 0.075m, TestImei);
+        var item1 = SaleItem.Create(_tenantId, sale.Id, _prodAccessoryId, "Steel Serving Set", "Kitchen Accessories", 2, item1Price / 2, 250m, "7323", false, item1Price * 0.85m, item1Price * 0.075m, item1Price * 0.075m, null);
+        var item2 = SaleItem.Create(_tenantId, sale.Id, _prodPhoneId, "Flagship Cooker", "Pressure Cooker", 1, item2Price, 40000m, "7615", false, item2Price * 0.85m, item2Price * 0.075m, item2Price * 0.075m, TestImei);
 
         sale.AddItem(item1);
         sale.AddItem(item2);

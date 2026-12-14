@@ -1545,7 +1545,7 @@ export class ImportsClient implements IImportsClient {
 }
 
 export interface IInventoryClient {
-    list(category?: string | null | undefined, stockStatus?: string | null | undefined, isMarginScheme?: boolean | null | undefined, search?: string | null | undefined, branchIds?: string[] | null | undefined, page?: number | undefined, pageSize?: number | undefined): Observable<FileResponse>;
+    list(category?: string | null | undefined, stockStatus?: string | null | undefined, search?: string | null | undefined, branchIds?: string[] | null | undefined, page?: number | undefined, pageSize?: number | undefined): Observable<FileResponse>;
     categories(): Observable<string[]>;
     lowStock(branchIds?: string[] | null | undefined): Observable<FileResponse>;
     valuation(branchIds?: string[] | null | undefined): Observable<FileResponse>;
@@ -1565,14 +1565,12 @@ export class InventoryClient implements IInventoryClient {
         this.baseUrl = baseUrl ?? "";
     }
 
-    list(category?: string | null | undefined, stockStatus?: string | null | undefined, isMarginScheme?: boolean | null | undefined, search?: string | null | undefined, branchIds?: string[] | null | undefined, page?: number | undefined, pageSize?: number | undefined): Observable<FileResponse> {
+    list(category?: string | null | undefined, stockStatus?: string | null | undefined, search?: string | null | undefined, branchIds?: string[] | null | undefined, page?: number | undefined, pageSize?: number | undefined): Observable<FileResponse> {
         let url_ = this.baseUrl + "/api/inventory?";
         if (category !== undefined && category !== null)
             url_ += "Category=" + encodeURIComponent("" + category) + "&";
         if (stockStatus !== undefined && stockStatus !== null)
             url_ += "StockStatus=" + encodeURIComponent("" + stockStatus) + "&";
-        if (isMarginScheme !== undefined && isMarginScheme !== null)
-            url_ += "IsMarginScheme=" + encodeURIComponent("" + isMarginScheme) + "&";
         if (search !== undefined && search !== null)
             url_ += "Search=" + encodeURIComponent("" + search) + "&";
         if (branchIds !== undefined && branchIds !== null)
@@ -2939,7 +2937,7 @@ export class PosClient implements IPosClient {
 }
 
 export interface IProductsClient {
-    list(category?: string | null | undefined, isActive?: boolean | null | undefined, isMarginScheme?: boolean | null | undefined, search?: string | null | undefined, page?: number | undefined, pageSize?: number | undefined): Observable<FileResponse>;
+    list(category?: string | null | undefined, isActive?: boolean | null | undefined, search?: string | null | undefined, page?: number | undefined, pageSize?: number | undefined): Observable<FileResponse>;
     create(command: CreateProductCommand): Observable<void>;
     getById(id: string): Observable<FileResponse>;
     update(id: string, body: UpdateProductBody): Observable<FileResponse>;
@@ -2958,14 +2956,12 @@ export class ProductsClient implements IProductsClient {
         this.baseUrl = baseUrl ?? "";
     }
 
-    list(category?: string | null | undefined, isActive?: boolean | null | undefined, isMarginScheme?: boolean | null | undefined, search?: string | null | undefined, page?: number | undefined, pageSize?: number | undefined): Observable<FileResponse> {
+    list(category?: string | null | undefined, isActive?: boolean | null | undefined, search?: string | null | undefined, page?: number | undefined, pageSize?: number | undefined): Observable<FileResponse> {
         let url_ = this.baseUrl + "/api/products?";
         if (category !== undefined && category !== null)
             url_ += "Category=" + encodeURIComponent("" + category) + "&";
         if (isActive !== undefined && isActive !== null)
             url_ += "IsActive=" + encodeURIComponent("" + isActive) + "&";
-        if (isMarginScheme !== undefined && isMarginScheme !== null)
-            url_ += "IsMarginScheme=" + encodeURIComponent("" + isMarginScheme) + "&";
         if (search !== undefined && search !== null)
             url_ += "Search=" + encodeURIComponent("" + search) + "&";
         if (page === null)
@@ -3705,7 +3701,7 @@ export class RolesClient implements IRolesClient {
 }
 
 export interface ISalesClient {
-    getSales(search?: string | null | undefined, dateFilter?: string | null | undefined, customFrom?: Date | null | undefined, customTo?: Date | null | undefined, status?: string | null | undefined, paymentMode?: string | null | undefined, invoiceType?: string | null | undefined, paidOnly?: boolean | null | undefined, dueOnly?: boolean | null | undefined, financedOnly?: boolean | null | undefined, category?: string | null | undefined, minAmount?: number | null | undefined, maxAmount?: number | null | undefined, sortBy?: string | undefined, sortDirection?: string | undefined, page?: number | undefined, pageSize?: number | undefined): Observable<PagedResultOfSaleSummaryDto>;
+    getSales(search?: string | null | undefined, dateFilter?: string | null | undefined, customFrom?: Date | null | undefined, customTo?: Date | null | undefined, status?: string | null | undefined, paymentMode?: string | null | undefined, invoiceType?: string | null | undefined, paidOnly?: boolean | null | undefined, dueOnly?: boolean | null | undefined, category?: string | null | undefined, minAmount?: number | null | undefined, maxAmount?: number | null | undefined, sortBy?: string | undefined, sortDirection?: string | undefined, page?: number | undefined, pageSize?: number | undefined): Observable<PagedResultOfSaleSummaryDto>;
     getSaleById(id: string): Observable<SaleDetailDto>;
     getInvoicePdf(id: string): Observable<FileResponse>;
     recordPayment(id: string, body: RecordPaymentBody, idempotencyKey?: string | null | undefined): Observable<RecordPaymentResult>;
@@ -3726,7 +3722,7 @@ export class SalesClient implements ISalesClient {
         this.baseUrl = baseUrl ?? "";
     }
 
-    getSales(search?: string | null | undefined, dateFilter?: string | null | undefined, customFrom?: Date | null | undefined, customTo?: Date | null | undefined, status?: string | null | undefined, paymentMode?: string | null | undefined, invoiceType?: string | null | undefined, paidOnly?: boolean | null | undefined, dueOnly?: boolean | null | undefined, financedOnly?: boolean | null | undefined, category?: string | null | undefined, minAmount?: number | null | undefined, maxAmount?: number | null | undefined, sortBy?: string | undefined, sortDirection?: string | undefined, page?: number | undefined, pageSize?: number | undefined): Observable<PagedResultOfSaleSummaryDto> {
+    getSales(search?: string | null | undefined, dateFilter?: string | null | undefined, customFrom?: Date | null | undefined, customTo?: Date | null | undefined, status?: string | null | undefined, paymentMode?: string | null | undefined, invoiceType?: string | null | undefined, paidOnly?: boolean | null | undefined, dueOnly?: boolean | null | undefined, category?: string | null | undefined, minAmount?: number | null | undefined, maxAmount?: number | null | undefined, sortBy?: string | undefined, sortDirection?: string | undefined, page?: number | undefined, pageSize?: number | undefined): Observable<PagedResultOfSaleSummaryDto> {
         let url_ = this.baseUrl + "/api/sales?";
         if (search !== undefined && search !== null)
             url_ += "Search=" + encodeURIComponent("" + search) + "&";
@@ -3746,8 +3742,6 @@ export class SalesClient implements ISalesClient {
             url_ += "PaidOnly=" + encodeURIComponent("" + paidOnly) + "&";
         if (dueOnly !== undefined && dueOnly !== null)
             url_ += "DueOnly=" + encodeURIComponent("" + dueOnly) + "&";
-        if (financedOnly !== undefined && financedOnly !== null)
-            url_ += "FinancedOnly=" + encodeURIComponent("" + financedOnly) + "&";
         if (category !== undefined && category !== null)
             url_ += "Category=" + encodeURIComponent("" + category) + "&";
         if (minAmount !== undefined && minAmount !== null)
@@ -4095,9 +4089,6 @@ export class SalesClient implements ISalesClient {
 }
 
 export interface ISettingsClient {
-    getFinanceProviders(): Observable<FinanceProviderDto[]>;
-    addFinanceProvider(request: AddFinanceProviderRequest): Observable<FileResponse>;
-    removeFinanceProvider(normalizedName: string): Observable<FileResponse>;
     getSetting(key: string, branchId?: string | null | undefined): Observable<FileResponse>;
     patchSetting(key: string, body: any, branchId?: string | null | undefined): Observable<FileResponse>;
 }
@@ -4113,164 +4104,6 @@ export class SettingsClient implements ISettingsClient {
     constructor(@Inject(HttpClient) http: HttpClient, @Optional() @Inject(API_BASE_URL) baseUrl?: string) {
         this.http = http;
         this.baseUrl = baseUrl ?? "";
-    }
-
-    getFinanceProviders(): Observable<FinanceProviderDto[]> {
-        let url_ = this.baseUrl + "/api/settings/finance-providers";
-        url_ = url_.replace(/[?&]$/, "");
-
-        let options_ : any = {
-            observe: "response",
-            responseType: "blob",
-            headers: new HttpHeaders({
-                "Accept": "application/json"
-            })
-        };
-
-        return this.http.request("get", url_, options_).pipe(_observableMergeMap((response_ : any) => {
-            return this.processGetFinanceProviders(response_);
-        })).pipe(_observableCatch((response_: any) => {
-            if (response_ instanceof HttpResponseBase) {
-                try {
-                    return this.processGetFinanceProviders(response_ as any);
-                } catch (e) {
-                    return _observableThrow(e) as any as Observable<FinanceProviderDto[]>;
-                }
-            } else
-                return _observableThrow(response_) as any as Observable<FinanceProviderDto[]>;
-        }));
-    }
-
-    protected processGetFinanceProviders(response: HttpResponseBase): Observable<FinanceProviderDto[]> {
-        const status = response.status;
-        const responseBlob =
-            response instanceof HttpResponse ? response.body :
-            (response as any).error instanceof Blob ? (response as any).error : undefined;
-
-        let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
-        if (status === 200) {
-            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
-            let result200: any = null;
-            result200 = _responseText === "" ? null : JSON.parse(_responseText, this.jsonParseReviver) as FinanceProviderDto[];
-            return _observableOf(result200);
-            }));
-        } else if (status !== 200 && status !== 204) {
-            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
-            return throwException("An unexpected server error occurred.", status, _responseText, _headers);
-            }));
-        }
-        return _observableOf(null as any);
-    }
-
-    addFinanceProvider(request: AddFinanceProviderRequest): Observable<FileResponse> {
-        let url_ = this.baseUrl + "/api/settings/finance-providers";
-        url_ = url_.replace(/[?&]$/, "");
-
-        const content_ = JSON.stringify(request);
-
-        let options_ : any = {
-            body: content_,
-            observe: "response",
-            responseType: "blob",
-            headers: new HttpHeaders({
-                "Content-Type": "application/json",
-                "Accept": "application/octet-stream"
-            })
-        };
-
-        return this.http.request("post", url_, options_).pipe(_observableMergeMap((response_ : any) => {
-            return this.processAddFinanceProvider(response_);
-        })).pipe(_observableCatch((response_: any) => {
-            if (response_ instanceof HttpResponseBase) {
-                try {
-                    return this.processAddFinanceProvider(response_ as any);
-                } catch (e) {
-                    return _observableThrow(e) as any as Observable<FileResponse>;
-                }
-            } else
-                return _observableThrow(response_) as any as Observable<FileResponse>;
-        }));
-    }
-
-    protected processAddFinanceProvider(response: HttpResponseBase): Observable<FileResponse> {
-        const status = response.status;
-        const responseBlob =
-            response instanceof HttpResponse ? response.body :
-            (response as any).error instanceof Blob ? (response as any).error : undefined;
-
-        let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
-        if (status === 200 || status === 206) {
-            const contentDisposition = response.headers ? response.headers.get("content-disposition") : undefined;
-            let fileNameMatch = contentDisposition ? /filename\*=(?:(\\?['"])(.*?)\1|(?:[^\s]+'.*?')?([^;\n]*))/g.exec(contentDisposition) : undefined;
-            let fileName = fileNameMatch && fileNameMatch.length > 1 ? fileNameMatch[3] || fileNameMatch[2] : undefined;
-            if (fileName) {
-                fileName = decodeURIComponent(fileName);
-            } else {
-                fileNameMatch = contentDisposition ? /filename="?([^"]*?)"?(;|$)/g.exec(contentDisposition) : undefined;
-                fileName = fileNameMatch && fileNameMatch.length > 1 ? fileNameMatch[1] : undefined;
-            }
-            return _observableOf({ fileName: fileName, data: responseBlob as any, status: status, headers: _headers });
-        } else if (status !== 200 && status !== 204) {
-            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
-            return throwException("An unexpected server error occurred.", status, _responseText, _headers);
-            }));
-        }
-        return _observableOf(null as any);
-    }
-
-    removeFinanceProvider(normalizedName: string): Observable<FileResponse> {
-        let url_ = this.baseUrl + "/api/settings/finance-providers/{normalizedName}";
-        if (normalizedName === undefined || normalizedName === null)
-            throw new globalThis.Error("The parameter 'normalizedName' must be defined.");
-        url_ = url_.replace("{normalizedName}", encodeURIComponent("" + normalizedName));
-        url_ = url_.replace(/[?&]$/, "");
-
-        let options_ : any = {
-            observe: "response",
-            responseType: "blob",
-            headers: new HttpHeaders({
-                "Accept": "application/octet-stream"
-            })
-        };
-
-        return this.http.request("delete", url_, options_).pipe(_observableMergeMap((response_ : any) => {
-            return this.processRemoveFinanceProvider(response_);
-        })).pipe(_observableCatch((response_: any) => {
-            if (response_ instanceof HttpResponseBase) {
-                try {
-                    return this.processRemoveFinanceProvider(response_ as any);
-                } catch (e) {
-                    return _observableThrow(e) as any as Observable<FileResponse>;
-                }
-            } else
-                return _observableThrow(response_) as any as Observable<FileResponse>;
-        }));
-    }
-
-    protected processRemoveFinanceProvider(response: HttpResponseBase): Observable<FileResponse> {
-        const status = response.status;
-        const responseBlob =
-            response instanceof HttpResponse ? response.body :
-            (response as any).error instanceof Blob ? (response as any).error : undefined;
-
-        let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
-        if (status === 200 || status === 206) {
-            const contentDisposition = response.headers ? response.headers.get("content-disposition") : undefined;
-            let fileNameMatch = contentDisposition ? /filename\*=(?:(\\?['"])(.*?)\1|(?:[^\s]+'.*?')?([^;\n]*))/g.exec(contentDisposition) : undefined;
-            let fileName = fileNameMatch && fileNameMatch.length > 1 ? fileNameMatch[3] || fileNameMatch[2] : undefined;
-            if (fileName) {
-                fileName = decodeURIComponent(fileName);
-            } else {
-                fileNameMatch = contentDisposition ? /filename="?([^"]*?)"?(;|$)/g.exec(contentDisposition) : undefined;
-                fileName = fileNameMatch && fileNameMatch.length > 1 ? fileNameMatch[1] : undefined;
-            }
-            return _observableOf({ fileName: fileName, data: responseBlob as any, status: status, headers: _headers });
-        } else if (status !== 200 && status !== 204) {
-            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
-            return throwException("An unexpected server error occurred.", status, _responseText, _headers);
-            }));
-        }
-        return _observableOf(null as any);
     }
 
     getSetting(key: string, branchId?: string | null | undefined): Observable<FileResponse> {
@@ -5684,7 +5517,6 @@ export interface SaleSummaryDto {
     status?: string;
     invoiceType?: string;
     paymentMode?: string | undefined;
-    isFinanced?: boolean;
 }
 
 export interface CreateExpenseCommand {
@@ -5785,7 +5617,6 @@ export interface PosSearchResultDto {
     sellPrice?: number;
     gstRate?: number;
     hsnCode?: string | undefined;
-    isMarginScheme?: boolean;
     stockQty?: number;
     stockStatus?: string;
 }
@@ -5797,7 +5628,6 @@ export interface PosProductDetailDto {
     sellPrice?: number;
     gstRate?: number;
     hsnCode?: string | undefined;
-    isMarginScheme?: boolean;
     stockQty?: number;
     stockStatus?: string;
     availableImeis?: string[];
@@ -5819,7 +5649,6 @@ export interface CheckoutCommand {
     invoiceDiscount?: number;
     invoiceType?: string;
     payments?: CheckoutPayment[];
-    finance?: CheckoutFinanceDetails | undefined;
     description?: string | undefined;
     requiredPermission?: string;
     idempotencyKey?: string | undefined;
@@ -5831,7 +5660,6 @@ export interface CheckoutCartLine {
     productId?: string;
     qty?: number;
     imei?: string | undefined;
-    useMarginScheme?: boolean;
     isGift?: boolean;
     overridePricePerUnit?: number | undefined;
 }
@@ -5839,14 +5667,6 @@ export interface CheckoutCartLine {
 export interface CheckoutPayment {
     paymentMode?: string;
     amount?: number;
-}
-
-export interface CheckoutFinanceDetails {
-    financeProvider?: string;
-    financerName?: string | undefined;
-    downPayment?: number;
-    tenureMonths?: number;
-    annualInterestRate?: number;
 }
 
 export interface CreateEstimateBody {
@@ -5870,7 +5690,6 @@ export interface CreateProductCommand {
     gstRate?: number;
     hsnCode?: string | undefined;
     description?: string | undefined;
-    isMarginScheme?: boolean;
     requiredPermission?: string;
 }
 
@@ -5879,7 +5698,6 @@ export interface UpdateProductBody {
     sellPrice?: number | undefined;
     purchasePrice?: number | undefined;
     gstRate?: number | undefined;
-    isMarginScheme?: boolean | undefined;
     description?: string | undefined;
     isActive?: boolean | undefined;
 }
@@ -5921,10 +5739,6 @@ export interface SaleDetailDto {
     balance?: number;
     status?: string;
     paymentMode?: string | undefined;
-    financeProvider?: string | undefined;
-    financerName?: string | undefined;
-    downPayment?: number | undefined;
-    emiDetailsJson?: string | undefined;
     giftDetailsJson?: string | undefined;
     description?: string | undefined;
     convertedFromEstimateId?: string | undefined;
@@ -5943,7 +5757,6 @@ export interface SaleLineDto {
     taxable?: number;
     cgst?: number;
     sgst?: number;
-    isMarginScheme?: boolean;
     isGift?: boolean;
     imei?: string | undefined;
     hsnSnapshot?: string | undefined;
@@ -5975,15 +5788,6 @@ export interface RefundSaleBody {
     saleItemIds?: string[] | undefined;
     reason?: string;
     refundAmount?: number;
-}
-
-export interface FinanceProviderDto {
-    normalizedName?: string;
-    displayName?: string;
-}
-
-export interface AddFinanceProviderRequest {
-    displayName?: string;
 }
 
 export interface CreateSupplierReturnCommand {

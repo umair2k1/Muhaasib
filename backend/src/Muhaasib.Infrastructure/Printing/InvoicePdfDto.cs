@@ -10,7 +10,6 @@ public record InvoicePdfLineDto(
     decimal Sgst,
     string? Imei,
     bool IsGift,
-    bool IsMarginScheme = false,
     string? Category = null
 );
 
@@ -34,13 +33,9 @@ public record InvoicePdfDto(
     decimal AmountPaid,
     decimal Balance,
     string? PaymentMode,
-    string? FinanceProvider,
-    string? FinancerName,
     string? Description,
     string? IrnDisplay,
     string? IrnQrDataUrl, // both null until Phase 8 (roadmap) e-invoicing activates; slots reserved now
     byte[]? LogoBytes = null,
-    string? CustomerPhone = null,
-    decimal? DownPayment = null,
-    string? EmiDetails = null
+    string? CustomerPhone = null
 );

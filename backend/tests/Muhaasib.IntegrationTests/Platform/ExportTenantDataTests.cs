@@ -125,7 +125,7 @@ public class ExportTenantDataTests : IAsyncLifetime
         db.UserRoleAssignments.Add(unprivUra);
 
         // 7. Product & Inventories
-        var product = Product.Create(_tenantId, "Test Phone 15", ProductCategory.NewPhone, 60000m, 45000m, 18m, "85171200");
+        var product = Product.Create(_tenantId, "Test Cooker 5L", "Pressure Cooker", 6000m, 4500m, 18m, "76151011");
         db.Products.Add(product);
         _productId = product.Id;
 
@@ -146,8 +146,8 @@ public class ExportTenantDataTests : IAsyncLifetime
             _tenantId, _branchAId, "INV-A-001", DateTimeOffset.UtcNow,
             customer.Id, customer.Name, null,
             60000m, 5400m, 5400m, 70800m, 0m, 70800m,
-            "Cash", null, null, null, null, null, null, _userId);
-        var itemA = SaleItem.Create(_tenantId, saleA.Id, product.Id, product.Name, product.Category, 1, 60000m, 45000m, "85171200", false, false, 60000m, 5400m, 5400m, "350000000000001");
+            "Cash", null, null, _userId);
+        var itemA = SaleItem.Create(_tenantId, saleA.Id, product.Id, product.Name, product.Category, 1, 60000m, 45000m, "85171200", false, 60000m, 5400m, 5400m, "350000000000001");
         saleA.AddItem(itemA);
         db.Sales.Add(saleA);
         _saleAId = saleA.Id;
@@ -156,8 +156,8 @@ public class ExportTenantDataTests : IAsyncLifetime
             _tenantId, _branchBId, "INV-B-001", DateTimeOffset.UtcNow,
             customer.Id, customer.Name, null,
             60000m, 5400m, 5400m, 70800m, 0m, 70800m,
-            "UPI", null, null, null, null, null, null, _userId);
-        var itemB = SaleItem.Create(_tenantId, saleB.Id, product.Id, product.Name, product.Category, 1, 60000m, 45000m, "85171200", false, false, 60000m, 5400m, 5400m, "350000000000002");
+            "UPI", null, null, _userId);
+        var itemB = SaleItem.Create(_tenantId, saleB.Id, product.Id, product.Name, product.Category, 1, 60000m, 45000m, "85171200", false, 60000m, 5400m, 5400m, "350000000000002");
         saleB.AddItem(itemB);
         db.Sales.Add(saleB);
         _saleBId = saleB.Id;
@@ -288,7 +288,7 @@ public class ExportTenantDataTests : IAsyncLifetime
 
         var listResponse = await s3Client.ListObjectsV2Async(new ListObjectsV2Request
         {
-            BucketName = "storeos-backups",
+            BucketName = "muhaasib-backups",
             Prefix = $"{_tenantId}/"
         });
 
@@ -297,7 +297,7 @@ public class ExportTenantDataTests : IAsyncLifetime
 
         var getResponse = await s3Client.GetObjectAsync(new GetObjectRequest
         {
-            BucketName = "storeos-backups",
+            BucketName = "muhaasib-backups",
             Key = uploadedObject.Key
         });
 
@@ -326,9 +326,9 @@ public class ExportTenantDataTests : IAsyncLifetime
         using var scope = _factory.Services.CreateScope();
         var storage = scope.ServiceProvider.GetRequiredService<IObjectStorageService>();
 
-        var testBucket = "storeos-backups";
+        var testBucket = "muhaasib-backups";
         var testKey = $"test-roundtrip/{Guid.NewGuid()}.txt";
-        var content = System.Text.Encoding.UTF8.GetBytes("Hello StoreOS MinIO Roundtrip!");
+        var content = System.Text.Encoding.UTF8.GetBytes("Hello Muhaasib MinIO Roundtrip!");
 
         // 1. Upload
         var uploadResult = await storage.UploadAsync(testBucket, testKey, content, "text/plain", CancellationToken.None);
@@ -338,7 +338,7 @@ public class ExportTenantDataTests : IAsyncLifetime
         var stored = await storage.GetAsync(testBucket, testKey, CancellationToken.None);
         stored.Should().NotBeNull();
         stored!.ContentType.Should().Be("text/plain");
-        System.Text.Encoding.UTF8.GetString(stored.Content).Should().Be("Hello StoreOS MinIO Roundtrip!");
+        System.Text.Encoding.UTF8.GetString(stored.Content).Should().Be("Hello Muhaasib MinIO Roundtrip!");
 
         // 3. Get missing returns null
         var missing = await storage.GetAsync(testBucket, $"non-existent-key-{Guid.NewGuid()}", CancellationToken.None);
