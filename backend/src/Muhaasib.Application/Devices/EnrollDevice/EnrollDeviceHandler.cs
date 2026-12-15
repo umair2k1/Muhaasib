@@ -1,5 +1,7 @@
 using MediatR;
+using Microsoft.Extensions.Caching.Memory;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.Identity;
 using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Exceptions;
@@ -13,19 +15,28 @@ public class EnrollDeviceHandler : IRequestHandler<EnrollDeviceCommand, DeviceEn
     private readonly IBusinessClock _clock;
     private readonly IClientRequestContext _clientContext;
     private readonly ICorrelationContextAccessor _correlation;
+    private readonly IMemoryCache? _cache;
+    private readonly DeviceStatusCacheCoordinator? _deviceCoordinator;
+    private readonly TransactionPostCommitContext? _postCommit;
 
     public EnrollDeviceHandler(
         IAppDbContext db,
         IPasswordHasher hasher,
         IBusinessClock clock,
         IClientRequestContext clientContext,
-        ICorrelationContextAccessor correlation)
+        ICorrelationContextAccessor correlation,
+        IMemoryCache? cache = null,
+        DeviceStatusCacheCoordinator? deviceCoordinator = null,
+        TransactionPostCommitContext? postCommit = null)
     {
         _db = db;
         _hasher = hasher;
         _clock = clock;
         _clientContext = clientContext;
         _correlation = correlation;
+        _cache = cache;
+        _deviceCoordinator = deviceCoordinator;
+        _postCommit = postCommit;
     }
 
     public async Task<DeviceEnrollmentResult> Handle(EnrollDeviceCommand request, CancellationToken ct)
@@ -44,7 +55,10 @@ public class EnrollDeviceHandler : IRequestHandler<EnrollDeviceCommand, DeviceEn
             _clock.UtcNow,
             _correlation.CorrelationId,
             allowReRequestRejected: true,
-            ct);
+            ct,
+            _cache,
+            _deviceCoordinator,
+            _postCommit);
 
         if (device.Status == DeviceStatus.Revoked)
         {

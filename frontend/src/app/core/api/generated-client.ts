@@ -363,7 +363,7 @@ export class ApprovalsClient implements IApprovalsClient {
 
 export interface IAuthClient {
     login(command: LoginCommand): Observable<FileResponse>;
-    generateDevToken(tenantId?: string | null | undefined, userId?: string | null | undefined, branchId?: string | null | undefined): Observable<FileResponse>;
+    generateDevToken(tenantId?: string | null | undefined, userId?: string | null | undefined, branchId?: string | null | undefined, deviceId?: string | null | undefined): Observable<FileResponse>;
     refresh(): Observable<FileResponse>;
     logout(): Observable<FileResponse>;
     me(): Observable<FileResponse>;
@@ -439,7 +439,7 @@ export class AuthClient implements IAuthClient {
         return _observableOf(null as any);
     }
 
-    generateDevToken(tenantId?: string | null | undefined, userId?: string | null | undefined, branchId?: string | null | undefined): Observable<FileResponse> {
+    generateDevToken(tenantId?: string | null | undefined, userId?: string | null | undefined, branchId?: string | null | undefined, deviceId?: string | null | undefined): Observable<FileResponse> {
         let url_ = this.baseUrl + "/api/auth/dev-token?";
         if (tenantId !== undefined && tenantId !== null)
             url_ += "tenantId=" + encodeURIComponent("" + tenantId) + "&";
@@ -447,6 +447,8 @@ export class AuthClient implements IAuthClient {
             url_ += "userId=" + encodeURIComponent("" + userId) + "&";
         if (branchId !== undefined && branchId !== null)
             url_ += "branchId=" + encodeURIComponent("" + branchId) + "&";
+        if (deviceId !== undefined && deviceId !== null)
+            url_ += "deviceId=" + encodeURIComponent("" + deviceId) + "&";
         url_ = url_.replace(/[?&]$/, "");
 
         let options_ : any = {

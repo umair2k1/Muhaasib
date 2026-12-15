@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.Identity;
 using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Exceptions;
@@ -67,7 +69,10 @@ internal static class DeviceEnrollmentHelper
         DateTimeOffset now,
         string? correlationId,
         bool allowReRequestRejected,
-        CancellationToken ct)
+        CancellationToken ct,
+        IMemoryCache? cache = null,
+        DeviceStatusCacheCoordinator? deviceCoordinator = null,
+        TransactionPostCommitContext? postCommit = null)
     {
         var existing = await db.Set<Device>().IgnoreQueryFilters()
             .FirstOrDefaultAsync(d => d.TenantId == user.TenantId && d.DeviceId == deviceId, ct);
@@ -81,6 +86,11 @@ internal static class DeviceEnrollmentHelper
                 if (!anyApproved)
                 {
                     existing.BootstrapApprove(user.Id, now, friendlyName, platform);
+                    if (cache is not null)
+                    {
+                        DeviceStatusCacheCoordinator.InvalidateAfterCommit(
+                            postCommit, deviceCoordinator, cache, user.TenantId, existing.DeviceId);
+                    }
                     await db.Set<AuditLogEntry>().AddAsync(AuditLogEntry.Create(
                         user.TenantId,
                         branchId: null,
@@ -141,6 +151,11 @@ internal static class DeviceEnrollmentHelper
             var bootstrap = Device.CreateApprovedBootstrap(
                 user.TenantId, deviceId, friendlyName, platform, user.Id, now);
             await db.Set<Device>().AddAsync(bootstrap, ct);
+            if (cache is not null)
+            {
+                DeviceStatusCacheCoordinator.InvalidateAfterCommit(
+                    postCommit, deviceCoordinator, cache, user.TenantId, bootstrap.DeviceId);
+            }
             await db.Set<AuditLogEntry>().AddAsync(AuditLogEntry.Create(
                 user.TenantId,
                 branchId: null,

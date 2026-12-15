@@ -1,5 +1,7 @@
 using MediatR;
+using Microsoft.Extensions.Caching.Memory;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.Devices;
 using Muhaasib.Domain.Devices;
 
@@ -14,6 +16,9 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
     private readonly IBusinessClock _clock;
     private readonly IClientRequestContext? _clientContext;
     private readonly ICorrelationContextAccessor? _correlation;
+    private readonly IMemoryCache? _cache;
+    private readonly DeviceStatusCacheCoordinator? _deviceCoordinator;
+    private readonly TransactionPostCommitContext? _postCommit;
 
     public LoginHandler(
         IAppDbContext db,
@@ -22,7 +27,10 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
         IRefreshTokenService refreshTokenService,
         IBusinessClock clock,
         IClientRequestContext? clientContext = null,
-        ICorrelationContextAccessor? correlation = null)
+        ICorrelationContextAccessor? correlation = null,
+        IMemoryCache? cache = null,
+        DeviceStatusCacheCoordinator? deviceCoordinator = null,
+        TransactionPostCommitContext? postCommit = null)
     {
         _db = db;
         _hasher = hasher;
@@ -31,6 +39,9 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
         _clock = clock;
         _clientContext = clientContext;
         _correlation = correlation;
+        _cache = cache;
+        _deviceCoordinator = deviceCoordinator;
+        _postCommit = postCommit;
     }
 
     public async Task<LoginResult> Handle(LoginCommand request, CancellationToken ct)
@@ -49,7 +60,10 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
             _clock.UtcNow,
             _correlation?.CorrelationId,
             allowReRequestRejected: false,
-            ct);
+            ct,
+            _cache,
+            _deviceCoordinator,
+            _postCommit);
 
         if (device.Status != DeviceStatus.Approved)
         {
