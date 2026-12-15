@@ -29,6 +29,9 @@ export class TransferOutComponent implements OnInit {
   readonly errorMessage = signal<string | null>(null);
   readonly successMessage = signal<string | null>(null);
 
+  private pendingIdempotencyKey: string | null = null;
+  private pendingSignature: string | null = null;
+
   // Available destination branches: must exclude current branch
   readonly destinationBranches = computed<BranchInfo[]>(() => {
     const currentId = this.branchContext.currentBranchId();
@@ -91,8 +94,15 @@ export class TransferOutComponent implements OnInit {
       imeiStrings: filteredImeis.length > 0 ? filteredImeis : undefined
     };
 
+    const signature = JSON.stringify([this.branchContext.currentBranchId() ?? '', command]);
+    if (this.pendingSignature !== signature || !this.pendingIdempotencyKey) {
+      this.pendingSignature = signature;
+      this.pendingIdempotencyKey = crypto.randomUUID();
+    }
+    const idempotencyKey = this.pendingIdempotencyKey;
+
     try {
-      await firstValueFrom(this.transfersClient.transferOut(command));
+      await firstValueFrom(this.transfersClient.transferOut(command, idempotencyKey));
       this.successMessage.set(`Successfully initiated transfer of ${this.qty()} unit(s).`);
       this.toastService.success('Branch transfer initiated successfully.');
       this.resetForm();
@@ -108,5 +118,7 @@ export class TransferOutComponent implements OnInit {
     this.productId.set('');
     this.qty.set(1);
     this.imeiList.set(['']);
+    this.pendingIdempotencyKey = null;
+    this.pendingSignature = null;
   }
 }

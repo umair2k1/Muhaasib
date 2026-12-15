@@ -40,7 +40,7 @@ public static partial class LogRedactor
     [GeneratedRegex(@"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9\-._~+/=]{6,}")]
     private static partial Regex AuthSchemePattern();
 
-    [GeneratedRegex(@"(?i)\b(password|passwd|pwd|secret|token|refresh_token|refreshToken|access_token|accessToken|api_key|apiKey|signingKey|encryptionKey|privateKey|cardNumber|cvv|cvc)\s*([=:])\s*(?:""[^""]*""|'[^']*'|[^\s,;}\]]+)")]
+    [GeneratedRegex(@"(?i)\b(password|passwd|pwd|secret|token|refresh_token|refreshToken|access_token|accessToken|api_key|apiKey|signing_key|signingKey|encryption_key|encryptionKey|private_key|privateKey|card_number|cardNumber|cvv|cvc|jwt|bearer|authorization|cookie|pin)([""']?)\s*([=:])\s*(?:""[^""]*""|'[^']*'|[^\s,;}\]]+)")]
     private static partial Regex KeyValueSecretPattern();
 
     [GeneratedRegex(@"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")]
@@ -65,9 +65,13 @@ public static partial class LogRedactor
         if (string.IsNullOrEmpty(input))
             return string.Empty;
 
-        var sanitized = AuthSchemePattern().Replace(input, "$1 " + RedactedValue);
+        var cleaned = input.Replace("\0", string.Empty, StringComparison.Ordinal);
+        var sanitized = AuthSchemePattern().Replace(cleaned, "$1 " + RedactedValue);
         sanitized = JwtTokenPattern().Replace(sanitized, RedactedValue);
-        sanitized = KeyValueSecretPattern().Replace(sanitized, m => $"{m.Groups[1].Value}{m.Groups[2].Value}{RedactedValue}");
+        sanitized = KeyValueSecretPattern().Replace(sanitized, m =>
+            m.Groups[2].Length > 0
+                ? $"{m.Groups[1].Value}{m.Groups[2].Value}{m.Groups[3].Value}{m.Groups[2].Value}{RedactedValue}{m.Groups[2].Value}"
+                : $"{m.Groups[1].Value}{m.Groups[3].Value}{RedactedValue}");
         return sanitized;
     }
 

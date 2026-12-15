@@ -18,6 +18,7 @@ public class EnrollDeviceHandler : IRequestHandler<EnrollDeviceCommand, DeviceEn
     private readonly IMemoryCache? _cache;
     private readonly DeviceStatusCacheCoordinator? _deviceCoordinator;
     private readonly TransactionPostCommitContext? _postCommit;
+    private readonly IOperationContext? _operationContext;
 
     public EnrollDeviceHandler(
         IAppDbContext db,
@@ -27,7 +28,8 @@ public class EnrollDeviceHandler : IRequestHandler<EnrollDeviceCommand, DeviceEn
         ICorrelationContextAccessor correlation,
         IMemoryCache? cache = null,
         DeviceStatusCacheCoordinator? deviceCoordinator = null,
-        TransactionPostCommitContext? postCommit = null)
+        TransactionPostCommitContext? postCommit = null,
+        IOperationContext? operationContext = null)
     {
         _db = db;
         _hasher = hasher;
@@ -37,6 +39,7 @@ public class EnrollDeviceHandler : IRequestHandler<EnrollDeviceCommand, DeviceEn
         _cache = cache;
         _deviceCoordinator = deviceCoordinator;
         _postCommit = postCommit;
+        _operationContext = operationContext;
     }
 
     public async Task<DeviceEnrollmentResult> Handle(EnrollDeviceCommand request, CancellationToken ct)
@@ -58,7 +61,8 @@ public class EnrollDeviceHandler : IRequestHandler<EnrollDeviceCommand, DeviceEn
             ct,
             _cache,
             _deviceCoordinator,
-            _postCommit);
+            _postCommit,
+            RequestAttribution.ResolveOperationId(_operationContext, _clientContext));
 
         if (device.Status == DeviceStatus.Revoked)
         {

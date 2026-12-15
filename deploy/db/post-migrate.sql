@@ -57,6 +57,7 @@ BEGIN
     DELETE FROM public.branches WHERE tenant_id = p_tenant_id;
     DELETE FROM public.location_types WHERE tenant_id = p_tenant_id;
     DELETE FROM public.client_diagnostic_reports WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.idempotency_keys WHERE tenant_id = p_tenant_id AND endpoint <> 'tenant.import';
 END;
 $$;
 

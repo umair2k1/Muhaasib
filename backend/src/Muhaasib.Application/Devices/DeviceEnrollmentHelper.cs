@@ -72,7 +72,8 @@ internal static class DeviceEnrollmentHelper
         CancellationToken ct,
         IMemoryCache? cache = null,
         DeviceStatusCacheCoordinator? deviceCoordinator = null,
-        TransactionPostCommitContext? postCommit = null)
+        TransactionPostCommitContext? postCommit = null,
+        string? operationId = null)
     {
         var existing = await db.Set<Device>().IgnoreQueryFilters()
             .FirstOrDefaultAsync(d => d.TenantId == user.TenantId && d.DeviceId == deviceId, ct);
@@ -111,7 +112,8 @@ internal static class DeviceEnrollmentHelper
                             Bootstrap = true
                         }),
                         occurredAt: now,
-                        deviceId: existing.DeviceId), ct);
+                        deviceId: existing.DeviceId,
+                        operationId: operationId), ct);
                     return (existing, true);
                 }
             }
@@ -138,7 +140,8 @@ internal static class DeviceEnrollmentHelper
                         RequestedAt = now
                     }),
                     occurredAt: now,
-                    deviceId: existing.DeviceId), ct);
+                    deviceId: existing.DeviceId,
+                    operationId: operationId), ct);
                 return (existing, true);
             }
 
@@ -178,7 +181,8 @@ internal static class DeviceEnrollmentHelper
                     Bootstrap = true
                 }),
                 occurredAt: now,
-                deviceId: bootstrap.DeviceId), ct);
+                deviceId: bootstrap.DeviceId,
+                operationId: operationId), ct);
             return (bootstrap, true);
         }
 
@@ -203,7 +207,8 @@ internal static class DeviceEnrollmentHelper
                 RequestedAt = now
             }),
             occurredAt: now,
-            deviceId: pending.DeviceId), ct);
+            deviceId: pending.DeviceId,
+            operationId: operationId), ct);
         return (pending, true);
     }
 }

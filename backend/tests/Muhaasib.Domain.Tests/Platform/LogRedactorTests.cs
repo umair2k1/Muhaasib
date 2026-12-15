@@ -20,6 +20,22 @@ public class LogRedactorTests
     }
 
     [Fact]
+    public void RedactText_ScrubsQuotedJsonCredentialKeysAndAliases()
+    {
+        const string raw = "{\"password\":\"SecretPass123!\",\"jwt\":\"myjwt\",\"pin\":\"9988\",\"cookie\":\"session=abc\"}";
+
+        var redacted = LogRedactor.RedactText(raw);
+
+        redacted.Should().NotContain("SecretPass123!");
+        redacted.Should().NotContain("myjwt");
+        redacted.Should().NotContain("9988");
+        redacted.Should().NotContain("session=abc");
+        redacted.Should().Contain("\"password\":\"[REDACTED]\"");
+        redacted.Should().Contain("\"jwt\":\"[REDACTED]\"");
+        redacted.Should().Contain("\"pin\":\"[REDACTED]\"");
+    }
+
+    [Fact]
     public void RedactJson_RedactsSensitiveKeysNestedAndRemovesNullChars()
     {
         const string json = "{\"user\":\"alice\",\"password\":\"hunter2\",\"nested\":{\"refreshToken\":\"rt_12345\",\"note\":\"ok\\u0000text\"}}";

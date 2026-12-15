@@ -446,3 +446,26 @@ public record BackupDeviceDto(
     DateTimeOffset? RevokedAt,
     string? RevocationReason
 );
+
+public record BackupClientDiagnosticReportDto(
+    Guid Id,
+    Guid TenantId,
+    Guid? BranchId,
+    Guid? UserId,
+    string? DeviceId,
+    string? CorrelationId,
+    string? OperationId,
+    string Severity,
+    string Category,
+    string Module,
+    string? Action,
+    string? AppVersion,
+    string? ErrorCode,
+    string Message,
+    string? StackTrace,
+    string? SyncState,
+    int? RetryCount,
+    string? MetadataJson,
+    DateTimeOffset OccurredAt,
+    DateTimeOffset UploadedAt
+);

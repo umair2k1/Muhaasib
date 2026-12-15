@@ -9,7 +9,10 @@ internal static class AttributionNormalizer
         if (string.IsNullOrWhiteSpace(value))
             return null;
 
-        var trimmed = value.Trim();
+        var trimmed = value.Replace("\0", string.Empty, StringComparison.Ordinal).Trim();
+        if (trimmed.Length == 0)
+            return null;
+
         return trimmed.Length <= MaxLength ? trimmed : trimmed[..MaxLength];
     }
 }

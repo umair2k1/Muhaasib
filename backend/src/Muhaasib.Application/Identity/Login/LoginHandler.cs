@@ -21,6 +21,7 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
     private readonly DeviceStatusCacheCoordinator? _deviceCoordinator;
     private readonly TransactionPostCommitContext? _postCommit;
     private readonly IAuditWriter? _audit;
+    private readonly IOperationContext? _operationContext;
 
     public LoginHandler(
         IAppDbContext db,
@@ -33,7 +34,8 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
         IMemoryCache? cache = null,
         DeviceStatusCacheCoordinator? deviceCoordinator = null,
         TransactionPostCommitContext? postCommit = null,
-        IAuditWriter? audit = null)
+        IAuditWriter? audit = null,
+        IOperationContext? operationContext = null)
     {
         _db = db;
         _hasher = hasher;
@@ -46,6 +48,7 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
         _deviceCoordinator = deviceCoordinator;
         _postCommit = postCommit;
         _audit = audit;
+        _operationContext = operationContext;
     }
 
     public async Task<LoginResult> Handle(LoginCommand request, CancellationToken ct)
@@ -67,7 +70,8 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
             ct,
             _cache,
             _deviceCoordinator,
-            _postCommit);
+            _postCommit,
+            RequestAttribution.ResolveOperationId(_operationContext, _clientContext));
 
         if (device.Status != DeviceStatus.Approved)
         {

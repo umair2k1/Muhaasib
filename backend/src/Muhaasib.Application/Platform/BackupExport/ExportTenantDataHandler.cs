@@ -338,6 +338,17 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             ))
             .ToArrayAsync(ct);
 
+        var clientDiagnosticReports = await _db.Set<ClientDiagnosticReport>().IgnoreQueryFilters()
+            .Where(r => r.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(r => new BackupClientDiagnosticReportDto(
+                r.Id, r.TenantId, r.BranchId, r.UserId, r.DeviceId, r.CorrelationId, r.OperationId,
+                r.Severity, r.Category, r.Module, r.Action, r.AppVersion, r.ErrorCode,
+                r.Message, r.StackTrace, r.SyncState, r.RetryCount, r.MetadataJson,
+                r.OccurredAt, r.UploadedAt
+            ))
+            .ToArrayAsync(ct);
+
         var exportedAt = _clock.UtcNow;
         var dto = new TenantBackupDto(
             "2.0",
@@ -374,7 +385,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             invoiceSequences.Cast<object>().ToArray(),
             inventoryTransfers.Cast<object>().ToArray(),
             importBatches.Cast<object>().ToArray(),
-            devices.Cast<object>().ToArray()
+            devices.Cast<object>().ToArray(),
+            clientDiagnosticReports.Cast<object>().ToArray()
         );
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions

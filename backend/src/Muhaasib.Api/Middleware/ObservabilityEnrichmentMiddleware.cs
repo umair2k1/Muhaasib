@@ -41,11 +41,16 @@ public sealed class ObservabilityEnrichmentMiddleware
         using (LogContext.PushProperty("Module", module))
         using (LogContext.PushProperty("Action", action))
         {
-            await _next(context);
+            try
+            {
+                await _next(context);
+            }
+            finally
+            {
+                sw.Stop();
+                EmitRequestLogSafely(context, operationContext, userId, tenantId, deviceId, module, action, sw.ElapsedMilliseconds);
+            }
         }
-
-        sw.Stop();
-        EmitRequestLogSafely(context, operationContext, userId, tenantId, deviceId, module, action, sw.ElapsedMilliseconds);
     }
 
     private void EmitRequestLogSafely(

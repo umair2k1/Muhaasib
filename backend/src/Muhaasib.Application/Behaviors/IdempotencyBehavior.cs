@@ -13,15 +13,18 @@ public sealed class IdempotencyBehavior<TRequest, TResponse> : IPipelineBehavior
     private readonly IIdempotencyStore _store;
     private readonly IdempotencyReplayFlag _flag;
     private readonly IOperationContext? _operationContext;
+    private readonly IBranchContext? _branchContext;
 
     public IdempotencyBehavior(
         IIdempotencyStore store,
         IdempotencyReplayFlag flag,
-        IOperationContext? operationContext = null)
+        IOperationContext? operationContext = null,
+        IBranchContext? branchContext = null)
     {
         _store = store;
         _flag = flag;
         _operationContext = operationContext;
+        _branchContext = branchContext;
     }
 
     public async Task<TResponse> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken ct)
@@ -43,7 +46,10 @@ public sealed class IdempotencyBehavior<TRequest, TResponse> : IPipelineBehavior
             _operationContext.OperationId = RequestAttribution.Normalize(idem.IdempotencyKey);
         }
 
-        var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request, Json)));
+        var hashPayload = _branchContext?.CurrentBranchId is Guid branchId
+            ? JsonSerializer.SerializeToUtf8Bytes(new { Request = request, BranchId = branchId }, Json)
+            : JsonSerializer.SerializeToUtf8Bytes(request, Json);
+        var hash = Convert.ToHexString(SHA256.HashData(hashPayload));
         var begin = await _store.BeginAsync(idem.IdempotencyKey, idem.IdempotencyScope, hash, ct);
 
         switch (begin.Outcome)

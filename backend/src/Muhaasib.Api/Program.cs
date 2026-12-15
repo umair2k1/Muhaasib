@@ -247,8 +247,6 @@ builder.Host.UseSerilog((context, services, configuration) =>
 
 var app = builder.Build();
 app.UseMiddleware<CorrelationIdMiddleware>();
-app.UseMiddleware<ExceptionHandlingMiddleware>();
-app.UseRateLimiter();
 app.UseHttpsRedirection();
 app.UseCors("Default");
 if (app.Environment.IsDevelopment())
@@ -262,8 +260,10 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseAuthentication();
-app.UseAuthorization();
 app.UseMiddleware<ObservabilityEnrichmentMiddleware>();
+app.UseMiddleware<ExceptionHandlingMiddleware>();
+app.UseRateLimiter();
+app.UseAuthorization();
 app.UseMiddleware<BranchContextMiddleware>();
 app.MapControllers();
 

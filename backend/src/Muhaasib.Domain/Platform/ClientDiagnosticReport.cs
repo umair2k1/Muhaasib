@@ -111,8 +111,55 @@ public class ClientDiagnosticReport
             SyncState = Bound(syncState, 32),
             RetryCount = retryCount,
             MetadataJson = LogRedactor.RedactJson(metadataJson),
-            OccurredAt = occurredAt,
-            UploadedAt = uploadedAt
+            OccurredAt = occurredAt.ToUniversalTime(),
+            UploadedAt = uploadedAt.ToUniversalTime()
+        };
+    }
+
+    public static ClientDiagnosticReport Rehydrate(
+        Guid id,
+        Guid tenantId,
+        Guid? branchId,
+        Guid? userId,
+        string? deviceId,
+        string? correlationId,
+        string? operationId,
+        string severity,
+        string category,
+        string module,
+        string? action,
+        string? appVersion,
+        string? errorCode,
+        string message,
+        string? stackTrace,
+        string? syncState,
+        int? retryCount,
+        string? metadataJson,
+        DateTimeOffset occurredAt,
+        DateTimeOffset uploadedAt)
+    {
+        return new ClientDiagnosticReport
+        {
+            Id = id,
+            TenantId = tenantId,
+            BranchId = branchId,
+            UserId = userId,
+            DeviceId = AttributionNormalizer.Normalize(deviceId),
+            CorrelationId = Bound(correlationId, 64),
+            OperationId = AttributionNormalizer.Normalize(operationId),
+            Severity = DiagnosticSeverity.Normalize(severity),
+            Category = Bound(category, 64)!,
+            Module = Bound(module, 64)!,
+            Action = Bound(action, 128),
+            AppVersion = Bound(appVersion, 64),
+            ErrorCode = Bound(errorCode, 128),
+            Message = LogRedactor.RedactNullableText(message, 2000) ?? string.Empty,
+            StackTrace = LogRedactor.RedactNullableText(stackTrace, 8000),
+            SyncState = Bound(syncState, 32),
+            RetryCount = retryCount,
+            MetadataJson = LogRedactor.RedactJson(metadataJson),
+            OccurredAt = occurredAt.ToUniversalTime(),
+            UploadedAt = uploadedAt.ToUniversalTime()
         };
     }
 
@@ -120,7 +167,9 @@ public class ClientDiagnosticReport
     {
         if (string.IsNullOrWhiteSpace(value))
             return null;
-        var trimmed = value.Trim();
+        var trimmed = value.Replace("\0", string.Empty, StringComparison.Ordinal).Trim();
+        if (trimmed.Length == 0)
+            return null;
         return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
     }
 }

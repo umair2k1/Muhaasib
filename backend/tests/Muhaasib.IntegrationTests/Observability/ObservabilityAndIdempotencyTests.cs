@@ -265,6 +265,24 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
         var logoutResp = await _client.SendAsync(logoutReq);
         logoutResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
+        var enrollOpId = Guid.NewGuid().ToString();
+        using var enrollReq = new HttpRequestMessage(HttpMethod.Post, "/api/devices/enroll")
+        {
+            Content = JsonContent.Create(new
+            {
+                email = UserEmail,
+                password = UserPassword,
+                tenantId = _tenantAId,
+                deviceId = "dev-enroll-obs-41",
+                friendlyName = "Audit Check Tablet",
+                platform = "Android"
+            })
+        };
+        enrollReq.Headers.Add("X-Operation-Id", enrollOpId);
+
+        var enrollResp = await _client.SendAsync(enrollReq);
+        enrollResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
         var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
             .UseNpgsql(_fixture.OwnerConnectionString)
             .Options;
@@ -281,6 +299,14 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
             && a.DeviceId == DeviceA
             && a.CorrelationId == loginCorrId
             && a.OperationId == loginOpId);
+
+        var enrollmentAudit = await db.AuditLogEntries.IgnoreQueryFilters()
+            .FirstOrDefaultAsync(a => a.TenantId == _tenantAId
+                && a.Action == "device.enrollment.requested"
+                && a.DeviceId == "dev-enroll-obs-41");
+        enrollmentAudit.Should().NotBeNull();
+        enrollmentAudit!.DeviceId.Should().Be("dev-enroll-obs-41");
+        enrollmentAudit.OperationId.Should().Be(enrollOpId);
 
         logs.Should().Contain(a =>
             a.Action == "auth.refresh"
@@ -546,6 +572,14 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
             mismatchResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
         }
 
+        // 11. Same key + same implicit-branch body on a DIFFERENT X-Branch-Id returns 409 idempotency_key_reuse
+        using (var crossBranchReq = NewAuthedRequest(
+            HttpMethod.Post, "/api/expenses", expenseCmd, expenseKey, branchId: _branchA2Id))
+        {
+            var crossBranchResp = await _client.SendAsync(crossBranchReq);
+            crossBranchResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        }
+
         // Verify persisted DeviceId and OperationId in PostgreSQL across all entities + no duplicates
         var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
             .UseNpgsql(_fixture.OwnerConnectionString)
@@ -659,6 +693,28 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
             resp.StatusCode.Should().Be(HttpStatusCode.OK);
         }
 
+        // Trigger an authenticated request that throws a DomainException to verify enrichment survives exceptions
+        var errCorrId = Guid.NewGuid().ToString("D");
+        using (var errReq = new HttpRequestMessage(HttpMethod.Post, $"/api/inventory/transfers/{Guid.NewGuid()}/receive"))
+        {
+            errReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", IssueToken());
+            errReq.Headers.Add("X-Device-Id", DeviceA);
+            errReq.Headers.Add("X-Branch-Id", _branchA1Id.ToString());
+            errReq.Headers.Add("X-Correlation-ID", errCorrId);
+
+            var resp = await client.SendAsync(errReq);
+            resp.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        }
+
+        // Trigger an unauthenticated request rejected by UseAuthorization()
+        var unauthCorrId = Guid.NewGuid().ToString("D");
+        using (var unauthReq = new HttpRequestMessage(HttpMethod.Get, "/api/products"))
+        {
+            unauthReq.Headers.Add("X-Correlation-ID", unauthCorrId);
+            var resp = await client.SendAsync(unauthReq);
+            resp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        }
+
         var allLines = capturedLines.ToArray();
         allLines.Should().NotBeEmpty();
 
@@ -701,6 +757,22 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
         failedAuthEntry.GetProperty("syncState").GetString().Should().Be("PENDING_SYNC");
         failedAuthEntry.GetProperty("retryCount").GetInt32().Should().Be(2);
 
+        // Verify handled authenticated DomainException keeps Module, Action, UserId, and ErrorCode
+        var domainErrLog = parsedEntries.FirstOrDefault(e =>
+            e.TryGetProperty("correlationId", out var c) && c.GetString() == errCorrId
+            && e.TryGetProperty("errorCode", out var ec) && ec.GetString() == "transfer_not_found");
+        domainErrLog.ValueKind.Should().Be(JsonValueKind.Object);
+        domainErrLog.GetProperty("module").GetString().Should().Be("Transfers");
+        domainErrLog.GetProperty("userId").GetString().Should().Be(_userAId.ToString());
+
+        // Verify unauthenticated 401 authorization rejection is logged with statusCode 401
+        var unauthLog = parsedEntries.FirstOrDefault(e =>
+            e.TryGetProperty("correlationId", out var c) && c.GetString() == unauthCorrId
+            && e.TryGetProperty("statusCode", out var sc) && sc.ValueKind == JsonValueKind.Number);
+        unauthLog.ValueKind.Should().Be(JsonValueKind.Object);
+        unauthLog.GetProperty("statusCode").GetInt32().Should().Be(401);
+        unauthLog.GetProperty("module").GetString().Should().Be("Products");
+
         // Verify formatter fault isolation (throwing TextWriter never propagates)
         var brokenWriter = new ThrowingTextWriter();
         var act = () => formatter.Format(
@@ -717,13 +789,14 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
     [Fact]
     public async Task ThrowingLoggerDuringCheckout_DoesNotAbortOrRollbackFinancialTransaction()
     {
+        var throwingMiddlewareLogger = new ThrowingMiddlewareLogger();
         using var faultyLogFactory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseSetting("ConnectionStrings:Default", _fixture.AppConnectionString);
             builder.UseSetting("ConnectionStrings:Reporting", _fixture.AppConnectionString);
             builder.ConfigureTestServices(services =>
             {
-                services.AddSingleton<ILoggerProvider, ThrowingLoggerProvider>();
+                services.AddSingleton<ILogger<Muhaasib.Api.Middleware.ObservabilityEnrichmentMiddleware>>(throwingMiddlewareLogger);
                 services.AddSingleton<ILogEventSink>(new CapturingJsonSink(
                     new StructuredJsonLogFormatter(), new ConcurrentQueue<string>(), throwOnEmit: true));
             });
@@ -740,6 +813,7 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
         using var req = NewAuthedRequest(HttpMethod.Post, "/api/pos/checkout", checkoutCmd, checkoutKey);
         var resp = await client.SendAsync(req);
         resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        throwingMiddlewareLogger.CallCount.Should().BeGreaterThan(0, "the throwing fake logger must actually be invoked");
 
         var result = await resp.Content.ReadFromJsonAsync<CheckoutResult>();
         result.Should().NotBeNull();
@@ -757,7 +831,7 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
     {
         var uploadKey = Guid.NewGuid().ToString();
         var offlineOpId = Guid.NewGuid().ToString();
-        var occurredAt = new DateTimeOffset(2026, 12, 15, 9, 30, 0, TimeSpan.Zero);
+        var occurredAt = new DateTimeOffset(2026, 12, 15, 15, 0, 0, TimeSpan.FromHours(5.5));
 
         var cmd = new UploadClientDiagnosticsCommand(new[]
         {
@@ -765,7 +839,7 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
                 Severity: "Critical",
                 Category: "SyncFailure",
                 Module: "Sync",
-                Message: "Outbox push failed with Bearer jwt_secret_token_999 and password=ClientSecret",
+                Message: "Outbox push failed with Bearer jwt_secret_token_999 and {\"password\":\"ClientSecret\"}",
                 OccurredAt: occurredAt,
                 Action: "PushCheckout",
                 AppVersion: "1.9.0",
@@ -819,6 +893,34 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
             using var metaDoc = JsonDocument.Parse(report.MetadataJson!);
             metaDoc.RootElement.GetProperty("apiKey").GetString().Should().Be("[REDACTED]");
             metaDoc.RootElement.GetProperty("attempt").GetInt32().Should().Be(4);
+        }
+
+        // Validation & branch-context checks: null report element, NUL byte in Message, branchless mutation
+        using (var nullReportReq = NewAuthedRequest(HttpMethod.Post, "/api/diagnostics/client-errors"))
+        {
+            nullReportReq.Content = new StringContent("{\"reports\":[null]}", System.Text.Encoding.UTF8, "application/json");
+            var nullResp = await _client.SendAsync(nullReportReq);
+            nullResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+
+        using (var nulCharReq = NewAuthedRequest(HttpMethod.Post, "/api/diagnostics/client-errors",
+            new UploadClientDiagnosticsCommand(new[]
+            {
+                new ClientDiagnosticReportItem("Error", "Crash", "POS", "failure\0detail", DateTimeOffset.UtcNow)
+            })))
+        {
+            var nulResp = await _client.SendAsync(nulCharReq);
+            nulResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+
+        using (var branchlessReq = new HttpRequestMessage(HttpMethod.Post, "/api/diagnostics/client-errors"))
+        {
+            branchlessReq.Headers.Authorization = new AuthenticationHeaderValue(
+                "Bearer", IssueToken(userId: Guid.NewGuid(), deviceId: DeviceA));
+            branchlessReq.Headers.Add("X-Device-Id", DeviceA);
+            branchlessReq.Content = JsonContent.Create(cmd);
+            var branchlessResp = await _client.SendAsync(branchlessReq);
+            branchlessResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         }
 
         // Verify Tenant B RLS isolation and storeos_app append-only revocation
@@ -889,25 +991,15 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
         public override void WriteLine(string? value) => throw new IOException("Simulated disk full");
     }
 
-    private sealed class ThrowingLoggerProvider : ILoggerProvider
+    private sealed class ThrowingMiddlewareLogger : ILogger<Muhaasib.Api.Middleware.ObservabilityEnrichmentMiddleware>
     {
-        public Microsoft.Extensions.Logging.ILogger CreateLogger(string categoryName) => new ThrowingLogger(categoryName);
-        public void Dispose() { }
-
-        private sealed class ThrowingLogger : Microsoft.Extensions.Logging.ILogger
+        public int CallCount { get; private set; }
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
-            private readonly string _category;
-            public ThrowingLogger(string category) => _category = category;
-            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-            public bool IsEnabled(LogLevel logLevel) => true;
-            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-            {
-                if (_category.Contains("ObservabilityEnrichmentMiddleware", StringComparison.Ordinal)
-                    || _category.Contains("Checkout", StringComparison.Ordinal))
-                {
-                    throw new InvalidOperationException("Simulated log sink failure");
-                }
-            }
+            CallCount++;
+            throw new InvalidOperationException("Simulated middleware logger failure");
         }
     }
 }

@@ -82,7 +82,7 @@ public sealed class UploadClientDiagnosticsHandler
                 item.SyncState ?? _clientContext.SyncState,
                 item.RetryCount ?? _clientContext.RetryCount,
                 item.MetadataJson,
-                item.OccurredAt == default ? uploadedAt : item.OccurredAt,
+                item.OccurredAt == default ? uploadedAt : item.OccurredAt.ToUniversalTime(),
                 uploadedAt);
 
             await _db.Set<ClientDiagnosticReport>().AddAsync(entity, ct);

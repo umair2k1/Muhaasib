@@ -47,7 +47,7 @@ public class BranchContextMiddleware
             branchId = defaultBranch;
         }
 
-        if (branchId is null && isMutation && !context.Request.Path.StartsWithSegments("/api/diagnostics"))
+        if (branchId is null && isMutation)
             throw new DomainException("branch_context_required",
                 "This operation requires an X-Branch-Id header (no default branch could be determined).");
 

@@ -101,6 +101,24 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             }
         }
 
+        var diagDtos = DeserializeTable<BackupClientDiagnosticReportDto>(request.Backup.ClientDiagnosticReports);
+        var diagEntities = new List<ClientDiagnosticReport>(diagDtos.Count);
+        foreach (var dr in diagDtos)
+        {
+            try
+            {
+                diagEntities.Add(ClientDiagnosticReport.Rehydrate(
+                    dr.Id, dr.TenantId, dr.BranchId, dr.UserId, dr.DeviceId, dr.CorrelationId, dr.OperationId,
+                    dr.Severity, dr.Category, dr.Module, dr.Action, dr.AppVersion, dr.ErrorCode,
+                    dr.Message, dr.StackTrace, dr.SyncState, dr.RetryCount, dr.MetadataJson,
+                    dr.OccurredAt, dr.UploadedAt));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
         var tenantDto = DeserializeSingle<BackupTenantDto>(request.Backup.Tenant);
         if (tenantDto != null && tenantDto.Id != tenantId)
         {
@@ -166,6 +184,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             || HasForeignTenant(liabilityPaymentDtos, x => x.TenantId)
             || HasForeignTenant(approvalDtos, x => x.TenantId)
             || HasForeignTenant(deviceDtos, x => x.TenantId)
+            || HasForeignTenant(diagDtos, x => x.TenantId)
             || HasForeignTenant(sequenceDtos, x => x.TenantId))
         {
             return new ImportResultDto(false, new(), "cross_tenant_restore_not_allowed: Backup contains rows belonging to a different tenant.");
@@ -618,6 +637,13 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 DeviceStatusCacheCoordinator.InvalidateAfterCommit(
                     _postCommit, _deviceCoordinator, _cache, tenantId, affectedDeviceId);
             }
+        }
+
+        // ClientDiagnosticReports (already validated pre-delete)
+        if (diagEntities.Count > 0)
+        {
+            await _db.Set<ClientDiagnosticReport>().AddRangeAsync(diagEntities, ct);
+            counts["client_diagnostic_reports"] = diagEntities.Count;
         }
 
         // InvoiceSequences (depends on Branches)
