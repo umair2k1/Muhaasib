@@ -1,3 +1,7 @@
+> [!WARNING]
+> **Historical Reference — Scope: StoreOS Cloud (Superseded)**
+> This specification describes the legacy **StoreOS Cloud** product and was superseded on **2026-12-11** by [requirements.md](../requirements.md) and [docs/COMPLETENESS_AUDIT.md](./COMPLETENESS_AUDIT.md).
+
 # StoreOS — Complete Product Requirements & Behavioral Specification
 
 **Document type:** Product / Functional Requirements Specification  

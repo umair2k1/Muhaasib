@@ -1,3 +1,7 @@
+> [!WARNING]
+> **Historical Reference — Scope: StoreOS Cloud (Superseded)**
+> This plan covers the legacy **StoreOS Cloud** product and was superseded on **2026-12-11** by [requirements.md](../requirements.md), [CODING_STANDARDS.md](../CODING_STANDARDS.md), and [docs/COMPLETENESS_AUDIT.md](./COMPLETENESS_AUDIT.md).
+
 # StoreOS Cloud — Complete Implementation Plan
 
 **Document type:** Engineering Implementation Plan (from-scratch build)
