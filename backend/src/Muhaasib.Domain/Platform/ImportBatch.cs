@@ -45,6 +45,31 @@ public class ImportBatch
         };
     }
 
+    public static ImportBatch Rehydrate(
+        Guid id,
+        Guid tenantId,
+        Guid? branchId,
+        string sourceType,
+        string sourceRef,
+        string status,
+        string? recordCounts,
+        Guid createdBy,
+        DateTimeOffset createdAt)
+    {
+        return new ImportBatch
+        {
+            Id = id,
+            TenantId = tenantId,
+            BranchId = branchId,
+            SourceType = sourceType,
+            SourceRef = sourceRef,
+            Status = status,
+            RecordCounts = recordCounts,
+            CreatedBy = createdBy,
+            CreatedAt = createdAt
+        };
+    }
+
     public void MarkImported(string? recordCountsJson)
     {
         Status = ImportStatus.Imported;

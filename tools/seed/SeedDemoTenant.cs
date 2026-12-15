@@ -25,8 +25,10 @@ public static class SeedDemoTenant
         string tenantName = "Apex Kitchen Demo",
         string subdomain = "apex",
         bool force = false,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        TimeProvider? timeProvider = null)
     {
+        var clock = timeProvider ?? TimeProvider.System;
         // 1. Idempotency check: does tenant exist?
         var existing = await db.Tenants.IgnoreQueryFilters().AsNoTracking()
             .FirstOrDefaultAsync(t => t.Name == tenantName || t.Subdomain == subdomain, ct);
@@ -477,7 +479,7 @@ public static class SeedDemoTenant
             "DEMO-DISC-001",
             workerUser.Id,
             "seed-android-pos-1",
-            DateTimeOffset.UtcNow.AddHours(-2),
+            clock.GetUtcNow().AddHours(-2),
             requestedValue: 850m,
             baselineValue: 500m,
             requestReason: "Festival bundle customer discount above worker limit");

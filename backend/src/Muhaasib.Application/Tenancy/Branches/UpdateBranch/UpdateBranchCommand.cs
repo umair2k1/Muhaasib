@@ -12,7 +12,7 @@ public record UpdateBranchCommand(
     string? Gstin,
     bool IsActive,
     string? LocationType = null,
-    Guid? LocationTypeId = null) : IRequest, IHighImpactOperation
+    Guid? LocationTypeId = null) : IRequest, IHighImpactOperation, ISerializableRequest
 {
     public string RequiredPermission => "branches:manage";
 }

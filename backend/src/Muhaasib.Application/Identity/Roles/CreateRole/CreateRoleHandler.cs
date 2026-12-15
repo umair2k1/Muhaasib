@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Common;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Identity;
 
@@ -43,7 +44,15 @@ public class CreateRoleHandler : IRequestHandler<CreateRoleCommand, Guid>
         foreach (var code in request.PermissionCodes.Distinct(StringComparer.Ordinal))
             await _db.Set<RolePermission>().AddAsync(RolePermission.Create(role.Id, code), ct);
 
-        await _db.SaveChangesAsync(ct);
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (PersistenceExceptionHelper.IsUniqueViolation(ex, "ux_roles_tenant_lower_name"))
+        {
+            throw new DomainValidationException("role_name_taken",
+                $"A role named '{trimmedName}' already exists.");
+        }
         return role.Id;
     }
 }

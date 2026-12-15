@@ -142,6 +142,8 @@ namespace Muhaasib.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("ck_approval_requests_decision", "decision IN ('Pending','Approved','Rejected','Cancelled')");
 
+                            t.HasCheckConstraint("ck_approval_requests_decision_evidence", "(decision = 'Pending' AND approver_user_id IS NULL AND decided_at IS NULL) OR (decision IN ('Approved','Rejected') AND approver_user_id IS NOT NULL AND decided_at IS NOT NULL) OR (decision = 'Cancelled' AND approver_user_id IS NULL AND decided_at IS NOT NULL)");
+
                             t.HasCheckConstraint("ck_approval_requests_not_self", "approver_user_id IS NULL OR approver_user_id <> requester_user_id");
 
                             t.HasCheckConstraint("ck_approval_requests_operation_type", "char_length(btrim(operation_type)) > 0");

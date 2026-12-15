@@ -40,6 +40,8 @@ public class ExportTenantDataTests : IAsyncLifetime
     private readonly Guid _userId = Guid.NewGuid();
     private readonly Guid _unprivilegedUserId = Guid.NewGuid();
     private readonly Guid _roleId = Guid.NewGuid();
+    private readonly Guid _nonOwnerSettingsUserId = Guid.NewGuid();
+    private readonly Guid _nonOwnerSettingsRoleId = Guid.NewGuid();
     private readonly Guid _unprivilegedRoleId = Guid.NewGuid();
 
     private Guid _saleAId;
@@ -88,11 +90,15 @@ public class ExportTenantDataTests : IAsyncLifetime
         db.Settings.Add(setting);
 
         // 4. Roles & Permissions
-        var role = Role.Create(_tenantId, "Tenant Admin");
+        var role = Role.Create(_tenantId, StandardRoles.Owner, isOwner: true);
         typeof(Role).GetProperty(nameof(Role.Id))!.SetValue(role, _roleId);
         db.Roles.Add(role);
 
-        var perm = RolePermission.Create(_roleId, PermissionCatalog.SettingsManage);
+        var nonOwnerSettingsRole = Role.Create(_tenantId, "Settings Manager", isOwner: false);
+        typeof(Role).GetProperty(nameof(Role.Id))!.SetValue(nonOwnerSettingsRole, _nonOwnerSettingsRoleId);
+        db.Roles.Add(nonOwnerSettingsRole);
+
+        var perm = RolePermission.Create(_nonOwnerSettingsRoleId, PermissionCatalog.SettingsManage);
         db.RolePermissions.Add(perm);
 
         var unprivilegedRole = Role.Create(_tenantId, "Viewer");
@@ -103,9 +109,13 @@ public class ExportTenantDataTests : IAsyncLifetime
         db.RolePermissions.Add(unprivPerm);
 
         // 5. Users
-        var user = User.Create(_tenantId, "admin@exporttest.io", passwordHash, "Admin User");
+        var user = User.Create(_tenantId, "owner@exporttest.io", passwordHash, "Owner User");
         typeof(User).GetProperty(nameof(User.Id))!.SetValue(user, _userId);
         db.Users.Add(user);
+
+        var nonOwnerSettingsUser = User.Create(_tenantId, "manager@exporttest.io", passwordHash, "Settings Manager User");
+        typeof(User).GetProperty(nameof(User.Id))!.SetValue(nonOwnerSettingsUser, _nonOwnerSettingsUserId);
+        db.Users.Add(nonOwnerSettingsUser);
 
         var unprivilegedUser = User.Create(_tenantId, "viewer@exporttest.io", passwordHash, "Viewer User");
         typeof(User).GetProperty(nameof(User.Id))!.SetValue(unprivilegedUser, _unprivilegedUserId);
@@ -115,8 +125,11 @@ public class ExportTenantDataTests : IAsyncLifetime
         var ubA = UserBranch.Create(_userId, _branchAId, isDefault: true);
         db.UserBranches.Add(ubA);
 
-        var ura = UserRoleAssignment.Create(_userId, _roleId, _branchAId);
-        db.UserRoleAssignments.Add(ura);
+        var mgrUb = UserBranch.Create(_nonOwnerSettingsUserId, _branchAId, isDefault: true);
+        db.UserBranches.Add(mgrUb);
+
+        var mgrUra = UserRoleAssignment.Create(_nonOwnerSettingsUserId, _nonOwnerSettingsRoleId, _branchAId);
+        db.UserRoleAssignments.Add(mgrUra);
 
         var unprivUb = UserBranch.Create(_unprivilegedUserId, _branchAId, isDefault: true);
         db.UserBranches.Add(unprivUb);
@@ -172,6 +185,15 @@ public class ExportTenantDataTests : IAsyncLifetime
         db.Expenses.AddRange(expA, expB);
 
         await db.SaveChangesAsync();
+
+        // Owner role must be assigned tenant-wide (branch_id IS NULL).
+        await using var conn = new NpgsqlConnection(_fixture.OwnerConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand(
+            "INSERT INTO user_role_assignments (user_id, role_id, branch_id) VALUES (@uId, @rId, NULL);", conn);
+        cmd.Parameters.AddWithValue("uId", _userId);
+        cmd.Parameters.AddWithValue("rId", _roleId);
+        await cmd.ExecuteNonQueryAsync();
     }
 
     public async Task DisposeAsync()
@@ -188,9 +210,9 @@ public class ExportTenantDataTests : IAsyncLifetime
             "DELETE FROM branch_inventory WHERE tenant_id = @tId; " +
             "DELETE FROM products WHERE tenant_id = @tId; " +
             "DELETE FROM settings WHERE tenant_id = @tId; " +
-            "DELETE FROM user_role_assignments WHERE user_id = @uId OR user_id = @unprivUId; " +
-            "DELETE FROM user_branches WHERE user_id = @uId OR user_id = @unprivUId; " +
-            "DELETE FROM role_permissions WHERE role_id = @rId OR role_id = @unprivRId; " +
+            "DELETE FROM user_role_assignments WHERE user_id IN (@uId, @mgrUId, @unprivUId); " +
+            "DELETE FROM user_branches WHERE user_id IN (@uId, @mgrUId, @unprivUId); " +
+            "DELETE FROM role_permissions WHERE role_id IN (@rId, @mgrRId, @unprivRId); " +
             "DELETE FROM roles WHERE tenant_id = @tId; " +
             "DELETE FROM users WHERE tenant_id = @tId; " +
             "DELETE FROM branches WHERE tenant_id = @tId; " +
@@ -198,8 +220,10 @@ public class ExportTenantDataTests : IAsyncLifetime
 
         cmd.Parameters.AddWithValue("tId", _tenantId);
         cmd.Parameters.AddWithValue("uId", _userId);
+        cmd.Parameters.AddWithValue("mgrUId", _nonOwnerSettingsUserId);
         cmd.Parameters.AddWithValue("unprivUId", _unprivilegedUserId);
         cmd.Parameters.AddWithValue("rId", _roleId);
+        cmd.Parameters.AddWithValue("mgrRId", _nonOwnerSettingsRoleId);
         cmd.Parameters.AddWithValue("unprivRId", _unprivilegedRoleId);
         await cmd.ExecuteNonQueryAsync();
 
@@ -207,7 +231,7 @@ public class ExportTenantDataTests : IAsyncLifetime
         _factory.Dispose();
     }
 
-    private string IssueToken(Guid userId, Guid roleId, bool hasSettingsManage, Guid branchId)
+    private string IssueToken(Guid userId, Guid roleId, bool hasSettingsManage, Guid branchId, bool isOwner = false)
     {
         using var scope = _factory.Services.CreateScope();
         var jwtService = scope.ServiceProvider.GetRequiredService<IJwtTokenService>();
@@ -223,15 +247,16 @@ public class ExportTenantDataTests : IAsyncLifetime
             allBranches: false,
             branchIds: new[] { branchId },
             permissions,
-            tokenVersion: 1);
+            tokenVersion: 1,
+            isOwner: isOwner);
 
         return token;
     }
 
-    private HttpClient CreateClientForUser(Guid userId, Guid roleId, bool hasSettingsManage, Guid branchId)
+    private HttpClient CreateClientForUser(Guid userId, Guid roleId, bool hasSettingsManage, Guid branchId, bool isOwner = false)
     {
         var client = _factory.CreateClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", IssueToken(userId, roleId, hasSettingsManage, branchId));
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", IssueToken(userId, roleId, hasSettingsManage, branchId, isOwner));
         client.DefaultRequestHeaders.Add(BranchContextMiddleware.HeaderName, branchId.ToString());
         return client;
     }
@@ -240,7 +265,7 @@ public class ExportTenantDataTests : IAsyncLifetime
     public async Task Export_WithMultiBranchDataAndSingleBranchScopedUser_ReturnsAllBranchesAndFullDto()
     {
         // (a) exporting user's branch scope is ONLY Branch A, but data exists across Branch A and Branch B
-        using var client = CreateClientForUser(_userId, _roleId, hasSettingsManage: true, _branchAId);
+        using var client = CreateClientForUser(_userId, _roleId, hasSettingsManage: true, _branchAId, isOwner: true);
 
         var response = await client.PostAsync("/api/tenant/export", null);
 
@@ -250,8 +275,8 @@ public class ExportTenantDataTests : IAsyncLifetime
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
 
-        // (b) SchemaVersion is present and "1.0"
-        root.GetProperty("schemaVersion").GetString().Should().Be("1.0");
+        // (b) SchemaVersion is present and "2.0"
+        root.GetProperty("schemaVersion").GetString().Should().Be("2.0");
         root.GetProperty("tenantId").GetGuid().Should().Be(_tenantId);
 
         // (a) Prove IgnoreQueryFilters() exported ALL branches despite caller only having Branch A
@@ -304,7 +329,7 @@ public class ExportTenantDataTests : IAsyncLifetime
         using var reader = new StreamReader(getResponse.ResponseStream);
         var s3Json = await reader.ReadToEndAsync();
         using var s3Doc = JsonDocument.Parse(s3Json);
-        s3Doc.RootElement.GetProperty("schemaVersion").GetString().Should().Be("1.0");
+        s3Doc.RootElement.GetProperty("schemaVersion").GetString().Should().Be("2.0");
         s3Doc.RootElement.GetProperty("tenantId").GetGuid().Should().Be(_tenantId);
     }
 
@@ -313,6 +338,16 @@ public class ExportTenantDataTests : IAsyncLifetime
     {
         // (e) caller without settings:manage -> 403
         using var client = CreateClientForUser(_unprivilegedUserId, _unprivilegedRoleId, hasSettingsManage: false, _branchAId);
+
+        var response = await client.PostAsync("/api/tenant/export", null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Export_NonOwnerWithSettingsManagePermission_Returns403()
+    {
+        using var client = CreateClientForUser(_nonOwnerSettingsUserId, _nonOwnerSettingsRoleId, hasSettingsManage: true, _branchAId, isOwner: false);
 
         var response = await client.PostAsync("/api/tenant/export", null);
 

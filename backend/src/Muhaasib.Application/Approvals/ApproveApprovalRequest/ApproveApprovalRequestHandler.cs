@@ -29,5 +29,5 @@ public class ApproveApprovalRequestHandler : IRequestHandler<ApproveApprovalRequ
     public Task<ApprovalRequestDto> Handle(ApproveApprovalRequestCommand request, CancellationToken ct) =>
         ApprovalDecisionHelper.DecideAsync(
             _db, _scope, _clock, _clientContext, _audit,
-            request.Id, approve: true, request.Comment, request.IsOffline, ct);
+            request.Id, approve: true, request.Comment, request.IsOffline, request.ExpectedRowVersion, ct);
 }

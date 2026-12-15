@@ -91,6 +91,10 @@ public class LocationTypeDefinition
             if (!maintainsCashBalance)
                 throw new DomainValidationException("builtin_location_type_immutable", "Built-in 'Shop' location type must maintain a cash balance.");
         }
+        else if (IsBuiltIn && maintainsCashBalance)
+        {
+            throw new DomainValidationException("builtin_location_type_immutable", "Built-in non-shop location types cannot maintain a cash balance.");
+        }
 
         Name = name.Trim();
         MaintainsCashBalance = maintainsCashBalance;

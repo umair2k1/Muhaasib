@@ -140,6 +140,21 @@
         </tbody>
       </table>
     </div>
+    @if (totalCount() > pageSize) {
+    <div class="pagination-bar" style="display:flex;align-items:center;justify-content:space-between;padding:0.75rem 1rem;border-top:1px solid var(--border, #e2e8f0);">
+      <span class="text-xs text-muted">Page {{ currentPage() }} of {{ totalPages() }} ({{ totalCount() }} total)</span>
+      <div class="pagination-actions" style="display:flex;gap:0.5rem;">
+        <button type="button" class="btn btn-sm btn-outline btn-prev-page"
+          [disabled]="currentPage() <= 1" (click)="goToPage(currentPage() - 1)">
+          Previous
+        </button>
+        <button type="button" class="btn btn-sm btn-outline btn-next-page"
+          [disabled]="currentPage() >= totalPages()" (click)="goToPage(currentPage() + 1)">
+          Next
+        </button>
+      </div>
+    </div>
+    }
     }
   </section>
 

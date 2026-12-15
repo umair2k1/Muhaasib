@@ -6,9 +6,11 @@ using Muhaasib.Application.Platform.BackupExport;
 using Muhaasib.Domain.Approvals;
 using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Customers;
+using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.FinanceOps;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Inventory;
+using Muhaasib.Domain.Platform;
 using Muhaasib.Domain.Purchasing;
 using Muhaasib.Domain.Sales;
 using Muhaasib.Domain.Suppliers;
@@ -25,20 +27,42 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
 
     private readonly IAppDbContext _db;
     private readonly IAccessScope _scope;
+    private readonly IBusinessClock? _clock;
 
-    public ImportTenantDataHandler(IAppDbContext db, IAccessScope scope)
+    public ImportTenantDataHandler(IAppDbContext db, IAccessScope scope, IBusinessClock? clock = null)
     {
         _db = db;
         _scope = scope;
+        _clock = clock;
     }
 
     public async Task<ImportResultDto> Handle(ImportTenantDataCommand request, CancellationToken ct)
     {
-        // 1. Structural validation before touching database
-        if (request.Backup == null || request.Backup.SchemaVersion != "1.0")
+        // 1. Structural & invariant validation before touching database
+        if (request.Backup == null || (request.Backup.SchemaVersion != "1.0" && request.Backup.SchemaVersion != "2.0"))
         {
-            return new ImportResultDto(false, new(), "unsupported_schema_version: Backup schema version must be 1.0");
+            return new ImportResultDto(false, new(), "unsupported_schema_version: Backup schema version must be 1.0 or 2.0");
         }
+
+        var isLegacySchema = request.Backup.SchemaVersion == "1.0";
+        var approvalDtos = DeserializeTable<BackupApprovalRequestDto>(request.Backup.ApprovalRequests);
+        var approvalEntities = new List<ApprovalRequest>(approvalDtos.Count);
+        foreach (var ar in approvalDtos)
+        {
+            try
+            {
+                approvalEntities.Add(ApprovalRequest.Rehydrate(
+                    ar.Id, ar.TenantId, ar.BranchId, ar.OperationType, ar.EntityType, ar.EntityId,
+                    ar.RequesterUserId, ar.RequesterDeviceId, ar.RequestedAt, ar.RequestedValue, ar.BaselineValue,
+                    ar.RequestReason, ar.MetadataJson, ar.Decision, ar.ApproverUserId, ar.ApproverDeviceId,
+                    ar.DecidedAt, ar.DecisionComment));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
         var tenantId = _scope.TenantId;
 
         // 2. Lift RLS branch restriction for this transaction while keeping tenant_id strictly pinned
@@ -73,25 +97,56 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
 
         // 5. Forward dependency insertion
 
-        // LocationTypes (must precede Branches because branches.location_type_id references location_types.id)
-        var locationTypeDtos = DeserializeTable<BackupLocationTypeDto>(request.Backup.LocationTypes);
-        if (locationTypeDtos.Count > 0)
+        // LocationTypes (must precede Branches because branches.location_type_id references location_types.id).
+        // Legacy backups omitting LocationTypes initialize built-in definitions so administration & capability updates stay functional.
+        var locationTypeIdByCode = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+        if (request.Backup.LocationTypes is null)
         {
-            var locationTypeEntities = locationTypeDtos.Select(lt => LocationTypeDefinition.Rehydrate(
-                lt.Id, lt.TenantId, lt.Code, lt.Name, lt.MaintainsCashBalance, lt.HoldsInventory, lt.IsBuiltIn, lt.IsActive, lt.CreatedAt
-            )).ToList();
-            await _db.Set<LocationTypeDefinition>().AddRangeAsync(locationTypeEntities, ct);
-            counts["location_types"] = locationTypeEntities.Count;
+            var now = _clock?.UtcNow ?? request.Backup.ExportedAt;
+            var builtInEntities = LocationTypeCodes.BuiltInDefaults
+                .Select(d => LocationTypeDefinition.Create(
+                    tenantId, d.Code, d.Name, d.MaintainsCashBalance, d.HoldsInventory, isBuiltIn: true, createdAt: now))
+                .ToList();
+            await _db.Set<LocationTypeDefinition>().AddRangeAsync(builtInEntities, ct);
+            foreach (var def in builtInEntities)
+            {
+                locationTypeIdByCode[def.Code] = def.Id;
+            }
+            counts["location_types"] = builtInEntities.Count;
+        }
+        else
+        {
+            var locationTypeDtos = DeserializeTable<BackupLocationTypeDto>(request.Backup.LocationTypes);
+            if (locationTypeDtos.Count > 0)
+            {
+                var locationTypeEntities = locationTypeDtos.Select(lt => LocationTypeDefinition.Rehydrate(
+                    lt.Id, lt.TenantId, lt.Code, lt.Name, lt.MaintainsCashBalance, lt.HoldsInventory, lt.IsBuiltIn, lt.IsActive, lt.CreatedAt
+                )).ToList();
+                await _db.Set<LocationTypeDefinition>().AddRangeAsync(locationTypeEntities, ct);
+                foreach (var def in locationTypeEntities)
+                {
+                    locationTypeIdByCode[def.Code] = def.Id;
+                }
+                counts["location_types"] = locationTypeEntities.Count;
+            }
         }
 
         // Branches
         var branchDtos = DeserializeTable<BackupBranchDto>(request.Backup.Branches);
         if (branchDtos.Count > 0)
         {
-            var branchEntities = branchDtos.Select(b => Branch.Rehydrate(
-                b.Id, b.TenantId, b.Code, b.Name, b.Address, b.Phone, b.Email, b.Gstin, b.IsActive, b.CreatedAt,
-                b.LocationType, b.MaintainsCashBalance, b.HoldsInventory, b.LocationTypeId
-            )).ToList();
+            var branchEntities = branchDtos.Select(b =>
+            {
+                var locCode = string.IsNullOrWhiteSpace(b.LocationType) ? LocationTypeCodes.Shop : b.LocationType;
+                var resolvedLocationTypeId = b.LocationTypeId;
+                if (!resolvedLocationTypeId.HasValue && locationTypeIdByCode.TryGetValue(locCode, out var mappedTypeId))
+                {
+                    resolvedLocationTypeId = mappedTypeId;
+                }
+                return Branch.Rehydrate(
+                    b.Id, b.TenantId, b.Code, b.Name, b.Address, b.Phone, b.Email, b.Gstin, b.IsActive, b.CreatedAt,
+                    locCode, b.MaintainsCashBalance, b.HoldsInventory, resolvedLocationTypeId);
+            }).ToList();
             await _db.Set<Branch>().AddRangeAsync(branchEntities, ct);
             counts["branches"] = branchEntities.Count;
         }
@@ -107,20 +162,30 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             counts["settings"] = settingEntities.Count;
         }
 
-        // Roles
+        // RolePermissions & Roles
+        var rolePermissionDtos = DeserializeTable<BackupRolePermissionDto>(request.Backup.RolePermissions);
+        var permsByRoleId = rolePermissionDtos
+            .GroupBy(rp => rp.RoleId)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.PermissionCode).ToHashSet(StringComparer.Ordinal));
+
         var roleDtos = DeserializeTable<BackupRoleDto>(request.Backup.Roles);
         if (roleDtos.Count > 0)
         {
-            var roleEntities = roleDtos.Select(r => Role.Rehydrate(
-                r.Id, r.TenantId, r.Name,
-                r.IsOwner || string.Equals(r.Name, StandardRoles.Owner, StringComparison.OrdinalIgnoreCase)
-            )).ToList();
+            var roleEntities = roleDtos.Select(r =>
+            {
+                var inferredLegacyOwner = isLegacySchema
+                    && string.Equals(r.Name.Trim(), StandardRoles.Owner, StringComparison.OrdinalIgnoreCase)
+                    && permsByRoleId.TryGetValue(r.Id, out var rPerms)
+                    && rPerms.Contains(PermissionCatalog.UsersManage)
+                    && rPerms.Contains(PermissionCatalog.SettingsManage)
+                    && rPerms.Contains(PermissionCatalog.BranchesManage);
+
+                return Role.Rehydrate(r.Id, r.TenantId, r.Name, r.IsOwner || inferredLegacyOwner);
+            }).ToList();
             await _db.Set<Role>().AddRangeAsync(roleEntities, ct);
             counts["roles"] = roleEntities.Count;
         }
 
-        // RolePermissions
-        var rolePermissionDtos = DeserializeTable<BackupRolePermissionDto>(request.Backup.RolePermissions);
         if (rolePermissionDtos.Count > 0)
         {
             var rolePermEntities = rolePermissionDtos.Select(rp => RolePermission.Create(
@@ -199,6 +264,29 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             counts["branch_inventory"] = branchInvEntities.Count;
         }
 
+        // Suppliers (must precede Purchases due to fk_purchases_supplier)
+        var supplierDtos = DeserializeTable<BackupSupplierDto>(request.Backup.Suppliers);
+        if (supplierDtos.Count > 0)
+        {
+            var supplierEntities = supplierDtos.Select(s => Supplier.Rehydrate(
+                s.Id, s.TenantId, s.Name, s.Phone, s.Address, s.BrandOrCategory, s.Notes, s.CreatedAt
+            )).ToList();
+            await _db.Set<Supplier>().AddRangeAsync(supplierEntities, ct);
+            counts["suppliers"] = supplierEntities.Count;
+        }
+
+        // ImportBatches (must precede Purchases if purchases reference ImportBatchId, preserves supplier-invoice SourceRef deduplication)
+        var importBatchDtos = DeserializeTable<BackupImportBatchDto>(request.Backup.ImportBatches);
+        if (importBatchDtos.Count > 0)
+        {
+            var importBatchEntities = importBatchDtos.Select(ib => ImportBatch.Rehydrate(
+                ib.Id, ib.TenantId, ib.BranchId, ib.SourceType, ib.SourceRef,
+                ib.Status, ib.RecordCounts, ib.CreatedBy, ib.CreatedAt
+            )).ToList();
+            await _db.Set<ImportBatch>().AddRangeAsync(importBatchEntities, ct);
+            counts["import_batches"] = importBatchEntities.Count;
+        }
+
         // Purchases
         var purchaseDtos = DeserializeTable<BackupPurchaseDto>(request.Backup.Purchases);
         if (purchaseDtos.Count > 0)
@@ -222,6 +310,18 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             )).ToList();
             await _db.Set<InventoryImei>().AddRangeAsync(imeiEntities, ct);
             counts["inventory_imeis"] = imeiEntities.Count;
+        }
+
+        // InventoryTransfers (preserves pending in-transit transfers & received history across restore)
+        var transferDtos = DeserializeTable<BackupInventoryTransferDto>(request.Backup.InventoryTransfers);
+        if (transferDtos.Count > 0)
+        {
+            var transferEntities = transferDtos.Select(t => InventoryTransfer.Rehydrate(
+                t.Id, t.TenantId, t.FromBranchId, t.ToBranchId, t.ProductId,
+                t.Qty, t.Status, t.ImeiIds, t.CreatedBy, t.CreatedAt, t.ReceivedBy, t.ReceivedAt
+            )).ToList();
+            await _db.Set<InventoryTransfer>().AddRangeAsync(transferEntities, ct);
+            counts["inventory_transfers"] = transferEntities.Count;
         }
 
         // InventoryMovements
@@ -296,17 +396,6 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             )).ToList();
             await _db.Set<CustomerLedgerEntry>().AddRangeAsync(custLedgerEntities, ct);
             counts["customer_ledger_entries"] = custLedgerEntities.Count;
-        }
-
-        // Suppliers
-        var supplierDtos = DeserializeTable<BackupSupplierDto>(request.Backup.Suppliers);
-        if (supplierDtos.Count > 0)
-        {
-            var supplierEntities = supplierDtos.Select(s => Supplier.Rehydrate(
-                s.Id, s.TenantId, s.Name, s.Phone, s.Address, s.BrandOrCategory, s.Notes, s.CreatedAt
-            )).ToList();
-            await _db.Set<Supplier>().AddRangeAsync(supplierEntities, ct);
-            counts["suppliers"] = supplierEntities.Count;
         }
 
         // SupplierTransactions
@@ -394,16 +483,9 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             counts["liability_payments"] = liabilityPaymentEntities.Count;
         }
 
-        // ApprovalRequests
-        var approvalDtos = DeserializeTable<BackupApprovalRequestDto>(request.Backup.ApprovalRequests);
-        if (approvalDtos.Count > 0)
+        // ApprovalRequests (already validated pre-delete)
+        if (approvalEntities.Count > 0)
         {
-            var approvalEntities = approvalDtos.Select(ar => ApprovalRequest.Rehydrate(
-                ar.Id, ar.TenantId, ar.BranchId, ar.OperationType, ar.EntityType, ar.EntityId,
-                ar.RequesterUserId, ar.RequesterDeviceId, ar.RequestedAt, ar.RequestedValue, ar.BaselineValue,
-                ar.RequestReason, ar.MetadataJson, ar.Decision, ar.ApproverUserId, ar.ApproverDeviceId,
-                ar.DecidedAt, ar.DecisionComment
-            )).ToList();
             await _db.Set<ApprovalRequest>().AddRangeAsync(approvalEntities, ct);
             counts["approval_requests"] = approvalEntities.Count;
         }

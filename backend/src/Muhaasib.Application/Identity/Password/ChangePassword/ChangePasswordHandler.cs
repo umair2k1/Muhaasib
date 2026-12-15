@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.Platform;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Identity;
@@ -15,19 +16,25 @@ public class ChangePasswordHandler : IRequestHandler<ChangePasswordCommand>
     private readonly IPasswordHasher _hasher;
     private readonly IAuditWriter _audit;
     private readonly IMemoryCache _cache;
+    private readonly TokenVersionCacheCoordinator? _tokenVersionCoordinator;
+    private readonly TransactionPostCommitContext? _postCommit;
 
     public ChangePasswordHandler(
         IAppDbContext db,
         IAccessScope scope,
         IPasswordHasher hasher,
         IAuditWriter audit,
-        IMemoryCache cache)
+        IMemoryCache cache,
+        TokenVersionCacheCoordinator? tokenVersionCoordinator = null,
+        TransactionPostCommitContext? postCommit = null)
     {
         _db = db;
         _scope = scope;
         _hasher = hasher;
         _audit = audit;
         _cache = cache;
+        _tokenVersionCoordinator = tokenVersionCoordinator;
+        _postCommit = postCommit;
     }
 
     public async Task Handle(ChangePasswordCommand request, CancellationToken ct)
@@ -49,7 +56,7 @@ public class ChangePasswordHandler : IRequestHandler<ChangePasswordCommand>
 
         user.ChangePasswordHash(_hasher.Hash(request.NewPassword));
         user.BumpTokenVersion();
-        _cache.Remove($"token_version:{user.Id}");
+        TokenVersionCacheCoordinator.InvalidateAfterCommit(_postCommit, _tokenVersionCoordinator, _cache, user.Id);
 
         // Revoke all refresh tokens for this user
         var tokens = await _db.Set<RefreshToken>().IgnoreQueryFilters()

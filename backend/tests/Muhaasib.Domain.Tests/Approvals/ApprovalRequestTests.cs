@@ -63,12 +63,70 @@ public class ApprovalRequestTests
     {
         var requesterId = Guid.NewGuid();
         var req = CreateSample(requesterId);
+        var decidedAt = new DateTimeOffset(2026, 12, 15, 10, 10, 0, TimeSpan.Zero);
 
-        var wrongUser = () => req.Cancel(Guid.NewGuid(), DateTimeOffset.UtcNow, "Not mine");
+        var wrongUser = () => req.Cancel(Guid.NewGuid(), "web-dev-2", decidedAt, "Not mine");
         wrongUser.Should().Throw<DomainException>()
             .Where(e => e.Code == "forbidden");
 
-        req.Cancel(requesterId, DateTimeOffset.UtcNow, "Customer changed order");
+        req.Cancel(requesterId, "web-dev-2", decidedAt, "Customer changed order");
         req.Decision.Should().Be(ApprovalDecision.Cancelled);
+        req.RequesterDeviceId.Should().Be("android-dev-1");
+        req.ApproverUserId.Should().BeNull();
+        req.ApproverDeviceId.Should().BeNull();
+    }
+
+    [Fact]
+    public void BlankDeviceId_OnCreateApproveRejectOrCancel_ThrowsDeviceIdRequired()
+    {
+        var requesterId = Guid.NewGuid();
+        var timestamp = new DateTimeOffset(2026, 12, 15, 10, 15, 0, TimeSpan.Zero);
+
+        var blankCreate = () => ApprovalRequest.Create(
+            Guid.NewGuid(), Guid.NewGuid(), ApprovalOperationTypes.ExcessDiscount,
+            "Sale", "INV-002", requesterId, "   ", timestamp);
+        blankCreate.Should().Throw<DomainValidationException>()
+            .Where(e => e.Code == "device_id_required");
+
+        var req = CreateSample(requesterId);
+        var blankApprove = () => req.Approve(Guid.NewGuid(), "", timestamp);
+        blankApprove.Should().Throw<DomainValidationException>()
+            .Where(e => e.Code == "device_id_required");
+
+        var blankReject = () => req.Reject(Guid.NewGuid(), null, timestamp);
+        blankReject.Should().Throw<DomainValidationException>()
+            .Where(e => e.Code == "device_id_required");
+
+        var blankCancel = () => req.Cancel(requesterId, " ", timestamp);
+        blankCancel.Should().Throw<DomainValidationException>()
+            .Where(e => e.Code == "device_id_required");
+    }
+
+    [Fact]
+    public void Rehydrate_InvalidDecisionEvidence_ThrowsInvalidApprovalRecord()
+    {
+        var requesterId = Guid.NewGuid();
+        var requestedAt = new DateTimeOffset(2026, 12, 15, 9, 0, 0, TimeSpan.Zero);
+
+        var approvedWithoutApprover = () => ApprovalRequest.Rehydrate(
+            Guid.NewGuid(), Guid.NewGuid(), null, ApprovalOperationTypes.ExcessDiscount,
+            "Sale", "INV-003", requesterId, "dev-1", requestedAt, 100m, 50m,
+            "Discount", null, ApprovalDecision.Approved, null, "dev-2", requestedAt.AddMinutes(1), "ok");
+        approvedWithoutApprover.Should().Throw<DomainValidationException>()
+            .Where(e => e.Code == "invalid_approval_record");
+
+        var approvedBySelf = () => ApprovalRequest.Rehydrate(
+            Guid.NewGuid(), Guid.NewGuid(), null, ApprovalOperationTypes.ExcessDiscount,
+            "Sale", "INV-003", requesterId, "dev-1", requestedAt, 100m, 50m,
+            "Discount", null, ApprovalDecision.Approved, requesterId, "dev-2", requestedAt.AddMinutes(1), "self");
+        approvedBySelf.Should().Throw<DomainValidationException>()
+            .Where(e => e.Code == "invalid_approval_record");
+
+        var cancelledWithApprover = () => ApprovalRequest.Rehydrate(
+            Guid.NewGuid(), Guid.NewGuid(), null, ApprovalOperationTypes.ExcessDiscount,
+            "Sale", "INV-003", requesterId, "dev-1", requestedAt, 100m, 50m,
+            "Discount", null, ApprovalDecision.Cancelled, Guid.NewGuid(), "dev-2", requestedAt.AddMinutes(1), "cancel");
+        cancelledWithApprover.Should().Throw<DomainValidationException>()
+            .Where(e => e.Code == "invalid_approval_record");
     }
 }

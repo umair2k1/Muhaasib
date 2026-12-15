@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Exceptions;
+using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Tenancy;
 
 namespace Muhaasib.Application.Tenancy.LocationTypes;
@@ -10,6 +11,11 @@ internal sealed record ResolvedLocationType(
     bool MaintainsCashBalance,
     bool HoldsInventory,
     Guid? LocationTypeId);
+
+internal sealed record AuthoritativeBranchCapabilities(
+    Branch Branch,
+    bool MaintainsCashBalance,
+    bool HoldsInventory);
 
 internal static class LocationTypeResolver
 {
@@ -64,5 +70,58 @@ internal static class LocationTypeResolver
 
         throw new DomainValidationException("invalid_location_type",
             $"Location type '{normalizedCode}' is not configured. Create a custom location type first.");
+    }
+
+    public static async Task<AuthoritativeBranchCapabilities> LoadAuthoritativeCapabilitiesAsync(
+        IAppDbContext db,
+        Guid tenantId,
+        Guid branchId,
+        CancellationToken ct)
+    {
+        var branch = await db.Set<Branch>().AsNoTracking()
+            .FirstOrDefaultAsync(b => b.TenantId == tenantId && b.Id == branchId, ct);
+        if (branch is null)
+            throw new DomainValidationException("branch_not_found", $"Location '{branchId}' was not found.");
+
+        if (branch.LocationTypeId.HasValue)
+        {
+            var def = await db.Set<LocationTypeDefinition>().AsNoTracking()
+                .FirstOrDefaultAsync(lt => lt.TenantId == tenantId && lt.Id == branch.LocationTypeId.Value, ct);
+            if (def is not null)
+            {
+                return new AuthoritativeBranchCapabilities(branch, def.MaintainsCashBalance, def.HoldsInventory);
+            }
+        }
+
+        return new AuthoritativeBranchCapabilities(branch, branch.MaintainsCashBalance, branch.HoldsInventory);
+    }
+
+    public static async Task EnsureCanDisableHoldsInventoryAsync(
+        IAppDbContext db,
+        Guid tenantId,
+        IReadOnlyCollection<Guid> branchIds,
+        CancellationToken ct)
+    {
+        if (branchIds.Count == 0) return;
+
+        var hasStock = await db.Set<BranchInventory>().AsNoTracking()
+            .AnyAsync(bi => bi.TenantId == tenantId && branchIds.Contains(bi.BranchId) && bi.StockQty > 0, ct);
+        if (hasStock)
+        {
+            throw new DomainValidationException(
+                "location_holds_inventory_in_use",
+                "Cannot disable inventory holding while one or more locations still hold stock.");
+        }
+
+        var hasPendingTransfers = await db.Set<InventoryTransfer>().AsNoTracking()
+            .AnyAsync(t => t.TenantId == tenantId
+                        && t.Status == TransferStatus.Pending
+                        && (branchIds.Contains(t.FromBranchId) || branchIds.Contains(t.ToBranchId)), ct);
+        if (hasPendingTransfers)
+        {
+            throw new DomainValidationException(
+                "location_holds_inventory_in_use",
+                "Cannot disable inventory holding while pending stock transfers reference one or more affected locations.");
+        }
     }
 }

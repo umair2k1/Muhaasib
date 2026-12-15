@@ -26,10 +26,24 @@ public class UpdateBranchHandler : IRequestHandler<UpdateBranchCommand>
 
         branch.UpdateProfile(request.Name, request.Address, request.Phone, request.Email, request.Gstin);
 
-        if (request.LocationTypeId.HasValue || !string.IsNullOrWhiteSpace(request.LocationType))
+        var isSameTypeById = request.LocationTypeId.HasValue && branch.LocationTypeId == request.LocationTypeId.Value;
+        var isSameTypeByCode = !request.LocationTypeId.HasValue
+            && !string.IsNullOrWhiteSpace(request.LocationType)
+            && string.Equals(request.LocationType.Trim(), branch.LocationType, StringComparison.OrdinalIgnoreCase);
+
+        if ((request.LocationTypeId.HasValue || !string.IsNullOrWhiteSpace(request.LocationType))
+            && !isSameTypeById
+            && !isSameTypeByCode)
         {
             var resolvedType = await LocationTypeResolver.ResolveAsync(
                 _db, _scope.TenantId, request.LocationType, request.LocationTypeId, ct);
+
+            if (branch.HoldsInventory && !resolvedType.HoldsInventory)
+            {
+                await LocationTypeResolver.EnsureCanDisableHoldsInventoryAsync(
+                    _db, _scope.TenantId, new[] { branch.Id }, ct);
+            }
+
             branch.UpdateLocationType(
                 resolvedType.Code,
                 resolvedType.MaintainsCashBalance,

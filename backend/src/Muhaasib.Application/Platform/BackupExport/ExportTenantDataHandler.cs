@@ -8,6 +8,7 @@ using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.FinanceOps;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Inventory;
+using Muhaasib.Domain.Platform;
 using Muhaasib.Domain.Purchasing;
 using Muhaasib.Domain.Sales;
 using Muhaasib.Domain.Suppliers;
@@ -304,9 +305,27 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             ))
             .ToArrayAsync(ct);
 
+        var inventoryTransfers = await _db.Set<InventoryTransfer>().IgnoreQueryFilters()
+            .Where(it => it.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(it => new BackupInventoryTransferDto(
+                it.Id, it.TenantId, it.FromBranchId, it.ToBranchId, it.ProductId,
+                it.Qty, it.Status, it.ImeiIds, it.CreatedBy, it.CreatedAt, it.ReceivedBy, it.ReceivedAt
+            ))
+            .ToArrayAsync(ct);
+
+        var importBatches = await _db.Set<ImportBatch>().IgnoreQueryFilters()
+            .Where(ib => ib.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(ib => new BackupImportBatchDto(
+                ib.Id, ib.TenantId, ib.BranchId, ib.SourceType, ib.SourceRef,
+                ib.Status, ib.RecordCounts, ib.CreatedBy, ib.CreatedAt
+            ))
+            .ToArrayAsync(ct);
+
         var exportedAt = _clock.UtcNow;
         var dto = new TenantBackupDto(
-            "1.0",
+            "2.0",
             exportedAt,
             tenantId,
             tenantDto ?? (object)new { },
@@ -337,7 +356,9 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             liabilityPayments.Cast<object>().ToArray(),
             locationTypes.Cast<object>().ToArray(),
             approvalRequests.Cast<object>().ToArray(),
-            invoiceSequences.Cast<object>().ToArray()
+            invoiceSequences.Cast<object>().ToArray(),
+            inventoryTransfers.Cast<object>().ToArray(),
+            importBatches.Cast<object>().ToArray()
         );
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions

@@ -56,7 +56,7 @@ public class GetUsersHandler : IRequestHandler<GetUsersQuery, IReadOnlyList<User
                     a.BranchId)).ToList());
 
         var ownerUserIds = assignments
-            .Where(a => roles.TryGetValue(a.RoleId, out var rInfo) && rInfo.IsOwner)
+            .Where(a => a.BranchId == null && roles.TryGetValue(a.RoleId, out var rInfo) && rInfo.IsOwner)
             .Select(a => a.UserId)
             .ToHashSet();
 

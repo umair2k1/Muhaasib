@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Muhaasib.Api.Middleware;
 using Muhaasib.Application.Inventory.Adjustments;
 using Muhaasib.Application.Inventory.Transfers.TransferOut;
+using Muhaasib.Application.Purchasing.StockIn;
 using Muhaasib.Application.Sales.Checkout;
 using Muhaasib.Application.Tenancy.Branches;
 using Muhaasib.Application.Tenancy.LocationTypes;
@@ -247,6 +248,181 @@ public class LocationTypesAndNonShopTests : IAsyncLifetime
             null));
         var checkoutShopResp = await _client.SendAsync(checkoutShopReq);
         checkoutShopResp.StatusCode.Should().BeOneOf(HttpStatusCode.OK, HttpStatusCode.Created);
+    }
+
+    [Fact]
+    public async Task CashOnlyLocation_BlocksInventoryOps_DisablingHoldsInventoryBlockedInUse_DuplicateCode409_AndInactiveUnchangedTypeEditsSucceed()
+    {
+        var token = await LoginOwnerAsync();
+
+        // 1. Create CashOnly custom type (maintainsCashBalance: true, holdsInventory: false)
+        var createCashTypeReq = new HttpRequestMessage(HttpMethod.Post, "/api/location-types");
+        createCashTypeReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        createCashTypeReq.Content = JsonContent.Create(new
+        {
+            code = "CashCounter",
+            name = "Cash Collection Counter",
+            maintainsCashBalance = true,
+            holdsInventory = false
+        });
+        var createCashTypeResp = await _client.SendAsync(createCashTypeReq);
+        createCashTypeResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var cashTypeId = (await createCashTypeResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        // 2. Duplicate location type code (case-insensitive) -> 409 location_type_code_taken
+        var dupReq = new HttpRequestMessage(HttpMethod.Post, "/api/location-types");
+        dupReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        dupReq.Content = JsonContent.Create(new
+        {
+            code = "cashcounter",
+            name = "Duplicate Counter",
+            maintainsCashBalance = true,
+            holdsInventory = false
+        });
+        var dupResp = await _client.SendAsync(dupReq);
+        dupResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await dupResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("location_type_code_taken");
+
+        // 3. Create branch CC1 using CashCounter and ensure inventory / purchase / transfer ops fail with 422 non_inventory_location_not_allowed
+        var cc1Resp = await _client.SendAsync(new HttpRequestMessage(HttpMethod.Post, "/api/branches")
+        {
+            Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
+            Content = JsonContent.Create(new { code = "CC1", name = "Cash Counter 1", locationTypeId = cashTypeId })
+        });
+        cc1Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var cc1Id = (await cc1Resp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        // Seed stock in Shop B01 so transfer rejection isn't caused by missing source stock
+        var shopSeedReq = new HttpRequestMessage(HttpMethod.Post, "/api/inventory/adjustments");
+        shopSeedReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        shopSeedReq.Headers.Add(BranchContextMiddleware.HeaderName, _shopB01Id.ToString());
+        shopSeedReq.Content = JsonContent.Create(new AdjustStockCommand(_productId, 5, "Seed B01"));
+        (await _client.SendAsync(shopSeedReq)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var adjCashReq = new HttpRequestMessage(HttpMethod.Post, "/api/inventory/adjustments");
+        adjCashReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        adjCashReq.Headers.Add(BranchContextMiddleware.HeaderName, cc1Id.ToString());
+        adjCashReq.Content = JsonContent.Create(new AdjustStockCommand(_productId, 1, "Should block"));
+        var adjCashResp = await _client.SendAsync(adjCashReq);
+        adjCashResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await adjCashResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("non_inventory_location_not_allowed");
+
+        var purchaseCashReq = new HttpRequestMessage(HttpMethod.Post, "/api/purchases");
+        purchaseCashReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        purchaseCashReq.Headers.Add(BranchContextMiddleware.HeaderName, cc1Id.ToString());
+        purchaseCashReq.Content = JsonContent.Create(new StockInCommand(
+            _productId, 2, 1000m, null, "Test Supplier", null, null,
+            new DateOnly(2026, 12, 15), "SUP-1", null));
+        var purchaseCashResp = await _client.SendAsync(purchaseCashReq);
+        purchaseCashResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await purchaseCashResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("non_inventory_location_not_allowed");
+
+        var txToCashReq = new HttpRequestMessage(HttpMethod.Post, "/api/inventory/transfers");
+        txToCashReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        txToCashReq.Headers.Add(BranchContextMiddleware.HeaderName, _shopB01Id.ToString());
+        txToCashReq.Content = JsonContent.Create(new TransferOutCommand(cc1Id, _productId, 1));
+        var txToCashResp = await _client.SendAsync(txToCashReq);
+        txToCashResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await txToCashResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("non_inventory_location_not_allowed");
+
+        // 4. Disabling HoldsInventory fails with 422 location_holds_inventory_in_use while stock or pending transfers exist
+        var annexTypeReq = new HttpRequestMessage(HttpMethod.Post, "/api/location-types");
+        annexTypeReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        annexTypeReq.Content = JsonContent.Create(new
+        {
+            code = "AnnexStore",
+            name = "Stock Annex",
+            maintainsCashBalance = true,
+            holdsInventory = true
+        });
+        var annexTypeResp = await _client.SendAsync(annexTypeReq);
+        annexTypeResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var annexTypeId = (await annexTypeResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        var an1Resp = await _client.SendAsync(new HttpRequestMessage(HttpMethod.Post, "/api/branches")
+        {
+            Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
+            Content = JsonContent.Create(new { code = "AN1", name = "Annex 1", locationTypeId = annexTypeId })
+        });
+        an1Resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var an1Id = (await an1Resp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        var an1AdjReq = new HttpRequestMessage(HttpMethod.Post, "/api/inventory/adjustments");
+        an1AdjReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        an1AdjReq.Headers.Add(BranchContextMiddleware.HeaderName, an1Id.ToString());
+        an1AdjReq.Content = JsonContent.Create(new AdjustStockCommand(_productId, 2, "Annex stock"));
+        (await _client.SendAsync(an1AdjReq)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Fail disabling via location-type update while stock > 0
+        var disableViaTypeReq = new HttpRequestMessage(HttpMethod.Put, $"/api/location-types/{annexTypeId}");
+        disableViaTypeReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        disableViaTypeReq.Content = JsonContent.Create(new
+        {
+            name = "Stock Annex",
+            maintainsCashBalance = true,
+            holdsInventory = false,
+            isActive = true
+        });
+        var disableViaTypeResp = await _client.SendAsync(disableViaTypeReq);
+        disableViaTypeResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await disableViaTypeResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("location_holds_inventory_in_use");
+
+        // Fail disabling via branch location-type switch while stock > 0
+        var switchToCashReq = new HttpRequestMessage(HttpMethod.Patch, $"/api/branches/{an1Id}");
+        switchToCashReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        switchToCashReq.Content = JsonContent.Create(new
+        {
+            name = "Annex 1",
+            isActive = true,
+            locationTypeId = cashTypeId
+        });
+        var switchToCashResp = await _client.SendAsync(switchToCashReq);
+        switchToCashResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await switchToCashResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("location_holds_inventory_in_use");
+
+        // Dispatch all 2 units out of AN1 -> StockQty hits 0, but InTransit transfer still blocks disabling HoldsInventory
+        var txOutAllReq = new HttpRequestMessage(HttpMethod.Post, "/api/inventory/transfers");
+        txOutAllReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        txOutAllReq.Headers.Add(BranchContextMiddleware.HeaderName, an1Id.ToString());
+        txOutAllReq.Content = JsonContent.Create(new TransferOutCommand(_shopB01Id, _productId, 2));
+        (await _client.SendAsync(txOutAllReq)).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var disableDuringTransferResp = await _client.SendAsync(new HttpRequestMessage(HttpMethod.Put, $"/api/location-types/{annexTypeId}")
+        {
+            Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
+            Content = JsonContent.Create(new { name = "Stock Annex", maintainsCashBalance = true, holdsInventory = false, isActive = true })
+        });
+        disableDuringTransferResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await disableDuringTransferResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("location_holds_inventory_in_use");
+
+        // 5. Deactivate custom type, then edit branch profile with the same unchanged type -> succeeds cleanly
+        var deactivateTypeReq = new HttpRequestMessage(HttpMethod.Put, $"/api/location-types/{annexTypeId}");
+        deactivateTypeReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        deactivateTypeReq.Content = JsonContent.Create(new
+        {
+            name = "Stock Annex",
+            maintainsCashBalance = true,
+            holdsInventory = true,
+            isActive = false
+        });
+        (await _client.SendAsync(deactivateTypeReq)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var editBranchSameInactiveTypeReq = new HttpRequestMessage(HttpMethod.Patch, $"/api/branches/{an1Id}");
+        editBranchSameInactiveTypeReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        editBranchSameInactiveTypeReq.Content = JsonContent.Create(new
+        {
+            name = "Annex 1 Renamed",
+            isActive = true,
+            locationTypeId = annexTypeId
+        });
+        (await _client.SendAsync(editBranchSameInactiveTypeReq)).StatusCode.Should().Be(HttpStatusCode.NoContent);
     }
 
     private async Task<Guid> CreateLocationAsync(string token, string code, string name, string locationType)

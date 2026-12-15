@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { ApprovalsAdminComponent } from './approvals-admin.component';
 import { ApprovalsClient, BranchesClient } from '../../core/api/generated-client';
 import type { ApprovalRequestDto, FileResponse } from '../../core/api/generated-client';
@@ -33,7 +33,8 @@ describe('ApprovalsAdminComponent', () => {
       requestedValue: 850,
       baselineValue: 500,
       requestReason: 'Bundle discount',
-      decision: 'Pending'
+      decision: 'Pending',
+      rowVersion: 11
     },
     {
       id: 'app-2',
@@ -46,7 +47,8 @@ describe('ApprovalsAdminComponent', () => {
       requesterUserId: 'owner-1',
       requesterDisplayName: 'Owner A',
       requestedAt: new Date('2026-12-15T09:00:00Z'),
-      decision: 'Pending'
+      decision: 'Pending',
+      rowVersion: 22
     }
   ];
 
@@ -134,7 +136,8 @@ describe('ApprovalsAdminComponent', () => {
 
     expect(approvalsClient.approve).toHaveBeenCalledWith('app-1', {
       comment: 'Approved after receipt check',
-      isOffline: false
+      isOffline: false,
+      expectedRowVersion: 11
     });
 
     // Cancel own pending request
@@ -144,13 +147,28 @@ describe('ApprovalsAdminComponent', () => {
     });
   });
 
-  it('submits a new approval request from the modal', async () => {
+  it('submits numeric values entered and cleared via rendered modal inputs without trim errors', async () => {
     fixture.detectChanges();
     component.openCreateModal();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    const reqInput = compiled.querySelector('#newRequestedValue') as HTMLInputElement;
+    const baseInput = compiled.querySelector('#newBaselineValue') as HTMLInputElement;
+
+    reqInput.value = '725.5';
+    reqInput.dispatchEvent(new Event('input'));
+
+    baseInput.value = '500';
+    baseInput.dispatchEvent(new Event('input'));
+    baseInput.value = '';
+    baseInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
     component.newOperationType.set('NoBillReturn');
     component.newEntityType.set('SaleReturn');
     component.newEntityId.set('RET-10');
-    component.newRequestedValue.set('450');
     component.newReason.set('Missing receipt');
 
     await component.submitCreateRequest();
@@ -160,9 +178,53 @@ describe('ApprovalsAdminComponent', () => {
         operationType: 'NoBillReturn',
         entityType: 'SaleReturn',
         entityId: 'RET-10',
-        requestedValue: 450,
+        requestedValue: 725.5,
+        baselineValue: undefined,
         requestReason: 'Missing receipt'
       })
     );
+  });
+
+  it('paginates approval list and ignores out-of-order stale filter responses', async () => {
+    vi.spyOn(approvalsClient, 'list').mockReturnValue(
+      of({ items: mockApprovals, totalCount: 65, page: 1, pageSize: 50 })
+    );
+    fixture.detectChanges();
+    await component.loadApprovals();
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(component.totalPages()).toBe(2);
+    expect(compiled.querySelector('.pagination-bar')?.textContent).toContain('Page 1 of 2');
+
+    const nextBtn = compiled.querySelector('.btn-next-page') as HTMLButtonElement;
+    nextBtn.click();
+    await fixture.whenStable();
+    expect(approvalsClient.list).toHaveBeenLastCalledWith('Pending', undefined, undefined, 2, 50);
+
+    // Out-of-order response guard: older slower Pending request resolves after newer Approved request
+    const staleSubject = new Subject<any>();
+    const listSpy = vi.spyOn(approvalsClient, 'list');
+    listSpy.mockClear();
+    listSpy
+      .mockReturnValueOnce(staleSubject.asObservable())
+      .mockReturnValueOnce(of({
+        items: [{ ...mockApprovals[0], id: 'fresh-approved', decision: 'Approved' }],
+        totalCount: 1,
+        page: 1,
+        pageSize: 50
+      }));
+
+    component.setDecisionFilter('Pending');
+    component.setDecisionFilter('Approved');
+    expect(listSpy).toHaveBeenCalledTimes(2);
+    await Promise.resolve();
+
+    // Emit stale response late -> must not overwrite fresh Approved result
+    staleSubject.next({ items: [{ ...mockApprovals[1], id: 'stale-pending' }], totalCount: 1, page: 1, pageSize: 50 });
+    staleSubject.complete();
+    await Promise.resolve();
+
+    expect(component.approvals().map(a => a.id)).toEqual(['fresh-approved']);
   });
 });

@@ -4,6 +4,7 @@ using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Customers;
 using Muhaasib.Application.Inventory;
 using Muhaasib.Application.Platform;
+using Muhaasib.Application.Tenancy.LocationTypes;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Sales;
@@ -94,10 +95,11 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
             await _creditLimitChecker.CheckAsync(customerId.Value, newCreditAmount, ct);
         }
 
-        var branch = await _db.Set<Muhaasib.Domain.Tenancy.Branch>().AsNoTracking().FirstAsync(b => b.Id == branchId, ct);
+        var branchCaps = await LocationTypeResolver.LoadAuthoritativeCapabilitiesAsync(_db, _scope.TenantId, branchId, ct);
+        var branch = branchCaps.Branch;
         if (!branch.IsActive)
             throw new DomainValidationException("branch_inactive", $"Location '{branch.Code}' is inactive.");
-        if (!branch.MaintainsCashBalance)
+        if (!branchCaps.MaintainsCashBalance)
             throw new DomainValidationException(
                 "non_shop_location_not_allowed",
                 $"Location '{branch.Name}' ({branch.LocationType}) does not support retail POS checkout.");

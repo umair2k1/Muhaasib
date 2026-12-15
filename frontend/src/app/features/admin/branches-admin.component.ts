@@ -88,6 +88,7 @@ export class BranchesAdminComponent implements OnInit {
   readonly typeHoldsInventory = signal<boolean>(true);
   readonly typeIsActive = signal<boolean>(true);
   readonly editingTypeIsShop = signal<boolean>(false);
+  readonly editingTypeIsBuiltIn = signal<boolean>(false);
 
   ngOnInit(): void {
     this.loadBranches();
@@ -215,6 +216,7 @@ export class BranchesAdminComponent implements OnInit {
   openCreateTypeModal(): void {
     this.editingTypeId.set(null);
     this.editingTypeIsShop.set(false);
+    this.editingTypeIsBuiltIn.set(false);
     this.typeCode.set('');
     this.typeName.set('');
     this.typeMaintainsCash.set(false);
@@ -227,12 +229,22 @@ export class BranchesAdminComponent implements OnInit {
     if (!lt.id) return;
     this.editingTypeId.set(lt.id);
     this.editingTypeIsShop.set(lt.isBuiltIn && lt.code.toLowerCase() === 'shop');
+    this.editingTypeIsBuiltIn.set(lt.isBuiltIn);
     this.typeCode.set(lt.code);
     this.typeName.set(lt.name);
     this.typeMaintainsCash.set(lt.maintainsCashBalance);
     this.typeHoldsInventory.set(lt.holdsInventory);
     this.typeIsActive.set(lt.isActive);
     this.isTypeModalOpen.set(true);
+  }
+
+  formatCapabilities(b: BranchItem): string {
+    const hasCash = b.maintainsCashBalance !== false;
+    const hasStock = b.holdsInventory !== false;
+    if (hasCash && hasStock) return 'POS Cash + Stock';
+    if (hasCash) return 'POS Cash Only (No Stock)';
+    if (hasStock) return 'Stock Only (No Retail POS)';
+    return 'No Cash or Stock';
   }
 
   closeTypeModal(): void {

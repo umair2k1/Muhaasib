@@ -45,6 +45,13 @@ public class CreateApprovalRequestHandler : IRequestHandler<CreateApprovalReques
                 "Approval requests for online-only operations cannot be processed as offline sync.");
         }
 
+        if (string.IsNullOrWhiteSpace(_clientContext.DeviceId))
+        {
+            throw new DomainValidationException(
+                "device_id_required",
+                "A non-empty X-Device-Id header is required to create an approval request.");
+        }
+
         var branchId = request.BranchId ?? _branchContext.CurrentBranchId;
         if (branchId.HasValue)
         {

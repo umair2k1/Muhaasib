@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.Platform;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Identity;
@@ -16,19 +17,25 @@ public class AdminResetPasswordHandler : IRequestHandler<AdminResetPasswordComma
     private readonly IPasswordHasher _hasher;
     private readonly IAuditWriter _audit;
     private readonly IMemoryCache _cache;
+    private readonly TokenVersionCacheCoordinator? _tokenVersionCoordinator;
+    private readonly TransactionPostCommitContext? _postCommit;
 
     public AdminResetPasswordHandler(
         IAppDbContext db,
         IAccessScope scope,
         IPasswordHasher hasher,
         IAuditWriter audit,
-        IMemoryCache cache)
+        IMemoryCache cache,
+        TokenVersionCacheCoordinator? tokenVersionCoordinator = null,
+        TransactionPostCommitContext? postCommit = null)
     {
         _db = db;
         _scope = scope;
         _hasher = hasher;
         _audit = audit;
         _cache = cache;
+        _tokenVersionCoordinator = tokenVersionCoordinator;
+        _postCommit = postCommit;
     }
 
     public async Task Handle(AdminResetPasswordCommand request, CancellationToken ct)
@@ -38,27 +45,25 @@ public class AdminResetPasswordHandler : IRequestHandler<AdminResetPasswordComma
         if (targetUser is null)
             throw new DomainException("user_not_found", "The specified user does not exist in this tenant.");
 
-        // Rule: Owner accounts may only be reset by another Owner (verified via Role.IsOwner, not AllBranches)
-        var targetIsOwner = await (
+        // Rule: Owner accounts may only be reset by another Owner (verified via Role.IsOwner with tenant-wide assignment)
+        var ownerAssignments = await (
             from a in _db.Set<UserRoleAssignment>().IgnoreQueryFilters()
             join r in _db.Set<Role>().IgnoreQueryFilters() on a.RoleId equals r.Id
-            where a.UserId == targetUser.Id && r.TenantId == _scope.TenantId && r.IsOwner
-            select r.Id
-        ).AnyAsync(ct);
+            join b in _db.Set<Branch>().IgnoreQueryFilters() on a.BranchId equals b.Id into branchGroup
+            from b in branchGroup.DefaultIfEmpty()
+            where (a.UserId == targetUser.Id || a.UserId == _scope.UserId) && r.TenantId == _scope.TenantId && r.IsOwner
+            select new { a.UserId, BranchId = (Guid?)b.Id }
+        ).ToListAsync(ct);
 
-        var callerIsOwner = await (
-            from a in _db.Set<UserRoleAssignment>().IgnoreQueryFilters()
-            join r in _db.Set<Role>().IgnoreQueryFilters() on a.RoleId equals r.Id
-            where a.UserId == _scope.UserId && r.TenantId == _scope.TenantId && r.IsOwner
-            select r.Id
-        ).AnyAsync(ct);
+        var targetIsOwner = ownerAssignments.Any(x => x.UserId == targetUser.Id && x.BranchId == null);
+        var callerIsOwner = ownerAssignments.Any(x => x.UserId == _scope.UserId && x.BranchId == null);
 
         if (targetIsOwner && !callerIsOwner)
             throw new DomainException("forbidden", "Only an Owner can reset an Owner account password.");
 
         targetUser.ChangePasswordHash(_hasher.Hash(request.NewTemporaryPassword));
         targetUser.BumpTokenVersion();
-        _cache.Remove($"token_version:{targetUser.Id}");
+        TokenVersionCacheCoordinator.InvalidateAfterCommit(_postCommit, _tokenVersionCoordinator, _cache, targetUser.Id);
 
         // Revoke all refresh tokens for target user
         var tokens = await _db.Set<RefreshToken>().IgnoreQueryFilters()

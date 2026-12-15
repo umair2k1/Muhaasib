@@ -18,6 +18,7 @@ internal static class ApprovalDecisionHelper
         bool approve,
         string? comment,
         bool isOfflineBody,
+        uint? expectedRowVersion,
         CancellationToken ct)
     {
         if (isOfflineBody || clientContext.IsOfflineSync)
@@ -27,10 +28,24 @@ internal static class ApprovalDecisionHelper
                 "Owner approval decisions are online-only and cannot execute offline.");
         }
 
+        if (string.IsNullOrWhiteSpace(clientContext.DeviceId))
+        {
+            throw new DomainValidationException(
+                "device_id_required",
+                "A non-empty X-Device-Id header is required to decide an approval request.");
+        }
+
         var entity = await db.Set<ApprovalRequest>()
             .FirstOrDefaultAsync(x => x.Id == approvalRequestId && x.TenantId == scope.TenantId, ct);
         if (entity is null)
             throw new DomainValidationException("approval_not_found", $"Approval request '{approvalRequestId}' was not found.");
+
+        if (expectedRowVersion.HasValue && entity.RowVersion != expectedRowVersion.Value)
+        {
+            throw new DomainValidationException(
+                "approval_stale_state",
+                "This approval request was modified or replaced since you opened it. Please reload and review again.");
+        }
 
         var decidedAt = clock.UtcNow;
         if (approve)

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Identity;
+using Muhaasib.Domain.Tenancy;
 
 namespace Muhaasib.Application.Identity;
 
@@ -21,11 +22,14 @@ internal static class UserAccessLoader
         var assignedRoles = await (
             from a in db.Set<UserRoleAssignment>().IgnoreQueryFilters()
             join r in db.Set<Role>().IgnoreQueryFilters() on a.RoleId equals r.Id
+            join b in db.Set<Branch>().IgnoreQueryFilters() on a.BranchId equals b.Id into branchGroup
+            from b in branchGroup.DefaultIfEmpty()
             where a.UserId == userId && r.TenantId == tenantId
-            select new { r.Id, r.IsOwner }
+            select new { r.Id, r.IsOwner, BranchId = (Guid?)b.Id }
         ).Distinct().ToListAsync(ct);
 
-        var isOwner = assignedRoles.Any(r => r.IsOwner);
+        // Only tenant-wide Owner assignments (branch_id IS NULL) confer Owner authority; legacy branch-scoped assignments do not escalate.
+        var isOwner = assignedRoles.Any(r => r.IsOwner && r.BranchId == null);
         // Requirements §4.3: Both Owners and Workers have cross-shop access across all locations.
         var allBranches = assignedRoles.Count > 0;
 

@@ -2,6 +2,8 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Behaviors;
+using Muhaasib.Application.Common;
 using Muhaasib.Application.Platform;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Identity;
@@ -15,19 +17,25 @@ public class UpdateRoleHandler : IRequestHandler<UpdateRoleCommand>
     private readonly IPermissionChecker _permissionChecker;
     private readonly IMemoryCache _cache;
     private readonly IAuditWriter _audit;
+    private readonly TokenVersionCacheCoordinator? _tokenVersionCoordinator;
+    private readonly TransactionPostCommitContext? _postCommit;
 
     public UpdateRoleHandler(
         IAppDbContext db,
         IAccessScope scope,
         IPermissionChecker permissionChecker,
         IMemoryCache cache,
-        IAuditWriter audit)
+        IAuditWriter audit,
+        TokenVersionCacheCoordinator? tokenVersionCoordinator = null,
+        TransactionPostCommitContext? postCommit = null)
     {
         _db = db;
         _scope = scope;
         _permissionChecker = permissionChecker;
         _cache = cache;
         _audit = audit;
+        _tokenVersionCoordinator = tokenVersionCoordinator;
+        _postCommit = postCommit;
     }
 
     public async Task Handle(UpdateRoleCommand request, CancellationToken ct)
@@ -92,7 +100,7 @@ public class UpdateRoleHandler : IRequestHandler<UpdateRoleCommand>
             foreach (var user in affectedUsers)
             {
                 user.BumpTokenVersion();
-                _cache.Remove($"token_version:{user.Id}");
+                TokenVersionCacheCoordinator.InvalidateAfterCommit(_postCommit, _tokenVersionCoordinator, _cache, user.Id);
             }
         }
 
@@ -110,6 +118,14 @@ public class UpdateRoleHandler : IRequestHandler<UpdateRoleCommand>
             },
             ct: ct);
 
-        await _db.SaveChangesAsync(ct);
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (PersistenceExceptionHelper.IsUniqueViolation(ex, "ux_roles_tenant_lower_name"))
+        {
+            throw new DomainValidationException("role_name_taken",
+                $"A role named '{trimmedName}' already exists.");
+        }
     }
 }

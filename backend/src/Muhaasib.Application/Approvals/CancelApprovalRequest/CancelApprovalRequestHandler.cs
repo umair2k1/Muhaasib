@@ -12,17 +12,20 @@ public class CancelApprovalRequestHandler : IRequestHandler<CancelApprovalReques
     private readonly IAppDbContext _db;
     private readonly IAccessScope _scope;
     private readonly IBusinessClock _clock;
+    private readonly IClientRequestContext _clientContext;
     private readonly IAuditWriter _audit;
 
     public CancelApprovalRequestHandler(
         IAppDbContext db,
         IAccessScope scope,
         IBusinessClock clock,
+        IClientRequestContext clientContext,
         IAuditWriter audit)
     {
         _db = db;
         _scope = scope;
         _clock = clock;
+        _clientContext = clientContext;
         _audit = audit;
     }
 
@@ -31,12 +34,20 @@ public class CancelApprovalRequestHandler : IRequestHandler<CancelApprovalReques
         if (!_scope.IsAuthenticated)
             throw new DomainException("unauthenticated", "Authentication is required.");
 
+        if (string.IsNullOrWhiteSpace(_clientContext.DeviceId))
+        {
+            throw new DomainValidationException(
+                "device_id_required",
+                "A non-empty X-Device-Id header is required to cancel an approval request.");
+        }
+
         var entity = await _db.Set<ApprovalRequest>()
             .FirstOrDefaultAsync(x => x.Id == request.Id && x.TenantId == _scope.TenantId, ct);
         if (entity is null)
             throw new DomainValidationException("approval_not_found", $"Approval request '{request.Id}' was not found.");
 
-        entity.Cancel(_scope.UserId, _clock.UtcNow, request.Comment);
+        var cancelledDeviceId = _clientContext.DeviceId.Trim();
+        entity.Cancel(_scope.UserId, cancelledDeviceId, _clock.UtcNow, request.Comment);
 
         await _audit.WriteAsync(
             branchId: entity.BranchId,
@@ -49,6 +60,8 @@ public class CancelApprovalRequestHandler : IRequestHandler<CancelApprovalReques
                 entity.EntityType,
                 entity.EntityId,
                 entity.RequesterUserId,
+                entity.RequesterDeviceId,
+                CancelledDeviceId = cancelledDeviceId,
                 entity.Decision,
                 entity.DecidedAt,
                 entity.DecisionComment

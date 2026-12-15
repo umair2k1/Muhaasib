@@ -73,10 +73,12 @@
             <td class="text-center col-actions">
               @if (r.isOwner) {
               <span class="text-xs text-muted">Fixed Full Access</span>
-              } @else {
+              } @else if (authStore.isOwner()) {
               <button type="button" class="btn btn-sm btn-outline btn-edit-role" (click)="openEditModal(r)">
                 Edit Matrix
               </button>
+              } @else {
+              <span class="text-xs text-muted">Owner Only</span>
               }
             </td>
           </tr>

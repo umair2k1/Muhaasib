@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Common;
 using Muhaasib.Application.Platform;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Tenancy;
@@ -69,7 +70,16 @@ public class CreateLocationTypeHandler : IRequestHandler<CreateLocationTypeComma
             },
             ct: ct);
 
-        await _db.SaveChangesAsync(ct);
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (PersistenceExceptionHelper.IsUniqueViolation(
+            ex, "ux_location_types_tenant_code", "ux_location_types_tenant_lower_code"))
+        {
+            throw new DomainValidationException("location_type_code_taken",
+                $"Location type code '{normalizedCode}' already exists.");
+        }
         return def.Id;
     }
 }

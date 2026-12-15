@@ -5,6 +5,7 @@ using Muhaasib.Application.Customers;
 using Muhaasib.Application.Inventory;
 using Muhaasib.Application.Platform;
 using Muhaasib.Application.Sales.Checkout;
+using Muhaasib.Application.Tenancy.LocationTypes;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Sales;
@@ -95,11 +96,11 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
         // Step 5: reserve new tax invoice number
         var now = _clock.UtcNow;
         var businessDate = _clock.BusinessDate;
-        var branch = await _db.Set<Muhaasib.Domain.Tenancy.Branch>().AsNoTracking()
-            .FirstAsync(b => b.Id == branchId, ct);
+        var branchCaps = await LocationTypeResolver.LoadAuthoritativeCapabilitiesAsync(_db, _scope.TenantId, branchId, ct);
+        var branch = branchCaps.Branch;
         if (!branch.IsActive)
             throw new DomainValidationException("branch_inactive", $"Location '{branch.Code}' is inactive.");
-        if (!branch.MaintainsCashBalance)
+        if (!branchCaps.MaintainsCashBalance)
             throw new DomainValidationException(
                 "non_shop_location_not_allowed",
                 $"Location '{branch.Name}' ({branch.LocationType}) does not support retail POS checkout.");

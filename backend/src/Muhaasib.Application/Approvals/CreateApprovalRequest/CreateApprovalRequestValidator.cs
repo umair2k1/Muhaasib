@@ -1,15 +1,49 @@
+using System.Text.Json;
 using FluentValidation;
+using Muhaasib.Domain.Common;
 
 namespace Muhaasib.Application.Approvals.CreateApprovalRequest;
 
 public class CreateApprovalRequestValidator : AbstractValidator<CreateApprovalRequestCommand>
 {
+    private const decimal MaxNumeric18Scale2 = 9_999_999_999_999_999.99m;
+
     public CreateApprovalRequestValidator()
     {
         RuleFor(x => x.OperationType).NotEmpty().MaximumLength(80);
         RuleFor(x => x.EntityType).NotEmpty().MaximumLength(80);
-        RuleFor(x => x.EntityId).MaximumLength(120);
+        RuleFor(x => x.EntityId).MaximumLength(100);
+        RuleFor(x => x.RequestedValue)
+            .Must(BeWithinNumeric18Scale2)
+            .WithMessage("RequestedValue exceeds the supported numeric(18,2) range.");
+        RuleFor(x => x.BaselineValue)
+            .Must(BeWithinNumeric18Scale2)
+            .WithMessage("BaselineValue exceeds the supported numeric(18,2) range.");
         RuleFor(x => x.RequestReason).MaximumLength(500);
-        RuleFor(x => x.MetadataJson).MaximumLength(4000);
+        RuleFor(x => x.MetadataJson)
+            .MaximumLength(4000)
+            .Must(BeValidJsonOrEmpty)
+            .WithMessage("MetadataJson must be valid JSON.");
+    }
+
+    private static bool BeWithinNumeric18Scale2(decimal? value)
+    {
+        if (!value.HasValue) return true;
+        var rounded = Money.Round2(value.Value);
+        return Math.Abs(rounded) <= MaxNumeric18Scale2;
+    }
+
+    private static bool BeValidJsonOrEmpty(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return true;
+        try
+        {
+            using var _ = JsonDocument.Parse(json);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 }

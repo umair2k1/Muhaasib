@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Identity;
+using Muhaasib.Domain.Tenancy;
 
 namespace Muhaasib.Application.Behaviors;
 
@@ -35,16 +36,19 @@ public class LiveDbPermissionBehavior<TRequest, TResponse> : IPipelineBehavior<T
         var assignedRoles = await (
             from a in _db.Set<UserRoleAssignment>().IgnoreQueryFilters()
             join r in _db.Set<Role>().IgnoreQueryFilters() on a.RoleId equals r.Id
+            join b in _db.Set<Branch>().IgnoreQueryFilters() on a.BranchId equals b.Id into branchGroup
+            from b in branchGroup.DefaultIfEmpty()
             where a.UserId == _scope.UserId && r.TenantId == _scope.TenantId
-            select new { r.Id, r.IsOwner }
+            select new { r.Id, r.IsOwner, BranchId = (Guid?)b.Id }
         ).Distinct().ToListAsync(cancellationToken);
 
-        if (requiresOwner && !assignedRoles.Any(r => r.IsOwner))
+        var isLiveOwner = assignedRoles.Any(r => r.IsOwner && r.BranchId == null);
+        if (requiresOwner && !isLiveOwner)
         {
             throw new DomainException("forbidden", "Missing required Owner role (live check).");
         }
 
-        if (highImpact is not null)
+        if (highImpact is not null && !isLiveOwner)
         {
             var roleIds = assignedRoles.Select(r => r.Id).ToList();
             var hasLivePermission = await _db.Set<RolePermission>().IgnoreQueryFilters()

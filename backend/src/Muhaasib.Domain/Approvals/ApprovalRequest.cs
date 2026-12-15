@@ -53,6 +53,8 @@ public class ApprovalRequest
             throw new ArgumentException("OperationType is required.", nameof(operationType));
         if (string.IsNullOrWhiteSpace(entityType))
             throw new ArgumentException("EntityType is required.", nameof(entityType));
+        if (string.IsNullOrWhiteSpace(requesterDeviceId))
+            throw new DomainValidationException("device_id_required", "A non-empty device identifier is required for approval requests.");
 
         return new ApprovalRequest
         {
@@ -63,7 +65,7 @@ public class ApprovalRequest
             EntityType = entityType.Trim(),
             EntityId = string.IsNullOrWhiteSpace(entityId) ? null : entityId.Trim(),
             RequesterUserId = requesterUserId,
-            RequesterDeviceId = string.IsNullOrWhiteSpace(requesterDeviceId) ? null : requesterDeviceId.Trim(),
+            RequesterDeviceId = requesterDeviceId.Trim(),
             RequestedAt = requestedAt,
             RequestedValue = requestedValue.HasValue ? Money.Round2(requestedValue.Value) : null,
             BaselineValue = baselineValue.HasValue ? Money.Round2(baselineValue.Value) : null,
@@ -93,6 +95,27 @@ public class ApprovalRequest
         DateTimeOffset? decidedAt,
         string? decisionComment)
     {
+        if (!ApprovalDecision.IsValid(decision))
+            throw new DomainValidationException("invalid_approval_record", $"Invalid approval decision '{decision}'.");
+
+        if (decision == ApprovalDecision.Pending)
+        {
+            if (approverUserId.HasValue || decidedAt.HasValue)
+                throw new DomainValidationException("invalid_approval_record", "Pending approval requests cannot have an approver or decision timestamp.");
+        }
+        else if (decision is ApprovalDecision.Approved or ApprovalDecision.Rejected)
+        {
+            if (!approverUserId.HasValue || approverUserId.Value == Guid.Empty || !decidedAt.HasValue)
+                throw new DomainValidationException("invalid_approval_record", $"'{decision}' approval requests must retain an approver user and decision timestamp.");
+            if (approverUserId.Value == requesterUserId)
+                throw new DomainValidationException("invalid_approval_record", "Approver cannot match requester on an approval record.");
+        }
+        else if (decision == ApprovalDecision.Cancelled)
+        {
+            if (approverUserId.HasValue || !decidedAt.HasValue)
+                throw new DomainValidationException("invalid_approval_record", "Cancelled approval requests must retain a decision timestamp without an approver.");
+        }
+
         return new ApprovalRequest
         {
             Id = id,
@@ -118,37 +141,39 @@ public class ApprovalRequest
 
     public void Approve(Guid approverUserId, string? approverDeviceId, DateTimeOffset decidedAt, string? comment = null)
     {
-        EnsureCanDecide(approverUserId);
+        EnsureCanDecide(approverUserId, approverDeviceId);
         Decision = ApprovalDecision.Approved;
         ApproverUserId = approverUserId;
-        ApproverDeviceId = string.IsNullOrWhiteSpace(approverDeviceId) ? null : approverDeviceId.Trim();
+        ApproverDeviceId = approverDeviceId!.Trim();
         DecidedAt = decidedAt;
         DecisionComment = string.IsNullOrWhiteSpace(comment) ? null : comment.Trim();
     }
 
     public void Reject(Guid approverUserId, string? approverDeviceId, DateTimeOffset decidedAt, string? comment = null)
     {
-        EnsureCanDecide(approverUserId);
+        EnsureCanDecide(approverUserId, approverDeviceId);
         Decision = ApprovalDecision.Rejected;
         ApproverUserId = approverUserId;
-        ApproverDeviceId = string.IsNullOrWhiteSpace(approverDeviceId) ? null : approverDeviceId.Trim();
+        ApproverDeviceId = approverDeviceId!.Trim();
         DecidedAt = decidedAt;
         DecisionComment = string.IsNullOrWhiteSpace(comment) ? null : comment.Trim();
     }
 
-    public void Cancel(Guid actorUserId, DateTimeOffset decidedAt, string? comment = null)
+    public void Cancel(Guid actorUserId, string? actorDeviceId, DateTimeOffset decidedAt, string? comment = null)
     {
         if (Decision != ApprovalDecision.Pending)
             throw new DomainValidationException("approval_not_pending", $"Approval request is already '{Decision}'.");
         if (actorUserId == Guid.Empty || actorUserId != RequesterUserId)
             throw new DomainException("forbidden", "Only the original requester can cancel a pending approval request.");
+        if (string.IsNullOrWhiteSpace(actorDeviceId))
+            throw new DomainValidationException("device_id_required", "A non-empty device identifier is required to cancel an approval request.");
 
         Decision = ApprovalDecision.Cancelled;
         DecidedAt = decidedAt;
         DecisionComment = string.IsNullOrWhiteSpace(comment) ? null : comment.Trim();
     }
 
-    private void EnsureCanDecide(Guid approverUserId)
+    private void EnsureCanDecide(Guid approverUserId, string? approverDeviceId)
     {
         if (approverUserId == Guid.Empty)
             throw new ArgumentException("ApproverUserId is required.", nameof(approverUserId));
@@ -156,5 +181,7 @@ public class ApprovalRequest
             throw new DomainValidationException("approval_not_pending", $"Approval request is already '{Decision}'.");
         if (approverUserId == RequesterUserId)
             throw new DomainValidationException("self_approval_not_allowed", "Requester cannot approve or reject their own approval request.");
+        if (string.IsNullOrWhiteSpace(approverDeviceId))
+            throw new DomainValidationException("device_id_required", "A non-empty device identifier is required to decide an approval request.");
     }
 }

@@ -1,7 +1,7 @@
 namespace Muhaasib.Application.Platform.BackupExport;
 
 public record TenantBackupDto(
-    string SchemaVersion, // "1.0" - bump this any time the backup shape changes incompatibly
+    string SchemaVersion, // "2.0" - bump this any time the backup shape changes incompatibly
     DateTimeOffset ExportedAt,
     Guid TenantId,
     object Tenant, object[] Branches, object[] Settings,
@@ -13,5 +13,6 @@ public record TenantBackupDto(
     object[] SupplierReturns, object[] SupplierReturnItems,
     object[] Expenses,
     object[] Liabilities, object[] LiabilityPayments,
-    object[]? LocationTypes = null, object[]? ApprovalRequests = null, object[]? InvoiceSequences = null
+    object[]? LocationTypes = null, object[]? ApprovalRequests = null, object[]? InvoiceSequences = null,
+    object[]? InventoryTransfers = null, object[]? ImportBatches = null
 );

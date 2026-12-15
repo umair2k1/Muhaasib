@@ -7,6 +7,7 @@ import { branchContextInterceptor } from './core/interceptors/branch-context.int
 import { authInterceptor } from './core/interceptors/auth.interceptor';
 import { idempotencyInterceptor } from './core/interceptors/idempotency.interceptor';
 import { correlationIdInterceptor } from './core/interceptors/correlation-id.interceptor';
+import { deviceIdInterceptor } from './core/interceptors/device-id.interceptor';
 import { silentRefreshInitializer } from './core/auth/silent-refresh';
 import { routes } from './app.routes';
 
@@ -14,7 +15,7 @@ export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
     provideRouter(routes),
-    provideApiConfig(withInterceptors([branchContextInterceptor, idempotencyInterceptor, authInterceptor, correlationIdInterceptor])),
+    provideApiConfig(withInterceptors([branchContextInterceptor, deviceIdInterceptor, idempotencyInterceptor, authInterceptor, correlationIdInterceptor])),
     provideAppInitializer(() => silentRefreshInitializer()()),
     provideServiceWorker('ngsw-worker.js', {
       enabled: !isDevMode(),

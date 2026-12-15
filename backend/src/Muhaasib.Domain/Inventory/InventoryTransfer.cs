@@ -48,6 +48,37 @@ public class InventoryTransfer
         };
     }
 
+    public static InventoryTransfer Rehydrate(
+        Guid id,
+        Guid tenantId,
+        Guid fromBranchId,
+        Guid toBranchId,
+        Guid productId,
+        int qty,
+        string status,
+        Guid[]? imeiIds,
+        Guid createdBy,
+        DateTimeOffset createdAt,
+        Guid? receivedBy,
+        DateTimeOffset? receivedAt)
+    {
+        return new InventoryTransfer
+        {
+            Id = id,
+            TenantId = tenantId,
+            FromBranchId = fromBranchId,
+            ToBranchId = toBranchId,
+            ProductId = productId,
+            Qty = qty,
+            Status = status,
+            ImeiIds = imeiIds,
+            CreatedBy = createdBy,
+            CreatedAt = createdAt,
+            ReceivedBy = receivedBy,
+            ReceivedAt = receivedAt
+        };
+    }
+
     public void MarkReceived(Guid receivedBy, DateTimeOffset? receivedAt = null)
     {
         if (Status == TransferStatus.Received)

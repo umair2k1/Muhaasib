@@ -18,10 +18,11 @@ public class LocationTypesController : ControllerBase
         => Ok(await _mediator.Send(new GetLocationTypesQuery(includeInactive), ct));
 
     [HttpPost]
-    public async Task<IActionResult> Create([FromBody] CreateLocationTypeCommand command, CancellationToken ct)
+    [ProducesResponseType(typeof(LocationTypeCreatedDto), StatusCodes.Status201Created)]
+    public async Task<ActionResult<LocationTypeCreatedDto>> Create([FromBody] CreateLocationTypeCommand command, CancellationToken ct)
     {
         var id = await _mediator.Send(command, ct);
-        return Created($"/api/location-types/{id}", new { id });
+        return Created($"/api/location-types/{id}", new LocationTypeCreatedDto(id));
     }
 
     [HttpPut("{id:guid}")]
@@ -33,6 +34,8 @@ public class LocationTypesController : ControllerBase
         return NoContent();
     }
 }
+
+public record LocationTypeCreatedDto(Guid Id);
 
 public record UpdateLocationTypeBody(
     string Name,

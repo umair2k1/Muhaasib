@@ -61,7 +61,7 @@
               <span class="badge">{{ b.locationType || 'Shop' }}</span>
             </td>
             <td class="col-capabilities text-xs">
-              {{ b.maintainsCashBalance !== false ? 'POS Cash + Stock' : 'Stock Only (No Retail POS)' }}
+              {{ formatCapabilities(b) }}
             </td>
             <td class="col-address text-muted">{{ b.address || '—' }}</td>
             <td class="col-gstin font-mono">{{ b.gstin || '—' }}</td>
@@ -261,7 +261,7 @@
           <div class="checkbox-container">
             <label class="checkbox-label">
               <input type="checkbox" name="typeMaintainsCash" [ngModel]="typeMaintainsCash()"
-                (ngModelChange)="typeMaintainsCash.set($event)" [disabled]="editingTypeIsShop()" />
+                (ngModelChange)="typeMaintainsCash.set($event)" [disabled]="editingTypeIsBuiltIn()" />
               Maintains Independent Cash Balance (allows Retail POS checkout)
             </label>
           </div>

@@ -9,12 +9,14 @@ import type { RoleItem } from './roles-admin.component';
 import { RolesClient } from '../../core/api/generated-client';
 import type { FileResponse } from '../../core/api/generated-client';
 import { ToastService } from '../../shared/services/toast.service';
+import { AuthSignalStore } from '../../core/auth/auth-signal-store';
 import { PERMISSION_CODES } from '../../core/permissions/permission-catalog';
 
 describe('RolesAdminComponent', () => {
   let fixture: ComponentFixture<RolesAdminComponent>;
   let component: RolesAdminComponent;
   let rolesClient: RolesClient;
+  let authStore: AuthSignalStore;
 
   function createFileResponse(payload: unknown): FileResponse {
     const json = JSON.stringify(payload);
@@ -46,6 +48,7 @@ describe('RolesAdminComponent', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         provideRouter([]),
+        AuthSignalStore,
         RolesClient,
         {
           provide: ToastService,
@@ -60,6 +63,18 @@ describe('RolesAdminComponent', () => {
     }).compileComponents();
 
     rolesClient = TestBed.inject(RolesClient);
+    authStore = TestBed.inject(AuthSignalStore);
+    authStore.setAuthenticated({
+      accessToken: 'owner-tok',
+      expiresAt: '2026-12-31T00:00:00Z',
+      userId: 'owner-1',
+      displayName: 'Owner',
+      tenantId: 't-1',
+      allBranches: true,
+      branchIds: ['b-1'],
+      permissions: ['users:manage'],
+      isOwner: true
+    });
 
     vi.spyOn(rolesClient, 'list').mockReturnValue(
       of(createFileResponse(mockRoles))
@@ -153,5 +168,30 @@ describe('RolesAdminComponent', () => {
         permissionCodes: ['pos:checkout', 'sales:discount:apply', 'inventory:manage']
       })
     );
+  });
+
+  it('shows Edit Matrix button only for Owners and displays Owner Only notice for Workers', async () => {
+    fixture.detectChanges();
+    await component.loadRoles();
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelectorAll('.btn-edit-role').length).toBe(2);
+
+    authStore.setAuthenticated({
+      accessToken: 'worker-tok',
+      expiresAt: '2026-12-31T00:00:00Z',
+      userId: 'worker-1',
+      displayName: 'Worker',
+      tenantId: 't-1',
+      allBranches: true,
+      branchIds: ['b-1'],
+      permissions: ['users:manage'],
+      isOwner: false
+    });
+    fixture.detectChanges();
+
+    expect(compiled.querySelectorAll('.btn-edit-role').length).toBe(0);
+    expect(compiled.textContent).toContain('Owner Only');
   });
 });

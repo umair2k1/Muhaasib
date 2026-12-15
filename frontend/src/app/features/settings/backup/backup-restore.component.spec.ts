@@ -69,7 +69,8 @@ describe('BackupRestoreComponent', () => {
       tenantId: 't-1',
       allBranches: true,
       branchIds: ['b-1'],
-      permissions: ['settings:manage']
+      permissions: ['settings:manage'],
+      isOwner: true
     });
 
     brandingStore.setBranding({ tenantName: 'Apex Kitchen Store' });
@@ -181,5 +182,27 @@ describe('BackupRestoreComponent', () => {
 
     // Asserts did NOT navigate away
     expect(navigateSpy).not.toHaveBeenCalled();
+  });
+
+  it('(e) hides backup export/restore controls and shows Owner notice for non-Owner users', () => {
+    const authStore = TestBed.inject(AuthSignalStore);
+    authStore.setAuthenticated({
+      accessToken: 'token-worker',
+      expiresAt: null,
+      userId: 'u-worker',
+      displayName: 'Worker User',
+      tenantId: 't-1',
+      allBranches: true,
+      branchIds: ['b-1'],
+      permissions: ['settings:manage'],
+      isOwner: false
+    });
+
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('.export-card')).toBeNull();
+    expect(compiled.querySelector('.btn-confirm-restore')).toBeNull();
+    expect(compiled.textContent).toContain('Owner Access Required');
   });
 });

@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Muhaasib.Api.Middleware;
 using Muhaasib.Application.Inventory.Adjustments;
 using Muhaasib.Application.Sales.Checkout;
+using Muhaasib.Application.Sales.GetSaleById;
 using Muhaasib.Application.Tenancy.Branches;
 using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Identity;
@@ -179,6 +180,9 @@ public class CrossShopWorkerAccessTests : IAsyncLifetime
             getSale.Headers.Add(BranchContextMiddleware.HeaderName, targetShopId.ToString());
             var saleResp = await _client.SendAsync(getSale);
             saleResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            var sale = await saleResp.Content.ReadFromJsonAsync<SaleDetailDto>();
+            sale.Should().NotBeNull();
+            sale!.BranchId.Should().Be(targetShopId);
         }
 
         // 3. Worker lacks branches:manage -> blocked across any shop
@@ -223,10 +227,69 @@ public class CrossShopWorkerAccessTests : IAsyncLifetime
         adjReq.Content = JsonContent.Create(new AdjustStockCommand(_productId, 2, "Recount"));
         (await _client.SendAsync(adjReq)).StatusCode.Should().Be(HttpStatusCode.OK);
 
-        // Owner role cannot be modified via PUT /api/roles/{id}
+        // Owner role cannot be modified via PUT /api/roles/{id}, and failed updates preserve existing worker tokens
         var tamperOwnerReq = new HttpRequestMessage(HttpMethod.Put, $"/api/roles/{_ownerRoleId}");
         tamperOwnerReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
         tamperOwnerReq.Content = JsonContent.Create(new { name = "Owner", permissionCodes = new[] { PermissionCatalog.PosCheckout } });
         (await _client.SendAsync(tamperOwnerReq)).StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+
+        var stillValidReq = new HttpRequestMessage(HttpMethod.Get, "/api/branches");
+        stillValidReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", workerTokenAfter);
+        (await _client.SendAsync(stillValidReq)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // UpdateRole is online-only (rejects X-Offline-Sync)
+        var offlineRoleUpdateReq = new HttpRequestMessage(HttpMethod.Put, $"/api/roles/{_workerRoleId}");
+        offlineRoleUpdateReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+        offlineRoleUpdateReq.Headers.Add("X-Offline-Sync", "true");
+        offlineRoleUpdateReq.Content = JsonContent.Create(new { name = "Worker", permissionCodes = new[] { PermissionCatalog.PosCheckout } });
+        var offlineRoleResp = await _client.SendAsync(offlineRoleUpdateReq);
+        offlineRoleResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await offlineRoleResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("offline_approval_not_allowed");
+    }
+
+    [Fact]
+    public async Task BranchScopedOwnerAssignment_IsRejectedViaApi_AndDoesNotGrantOwnerAccessInLegacyRows()
+    {
+        var ownerToken = await LoginAsync(OwnerEmail, _ownerPassword);
+
+        // 1. API rejects assigning Owner role scoped to a specific branch
+        var assignReq = new HttpRequestMessage(HttpMethod.Post, $"/api/users/{_workerUserId}/roles");
+        assignReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+        assignReq.Content = JsonContent.Create(new
+        {
+            roleId = _ownerRoleId,
+            branchId = _shopB01Id
+        });
+        var assignResp = await _client.SendAsync(assignReq);
+        assignResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await assignResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("owner_role_tenant_wide_only");
+
+        // 2. Even if a legacy DB row has branch_id IS NOT NULL for an Owner role, it must not grant IsOwner
+        await using (var conn = new NpgsqlConnection(_fixture.OwnerConnectionString))
+        {
+            await conn.OpenAsync();
+            await using var cmd = new NpgsqlCommand(
+                "INSERT INTO user_role_assignments (user_id, role_id, branch_id) VALUES (@uId, @rId, @bId) ON CONFLICT DO NOTHING;",
+                conn);
+            cmd.Parameters.AddWithValue("uId", _workerUserId);
+            cmd.Parameters.AddWithValue("rId", _ownerRoleId);
+            cmd.Parameters.AddWithValue("bId", _shopB01Id);
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        var login = await LoginRawAsync(WorkerEmail, WorkerPassword);
+        login.GetProperty("isOwner").GetBoolean().Should().BeFalse();
+
+        var workerToken = login.GetProperty("accessToken").GetString()!;
+        var editMatrixReq = new HttpRequestMessage(HttpMethod.Put, $"/api/roles/{_workerRoleId}");
+        editMatrixReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", workerToken);
+        editMatrixReq.Content = JsonContent.Create(new
+        {
+            name = "Worker",
+            permissionCodes = new[] { PermissionCatalog.PosCheckout }
+        });
+        (await _client.SendAsync(editMatrixReq)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 }

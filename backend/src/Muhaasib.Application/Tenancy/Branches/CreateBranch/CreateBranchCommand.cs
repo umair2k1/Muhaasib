@@ -11,7 +11,7 @@ public record CreateBranchCommand(
     string? Email,
     string? Gstin,
     string? LocationType = null,
-    Guid? LocationTypeId = null) : IRequest<Guid>, IHighImpactOperation
+    Guid? LocationTypeId = null) : IRequest<Guid>, IHighImpactOperation, ISerializableRequest
 {
     public string RequiredPermission => "branches:manage";
 }

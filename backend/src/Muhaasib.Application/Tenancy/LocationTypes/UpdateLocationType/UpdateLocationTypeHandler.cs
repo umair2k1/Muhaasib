@@ -28,12 +28,22 @@ public class UpdateLocationTypeHandler : IRequestHandler<UpdateLocationTypeComma
             throw new DomainValidationException("location_type_not_found",
                 $"Location type '{request.Id}' was not found.");
 
+        var wasHoldingInventory = def.HoldsInventory;
         def.Update(request.Name, request.MaintainsCashBalance, request.HoldsInventory, request.IsActive);
 
-        // Keep linked branches synchronized with the updated capability flags of their location type.
+        // Keep linked branches (and legacy branches matching by canonical code without LocationTypeId) synchronized.
+        var defCodeLower = def.Code.ToLowerInvariant();
         var linkedBranches = await _db.Set<Branch>()
-            .Where(b => b.TenantId == _scope.TenantId && b.LocationTypeId == def.Id)
+            .Where(b => b.TenantId == _scope.TenantId
+                     && (b.LocationTypeId == def.Id || (b.LocationTypeId == null && b.LocationType.ToLower() == defCodeLower)))
             .ToListAsync(ct);
+
+        if (wasHoldingInventory && !def.HoldsInventory && linkedBranches.Count > 0)
+        {
+            await LocationTypeResolver.EnsureCanDisableHoldsInventoryAsync(
+                _db, _scope.TenantId, linkedBranches.Select(b => b.Id).ToList(), ct);
+        }
+
         foreach (var branch in linkedBranches)
         {
             branch.UpdateLocationType(def.Code, def.MaintainsCashBalance, def.HoldsInventory, def.Id);

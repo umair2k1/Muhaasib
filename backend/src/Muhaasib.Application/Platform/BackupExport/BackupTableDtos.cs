@@ -383,3 +383,30 @@ public record BackupInvoiceSequenceDto(
     string SeriesKey,
     int LastSeq
 );
+
+public record BackupInventoryTransferDto(
+    Guid Id,
+    Guid TenantId,
+    Guid FromBranchId,
+    Guid ToBranchId,
+    Guid ProductId,
+    int Qty,
+    string Status,
+    Guid[]? ImeiIds,
+    Guid CreatedBy,
+    DateTimeOffset CreatedAt,
+    Guid? ReceivedBy,
+    DateTimeOffset? ReceivedAt
+);
+
+public record BackupImportBatchDto(
+    Guid Id,
+    Guid TenantId,
+    Guid? BranchId,
+    string SourceType,
+    string SourceRef,
+    string Status,
+    string? RecordCounts,
+    Guid CreatedBy,
+    DateTimeOffset CreatedAt
+);

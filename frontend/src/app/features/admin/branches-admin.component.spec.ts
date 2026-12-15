@@ -81,7 +81,7 @@ describe('BranchesAdminComponent', () => {
       ]))
     );
     vi.spyOn(locationTypesClient, 'create').mockReturnValue(
-      of(createFileResponse({ id: 'lt-custom' }))
+      of({ id: 'lt-custom' })
     );
 
     fixture = TestBed.createComponent(BranchesAdminComponent);
@@ -173,5 +173,48 @@ describe('BranchesAdminComponent', () => {
         locationTypeId: 'lt-gd'
       })
     );
+  });
+
+  it('formats independent cash/inventory capabilities and disables cash checkbox on all built-in types', async () => {
+    fixture.detectChanges();
+    await component.loadLocationTypes();
+    fixture.detectChanges();
+
+    expect(component.formatCapabilities({
+      id: 'b-cash-only', code: 'CC1', name: 'Cash Desk', isActive: true,
+      maintainsCashBalance: true, holdsInventory: false
+    })).toBe('POS Cash Only (No Stock)');
+    expect(component.formatCapabilities({
+      id: 'b-stock-only', code: 'GD1', name: 'Godown', isActive: true,
+      maintainsCashBalance: false, holdsInventory: true
+    })).toBe('Stock Only (No Retail POS)');
+    expect(component.formatCapabilities({
+      id: 'b-both', code: 'B01', name: 'Shop', isActive: true,
+      maintainsCashBalance: true, holdsInventory: true
+    })).toBe('POS Cash + Stock');
+
+    // Editing built-in Godown disables typeMaintainsCash checkbox
+    const godownType = component.locationTypes().find(t => t.code === 'Godown')!;
+    component.openEditTypeModal(godownType);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    const cashCheckbox = compiled.querySelector('input[name="typeMaintainsCash"]') as HTMLInputElement;
+    expect(component.editingTypeIsBuiltIn()).toBe(true);
+    expect(cashCheckbox.disabled).toBe(true);
+
+    // Custom type leaves typeMaintainsCash editable
+    component.openEditTypeModal({
+      id: 'lt-custom', code: 'Stall', name: 'Stall',
+      maintainsCashBalance: false, holdsInventory: true, isBuiltIn: false, isActive: true
+    });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const customCashCheckbox = compiled.querySelector('input[name="typeMaintainsCash"]') as HTMLInputElement;
+    expect(component.editingTypeIsBuiltIn()).toBe(false);
+    expect(customCashCheckbox.disabled).toBe(false);
   });
 });

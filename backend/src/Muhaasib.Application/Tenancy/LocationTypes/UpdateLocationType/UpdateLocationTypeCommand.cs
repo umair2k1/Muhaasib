@@ -9,7 +9,7 @@ public record UpdateLocationTypeCommand(
     bool MaintainsCashBalance,
     bool HoldsInventory,
     bool IsActive = true)
-    : IRequest, IHighImpactOperation, IRequiresOwner
+    : IRequest, IHighImpactOperation, IRequiresOwner, ISerializableRequest
 {
     public string RequiredPermission => "branches:manage";
 }

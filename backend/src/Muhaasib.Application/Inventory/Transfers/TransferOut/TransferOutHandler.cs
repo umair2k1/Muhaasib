@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Tenancy.LocationTypes;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Inventory;
 
@@ -29,6 +30,22 @@ public class TransferOutHandler : IRequestHandler<TransferOutCommand, Guid>
         {
             throw new DomainValidationException("invalid_transfer_destination", "Cannot transfer to the same branch.");
         }
+
+        var fromCaps = await LocationTypeResolver.LoadAuthoritativeCapabilitiesAsync(_db, _scope.TenantId, fromBranchId, ct);
+        if (!fromCaps.Branch.IsActive)
+            throw new DomainValidationException("branch_inactive", $"Location '{fromCaps.Branch.Code}' is inactive.");
+        if (!fromCaps.HoldsInventory)
+            throw new DomainValidationException(
+                "non_inventory_location_not_allowed",
+                $"Source location '{fromCaps.Branch.Name}' ({fromCaps.Branch.LocationType}) is not configured to hold inventory.");
+
+        var toCaps = await LocationTypeResolver.LoadAuthoritativeCapabilitiesAsync(_db, _scope.TenantId, request.ToBranchId, ct);
+        if (!toCaps.Branch.IsActive)
+            throw new DomainValidationException("branch_inactive", $"Location '{toCaps.Branch.Code}' is inactive.");
+        if (!toCaps.HoldsInventory)
+            throw new DomainValidationException(
+                "non_inventory_location_not_allowed",
+                $"Destination location '{toCaps.Branch.Name}' ({toCaps.Branch.LocationType}) is not configured to hold inventory.");
 
         var imeiIds = new List<Guid>();
         if (request.ImeiStrings is { Count: > 0 })

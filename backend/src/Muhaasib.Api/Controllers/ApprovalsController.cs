@@ -33,6 +33,7 @@ public class ApprovalsController : ControllerBase
         => Ok(await _mediator.Send(new GetApprovalRequestByIdQuery(id), ct));
 
     [HttpPost]
+    [ProducesResponseType(typeof(ApprovalRequestDto), StatusCodes.Status201Created)]
     public async Task<ActionResult<ApprovalRequestDto>> Create([FromBody] CreateApprovalBody body, CancellationToken ct)
     {
         var dto = await _mediator.Send(new CreateApprovalRequestCommand(
@@ -50,11 +51,11 @@ public class ApprovalsController : ControllerBase
 
     [HttpPost("{id:guid}/approve")]
     public async Task<ActionResult<ApprovalRequestDto>> Approve(Guid id, [FromBody] DecideApprovalBody? body, CancellationToken ct)
-        => Ok(await _mediator.Send(new ApproveApprovalRequestCommand(id, body?.Comment, body?.IsOffline ?? false), ct));
+        => Ok(await _mediator.Send(new ApproveApprovalRequestCommand(id, body?.Comment, body?.IsOffline ?? false, body?.ExpectedRowVersion), ct));
 
     [HttpPost("{id:guid}/reject")]
     public async Task<ActionResult<ApprovalRequestDto>> Reject(Guid id, [FromBody] DecideApprovalBody? body, CancellationToken ct)
-        => Ok(await _mediator.Send(new RejectApprovalRequestCommand(id, body?.Comment, body?.IsOffline ?? false), ct));
+        => Ok(await _mediator.Send(new RejectApprovalRequestCommand(id, body?.Comment, body?.IsOffline ?? false, body?.ExpectedRowVersion), ct));
 
     [HttpPost("{id:guid}/cancel")]
     public async Task<ActionResult<ApprovalRequestDto>> Cancel(Guid id, [FromBody] CancelApprovalBody? body, CancellationToken ct)
@@ -72,6 +73,6 @@ public record CreateApprovalBody(
     string? MetadataJson = null,
     bool IsOffline = false);
 
-public record DecideApprovalBody(string? Comment = null, bool IsOffline = false);
+public record DecideApprovalBody(string? Comment = null, bool IsOffline = false, uint? ExpectedRowVersion = null);
 
 public record CancelApprovalBody(string? Comment = null);

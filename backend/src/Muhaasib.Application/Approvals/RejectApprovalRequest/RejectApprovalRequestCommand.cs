@@ -6,4 +6,5 @@ namespace Muhaasib.Application.Approvals.RejectApprovalRequest;
 public record RejectApprovalRequestCommand(
     Guid Id,
     string? Comment = null,
-    bool IsOffline = false) : IRequest<ApprovalRequestDto>, IRequiresOwner, IOnlineOnlyOperation;
+    bool IsOffline = false,
+    uint? ExpectedRowVersion = null) : IRequest<ApprovalRequestDto>, IRequiresOwner, IOnlineOnlyOperation;

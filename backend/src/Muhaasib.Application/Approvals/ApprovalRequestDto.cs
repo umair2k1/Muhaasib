@@ -22,4 +22,5 @@ public record ApprovalRequestDto(
     string? ApproverDisplayName,
     string? ApproverDeviceId,
     DateTimeOffset? DecidedAt,
-    string? DecisionComment);
+    string? DecisionComment,
+    uint RowVersion = 0);

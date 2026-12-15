@@ -87,4 +87,18 @@ public class LocationTypeDefinitionTests
         godown.MaintainsCashBalance.Should().BeTrue();
         godown.LocationTypeId.Should().NotBeNull();
     }
+
+    [Theory]
+    [InlineData(LocationTypeCodes.Godown, "Godown")]
+    [InlineData(LocationTypeCodes.HomeStorage, "Home Storage")]
+    public void Update_BuiltInNonShop_RejectsEnablingMaintainsCashBalance(string code, string name)
+    {
+        var nonShop = LocationTypeDefinition.Create(
+            Guid.NewGuid(), code, name,
+            maintainsCashBalance: false, holdsInventory: true, isBuiltIn: true);
+
+        var enableCash = () => nonShop.Update(name, maintainsCashBalance: true, holdsInventory: true, isActive: true);
+        enableCash.Should().Throw<DomainValidationException>()
+            .Where(e => e.Code == "builtin_location_type_immutable");
+    }
 }

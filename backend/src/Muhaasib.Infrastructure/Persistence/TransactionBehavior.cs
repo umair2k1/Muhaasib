@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Behaviors;
 using Muhaasib.Domain.Exceptions;
 
 namespace Muhaasib.Infrastructure.Persistence;
@@ -14,13 +15,19 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
     private readonly IServiceProvider _services;
     private readonly IAccessScope _scope;
     private readonly ILogger<TransactionBehavior<TRequest, TResponse>> _logger;
+    private readonly TokenVersionCacheCoordinator? _tokenVersionCoordinator;
+    private readonly TransactionPostCommitContext? _postCommit;
 
     public TransactionBehavior(IServiceProvider services, IAccessScope scope,
-        ILogger<TransactionBehavior<TRequest, TResponse>> logger)
+        ILogger<TransactionBehavior<TRequest, TResponse>> logger,
+        TokenVersionCacheCoordinator? tokenVersionCoordinator = null,
+        TransactionPostCommitContext? postCommit = null)
     {
         _services = services;
         _scope = scope;
         _logger = logger;
+        _tokenVersionCoordinator = tokenVersionCoordinator;
+        _postCommit = postCommit;
     }
 
     public async Task<TResponse> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken ct)
@@ -44,6 +51,14 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
             : _services.GetRequiredService<MuhaasibDbContext>();
 
         if (db.Database.CurrentTransaction is not null) return await next(); // nested Send(): join the outer transaction
+
+        if (_postCommit is not null)
+        {
+            _postCommit.Clear();
+            _postCommit.TokenVersionSnapshotEpoch = _scope.IsAuthenticated && _tokenVersionCoordinator is not null
+                ? _tokenVersionCoordinator.GetEpoch(_scope.UserId)
+                : null;
+        }
 
         var (isolation, readOnly) = request switch
         {
@@ -70,10 +85,12 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
             var response = await next();
             if (writeTx != null) await writeTx.CommitAsync(ct);
             await tx.CommitAsync(ct);
+            _postCommit?.FlushAfterCommit();
             return response;
         }
         catch
         {
+            _postCommit?.Clear();
             if (writeTx != null)
             {
                 try { await writeTx.RollbackAsync(CancellationToken.None); }
@@ -86,6 +103,7 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
         }
         finally
         {
+            if (_postCommit is not null) _postCommit.TokenVersionSnapshotEpoch = null;
             if (writeTx != null) await writeTx.DisposeAsync();
         }
     }

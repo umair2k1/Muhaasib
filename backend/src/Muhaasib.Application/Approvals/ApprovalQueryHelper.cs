@@ -99,7 +99,8 @@ internal static class ApprovalQueryHelper
                 appName,
                 ar.ApproverDeviceId,
                 ar.DecidedAt,
-                ar.DecisionComment);
+                ar.DecisionComment,
+                ar.RowVersion);
         }).ToList();
     }
 }

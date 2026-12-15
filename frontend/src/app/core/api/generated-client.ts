@@ -134,11 +134,11 @@ export class ApprovalsClient implements IApprovalsClient {
             (response as any).error instanceof Blob ? (response as any).error : undefined;
 
         let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
-        if (status === 200) {
+        if (status === 201) {
             return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
-            let result200: any = null;
-            result200 = _responseText === "" ? null : JSON.parse(_responseText, this.jsonParseReviver) as ApprovalRequestDto;
-            return _observableOf(result200);
+            let result201: any = null;
+            result201 = _responseText === "" ? null : JSON.parse(_responseText, this.jsonParseReviver) as ApprovalRequestDto;
+            return _observableOf(result201);
             }));
         } else if (status !== 200 && status !== 204) {
             return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
@@ -2511,7 +2511,7 @@ export class LiabilitiesClient implements ILiabilitiesClient {
 
 export interface ILocationTypesClient {
     list(includeInactive?: boolean | undefined): Observable<FileResponse>;
-    create(command: CreateLocationTypeCommand): Observable<FileResponse>;
+    create(command: CreateLocationTypeCommand): Observable<LocationTypeCreatedDto>;
     update(id: string, body: UpdateLocationTypeBody): Observable<FileResponse>;
 }
 
@@ -2584,7 +2584,7 @@ export class LocationTypesClient implements ILocationTypesClient {
         return _observableOf(null as any);
     }
 
-    create(command: CreateLocationTypeCommand): Observable<FileResponse> {
+    create(command: CreateLocationTypeCommand): Observable<LocationTypeCreatedDto> {
         let url_ = this.baseUrl + "/api/location-types";
         url_ = url_.replace(/[?&]$/, "");
 
@@ -2596,7 +2596,7 @@ export class LocationTypesClient implements ILocationTypesClient {
             responseType: "blob",
             headers: new HttpHeaders({
                 "Content-Type": "application/json",
-                "Accept": "application/octet-stream"
+                "Accept": "application/json"
             })
         };
 
@@ -2607,31 +2607,26 @@ export class LocationTypesClient implements ILocationTypesClient {
                 try {
                     return this.processCreate(response_ as any);
                 } catch (e) {
-                    return _observableThrow(e) as any as Observable<FileResponse>;
+                    return _observableThrow(e) as any as Observable<LocationTypeCreatedDto>;
                 }
             } else
-                return _observableThrow(response_) as any as Observable<FileResponse>;
+                return _observableThrow(response_) as any as Observable<LocationTypeCreatedDto>;
         }));
     }
 
-    protected processCreate(response: HttpResponseBase): Observable<FileResponse> {
+    protected processCreate(response: HttpResponseBase): Observable<LocationTypeCreatedDto> {
         const status = response.status;
         const responseBlob =
             response instanceof HttpResponse ? response.body :
             (response as any).error instanceof Blob ? (response as any).error : undefined;
 
         let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
-        if (status === 200 || status === 206) {
-            const contentDisposition = response.headers ? response.headers.get("content-disposition") : undefined;
-            let fileNameMatch = contentDisposition ? /filename\*=(?:(\\?['"])(.*?)\1|(?:[^\s]+'.*?')?([^;\n]*))/g.exec(contentDisposition) : undefined;
-            let fileName = fileNameMatch && fileNameMatch.length > 1 ? fileNameMatch[3] || fileNameMatch[2] : undefined;
-            if (fileName) {
-                fileName = decodeURIComponent(fileName);
-            } else {
-                fileNameMatch = contentDisposition ? /filename="?([^"]*?)"?(;|$)/g.exec(contentDisposition) : undefined;
-                fileName = fileNameMatch && fileNameMatch.length > 1 ? fileNameMatch[1] : undefined;
-            }
-            return _observableOf({ fileName: fileName, data: responseBlob as any, status: status, headers: _headers });
+        if (status === 201) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            let result201: any = null;
+            result201 = _responseText === "" ? null : JSON.parse(_responseText, this.jsonParseReviver) as LocationTypeCreatedDto;
+            return _observableOf(result201);
+            }));
         } else if (status !== 200 && status !== 204) {
             return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
             return throwException("An unexpected server error occurred.", status, _responseText, _headers);
@@ -6030,6 +6025,7 @@ export interface ApprovalRequestDto {
     approverDeviceId?: string | undefined;
     decidedAt?: Date | undefined;
     decisionComment?: string | undefined;
+    rowVersion?: number;
 }
 
 export interface CreateApprovalBody {
@@ -6047,6 +6043,7 @@ export interface CreateApprovalBody {
 export interface DecideApprovalBody {
     comment?: string | undefined;
     isOffline?: boolean;
+    expectedRowVersion?: number | undefined;
 }
 
 export interface CancelApprovalBody {
@@ -6235,6 +6232,10 @@ export interface RecordRepaymentBody {
     notes?: string | undefined;
 }
 
+export interface LocationTypeCreatedDto {
+    id?: string;
+}
+
 export interface CreateLocationTypeCommand {
     code?: string;
     name?: string;
@@ -6283,6 +6284,8 @@ export interface TenantBackupDto {
     locationTypes?: any[] | undefined;
     approvalRequests?: any[] | undefined;
     invoiceSequences?: any[] | undefined;
+    inventoryTransfers?: any[] | undefined;
+    importBatches?: any[] | undefined;
 }
 
 export interface PosSearchResultDto {

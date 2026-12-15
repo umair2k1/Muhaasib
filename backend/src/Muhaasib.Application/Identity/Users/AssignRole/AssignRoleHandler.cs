@@ -31,6 +31,9 @@ public class AssignRoleHandler : IRequestHandler<AssignRoleCommand>
             throw new DomainException("role_not_found", "The specified role does not exist in this tenant.");
         if (role.IsOwner && !_scope.IsOwner)
             throw new DomainException("forbidden", "Only an Owner can assign the Owner role.");
+        if (role.IsOwner && request.BranchId.HasValue)
+            throw new DomainValidationException("owner_role_tenant_wide_only",
+                "An Owner role assignment must be tenant-wide (branchId must be null).");
 
         if (request.BranchId.HasValue)
         {
@@ -50,9 +53,15 @@ public class AssignRoleHandler : IRequestHandler<AssignRoleCommand>
         }
         else
         {
-            var exists = await _db.Set<UserRoleAssignment>()
-                .AnyAsync(a => a.UserId == request.UserId && a.RoleId == request.RoleId && a.BranchId == null, ct);
-            if (!exists)
+            var existingBranchIds = await (
+                from a in _db.Set<UserRoleAssignment>()
+                join b in _db.Set<Branch>() on a.BranchId equals b.Id into branchGroup
+                from b in branchGroup.DefaultIfEmpty()
+                where a.UserId == request.UserId && a.RoleId == request.RoleId
+                select (Guid?)b.Id
+            ).ToListAsync(ct);
+
+            if (!existingBranchIds.Any(bId => bId == null))
             {
                 await _db.ExecuteRawSqlAsync(
                     "INSERT INTO user_role_assignments (user_id, role_id, branch_id) VALUES ({0}, {1}, NULL)",

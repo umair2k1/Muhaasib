@@ -19,6 +19,7 @@ public static class ErrorCatalog
         ["tenant_inactive"] = HttpStatusCode.Forbidden,
         // 400 - malformed request context
         ["branch_context_required"] = HttpStatusCode.BadRequest,
+        ["device_id_required"] = HttpStatusCode.BadRequest,
         ["idempotency_key_required"] = HttpStatusCode.BadRequest,
         ["idempotency_key_invalid"] = HttpStatusCode.BadRequest,
         ["invalid_permission_code"] = HttpStatusCode.BadRequest,
@@ -28,6 +29,7 @@ public static class ErrorCatalog
         ["branch_code_taken"] = HttpStatusCode.Conflict,
         ["location_type_code_taken"] = HttpStatusCode.Conflict,
         ["role_name_taken"] = HttpStatusCode.Conflict,
+        ["approval_stale_state"] = HttpStatusCode.Conflict,
         ["imei_already_active"] = HttpStatusCode.Conflict,
         ["idempotency_key_reuse"] = HttpStatusCode.Conflict,
         ["idempotency_in_progress"] = HttpStatusCode.Conflict,
@@ -42,8 +44,12 @@ public static class ErrorCatalog
         ["offline_approval_not_allowed"] = HttpStatusCode.UnprocessableEntity,
         ["self_approval_not_allowed"] = HttpStatusCode.UnprocessableEntity,
         ["approval_not_pending"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_approval_record"] = HttpStatusCode.UnprocessableEntity,
         ["non_shop_location_not_allowed"] = HttpStatusCode.UnprocessableEntity,
+        ["non_inventory_location_not_allowed"] = HttpStatusCode.UnprocessableEntity,
+        ["location_holds_inventory_in_use"] = HttpStatusCode.UnprocessableEntity,
         ["owner_role_immutable"] = HttpStatusCode.UnprocessableEntity,
+        ["owner_role_tenant_wide_only"] = HttpStatusCode.UnprocessableEntity,
         ["builtin_location_type_immutable"] = HttpStatusCode.UnprocessableEntity,
     };
 

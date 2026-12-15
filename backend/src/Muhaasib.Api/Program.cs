@@ -122,6 +122,8 @@ builder.Services.AddHostedService<Muhaasib.Infrastructure.Platform.ObjectStorage
 builder.Services.AddHangfireConfiguration(builder.Configuration);
 // MediatR Pipeline & Behaviors (P-109, P-114, P-307)
 builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<Muhaasib.Application.Behaviors.TokenVersionCacheCoordinator>();
+builder.Services.AddScoped<Muhaasib.Application.Behaviors.TransactionPostCommitContext>();
 builder.Services.AddMediatR(cfg =>
 {
     cfg.RegisterServicesFromAssembly(typeof(Muhaasib.Application.AssemblyMarker).Assembly);

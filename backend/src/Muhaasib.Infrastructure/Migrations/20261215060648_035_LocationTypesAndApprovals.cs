@@ -80,6 +80,7 @@ namespace Muhaasib.Infrastructure.Migrations
                 {
                     table.PrimaryKey("PK_approval_requests", x => x.id);
                     table.CheckConstraint("ck_approval_requests_decision", "decision IN ('Pending','Approved','Rejected','Cancelled')");
+                    table.CheckConstraint("ck_approval_requests_decision_evidence", "(decision = 'Pending' AND approver_user_id IS NULL AND decided_at IS NULL) OR (decision IN ('Approved','Rejected') AND approver_user_id IS NOT NULL AND decided_at IS NOT NULL) OR (decision = 'Cancelled' AND approver_user_id IS NULL AND decided_at IS NOT NULL)");
                     table.CheckConstraint("ck_approval_requests_not_self", "approver_user_id IS NULL OR approver_user_id <> requester_user_id");
                     table.CheckConstraint("ck_approval_requests_operation_type", "char_length(btrim(operation_type)) > 0");
                     table.ForeignKey(
@@ -210,9 +211,20 @@ namespace Muhaasib.Infrastructure.Migrations
                 CREATE UNIQUE INDEX IF NOT EXISTS ux_location_types_tenant_lower_code
                     ON public.location_types (tenant_id, lower(code));
 
-                UPDATE public.roles
+                CREATE UNIQUE INDEX IF NOT EXISTS ux_roles_tenant_lower_name
+                    ON public.roles (tenant_id, lower(btrim(name)));
+
+                UPDATE public.roles r
                 SET is_owner = true
-                WHERE lower(btrim(name)) = 'owner';
+                WHERE lower(btrim(r.name)) = 'owner'
+                  AND EXISTS (
+                      SELECT 1
+                      FROM public.role_permissions rp
+                      WHERE rp.role_id = r.id
+                        AND rp.permission_code IN ('users:manage', 'settings:manage', 'branches:manage')
+                      GROUP BY rp.role_id
+                      HAVING COUNT(DISTINCT rp.permission_code) = 3
+                  );
 
                 INSERT INTO public.location_types (id, tenant_id, code, name, maintains_cash_balance, holds_inventory, is_built_in, is_active, created_at)
                 SELECT gen_random_uuid(), t.id, v.code, v.name, v.maintains_cash, v.holds_inv, true, true, now()
@@ -263,21 +275,21 @@ namespace Muhaasib.Infrastructure.Migrations
                     DELETE FROM public.customer_payments WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.sale_items WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.customer_ledger_entries WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.inventory_movements WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.inventory_transfers WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.inventory_imeis WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.sales WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.customers WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.supplier_return_items WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.supplier_returns WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.supplier_ledger_entries WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.supplier_transactions WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.purchases WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.import_batches WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.suppliers WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.liability_payments WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.liabilities WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.expenses WHERE tenant_id = p_tenant_id;
-                    DELETE FROM public.inventory_movements WHERE tenant_id = p_tenant_id;
-                    DELETE FROM public.inventory_transfers WHERE tenant_id = p_tenant_id;
-                    DELETE FROM public.inventory_imeis WHERE tenant_id = p_tenant_id;
-                    DELETE FROM public.purchases WHERE tenant_id = p_tenant_id;
-                    DELETE FROM public.import_batches WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.branch_inventory WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.products WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.approval_requests WHERE tenant_id = p_tenant_id;
@@ -312,6 +324,49 @@ namespace Muhaasib.Infrastructure.Migrations
                 DROP POLICY IF EXISTS tenant_branch_isolation_policy ON public.approval_requests;
                 DROP POLICY IF EXISTS tenant_isolation_policy ON public.location_types;
                 DROP INDEX IF EXISTS public.ux_location_types_tenant_lower_code;
+                DROP INDEX IF EXISTS public.ux_roles_tenant_lower_name;
+
+                CREATE OR REPLACE FUNCTION public.delete_tenant_data_for_restore(p_tenant_id uuid)
+                RETURNS void
+                LANGUAGE plpgsql
+                SECURITY DEFINER
+                AS $$
+                BEGIN
+                    DELETE FROM public.customer_payments WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.sale_items WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.customer_ledger_entries WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.sales WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.customers WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.supplier_return_items WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.supplier_returns WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.supplier_ledger_entries WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.supplier_transactions WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.suppliers WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.liability_payments WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.liabilities WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.expenses WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.inventory_movements WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.inventory_imeis WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.purchases WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.branch_inventory WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.products WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.refresh_tokens WHERE user_id IN (SELECT id FROM public.users WHERE tenant_id = p_tenant_id);
+                    DELETE FROM public.user_role_assignments WHERE user_id IN (SELECT id FROM public.users WHERE tenant_id = p_tenant_id);
+                    DELETE FROM public.user_branches WHERE user_id IN (SELECT id FROM public.users WHERE tenant_id = p_tenant_id);
+                    DELETE FROM public.role_permissions WHERE role_id IN (SELECT id FROM public.roles WHERE tenant_id = p_tenant_id);
+                    DELETE FROM public.roles WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.users WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.settings WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.branches WHERE tenant_id = p_tenant_id;
+                END;
+                $$;
+
+                DO $$
+                BEGIN
+                    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'storeos_app') THEN
+                        GRANT EXECUTE ON FUNCTION public.delete_tenant_data_for_restore(uuid) TO storeos_app;
+                    END IF;
+                END $$;
                 """);
 
             migrationBuilder.DropForeignKey(

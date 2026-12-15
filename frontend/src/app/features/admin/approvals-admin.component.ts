@@ -1,4 +1,4 @@
-import { Component, inject, signal, OnInit } from '@angular/core';
+import { Component, inject, signal, computed, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -51,11 +51,15 @@ export class ApprovalsAdminComponent implements OnInit {
   private readonly toastService = inject(ToastService);
 
   readonly operationOptions = APPROVAL_OPERATION_OPTIONS;
+  readonly pageSize = 50;
   readonly approvals = signal<ApprovalRequestDto[]>([]);
   readonly totalCount = signal<number>(0);
+  readonly currentPage = signal<number>(1);
+  readonly totalPages = computed(() => Math.max(1, Math.ceil(this.totalCount() / this.pageSize)));
   readonly branches = signal<ApprovalBranchOption[]>([]);
   readonly isLoading = signal<boolean>(false);
   readonly errorMessage = signal<string | null>(null);
+  private loadRequestSeq = 0;
 
   // Filters
   readonly decisionFilter = signal<string>('Pending');
@@ -68,8 +72,8 @@ export class ApprovalsAdminComponent implements OnInit {
   readonly newEntityType = signal<string>('Sale');
   readonly newEntityId = signal<string>('');
   readonly newBranchId = signal<string>('');
-  readonly newRequestedValue = signal<string>('');
-  readonly newBaselineValue = signal<string>('');
+  readonly newRequestedValue = signal<number | null>(null);
+  readonly newBaselineValue = signal<number | null>(null);
   readonly newReason = signal<string>('');
 
   // Decision Modal (Approve / Reject)
@@ -95,32 +99,46 @@ export class ApprovalsAdminComponent implements OnInit {
   }
 
   async loadApprovals(): Promise<void> {
+    const reqId = ++this.loadRequestSeq;
     this.isLoading.set(true);
     this.errorMessage.set(null);
     try {
       const decision = this.decisionFilter() || undefined;
       const branchId = this.branchFilter() || undefined;
       const result = await firstValueFrom(
-        this.approvalsClient.list(decision, undefined, branchId, 1, 50)
+        this.approvalsClient.list(decision, undefined, branchId, this.currentPage(), this.pageSize)
       );
+      if (reqId !== this.loadRequestSeq) return;
       this.approvals.set(result.items ?? []);
       this.totalCount.set(result.totalCount ?? 0);
     } catch (err: unknown) {
+      if (reqId !== this.loadRequestSeq) return;
       const msg = err instanceof Error ? err.message : 'Failed to load approval requests.';
       this.errorMessage.set(msg);
       this.toastService.error(msg);
     } finally {
-      this.isLoading.set(false);
+      if (reqId === this.loadRequestSeq) {
+        this.isLoading.set(false);
+      }
     }
   }
 
   setDecisionFilter(decision: string): void {
     this.decisionFilter.set(decision);
+    this.currentPage.set(1);
     this.loadApprovals();
   }
 
   onBranchFilterChange(branchId: string): void {
     this.branchFilter.set(branchId);
+    this.currentPage.set(1);
+    this.loadApprovals();
+  }
+
+  goToPage(page: number): void {
+    const clamped = Math.max(1, Math.min(page, this.totalPages()));
+    if (clamped === this.currentPage()) return;
+    this.currentPage.set(clamped);
     this.loadApprovals();
   }
 
@@ -141,8 +159,8 @@ export class ApprovalsAdminComponent implements OnInit {
     this.newEntityType.set('Sale');
     this.newEntityId.set('');
     this.newBranchId.set(this.branchContext.currentBranchId() || '');
-    this.newRequestedValue.set('');
-    this.newBaselineValue.set('');
+    this.newRequestedValue.set(null);
+    this.newBaselineValue.set(null);
     this.newReason.set('');
     this.isCreateModalOpen.set(true);
   }
@@ -159,15 +177,13 @@ export class ApprovalsAdminComponent implements OnInit {
       return;
     }
 
-    const reqValRaw = this.newRequestedValue().trim();
-    const baseValRaw = this.newBaselineValue().trim();
     const body: CreateApprovalBody = {
       operationType,
       entityType,
       entityId: this.newEntityId().trim() || undefined,
       branchId: this.newBranchId() || undefined,
-      requestedValue: reqValRaw ? Number(reqValRaw) : undefined,
-      baselineValue: baseValRaw ? Number(baseValRaw) : undefined,
+      requestedValue: this.normalizeOptionalNumber(this.newRequestedValue()),
+      baselineValue: this.normalizeOptionalNumber(this.newBaselineValue()),
       requestReason: this.newReason().trim() || undefined
     };
 
@@ -205,10 +221,18 @@ export class ApprovalsAdminComponent implements OnInit {
     this.isSubmittingDecision.set(true);
     try {
       if (mode === 'approve') {
-        await firstValueFrom(this.approvalsClient.approve(item.id, { comment, isOffline: false }));
+        await firstValueFrom(this.approvalsClient.approve(item.id, {
+          comment,
+          isOffline: false,
+          expectedRowVersion: item.rowVersion
+        }));
         this.toastService.success('Request approved.');
       } else {
-        await firstValueFrom(this.approvalsClient.reject(item.id, { comment, isOffline: false }));
+        await firstValueFrom(this.approvalsClient.reject(item.id, {
+          comment,
+          isOffline: false,
+          expectedRowVersion: item.rowVersion
+        }));
         this.toastService.success('Request rejected.');
       }
       this.closeDecisionModal();
@@ -231,6 +255,17 @@ export class ApprovalsAdminComponent implements OnInit {
       const msg = err instanceof Error ? err.message : 'Failed to cancel request.';
       this.toastService.error(msg);
     }
+  }
+
+  private normalizeOptionalNumber(val: number | string | null | undefined): number | undefined {
+    if (val === null || val === undefined) return undefined;
+    if (typeof val === 'string') {
+      const trimmed = val.trim();
+      if (!trimmed) return undefined;
+      const parsed = Number(trimmed);
+      return Number.isFinite(parsed) ? parsed : undefined;
+    }
+    return Number.isFinite(val) ? val : undefined;
   }
 
   private async parseFileResponse<T>(resp: FileResponse): Promise<T | null> {
