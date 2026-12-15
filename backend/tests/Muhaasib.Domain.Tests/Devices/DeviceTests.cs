@@ -214,4 +214,24 @@ public class DeviceTests
     {
         DevicePlatform.Normalize(input, deviceId).Should().Be(expected);
     }
+
+    [Fact]
+    public void BootstrapApprove_UpgradesPendingDevice_AndRejectsNonPending()
+    {
+        var requesterId = Guid.NewGuid();
+        var ownerId = Guid.NewGuid();
+        var pending = Device.RequestEnrollment(
+            Guid.NewGuid(), "web-shared-1", "Shared Browser", null, requesterId, BaseTime);
+
+        pending.BootstrapApprove(ownerId, BaseTime.AddMinutes(1), "Owner Shared Browser", DevicePlatform.Web);
+
+        pending.Status.Should().Be(DeviceStatus.Approved);
+        pending.FriendlyName.Should().Be("Owner Shared Browser");
+        pending.ApprovedByUserId.Should().Be(ownerId);
+        pending.ApprovedAt.Should().Be(BaseTime.AddMinutes(1));
+
+        var repeat = () => pending.BootstrapApprove(ownerId, BaseTime.AddMinutes(2));
+        repeat.Should().Throw<DomainValidationException>()
+            .Where(e => e.Code == "device_not_pending");
+    }
 }

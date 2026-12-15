@@ -30,6 +30,7 @@ public class JwtTokenService : IJwtTokenService
 
         var claims = new List<Claim>
         {
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N")),
             new("sub", userId.ToString()),
             new("tenant_id", tenantId.ToString()),
             new("all_branches", allBranches ? "true" : "false"),

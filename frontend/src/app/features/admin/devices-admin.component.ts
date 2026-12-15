@@ -83,6 +83,7 @@ export class DevicesAdminComponent implements OnInit {
   }
 
   openActionModal(device: DeviceDto, mode: 'approve' | 'reject' | 'revoke'): void {
+    if (this.isSubmittingAction()) return;
     this.actionModalDevice.set(device);
     this.actionModalMode.set(mode);
     this.actionFriendlyName.set(device.friendlyName || '');
@@ -90,6 +91,7 @@ export class DevicesAdminComponent implements OnInit {
   }
 
   closeActionModal(): void {
+    if (this.isSubmittingAction()) return;
     this.actionModalDevice.set(null);
     this.actionFriendlyName.set('');
     this.actionReason.set('');
@@ -97,41 +99,48 @@ export class DevicesAdminComponent implements OnInit {
 
   async submitAction(): Promise<void> {
     const device = this.actionModalDevice();
-    if (!device?.id) return;
+    if (!device?.id || this.isSubmittingAction()) return;
 
+    const modalDeviceId = device.id;
     const mode = this.actionModalMode();
     this.isSubmittingAction.set(true);
+    let succeeded = false;
     try {
       if (mode === 'approve') {
         const friendlyName = this.actionFriendlyName().trim() || undefined;
-        await firstValueFrom(this.devicesClient.approve(device.id, {
+        await firstValueFrom(this.devicesClient.approve(modalDeviceId, {
           friendlyName,
           expectedRowVersion: device.rowVersion
         }));
         this.toastService.success(`Device '${friendlyName || device.friendlyName}' approved.`);
       } else if (mode === 'reject') {
         const reason = this.actionReason().trim() || undefined;
-        await firstValueFrom(this.devicesClient.reject(device.id, {
+        await firstValueFrom(this.devicesClient.reject(modalDeviceId, {
           reason,
           expectedRowVersion: device.rowVersion
         }));
         this.toastService.success(`Device '${device.friendlyName}' rejected.`);
       } else {
         const reason = this.actionReason().trim() || undefined;
-        await firstValueFrom(this.devicesClient.revoke(device.id, {
+        await firstValueFrom(this.devicesClient.revoke(modalDeviceId, {
           reason,
           expectedRowVersion: device.rowVersion
         }));
         this.toastService.success(`Device '${device.friendlyName}' revoked immediately.`);
       }
-
-      this.closeActionModal();
-      await this.loadDevices();
+      succeeded = true;
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to update device status.';
       this.toastService.error(msg);
     } finally {
       this.isSubmittingAction.set(false);
+    }
+
+    if (succeeded) {
+      if (this.actionModalDevice()?.id === modalDeviceId && this.actionModalMode() === mode) {
+        this.closeActionModal();
+      }
+      await this.loadDevices();
     }
   }
 }

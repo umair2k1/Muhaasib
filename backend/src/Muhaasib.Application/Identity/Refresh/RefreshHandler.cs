@@ -38,26 +38,50 @@ public class RefreshHandler : IRequestHandler<RefreshCommand, RefreshResult>
         if (token is null)
             throw new DomainException("invalid_refresh_token", "Refresh token is invalid.");
 
+        var user = await _db.Set<Muhaasib.Domain.Identity.User>().IgnoreQueryFilters()
+            .FirstAsync(u => u.Id == token.UserId, ct);
+
+        if (string.IsNullOrWhiteSpace(token.DeviceId))
+        {
+            throw new DomainException("device_not_approved",
+                "This refresh token is not bound to an approved device. Please log in again.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(_clientContext?.DeviceId)
+            && !string.Equals(_clientContext.DeviceId, token.DeviceId, StringComparison.Ordinal))
+        {
+            throw new DomainException("device_mismatch", "Refresh token does not match the presenting device.");
+        }
+
+        var deviceStatus = await _db.Set<Device>().IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(d => d.TenantId == user.TenantId && d.DeviceId == token.DeviceId)
+            .Select(d => d.Status)
+            .FirstOrDefaultAsync(ct);
+
+        if (!string.Equals(deviceStatus, DeviceStatus.Approved, StringComparison.Ordinal))
+        {
+            throw new DomainException("device_revoked", "This device has been revoked or is not approved. Please log in again.");
+        }
+
         if (token.IsRevoked)
         {
-            // THEFT / REPLAY DETECTED: this token was already rotated once before. Revoke
-            // the ENTIRE family and bump the user's token_version so all active access
-            // tokens are invalidated on next stale-check (P-307).
+            // THEFT / REPLAY DETECTED: this token was already rotated once before on an approved
+            // device. Revoke the ENTIRE family and bump the user's token_version so all active
+            // access tokens are invalidated on next stale-check (P-307).
             var family = await _db.Set<RefreshToken>().IgnoreQueryFilters()
                 .Where(t => t.FamilyId == token.FamilyId).ToListAsync(ct);
             foreach (var t in family) t.Revoke();
-            var affectedUser = await _db.Set<Muhaasib.Domain.Identity.User>().IgnoreQueryFilters()
-                .FirstAsync(u => u.Id == token.UserId, ct);
-            affectedUser.BumpTokenVersion();
+            user.BumpTokenVersion();
             await _db.SaveChangesAsync(ct);
 
             return new RefreshResult(
                 string.Empty,
                 DateTimeOffset.MinValue,
                 string.Empty,
-                affectedUser.Id,
-                affectedUser.DisplayName,
-                affectedUser.TenantId,
+                user.Id,
+                user.DisplayName,
+                user.TenantId,
                 false,
                 Array.Empty<Guid>(),
                 Array.Empty<string>(),
@@ -67,30 +91,8 @@ public class RefreshHandler : IRequestHandler<RefreshCommand, RefreshResult>
         if (token.IsExpired(_clock.UtcNow))
             throw new DomainException("refresh_token_expired", "Refresh token has expired. Please log in again.");
 
-        var user = await _db.Set<Muhaasib.Domain.Identity.User>().IgnoreQueryFilters()
-            .FirstAsync(u => u.Id == token.UserId, ct);
         if (!user.IsActive)
             throw new DomainException("invalid_refresh_token", "Refresh token is invalid.");
-
-        if (!string.IsNullOrWhiteSpace(token.DeviceId))
-        {
-            if (!string.IsNullOrWhiteSpace(_clientContext?.DeviceId)
-                && !string.Equals(_clientContext.DeviceId, token.DeviceId, StringComparison.Ordinal))
-            {
-                throw new DomainException("device_mismatch", "Refresh token does not match the presenting device.");
-            }
-
-            var deviceStatus = await _db.Set<Device>().IgnoreQueryFilters()
-                .AsNoTracking()
-                .Where(d => d.TenantId == user.TenantId && d.DeviceId == token.DeviceId)
-                .Select(d => d.Status)
-                .FirstOrDefaultAsync(ct);
-
-            if (!string.Equals(deviceStatus, DeviceStatus.Approved, StringComparison.Ordinal))
-            {
-                throw new DomainException("device_revoked", "This device has been revoked or is not approved. Please log in again.");
-            }
-        }
 
         var access = await UserAccessLoader.LoadAsync(_db, user.Id, user.TenantId, ct);
 

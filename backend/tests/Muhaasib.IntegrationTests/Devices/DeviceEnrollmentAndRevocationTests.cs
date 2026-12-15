@@ -6,12 +6,16 @@ using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Devices;
+using Muhaasib.Application.Identity;
 using Muhaasib.Application.Platform.BackupExport;
 using Muhaasib.Application.Platform.BackupImport;
 using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Tenancy;
+using Muhaasib.Infrastructure.Identity;
 using Muhaasib.Infrastructure.Persistence;
 using Muhaasib.Provisioning;
 using Npgsql;
@@ -264,6 +268,29 @@ public class DeviceEnrollmentAndRevocationTests : IAsyncLifetime
         var jwt = new JwtSecurityTokenHandler().ReadJwtToken(workerToken);
         jwt.Claims.First(c => c.Type == "device_id").Value.Should().Be(posDeviceId);
 
+        // Immediate refresh within the same second produces a distinct access token (jti) and rotated cookie
+        var immediateRefreshReq = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
+        immediateRefreshReq.Headers.Add("Cookie", $"muhaasib_refresh_token={workerRefreshToken}");
+        immediateRefreshReq.Headers.Add("X-Device-Id", posDeviceId);
+        var immediateRefreshResp = await _client.SendAsync(immediateRefreshReq);
+        immediateRefreshResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var immediateRefreshJson = await immediateRefreshResp.Content.ReadFromJsonAsync<JsonElement>();
+        var refreshedWorkerToken = immediateRefreshJson.GetProperty("accessToken").GetString()!;
+        refreshedWorkerToken.Should().NotBe(workerToken);
+        workerToken = refreshedWorkerToken;
+        immediateRefreshResp.Headers.TryGetValues("Set-Cookie", out var rotatedCookies).Should().BeTrue();
+        workerRefreshToken = rotatedCookies!.First(c => c.StartsWith("muhaasib_refresh_token="))
+            .Split(';')[0]["muhaasib_refresh_token=".Length..];
+
+        // CORS preflight from 127.0.0.1:4200 is allowed for /api/devices
+        var corsReq = new HttpRequestMessage(HttpMethod.Options, "/api/devices");
+        corsReq.Headers.Add("Origin", "http://127.0.0.1:4200");
+        corsReq.Headers.Add("Access-Control-Request-Method", "GET");
+        corsReq.Headers.Add("Access-Control-Request-Headers", "authorization,x-device-id");
+        var corsResp = await _client.SendAsync(corsReq);
+        corsResp.Headers.TryGetValues("Access-Control-Allow-Origin", out var allowedOrigins).Should().BeTrue();
+        allowedOrigins.Should().Contain("http://127.0.0.1:4200");
+
         // Non-owner cannot list or manage devices
         var workerDevicesReq = new HttpRequestMessage(HttpMethod.Get, "/api/devices");
         workerDevicesReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", workerToken);
@@ -314,6 +341,7 @@ public class DeviceEnrollmentAndRevocationTests : IAsyncLifetime
         revokedDto.RevocationReason.Should().Be("Device lost at market");
 
         // 9. IMMEDIATELY (within 30s cache window!), posDevice's existing JWT is rejected with 401 device_revoked
+        // on both business APIs and GET /api/auth/me
         var branchesReqAfterRevoke = new HttpRequestMessage(HttpMethod.Get, "/api/branches");
         branchesReqAfterRevoke.Headers.Authorization = new AuthenticationHeaderValue("Bearer", workerToken);
         branchesReqAfterRevoke.Headers.Add("X-Device-Id", posDeviceId);
@@ -322,11 +350,34 @@ public class DeviceEnrollmentAndRevocationTests : IAsyncLifetime
         (await afterRevokeResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
             .Should().Be("device_revoked");
 
-        // 10. posDevice's refresh token is also revoked and rejected
+        var meAfterRevokeReq = new HttpRequestMessage(HttpMethod.Get, "/api/auth/me");
+        meAfterRevokeReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", workerToken);
+        meAfterRevokeReq.Headers.Add("X-Device-Id", posDeviceId);
+        var meAfterRevokeResp = await _client.SendAsync(meAfterRevokeReq);
+        meAfterRevokeResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await meAfterRevokeResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("device_revoked");
+
+        // 10. posDevice's refresh token is also revoked and rejected with device_revoked
+        // WITHOUT tripping token-reuse detection or bumping the worker's TokenVersion.
         var refreshReq = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
         refreshReq.Headers.Add("Cookie", $"muhaasib_refresh_token={workerRefreshToken}");
         refreshReq.Headers.Add("X-Device-Id", posDeviceId);
-        (await _client.SendAsync(refreshReq)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        var refreshAfterRevokeResp = await _client.SendAsync(refreshReq);
+        refreshAfterRevokeResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await refreshAfterRevokeResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("device_revoked");
+
+        await using (var tvDb = new MuhaasibDbContext(
+            new DbContextOptionsBuilder<MuhaasibDbContext>().UseNpgsql(_fixture.OwnerConnectionString).Options,
+            new NullAccessScope()))
+        {
+            var workerTv = await tvDb.Users.IgnoreQueryFilters()
+                .Where(u => u.Id == _workerUserId)
+                .Select(u => u.TokenVersion)
+                .FirstAsync();
+            workerTv.Should().Be(1, "device revocation refresh must not trigger token-reuse TokenVersion bump");
+        }
 
         // 11. posDevice cannot log back in
         var reloginResp = await PostLoginRawAsync(WorkerEmail, WorkerPassword, posDeviceId);
@@ -443,5 +494,121 @@ public class DeviceEnrollmentAndRevocationTests : IAsyncLifetime
         var importResult = JsonSerializer.Deserialize<ImportResultDto>(importRaw, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
         importResult!.Success.Should().BeTrue(because: importResult.ErrorMessage);
         importResult.RecordCounts["devices"].Should().Be(backup.Devices.Length);
+    }
+
+    [Fact]
+    public async Task UnboundLegacyTokens_AreRejected_AndRestoreInvalidatesCachedApprovedDevice()
+    {
+        var (ownerToken, _, _) = await LoginSuccessAsync(OwnerEmail, _ownerPassword, OwnerDeviceId);
+
+        // 1. Unbound JWT (missing device_id claim) is rejected at business APIs with 401 device_not_approved
+        string unboundJwt;
+        string unboundRawRefresh;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var jwt = scope.ServiceProvider.GetRequiredService<IJwtTokenService>();
+            (unboundJwt, _) = jwt.IssueAccessToken(
+                _ownerUserId, _tenantId, allBranches: true, Array.Empty<Guid>(), PermissionCatalog.All, tokenVersion: 1, isOwner: true, deviceId: null);
+        }
+
+        var unboundApiReq = new HttpRequestMessage(HttpMethod.Get, "/api/branches");
+        unboundApiReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", unboundJwt);
+        var unboundApiResp = await _client.SendAsync(unboundApiReq);
+        unboundApiResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await unboundApiResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("device_not_approved");
+
+        // 2. Unbound legacy RefreshToken (device_id IS NULL) is rejected on /api/auth/refresh with 401 device_not_approved
+        var rawSecret = RefreshTokenFormat.Compose(_tenantId, new byte[32]);
+        unboundRawRefresh = rawSecret;
+        var opts = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+        await using (var db = new MuhaasibDbContext(opts, new NullAccessScope()))
+        {
+            var now = TimeProvider.System.GetUtcNow();
+            db.RefreshTokens.Add(RefreshToken.IssueNew(
+                _ownerUserId,
+                RefreshTokenFormat.Hash(unboundRawRefresh),
+                Guid.NewGuid(),
+                now.AddDays(7),
+                now,
+                deviceId: null));
+            await db.SaveChangesAsync();
+        }
+
+        var unboundRefreshReq = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
+        unboundRefreshReq.Headers.Add("Cookie", $"muhaasib_refresh_token={unboundRawRefresh}");
+        var unboundRefreshResp = await _client.SendAsync(unboundRefreshReq);
+        unboundRefreshResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await unboundRefreshResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("device_not_approved");
+
+        // 3. Export snapshot while secondDevice is Pending -> approve -> warm cache -> restore Pending snapshot -> immediately rejected
+        const string secondDeviceId = "android-restore-cache-test";
+        (await PostLoginRawAsync(WorkerEmail, WorkerPassword, secondDeviceId, "Restore Test Tablet", "Android"))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        var exportReq = new HttpRequestMessage(HttpMethod.Post, "/api/tenant/export");
+        exportReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+        exportReq.Headers.Add("X-Device-Id", OwnerDeviceId);
+        var pendingBackup = await (await _client.SendAsync(exportReq)).Content.ReadFromJsonAsync<TenantBackupDto>();
+
+        var listReq = new HttpRequestMessage(HttpMethod.Get, "/api/devices?status=Pending");
+        listReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+        listReq.Headers.Add("X-Device-Id", OwnerDeviceId);
+        var pendingDevice = (await (await _client.SendAsync(listReq)).Content.ReadFromJsonAsync<List<DeviceDto>>())!
+            .Single(d => d.DeviceId == secondDeviceId);
+
+        var approveReq = new HttpRequestMessage(HttpMethod.Post, $"/api/devices/{pendingDevice.Id}/approve");
+        approveReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+        approveReq.Headers.Add("X-Device-Id", OwnerDeviceId);
+        approveReq.Content = JsonContent.Create(new { expectedRowVersion = pendingDevice.RowVersion });
+        (await _client.SendAsync(approveReq)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var (workerToken, _, _) = await LoginSuccessAsync(WorkerEmail, WorkerPassword, secondDeviceId);
+        var warmReq = new HttpRequestMessage(HttpMethod.Get, "/api/branches");
+        warmReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", workerToken);
+        warmReq.Headers.Add("X-Device-Id", secondDeviceId);
+        (await _client.SendAsync(warmReq)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Restore backup where secondDeviceId is Pending
+        var restoreReq = new HttpRequestMessage(HttpMethod.Post, "/api/tenant/import")
+        {
+            Content = JsonContent.Create(pendingBackup)
+        };
+        restoreReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+        restoreReq.Headers.Add("X-Device-Id", OwnerDeviceId);
+        restoreReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+        (await _client.SendAsync(restoreReq)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Immediately (within 30s cache TTL) workerToken must be rejected with 401 device_revoked
+        var postRestoreReq = new HttpRequestMessage(HttpMethod.Get, "/api/branches");
+        postRestoreReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", workerToken);
+        postRestoreReq.Headers.Add("X-Device-Id", secondDeviceId);
+        var postRestoreResp = await _client.SendAsync(postRestoreReq);
+        postRestoreResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await postRestoreResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("device_revoked");
+    }
+
+    [Fact]
+    public async Task PendingDevice_BeforeFirstOwner_UpgradesToApprovedOnFirstOwnerBootstrap()
+    {
+        var opts = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+        await using (var db = new MuhaasibDbContext(opts, new NullAccessScope()))
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                "DELETE FROM devices WHERE tenant_id = {0};", _tenantId);
+        }
+
+        const string sharedBrowserId = "web-shared-first-login";
+        (await PostLoginRawAsync(WorkerEmail, WorkerPassword, sharedBrowserId, "Shared Counter PC", "Web"))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        var (bootstrappedOwnerToken, _, _) = await LoginSuccessAsync(OwnerEmail, _ownerPassword, sharedBrowserId, "Shared Counter PC", "Web");
+        bootstrappedOwnerToken.Should().NotBeNullOrWhiteSpace();
     }
 }

@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Tenancy;
 using Muhaasib.Infrastructure.Identity;
@@ -109,6 +110,9 @@ public class LiveDbPermissionBehaviorTests : IAsyncLifetime
 
         var userBranch = UserBranch.Create(_userId, branch.Id, isDefault: true);
         db.UserBranches.Add(userBranch);
+
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "livedb-device", "LiveDB Device", DevicePlatform.Web, _userId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
 
         await using var conn = new NpgsqlConnection(_fixture.OwnerConnectionString);
@@ -126,6 +130,7 @@ public class LiveDbPermissionBehaviorTests : IAsyncLifetime
         await conn.OpenAsync();
 
         await using var cmd = new NpgsqlCommand(
+            "DELETE FROM devices WHERE tenant_id = @tId; " +
             "DELETE FROM user_branches WHERE user_id = @uId; " +
             "DELETE FROM user_role_assignments WHERE user_id = @uId; " +
             "DELETE FROM role_permissions WHERE role_id = @rId; " +
@@ -147,7 +152,7 @@ public class LiveDbPermissionBehaviorTests : IAsyncLifetime
         using var scope = _factory.Services.CreateScope();
         var jwtService = scope.ServiceProvider.GetRequiredService<IJwtTokenService>();
         var (token, _) = jwtService.IssueAccessToken(
-            _userId, _tenantId, allBranches: true, Array.Empty<Guid>(), permissions, tokenVersion: 1);
+            _userId, _tenantId, allBranches: true, Array.Empty<Guid>(), permissions, tokenVersion: 1, deviceId: "livedb-device");
         return token;
     }
 

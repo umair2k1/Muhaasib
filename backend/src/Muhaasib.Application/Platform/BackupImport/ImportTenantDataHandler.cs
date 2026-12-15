@@ -1,7 +1,9 @@
 using System.Text.Json;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.Platform.BackupExport;
 using Muhaasib.Domain.Approvals;
 using Muhaasib.Domain.Catalog;
@@ -29,12 +31,24 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
     private readonly IAppDbContext _db;
     private readonly IAccessScope _scope;
     private readonly IBusinessClock? _clock;
+    private readonly IMemoryCache? _cache;
+    private readonly DeviceStatusCacheCoordinator? _deviceCoordinator;
+    private readonly TransactionPostCommitContext? _postCommit;
 
-    public ImportTenantDataHandler(IAppDbContext db, IAccessScope scope, IBusinessClock? clock = null)
+    public ImportTenantDataHandler(
+        IAppDbContext db,
+        IAccessScope scope,
+        IBusinessClock? clock = null,
+        IMemoryCache? cache = null,
+        DeviceStatusCacheCoordinator? deviceCoordinator = null,
+        TransactionPostCommitContext? postCommit = null)
     {
         _db = db;
         _scope = scope;
         _clock = clock;
+        _cache = cache;
+        _deviceCoordinator = deviceCoordinator;
+        _postCommit = postCommit;
     }
 
     public async Task<ImportResultDto> Handle(ImportTenantDataCommand request, CancellationToken ct)
@@ -181,6 +195,13 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
 
         // 2. Lift RLS branch restriction for this transaction while keeping tenant_id strictly pinned
         await _db.ExecuteRawSqlAsync("SET LOCAL app.all_branches = 'true'", Array.Empty<object>(), ct);
+
+        // Capture existing device identifiers before delete_tenant_data_for_restore removes them so
+        // in-memory authorization caches for both removed and restored devices invalidate post-commit.
+        var existingDeviceIds = await _db.Set<Device>().IgnoreQueryFilters()
+            .Where(d => d.TenantId == tenantId)
+            .Select(d => d.DeviceId)
+            .ToListAsync(ct);
 
         // 3. Reverse dependency deletion via sanctioned SECURITY DEFINER function
         // (preserves append-only table invariant while allowing authorized tenant disaster recovery)
@@ -580,6 +601,17 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             await _db.Set<Device>().AddRangeAsync(deviceEntities, ct);
             counts["devices"] = deviceEntities.Count;
+        }
+
+        if (_cache is not null)
+        {
+            foreach (var affectedDeviceId in existingDeviceIds
+                         .Concat(deviceEntities.Select(d => d.DeviceId))
+                         .Distinct(StringComparer.Ordinal))
+            {
+                DeviceStatusCacheCoordinator.InvalidateAfterCommit(
+                    _postCommit, _deviceCoordinator, _cache, tenantId, affectedDeviceId);
+            }
         }
 
         // InvoiceSequences (depends on Branches)

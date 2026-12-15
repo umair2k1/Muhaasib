@@ -11,6 +11,7 @@ using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.FinanceOps.Liabilities;
 using Muhaasib.Application.FinanceOps.Liabilities.CreateLiability;
 using Muhaasib.Domain.FinanceOps;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Tenancy;
 using Muhaasib.Infrastructure.Identity;
@@ -81,6 +82,8 @@ public class LiabilitiesTests : IAsyncLifetime
         var ub = UserBranch.Create(_userId, _branchId, isDefault: true);
         db.UserBranches.Add(ub);
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "test-device", "Test Device", DevicePlatform.Web, _userId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
 
         await using var conn = new NpgsqlConnection(_fixture.OwnerConnectionString);
@@ -103,6 +106,7 @@ public class LiabilitiesTests : IAsyncLifetime
         await using var cmd = new NpgsqlCommand(
             "DELETE FROM user_role_assignments WHERE user_id = @uId; " +
             "DELETE FROM user_branches WHERE user_id = @uId; " +
+            "DELETE FROM devices WHERE tenant_id = @tId; " +
             "DELETE FROM users WHERE id = @uId; " +
             "DELETE FROM role_permissions WHERE role_id = @rId; " +
             "DELETE FROM roles WHERE id = @rId; " +
@@ -130,7 +134,7 @@ public class LiabilitiesTests : IAsyncLifetime
             allBranches: true,
             Array.Empty<Guid>(),
             permissions ?? new[] { "liabilities:manage" },
-            tokenVersion: 1);
+            tokenVersion: 1, deviceId: "test-device");
         return token;
     }
 

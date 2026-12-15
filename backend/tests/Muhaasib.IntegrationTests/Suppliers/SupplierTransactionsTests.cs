@@ -13,6 +13,7 @@ using Muhaasib.Application.Suppliers;
 using Muhaasib.Application.Suppliers.GetSupplierPayable;
 using Muhaasib.Application.Suppliers.GetSupplierTransactions;
 using Muhaasib.Domain.Identity;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Suppliers;
 using Muhaasib.Domain.Tenancy;
 using Muhaasib.Infrastructure.Identity;
@@ -104,6 +105,8 @@ public class SupplierTransactionsTests : IAsyncLifetime
         typeof(Supplier).GetProperty(nameof(Supplier.Id))!.SetValue(supplier, _supplierId);
         db.Suppliers.Add(supplier);
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "test-device", "Test Device", DevicePlatform.Web, _userId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
 
         await using var conn = new NpgsqlConnection(_fixture.OwnerConnectionString);
@@ -129,6 +132,7 @@ public class SupplierTransactionsTests : IAsyncLifetime
         await using var cmd = new NpgsqlCommand(
             "DELETE FROM user_role_assignments WHERE user_id = @uId1 OR user_id = @uId2; " +
             "DELETE FROM user_branches WHERE user_id = @uId1 OR user_id = @uId2; " +
+            "DELETE FROM devices WHERE tenant_id = @tId; " +
             "DELETE FROM users WHERE id = @uId1 OR id = @uId2; " +
             "DELETE FROM role_permissions WHERE role_id = @rId1 OR role_id = @rId2; " +
             "DELETE FROM roles WHERE id = @rId1 OR id = @rId2; " +
@@ -159,7 +163,7 @@ public class SupplierTransactionsTests : IAsyncLifetime
             allBranches: true,
             Array.Empty<Guid>(),
             privileged ? new[] { "purchases:manage" } : new[] { "pos:checkout" },
-            tokenVersion: 1);
+            tokenVersion: 1, deviceId: "test-device");
         return token;
     }
 

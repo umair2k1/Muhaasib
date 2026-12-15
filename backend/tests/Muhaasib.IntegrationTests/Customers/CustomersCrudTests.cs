@@ -12,6 +12,7 @@ using Muhaasib.Application.Customers.Crud.CreateCustomer;
 using Muhaasib.Application.Customers.Crud.GetCustomerById;
 using Muhaasib.Application.Customers.Crud.GetCustomers;
 using Muhaasib.Domain.Customers;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Sales;
 using Muhaasib.Domain.Tenancy;
@@ -94,6 +95,8 @@ public class CustomersCrudTests : IAsyncLifetime
         db.UserBranches.Add(UserBranch.Create(_managerUserId, _branchId, isDefault: true));
         db.UserRoleAssignments.Add(UserRoleAssignment.Create(_managerUserId, _managerRoleId, _branchId));
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "test-device", "Test Device", DevicePlatform.Web, _managerUserId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
         await _fixture.ApplyPostMigrateAsync();
 
@@ -101,11 +104,11 @@ public class CustomersCrudTests : IAsyncLifetime
         var jwtService = scope.ServiceProvider.GetRequiredService<IJwtTokenService>();
 
         var (posTok, _) = jwtService.IssueAccessToken(
-            _posUserId, _tenantId, allBranches: false, new[] { _branchId }, new[] { "pos:checkout" }, tokenVersion: 1);
+            _posUserId, _tenantId, allBranches: false, new[] { _branchId }, new[] { "pos:checkout" }, tokenVersion: 1, deviceId: "test-device");
         _posToken = posTok;
 
         var (mgrTok, _) = jwtService.IssueAccessToken(
-            _managerUserId, _tenantId, allBranches: false, new[] { _branchId }, new[] { "pos:checkout", "settings:manage" }, tokenVersion: 1);
+            _managerUserId, _tenantId, allBranches: false, new[] { _branchId }, new[] { "pos:checkout", "settings:manage" }, tokenVersion: 1, deviceId: "test-device");
         _managerToken = mgrTok;
     }
 
@@ -122,6 +125,7 @@ public class CustomersCrudTests : IAsyncLifetime
             DELETE FROM user_branches WHERE user_id = @uid1 OR user_id = @uid2;
             DELETE FROM role_permissions WHERE role_id = @rid1 OR role_id = @rid2;
             DELETE FROM roles WHERE tenant_id = @tid;
+            DELETE FROM devices WHERE tenant_id = @tid;
             DELETE FROM users WHERE tenant_id = @tid;
             DELETE FROM branches WHERE tenant_id = @tid;
             DELETE FROM tenants WHERE id = @tid;

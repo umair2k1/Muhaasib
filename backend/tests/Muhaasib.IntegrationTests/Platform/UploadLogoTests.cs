@@ -12,6 +12,7 @@ using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Identity;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Tenancy;
 using Muhaasib.Infrastructure.Identity;
 using Muhaasib.Infrastructure.Persistence;
@@ -88,6 +89,8 @@ public class UploadLogoTests : IAsyncLifetime
         db.UserBranches.Add(UserBranch.Create(_plainUserId, _branchId, isDefault: true));
         db.UserRoleAssignments.Add(UserRoleAssignment.Create(_plainUserId, _plainRoleId, _branchId));
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "test-device", "Test Device", DevicePlatform.Web, _adminUserId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
         await _fixture.ApplyPostMigrateAsync();
 
@@ -96,12 +99,12 @@ public class UploadLogoTests : IAsyncLifetime
 
         var (adminTok, _) = jwtService.IssueAccessToken(
             _adminUserId, _tenantId, allBranches: true, new[] { _branchId },
-            new[] { PermissionCatalog.SettingsManage }, tokenVersion: 1);
+            new[] { PermissionCatalog.SettingsManage }, tokenVersion: 1, deviceId: "test-device");
         _adminToken = adminTok;
 
         var (plainTok, _) = jwtService.IssueAccessToken(
             _plainUserId, _tenantId, allBranches: true, new[] { _branchId },
-            Array.Empty<string>(), tokenVersion: 1);
+            Array.Empty<string>(), tokenVersion: 1, deviceId: "test-device");
         _plainToken = plainTok;
     }
 
@@ -114,6 +117,7 @@ public class UploadLogoTests : IAsyncLifetime
             DELETE FROM settings WHERE tenant_id = @t;
             DELETE FROM user_role_assignments WHERE user_id = @u OR user_id = @pu;
             DELETE FROM user_branches WHERE user_id = @u OR user_id = @pu;
+            DELETE FROM devices WHERE tenant_id = @t;
             DELETE FROM users WHERE tenant_id = @t;
             DELETE FROM role_permissions WHERE role_id = @r;
             DELETE FROM roles WHERE tenant_id = @t;

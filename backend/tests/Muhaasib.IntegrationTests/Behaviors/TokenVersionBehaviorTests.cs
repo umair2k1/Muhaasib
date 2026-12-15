@@ -12,6 +12,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Tenancy;
 using Muhaasib.Infrastructure.Persistence;
@@ -95,6 +96,8 @@ public class TokenVersionBehaviorTests : IAsyncLifetime
         var userBranch = UserBranch.Create(_userId, branch.Id, isDefault: true);
         db.UserBranches.Add(userBranch);
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "tv-device", "TV Device", DevicePlatform.Web, _userId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
     }
 
@@ -104,6 +107,7 @@ public class TokenVersionBehaviorTests : IAsyncLifetime
         await conn.OpenAsync();
 
         await using var cmd = new NpgsqlCommand(
+            "DELETE FROM devices WHERE tenant_id = @tId; " +
             "DELETE FROM user_branches WHERE user_id = @uId; " +
             "DELETE FROM users WHERE id = @uId; " +
             "DELETE FROM branches WHERE tenant_id = @tId; " +
@@ -116,12 +120,12 @@ public class TokenVersionBehaviorTests : IAsyncLifetime
         _factory.Dispose();
     }
 
-    private string IssueToken(int tokenVersion)
+    private string IssueToken(int tokenVersion, string? deviceId = "tv-device")
     {
         using var scope = _factory.Services.CreateScope();
         var jwtService = scope.ServiceProvider.GetRequiredService<IJwtTokenService>();
         var (token, _) = jwtService.IssueAccessToken(
-            _userId, _tenantId, allBranches: true, Array.Empty<Guid>(), Array.Empty<string>(), tokenVersion);
+            _userId, _tenantId, allBranches: true, Array.Empty<Guid>(), Array.Empty<string>(), tokenVersion, deviceId: deviceId);
         return token;
     }
 

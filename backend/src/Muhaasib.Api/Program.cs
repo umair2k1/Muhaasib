@@ -181,12 +181,12 @@ builder.Services.AddScoped<Muhaasib.Application.Abstractions.IBranchContext>(
 // Correlation Context Accessor (P-112)
 builder.Services.AddScoped<Muhaasib.Application.Abstractions.ICorrelationContextAccessor, Muhaasib.Infrastructure.Observability.CorrelationContextAccessor>();
 
-// CORS Scaffolding (Plan §13.1: localhost:4200 for local frontend dev)
+// CORS Scaffolding (Plan §13.1: localhost:4200 and 127.0.0.1:4200 for local frontend dev)
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("Default", policy =>
     {
-        policy.WithOrigins("http://localhost:4200")
+        policy.WithOrigins("http://localhost:4200", "http://127.0.0.1:4200")
             .AllowAnyHeader()
             .AllowAnyMethod()
             .AllowCredentials();

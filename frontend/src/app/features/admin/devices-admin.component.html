@@ -155,7 +155,7 @@
           @else if (actionModalMode() === 'reject') { Reject Device Enrollment }
           @else { Revoke Device Access }
         </h2>
-        <button type="button" class="btn-close" (click)="closeActionModal()">&times;</button>
+        <button type="button" class="btn-close" (click)="closeActionModal()" [disabled]="isSubmittingAction()">&times;</button>
       </div>
       <form (ngSubmit)="submitAction()">
         <div class="modal-body">
@@ -185,7 +185,7 @@
           }
         </div>
         <div class="modal-footer">
-          <button type="button" class="btn btn-outline" (click)="closeActionModal()">Cancel</button>
+          <button type="button" class="btn btn-outline" (click)="closeActionModal()" [disabled]="isSubmittingAction()">Cancel</button>
           <button type="submit" class="btn btn-primary" [disabled]="isSubmittingAction()">
             @if (isSubmittingAction()) { Saving... }
             @else if (actionModalMode() === 'approve') { Confirm Approve }

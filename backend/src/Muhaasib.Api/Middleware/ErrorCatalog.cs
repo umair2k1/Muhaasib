@@ -11,6 +11,7 @@ public static class ErrorCatalog
         ["invalid_credentials"] = HttpStatusCode.Unauthorized,
         ["token_version_stale"] = HttpStatusCode.Unauthorized,
         ["device_mismatch"] = HttpStatusCode.Unauthorized,
+        ["device_not_approved"] = HttpStatusCode.Unauthorized,
         ["device_revoked"] = HttpStatusCode.Unauthorized,
         ["invalid_refresh_token"] = HttpStatusCode.Unauthorized,
         ["refresh_token_expired"] = HttpStatusCode.Unauthorized,

@@ -189,6 +189,30 @@ public class Device
         ApprovedAt = approvedAt;
     }
 
+    /// <summary>
+    /// Upgrades an existing Pending device during first-owner tenant bootstrap when no Approved device exists.
+    /// </summary>
+    public void BootstrapApprove(Guid ownerUserId, DateTimeOffset approvedAt, string? friendlyName = null, string? platform = null)
+    {
+        if (ownerUserId == Guid.Empty)
+            throw new ArgumentException("OwnerUserId is required.", nameof(ownerUserId));
+        if (Status != DeviceStatus.Pending)
+            throw new DomainValidationException("device_not_pending", $"Device is already '{Status}'.");
+
+        if (!string.IsNullOrWhiteSpace(platform))
+        {
+            Platform = DevicePlatform.Normalize(platform, DeviceId);
+        }
+        if (!string.IsNullOrWhiteSpace(friendlyName))
+        {
+            FriendlyName = NormalizeFriendlyName(friendlyName, DeviceId, Platform);
+        }
+
+        Status = DeviceStatus.Approved;
+        ApprovedByUserId = ownerUserId;
+        ApprovedAt = approvedAt;
+    }
+
     public void Reject(Guid actorUserId, string? actorDeviceId, DateTimeOffset rejectedAt, string? reason = null)
     {
         EnsureCanDecidePending(actorUserId, actorDeviceId);

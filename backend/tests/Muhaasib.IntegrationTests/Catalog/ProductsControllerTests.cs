@@ -13,6 +13,7 @@ using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Catalog.Products;
 using Muhaasib.Application.Catalog.Products.CreateProduct;
 using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Tenancy;
 using Muhaasib.Infrastructure.Identity;
@@ -97,6 +98,8 @@ public class ProductsControllerTests : IAsyncLifetime
         var cashierUb = UserBranch.Create(_cashierUserId, _branchId, isDefault: true);
         db.UserBranches.Add(cashierUb);
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "test-device", "Test Device", DevicePlatform.Web, _managerUserId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
 
         await using var conn = new NpgsqlConnection(_fixture.OwnerConnectionString);
@@ -124,6 +127,7 @@ public class ProductsControllerTests : IAsyncLifetime
         await using var cmd = new NpgsqlCommand(
             "DELETE FROM user_role_assignments WHERE user_id IN (@mId, @cId); " +
             "DELETE FROM user_branches WHERE user_id IN (@mId, @cId); " +
+            "DELETE FROM devices WHERE tenant_id = @tId; " +
             "DELETE FROM users WHERE id IN (@mId, @cId); " +
             "DELETE FROM role_permissions WHERE role_id IN (@mrId, @crId); " +
             "DELETE FROM roles WHERE id IN (@mrId, @crId); " +
@@ -147,7 +151,7 @@ public class ProductsControllerTests : IAsyncLifetime
         using var scope = _factory.Services.CreateScope();
         var jwtService = scope.ServiceProvider.GetRequiredService<IJwtTokenService>();
         var (token, _) = jwtService.IssueAccessToken(
-            userId, _tenantId, allBranches, branchIds, perms, tokenVersion: 1);
+            userId, _tenantId, allBranches, branchIds, perms, tokenVersion: 1, deviceId: "test-device");
         return token;
     }
 

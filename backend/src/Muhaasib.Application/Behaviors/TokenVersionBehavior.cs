@@ -76,7 +76,10 @@ public class TokenVersionBehavior<TRequest, TResponse> : IPipelineBehavior<TRequ
     {
         var tokenDeviceId = _scope.DeviceId;
         if (string.IsNullOrWhiteSpace(tokenDeviceId))
-            return;
+        {
+            throw new DomainException("device_not_approved",
+                "Your session is not bound to an approved device. Please log in again.");
+        }
 
         if (!string.IsNullOrWhiteSpace(_clientContext?.DeviceId)
             && !string.Equals(_clientContext.DeviceId, tokenDeviceId, StringComparison.Ordinal))

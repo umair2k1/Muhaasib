@@ -7,6 +7,7 @@ using Muhaasib.Application.Identity.Login;
 using Muhaasib.Application.Identity.Refresh;
 using Muhaasib.Application.Identity;
 using Muhaasib.Application.Identity.Logout;
+using Muhaasib.Application.Identity.Me;
 using Muhaasib.Application.Identity.Password.ChangePassword;
 using Muhaasib.Domain.Exceptions;
 
@@ -107,7 +108,7 @@ public class AuthController : ControllerBase
 
         var allPerms = Muhaasib.Domain.Identity.PermissionCatalog.All;
         var (token, expires) = jwtService.IssueAccessToken(
-            uId, tId, allBranches: true, new[] { bId }, allPerms, tokenVersion: 1, isOwner: true);
+            uId, tId, allBranches: true, new[] { bId }, allPerms, tokenVersion: 1, isOwner: true, deviceId: "dev-swagger-device");
 
         return Ok(new
         {
@@ -177,18 +178,20 @@ public class AuthController : ControllerBase
     }
 
     [HttpGet("me")]
-    public IActionResult Me([FromServices] IAccessScope scope)
+    public async Task<IActionResult> Me([FromServices] IAccessScope scope, CancellationToken ct)
     {
         if (!scope.IsAuthenticated) return Unauthorized();
+        var result = await _mediator.Send(new GetMeQuery(), ct);
         return Ok(new
         {
-            userId = scope.UserId,
-            tenantId = scope.TenantId,
-            allBranches = scope.AllBranches,
-            branchIds = scope.BranchIds,
-            permissions = scope.Permissions,
-            tokenVersion = scope.TokenVersion,
-            isOwner = scope.IsOwner
+            userId = result.UserId,
+            tenantId = result.TenantId,
+            allBranches = result.AllBranches,
+            branchIds = result.BranchIds,
+            permissions = result.Permissions,
+            tokenVersion = result.TokenVersion,
+            isOwner = result.IsOwner,
+            deviceId = result.DeviceId
         });
     }
 

@@ -10,6 +10,7 @@ using Npgsql;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Customers.GetCreditBalance;
 using Muhaasib.Domain.Customers;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Sales;
 using Muhaasib.Domain.Tenancy;
@@ -169,13 +170,15 @@ public class GetCreditBalanceTests : IAsyncLifetime
             _tenantId, _customerCrossBranchId, _saleCrossBranch2Id, CustomerLedgerEntryType.Invoice, 2000m,
             _branchBId, DateOnly.FromDateTime(DateTime.UtcNow), "INV-CROSS-2"));
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "test-device", "Test Device", DevicePlatform.Web, _userId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
         await _fixture.ApplyPostMigrateAsync();
 
         using var scope = _factory.Services.CreateScope();
         var jwtService = scope.ServiceProvider.GetRequiredService<IJwtTokenService>();
         var (token, _) = jwtService.IssueAccessToken(
-            _userId, _tenantId, allBranches: false, new[] { _branchAId }, new[] { "pos:checkout" }, tokenVersion: 1);
+            _userId, _tenantId, allBranches: false, new[] { _branchAId }, new[] { "pos:checkout" }, tokenVersion: 1, deviceId: "test-device");
         _token = token;
     }
 
@@ -192,6 +195,7 @@ public class GetCreditBalanceTests : IAsyncLifetime
             DELETE FROM user_branches WHERE user_id = @uid;
             DELETE FROM role_permissions WHERE role_id = @rid;
             DELETE FROM roles WHERE tenant_id = @tid;
+            DELETE FROM devices WHERE tenant_id = @tid;
             DELETE FROM users WHERE tenant_id = @tid;
             DELETE FROM branches WHERE tenant_id = @tid;
             DELETE FROM tenants WHERE id = @tid;

@@ -12,6 +12,7 @@ using Npgsql;
 using Muhaasib.Api.Middleware;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Identity;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Tenancy;
 using Muhaasib.Infrastructure.Persistence;
 
@@ -111,6 +112,8 @@ public class BranchContextMiddlewareTests : IAsyncLifetime
         var ubSingle = UserBranch.Create(_userWithSingleBranchId, _branch1Id, isDefault: true);
         db.UserBranches.Add(ubSingle);
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "test-device", "Test Device", DevicePlatform.Web, _userWithoutBranchesId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
     }
 
@@ -121,6 +124,7 @@ public class BranchContextMiddlewareTests : IAsyncLifetime
 
         await using var cmd = new NpgsqlCommand(
             "DELETE FROM user_branches WHERE user_id IN (@u1, @u2); " +
+            "DELETE FROM devices WHERE tenant_id = @tId; " +
             "DELETE FROM users WHERE tenant_id = @tId; " +
             "DELETE FROM branches WHERE tenant_id = @tId; " +
             "DELETE FROM tenants WHERE id = @tId;", conn);
@@ -138,7 +142,7 @@ public class BranchContextMiddlewareTests : IAsyncLifetime
         using var scope = _factory.Services.CreateScope();
         var jwtService = scope.ServiceProvider.GetRequiredService<IJwtTokenService>();
         var (token, _) = jwtService.IssueAccessToken(
-            userId, _tenantId, allBranches, branchIds, Array.Empty<string>(), tokenVersion: 1);
+            userId, _tenantId, allBranches, branchIds, Array.Empty<string>(), tokenVersion: 1, deviceId: "test-device");
         return token;
     }
 

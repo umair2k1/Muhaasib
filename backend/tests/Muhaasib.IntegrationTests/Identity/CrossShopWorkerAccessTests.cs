@@ -321,7 +321,7 @@ public class CrossShopWorkerAccessTests : IAsyncLifetime
         var jwt = scope.ServiceProvider.GetRequiredService<IJwtTokenService>();
         var (staleOwnerToken, _) = jwt.IssueAccessToken(
             _workerUserId, _tenantId, allBranches: true, branchIds: new[] { _shopB01Id },
-            permissions: new[] { PermissionCatalog.UsersManage }, tokenVersion: currentTokenVersion, isOwner: true);
+            permissions: new[] { PermissionCatalog.UsersManage }, tokenVersion: currentTokenVersion, isOwner: true, deviceId: "cross-shop-device");
 
         var escalateReq = new HttpRequestMessage(HttpMethod.Post, $"/api/users/{_workerUserId}/roles");
         escalateReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", staleOwnerToken);

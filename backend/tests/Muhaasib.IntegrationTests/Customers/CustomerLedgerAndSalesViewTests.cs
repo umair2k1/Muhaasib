@@ -12,6 +12,7 @@ using Muhaasib.Application.Customers.GetCreditBalance;
 using Muhaasib.Application.Customers.GetCustomerLedger;
 using Muhaasib.Application.Sales.Search;
 using Muhaasib.Domain.Customers;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Sales;
 using Muhaasib.Domain.Tenancy;
@@ -119,6 +120,8 @@ public class CustomerLedgerAndSalesViewTests : IAsyncLifetime
             _tenantId, _customerId, _saleBranchBId, CustomerLedgerEntryType.Invoice, 4000m,
             _branchBId, DateOnly.FromDateTime(DateTime.UtcNow), "INV-B-201"));
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "test-device", "Test Device", DevicePlatform.Web, _userBranchAId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
         await _fixture.ApplyPostMigrateAsync();
 
@@ -127,7 +130,7 @@ public class CustomerLedgerAndSalesViewTests : IAsyncLifetime
 
         // User scoped strictly to Branch A
         var (token, _) = jwtService.IssueAccessToken(
-            _userBranchAId, _tenantId, allBranches: false, new[] { _branchAId }, new[] { "pos:checkout" }, tokenVersion: 1);
+            _userBranchAId, _tenantId, allBranches: false, new[] { _branchAId }, new[] { "pos:checkout" }, tokenVersion: 1, deviceId: "test-device");
         _branchAToken = token;
     }
 
@@ -144,6 +147,7 @@ public class CustomerLedgerAndSalesViewTests : IAsyncLifetime
             DELETE FROM user_branches WHERE user_id = @uid;
             DELETE FROM role_permissions WHERE role_id = @rid;
             DELETE FROM roles WHERE tenant_id = @tid;
+            DELETE FROM devices WHERE tenant_id = @tid;
             DELETE FROM users WHERE tenant_id = @tid;
             DELETE FROM branches WHERE tenant_id = @tid;
             DELETE FROM tenants WHERE id = @tid;

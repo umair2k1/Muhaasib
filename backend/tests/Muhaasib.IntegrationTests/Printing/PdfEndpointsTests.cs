@@ -9,6 +9,7 @@ using Npgsql;
 using Muhaasib.Api.Middleware;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Sales;
 using Muhaasib.Domain.Suppliers;
@@ -143,6 +144,8 @@ public class PdfEndpointsTests : IAsyncLifetime
         db.SupplierReturns.Add(ret);
         _supplierReturnId = ret.Id;
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "test-device", "Test Device", DevicePlatform.Web, _userId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
     }
 
@@ -163,6 +166,7 @@ public class PdfEndpointsTests : IAsyncLifetime
             "DELETE FROM user_branches WHERE user_id = @uId; " +
             "DELETE FROM role_permissions WHERE role_id = @rId; " +
             "DELETE FROM roles WHERE tenant_id = @tId; " +
+            "DELETE FROM devices WHERE tenant_id = @tId; " +
             "DELETE FROM users WHERE tenant_id = @tId; " +
             "DELETE FROM branches WHERE tenant_id = @tId; " +
             "DELETE FROM tenants WHERE id = @tId;", conn);
@@ -185,7 +189,7 @@ public class PdfEndpointsTests : IAsyncLifetime
             allBranches: true,
             branchIds: new[] { _branchAId, _branchBId },
             new[] { PermissionCatalog.PosCheckout, PermissionCatalog.PurchasesManage, PermissionCatalog.InventoryManage },
-            tokenVersion: 1);
+            tokenVersion: 1, deviceId: "test-device");
         return token;
     }
 

@@ -162,4 +162,36 @@ describe('DevicesAdminComponent', () => {
 
     expect(component.devices().map(d => d.id)).toEqual(['dev-approved']);
   });
+
+  it('prevents dismissing or replacing the active modal while a decision submission is in flight', async () => {
+    const pendingApprove$ = new Subject<DeviceDto>();
+    vi.spyOn(devicesClient, 'approve').mockReturnValueOnce(pendingApprove$.asObservable());
+
+    fixture.detectChanges();
+    await component.loadDevices();
+    fixture.detectChanges();
+
+    const pendingDev = component.devices()[1];
+    const approvedDev = component.devices()[2];
+
+    component.openActionModal(pendingDev, 'approve');
+    component.actionFriendlyName.set('In-Flight Device');
+    const submitPromise = component.submitAction();
+    fixture.detectChanges();
+
+    expect(component.isSubmittingAction()).toBe(true);
+
+    // Attempt to dismiss or open a different device's modal while submitting -> ignored
+    component.closeActionModal();
+    component.openActionModal(approvedDev, 'revoke');
+    expect(component.actionModalDevice()?.id).toBe('dev-pending');
+    expect(component.actionModalMode()).toBe('approve');
+
+    pendingApprove$.next({ ...pendingDev, status: 'Approved', friendlyName: 'In-Flight Device' });
+    pendingApprove$.complete();
+    await submitPromise;
+
+    expect(component.isSubmittingAction()).toBe(false);
+    expect(component.actionModalDevice()).toBeNull();
+  });
 });

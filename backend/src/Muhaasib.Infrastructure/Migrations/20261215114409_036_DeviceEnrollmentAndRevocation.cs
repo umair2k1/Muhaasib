@@ -173,6 +173,10 @@ namespace Muhaasib.Infrastructure.Migrations
                         GRANT EXECUTE ON FUNCTION public.delete_tenant_data_for_restore(uuid) TO storeos_app;
                     END IF;
                 END $$;
+
+                -- Retire pre-upgrade unbound sessions so every client re-authenticates through device enrollment.
+                UPDATE public.refresh_tokens SET is_revoked = true WHERE device_id IS NULL AND is_revoked = false;
+                UPDATE public.users SET token_version = token_version + 1;
                 """);
         }
 

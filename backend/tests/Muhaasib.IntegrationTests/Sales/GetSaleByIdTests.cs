@@ -11,6 +11,7 @@ using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Sales.Checkout;
 using Muhaasib.Application.Sales.GetSaleById;
 using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Sales;
@@ -143,6 +144,8 @@ public class GetSaleByIdTests : IAsyncLifetime
         db.Sales.Add(saleB);
         _saleTenantBId = saleB.Id;
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantAId, "test-device", "Test Device", DevicePlatform.Web, _cashierAUserId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
         await _fixture.ApplyPostMigrateAsync();
 
@@ -150,7 +153,7 @@ public class GetSaleByIdTests : IAsyncLifetime
         using var scope = _factory.Services.CreateScope();
         var jwtService = scope.ServiceProvider.GetRequiredService<IJwtTokenService>();
         var (token, _) = jwtService.IssueAccessToken(
-            _cashierAUserId, _tenantAId, allBranches: false, new[] { _branchA1Id }, new[] { "pos:checkout" }, tokenVersion: 1);
+            _cashierAUserId, _tenantAId, allBranches: false, new[] { _branchA1Id }, new[] { "pos:checkout" }, tokenVersion: 1, deviceId: "test-device");
         _cashierAToken = token;
     }
 
@@ -170,7 +173,7 @@ public class GetSaleByIdTests : IAsyncLifetime
             "DELETE FROM products WHERE tenant_id IN (@tA, @tB); " +
             "DELETE FROM user_role_assignments WHERE user_id = @uA; " +
             "DELETE FROM user_branches WHERE user_id = @uA; " +
-            "DELETE FROM users WHERE tenant_id IN (@tA, @tB); " +
+            "DELETE FROM devices WHERE tenant_id IN (@tA, @tB); " + "DELETE FROM users WHERE tenant_id IN (@tA, @tB); " +
             "DELETE FROM role_permissions WHERE role_id = @rA; " +
             "DELETE FROM roles WHERE tenant_id IN (@tA, @tB); " +
             "DELETE FROM invoice_sequences WHERE tenant_id IN (@tA, @tB); " +

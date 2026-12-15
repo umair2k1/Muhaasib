@@ -74,6 +74,37 @@ internal static class DeviceEnrollmentHelper
 
         if (existing is not null)
         {
+            if (existing.Status == DeviceStatus.Pending && access.IsOwner)
+            {
+                var anyApproved = await db.Set<Device>().IgnoreQueryFilters()
+                    .AnyAsync(d => d.TenantId == user.TenantId && d.Status == DeviceStatus.Approved, ct);
+                if (!anyApproved)
+                {
+                    existing.BootstrapApprove(user.Id, now, friendlyName, platform);
+                    await db.Set<AuditLogEntry>().AddAsync(AuditLogEntry.Create(
+                        user.TenantId,
+                        branchId: null,
+                        correlationId,
+                        user.Id,
+                        action: "device.enrolled.bootstrap",
+                        entityType: "Device",
+                        entityId: existing.Id.ToString(),
+                        changesJson: JsonSerializer.Serialize(new
+                        {
+                            existing.DeviceId,
+                            existing.FriendlyName,
+                            existing.Platform,
+                            existing.Status,
+                            existing.RequestedByUserId,
+                            ApprovedByUserId = user.Id,
+                            ApprovedAt = now,
+                            Bootstrap = true
+                        }),
+                        occurredAt: now), ct);
+                    return (existing, true);
+                }
+            }
+
             if (allowReRequestRejected && existing.Status is DeviceStatus.Pending or DeviceStatus.Rejected)
             {
                 var wasRejected = existing.Status == DeviceStatus.Rejected;
