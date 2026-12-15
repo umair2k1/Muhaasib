@@ -831,7 +831,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             rows = parsed!;
             return true;
         }
-        catch (Exception ex) when (ex is JsonException or NotSupportedException)
+        catch (JsonException)
         {
             error = "idempotency_invalid_payload: Backup idempotency keys contain malformed row shapes.";
             return false;
