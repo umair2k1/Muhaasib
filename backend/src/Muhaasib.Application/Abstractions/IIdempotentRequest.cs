@@ -30,6 +30,12 @@ public sealed record IdempotencyBegin(IdempotencyOutcome Outcome, string? Respon
 
 public interface IIdempotencyStore
 {
-    Task<IdempotencyBegin> BeginAsync(string key, string scope, string requestHash, CancellationToken ct);
+    Task<IdempotencyBegin> BeginAsync(
+        string key,
+        string scope,
+        string requestHash,
+        CancellationToken ct,
+        string? legacyRequestHash = null,
+        Guid? currentBranchId = null);
     Task CompleteAsync(string key, string scope, string responseJson, CancellationToken ct);
 }

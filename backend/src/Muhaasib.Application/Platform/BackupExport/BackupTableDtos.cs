@@ -469,3 +469,14 @@ public record BackupClientDiagnosticReportDto(
     DateTimeOffset OccurredAt,
     DateTimeOffset UploadedAt
 );
+
+public record BackupIdempotencyKeyDto(
+    Guid TenantId,
+    Guid UserId,
+    string Key,
+    string Endpoint,
+    string RequestHash,
+    int? ResponseStatus,
+    string ResponseBodyJson,
+    DateTimeOffset CreatedAt
+);

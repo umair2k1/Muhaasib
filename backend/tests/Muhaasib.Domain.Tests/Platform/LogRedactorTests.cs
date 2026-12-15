@@ -36,6 +36,27 @@ public class LogRedactorTests
     }
 
     [Fact]
+    public void RedactText_HandlesEscapedQuotesInsideQuotedCredentialValues()
+    {
+        const string message = "{\"password\":\"sec\\\"ret\\\\tail\",\"ok\":\"keep\"}";
+        const string stackTrace = "at Auth.Run() token='abc\\'def\\'ghi' line=42";
+
+        var redactedMessage = LogRedactor.RedactText(message);
+        var redactedStack = LogRedactor.RedactText(stackTrace);
+
+        redactedMessage.Should().NotContain("sec");
+        redactedMessage.Should().NotContain("tail");
+        redactedMessage.Should().Contain("\"password\":\"[REDACTED]\"");
+        redactedMessage.Should().Contain("\"ok\":\"keep\"");
+
+        redactedStack.Should().NotContain("abc");
+        redactedStack.Should().NotContain("def");
+        redactedStack.Should().NotContain("ghi");
+        redactedStack.Should().Contain("token=[REDACTED]");
+        redactedStack.Should().Contain("line=42");
+    }
+
+    [Fact]
     public void RedactJson_RedactsSensitiveKeysNestedAndRemovesNullChars()
     {
         const string json = "{\"user\":\"alice\",\"password\":\"hunter2\",\"nested\":{\"refreshToken\":\"rt_12345\",\"note\":\"ok\\u0000text\"}}";

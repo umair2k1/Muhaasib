@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 
@@ -14,7 +15,13 @@ public class IdempotencyStore : IIdempotencyStore
         _scope = scope;
     }
 
-    public async Task<IdempotencyBegin> BeginAsync(string key, string scope, string requestHash, CancellationToken ct)
+    public async Task<IdempotencyBegin> BeginAsync(
+        string key,
+        string scope,
+        string requestHash,
+        CancellationToken ct,
+        string? legacyRequestHash = null,
+        Guid? currentBranchId = null)
     {
         var tenantId = _scope.TenantId;
         var userId = _scope.UserId;
@@ -39,9 +46,25 @@ public class IdempotencyStore : IIdempotencyStore
             return new IdempotencyBegin(IdempotencyOutcome.InProgress, null);
         }
 
-        if (existing.RequestHash != requestHash)
+        if (!string.Equals(existing.RequestHash, requestHash, StringComparison.Ordinal))
         {
-            return new IdempotencyBegin(IdempotencyOutcome.Mismatch, null);
+            if (legacyRequestHash is null
+                || !string.Equals(existing.RequestHash, legacyRequestHash, StringComparison.Ordinal))
+            {
+                return new IdempotencyBegin(IdempotencyOutcome.Mismatch, null);
+            }
+
+            if (existing.ResponseBodyJson == null)
+            {
+                return IsPreUpgradeLegacyScope(scope)
+                    ? new IdempotencyBegin(IdempotencyOutcome.InProgress, null)
+                    : new IdempotencyBegin(IdempotencyOutcome.Mismatch, null);
+            }
+
+            if (!await LegacyRecordMatchesBranchAsync(tenantId, scope, existing.ResponseBodyJson, currentBranchId, ct))
+            {
+                return new IdempotencyBegin(IdempotencyOutcome.Mismatch, null);
+            }
         }
 
         if (existing.ResponseBodyJson == null)
@@ -50,6 +73,76 @@ public class IdempotencyStore : IIdempotencyStore
         }
 
         return new IdempotencyBegin(IdempotencyOutcome.Replay, existing.ResponseBodyJson);
+    }
+
+    private static bool IsPreUpgradeLegacyScope(string scope) =>
+        scope == "tenant.import"
+        || scope == "pos.checkout"
+        || scope.StartsWith("pos.estimate.convert:", StringComparison.Ordinal)
+        || scope.StartsWith("sales.payment:", StringComparison.Ordinal);
+
+    private async Task<bool> LegacyRecordMatchesBranchAsync(
+        Guid tenantId,
+        string scope,
+        string responseBodyJson,
+        Guid? currentBranchId,
+        CancellationToken ct)
+    {
+        if (scope == "tenant.import")
+        {
+            return true;
+        }
+
+        Guid? saleId = null;
+        if (scope.StartsWith("sales.payment:", StringComparison.Ordinal))
+        {
+            if (Guid.TryParse(scope["sales.payment:".Length..], out var parsed))
+                saleId = parsed;
+        }
+        else if (scope == "pos.checkout" || scope.StartsWith("pos.estimate.convert:", StringComparison.Ordinal))
+        {
+            saleId = TryReadSaleIdFromResponse(responseBodyJson);
+        }
+        else
+        {
+            return false;
+        }
+
+        if (saleId is null || saleId == Guid.Empty)
+            return false;
+
+        var originalBranchId = await _db.Sales.IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(s => s.TenantId == tenantId && s.Id == saleId.Value)
+            .Select(s => (Guid?)s.BranchId)
+            .FirstOrDefaultAsync(ct);
+
+        return originalBranchId is Guid b
+            && (currentBranchId is null || b == currentBranchId.Value);
+    }
+
+    private static Guid? TryReadSaleIdFromResponse(string responseBodyJson)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(responseBodyJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                return null;
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                if (string.Equals(prop.Name, "saleId", StringComparison.OrdinalIgnoreCase)
+                    && prop.Value.ValueKind == JsonValueKind.String
+                    && Guid.TryParse(prop.Value.GetString(), out var saleId))
+                {
+                    return saleId;
+                }
+            }
+            return null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     public async Task CompleteAsync(string key, string scope, string responseJson, CancellationToken ct)

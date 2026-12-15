@@ -349,6 +349,17 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             ))
             .ToArrayAsync(ct);
 
+        var idempotencyKeys = await _db.Set<IdempotencyRecord>().IgnoreQueryFilters()
+            .Where(ik => ik.TenantId == tenantId
+                && ik.Endpoint != "tenant.import"
+                && ik.ResponseBodyJson != null)
+            .AsNoTracking()
+            .Select(ik => new BackupIdempotencyKeyDto(
+                ik.TenantId, ik.UserId, ik.Key, ik.Endpoint, ik.RequestHash,
+                ik.ResponseStatus, ik.ResponseBodyJson!, ik.CreatedAt
+            ))
+            .ToArrayAsync(ct);
+
         var exportedAt = _clock.UtcNow;
         var dto = new TenantBackupDto(
             "2.0",
@@ -386,7 +397,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             inventoryTransfers.Cast<object>().ToArray(),
             importBatches.Cast<object>().ToArray(),
             devices.Cast<object>().ToArray(),
-            clientDiagnosticReports.Cast<object>().ToArray()
+            clientDiagnosticReports.Cast<object>().ToArray(),
+            idempotencyKeys.Cast<object>().ToArray()
         );
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions

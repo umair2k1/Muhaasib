@@ -6750,6 +6750,7 @@ export interface TenantBackupDto {
     importBatches?: any[] | undefined;
     devices?: any[] | undefined;
     clientDiagnosticReports?: any[] | undefined;
+    idempotencyKeys?: any[] | undefined;
 }
 
 export interface PosSearchResultDto {

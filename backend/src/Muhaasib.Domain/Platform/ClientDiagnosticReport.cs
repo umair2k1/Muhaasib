@@ -78,42 +78,28 @@ public class ClientDiagnosticReport
     {
         if (tenantId == Guid.Empty)
             throw new ArgumentException("TenantId is required.", nameof(tenantId));
-        if (string.IsNullOrWhiteSpace(category))
-            throw new DomainValidationException("diagnostic_category_required", "Diagnostic category is required.");
-        if (string.IsNullOrWhiteSpace(module))
-            throw new DomainValidationException("diagnostic_module_required", "Diagnostic module is required.");
-        if (string.IsNullOrWhiteSpace(message))
-            throw new DomainValidationException("diagnostic_message_required", "Diagnostic message is required.");
-        if (retryCount is < 0)
-            throw new DomainValidationException("invalid_retry_count", "Retry count cannot be negative.");
 
-        var normalizedSeverity = DiagnosticSeverity.Normalize(severity);
-        var sanitizedMessage = LogRedactor.RedactNullableText(message, 2000)
-            ?? throw new DomainValidationException("diagnostic_message_required", "Diagnostic message is required.");
-
-        return new ClientDiagnosticReport
-        {
-            Id = Guid.NewGuid(),
-            TenantId = tenantId,
-            BranchId = branchId,
-            UserId = userId == Guid.Empty ? null : userId,
-            DeviceId = AttributionNormalizer.Normalize(deviceId),
-            CorrelationId = Bound(correlationId, 64),
-            OperationId = AttributionNormalizer.Normalize(operationId),
-            Severity = normalizedSeverity,
-            Category = Bound(category, 64)!,
-            Module = Bound(module, 64)!,
-            Action = Bound(action, 128),
-            AppVersion = Bound(appVersion, 64),
-            ErrorCode = Bound(errorCode, 128),
-            Message = sanitizedMessage,
-            StackTrace = LogRedactor.RedactNullableText(stackTrace, 8000),
-            SyncState = Bound(syncState, 32),
-            RetryCount = retryCount,
-            MetadataJson = LogRedactor.RedactJson(metadataJson),
-            OccurredAt = occurredAt.ToUniversalTime(),
-            UploadedAt = uploadedAt.ToUniversalTime()
-        };
+        return CreateValidated(
+            id: Guid.NewGuid(),
+            tenantId,
+            branchId,
+            userId == Guid.Empty ? null : userId,
+            deviceId,
+            correlationId,
+            operationId,
+            severity,
+            category,
+            module,
+            action,
+            appVersion,
+            errorCode,
+            message,
+            stackTrace,
+            syncState,
+            retryCount,
+            metadataJson,
+            occurredAt,
+            uploadedAt);
     }
 
     public static ClientDiagnosticReport Rehydrate(
@@ -138,6 +124,67 @@ public class ClientDiagnosticReport
         DateTimeOffset occurredAt,
         DateTimeOffset uploadedAt)
     {
+        if (tenantId == Guid.Empty)
+            throw new DomainValidationException("diagnostic_tenant_required", "Diagnostic tenant ID is required.");
+
+        return CreateValidated(
+            id,
+            tenantId,
+            branchId,
+            userId,
+            deviceId,
+            correlationId,
+            operationId,
+            severity,
+            category,
+            module,
+            action,
+            appVersion,
+            errorCode,
+            message,
+            stackTrace,
+            syncState,
+            retryCount,
+            metadataJson,
+            occurredAt,
+            uploadedAt);
+    }
+
+    private static ClientDiagnosticReport CreateValidated(
+        Guid id,
+        Guid tenantId,
+        Guid? branchId,
+        Guid? userId,
+        string? deviceId,
+        string? correlationId,
+        string? operationId,
+        string severity,
+        string category,
+        string module,
+        string? action,
+        string? appVersion,
+        string? errorCode,
+        string message,
+        string? stackTrace,
+        string? syncState,
+        int? retryCount,
+        string? metadataJson,
+        DateTimeOffset occurredAt,
+        DateTimeOffset uploadedAt)
+    {
+        var normalizedCategory = Bound(category, 64, redact: true)
+            ?? throw new DomainValidationException("diagnostic_category_required", "Diagnostic category is required.");
+        var normalizedModule = Bound(module, 64, redact: true)
+            ?? throw new DomainValidationException("diagnostic_module_required", "Diagnostic module is required.");
+        if (string.IsNullOrWhiteSpace(message))
+            throw new DomainValidationException("diagnostic_message_required", "Diagnostic message is required.");
+        if (retryCount is < 0)
+            throw new DomainValidationException("invalid_retry_count", "Retry count cannot be negative.");
+
+        var normalizedSeverity = DiagnosticSeverity.Normalize(severity);
+        var sanitizedMessage = LogRedactor.RedactNullableText(message, 2000)
+            ?? throw new DomainValidationException("diagnostic_message_required", "Diagnostic message is required.");
+
         return new ClientDiagnosticReport
         {
             Id = id,
@@ -147,13 +194,13 @@ public class ClientDiagnosticReport
             DeviceId = AttributionNormalizer.Normalize(deviceId),
             CorrelationId = Bound(correlationId, 64),
             OperationId = AttributionNormalizer.Normalize(operationId),
-            Severity = DiagnosticSeverity.Normalize(severity),
-            Category = Bound(category, 64)!,
-            Module = Bound(module, 64)!,
-            Action = Bound(action, 128),
+            Severity = normalizedSeverity,
+            Category = normalizedCategory,
+            Module = normalizedModule,
+            Action = Bound(action, 128, redact: true),
             AppVersion = Bound(appVersion, 64),
-            ErrorCode = Bound(errorCode, 128),
-            Message = LogRedactor.RedactNullableText(message, 2000) ?? string.Empty,
+            ErrorCode = Bound(errorCode, 128, redact: true),
+            Message = sanitizedMessage,
             StackTrace = LogRedactor.RedactNullableText(stackTrace, 8000),
             SyncState = Bound(syncState, 32),
             RetryCount = retryCount,
@@ -163,11 +210,13 @@ public class ClientDiagnosticReport
         };
     }
 
-    private static string? Bound(string? value, int maxLength)
+    private static string? Bound(string? value, int maxLength, bool redact = false)
     {
         if (string.IsNullOrWhiteSpace(value))
             return null;
-        var trimmed = value.Replace("\0", string.Empty, StringComparison.Ordinal).Trim();
+        var trimmed = redact
+            ? LogRedactor.RedactText(value).Trim()
+            : value.Replace("\0", string.Empty, StringComparison.Ordinal).Trim();
         if (trimmed.Length == 0)
             return null;
         return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];

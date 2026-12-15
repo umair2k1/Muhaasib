@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
@@ -19,6 +20,8 @@ using Muhaasib.Application.FinanceOps.Expenses.CreateExpense;
 using Muhaasib.Application.FinanceOps.Liabilities.CreateLiability;
 using Muhaasib.Application.Inventory.Adjustments;
 using Muhaasib.Application.Inventory.Transfers.TransferOut;
+using Muhaasib.Application.Platform.BackupExport;
+using Muhaasib.Application.Platform.BackupImport;
 using Muhaasib.Application.Platform.Diagnostics;
 using Muhaasib.Application.Purchasing.ImportSupplierInvoice;
 using Muhaasib.Application.Purchasing.StockIn;
@@ -69,7 +72,8 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
         "expenses:manage",
         "inventory:manage",
         "inventory:adjustments",
-        "liabilities:manage"
+        "liabilities:manage",
+        "settings:manage"
     ];
 
     public ObservabilityAndIdempotencyTests(PostgresTestFixture fixture)
@@ -839,12 +843,12 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
                 Severity: "Critical",
                 Category: "SyncFailure",
                 Module: "Sync",
-                Message: "Outbox push failed with Bearer jwt_secret_token_999 and {\"password\":\"ClientSecret\"}",
+                Message: "Outbox push failed with Bearer jwt_secret_token_999 and {\"password\":\"Client\\\"Secret\"}",
                 OccurredAt: occurredAt,
                 Action: "PushCheckout",
                 AppVersion: "1.9.0",
                 ErrorCode: "network_timeout",
-                StackTrace: "at OutboxWorker.sync() refreshToken=rt_leak_123",
+                StackTrace: "at OutboxWorker.sync() refreshToken='rt_leak\\'123'",
                 OperationId: offlineOpId,
                 SyncState: "FAILED",
                 RetryCount: 4,
@@ -887,8 +891,10 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
             report.BranchId.Should().Be(_branchA1Id);
             report.Severity.Should().Be(DiagnosticSeverity.Critical);
             report.Message.Should().NotContain("jwt_secret_token_999");
-            report.Message.Should().NotContain("ClientSecret");
-            report.StackTrace.Should().NotContain("rt_leak_123");
+            report.Message.Should().NotContain("Client");
+            report.Message.Should().NotContain("Secret");
+            report.StackTrace.Should().NotContain("rt_leak");
+            report.StackTrace.Should().NotContain("123");
             report.MetadataJson.Should().NotContain("secret_key_val");
             using var metaDoc = JsonDocument.Parse(report.MetadataJson!);
             metaDoc.RootElement.GetProperty("apiKey").GetString().Should().Be("[REDACTED]");
@@ -952,6 +958,204 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
             var act = async () => await delCmd.ExecuteNonQueryAsync();
             var pgEx = await act.Should().ThrowAsync<PostgresException>();
             pgEx.Which.SqlState.Should().Be("42501", "storeos_app must not be allowed to DELETE diagnostic reports");
+        }
+    }
+
+    [Fact]
+    public async Task BackupRestore_PreservesDiagnosticsAndValidReplayKeys_RejectsInvalidDiagnosticsPreDelete()
+    {
+        // 1. Pre-backup expense + diagnostic report
+        var expKey1 = Guid.NewGuid().ToString();
+        var expCmd1 = new CreateExpenseCommand("Pre-Backup Electricity", 1200m, "Utilities", new DateOnly(2026, 12, 15));
+        Guid exp1Id;
+        using (var req = NewAuthedRequest(HttpMethod.Post, "/api/expenses", expCmd1, expKey1))
+        {
+            var resp = await _client.SendAsync(req);
+            resp.StatusCode.Should().Be(HttpStatusCode.OK);
+            exp1Id = (await resp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        }
+
+        var diagKey1 = Guid.NewGuid().ToString();
+        var diagCmd1 = new UploadClientDiagnosticsCommand(new[]
+        {
+            new ClientDiagnosticReportItem("Error", "SyncFailure", "Sync", "Pre-backup offline timeout", DateTimeOffset.UtcNow, RetryCount: 1)
+        });
+        Guid diag1Id;
+        using (var req = NewAuthedRequest(HttpMethod.Post, "/api/diagnostics/client-errors", diagCmd1, diagKey1))
+        {
+            var resp = await _client.SendAsync(req);
+            resp.StatusCode.Should().Be(HttpStatusCode.OK);
+            diag1Id = (await resp.Content.ReadFromJsonAsync<UploadClientDiagnosticsResult>())!.ReportIds.Single();
+        }
+
+        // 2. Export backup snapshot
+        TenantBackupDto backup;
+        using (var exportReq = NewAuthedRequest(HttpMethod.Post, "/api/tenant/export"))
+        {
+            var exportResp = await _client.SendAsync(exportReq);
+            exportResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            backup = (await exportResp.Content.ReadFromJsonAsync<TenantBackupDto>())!;
+        }
+
+        // 3. Post-backup expense + diagnostic report (must NOT survive valid restore, nor replay afterward)
+        var expKey2 = Guid.NewGuid().ToString();
+        var expCmd2 = new CreateExpenseCommand("Post-Backup Courier", 450m, "Logistics", new DateOnly(2026, 12, 15));
+        Guid exp2Id;
+        using (var req = NewAuthedRequest(HttpMethod.Post, "/api/expenses", expCmd2, expKey2))
+        {
+            var resp = await _client.SendAsync(req);
+            resp.StatusCode.Should().Be(HttpStatusCode.OK);
+            exp2Id = (await resp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        }
+
+        var diagKey2 = Guid.NewGuid().ToString();
+        var diagCmd2 = new UploadClientDiagnosticsCommand(new[]
+        {
+            new ClientDiagnosticReportItem("Warning", "SyncFailure", "Sync", "Post-backup transient warn", DateTimeOffset.UtcNow, RetryCount: 2)
+        });
+        using (var req = NewAuthedRequest(HttpMethod.Post, "/api/diagnostics/client-errors", diagCmd2, diagKey2))
+        {
+            var resp = await _client.SendAsync(req);
+            resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        // 4. Reject invalid diagnostic report (negative RetryCount) BEFORE delete_tenant_data_for_restore runs
+        var invalidBackup = backup with
+        {
+            ClientDiagnosticReports = new object[]
+            {
+                new BackupClientDiagnosticReportDto(
+                    Guid.NewGuid(), _tenantAId, _branchA1Id, _userAId, DeviceA, null, null,
+                    "Error", "Crash", "POS", null, null, null, "bad retry", null, null, -1, null,
+                    DateTimeOffset.UtcNow, DateTimeOffset.UtcNow)
+            }
+        };
+        using (var badImportReq = NewAuthedRequest(HttpMethod.Post, "/api/tenant/import", invalidBackup, Guid.NewGuid().ToString()))
+        {
+            var badResp = await _client.SendAsync(badImportReq);
+            badResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            var importResult = await badResp.Content.ReadFromJsonAsync<ImportResultDto>();
+            importResult!.Success.Should().BeFalse();
+            importResult.ErrorMessage.Should().Contain("invalid_retry_count");
+        }
+
+        var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+        await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
+        {
+            (await db.Expenses.IgnoreQueryFilters().AnyAsync(e => e.Id == exp2Id))
+                .Should().BeTrue("failed pre-delete validation must leave post-backup tenant data intact");
+        }
+
+        // 5. Perform valid restore (also include an orphan idempotency key whose expense is absent from the snapshot)
+        var orphanKey = Guid.NewGuid().ToString();
+        var missingExpenseId = Guid.NewGuid();
+        var restoreBackup = backup with
+        {
+            IdempotencyKeys = (backup.IdempotencyKeys ?? Array.Empty<object>())
+                .Append(new BackupIdempotencyKeyDto(
+                    _tenantAId,
+                    _userAId,
+                    orphanKey,
+                    "expenses.create",
+                    "DEADBEEF",
+                    200,
+                    JsonSerializer.Serialize(missingExpenseId),
+                    DateTimeOffset.UtcNow))
+                .ToArray()
+        };
+
+        using (var goodImportReq = NewAuthedRequest(HttpMethod.Post, "/api/tenant/import", restoreBackup, Guid.NewGuid().ToString()))
+        {
+            var goodResp = await _client.SendAsync(goodImportReq);
+            goodResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            var importResult = await goodResp.Content.ReadFromJsonAsync<ImportResultDto>();
+            importResult!.Success.Should().BeTrue();
+        }
+
+        // 6. Verify restored snapshot state: pre-backup entities & replay keys kept; post-backup & orphan deleted
+        await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
+        {
+            (await db.Expenses.IgnoreQueryFilters().AnyAsync(e => e.Id == exp1Id)).Should().BeTrue();
+            (await db.Expenses.IgnoreQueryFilters().AnyAsync(e => e.Id == exp2Id)).Should().BeFalse();
+            (await db.ClientDiagnosticReports.IgnoreQueryFilters().AnyAsync(r => r.Id == diag1Id)).Should().BeTrue();
+            (await db.IdempotencyRecords.IgnoreQueryFilters().AnyAsync(ik => ik.TenantId == _tenantAId && ik.Key == expKey1)).Should().BeTrue();
+            (await db.IdempotencyRecords.IgnoreQueryFilters().AnyAsync(ik => ik.TenantId == _tenantAId && ik.Key == expKey2)).Should().BeFalse();
+            (await db.IdempotencyRecords.IgnoreQueryFilters().AnyAsync(ik => ik.TenantId == _tenantAId && ik.Key == diagKey2)).Should().BeFalse();
+            (await db.IdempotencyRecords.IgnoreQueryFilters().AnyAsync(ik => ik.TenantId == _tenantAId && ik.Key == orphanKey)).Should().BeFalse(
+                "stored responses referencing records absent from the snapshot must not be restored");
+        }
+
+        // Retrying pre-backup expense key after restore replays original result without duplicating
+        using (var replayExp = NewAuthedRequest(HttpMethod.Post, "/api/expenses", expCmd1, expKey1))
+        {
+            var resp = await _client.SendAsync(replayExp);
+            resp.StatusCode.Should().Be(HttpStatusCode.OK);
+            resp.Headers.Contains("Idempotent-Replayed").Should().BeTrue();
+            (await resp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid().Should().Be(exp1Id);
+        }
+
+        // Retrying pre-backup diagnostic key after restore replays original report ID
+        using (var replayDiag = NewAuthedRequest(HttpMethod.Post, "/api/diagnostics/client-errors", diagCmd1, diagKey1))
+        {
+            var resp = await _client.SendAsync(replayDiag);
+            resp.StatusCode.Should().Be(HttpStatusCode.OK);
+            resp.Headers.Contains("Idempotent-Replayed").Should().BeTrue();
+            (await resp.Content.ReadFromJsonAsync<UploadClientDiagnosticsResult>())!.ReportIds.Should().ContainSingle(id => id == diag1Id);
+        }
+    }
+
+    [Fact]
+    public async Task PreUpgradeBodyOnlyIdempotencyKey_ReplaysOnMatchingBranch_AndConflictsOnDifferentBranch()
+    {
+        var legacyKey = Guid.NewGuid().ToString();
+        var checkoutCmd = new CheckoutCommand(
+            new[] { new CheckoutCartLine(_productAId, 1, null, false, null) },
+            null, "LegacyUpgrade", 0m, InvoiceType.TaxInvoice,
+            new[] { new CheckoutPayment(PaymentMode.Cash, 2200m) },
+            "Legacy upgrade test");
+
+        Guid saleId;
+        using (var req1 = NewAuthedRequest(HttpMethod.Post, "/api/pos/checkout", checkoutCmd, legacyKey, branchId: _branchA1Id))
+        {
+            var resp1 = await _client.SendAsync(req1);
+            resp1.StatusCode.Should().Be(HttpStatusCode.Created);
+            saleId = (await resp1.Content.ReadFromJsonAsync<CheckoutResult>())!.SaleId;
+        }
+
+        // Simulate pre-upgrade row whose request_hash equals SHA256(request only) without BranchId
+        var legacyCmdWithKey = checkoutCmd with { IdempotencyKey = legacyKey };
+        var legacyHash = Convert.ToHexString(SHA256.HashData(
+            JsonSerializer.SerializeToUtf8Bytes(legacyCmdWithKey, new JsonSerializerOptions(JsonSerializerDefaults.Web))));
+
+        await using (var conn = new NpgsqlConnection(_fixture.OwnerConnectionString))
+        {
+            await conn.OpenAsync();
+            await using var cmd = new NpgsqlCommand(
+                "UPDATE idempotency_keys SET request_hash = @h WHERE tenant_id = @t AND user_id = @u AND endpoint = 'pos.checkout' AND key = @k;",
+                conn);
+            cmd.Parameters.AddWithValue("h", legacyHash);
+            cmd.Parameters.AddWithValue("t", _tenantAId);
+            cmd.Parameters.AddWithValue("u", _userAId);
+            cmd.Parameters.AddWithValue("k", legacyKey);
+            (await cmd.ExecuteNonQueryAsync()).Should().Be(1);
+        }
+
+        // Retrying on original branch replays saved CheckoutResult (not 409)
+        using (var replayReq = NewAuthedRequest(HttpMethod.Post, "/api/pos/checkout", checkoutCmd, legacyKey, branchId: _branchA1Id))
+        {
+            var replayResp = await _client.SendAsync(replayReq);
+            replayResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            replayResp.Headers.Contains("Idempotent-Replayed").Should().BeTrue();
+            (await replayResp.Content.ReadFromJsonAsync<CheckoutResult>())!.SaleId.Should().Be(saleId);
+        }
+
+        // Retrying same pre-upgrade key on a DIFFERENT branch still returns 409 idempotency_key_reuse
+        using (var crossBranchReq = NewAuthedRequest(HttpMethod.Post, "/api/pos/checkout", checkoutCmd, legacyKey, branchId: _branchA2Id))
+        {
+            var crossResp = await _client.SendAsync(crossBranchReq);
+            crossResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
         }
     }
 

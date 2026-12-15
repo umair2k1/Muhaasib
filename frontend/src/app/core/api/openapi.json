@@ -5706,6 +5706,11 @@
             "type": "array",
             "nullable": true,
             "items": {}
+          },
+          "idempotencyKeys": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
           }
         }
       },

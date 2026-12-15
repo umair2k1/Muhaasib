@@ -74,4 +74,22 @@ public class ClientDiagnosticReportTests
         entry.DeviceId.Should().Be("dev-123");
         entry.OperationId.Should().HaveLength(128);
     }
+
+    [Fact]
+    public void Rehydrate_InvalidRetryCountOrBlankCategory_ThrowsDomainValidationException()
+    {
+        var now = new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.Zero);
+
+        var negRetryAct = () => ClientDiagnosticReport.Rehydrate(
+            Guid.NewGuid(), Guid.NewGuid(), null, null, "dev-1", null, null,
+            "Error", "Crash", "POS", null, null, null, "msg", null, null, -1, null, now, now);
+        negRetryAct.Should().Throw<DomainValidationException>()
+            .Which.Code.Should().Be("invalid_retry_count");
+
+        var blankCatAct = () => ClientDiagnosticReport.Rehydrate(
+            Guid.NewGuid(), Guid.NewGuid(), null, null, "dev-1", null, null,
+            "Error", "\0  ", "POS", null, null, null, "msg", null, null, 0, null, now, now);
+        blankCatAct.Should().Throw<DomainValidationException>()
+            .Which.Code.Should().Be("diagnostic_category_required");
+    }
 }

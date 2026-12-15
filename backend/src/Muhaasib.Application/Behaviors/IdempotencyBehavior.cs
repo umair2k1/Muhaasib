@@ -46,11 +46,18 @@ public sealed class IdempotencyBehavior<TRequest, TResponse> : IPipelineBehavior
             _operationContext.OperationId = RequestAttribution.Normalize(idem.IdempotencyKey);
         }
 
-        var hashPayload = _branchContext?.CurrentBranchId is Guid branchId
-            ? JsonSerializer.SerializeToUtf8Bytes(new { Request = request, BranchId = branchId }, Json)
-            : JsonSerializer.SerializeToUtf8Bytes(request, Json);
-        var hash = Convert.ToHexString(SHA256.HashData(hashPayload));
-        var begin = await _store.BeginAsync(idem.IdempotencyKey, idem.IdempotencyScope, hash, ct);
+        var currentBranchId = _branchContext?.CurrentBranchId;
+        var legacyHashPayload = JsonSerializer.SerializeToUtf8Bytes(request, Json);
+        var legacyHash = Convert.ToHexString(SHA256.HashData(legacyHashPayload));
+        var scopedPayload = JsonSerializer.SerializeToUtf8Bytes(new { Request = request, BranchId = currentBranchId }, Json);
+        var scopedHash = Convert.ToHexString(SHA256.HashData(scopedPayload));
+        var begin = await _store.BeginAsync(
+            idem.IdempotencyKey,
+            idem.IdempotencyScope,
+            scopedHash,
+            ct,
+            legacyHash,
+            currentBranchId);
 
         switch (begin.Outcome)
         {
