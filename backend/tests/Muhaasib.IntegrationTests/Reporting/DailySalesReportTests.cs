@@ -10,6 +10,7 @@ using Muhaasib.Api.Middleware;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Reporting.DailySales;
 using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Sales;
@@ -210,6 +211,8 @@ public class DailySalesReportTests : IAsyncLifetime
         typeof(Sale).GetProperty(nameof(Sale.Status))!.SetValue(saleVoid, SaleStatus.Voided);
         db.Sales.Add(saleVoid);
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "test-device", "Test Device", DevicePlatform.Web, _userId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
     }
 
@@ -227,6 +230,7 @@ public class DailySalesReportTests : IAsyncLifetime
             "DELETE FROM user_role_assignments WHERE user_id = @uId; " +
             "DELETE FROM user_branches WHERE user_id = @uId; " +
             "DELETE FROM roles WHERE tenant_id = @tId; " +
+            "DELETE FROM devices WHERE tenant_id = @tId; " +
             "DELETE FROM users WHERE tenant_id = @tId; " +
             "DELETE FROM branches WHERE tenant_id = @tId; " +
             "DELETE FROM tenants WHERE id = @tId;", conn);
@@ -243,7 +247,7 @@ public class DailySalesReportTests : IAsyncLifetime
         using var scope = _factory.Services.CreateScope();
         var jwtService = scope.ServiceProvider.GetRequiredService<IJwtTokenService>();
         var (token, _) = jwtService.IssueAccessToken(
-            _userId, _tenantId, allBranches: true, branchIds: new[] { _branchId }, Array.Empty<string>(), tokenVersion: 1);
+            _userId, _tenantId, allBranches: true, branchIds: new[] { _branchId }, Array.Empty<string>(), tokenVersion: 1, deviceId: "test-device");
         return token;
     }
 

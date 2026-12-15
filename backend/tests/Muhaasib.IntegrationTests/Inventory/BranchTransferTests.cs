@@ -12,6 +12,7 @@ using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Inventory;
 using Muhaasib.Application.Inventory.Transfers.TransferOut;
 using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Inventory;
@@ -120,6 +121,8 @@ public class BranchTransferTests : IAsyncLifetime
         db.Users.Add(userC);
         db.UserBranches.Add(UserBranch.Create(_userCId, _branchCId, isDefault: true));
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "test-device", "Test Device", DevicePlatform.Web, _userAId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
 
         await using var conn = new NpgsqlConnection(_fixture.OwnerConnectionString);
@@ -150,6 +153,7 @@ public class BranchTransferTests : IAsyncLifetime
         await using var cmd = new NpgsqlCommand(
             "DELETE FROM user_role_assignments WHERE user_id IN (@uA, @uB, @uC); " +
             "DELETE FROM user_branches WHERE user_id IN (@uA, @uB, @uC); " +
+            "DELETE FROM devices WHERE tenant_id = @tId; " +
             "DELETE FROM users WHERE id IN (@uA, @uB, @uC); " +
             "DELETE FROM role_permissions WHERE role_id = @rId; " +
             "DELETE FROM roles WHERE id = @rId; " +
@@ -179,7 +183,7 @@ public class BranchTransferTests : IAsyncLifetime
         using var scope = _factory.Services.CreateScope();
         var jwtService = scope.ServiceProvider.GetRequiredService<IJwtTokenService>();
         var (token, _) = jwtService.IssueAccessToken(
-            userId, _tenantId, allBranches: false, new[] { branchId }, new[] { "inventory:manage" }, tokenVersion: 1);
+            userId, _tenantId, allBranches: false, new[] { branchId }, new[] { "inventory:manage" }, tokenVersion: 1, deviceId: "test-device");
         return token;
     }
 

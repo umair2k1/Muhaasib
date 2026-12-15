@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Muhaasib.Application.Sales.Checkout;
 using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Sales;
@@ -102,6 +103,8 @@ public class CheckoutContentionTests : IAsyncLifetime
             db.BranchInventories.Add(bi);
         }
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "test-device", "Test Device", DevicePlatform.Web, _cashierUserId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
         await _fixture.ApplyPostMigrateAsync();
 
@@ -109,7 +112,7 @@ public class CheckoutContentionTests : IAsyncLifetime
         using var scope = _factory.Services.CreateScope();
         var jwtService = scope.ServiceProvider.GetRequiredService<Muhaasib.Application.Abstractions.IJwtTokenService>();
         var (token, _) = jwtService.IssueAccessToken(
-            _cashierUserId, _tenantId, allBranches: false, new[] { _branchId }, new[] { "pos:checkout" }, tokenVersion: 1);
+            _cashierUserId, _tenantId, allBranches: false, new[] { _branchId }, new[] { "pos:checkout" }, tokenVersion: 1, deviceId: "test-device");
         _cashierToken = token;
     }
 
@@ -127,6 +130,7 @@ public class CheckoutContentionTests : IAsyncLifetime
             DELETE FROM refresh_tokens WHERE user_id = @u;
             DELETE FROM user_role_assignments WHERE user_id = @u;
             DELETE FROM user_branches WHERE user_id = @u;
+            DELETE FROM devices WHERE tenant_id = @t;
             DELETE FROM users WHERE tenant_id = @t;
             DELETE FROM role_permissions WHERE role_id = @r;
             DELETE FROM roles WHERE tenant_id = @t;

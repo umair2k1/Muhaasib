@@ -11,6 +11,7 @@ using Muhaasib.Api.Middleware;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Reporting.InventoryExport;
 using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Purchasing;
@@ -138,6 +139,8 @@ public class InventoryExportTests : IAsyncLifetime
             new DateOnly(2026, 10, 1), _managerUserId);
         db.Purchases.Add(purchaseAcc);
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "test-device", "Test Device", DevicePlatform.Web, _managerUserId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
     }
 
@@ -155,6 +158,7 @@ public class InventoryExportTests : IAsyncLifetime
             "DELETE FROM user_branches WHERE user_id IN (@uMgr, @uCsh); " +
             "DELETE FROM role_permissions WHERE role_id = @rId; " +
             "DELETE FROM roles WHERE tenant_id = @tId; " +
+            "DELETE FROM devices WHERE tenant_id = @tId; " +
             "DELETE FROM users WHERE tenant_id = @tId; " +
             "DELETE FROM branches WHERE tenant_id = @tId; " +
             "DELETE FROM tenants WHERE id = @tId;", conn);
@@ -173,7 +177,7 @@ public class InventoryExportTests : IAsyncLifetime
         using var scope = _factory.Services.CreateScope();
         var jwtService = scope.ServiceProvider.GetRequiredService<IJwtTokenService>();
         var (token, _) = jwtService.IssueAccessToken(
-            userId, _tenantId, allBranches: true, branchIds: new[] { _branchId }, permissions, tokenVersion: 1);
+            userId, _tenantId, allBranches: true, branchIds: new[] { _branchId }, permissions, tokenVersion: 1, deviceId: "test-device");
         return token;
     }
 

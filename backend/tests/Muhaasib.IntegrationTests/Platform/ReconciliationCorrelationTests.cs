@@ -10,6 +10,7 @@ using Npgsql;
 using Muhaasib.Api.Middleware;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Tenancy;
@@ -110,6 +111,8 @@ public class ReconciliationCorrelationTests : IAsyncLifetime
         db.BranchInventories.Add(inv);
         _inventoryId = inv.Id;
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "test-device", "Test Device", DevicePlatform.Web, _userId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
     }
 
@@ -126,6 +129,7 @@ public class ReconciliationCorrelationTests : IAsyncLifetime
             "DELETE FROM user_branches WHERE user_id = @uId OR user_id = @unprivUId; " +
             "DELETE FROM role_permissions WHERE role_id = @rId OR role_id = @unprivRId; " +
             "DELETE FROM roles WHERE tenant_id = @tId; " +
+            "DELETE FROM devices WHERE tenant_id = @tId; " +
             "DELETE FROM users WHERE tenant_id = @tId; " +
             "DELETE FROM branches WHERE tenant_id = @tId; " +
             "DELETE FROM tenants WHERE id = @tId;", conn);
@@ -156,7 +160,7 @@ public class ReconciliationCorrelationTests : IAsyncLifetime
             allBranches: true,
             branchIds: new[] { _branchId },
             permissions,
-            tokenVersion: 1);
+            tokenVersion: 1, deviceId: "test-device");
 
         return token;
     }

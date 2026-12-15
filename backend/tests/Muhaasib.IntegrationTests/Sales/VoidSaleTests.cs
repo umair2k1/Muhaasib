@@ -10,6 +10,7 @@ using Npgsql;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Sales.VoidSale;
 using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Inventory;
@@ -152,6 +153,8 @@ public class VoidSaleTests : IAsyncLifetime
             52000m, _branchId, DateOnly.FromDateTime(DateTime.UtcNow), sale.Id.ToString());
         db.CustomerLedgerEntries.Add(ledgerDebit);
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "test-device", "Test Device", DevicePlatform.Web, _userId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
         await _fixture.ApplyPostMigrateAsync();
     }
@@ -174,6 +177,7 @@ public class VoidSaleTests : IAsyncLifetime
             "DELETE FROM customers WHERE tenant_id = @t; " +
             "DELETE FROM user_role_assignments WHERE user_id = @u; " +
             "DELETE FROM user_branches WHERE user_id = @u; " +
+            "DELETE FROM devices WHERE tenant_id = @t; " +
             "DELETE FROM users WHERE tenant_id = @t; " +
             "DELETE FROM role_permissions WHERE role_id = @r; " +
             "DELETE FROM roles WHERE tenant_id = @t; " +
@@ -194,7 +198,7 @@ public class VoidSaleTests : IAsyncLifetime
         var jwtService = scope.ServiceProvider.GetRequiredService<IJwtTokenService>();
         var (token, _) = jwtService.IssueAccessToken(
             _userId, _tenantId, allBranches: false, new[] { _branchId },
-            permissions ?? new[] { "sales:void" }, tokenVersion: 1);
+            permissions ?? new[] { "sales:void" }, tokenVersion: 1, deviceId: "test-device");
         return token;
     }
 

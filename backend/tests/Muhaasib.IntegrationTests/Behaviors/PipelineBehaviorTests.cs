@@ -153,6 +153,7 @@ public class PipelineBehaviorTests : IClassFixture<MuhaasibWebApplicationFactory
         var userId = Guid.NewGuid();
 
         TestCache.Set($"token_version:{userId}", (int?)0);
+        TestCache.Set($"device_status:{tenantId}:test-device", "Approved");
 
         var request = new HttpRequestMessage(HttpMethod.Post, "/test/pipeline")
         {
@@ -162,6 +163,7 @@ public class PipelineBehaviorTests : IClassFixture<MuhaasibWebApplicationFactory
         request.Headers.Add("X-Test-Tenant-Id", tenantId.ToString());
         request.Headers.Add("X-Test-User-Id", userId.ToString());
         request.Headers.Add("X-Test-Perms", "test:permission");
+        request.Headers.Add("X-Test-Device-Id", "test-device");
 
         request.Headers.Add("X-Branch-Id", Guid.NewGuid().ToString());
         var response = await _client.SendAsync(request);

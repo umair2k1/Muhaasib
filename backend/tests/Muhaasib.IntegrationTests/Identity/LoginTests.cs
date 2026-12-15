@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Muhaasib.Application.Identity.Login;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Tenancy;
 using Muhaasib.Infrastructure.Identity;
@@ -31,6 +32,7 @@ public class LoginTests : IAsyncLifetime
     private readonly Guid _userInInactiveTenantId = Guid.NewGuid();
 
     private const string Password = "Password123!";
+    private const string TestDeviceId = "login-test-device";
 
     public LoginTests(PostgresTestFixture fixture)
     {
@@ -43,6 +45,7 @@ public class LoginTests : IAsyncLifetime
         });
 
         _client = _factory.CreateClient();
+        _client.DefaultRequestHeaders.Add("X-Device-Id", TestDeviceId);
     }
 
     public async Task InitializeAsync()
@@ -90,6 +93,8 @@ public class LoginTests : IAsyncLifetime
         typeof(User).GetProperty(nameof(User.Id))!.SetValue(userInInactiveTenant, _userInInactiveTenantId);
         db.Users.Add(userInInactiveTenant);
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantAId, TestDeviceId, "Login Test Device", DevicePlatform.Web, _userAId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
         await using var conn = new NpgsqlConnection(_fixture.OwnerConnectionString);
         await conn.OpenAsync();
@@ -107,6 +112,8 @@ public class LoginTests : IAsyncLifetime
         await conn.OpenAsync();
 
         await using var cmd = new NpgsqlCommand(
+            "DELETE FROM audit_log WHERE tenant_id IN (@t1, @t2); " +
+            "DELETE FROM devices WHERE tenant_id IN (@t1, @t2); " +
             "DELETE FROM refresh_tokens WHERE user_id IN (@u1, @u2, @u3); " +
             "DELETE FROM user_role_assignments WHERE user_id IN (@u1, @u2, @u3); " +
             "DELETE FROM role_permissions WHERE role_id = @r1; " +

@@ -13,6 +13,7 @@ using Muhaasib.Application.Identity;
 using Muhaasib.Application.Tenancy.Branches;
 using Muhaasib.Application.Tenancy.Branches.CreateBranch;
 using Muhaasib.Domain.Identity;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Tenancy;
 using Muhaasib.Infrastructure.Identity;
 using Muhaasib.Infrastructure.Persistence;
@@ -102,6 +103,8 @@ public class BranchesControllerTests : IAsyncLifetime
         var cashierUb = UserBranch.Create(_cashierUserId, _branch1Id, isDefault: true);
         db.UserBranches.Add(cashierUb);
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "test-device", "Test Device", DevicePlatform.Web, _adminUserId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
 
         // Raw SQL inserts for user_role_assignments
@@ -130,6 +133,7 @@ public class BranchesControllerTests : IAsyncLifetime
             "DELETE FROM user_role_assignments WHERE user_id IN (@aId, @cId); " +
             "DELETE FROM role_permissions WHERE role_id IN (@arId, @crId); " +
             "DELETE FROM roles WHERE tenant_id = @tId; " +
+            "DELETE FROM devices WHERE tenant_id = @tId; " +
             "DELETE FROM users WHERE tenant_id = @tId; " +
             "DELETE FROM branches WHERE tenant_id = @tId; " +
             "DELETE FROM tenants WHERE id = @tId;", conn);
@@ -149,7 +153,7 @@ public class BranchesControllerTests : IAsyncLifetime
         using var scope = _factory.Services.CreateScope();
         var jwtService = scope.ServiceProvider.GetRequiredService<IJwtTokenService>();
         var (token, _) = jwtService.IssueAccessToken(
-            userId, _tenantId, allBranches, branchIds, perms, tokenVersion: 1);
+            userId, _tenantId, allBranches, branchIds, perms, tokenVersion: 1, deviceId: "test-device");
         return token;
     }
 

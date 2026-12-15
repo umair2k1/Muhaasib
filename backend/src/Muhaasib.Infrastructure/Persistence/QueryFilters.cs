@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Approvals;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Platform;
 using Muhaasib.Domain.Suppliers;
 using Muhaasib.Domain.Purchasing;
@@ -45,6 +46,7 @@ public static class QueryFilters
         ApplyFilter<LocationTypeDefinition>(modelBuilder, scopeAccess, (lt, s) => lt.TenantId == s.TenantId);
         ApplyFilter<Setting>(modelBuilder, scopeAccess, (s, scope) => s.TenantId == scope.TenantId);
         ApplyFilter<ApprovalRequest>(modelBuilder, scopeAccess, (ar, s) => ar.TenantId == s.TenantId && (ar.BranchId == null || s.AllBranches || s.BranchIds.Contains(ar.BranchId.Value)));
+        ApplyFilter<Device>(modelBuilder, scopeAccess, (d, s) => d.TenantId == s.TenantId);
         ApplyFilter<AuditLogEntry>(modelBuilder, scopeAccess, (a, s) => a.TenantId == s.TenantId && (a.BranchId == null || s.AllBranches || s.BranchIds.Contains(a.BranchId.Value)));
         ApplyFilter<IdempotencyRecord>(modelBuilder, scopeAccess, (i, s) => i.TenantId == s.TenantId);
         ApplyFilter<Product>(modelBuilder, scopeAccess, (p, s) => p.TenantId == s.TenantId);

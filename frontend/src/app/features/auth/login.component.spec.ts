@@ -123,4 +123,54 @@ describe('LoginComponent', () => {
     component.submit();
     httpMock.expectNone('/api/auth/login');
   });
+
+  it('(d) displays pending device enrollment banner and allows updating device name via /api/devices/enroll', () => {
+    component.form.setValue({
+      email: 'worker@apex.com',
+      password: 'SecurePassword123!',
+      tenantId: 'tenant-100'
+    });
+
+    component.submit();
+
+    const loginReq = httpMock.expectOne('/api/auth/login');
+    loginReq.flush(
+      {
+        code: 'device_pending_approval',
+        title: 'This device is awaiting owner approval before it can sign in.',
+        deviceId: 'web-pending-1',
+        enrollmentStatus: 'Pending'
+      },
+      { status: 403, statusText: 'Forbidden' }
+    );
+    fixture.detectChanges();
+
+    expect(component.enrollmentStatus()).toBe('Pending');
+    expect(component.enrollmentDeviceId()).toBe('web-pending-1');
+    const panel = fixture.nativeElement.querySelector('[data-testid="device-enrollment-panel"]');
+    expect(panel?.textContent).toContain('Device Status: Pending');
+
+    component.deviceFriendlyName.set('Billing Counter PC');
+    component.requestEnrollment();
+
+    const enrollReq = httpMock.expectOne('/api/devices/enroll');
+    expect(enrollReq.request.method).toBe('POST');
+    expect(enrollReq.request.body).toEqual({
+      email: 'worker@apex.com',
+      password: 'SecurePassword123!',
+      friendlyName: 'Billing Counter PC',
+      platform: 'Web',
+      tenantId: 'tenant-100'
+    });
+    enrollReq.flush({
+      id: 'dev-1',
+      deviceId: 'web-pending-1',
+      friendlyName: 'Billing Counter PC',
+      platform: 'Web',
+      status: 'Pending'
+    });
+    fixture.detectChanges();
+
+    expect(component.enrollmentNotice()).toContain('Billing Counter PC');
+  });
 });

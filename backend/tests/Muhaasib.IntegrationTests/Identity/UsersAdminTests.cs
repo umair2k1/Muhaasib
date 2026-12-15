@@ -13,6 +13,7 @@ using Muhaasib.Application.Identity.Roles;
 using Muhaasib.Application.Identity.Roles.CreateRole;
 using Muhaasib.Application.Identity.Users;
 using Muhaasib.Application.Identity.Users.CreateUser;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Tenancy;
 using Muhaasib.Infrastructure.Identity;
@@ -39,6 +40,7 @@ public class UsersAdminTests : IAsyncLifetime
 
     private const string AdminPassword = "AdminPassword123!";
     private const string CashierPassword = "CashierPassword123!";
+    private const string TestDeviceId = "users-admin-device";
 
     public UsersAdminTests(PostgresTestFixture fixture)
     {
@@ -51,6 +53,7 @@ public class UsersAdminTests : IAsyncLifetime
         });
 
         _client = _factory.CreateClient();
+        _client.DefaultRequestHeaders.Add("X-Device-Id", TestDeviceId);
     }
 
     public async Task InitializeAsync()
@@ -99,6 +102,8 @@ public class UsersAdminTests : IAsyncLifetime
         var cashierUb = UserBranch.Create(_cashierUserId, _branchId, isDefault: true);
         db.UserBranches.Add(cashierUb);
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, TestDeviceId, "Users Admin Device", DevicePlatform.Web, _adminUserId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
 
         await using var conn = new NpgsqlConnection(_fixture.OwnerConnectionString);
@@ -121,6 +126,8 @@ public class UsersAdminTests : IAsyncLifetime
         await conn.OpenAsync();
 
         await using var cmd = new NpgsqlCommand(
+            "DELETE FROM audit_log WHERE tenant_id = @tId; " +
+            "DELETE FROM devices WHERE tenant_id = @tId; " +
             "DELETE FROM user_branches WHERE user_id IN (SELECT id FROM users WHERE tenant_id = @tId); " +
             "DELETE FROM user_role_assignments WHERE user_id IN (SELECT id FROM users WHERE tenant_id = @tId); " +
             "DELETE FROM role_permissions WHERE role_id IN (SELECT id FROM roles WHERE tenant_id = @tId); " +

@@ -14,6 +14,7 @@ using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Identity.Login;
 using Muhaasib.Application.Identity.Password.AdminResetPassword;
 using Muhaasib.Application.Identity.Password.ChangePassword;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Tenancy;
 using Muhaasib.Infrastructure.Identity;
@@ -44,6 +45,7 @@ public class PasswordTests : IAsyncLifetime
     private const string OwnerInitialPassword = "OwnerPassword123!";
     private const string ManagerInitialPassword = "ManagerPassword123!";
     private const string CashierInitialPassword = "CashierPassword123!";
+    private const string TestDeviceId = "password-test-device";
 
     public PasswordTests(PostgresTestFixture fixture)
     {
@@ -56,6 +58,7 @@ public class PasswordTests : IAsyncLifetime
         });
 
         _client = _factory.CreateClient();
+        _client.DefaultRequestHeaders.Add("X-Device-Id", TestDeviceId);
     }
 
     public async Task InitializeAsync()
@@ -114,6 +117,8 @@ public class PasswordTests : IAsyncLifetime
 
         db.UserBranches.Add(UserBranch.Create(_cashierUserId, _branch1Id, isDefault: true));
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, TestDeviceId, "Password Test Device", DevicePlatform.Web, _ownerUserId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
 
         // Raw SQL inserts for user_role_assignments:
@@ -144,6 +149,7 @@ public class PasswordTests : IAsyncLifetime
 
         await using var cmd = new NpgsqlCommand(
             "DELETE FROM audit_log WHERE tenant_id = @tId; " +
+            "DELETE FROM devices WHERE tenant_id = @tId; " +
             "DELETE FROM user_branches WHERE user_id IN (SELECT id FROM users WHERE tenant_id = @tId); " +
             "DELETE FROM user_role_assignments WHERE user_id IN (SELECT id FROM users WHERE tenant_id = @tId); " +
             "DELETE FROM role_permissions WHERE role_id IN (SELECT id FROM roles WHERE tenant_id = @tId); " +

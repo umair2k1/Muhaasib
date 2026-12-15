@@ -381,4 +381,54 @@ test.describe.serial('Muhaasib full smoke walkthrough', () => {
     await expect(importCard).toBeVisible();
   });
 
+  test('device enrollment, §18.2 retention caveat, owner approval, and immediate revocation', async ({ browser }) => {
+    await page.goto('/admin/devices');
+    await expect(page.locator('h1.page-title')).toContainText('Device Enrollment & Revocation');
+    await expect(page.locator('[data-testid="device-retention-caveat"]')).toContainText(
+      'cannot guarantee deletion of local data or exported backups already copied to the device'
+    );
+
+    // Second browser context simulates a brand-new unapproved device
+    const tenantId = getTenantId();
+    const secondContext = await browser.newContext();
+    const secondPage = await secondContext.newPage();
+    try {
+      await secondPage.goto('/login');
+      await secondPage.waitForSelector('#email', { timeout: 10000 });
+      await secondPage.fill('#email', 'owner@apex.example');
+      await secondPage.fill('#password', 'Demo@12345');
+      if (tenantId) {
+        await secondPage.fill('#tenantId', tenantId);
+      }
+      await secondPage.click('button[type="submit"]');
+
+      const panel = secondPage.locator('[data-testid="device-enrollment-panel"]');
+      await expect(panel).toBeVisible({ timeout: 10000 });
+      await expect(panel).toContainText('Pending');
+
+      await secondPage.fill('#deviceFriendlyName', 'E2E Secondary Terminal');
+      await secondPage.click('button.enroll-btn');
+      await expect(secondPage.locator('.enrollment-notice')).toContainText('E2E Secondary Terminal', { timeout: 10000 });
+    } finally {
+      await secondContext.close();
+    }
+
+    // Owner approves and then revokes the secondary device from /admin/devices
+    await page.locator('.filter-tabs button', { hasText: 'Pending' }).click();
+    const pendingRow = page.locator('tr.device-row', { hasText: 'E2E Secondary Terminal' }).first();
+    await expect(pendingRow).toBeVisible({ timeout: 10000 });
+    await pendingRow.locator('button.btn-approve-device').click();
+    await page.locator('button[type="submit"]', { hasText: 'Confirm Approve' }).click();
+
+    await page.locator('.filter-tabs button', { hasText: 'Approved' }).click();
+    const approvedRow = page.locator('tr.device-row', { hasText: 'E2E Secondary Terminal' }).first();
+    await expect(approvedRow).toBeVisible({ timeout: 10000 });
+    await approvedRow.locator('button.btn-revoke-device').click();
+    await page.fill('#actionReason', 'E2E device decommissioned');
+    await page.locator('button[type="submit"]', { hasText: 'Confirm Revoke' }).click();
+
+    await page.locator('.filter-tabs button', { hasText: 'Revoked' }).click();
+    await expect(page.locator('tr.device-row', { hasText: 'E2E Secondary Terminal' }).first()).toBeVisible({ timeout: 10000 });
+  });
+
 });

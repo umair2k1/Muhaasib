@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Muhaasib.Application.Identity;
 using Muhaasib.Application.Identity.Login;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Tenancy;
 using Muhaasib.Infrastructure.Identity;
@@ -27,6 +28,7 @@ public class LogoutAndMeTests : IAsyncLifetime
     private readonly Guid _branchId = Guid.NewGuid();
     private readonly Guid _roleId = Guid.NewGuid();
     private const string Password = "StrongPassword123!";
+    private const string TestDeviceId = "logout-test-device";
 
     public LogoutAndMeTests(PostgresTestFixture fixture)
     {
@@ -39,6 +41,7 @@ public class LogoutAndMeTests : IAsyncLifetime
         });
 
         _client = _factory.CreateClient();
+        _client.DefaultRequestHeaders.Add("X-Device-Id", TestDeviceId);
     }
 
     public async Task InitializeAsync()
@@ -73,6 +76,8 @@ public class LogoutAndMeTests : IAsyncLifetime
         var userBranch = UserBranch.Create(_userId, _branchId, isDefault: true);
         db.UserBranches.Add(userBranch);
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, TestDeviceId, "Logout Test Device", DevicePlatform.Web, _userId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
 
         await using var conn = new NpgsqlConnection(_fixture.OwnerConnectionString);
@@ -91,6 +96,8 @@ public class LogoutAndMeTests : IAsyncLifetime
         await conn.OpenAsync();
 
         await using var cmd = new NpgsqlCommand(
+            "DELETE FROM audit_log WHERE tenant_id = @tId; " +
+            "DELETE FROM devices WHERE tenant_id = @tId; " +
             "DELETE FROM refresh_tokens WHERE user_id = @uId; " +
             "DELETE FROM user_role_assignments WHERE user_id = @uId; " +
             "DELETE FROM user_branches WHERE user_id = @uId; " +

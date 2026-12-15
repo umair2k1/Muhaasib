@@ -9,6 +9,7 @@ using Muhaasib.Api.Middleware;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Approvals;
 using Muhaasib.Domain.Approvals;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Platform;
 using Muhaasib.Infrastructure.Persistence;
@@ -72,10 +73,16 @@ public class ApprovalsControllerTests : IAsyncLifetime
         var ownerRoleId = roles.First(r => r.Name == StandardRoles.Owner).Id;
         var workerRoleId = roles.First(r => r.Name == StandardRoles.Worker).Id;
 
-        var ownerToken = await LoginAsync(OwnerAEmail, _ownerAPassword);
+        var ownerToken = await LoginAsync(OwnerAEmail, _ownerAPassword, "web-owner-a");
 
         _coOwnerBId = await CreateUserViaApiAsync(ownerToken, CoOwnerBEmail, "Co-Owner B", ownerRoleId);
         _workerId = await CreateUserViaApiAsync(ownerToken, WorkerEmail, "Shop Worker", workerRoleId);
+
+        db.Devices.AddRange(
+            Device.CreateApprovedBootstrap(_tenantId, "web-owner-b", "Owner B Web", DevicePlatform.Web, _coOwnerBId, DateTimeOffset.UtcNow),
+            Device.CreateApprovedBootstrap(_tenantId, "mobile-owner-a", "Owner A Mobile", DevicePlatform.Android, _ownerAId, DateTimeOffset.UtcNow),
+            Device.CreateApprovedBootstrap(_tenantId, "android-pos-01", "POS 01", DevicePlatform.Android, _workerId, DateTimeOffset.UtcNow));
+        await db.SaveChangesAsync();
     }
 
     public async Task DisposeAsync()
@@ -115,9 +122,14 @@ public class ApprovalsControllerTests : IAsyncLifetime
         return (await resp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
     }
 
-    private async Task<string> LoginAsync(string email, string password)
+    private async Task<string> LoginAsync(string email, string password, string deviceId = "web-owner-a")
     {
-        var resp = await _client.PostAsJsonAsync("/api/auth/login", new { email, password, tenantId = _tenantId });
+        var req = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login")
+        {
+            Content = JsonContent.Create(new { email, password, tenantId = _tenantId })
+        };
+        req.Headers.Add("X-Device-Id", deviceId);
+        var resp = await _client.SendAsync(req);
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
         return (await resp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString()!;
     }
@@ -125,9 +137,9 @@ public class ApprovalsControllerTests : IAsyncLifetime
     [Fact]
     public async Task FullApprovalLifecycle_CoOwnerApproves_AndWorkerCannotApprove()
     {
-        var workerToken = await LoginAsync(WorkerEmail, SharedPassword);
-        var ownerAToken = await LoginAsync(OwnerAEmail, _ownerAPassword);
-        var coOwnerBToken = await LoginAsync(CoOwnerBEmail, SharedPassword);
+        var workerToken = await LoginAsync(WorkerEmail, SharedPassword, "android-pos-01");
+        var ownerAToken = await LoginAsync(OwnerAEmail, _ownerAPassword, "web-owner-a");
+        var coOwnerBToken = await LoginAsync(CoOwnerBEmail, SharedPassword, "web-owner-b");
 
         // 1. Worker submits NoBillReturn approval request with device metadata
         var createReq = new HttpRequestMessage(HttpMethod.Post, "/api/approvals");
@@ -199,8 +211,9 @@ public class ApprovalsControllerTests : IAsyncLifetime
     [Fact]
     public async Task SelfApproval_AndOfflineApprovalAttempts_AreBlocked()
     {
-        var ownerAToken = await LoginAsync(OwnerAEmail, _ownerAPassword);
-        var coOwnerBToken = await LoginAsync(CoOwnerBEmail, SharedPassword);
+        var ownerAToken = await LoginAsync(OwnerAEmail, _ownerAPassword, "web-owner-a");
+        var ownerAMobileToken = await LoginAsync(OwnerAEmail, _ownerAPassword, "mobile-owner-a");
+        var coOwnerBToken = await LoginAsync(CoOwnerBEmail, SharedPassword, "web-owner-b");
 
         // Owner A creates a request from desktop device
         var createReq = new HttpRequestMessage(HttpMethod.Post, "/api/approvals");
@@ -252,7 +265,7 @@ public class ApprovalsControllerTests : IAsyncLifetime
 
         // Owner A cancels own pending request from a different device -> retains RequesterDeviceId and records CancelledDeviceId
         var cancelReq = new HttpRequestMessage(HttpMethod.Post, $"/api/approvals/{created.Id}/cancel");
-        cancelReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ownerAToken);
+        cancelReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ownerAMobileToken);
         cancelReq.Headers.Add("X-Device-Id", "mobile-owner-a");
         cancelReq.Content = JsonContent.Create(new { comment = "No longer needed" });
         var cancelResp = await _client.SendAsync(cancelReq);
@@ -279,8 +292,8 @@ public class ApprovalsControllerTests : IAsyncLifetime
     [Fact]
     public async Task MissingDeviceId_InvalidPayload_AndStaleRowVersion_AreRejectedCleanly()
     {
-        var workerToken = await LoginAsync(WorkerEmail, SharedPassword);
-        var ownerAToken = await LoginAsync(OwnerAEmail, _ownerAPassword);
+        var workerToken = await LoginAsync(WorkerEmail, SharedPassword, "android-pos-01");
+        var ownerAToken = await LoginAsync(OwnerAEmail, _ownerAPassword, "web-owner-a");
 
         // 1. Missing X-Device-Id on create -> 400 device_id_required
         var noDevCreate = new HttpRequestMessage(HttpMethod.Post, "/api/approvals");

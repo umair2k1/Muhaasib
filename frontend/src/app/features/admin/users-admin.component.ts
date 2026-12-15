@@ -15,6 +15,7 @@ import type {
   ResetPasswordBody,
   FileResponse
 } from '../../core/api/generated-client';
+import { AuthSignalStore } from '../../core/auth/auth-signal-store';
 import { ToastService } from '../../shared/services/toast.service';
 
 export interface UserRoleAssignment {
@@ -64,6 +65,7 @@ export class UsersAdminComponent implements OnInit {
   private readonly usersClient = inject(UsersClient);
   private readonly rolesClient = inject(RolesClient);
   private readonly branchesClient = inject(BranchesClient);
+  readonly authStore = inject(AuthSignalStore);
   private readonly toastService = inject(ToastService);
 
   readonly users = signal<UserItem[]>([]);

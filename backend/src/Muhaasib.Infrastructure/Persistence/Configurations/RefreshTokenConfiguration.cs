@@ -42,6 +42,10 @@ public class RefreshTokenConfiguration : IEntityTypeConfiguration<RefreshToken>
             .HasDefaultValueSql("now()")
             .IsRequired();
 
+        builder.Property(rt => rt.DeviceId)
+            .HasColumnName("device_id")
+            .HasMaxLength(128);
+
         builder.HasOne<User>()
             .WithMany()
             .HasForeignKey(rt => rt.UserId)
@@ -57,5 +61,8 @@ public class RefreshTokenConfiguration : IEntityTypeConfiguration<RefreshToken>
 
         builder.HasIndex(rt => new { rt.UserId, rt.TokenHash })
             .HasDatabaseName("ix_refresh_tokens_lookup");
+
+        builder.HasIndex(rt => new { rt.UserId, rt.DeviceId })
+            .HasDatabaseName("ix_refresh_tokens_user_device");
     }
 }

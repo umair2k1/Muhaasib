@@ -41,6 +41,8 @@ public class TestAuthHandler : AuthenticationHandler<AuthenticationSchemeOptions
                 claims.Add(new Claim("all_branches", allBranches.ToString()));
             else
                 claims.Add(new Claim("all_branches", "true"));
+            if (Request.Headers.TryGetValue("X-Test-Device-Id", out var testDeviceId) && !string.IsNullOrWhiteSpace(testDeviceId))
+                claims.Add(new Claim("device_id", testDeviceId.ToString().Trim()));
 
             principal = new ClaimsPrincipal(new ClaimsIdentity(claims, SchemeName));
         }

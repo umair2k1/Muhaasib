@@ -10,6 +10,7 @@ using Muhaasib.Api.Middleware;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Reporting.Compare;
 using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Sales;
 using Muhaasib.Domain.Tenancy;
@@ -167,6 +168,8 @@ public class BranchComparisonTests : IAsyncLifetime
             1, 20000m, 10000m, "8509", false, 16949.15m, 1525.425m, 1525.425m, null));
         db.Sales.Add(saleB2_2);
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "test-device", "Test Device", DevicePlatform.Web, _allBranchesUserId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
     }
 
@@ -183,6 +186,7 @@ public class BranchComparisonTests : IAsyncLifetime
             "DELETE FROM user_role_assignments WHERE user_id IN (@uAll, @uB1); " +
             "DELETE FROM user_branches WHERE user_id IN (@uAll, @uB1); " +
             "DELETE FROM roles WHERE tenant_id = @tId; " +
+            "DELETE FROM devices WHERE tenant_id = @tId; " +
             "DELETE FROM users WHERE tenant_id = @tId; " +
             "DELETE FROM branches WHERE tenant_id = @tId; " +
             "DELETE FROM tenants WHERE id = @tId;", conn);
@@ -200,7 +204,7 @@ public class BranchComparisonTests : IAsyncLifetime
         using var scope = _factory.Services.CreateScope();
         var jwtService = scope.ServiceProvider.GetRequiredService<IJwtTokenService>();
         var (token, _) = jwtService.IssueAccessToken(
-            userId, _tenantId, allBranches: allBranches, branchIds: branchIds, Array.Empty<string>(), tokenVersion: 1);
+            userId, _tenantId, allBranches: allBranches, branchIds: branchIds, Array.Empty<string>(), tokenVersion: 1, deviceId: "test-device");
         return token;
     }
 

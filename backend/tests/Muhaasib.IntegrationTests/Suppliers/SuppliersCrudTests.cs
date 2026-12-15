@@ -14,6 +14,7 @@ using Muhaasib.Application.Purchasing.StockIn;
 using Muhaasib.Application.Suppliers;
 using Muhaasib.Application.Suppliers.CreateSupplier;
 using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Suppliers;
 using Muhaasib.Domain.Tenancy;
@@ -85,6 +86,8 @@ public class SuppliersCrudTests : IAsyncLifetime
         var ub = UserBranch.Create(_userId, _branchId, isDefault: true);
         db.UserBranches.Add(ub);
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "test-device", "Test Device", DevicePlatform.Web, _userId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
 
         await using var conn = new NpgsqlConnection(_fixture.OwnerConnectionString);
@@ -107,6 +110,7 @@ public class SuppliersCrudTests : IAsyncLifetime
         await using var cmd = new NpgsqlCommand(
             "DELETE FROM user_role_assignments WHERE user_id = @uId; " +
             "DELETE FROM user_branches WHERE user_id = @uId; " +
+            "DELETE FROM devices WHERE tenant_id = @tId; " +
             "DELETE FROM users WHERE id = @uId; " +
             "DELETE FROM role_permissions WHERE role_id = @rId; " +
             "DELETE FROM roles WHERE id = @rId; " +
@@ -132,7 +136,7 @@ public class SuppliersCrudTests : IAsyncLifetime
         using var scope = _factory.Services.CreateScope();
         var jwtService = scope.ServiceProvider.GetRequiredService<IJwtTokenService>();
         var (token, _) = jwtService.IssueAccessToken(
-            _userId, _tenantId, allBranches: true, Array.Empty<Guid>(), new[] { "purchases:manage" }, tokenVersion: 1);
+            _userId, _tenantId, allBranches: true, Array.Empty<Guid>(), new[] { "purchases:manage" }, tokenVersion: 1, deviceId: "test-device");
         return token;
     }
 

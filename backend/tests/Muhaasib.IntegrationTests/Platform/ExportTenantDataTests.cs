@@ -13,6 +13,7 @@ using Muhaasib.Api.Middleware;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Platform.BackupExport;
 using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.FinanceOps;
 using Muhaasib.Domain.Identity;
@@ -184,6 +185,8 @@ public class ExportTenantDataTests : IAsyncLifetime
         var expB = Expense.Create(_tenantId, _branchBId, "Office Supplies Branch B", 750m, "Supplies", DateOnly.FromDateTime(DateTime.UtcNow), null, _userId);
         db.Expenses.AddRange(expA, expB);
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "test-device", "Test Device", DevicePlatform.Web, _userId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
 
         // Owner role must be assigned tenant-wide (branch_id IS NULL).
@@ -214,6 +217,7 @@ public class ExportTenantDataTests : IAsyncLifetime
             "DELETE FROM user_branches WHERE user_id IN (@uId, @mgrUId, @unprivUId); " +
             "DELETE FROM role_permissions WHERE role_id IN (@rId, @mgrRId, @unprivRId); " +
             "DELETE FROM roles WHERE tenant_id = @tId; " +
+            "DELETE FROM devices WHERE tenant_id = @tId; " +
             "DELETE FROM users WHERE tenant_id = @tId; " +
             "DELETE FROM branches WHERE tenant_id = @tId; " +
             "DELETE FROM tenants WHERE id = @tId;", conn);
@@ -248,7 +252,7 @@ public class ExportTenantDataTests : IAsyncLifetime
             branchIds: new[] { branchId },
             permissions,
             tokenVersion: 1,
-            isOwner: isOwner);
+            isOwner: isOwner, deviceId: "test-device");
 
         return token;
     }

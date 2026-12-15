@@ -10,6 +10,7 @@ using Muhaasib.Api.Middleware;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Inventory.Queries;
 using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Tenancy;
@@ -135,6 +136,8 @@ public class InventoryQueriesTests : IAsyncLifetime
         var ubA = UserBranch.Create(_branchAUserId, _branchAId, isDefault: true);
         db.UserBranches.Add(ubA);
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "test-device", "Test Device", DevicePlatform.Web, _allBranchesUserId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
 
         await using var conn = new NpgsqlConnection(_fixture.OwnerConnectionString);
@@ -162,6 +165,7 @@ public class InventoryQueriesTests : IAsyncLifetime
         await using var cmd = new NpgsqlCommand(
             "DELETE FROM user_role_assignments WHERE user_id IN (@uAll, @uA); " +
             "DELETE FROM user_branches WHERE user_id IN (@uAll, @uA); " +
+            "DELETE FROM devices WHERE tenant_id = @tId; " +
             "DELETE FROM users WHERE id IN (@uAll, @uA); " +
             "DELETE FROM role_permissions WHERE role_id IN (@rAll, @rA); " +
             "DELETE FROM roles WHERE id IN (@rAll, @rA); " +
@@ -187,7 +191,7 @@ public class InventoryQueriesTests : IAsyncLifetime
         using var scope = _factory.Services.CreateScope();
         var jwtService = scope.ServiceProvider.GetRequiredService<IJwtTokenService>();
         var (token, _) = jwtService.IssueAccessToken(
-            userId, _tenantId, allBranches, branchIds, Array.Empty<string>(), tokenVersion: 1);
+            userId, _tenantId, allBranches, branchIds, Array.Empty<string>(), tokenVersion: 1, deviceId: "test-device");
         return token;
     }
 

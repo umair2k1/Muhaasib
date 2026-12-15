@@ -6,6 +6,9 @@
         <a routerLink="/admin/users" class="nav-tab">Users & Roles</a>
         <a routerLink="/admin/roles" class="nav-tab active">Permission Matrix</a>
         <a routerLink="/admin/approvals" class="nav-tab">Approvals</a>
+        @if (authStore.isOwner()) {
+        <a routerLink="/admin/devices" class="nav-tab">Devices</a>
+        }
       </div>
       <h1 class="page-title">Roles &amp; Permission Matrix</h1>
       <p class="page-subtitle">Configure cross-shop Worker permissions and Owner controls across POS, Inventory, and Administration</p>

@@ -13,6 +13,7 @@ public class HttpAccessScope : IAccessScope
     private readonly HashSet<string> _permissions;
     private readonly int _tokenVersion;
     private readonly bool _isOwner;
+    private readonly string? _deviceId;
     private readonly bool _isAuthenticated;
 
     public HttpAccessScope(IHttpContextAccessor accessor)
@@ -34,6 +35,8 @@ public class HttpAccessScope : IAccessScope
         _permissions = user.FindAll("perm").Select(c => c.Value).ToHashSet();
         _tokenVersion = int.Parse(user!.FindFirstValue("token_version") ?? "0");
         _isOwner = user!.FindFirstValue("is_owner") == "true";
+        var rawDeviceId = user!.FindFirstValue("device_id");
+        _deviceId = string.IsNullOrWhiteSpace(rawDeviceId) ? null : rawDeviceId.Trim();
     }
 
     public Guid TenantId => _tenantId;
@@ -55,6 +58,7 @@ public class HttpAccessScope : IAccessScope
     public IReadOnlySet<string> Permissions => _permissions;
     public int TokenVersion => _tokenVersion;
     public bool IsOwner => _isOwner;
+    public string? DeviceId => _deviceId;
     public bool IsAuthenticated => _isAuthenticated;
 
     public bool HasBranchAccess(Guid branchId) => _allBranches || _branchIds.Contains(branchId);

@@ -6,7 +6,9 @@ using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Identity.Login;
 using Muhaasib.Application.Identity.Refresh;
 using Muhaasib.Application.Identity;
+using Muhaasib.Application.Identity.DevToken;
 using Muhaasib.Application.Identity.Logout;
+using Muhaasib.Application.Identity.Me;
 using Muhaasib.Application.Identity.Password.ChangePassword;
 using Muhaasib.Domain.Exceptions;
 
@@ -49,6 +51,18 @@ public class AuthController : ControllerBase
 
         var result = await _mediator.Send(command, ct);
 
+        if (!string.IsNullOrEmpty(result.DenialCode))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new
+            {
+                status = 403,
+                code = result.DenialCode,
+                title = result.DenialMessage,
+                deviceId = result.DeviceId,
+                enrollmentStatus = result.DeviceStatus
+            });
+        }
+
         Response.Cookies.Append("muhaasib_refresh_token", result.RawRefreshToken, new CookieOptions
         {
             HttpOnly = true,
@@ -68,7 +82,8 @@ public class AuthController : ControllerBase
             allBranches = result.AllBranches,
             branchIds = result.BranchIds,
             permissions = result.Permissions,
-            isOwner = result.IsOwner
+            isOwner = result.IsOwner,
+            deviceId = result.DeviceId
         });
     }
 
@@ -77,12 +92,13 @@ public class AuthController : ControllerBase
     /// </summary>
     [HttpPost("dev-token")]
     [AllowAnonymous]
-    public IActionResult GenerateDevToken(
+    public async Task<IActionResult> GenerateDevToken(
         [FromServices] IHostEnvironment env,
-        [FromServices] Muhaasib.Application.Abstractions.IJwtTokenService jwtService,
         [FromQuery] Guid? tenantId = null,
         [FromQuery] Guid? userId = null,
-        [FromQuery] Guid? branchId = null)
+        [FromQuery] Guid? branchId = null,
+        [FromQuery] string? deviceId = null,
+        CancellationToken ct = default)
     {
         if (!env.IsDevelopment())
         {
@@ -92,17 +108,16 @@ public class AuthController : ControllerBase
         var uId = userId ?? Guid.Parse("22222222-2222-2222-2222-222222222222");
         var bId = branchId ?? Guid.Parse("33333333-3333-3333-3333-333333333333");
 
-        var allPerms = Muhaasib.Domain.Identity.PermissionCatalog.All;
-        var (token, expires) = jwtService.IssueAccessToken(
-            uId, tId, allBranches: true, new[] { bId }, allPerms, tokenVersion: 1, isOwner: true);
+        var result = await _mediator.Send(new IssueDevTokenCommand(tId, uId, bId, deviceId), ct);
 
         return Ok(new
         {
-            accessToken = token,
-            expiresAt = expires,
-            tenantId = tId,
-            userId = uId,
-            branchId = bId,
+            accessToken = result.AccessToken,
+            expiresAt = result.ExpiresAt,
+            tenantId = result.TenantId,
+            userId = result.UserId,
+            branchId = result.BranchId,
+            deviceId = result.DeviceId,
             note = "Copy accessToken and click 'Authorize' in Swagger UI. Enter: Bearer <accessToken>"
         });
     }
@@ -164,18 +179,20 @@ public class AuthController : ControllerBase
     }
 
     [HttpGet("me")]
-    public IActionResult Me([FromServices] IAccessScope scope)
+    public async Task<IActionResult> Me([FromServices] IAccessScope scope, CancellationToken ct)
     {
         if (!scope.IsAuthenticated) return Unauthorized();
+        var result = await _mediator.Send(new GetMeQuery(), ct);
         return Ok(new
         {
-            userId = scope.UserId,
-            tenantId = scope.TenantId,
-            allBranches = scope.AllBranches,
-            branchIds = scope.BranchIds,
-            permissions = scope.Permissions,
-            tokenVersion = scope.TokenVersion,
-            isOwner = scope.IsOwner
+            userId = result.UserId,
+            tenantId = result.TenantId,
+            allBranches = result.AllBranches,
+            branchIds = result.BranchIds,
+            permissions = result.Permissions,
+            tokenVersion = result.TokenVersion,
+            isOwner = result.IsOwner,
+            deviceId = result.DeviceId
         });
     }
 

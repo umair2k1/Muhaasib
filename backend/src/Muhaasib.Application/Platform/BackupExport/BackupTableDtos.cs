@@ -410,3 +410,19 @@ public record BackupImportBatchDto(
     Guid CreatedBy,
     DateTimeOffset CreatedAt
 );
+
+public record BackupDeviceDto(
+    Guid Id,
+    Guid TenantId,
+    string DeviceId,
+    string FriendlyName,
+    string Platform,
+    string Status,
+    Guid RequestedByUserId,
+    DateTimeOffset EnrolledAt,
+    Guid? ApprovedByUserId,
+    DateTimeOffset? ApprovedAt,
+    Guid? RevokedByUserId,
+    DateTimeOffset? RevokedAt,
+    string? RevocationReason
+);

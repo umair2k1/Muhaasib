@@ -10,17 +10,19 @@ public class RefreshToken
     public Guid? ReplacedByTokenId { get; private set; }
     public DateTimeOffset ExpiresAt { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
+    public string? DeviceId { get; private set; }
 
     private RefreshToken() { }
 
-    public static RefreshToken IssueNew(Guid userId, string tokenHash, Guid familyId, DateTimeOffset expiresAt, DateTimeOffset? createdAt = null)
+    public static RefreshToken IssueNew(Guid userId, string tokenHash, Guid familyId, DateTimeOffset expiresAt, DateTimeOffset? createdAt = null, string? deviceId = null)
     {
         if (string.IsNullOrWhiteSpace(tokenHash))
             throw new ArgumentException("Token hash is required.", nameof(tokenHash));
         return new RefreshToken
         {
             Id = Guid.NewGuid(), UserId = userId, TokenHash = tokenHash, FamilyId = familyId,
-            ExpiresAt = expiresAt, CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow()
+            ExpiresAt = expiresAt, CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow(),
+            DeviceId = string.IsNullOrWhiteSpace(deviceId) ? null : deviceId.Trim()
         };
     }
 

@@ -358,6 +358,107 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.ToTable("customer_ledger_entries", "public");
                 });
 
+            modelBuilder.Entity("Muhaasib.Domain.Devices.Device", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approved_at");
+
+                    b.Property<Guid?>("ApprovedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approved_by_user_id");
+
+                    b.Property<string>("DeviceId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("device_id");
+
+                    b.Property<DateTimeOffset>("EnrolledAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("enrolled_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("FriendlyName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("friendly_name");
+
+                    b.Property<string>("Platform")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("platform");
+
+                    b.Property<Guid>("RequestedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by_user_id");
+
+                    b.Property<string>("RevocationReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("revocation_reason");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<Guid?>("RevokedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("revoked_by_user_id");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("Pending")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApprovedByUserId");
+
+                    b.HasIndex("RequestedByUserId");
+
+                    b.HasIndex("RevokedByUserId");
+
+                    b.HasIndex("TenantId", "DeviceId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_devices_tenant_device_id");
+
+                    b.HasIndex("TenantId", "Status", "EnrolledAt")
+                        .HasDatabaseName("ix_devices_tenant_status_enrolled");
+
+                    b.ToTable("devices", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_devices_device_id", "char_length(btrim(device_id)) > 0");
+
+                            t.HasCheckConstraint("ck_devices_evidence", "(status = 'Pending' AND approved_by_user_id IS NULL AND approved_at IS NULL AND revoked_by_user_id IS NULL AND revoked_at IS NULL) OR (status = 'Approved' AND approved_by_user_id IS NOT NULL AND approved_at IS NOT NULL AND revoked_by_user_id IS NULL AND revoked_at IS NULL) OR (status IN ('Rejected','Revoked') AND revoked_by_user_id IS NOT NULL AND revoked_at IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_devices_friendly_name", "char_length(btrim(friendly_name)) > 0");
+
+                            t.HasCheckConstraint("ck_devices_status", "status IN ('Pending','Approved','Rejected','Revoked')");
+                        });
+                });
+
             modelBuilder.Entity("Muhaasib.Domain.FinanceOps.Expense", b =>
                 {
                     b.Property<Guid>("Id")
@@ -543,6 +644,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
 
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("device_id");
+
                     b.Property<DateTimeOffset>("ExpiresAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_at");
@@ -576,6 +682,9 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasDatabaseName("ix_refresh_tokens_family");
 
                     b.HasIndex("ReplacedByTokenId");
+
+                    b.HasIndex("UserId", "DeviceId")
+                        .HasDatabaseName("ix_refresh_tokens_user_device");
 
                     b.HasIndex("UserId", "TokenHash")
                         .HasDatabaseName("ix_refresh_tokens_lookup");
@@ -2181,6 +2290,31 @@ namespace Muhaasib.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("SaleId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Devices.Device", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("RequestedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("RevokedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Muhaasib.Domain.FinanceOps.Expense", b =>
