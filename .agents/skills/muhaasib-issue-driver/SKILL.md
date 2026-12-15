@@ -54,6 +54,12 @@ If ANY gap or conflict is found:
 1. Implement vertical slices cleanly (`Domain` -> `Application` -> `Infrastructure` -> `Api` -> OpenAPI client regeneration via `backend/src/Muhaasib.Api/generate-client.sh` -> `frontend/` / `android/`).
 2. Add comprehensive unit tests (`Domain.Tests`) and real PostgreSQL integration/concurrency tests (`IntegrationTests`, `ConcurrencyTests`), plus frontend/Android tests where touched.
 3. If implementation uncovers new sub-gaps, split scope, or changes acceptance criteria, update `#N` (and `#1` / file linked follow-up issues + update `tools/issue_graph.json`) right away.
+4. **Local inner-loop environment (matching `muhaasib_dev.py`):**
+   - Prepend .NET SDK & tools: `export PATH="$HOME/.dotnet:$HOME/.dotnet/tools:$PATH"`
+   - EF Core migrations require explicit context: `--context Muhaasib.Infrastructure.Persistence.MuhaasibDbContext`
+   - Filtered PostgreSQL integration tests on rootless Podman require: `DOCKER_HOST="unix:///run/user/$(id -u)/podman/podman.sock" TESTCONTAINERS_RYUK_DISABLED=true dotnet test ...`
+   - Direct Vitest runs on Node >= 25 require: `NODE_OPTIONS="--no-experimental-webstorage" npm test --prefix frontend -- --watch=false`
+   - When API contracts change, run `npm run --prefix frontend generate-client` and commit the updated `openapi.json` / `generated-client.ts` **before** running `verify <N>`.
 
 ## Stage 5 — Mandatory Diff Self-Review
 
@@ -74,8 +80,9 @@ Inspect `git diff origin/main...HEAD` against [the Best-Practices Checklist](./r
    ```bash
    python3 tools/muhaasib_dev.py prove-and-pr <N> --merge
    ```
-   *(Omit `--merge` only when explicitly pausing for manual PR review.)*
+   - *(Omit `--merge` when pausing for manual PR review. When orchestrating in T3 Code and CI exceeds shell timeouts, prefer `prove-and-pr <N> --skip-ci-watch` **without** `--merge`, watch via `watch_pull_request` until green, then merge and update `#1` + local `main`.)*
 
-## Stage 7 — Loop
+## Stage 7 — Loop & Manual Testing Handoff
 
-Verify `gh issue view <N> --json state` is `CLOSED`, run `python3 tools/muhaasib_dev.py status`, and proceed to the next unblocked issue.
+1. Verify `gh issue view <N> --json state` is `CLOSED`, run `git fetch --prune` / ensure `main` is current, and run `python3 tools/muhaasib_dev.py status`.
+2. Include a concise **Manual Verification** block for testing on `main` via `python3 tools/run_local.py` (noting `--migrate` / `--force-seed` when schema or demo seed data changed, local URLs/accounts, and changed user flows). Continue immediately to the next unblocked issue when working multiple issues; otherwise hand back after a single-issue run.

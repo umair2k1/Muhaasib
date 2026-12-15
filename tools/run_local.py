@@ -543,7 +543,6 @@ def print_banner(api_port: int, web_port: int, tenant_info: Optional[dict] = Non
     print(f"   • Owner:          {Colors.CYAN}owner@apex.example{Colors.RESET}       (All Branches)")
     print(f"   • Cashier:        {Colors.CYAN}cashier@apex.example{Colors.RESET}     (Branch B01)")
     print(f"   • Branch Manager: {Colors.CYAN}manager@apex.example{Colors.RESET}     (Branch B01)")
-    print(f"   • Technician:     {Colors.CYAN}technician@apex.example{Colors.RESET}  (Branch B01)")
     print(f"------------------------------------------------------------------------")
     print(f" {Colors.DIM}Press Ctrl+C to stop all local processes.{Colors.RESET}")
     print(f"{Colors.BOLD}{Colors.CYAN}========================================================================{Colors.RESET}")
