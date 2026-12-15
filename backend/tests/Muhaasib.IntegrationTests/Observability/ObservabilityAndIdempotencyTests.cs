@@ -930,6 +930,26 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
             branchlessResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         }
 
+        // Verify an all-branches user supplying an unknown X-Branch-Id persists null BranchId rather than poisoning future backups
+        var unknownHeaderBranchOpId = Guid.NewGuid().ToString();
+        using (var unknownBranchReq = NewAuthedRequest(
+            HttpMethod.Post, "/api/diagnostics/client-errors",
+            new UploadClientDiagnosticsCommand(new[]
+            {
+                new ClientDiagnosticReportItem("Error", "Crash", "POS", "unknown header branch check", DateTimeOffset.UtcNow, OperationId: unknownHeaderBranchOpId)
+            }),
+            branchId: Guid.NewGuid()))
+        {
+            var resp = await _client.SendAsync(unknownBranchReq);
+            resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+        await using (var dbCheck = new MuhaasibDbContext(options, new NullAccessScope()))
+        {
+            var persisted = await dbCheck.ClientDiagnosticReports.IgnoreQueryFilters()
+                .SingleAsync(r => r.TenantId == _tenantAId && r.OperationId == unknownHeaderBranchOpId);
+            persisted.BranchId.Should().BeNull();
+        }
+
         // Verify Tenant B RLS isolation and storeos_app append-only revocation
         await using var appConn = new NpgsqlConnection(_fixture.AppConnectionString);
         await appConn.OpenAsync();

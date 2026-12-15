@@ -50,13 +50,21 @@ public sealed class UploadClientDiagnosticsHandler
         var userId = _scope.UserId == Guid.Empty ? (Guid?)null : _scope.UserId;
         var reportIds = new List<Guid>(request.Reports.Count);
 
-        var validBranchIds = request.Reports.Any(r => r.BranchId.HasValue)
+        var needsBranchLookup = defaultBranchId.HasValue || request.Reports.Any(r => r.BranchId.HasValue);
+        var validBranchIds = needsBranchLookup
             ? await _db.Set<Branch>().IgnoreQueryFilters()
                 .AsNoTracking()
                 .Where(b => b.TenantId == _scope.TenantId)
                 .Select(b => b.Id)
                 .ToHashSetAsync(ct)
             : null;
+
+        if (defaultBranchId.HasValue
+            && (!_scope.HasBranchAccess(defaultBranchId.Value)
+                || (validBranchIds is not null && !validBranchIds.Contains(defaultBranchId.Value))))
+        {
+            defaultBranchId = null;
+        }
 
         foreach (var item in request.Reports)
         {
