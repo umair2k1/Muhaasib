@@ -140,7 +140,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             {
                 var entity = IdempotencyRecord.Rehydrate(
                     tenantId, ik.UserId, ik.Key, ik.Endpoint, ik.RequestHash,
-                    ik.ResponseStatus, ik.ResponseBodyJson, ik.CreatedAt);
+                    ik.ResponseStatus, ik.ResponseBodyJson, ik.CreatedAt, ik.OperationId);
                 if (!string.Equals(entity.Endpoint, "tenant.import", StringComparison.Ordinal))
                 {
                     rawIdempotencyEntities.Add(entity);
@@ -316,7 +316,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 .DistinctBy(ik => (ik.TenantId, ik.UserId, ik.Endpoint, ik.Key))
                 .Select(ik => IdempotencyRecord.Rehydrate(
                     tenantId, ik.UserId, ik.Key, ik.Endpoint, ik.RequestHash,
-                    ik.ResponseStatus, ik.ResponseBodyJson!, ik.CreatedAt))
+                    ik.ResponseStatus, ik.ResponseBodyJson!, ik.CreatedAt, ik.OperationId))
                 .ToList();
         }
 
@@ -878,8 +878,10 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             if (TryExtractSuffixGuid(endpoint, "liabilities.repayment:", out var repayLiabId))
                 return ids.Liabilities.Contains(repayLiabId) && TryReadGuidValue(root, out var payId) && ids.LiabilityPayments.Contains(payId);
 
+            var operationId = !string.IsNullOrEmpty(record.OperationId) ? record.OperationId : record.Key;
+
             if (TryExtractSuffixGuid(endpoint, "inventory.adjust:", out var adjProdId))
-                return ids.Products.Contains(adjProdId) && ids.AdjustmentOperations.Contains((adjProdId, record.Key));
+                return ids.Products.Contains(adjProdId) && ids.AdjustmentOperations.Contains((adjProdId, operationId));
 
             if (endpoint == "inventory.transfer_out")
                 return TryReadGuidValue(root, out var trOutId) && ids.Transfers.Contains(trOutId);
@@ -906,7 +908,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             if (TryExtractSuffixGuid(endpoint, "sales.refund:", out var refSaleId))
                 return ids.Sales.Contains(refSaleId)
                     && (ids.RefundedSales.Contains(refSaleId)
-                        || ids.RefundMovementOperations.Contains((refSaleId, record.Key))
+                        || ids.RefundMovementOperations.Contains((refSaleId, operationId))
                         || ids.RefundLedgerSaleIds.Contains(refSaleId));
 
             if (TryExtractSuffixGuid(endpoint, "sales.void:", out var voidSaleId))

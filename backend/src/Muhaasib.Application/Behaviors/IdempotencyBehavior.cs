@@ -46,10 +46,16 @@ public sealed class IdempotencyBehavior<TRequest, TResponse> : IPipelineBehavior
             _operationContext.OperationId = RequestAttribution.Normalize(idem.IdempotencyKey);
         }
 
+        var operationId = RequestAttribution.Normalize(_operationContext?.OperationId)
+            ?? RequestAttribution.Normalize(idem.IdempotencyKey);
         var currentBranchId = _branchContext?.CurrentBranchId;
         var legacyHashPayload = JsonSerializer.SerializeToUtf8Bytes(request, Json);
         var legacyHash = Convert.ToHexString(SHA256.HashData(legacyHashPayload));
-        var scopedPayload = JsonSerializer.SerializeToUtf8Bytes(new { Request = request, BranchId = currentBranchId }, Json);
+        // Tenant-wide imports replace the whole business regardless of active branch context.
+        var isTenantWide = string.Equals(idem.IdempotencyScope, "tenant.import", StringComparison.Ordinal);
+        var scopedPayload = isTenantWide
+            ? legacyHashPayload
+            : JsonSerializer.SerializeToUtf8Bytes(new { Request = request, BranchId = currentBranchId }, Json);
         var scopedHash = Convert.ToHexString(SHA256.HashData(scopedPayload));
         var begin = await _store.BeginAsync(
             idem.IdempotencyKey,
@@ -57,7 +63,8 @@ public sealed class IdempotencyBehavior<TRequest, TResponse> : IPipelineBehavior
             scopedHash,
             ct,
             legacyHash,
-            currentBranchId);
+            currentBranchId,
+            operationId);
 
         switch (begin.Outcome)
         {

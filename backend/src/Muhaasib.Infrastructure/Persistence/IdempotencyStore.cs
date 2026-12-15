@@ -21,14 +21,16 @@ public class IdempotencyStore : IIdempotencyStore
         string requestHash,
         CancellationToken ct,
         string? legacyRequestHash = null,
-        Guid? currentBranchId = null)
+        Guid? currentBranchId = null,
+        string? operationId = null)
     {
         var tenantId = _scope.TenantId;
         var userId = _scope.UserId;
+        var normalizedOperationId = RequestAttribution.Normalize(operationId ?? key);
 
         var rows = await _db.Database.ExecuteSqlInterpolatedAsync($@"
-            INSERT INTO idempotency_keys (tenant_id, user_id, key, endpoint, request_hash)
-            VALUES ({tenantId}, {userId}, {key}, {scope}, {requestHash})
+            INSERT INTO idempotency_keys (tenant_id, user_id, key, endpoint, request_hash, operation_id)
+            VALUES ({tenantId}, {userId}, {key}, {scope}, {requestHash}, {normalizedOperationId})
             ON CONFLICT (tenant_id, user_id, endpoint, key) DO NOTHING;
         ", ct);
 

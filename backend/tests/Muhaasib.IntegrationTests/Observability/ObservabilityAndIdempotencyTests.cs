@@ -1192,6 +1192,59 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
             convertedSaleId = (await cResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("saleId").GetGuid();
         }
 
+        // Submit stock adjustment and partial walk-in refund with DISTINCT Idempotency-Key != X-Operation-Id
+        var distinctAdjKey = Guid.NewGuid().ToString();
+        var distinctAdjOpId = "op-adj-" + Guid.NewGuid().ToString("N")[..12];
+        var adjBody = new AdjustStockCommand(_productAId, 2, "Cycle count correction");
+        int postAdjStock;
+        using (var adjReq = NewAuthedRequest(HttpMethod.Post, "/api/inventory/adjustments", adjBody, distinctAdjKey, distinctAdjOpId))
+        {
+            var adjResp = await _client.SendAsync(adjReq);
+            adjResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            postAdjStock = (await adjResp.Content.ReadFromJsonAsync<AdjustStockResult>())!.NewStockQty;
+        }
+
+        // Walk-in 2-line sale -> partial refund on 1 line (Sale remains Active with no customer ledger credit)
+        var twoLineCheckoutKey = Guid.NewGuid().ToString();
+        var twoLineCmd = new CheckoutCommand(
+            new[]
+            {
+                new CheckoutCartLine(_productAId, 1, null, false, null),
+                new CheckoutCartLine(_productAId, 1, null, false, null)
+            },
+            null, "WalkInPartial", 0m, InvoiceType.TaxInvoice,
+            new[] { new CheckoutPayment(PaymentMode.Cash, 4400m) },
+            null);
+        Guid partialSaleId;
+        using (var sReq = NewAuthedRequest(HttpMethod.Post, "/api/pos/checkout", twoLineCmd, twoLineCheckoutKey))
+        {
+            var sResp = await _client.SendAsync(sReq);
+            sResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            partialSaleId = (await sResp.Content.ReadFromJsonAsync<CheckoutResult>())!.SaleId;
+        }
+
+        Guid firstLineItemId;
+        var preOptions = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+        await using (var dbPre = new MuhaasibDbContext(preOptions, new NullAccessScope()))
+        {
+            firstLineItemId = await dbPre.SaleItems.IgnoreQueryFilters()
+                .Where(si => si.SaleId == partialSaleId)
+                .OrderBy(si => si.Id)
+                .Select(si => si.Id)
+                .FirstAsync();
+        }
+
+        var distinctRefKey = Guid.NewGuid().ToString();
+        var distinctRefOpId = "op-ref-" + Guid.NewGuid().ToString("N")[..12];
+        var partialRefundBody = new { reason = "1 unit returned", refundAmount = 2200m, saleItemIds = new[] { firstLineItemId } };
+        using (var refReq = NewAuthedRequest(HttpMethod.Post, $"/api/sales/{partialSaleId}/refund", partialRefundBody, distinctRefKey, distinctRefOpId))
+        {
+            var refResp = await _client.SendAsync(refReq);
+            refResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
         // Export v2 backup containing the converted sale & replay key
         TenantBackupDto backupWithKeys;
         using (var expReq = NewAuthedRequest(HttpMethod.Post, "/api/tenant/export"))
@@ -1235,10 +1288,27 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
         {
             (await db.IdempotencyRecords.IgnoreQueryFilters().AnyAsync(ik => ik.TenantId == _tenantAId && ik.Key == convKey))
                 .Should().BeTrue("pos.estimate.convert uses newSaleId and convertedSaleId exists in snapshot");
+            var restoredAdjKey = await db.IdempotencyRecords.IgnoreQueryFilters()
+                .FirstOrDefaultAsync(ik => ik.TenantId == _tenantAId && ik.Key == distinctAdjKey);
+            restoredAdjKey.Should().NotBeNull("inventory.adjust with distinct X-Operation-Id must retain its replay key");
+            restoredAdjKey!.OperationId.Should().Be(distinctAdjOpId);
+            var restoredRefKey = await db.IdempotencyRecords.IgnoreQueryFilters()
+                .FirstOrDefaultAsync(ik => ik.TenantId == _tenantAId && ik.Key == distinctRefKey);
+            restoredRefKey.Should().NotBeNull("partial walk-in sales.refund with distinct X-Operation-Id must retain its replay key");
+            restoredRefKey!.OperationId.Should().Be(distinctRefOpId);
             (await db.IdempotencyRecords.IgnoreQueryFilters().AnyAsync(ik => ik.TenantId == _tenantAId && ik.Key == ghostAdjKey))
                 .Should().BeFalse("inventory.adjust without matching adjustment movement operation must not be restored");
             (await db.IdempotencyRecords.IgnoreQueryFilters().AnyAsync(ik => ik.TenantId == _tenantAId && ik.Key == ghostRefundKey))
                 .Should().BeFalse("sales.refund without refund evidence must not be restored");
+        }
+
+        // Retrying the adjustment after restore with Idempotency-Key + distinct X-Operation-Id replays without adding +2 again
+        using (var replayAdjReq = NewAuthedRequest(HttpMethod.Post, "/api/inventory/adjustments", adjBody, distinctAdjKey, distinctAdjOpId))
+        {
+            var replayAdjResp = await _client.SendAsync(replayAdjReq);
+            replayAdjResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            replayAdjResp.Headers.Contains("Idempotent-Replayed").Should().BeTrue();
+            (await replayAdjResp.Content.ReadFromJsonAsync<AdjustStockResult>())!.NewStockQty.Should().Be(postAdjStock);
         }
 
         // 4. Pre-upgrade v2 backup omitting idempotencyKeys (null) preserves eligible live replay keys (convKey) while dropping post-backup ones
@@ -1282,7 +1352,7 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
             (await cmd.ExecuteNonQueryAsync()).Should().Be(1);
         }
 
-        using (var retryImportReq = NewAuthedRequest(HttpMethod.Post, "/api/tenant/import", omittedKeysBackup, legacyImportKey))
+        using (var retryImportReq = NewAuthedRequest(HttpMethod.Post, "/api/tenant/import", omittedKeysBackup, legacyImportKey, branchId: _branchA2Id))
         {
             var retryResp = await _client.SendAsync(retryImportReq);
             retryResp.StatusCode.Should().Be(HttpStatusCode.OK);

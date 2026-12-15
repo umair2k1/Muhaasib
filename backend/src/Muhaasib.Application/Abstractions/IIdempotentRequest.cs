@@ -36,6 +36,7 @@ public interface IIdempotencyStore
         string requestHash,
         CancellationToken ct,
         string? legacyRequestHash = null,
-        Guid? currentBranchId = null);
+        Guid? currentBranchId = null,
+        string? operationId = null);
     Task CompleteAsync(string key, string scope, string responseJson, CancellationToken ct);
 }

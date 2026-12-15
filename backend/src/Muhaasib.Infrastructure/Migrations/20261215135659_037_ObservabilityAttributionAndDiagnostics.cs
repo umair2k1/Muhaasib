@@ -187,6 +187,14 @@ namespace Muhaasib.Infrastructure.Migrations
                 maxLength: 128,
                 nullable: true);
 
+            migrationBuilder.AddColumn<string>(
+                name: "operation_id",
+                schema: "public",
+                table: "idempotency_keys",
+                type: "character varying(128)",
+                maxLength: 128,
+                nullable: true);
+
             migrationBuilder.CreateTable(
                 name: "client_diagnostic_reports",
                 schema: "public",
@@ -509,6 +517,11 @@ namespace Muhaasib.Infrastructure.Migrations
                 name: "operation_id",
                 schema: "public",
                 table: "audit_log");
+
+            migrationBuilder.DropColumn(
+                name: "operation_id",
+                schema: "public",
+                table: "idempotency_keys");
         }
     }
 }

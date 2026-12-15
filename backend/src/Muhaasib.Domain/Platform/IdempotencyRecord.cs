@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Muhaasib.Domain.Common;
 using Muhaasib.Domain.Exceptions;
 
 namespace Muhaasib.Domain.Platform;
@@ -13,6 +14,7 @@ public class IdempotencyRecord
     public int? ResponseStatus { get; private set; }
     public string? ResponseBodyJson { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
+    public string? OperationId { get; private set; }
 
     private IdempotencyRecord() { }
 
@@ -24,7 +26,8 @@ public class IdempotencyRecord
         string requestHash,
         int? responseStatus,
         string responseBodyJson,
-        DateTimeOffset createdAt)
+        DateTimeOffset createdAt,
+        string? operationId = null)
     {
         if (tenantId == Guid.Empty)
             throw new DomainValidationException("idempotency_tenant_required", "Idempotency tenant ID is required.");
@@ -57,7 +60,8 @@ public class IdempotencyRecord
             RequestHash = normalizedHash,
             ResponseStatus = responseStatus,
             ResponseBodyJson = cleanedJson,
-            CreatedAt = createdAt.ToUniversalTime()
+            CreatedAt = createdAt.ToUniversalTime(),
+            OperationId = AttributionNormalizer.Normalize(operationId)
         };
     }
 

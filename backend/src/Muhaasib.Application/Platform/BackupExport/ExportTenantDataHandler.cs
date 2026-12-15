@@ -356,7 +356,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .AsNoTracking()
             .Select(ik => new BackupIdempotencyKeyDto(
                 ik.TenantId, ik.UserId, ik.Key, ik.Endpoint, ik.RequestHash,
-                ik.ResponseStatus, ik.ResponseBodyJson!, ik.CreatedAt
+                ik.ResponseStatus, ik.ResponseBodyJson!, ik.CreatedAt, ik.OperationId
             ))
             .ToArrayAsync(ct);
 

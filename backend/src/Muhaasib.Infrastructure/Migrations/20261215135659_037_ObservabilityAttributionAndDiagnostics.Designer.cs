@@ -1382,6 +1382,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
 
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation_id");
+
                     b.Property<string>("RequestHash")
                         .IsRequired()
                         .HasColumnType("text")
