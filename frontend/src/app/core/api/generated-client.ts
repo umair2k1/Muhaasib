@@ -6749,6 +6749,7 @@ export interface TenantBackupDto {
     inventoryTransfers?: any[] | undefined;
     importBatches?: any[] | undefined;
     devices?: any[] | undefined;
+    clientDiagnosticReports?: any[] | undefined;
 }
 
 export interface PosSearchResultDto {

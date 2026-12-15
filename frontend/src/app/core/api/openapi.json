@@ -5701,6 +5701,11 @@
             "type": "array",
             "nullable": true,
             "items": {}
+          },
+          "clientDiagnosticReports": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
           }
         }
       },
