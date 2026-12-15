@@ -59,6 +59,7 @@ If ANY gap or conflict is found:
    - EF Core migrations require explicit context: `--context Muhaasib.Infrastructure.Persistence.MuhaasibDbContext`
    - Filtered PostgreSQL integration tests on rootless Podman require: `DOCKER_HOST="unix:///run/user/$(id -u)/podman/podman.sock" TESTCONTAINERS_RYUK_DISABLED=true dotnet test ...`
    - Direct Vitest runs on Node >= 25 require: `NODE_OPTIONS="--no-experimental-webstorage" npm test --prefix frontend -- --watch=false`
+   - Recursive code searches must exclude build/dependency folders: `grep -rn --exclude-dir=bin --exclude-dir=obj --exclude-dir=node_modules ...`
    - When API contracts change, run `npm run --prefix frontend generate-client` and commit the updated `openapi.json` / `generated-client.ts` **before** running `verify <N>`.
 
 ## Stage 5 — Mandatory Diff Self-Review
@@ -80,7 +81,7 @@ Inspect `git diff origin/main...HEAD` against [the Best-Practices Checklist](./r
    ```bash
    python3 tools/muhaasib_dev.py prove-and-pr <N> --merge
    ```
-   - *(Omit `--merge` when pausing for manual PR review. When orchestrating in T3 Code and CI exceeds shell timeouts, prefer `prove-and-pr <N> --skip-ci-watch` **without** `--merge`, watch via `watch_pull_request` until green, then merge and update `#1` + local `main`.)*
+   - *(Omit `--merge` when pausing for manual PR review. In T3 Code: push with `prove-and-pr <N> --skip-ci-watch`, use PR watch wakeups instead of polling, paginate `pull_request_read` until `nextCursor` is exhausted and inspect latest bot replies even on resolved threads, merge via `pull_request_merge(expectedHeadSha=..., method="squash")`, then remove `in-progress`, run `update_tracker_checkbox(1, <N>)`, pull `main`, delete the feature branch, and call `unwatch_pull_request` before handback.)*
 
 ## Stage 7 — Loop & Manual Testing Handoff
 
