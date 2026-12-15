@@ -48,9 +48,14 @@ public class InventoryStockService : IInventoryStockService
     {
         if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
 
-        var existing = await _db.Set<BranchInventory>()
-            .FirstOrDefaultAsync(bi => bi.TenantId == _scope.TenantId && bi.BranchId == branchId
-                && bi.ProductId == productId, ct);
+        var existing = _db.ChangeTracker.Entries<BranchInventory>()
+            .Where(e => e.State != EntityState.Deleted)
+            .Select(e => e.Entity)
+            .FirstOrDefault(bi => bi.TenantId == _scope.TenantId && bi.BranchId == branchId
+                && bi.ProductId == productId)
+            ?? await _db.Set<BranchInventory>()
+                .FirstOrDefaultAsync(bi => bi.TenantId == _scope.TenantId && bi.BranchId == branchId
+                    && bi.ProductId == productId, ct);
 
         decimal effectiveCost;
         if (existing is null)
