@@ -1,6 +1,6 @@
 > [!WARNING]
 > **Historical Archive — Scope: StoreOS Cloud (Superseded)**
-> This CI handoff snapshot records the legacy **StoreOS Cloud** state on 8 October 2026 prior to the **2026-12-11** Muhaasib pivot (`commit 12f94b4`), removal of `Repairs` (`#2`) and PhoneZone/EMI leftovers (`#37`), and introduction of `tools/muhaasib_dev.py`. Current verification status lives in `.muhaasib/proofs/` and [docs/COMPLETENESS_AUDIT.md](../COMPLETENESS_AUDIT.md).
+> This CI handoff snapshot records the legacy **StoreOS Cloud** state on 8 October 2026 prior to the **2026-12-11** Muhaasib pivot (`commit 12f94b4`), removal of `Repairs` (`#2`) and PhoneZone/EMI leftovers (`#37`), and introduction of `tools/muhaasib_dev.py`. Current verification status lives in [docs/COMPLETENESS_AUDIT.md](../COMPLETENESS_AUDIT.md).
 
 # StoreOS Cloud — CI Pipeline Progress & Handoff Document (Historical Archive)
 
