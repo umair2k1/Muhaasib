@@ -13,19 +13,25 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
     private readonly IBranchContext _branchContext;
     private readonly ISupplierLedgerService _ledgerService;
     private readonly IBusinessClock _clock;
+    private readonly IClientRequestContext? _clientContext;
+    private readonly IOperationContext? _operationContext;
 
     public RecordSupplierTransactionHandler(
         IAppDbContext db,
         IAccessScope scope,
         IBranchContext branchContext,
         ISupplierLedgerService ledgerService,
-        IBusinessClock clock)
+        IBusinessClock clock,
+        IClientRequestContext? clientContext = null,
+        IOperationContext? operationContext = null)
     {
         _db = db;
         _scope = scope;
         _branchContext = branchContext;
         _ledgerService = ledgerService;
         _clock = clock;
+        _clientContext = clientContext;
+        _operationContext = operationContext;
     }
 
     public async Task<Guid> Handle(RecordSupplierTransactionCommand request, CancellationToken ct)
@@ -38,6 +44,8 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
         }
 
         var txnDate = request.TxnDate == default ? _clock.BusinessDate : request.TxnDate;
+        var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
+        var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext);
 
         var transaction = SupplierTransaction.Create(
             _scope.TenantId,
@@ -49,7 +57,9 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
             request.ReferenceNo,
             txnDate,
             request.Notes,
-            _scope.UserId);
+            _scope.UserId,
+            deviceId: deviceId,
+            operationId: operationId);
 
         await _db.Set<SupplierTransaction>().AddAsync(transaction, ct);
 

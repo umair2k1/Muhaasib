@@ -11,11 +11,19 @@ public class InventoryStockService : IInventoryStockService
 {
     private readonly MuhaasibDbContext _db;
     private readonly IAccessScope _scope;
+    private readonly IClientRequestContext? _clientContext;
+    private readonly IOperationContext? _operationContext;
 
-    public InventoryStockService(MuhaasibDbContext db, IAccessScope scope)
+    public InventoryStockService(
+        MuhaasibDbContext db,
+        IAccessScope scope,
+        IClientRequestContext? clientContext = null,
+        IOperationContext? operationContext = null)
     {
         _db = db;
         _scope = scope;
+        _clientContext = clientContext;
+        _operationContext = operationContext;
     }
 
     public async Task ReserveAndDecrementStockAsync(Guid branchId, Guid productId, int qty,
@@ -38,8 +46,19 @@ public class InventoryStockService : IInventoryStockService
             throw new DomainValidationException("insufficient_stock",
                 "Not enough stock available at this branch for the requested quantity.");
 
-        var movement = InventoryMovement.Create(_scope.TenantId, branchId, productId, null,
-            movementType, -qty, costPrice, refType, refId, _scope.IsAuthenticated ? _scope.UserId : null);
+        var movement = InventoryMovement.Create(
+            _scope.TenantId,
+            branchId,
+            productId,
+            null,
+            movementType,
+            -qty,
+            costPrice,
+            refType,
+            refId,
+            _scope.IsAuthenticated ? _scope.UserId : null,
+            deviceId: RequestAttribution.ResolveDeviceId(_scope, _clientContext),
+            operationId: RequestAttribution.ResolveOperationId(_operationContext, _clientContext));
         await _db.Set<InventoryMovement>().AddAsync(movement, ct);
     }
 
@@ -71,8 +90,19 @@ public class InventoryStockService : IInventoryStockService
             effectiveCost = existing.CostPrice;
         }
 
-        var movement = InventoryMovement.Create(_scope.TenantId, branchId, productId, null,
-            movementType, qty, effectiveCost, refType, refId, _scope.IsAuthenticated ? _scope.UserId : null);
+        var movement = InventoryMovement.Create(
+            _scope.TenantId,
+            branchId,
+            productId,
+            null,
+            movementType,
+            qty,
+            effectiveCost,
+            refType,
+            refId,
+            _scope.IsAuthenticated ? _scope.UserId : null,
+            deviceId: RequestAttribution.ResolveDeviceId(_scope, _clientContext),
+            operationId: RequestAttribution.ResolveOperationId(_operationContext, _clientContext));
         await _db.Set<InventoryMovement>().AddAsync(movement, ct);
     }
 

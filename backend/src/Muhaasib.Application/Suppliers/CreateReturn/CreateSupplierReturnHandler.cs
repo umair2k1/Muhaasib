@@ -20,6 +20,8 @@ public class CreateSupplierReturnHandler : IRequestHandler<CreateSupplierReturnC
     private readonly ISupplierLedgerService _supplierLedger;
     private readonly IInvoiceSequenceAllocator _sequenceAllocator;
     private readonly IAuditWriter _audit;
+    private readonly IClientRequestContext? _clientContext;
+    private readonly IOperationContext? _operationContext;
 
     public CreateSupplierReturnHandler(
         IAppDbContext db,
@@ -28,7 +30,9 @@ public class CreateSupplierReturnHandler : IRequestHandler<CreateSupplierReturnC
         IInventoryStockService stockService,
         ISupplierLedgerService supplierLedger,
         IInvoiceSequenceAllocator sequenceAllocator,
-        IAuditWriter audit)
+        IAuditWriter audit,
+        IClientRequestContext? clientContext = null,
+        IOperationContext? operationContext = null)
     {
         _db = db;
         _scope = scope;
@@ -37,6 +41,8 @@ public class CreateSupplierReturnHandler : IRequestHandler<CreateSupplierReturnC
         _supplierLedger = supplierLedger;
         _sequenceAllocator = sequenceAllocator;
         _audit = audit;
+        _clientContext = clientContext;
+        _operationContext = operationContext;
     }
 
     public async Task<CreateSupplierReturnResult> Handle(CreateSupplierReturnCommand request, CancellationToken ct)
@@ -55,9 +61,13 @@ public class CreateSupplierReturnHandler : IRequestHandler<CreateSupplierReturnC
             $"RETURN-{request.ReturnDate:yyyyMMdd}", ct);
         var returnNumber = SupplierReturnNumberFormatter.Format(branch.Code, request.ReturnDate, seq);
 
+        var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
+        var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext);
+
         var supplierReturn = SupplierReturn.Create(_scope.TenantId, branchId, returnNumber,
             request.ReturnDate, request.SupplierId, supplier.Phone, supplier.Address,
-            request.SettlementType, request.Reason, request.Notes, _scope.UserId);
+            request.SettlementType, request.Reason, request.Notes, _scope.UserId,
+            deviceId: deviceId, operationId: operationId);
 
         // Preliminary flush so supplierReturn.Id is persisted and available as refId for stock service
         await _db.Set<SupplierReturn>().AddAsync(supplierReturn, ct);

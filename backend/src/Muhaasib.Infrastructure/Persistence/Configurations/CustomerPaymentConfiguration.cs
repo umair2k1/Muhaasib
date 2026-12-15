@@ -45,6 +45,14 @@ public class CustomerPaymentConfiguration : IEntityTypeConfiguration<CustomerPay
             .HasDefaultValueSql("now()")
             .IsRequired();
 
+        builder.Property(p => p.DeviceId)
+            .HasColumnName("device_id")
+            .HasMaxLength(128);
+
+        builder.Property(p => p.OperationId)
+            .HasColumnName("operation_id")
+            .HasMaxLength(128);
+
         builder.HasIndex(p => new { p.TenantId, p.SaleId })
             .HasDatabaseName("ix_custpay_sale");
 

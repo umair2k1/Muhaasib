@@ -110,7 +110,8 @@ internal static class DeviceEnrollmentHelper
                             ApprovedAt = now,
                             Bootstrap = true
                         }),
-                        occurredAt: now), ct);
+                        occurredAt: now,
+                        deviceId: existing.DeviceId), ct);
                     return (existing, true);
                 }
             }
@@ -136,7 +137,8 @@ internal static class DeviceEnrollmentHelper
                         RequestedByUserId = user.Id,
                         RequestedAt = now
                     }),
-                    occurredAt: now), ct);
+                    occurredAt: now,
+                    deviceId: existing.DeviceId), ct);
                 return (existing, true);
             }
 
@@ -175,7 +177,8 @@ internal static class DeviceEnrollmentHelper
                     ApprovedAt = now,
                     Bootstrap = true
                 }),
-                occurredAt: now), ct);
+                occurredAt: now,
+                deviceId: bootstrap.DeviceId), ct);
             return (bootstrap, true);
         }
 
@@ -199,7 +202,8 @@ internal static class DeviceEnrollmentHelper
                 RequestedByUserId = user.Id,
                 RequestedAt = now
             }),
-            occurredAt: now), ct);
+            occurredAt: now,
+            deviceId: pending.DeviceId), ct);
         return (pending, true);
     }
 }

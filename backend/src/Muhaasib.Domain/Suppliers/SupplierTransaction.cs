@@ -16,6 +16,8 @@ public class SupplierTransaction
     public string? Notes { get; private set; }
     public Guid CreatedBy { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
+    public string? DeviceId { get; private set; }
+    public string? OperationId { get; private set; }
 
     private SupplierTransaction() { }
 
@@ -30,7 +32,9 @@ public class SupplierTransaction
         DateOnly txnDate,
         string? notes,
         Guid createdBy,
-        DateTimeOffset? createdAt = null)
+        DateTimeOffset? createdAt = null,
+        string? deviceId = null,
+        string? operationId = null)
     {
         if (amount <= 0)
             throw new DomainValidationException("invalid_amount", "Transaction amount must be positive.");
@@ -61,14 +65,17 @@ public class SupplierTransaction
             TxnDate = txnDate,
             Notes = notes,
             CreatedBy = createdBy,
-            CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow()
+            CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow(),
+            DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
+            OperationId = Common.AttributionNormalizer.Normalize(operationId)
         };
     }
 
     public static SupplierTransaction Rehydrate(
         Guid id, Guid tenantId, Guid supplierId, Guid? branchId, string type,
         decimal amount, string? paymentMode, string? referenceNo, DateOnly txnDate,
-        string? notes, Guid createdBy, DateTimeOffset createdAt)
+        string? notes, Guid createdBy, DateTimeOffset createdAt,
+        string? deviceId = null, string? operationId = null)
     {
         return new SupplierTransaction
         {
@@ -83,7 +90,9 @@ public class SupplierTransaction
             TxnDate = txnDate,
             Notes = notes,
             CreatedBy = createdBy,
-            CreatedAt = createdAt
+            CreatedAt = createdAt,
+            DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
+            OperationId = Common.AttributionNormalizer.Normalize(operationId)
         };
     }
 }

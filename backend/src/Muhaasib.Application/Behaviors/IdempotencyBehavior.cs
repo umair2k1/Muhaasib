@@ -12,11 +12,16 @@ public sealed class IdempotencyBehavior<TRequest, TResponse> : IPipelineBehavior
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly IIdempotencyStore _store;
     private readonly IdempotencyReplayFlag _flag;
+    private readonly IOperationContext? _operationContext;
 
-    public IdempotencyBehavior(IIdempotencyStore store, IdempotencyReplayFlag flag)
+    public IdempotencyBehavior(
+        IIdempotencyStore store,
+        IdempotencyReplayFlag flag,
+        IOperationContext? operationContext = null)
     {
         _store = store;
         _flag = flag;
+        _operationContext = operationContext;
     }
 
     public async Task<TResponse> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken ct)
@@ -32,6 +37,11 @@ public sealed class IdempotencyBehavior<TRequest, TResponse> : IPipelineBehavior
 
         if (!Guid.TryParse(idem.IdempotencyKey, out _))
             throw new DomainException("idempotency_key_invalid", "Idempotency-Key must be a UUID.");
+
+        if (_operationContext is not null && string.IsNullOrWhiteSpace(_operationContext.OperationId))
+        {
+            _operationContext.OperationId = RequestAttribution.Normalize(idem.IdempotencyKey);
+        }
 
         var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request, Json)));
         var begin = await _store.BeginAsync(idem.IdempotencyKey, idem.IdempotencyScope, hash, ct);

@@ -33,6 +33,8 @@ public class Sale
     public Guid? ConvertedFromEstimateId { get; private set; }
     public Guid? LinkedTaxInvoiceId { get; private set; }
     public string? OriginalInvoiceNumber { get; private set; }
+    public string? DeviceId { get; private set; }
+    public string? OperationId { get; private set; }
 
     public IReadOnlyList<SaleItem> Items => _items.AsReadOnly();
 
@@ -57,7 +59,9 @@ public class Sale
         string? giftDetailsJson,
         string? description,
         Guid createdBy,
-        DateTimeOffset? createdAt = null)
+        DateTimeOffset? createdAt = null,
+        string? deviceId = null,
+        string? operationId = null)
     {
         if (amountPaid > grandTotal)
         {
@@ -91,7 +95,9 @@ public class Sale
             GiftDetailsJson = giftDetailsJson,
             Description = description,
             CreatedBy = createdBy,
-            CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow()
+            CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow(),
+            DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
+            OperationId = Common.AttributionNormalizer.Normalize(operationId)
         };
     }
 
@@ -103,7 +109,7 @@ public class Sale
         string? giftDetailsJson, string? description,
         string? irn, string? irnAckNo, string? irnQrData,
         Guid createdBy, DateTimeOffset createdAt, Guid? convertedFromEstimateId, Guid? linkedTaxInvoiceId,
-        string? originalInvoiceNumber = null)
+        string? originalInvoiceNumber = null, string? deviceId = null, string? operationId = null)
     {
         return new Sale
         {
@@ -133,7 +139,9 @@ public class Sale
             CreatedAt = createdAt,
             ConvertedFromEstimateId = convertedFromEstimateId,
             LinkedTaxInvoiceId = linkedTaxInvoiceId,
-            OriginalInvoiceNumber = originalInvoiceNumber
+            OriginalInvoiceNumber = originalInvoiceNumber,
+            DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
+            OperationId = Common.AttributionNormalizer.Normalize(operationId)
         };
     }
 
@@ -157,12 +165,14 @@ public class Sale
         string? giftDetailsJson,
         string? description,
         Guid createdBy,
-        DateTimeOffset? createdAt = null)
+        DateTimeOffset? createdAt = null,
+        string? deviceId = null,
+        string? operationId = null)
     {
         return CreateInternal(
             tenantId, branchId, invoiceNumber, Sales.InvoiceType.TaxInvoice, saleDate,
             customerId, customerName, customerGstin, totalTaxable, totalCgst, totalSgst,
-            grandTotal, discount, amountPaid, paymentMode, giftDetailsJson, description, createdBy, createdAt);
+            grandTotal, discount, amountPaid, paymentMode, giftDetailsJson, description, createdBy, createdAt, deviceId, operationId);
     }
 
     public static Sale CreateEstimate(
@@ -183,12 +193,14 @@ public class Sale
         string? giftDetailsJson,
         string? description,
         Guid createdBy,
-        DateTimeOffset? createdAt = null)
+        DateTimeOffset? createdAt = null,
+        string? deviceId = null,
+        string? operationId = null)
     {
         return CreateInternal(
             tenantId, branchId, invoiceNumber, Sales.InvoiceType.Estimate, saleDate,
             customerId, customerName, customerGstin, totalTaxable, totalCgst, totalSgst,
-            grandTotal, discount, amountPaid, paymentMode, giftDetailsJson, description, createdBy, createdAt);
+            grandTotal, discount, amountPaid, paymentMode, giftDetailsJson, description, createdBy, createdAt, deviceId, operationId);
     }
 
     public void AddItem(SaleItem item)

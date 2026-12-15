@@ -120,7 +120,9 @@ public record BackupPurchaseDto(
     Guid? ImportBatchId,
     DateOnly PurchaseDate,
     Guid CreatedBy,
-    DateTimeOffset CreatedAt
+    DateTimeOffset CreatedAt,
+    string? DeviceId = null,
+    string? OperationId = null
 );
 
 public record BackupInventoryImeiDto(
@@ -151,7 +153,9 @@ public record BackupInventoryMovementDto(
     string RefType,
     string RefId,
     DateTimeOffset CreatedAt,
-    Guid? CreatedBy
+    Guid? CreatedBy,
+    string? DeviceId = null,
+    string? OperationId = null
 );
 
 public record BackupSaleDto(
@@ -180,7 +184,9 @@ public record BackupSaleDto(
     Guid CreatedBy,
     DateTimeOffset CreatedAt,
     Guid? ConvertedFromEstimateId,
-    Guid? LinkedTaxInvoiceId
+    Guid? LinkedTaxInvoiceId,
+    string? DeviceId = null,
+    string? OperationId = null
 );
 
 public record BackupSaleItemDto(
@@ -209,7 +215,9 @@ public record BackupCustomerPaymentDto(
     string PaymentMode,
     DateOnly PaymentDate,
     Guid ReceivedBy,
-    DateTimeOffset CreatedAt
+    DateTimeOffset CreatedAt,
+    string? DeviceId = null,
+    string? OperationId = null
 );
 
 public record BackupCustomerDto(
@@ -260,7 +268,9 @@ public record BackupSupplierTransactionDto(
     DateOnly TxnDate,
     string? Notes,
     Guid CreatedBy,
-    DateTimeOffset CreatedAt
+    DateTimeOffset CreatedAt,
+    string? DeviceId = null,
+    string? OperationId = null
 );
 
 public record BackupSupplierLedgerEntryDto(
@@ -291,7 +301,9 @@ public record BackupSupplierReturnDto(
     string? Reason,
     string? Notes,
     Guid CreatedBy,
-    DateTimeOffset CreatedAt
+    DateTimeOffset CreatedAt,
+    string? DeviceId = null,
+    string? OperationId = null
 );
 
 public record BackupSupplierReturnItemDto(
@@ -317,7 +329,9 @@ public record BackupExpenseDto(
     DateOnly ExpenseDate,
     string? Notes,
     Guid CreatedBy,
-    DateTimeOffset CreatedAt
+    DateTimeOffset CreatedAt,
+    string? DeviceId = null,
+    string? OperationId = null
 );
 
 public record BackupLiabilityDto(
@@ -341,7 +355,9 @@ public record BackupLiabilityPaymentDto(
     string PaymentMode,
     DateOnly PaymentDate,
     string? Notes,
-    DateTimeOffset CreatedAt
+    DateTimeOffset CreatedAt,
+    string? DeviceId = null,
+    string? OperationId = null
 );
 
 public record BackupLocationTypeDto(
@@ -396,7 +412,11 @@ public record BackupInventoryTransferDto(
     Guid CreatedBy,
     DateTimeOffset CreatedAt,
     Guid? ReceivedBy,
-    DateTimeOffset? ReceivedAt
+    DateTimeOffset? ReceivedAt,
+    string? DeviceId = null,
+    string? OperationId = null,
+    string? ReceivedDeviceId = null,
+    string? ReceivedOperationId = null
 );
 
 public record BackupImportBatchDto(

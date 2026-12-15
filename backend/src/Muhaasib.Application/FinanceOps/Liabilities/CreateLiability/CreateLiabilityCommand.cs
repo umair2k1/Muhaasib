@@ -9,7 +9,10 @@ public record CreateLiabilityCommand(
     string? LenderName,
     decimal TotalPrincipal,
     DateOnly? DueDate,
-    string? Notes) : IRequest<Guid>, IRequiresPermission
+    string? Notes) : IRequest<Guid>, IRequiresPermission, IIdempotentRequest
 {
     public string RequiredPermission => "liabilities:manage";
+    public string? IdempotencyKey { get; init; }
+    public string IdempotencyScope => "liabilities.create";
+    public bool IdempotencyRequired => false;
 }

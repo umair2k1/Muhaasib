@@ -66,6 +66,14 @@ public class SupplierTransactionConfiguration : IEntityTypeConfiguration<Supplie
             .HasDefaultValueSql("now()")
             .IsRequired();
 
+        builder.Property(t => t.DeviceId)
+            .HasColumnName("device_id")
+            .HasMaxLength(128);
+
+        builder.Property(t => t.OperationId)
+            .HasColumnName("operation_id")
+            .HasMaxLength(128);
+
         builder.HasIndex(t => new { t.TenantId, t.SupplierId })
             .HasDatabaseName("ix_suppliertxn_supplier");
 

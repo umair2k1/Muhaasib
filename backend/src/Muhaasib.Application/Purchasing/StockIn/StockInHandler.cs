@@ -18,15 +18,20 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
     private readonly IBranchContext _branchContext;
     private readonly IInventoryStockService _stockService;
     private readonly IAuditWriter _audit;
+    private readonly IClientRequestContext? _clientContext;
+    private readonly IOperationContext? _operationContext;
 
     public StockInHandler(IAppDbContext db, IAccessScope scope, IBranchContext branchContext,
-        IInventoryStockService stockService, IAuditWriter audit)
+        IInventoryStockService stockService, IAuditWriter audit,
+        IClientRequestContext? clientContext = null, IOperationContext? operationContext = null)
     {
         _db = db;
         _scope = scope;
         _branchContext = branchContext;
         _stockService = stockService;
         _audit = audit;
+        _clientContext = clientContext;
+        _operationContext = operationContext;
     }
 
     public async Task<StockInResult> Handle(StockInCommand request, CancellationToken ct)
@@ -41,9 +46,13 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
                 "non_inventory_location_not_allowed",
                 $"Location '{branchCaps.Branch.Name}' ({branchCaps.Branch.LocationType}) is not configured to hold inventory.");
 
+        var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
+        var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext);
+
         var purchase = Purchase.Create(_scope.TenantId, branchId, request.ProductId, request.Qty,
             request.PurchaseRate, request.SupplierId, request.SupplierName, request.SupplierPhone,
-            request.SupplierAddress, request.PurchaseDate, _scope.UserId, request.SupplierInvoiceNo);
+            request.SupplierAddress, request.PurchaseDate, _scope.UserId, request.SupplierInvoiceNo,
+            deviceId: deviceId, operationId: operationId);
         await _db.Set<Purchase>().AddAsync(purchase, ct);
         try
         {

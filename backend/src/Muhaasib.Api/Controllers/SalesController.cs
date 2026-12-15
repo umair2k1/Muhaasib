@@ -136,9 +136,12 @@ public class SalesController : ControllerBase
     public async Task<IActionResult> VoidSale(
         Guid id,
         [FromBody] VoidSaleBody body,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
         CancellationToken ct)
     {
-        await _mediator.Send(new VoidSaleCommand(id, body.Reason, body.ReturnBranchId), ct);
+        await _mediator.Send(new VoidSaleCommand(id, body.Reason, body.ReturnBranchId) { IdempotencyKey = idempotencyKey }, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
         return Ok();
     }
 
@@ -152,9 +155,15 @@ public class SalesController : ControllerBase
     public async Task<IActionResult> RefundSale(
         Guid id,
         [FromBody] RefundSaleBody body,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
         CancellationToken ct)
     {
-        await _mediator.Send(new RefundSaleCommand(id, body.SaleItemIds, body.Reason, body.RefundAmount, body.ReturnBranchId), ct);
+        await _mediator.Send(new RefundSaleCommand(id, body.SaleItemIds, body.Reason, body.RefundAmount, body.ReturnBranchId)
+        {
+            IdempotencyKey = idempotencyKey
+        }, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
         return Ok();
     }
 }

@@ -1764,8 +1764,78 @@ export class DevicesClient implements IDevicesClient {
     }
 }
 
+export interface IDiagnosticsClient {
+    uploadClientErrors(command: UploadClientDiagnosticsCommand, idempotencyKey?: string | null | undefined): Observable<UploadClientDiagnosticsResult>;
+}
+
+@Injectable({
+    providedIn: 'root'
+})
+export class DiagnosticsClient implements IDiagnosticsClient {
+    private http: HttpClient;
+    private baseUrl: string;
+    protected jsonParseReviver: ((key: string, value: any) => any) | undefined = undefined;
+
+    constructor(@Inject(HttpClient) http: HttpClient, @Optional() @Inject(API_BASE_URL) baseUrl?: string) {
+        this.http = http;
+        this.baseUrl = baseUrl ?? "";
+    }
+
+    uploadClientErrors(command: UploadClientDiagnosticsCommand, idempotencyKey?: string | null | undefined): Observable<UploadClientDiagnosticsResult> {
+        let url_ = this.baseUrl + "/api/diagnostics/client-errors";
+        url_ = url_.replace(/[?&]$/, "");
+
+        const content_ = JSON.stringify(command);
+
+        let options_ : any = {
+            body: content_,
+            observe: "response",
+            responseType: "blob",
+            headers: new HttpHeaders({
+                "Idempotency-Key": idempotencyKey !== undefined && idempotencyKey !== null ? "" + idempotencyKey : "",
+                "Content-Type": "application/json",
+                "Accept": "application/json"
+            })
+        };
+
+        return this.http.request("post", url_, options_).pipe(_observableMergeMap((response_ : any) => {
+            return this.processUploadClientErrors(response_);
+        })).pipe(_observableCatch((response_: any) => {
+            if (response_ instanceof HttpResponseBase) {
+                try {
+                    return this.processUploadClientErrors(response_ as any);
+                } catch (e) {
+                    return _observableThrow(e) as any as Observable<UploadClientDiagnosticsResult>;
+                }
+            } else
+                return _observableThrow(response_) as any as Observable<UploadClientDiagnosticsResult>;
+        }));
+    }
+
+    protected processUploadClientErrors(response: HttpResponseBase): Observable<UploadClientDiagnosticsResult> {
+        const status = response.status;
+        const responseBlob =
+            response instanceof HttpResponse ? response.body :
+            (response as any).error instanceof Blob ? (response as any).error : undefined;
+
+        let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
+        if (status === 200) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            let result200: any = null;
+            result200 = _responseText === "" ? null : JSON.parse(_responseText, this.jsonParseReviver) as UploadClientDiagnosticsResult;
+            return _observableOf(result200);
+            }));
+        } else if (status !== 200 && status !== 204) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            return throwException("An unexpected server error occurred.", status, _responseText, _headers);
+            }));
+        }
+        return _observableOf(null as any);
+    }
+}
+
 export interface IExpensesClient {
-    create(command: CreateExpenseCommand): Observable<FileResponse>;
+    create(command: CreateExpenseCommand, idempotencyKey?: string | null | undefined): Observable<FileResponse>;
     list(from?: Date | null | undefined, to?: Date | null | undefined, category?: string | null | undefined, branchId?: string | null | undefined, page?: number | undefined, pageSize?: number | undefined): Observable<FileResponse>;
     getMonthlyTotal(year?: number | null | undefined, month?: number | null | undefined, branchId?: string | null | undefined): Observable<FileResponse>;
 }
@@ -1783,7 +1853,7 @@ export class ExpensesClient implements IExpensesClient {
         this.baseUrl = baseUrl ?? "";
     }
 
-    create(command: CreateExpenseCommand): Observable<FileResponse> {
+    create(command: CreateExpenseCommand, idempotencyKey?: string | null | undefined): Observable<FileResponse> {
         let url_ = this.baseUrl + "/api/expenses";
         url_ = url_.replace(/[?&]$/, "");
 
@@ -1794,6 +1864,7 @@ export class ExpensesClient implements IExpensesClient {
             observe: "response",
             responseType: "blob",
             headers: new HttpHeaders({
+                "Idempotency-Key": idempotencyKey !== undefined && idempotencyKey !== null ? "" + idempotencyKey : "",
                 "Content-Type": "application/json",
                 "Accept": "application/octet-stream"
             })
@@ -2106,7 +2177,7 @@ export class ExportsClient implements IExportsClient {
 }
 
 export interface IImportsClient {
-    importSupplierInvoice(command: ImportSupplierInvoiceCommand): Observable<FileResponse>;
+    importSupplierInvoice(command: ImportSupplierInvoiceCommand, idempotencyKey?: string | null | undefined): Observable<FileResponse>;
 }
 
 @Injectable({
@@ -2122,7 +2193,7 @@ export class ImportsClient implements IImportsClient {
         this.baseUrl = baseUrl ?? "";
     }
 
-    importSupplierInvoice(command: ImportSupplierInvoiceCommand): Observable<FileResponse> {
+    importSupplierInvoice(command: ImportSupplierInvoiceCommand, idempotencyKey?: string | null | undefined): Observable<FileResponse> {
         let url_ = this.baseUrl + "/api/imports/supplier-invoice";
         url_ = url_.replace(/[?&]$/, "");
 
@@ -2133,6 +2204,7 @@ export class ImportsClient implements IImportsClient {
             observe: "response",
             responseType: "blob",
             headers: new HttpHeaders({
+                "Idempotency-Key": idempotencyKey !== undefined && idempotencyKey !== null ? "" + idempotencyKey : "",
                 "Content-Type": "application/json",
                 "Accept": "application/octet-stream"
             })
@@ -2184,7 +2256,7 @@ export interface IInventoryClient {
     categories(): Observable<string[]>;
     lowStock(branchIds?: string[] | null | undefined): Observable<FileResponse>;
     valuation(branchIds?: string[] | null | undefined): Observable<FileResponse>;
-    adjustStock(command: AdjustStockCommand): Observable<FileResponse>;
+    adjustStock(command: AdjustStockCommand, idempotencyKey?: string | null | undefined): Observable<FileResponse>;
 }
 
 @Injectable({
@@ -2423,7 +2495,7 @@ export class InventoryClient implements IInventoryClient {
         return _observableOf(null as any);
     }
 
-    adjustStock(command: AdjustStockCommand): Observable<FileResponse> {
+    adjustStock(command: AdjustStockCommand, idempotencyKey?: string | null | undefined): Observable<FileResponse> {
         let url_ = this.baseUrl + "/api/inventory/adjustments";
         url_ = url_.replace(/[?&]$/, "");
 
@@ -2434,6 +2506,7 @@ export class InventoryClient implements IInventoryClient {
             observe: "response",
             responseType: "blob",
             headers: new HttpHeaders({
+                "Idempotency-Key": idempotencyKey !== undefined && idempotencyKey !== null ? "" + idempotencyKey : "",
                 "Content-Type": "application/json",
                 "Accept": "application/octet-stream"
             })
@@ -2482,10 +2555,10 @@ export class InventoryClient implements IInventoryClient {
 
 export interface ILiabilitiesClient {
     list(page?: number | undefined, pageSize?: number | undefined, requiredPermission?: string | undefined): Observable<FileResponse>;
-    create(command: CreateLiabilityCommand): Observable<FileResponse>;
+    create(command: CreateLiabilityCommand, idempotencyKey?: string | null | undefined): Observable<FileResponse>;
     getById(id: string): Observable<FileResponse>;
     update(id: string, body: UpdateLiabilityBody): Observable<FileResponse>;
-    recordRepayment(id: string, body: RecordRepaymentBody): Observable<FileResponse>;
+    recordRepayment(id: string, body: RecordRepaymentBody, idempotencyKey?: string | null | undefined): Observable<FileResponse>;
 }
 
 @Injectable({
@@ -2565,7 +2638,7 @@ export class LiabilitiesClient implements ILiabilitiesClient {
         return _observableOf(null as any);
     }
 
-    create(command: CreateLiabilityCommand): Observable<FileResponse> {
+    create(command: CreateLiabilityCommand, idempotencyKey?: string | null | undefined): Observable<FileResponse> {
         let url_ = this.baseUrl + "/api/liabilities";
         url_ = url_.replace(/[?&]$/, "");
 
@@ -2576,6 +2649,7 @@ export class LiabilitiesClient implements ILiabilitiesClient {
             observe: "response",
             responseType: "blob",
             headers: new HttpHeaders({
+                "Idempotency-Key": idempotencyKey !== undefined && idempotencyKey !== null ? "" + idempotencyKey : "",
                 "Content-Type": "application/json",
                 "Accept": "application/octet-stream"
             })
@@ -2735,7 +2809,7 @@ export class LiabilitiesClient implements ILiabilitiesClient {
         return _observableOf(null as any);
     }
 
-    recordRepayment(id: string, body: RecordRepaymentBody): Observable<FileResponse> {
+    recordRepayment(id: string, body: RecordRepaymentBody, idempotencyKey?: string | null | undefined): Observable<FileResponse> {
         let url_ = this.baseUrl + "/api/liabilities/{id}/repayments";
         if (id === undefined || id === null)
             throw new globalThis.Error("The parameter 'id' must be defined.");
@@ -2749,6 +2823,7 @@ export class LiabilitiesClient implements ILiabilitiesClient {
             observe: "response",
             responseType: "blob",
             headers: new HttpHeaders({
+                "Idempotency-Key": idempotencyKey !== undefined && idempotencyKey !== null ? "" + idempotencyKey : "",
                 "Content-Type": "application/json",
                 "Accept": "application/octet-stream"
             })
@@ -4011,7 +4086,7 @@ export class ProductsClient implements IProductsClient {
 }
 
 export interface IPurchasesClient {
-    stockIn(command: StockInCommand): Observable<FileResponse>;
+    stockIn(command: StockInCommand, idempotencyKey?: string | null | undefined): Observable<FileResponse>;
     list(productId?: string | null | undefined, branchId?: string | null | undefined, fromDate?: Date | null | undefined, toDate?: Date | null | undefined, page?: number | undefined, pageSize?: number | undefined): Observable<FileResponse>;
 }
 
@@ -4028,7 +4103,7 @@ export class PurchasesClient implements IPurchasesClient {
         this.baseUrl = baseUrl ?? "";
     }
 
-    stockIn(command: StockInCommand): Observable<FileResponse> {
+    stockIn(command: StockInCommand, idempotencyKey?: string | null | undefined): Observable<FileResponse> {
         let url_ = this.baseUrl + "/api/purchases";
         url_ = url_.replace(/[?&]$/, "");
 
@@ -4039,6 +4114,7 @@ export class PurchasesClient implements IPurchasesClient {
             observe: "response",
             responseType: "blob",
             headers: new HttpHeaders({
+                "Idempotency-Key": idempotencyKey !== undefined && idempotencyKey !== null ? "" + idempotencyKey : "",
                 "Content-Type": "application/json",
                 "Accept": "application/octet-stream"
             })
@@ -4586,8 +4662,8 @@ export interface ISalesClient {
     getSaleById(id: string): Observable<SaleDetailDto>;
     getInvoicePdf(id: string): Observable<FileResponse>;
     recordPayment(id: string, body: RecordPaymentBody, idempotencyKey?: string | null | undefined): Observable<RecordPaymentResult>;
-    voidSale(id: string, body: VoidSaleBody): Observable<FileResponse>;
-    refundSale(id: string, body: RefundSaleBody): Observable<FileResponse>;
+    voidSale(id: string, body: VoidSaleBody, idempotencyKey?: string | null | undefined): Observable<FileResponse>;
+    refundSale(id: string, body: RefundSaleBody, idempotencyKey?: string | null | undefined): Observable<FileResponse>;
 }
 
 @Injectable({
@@ -4850,7 +4926,7 @@ export class SalesClient implements ISalesClient {
         return _observableOf(null as any);
     }
 
-    voidSale(id: string, body: VoidSaleBody): Observable<FileResponse> {
+    voidSale(id: string, body: VoidSaleBody, idempotencyKey?: string | null | undefined): Observable<FileResponse> {
         let url_ = this.baseUrl + "/api/sales/{id}/void";
         if (id === undefined || id === null)
             throw new globalThis.Error("The parameter 'id' must be defined.");
@@ -4864,6 +4940,7 @@ export class SalesClient implements ISalesClient {
             observe: "response",
             responseType: "blob",
             headers: new HttpHeaders({
+                "Idempotency-Key": idempotencyKey !== undefined && idempotencyKey !== null ? "" + idempotencyKey : "",
                 "Content-Type": "application/json",
                 "Accept": "application/octet-stream"
             })
@@ -4909,7 +4986,7 @@ export class SalesClient implements ISalesClient {
         return _observableOf(null as any);
     }
 
-    refundSale(id: string, body: RefundSaleBody): Observable<FileResponse> {
+    refundSale(id: string, body: RefundSaleBody, idempotencyKey?: string | null | undefined): Observable<FileResponse> {
         let url_ = this.baseUrl + "/api/sales/{id}/refund";
         if (id === undefined || id === null)
             throw new globalThis.Error("The parameter 'id' must be defined.");
@@ -4923,6 +5000,7 @@ export class SalesClient implements ISalesClient {
             observe: "response",
             responseType: "blob",
             headers: new HttpHeaders({
+                "Idempotency-Key": idempotencyKey !== undefined && idempotencyKey !== null ? "" + idempotencyKey : "",
                 "Content-Type": "application/json",
                 "Accept": "application/octet-stream"
             })
@@ -5107,7 +5185,7 @@ export class SettingsClient implements ISettingsClient {
 }
 
 export interface ISupplierReturnsClient {
-    create(command: CreateSupplierReturnCommand): Observable<FileResponse>;
+    create(command: CreateSupplierReturnCommand, idempotencyKey?: string | null | undefined): Observable<FileResponse>;
     getReturnNotePdf(id: string): Observable<FileResponse>;
 }
 
@@ -5124,7 +5202,7 @@ export class SupplierReturnsClient implements ISupplierReturnsClient {
         this.baseUrl = baseUrl ?? "";
     }
 
-    create(command: CreateSupplierReturnCommand): Observable<FileResponse> {
+    create(command: CreateSupplierReturnCommand, idempotencyKey?: string | null | undefined): Observable<FileResponse> {
         let url_ = this.baseUrl + "/api/supplier-returns";
         url_ = url_.replace(/[?&]$/, "");
 
@@ -5135,6 +5213,7 @@ export class SupplierReturnsClient implements ISupplierReturnsClient {
             observe: "response",
             responseType: "blob",
             headers: new HttpHeaders({
+                "Idempotency-Key": idempotencyKey !== undefined && idempotencyKey !== null ? "" + idempotencyKey : "",
                 "Content-Type": "application/json",
                 "Accept": "application/octet-stream"
             })
@@ -5241,7 +5320,7 @@ export interface ISuppliersClient {
     create(command: CreateSupplierCommand): Observable<FileResponse>;
     getById(id: string): Observable<FileResponse>;
     update(id: string, body: UpdateSupplierBody): Observable<FileResponse>;
-    recordTransaction(id: string, body: RecordSupplierTransactionBody): Observable<FileResponse>;
+    recordTransaction(id: string, body: RecordSupplierTransactionBody, idempotencyKey?: string | null | undefined): Observable<FileResponse>;
     getTransactions(id: string, fromDate?: Date | null | undefined, toDate?: Date | null | undefined, type?: string | null | undefined, page?: number | undefined, pageSize?: number | undefined): Observable<FileResponse>;
     getPayable(id: string): Observable<FileResponse>;
     getPayable2(id: string): Observable<FileResponse>;
@@ -5496,7 +5575,7 @@ export class SuppliersClient implements ISuppliersClient {
         return _observableOf(null as any);
     }
 
-    recordTransaction(id: string, body: RecordSupplierTransactionBody): Observable<FileResponse> {
+    recordTransaction(id: string, body: RecordSupplierTransactionBody, idempotencyKey?: string | null | undefined): Observable<FileResponse> {
         let url_ = this.baseUrl + "/api/suppliers/{id}/transactions";
         if (id === undefined || id === null)
             throw new globalThis.Error("The parameter 'id' must be defined.");
@@ -5510,6 +5589,7 @@ export class SuppliersClient implements ISuppliersClient {
             observe: "response",
             responseType: "blob",
             headers: new HttpHeaders({
+                "Idempotency-Key": idempotencyKey !== undefined && idempotencyKey !== null ? "" + idempotencyKey : "",
                 "Content-Type": "application/json",
                 "Accept": "application/octet-stream"
             })
@@ -5736,8 +5816,8 @@ export class SuppliersClient implements ISuppliersClient {
 }
 
 export interface ITransfersClient {
-    transferOut(command: TransferOutCommand): Observable<FileResponse>;
-    receive(id: string): Observable<FileResponse>;
+    transferOut(command: TransferOutCommand, idempotencyKey?: string | null | undefined): Observable<FileResponse>;
+    receive(id: string, idempotencyKey?: string | null | undefined): Observable<FileResponse>;
     getPending(): Observable<FileResponse>;
 }
 
@@ -5754,7 +5834,7 @@ export class TransfersClient implements ITransfersClient {
         this.baseUrl = baseUrl ?? "";
     }
 
-    transferOut(command: TransferOutCommand): Observable<FileResponse> {
+    transferOut(command: TransferOutCommand, idempotencyKey?: string | null | undefined): Observable<FileResponse> {
         let url_ = this.baseUrl + "/api/inventory/transfers";
         url_ = url_.replace(/[?&]$/, "");
 
@@ -5765,6 +5845,7 @@ export class TransfersClient implements ITransfersClient {
             observe: "response",
             responseType: "blob",
             headers: new HttpHeaders({
+                "Idempotency-Key": idempotencyKey !== undefined && idempotencyKey !== null ? "" + idempotencyKey : "",
                 "Content-Type": "application/json",
                 "Accept": "application/octet-stream"
             })
@@ -5810,7 +5891,7 @@ export class TransfersClient implements ITransfersClient {
         return _observableOf(null as any);
     }
 
-    receive(id: string): Observable<FileResponse> {
+    receive(id: string, idempotencyKey?: string | null | undefined): Observable<FileResponse> {
         let url_ = this.baseUrl + "/api/inventory/transfers/{id}/receive";
         if (id === undefined || id === null)
             throw new globalThis.Error("The parameter 'id' must be defined.");
@@ -5821,6 +5902,7 @@ export class TransfersClient implements ITransfersClient {
             observe: "response",
             responseType: "blob",
             headers: new HttpHeaders({
+                "Idempotency-Key": idempotencyKey !== undefined && idempotencyKey !== null ? "" + idempotencyKey : "",
                 "Accept": "application/octet-stream"
             })
         };
@@ -6510,6 +6592,37 @@ export interface DeviceDecisionReasonBody {
     expectedRowVersion?: number | undefined;
 }
 
+export interface UploadClientDiagnosticsResult {
+    acceptedCount?: number;
+    correlationId?: string;
+    reportIds?: string[];
+}
+
+export interface UploadClientDiagnosticsCommand {
+    reports?: ClientDiagnosticReportItem[];
+    idempotencyKey?: string | undefined;
+    idempotencyScope?: string;
+    idempotencyRequired?: boolean;
+}
+
+export interface ClientDiagnosticReportItem {
+    severity?: string;
+    category?: string;
+    module?: string;
+    message?: string;
+    occurredAt?: Date;
+    action?: string | undefined;
+    appVersion?: string | undefined;
+    errorCode?: string | undefined;
+    stackTrace?: string | undefined;
+    operationId?: string | undefined;
+    correlationId?: string | undefined;
+    syncState?: string | undefined;
+    retryCount?: number | undefined;
+    metadataJson?: string | undefined;
+    branchId?: string | undefined;
+}
+
 export interface CreateExpenseCommand {
     description?: string;
     amount?: number;
@@ -6518,6 +6631,9 @@ export interface CreateExpenseCommand {
     branchId?: string | undefined;
     notes?: string | undefined;
     requiredPermission?: string;
+    idempotencyKey?: string | undefined;
+    idempotencyScope?: string;
+    idempotencyRequired?: boolean;
 }
 
 export interface ImportSupplierInvoiceCommand {
@@ -6527,6 +6643,9 @@ export interface ImportSupplierInvoiceCommand {
     sourceRef?: string;
     lines?: SupplierInvoiceImportLine[];
     requiredPermission?: string;
+    idempotencyKey?: string | undefined;
+    idempotencyScope?: string;
+    idempotencyRequired?: boolean;
 }
 
 export interface SupplierInvoiceImportLine {
@@ -6542,6 +6661,9 @@ export interface AdjustStockCommand {
     qtyDelta?: number;
     reason?: string;
     requiredPermission?: string;
+    idempotencyKey?: string | undefined;
+    idempotencyScope?: string;
+    idempotencyRequired?: boolean;
 }
 
 export interface CreateLiabilityCommand {
@@ -6552,6 +6674,9 @@ export interface CreateLiabilityCommand {
     dueDate?: Date | undefined;
     notes?: string | undefined;
     requiredPermission?: string;
+    idempotencyKey?: string | undefined;
+    idempotencyScope?: string;
+    idempotencyRequired?: boolean;
 }
 
 export interface UpdateLiabilityBody {
@@ -6730,6 +6855,9 @@ export interface StockInCommand {
     supplierInvoiceNo?: string | undefined;
     imeis?: string[] | undefined;
     requiredPermission?: string;
+    idempotencyKey?: string | undefined;
+    idempotencyScope?: string;
+    idempotencyRequired?: boolean;
 }
 
 export interface CreateRoleCommand {
@@ -6821,6 +6949,9 @@ export interface CreateSupplierReturnCommand {
     reason?: string | undefined;
     notes?: string | undefined;
     requiredPermission?: string;
+    idempotencyKey?: string | undefined;
+    idempotencyScope?: string;
+    idempotencyRequired?: boolean;
 }
 
 export interface ReturnLineInput {
@@ -6864,6 +6995,9 @@ export interface TransferOutCommand {
     qty?: number;
     imeiStrings?: string[] | undefined;
     requiredPermission?: string;
+    idempotencyKey?: string | undefined;
+    idempotencyScope?: string;
+    idempotencyRequired?: boolean;
 }
 
 export interface CreateUserCommand {

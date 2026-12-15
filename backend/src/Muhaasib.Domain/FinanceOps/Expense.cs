@@ -14,6 +14,8 @@ public class Expense
     public string? Notes { get; private set; }
     public Guid CreatedBy { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
+    public string? DeviceId { get; private set; }
+    public string? OperationId { get; private set; }
 
     private Expense() { }
 
@@ -26,7 +28,9 @@ public class Expense
         DateOnly expenseDate,
         string? notes,
         Guid createdBy,
-        DateTimeOffset? createdAt = null)
+        DateTimeOffset? createdAt = null,
+        string? deviceId = null,
+        string? operationId = null)
     {
         if (string.IsNullOrWhiteSpace(description))
             throw new DomainValidationException("expense_description_required", "Description is required.");
@@ -51,14 +55,17 @@ public class Expense
             ExpenseDate = expenseDate,
             Notes = notes,
             CreatedBy = createdBy,
-            CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow()
+            CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow(),
+            DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
+            OperationId = Common.AttributionNormalizer.Normalize(operationId)
         };
     }
 
     public static Expense Rehydrate(
         Guid id, Guid tenantId, Guid? branchId, string description,
         decimal amount, string category, DateOnly expenseDate, string? notes,
-        Guid createdBy, DateTimeOffset createdAt)
+        Guid createdBy, DateTimeOffset createdAt,
+        string? deviceId = null, string? operationId = null)
     {
         return new Expense
         {
@@ -71,7 +78,9 @@ public class Expense
             ExpenseDate = expenseDate,
             Notes = notes,
             CreatedBy = createdBy,
-            CreatedAt = createdAt
+            CreatedAt = createdAt,
+            DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
+            OperationId = Common.AttributionNormalizer.Normalize(operationId)
         };
     }
 }

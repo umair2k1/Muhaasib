@@ -9,7 +9,10 @@ public record CreateExpenseCommand(
     string Category,
     DateOnly ExpenseDate,
     Guid? BranchId = null,
-    string? Notes = null) : IRequest<Guid>, IRequiresPermission
+    string? Notes = null) : IRequest<Guid>, IRequiresPermission, IIdempotentRequest
 {
     public string RequiredPermission => "expenses:manage";
+    public string? IdempotencyKey { get; init; }
+    public string IdempotencyScope => "expenses.create";
+    public bool IdempotencyRequired => false;
 }

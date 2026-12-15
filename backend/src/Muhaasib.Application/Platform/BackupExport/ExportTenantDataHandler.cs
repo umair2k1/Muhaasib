@@ -145,7 +145,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .Select(p => new BackupPurchaseDto(
                 p.Id, p.TenantId, p.BranchId, p.ProductId, p.Qty, p.PurchaseRate, p.SupplierId,
                 p.SupplierName, p.SupplierPhone, p.SupplierAddress, p.SellerName, p.SellerPhone,
-                p.SellerAddress, p.SupplierInvoiceNo, p.ImportBatchId, p.PurchaseDate, p.CreatedBy, p.CreatedAt
+                p.SellerAddress, p.SupplierInvoiceNo, p.ImportBatchId, p.PurchaseDate, p.CreatedBy, p.CreatedAt,
+                p.DeviceId, p.OperationId
             ))
             .ToArrayAsync(ct);
 
@@ -163,7 +164,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .AsNoTracking()
             .Select(m => new BackupInventoryMovementDto(
                 m.Id, m.TenantId, m.BranchId, m.ProductId, m.ImeiId, m.MovementType, m.QtyDelta,
-                m.UnitCost, m.RefType, m.RefId, m.CreatedAt, m.CreatedBy
+                m.UnitCost, m.RefType, m.RefId, m.CreatedAt, m.CreatedBy, m.DeviceId, m.OperationId
             ))
             .ToArrayAsync(ct);
 
@@ -175,7 +176,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 s.CustomerId, s.CustomerName, s.CustomerGstin, s.TotalTaxable, s.TotalCgst,
                 s.TotalSgst, s.GrandTotal, s.Discount, s.AmountPaid, s.Status, s.PaymentMode,
                 s.GiftDetailsJson, s.Description, s.Irn, s.IrnAckNo, s.IrnQrData, s.CreatedBy,
-                s.CreatedAt, s.ConvertedFromEstimateId, s.LinkedTaxInvoiceId
+                s.CreatedAt, s.ConvertedFromEstimateId, s.LinkedTaxInvoiceId, s.DeviceId, s.OperationId
             ))
             .ToArrayAsync(ct);
 
@@ -194,7 +195,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .AsNoTracking()
             .Select(cp => new BackupCustomerPaymentDto(
                 cp.Id, cp.TenantId, cp.SaleId, cp.Amount, cp.PaymentMode, cp.PaymentDate,
-                cp.ReceivedBy, cp.CreatedAt
+                cp.ReceivedBy, cp.CreatedAt, cp.DeviceId, cp.OperationId
             ))
             .ToArrayAsync(ct);
 
@@ -228,7 +229,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .AsNoTracking()
             .Select(st => new BackupSupplierTransactionDto(
                 st.Id, st.TenantId, st.SupplierId, st.BranchId, st.Type, st.Amount,
-                st.PaymentMode, st.ReferenceNo, st.TxnDate, st.Notes, st.CreatedBy, st.CreatedAt
+                st.PaymentMode, st.ReferenceNo, st.TxnDate, st.Notes, st.CreatedBy, st.CreatedAt,
+                st.DeviceId, st.OperationId
             ))
             .ToArrayAsync(ct);
 
@@ -247,7 +249,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .Select(sr => new BackupSupplierReturnDto(
                 sr.Id, sr.TenantId, sr.BranchId, sr.ReturnNumber, sr.ReturnDate,
                 sr.SupplierId, sr.SupplierPhone, sr.SupplierAddress, sr.TotalQty,
-                sr.TotalAmount, sr.SettlementType, sr.Reason, sr.Notes, sr.CreatedBy, sr.CreatedAt
+                sr.TotalAmount, sr.SettlementType, sr.Reason, sr.Notes, sr.CreatedBy, sr.CreatedAt,
+                sr.DeviceId, sr.OperationId
             ))
             .ToArrayAsync(ct);
 
@@ -265,7 +268,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .AsNoTracking()
             .Select(e => new BackupExpenseDto(
                 e.Id, e.TenantId, e.BranchId, e.Description, e.Amount, e.Category,
-                e.ExpenseDate, e.Notes, e.CreatedBy, e.CreatedAt
+                e.ExpenseDate, e.Notes, e.CreatedBy, e.CreatedAt, e.DeviceId, e.OperationId
             ))
             .ToArrayAsync(ct);
 
@@ -283,7 +286,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .AsNoTracking()
             .Select(lp => new BackupLiabilityPaymentDto(
                 lp.Id, lp.TenantId, lp.LiabilityId, lp.Amount, lp.PaymentMode,
-                lp.PaymentDate, lp.Notes, lp.CreatedAt
+                lp.PaymentDate, lp.Notes, lp.CreatedAt, lp.DeviceId, lp.OperationId
             ))
             .ToArrayAsync(ct);
 
@@ -311,7 +314,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .AsNoTracking()
             .Select(it => new BackupInventoryTransferDto(
                 it.Id, it.TenantId, it.FromBranchId, it.ToBranchId, it.ProductId,
-                it.Qty, it.Status, it.ImeiIds, it.CreatedBy, it.CreatedAt, it.ReceivedBy, it.ReceivedAt
+                it.Qty, it.Status, it.ImeiIds, it.CreatedBy, it.CreatedAt, it.ReceivedBy, it.ReceivedAt,
+                it.DeviceId, it.OperationId, it.ReceivedDeviceId, it.ReceivedOperationId
             ))
             .ToArrayAsync(ct);
 

@@ -22,6 +22,8 @@ public class Purchase
     public DateOnly PurchaseDate { get; private set; }
     public Guid CreatedBy { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
+    public string? DeviceId { get; private set; }
+    public string? OperationId { get; private set; }
 
     private Purchase() { }
 
@@ -30,7 +32,7 @@ public class Purchase
         string? supplierAddress, DateOnly purchaseDate, Guid createdBy,
         string? supplierInvoiceNo = null, Guid? importBatchId = null,
         string? sellerName = null, string? sellerPhone = null, string? sellerAddress = null,
-        DateTimeOffset? createdAt = null)
+        DateTimeOffset? createdAt = null, string? deviceId = null, string? operationId = null)
     {
         if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Purchase quantity must be positive.");
         if (purchaseRate < 0) throw new DomainValidationException("invalid_purchase_rate", "Purchase rate cannot be negative.");
@@ -53,7 +55,9 @@ public class Purchase
             ImportBatchId = importBatchId,
             PurchaseDate = purchaseDate,
             CreatedBy = createdBy,
-            CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow()
+            CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow(),
+            DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
+            OperationId = Common.AttributionNormalizer.Normalize(operationId)
         };
     }
 
@@ -61,7 +65,8 @@ public class Purchase
         Guid id, Guid tenantId, Guid branchId, Guid productId, int qty,
         decimal purchaseRate, Guid? supplierId, string? supplierName, string? supplierPhone,
         string? supplierAddress, string? sellerName, string? sellerPhone, string? sellerAddress,
-        string? supplierInvoiceNo, Guid? importBatchId, DateOnly purchaseDate, Guid createdBy, DateTimeOffset createdAt)
+        string? supplierInvoiceNo, Guid? importBatchId, DateOnly purchaseDate, Guid createdBy, DateTimeOffset createdAt,
+        string? deviceId = null, string? operationId = null)
     {
         return new Purchase
         {
@@ -82,7 +87,9 @@ public class Purchase
             ImportBatchId = importBatchId,
             PurchaseDate = purchaseDate,
             CreatedBy = createdBy,
-            CreatedAt = createdAt
+            CreatedAt = createdAt,
+            DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
+            OperationId = Common.AttributionNormalizer.Normalize(operationId)
         };
     }
 }

@@ -178,8 +178,9 @@ builder.Services.AddScoped<Muhaasib.Infrastructure.Security.MutableBranchContext
 builder.Services.AddScoped<Muhaasib.Application.Abstractions.IBranchContext>(
     sp => sp.GetRequiredService<Muhaasib.Infrastructure.Security.MutableBranchContext>());
 
-// Correlation Context Accessor (P-112)
+// Correlation Context Accessor (P-112) & Operation Context (#41)
 builder.Services.AddScoped<Muhaasib.Application.Abstractions.ICorrelationContextAccessor, Muhaasib.Infrastructure.Observability.CorrelationContextAccessor>();
+builder.Services.AddScoped<Muhaasib.Application.Abstractions.IOperationContext, Muhaasib.Infrastructure.Observability.OperationContext>();
 
 // CORS Scaffolding (Plan §13.1: localhost:4200 and 127.0.0.1:4200 for local frontend dev)
 builder.Services.AddCors(options =>
@@ -230,12 +231,19 @@ builder.Services.AddSwaggerGen(c =>
 });
 builder.Services.AddOpenApiDocument();
 
-// Serilog Configuration (P-112)
-builder.Host.UseSerilog((context, services, configuration) => configuration
-    .ReadFrom.Configuration(context.Configuration)
-    .Enrich.FromLogContext()
-    .WriteTo.Console(outputTemplate:
-        "[{Timestamp:HH:mm:ss} {Level:u3}] CorrelationId={CorrelationId} {Message:lj}{NewLine}{Exception}"));
+// Serilog Configuration (P-112, #41 §20.2 structured JSON logs)
+builder.Host.UseSerilog((context, services, configuration) =>
+{
+    configuration
+        .ReadFrom.Configuration(context.Configuration)
+        .Enrich.FromLogContext()
+        .WriteTo.Console(new Muhaasib.Infrastructure.Observability.StructuredJsonLogFormatter());
+
+    foreach (var extraSink in services.GetServices<Serilog.Core.ILogEventSink>())
+    {
+        configuration.WriteTo.Sink(extraSink);
+    }
+});
 
 var app = builder.Build();
 app.UseMiddleware<CorrelationIdMiddleware>();
@@ -255,6 +263,7 @@ if (app.Environment.IsDevelopment())
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<ObservabilityEnrichmentMiddleware>();
 app.UseMiddleware<BranchContextMiddleware>();
 app.MapControllers();
 

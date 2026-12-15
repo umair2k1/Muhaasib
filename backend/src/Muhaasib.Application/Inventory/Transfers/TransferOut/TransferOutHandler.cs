@@ -13,13 +13,23 @@ public class TransferOutHandler : IRequestHandler<TransferOutCommand, Guid>
     private readonly IAccessScope _scope;
     private readonly IBranchContext _branchContext;
     private readonly IInventoryStockService _stockService;
+    private readonly IClientRequestContext? _clientContext;
+    private readonly IOperationContext? _operationContext;
 
-    public TransferOutHandler(IAppDbContext db, IAccessScope scope, IBranchContext branchContext, IInventoryStockService stockService)
+    public TransferOutHandler(
+        IAppDbContext db,
+        IAccessScope scope,
+        IBranchContext branchContext,
+        IInventoryStockService stockService,
+        IClientRequestContext? clientContext = null,
+        IOperationContext? operationContext = null)
     {
         _db = db;
         _scope = scope;
         _branchContext = branchContext;
         _stockService = stockService;
+        _clientContext = clientContext;
+        _operationContext = operationContext;
     }
 
     public async Task<Guid> Handle(TransferOutCommand request, CancellationToken ct)
@@ -72,6 +82,9 @@ public class TransferOutHandler : IRequestHandler<TransferOutCommand, Guid>
             }
         }
 
+        var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
+        var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext);
+
         var transfer = InventoryTransfer.CreatePending(
             _scope.TenantId,
             fromBranchId,
@@ -79,7 +92,9 @@ public class TransferOutHandler : IRequestHandler<TransferOutCommand, Guid>
             request.ProductId,
             request.Qty,
             imeiIds.Count > 0 ? imeiIds.ToArray() : null,
-            _scope.UserId);
+            _scope.UserId,
+            deviceId: deviceId,
+            operationId: operationId);
 
         await _db.Set<InventoryTransfer>().AddAsync(transfer, ct);
 

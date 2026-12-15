@@ -1,0 +1,42 @@
+using FluentAssertions;
+using Muhaasib.Domain.Platform;
+
+namespace Muhaasib.Domain.Tests.Platform;
+
+public class LogRedactorTests
+{
+    [Fact]
+    public void RedactText_ScrubsBearerJwtAndKeyValues()
+    {
+        const string jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U";
+        var raw = $"Authorization: Bearer supersecret123 password=MySecretPassword! token={jwt}";
+
+        var redacted = LogRedactor.RedactText(raw);
+
+        redacted.Should().NotContain("supersecret123");
+        redacted.Should().NotContain("MySecretPassword!");
+        redacted.Should().NotContain(jwt);
+        redacted.Should().Contain(LogRedactor.RedactedValue);
+    }
+
+    [Fact]
+    public void RedactJson_RedactsSensitiveKeysNestedAndRemovesNullChars()
+    {
+        const string json = "{\"user\":\"alice\",\"password\":\"hunter2\",\"nested\":{\"refreshToken\":\"rt_12345\",\"note\":\"ok\\u0000text\"}}";
+
+        var redacted = LogRedactor.RedactJson(json);
+
+        redacted.Should().NotBeNull();
+        redacted.Should().Contain("\"user\":\"alice\"");
+        redacted.Should().NotContain("hunter2");
+        redacted.Should().NotContain("rt_12345");
+        redacted.Should().Contain("[REDACTED]");
+        redacted.Should().Contain("oktext");
+    }
+
+    [Fact]
+    public void RedactJson_MalformedInput_ReturnsNullWithoutThrowing()
+    {
+        LogRedactor.RedactJson("{broken json").Should().BeNull();
+    }
+}

@@ -74,6 +74,14 @@ public class SupplierReturnConfiguration : IEntityTypeConfiguration<SupplierRetu
             .HasDefaultValueSql("now()")
             .IsRequired();
 
+        builder.Property(r => r.DeviceId)
+            .HasColumnName("device_id")
+            .HasMaxLength(128);
+
+        builder.Property(r => r.OperationId)
+            .HasColumnName("operation_id")
+            .HasMaxLength(128);
+
         builder.HasIndex(r => new { r.TenantId, r.ReturnNumber })
             .IsUnique()
             .HasDatabaseName("uq_supplier_returns_tenant_return_number");

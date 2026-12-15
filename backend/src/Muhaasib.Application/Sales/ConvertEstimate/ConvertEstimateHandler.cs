@@ -23,6 +23,8 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
     private readonly IInvoiceSequenceAllocator _sequenceAllocator;
     private readonly IAuditWriter _audit;
     private readonly IBusinessClock _clock;
+    private readonly IClientRequestContext? _clientContext;
+    private readonly IOperationContext? _operationContext;
 
     public ConvertEstimateHandler(
         IAppDbContext db,
@@ -33,7 +35,9 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
         CreditLimitChecker creditLimitChecker,
         IInvoiceSequenceAllocator sequenceAllocator,
         IAuditWriter audit,
-        IBusinessClock clock)
+        IBusinessClock clock,
+        IClientRequestContext? clientContext = null,
+        IOperationContext? operationContext = null)
     {
         _db = db;
         _scope = scope;
@@ -44,6 +48,8 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
         _sequenceAllocator = sequenceAllocator;
         _audit = audit;
         _clock = clock;
+        _clientContext = clientContext;
+        _operationContext = operationContext;
     }
 
     public async Task<ConvertEstimateResult> Handle(ConvertEstimateCommand request, CancellationToken ct)
@@ -103,6 +109,9 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
         var seq = await _sequenceAllocator.AllocateNextAsync(_scope.TenantId, branchId, seriesKey, ct);
         var invoiceNumber = InvoiceNumberFormatter.FormatFyConsecutive(branch.Code, fyLabel, seq);
 
+        var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
+        var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext) ?? request.IdempotencyKey;
+
         // Step 6/7: create the new tax invoice sale + items (copying line data from the estimate)
         var newSale = Sale.CreateTaxInvoice(
             _scope.TenantId, branchId, invoiceNumber, now,
@@ -110,7 +119,7 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
             estimate.TotalTaxable, estimate.TotalCgst, estimate.TotalSgst,
             estimate.GrandTotal, estimate.Discount, 0m,
             null, null,
-            estimate.Description, _scope.UserId, now);
+            estimate.Description, _scope.UserId, now, deviceId, operationId);
 
         newSale.MarkConvertedFrom(estimate.Id);
         await _db.Set<Sale>().AddAsync(newSale, ct);
@@ -141,7 +150,7 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
 
         // Step 9: payments + ledger
         var (payments, totalPaid) = PaymentComposer.Compose(
-            _scope.TenantId, newSale.Id, request.Payments, businessDate, _scope.UserId);
+            _scope.TenantId, newSale.Id, request.Payments, businessDate, _scope.UserId, deviceId, operationId);
 
         foreach (var p in payments)
         {

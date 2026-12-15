@@ -12,6 +12,8 @@ public class LiabilityPayment
     public DateOnly PaymentDate { get; private set; }
     public string? Notes { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
+    public string? DeviceId { get; private set; }
+    public string? OperationId { get; private set; }
 
     private LiabilityPayment() { }
 
@@ -22,7 +24,9 @@ public class LiabilityPayment
         string paymentMode,
         DateOnly paymentDate,
         string? notes,
-        DateTimeOffset? createdAt = null)
+        DateTimeOffset? createdAt = null,
+        string? deviceId = null,
+        string? operationId = null)
     {
         if (amount <= 0)
             throw new DomainValidationException("invalid_payment_amount", "Payment amount must be positive.");
@@ -39,13 +43,16 @@ public class LiabilityPayment
             PaymentMode = paymentMode.Trim(),
             PaymentDate = paymentDate,
             Notes = notes,
-            CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow()
+            CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow(),
+            DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
+            OperationId = Common.AttributionNormalizer.Normalize(operationId)
         };
     }
 
     public static LiabilityPayment Rehydrate(
         Guid id, Guid tenantId, Guid liabilityId, decimal amount,
-        string paymentMode, DateOnly paymentDate, string? notes, DateTimeOffset createdAt)
+        string paymentMode, DateOnly paymentDate, string? notes, DateTimeOffset createdAt,
+        string? deviceId = null, string? operationId = null)
     {
         return new LiabilityPayment
         {
@@ -56,7 +63,9 @@ public class LiabilityPayment
             PaymentMode = paymentMode,
             PaymentDate = paymentDate,
             Notes = notes,
-            CreatedAt = createdAt
+            CreatedAt = createdAt,
+            DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
+            OperationId = Common.AttributionNormalizer.Normalize(operationId)
         };
     }
 }

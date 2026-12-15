@@ -415,7 +415,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             var purchaseEntities = purchaseDtos.Select(p => Purchase.Rehydrate(
                 p.Id, p.TenantId, p.BranchId, p.ProductId, p.Qty, p.PurchaseRate, p.SupplierId,
                 p.SupplierName, p.SupplierPhone, p.SupplierAddress, p.SellerName, p.SellerPhone,
-                p.SellerAddress, p.SupplierInvoiceNo, p.ImportBatchId, p.PurchaseDate, p.CreatedBy, p.CreatedAt
+                p.SellerAddress, p.SupplierInvoiceNo, p.ImportBatchId, p.PurchaseDate, p.CreatedBy, p.CreatedAt,
+                p.DeviceId, p.OperationId
             )).ToList();
             await _db.Set<Purchase>().AddRangeAsync(purchaseEntities, ct);
             counts["purchases"] = purchaseEntities.Count;
@@ -437,7 +438,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             var transferEntities = transferDtos.Select(t => InventoryTransfer.Rehydrate(
                 t.Id, t.TenantId, t.FromBranchId, t.ToBranchId, t.ProductId,
-                t.Qty, t.Status, t.ImeiIds, t.CreatedBy, t.CreatedAt, t.ReceivedBy, t.ReceivedAt
+                t.Qty, t.Status, t.ImeiIds, t.CreatedBy, t.CreatedAt, t.ReceivedBy, t.ReceivedAt,
+                t.DeviceId, t.OperationId, t.ReceivedDeviceId, t.ReceivedOperationId
             )).ToList();
             await _db.Set<InventoryTransfer>().AddRangeAsync(transferEntities, ct);
             counts["inventory_transfers"] = transferEntities.Count;
@@ -448,7 +450,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             var movementEntities = movementDtos.Select(m => InventoryMovement.Rehydrate(
                 m.Id, m.TenantId, m.BranchId, m.ProductId, m.ImeiId, m.MovementType, m.QtyDelta,
-                m.UnitCost, m.RefType, m.RefId, m.CreatedAt, m.CreatedBy
+                m.UnitCost, m.RefType, m.RefId, m.CreatedAt, m.CreatedBy, m.DeviceId, m.OperationId
             )).ToList();
             await _db.Set<InventoryMovement>().AddRangeAsync(movementEntities, ct);
             counts["inventory_movements"] = movementEntities.Count;
@@ -472,7 +474,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 s.CustomerId, s.CustomerName, s.CustomerGstin, s.TotalTaxable, s.TotalCgst,
                 s.TotalSgst, s.GrandTotal, s.Discount, s.AmountPaid, s.Status, s.PaymentMode,
                 s.GiftDetailsJson, s.Description, s.Irn, s.IrnAckNo, s.IrnQrData, s.CreatedBy,
-                s.CreatedAt, s.ConvertedFromEstimateId, s.LinkedTaxInvoiceId
+                s.CreatedAt, s.ConvertedFromEstimateId, s.LinkedTaxInvoiceId,
+                deviceId: s.DeviceId, operationId: s.OperationId
             )).ToList();
             await _db.Set<Sale>().AddRangeAsync(saleEntities, ct);
             counts["sales"] = saleEntities.Count;
@@ -494,7 +497,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         if (custPaymentDtos.Count > 0)
         {
             var custPaymentEntities = custPaymentDtos.Select(cp => CustomerPayment.Rehydrate(
-                cp.Id, cp.TenantId, cp.SaleId, cp.Amount, cp.PaymentMode, cp.PaymentDate, cp.ReceivedBy, cp.CreatedAt
+                cp.Id, cp.TenantId, cp.SaleId, cp.Amount, cp.PaymentMode, cp.PaymentDate, cp.ReceivedBy, cp.CreatedAt,
+                cp.DeviceId, cp.OperationId
             )).ToList();
             await _db.Set<CustomerPayment>().AddRangeAsync(custPaymentEntities, ct);
             counts["customer_payments"] = custPaymentEntities.Count;
@@ -516,7 +520,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             var supplierTxnEntities = supplierTxnDtos.Select(st => SupplierTransaction.Rehydrate(
                 st.Id, st.TenantId, st.SupplierId, st.BranchId, st.Type, st.Amount,
-                st.PaymentMode, st.ReferenceNo, st.TxnDate, st.Notes, st.CreatedBy, st.CreatedAt
+                st.PaymentMode, st.ReferenceNo, st.TxnDate, st.Notes, st.CreatedBy, st.CreatedAt,
+                st.DeviceId, st.OperationId
             )).ToList();
             await _db.Set<SupplierTransaction>().AddRangeAsync(supplierTxnEntities, ct);
             counts["supplier_transactions"] = supplierTxnEntities.Count;
@@ -539,7 +544,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             var supplierReturnEntities = supplierReturnDtos.Select(sr => SupplierReturn.Rehydrate(
                 sr.Id, sr.TenantId, sr.BranchId, sr.ReturnNumber, sr.ReturnDate,
                 sr.SupplierId, sr.SupplierPhone, sr.SupplierAddress, sr.TotalQty,
-                sr.TotalAmount, sr.SettlementType, sr.Reason, sr.Notes, sr.CreatedBy, sr.CreatedAt
+                sr.TotalAmount, sr.SettlementType, sr.Reason, sr.Notes, sr.CreatedBy, sr.CreatedAt,
+                sr.DeviceId, sr.OperationId
             )).ToList();
             await _db.Set<SupplierReturn>().AddRangeAsync(supplierReturnEntities, ct);
             counts["supplier_returns"] = supplierReturnEntities.Count;
@@ -561,7 +567,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             var expenseEntities = expenseDtos.Select(e => Expense.Rehydrate(
                 e.Id, e.TenantId, e.BranchId, e.Description, e.Amount, e.Category,
-                e.ExpenseDate, e.Notes, e.CreatedBy, e.CreatedAt
+                e.ExpenseDate, e.Notes, e.CreatedBy, e.CreatedAt, e.DeviceId, e.OperationId
             )).ToList();
             await _db.Set<Expense>().AddRangeAsync(expenseEntities, ct);
             counts["expenses"] = expenseEntities.Count;
@@ -583,7 +589,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             var liabilityPaymentEntities = liabilityPaymentDtos.Select(lp => LiabilityPayment.Rehydrate(
                 lp.Id, lp.TenantId, lp.LiabilityId, lp.Amount, lp.PaymentMode,
-                lp.PaymentDate, lp.Notes, lp.CreatedAt
+                lp.PaymentDate, lp.Notes, lp.CreatedAt, lp.DeviceId, lp.OperationId
             )).ToList();
             await _db.Set<LiabilityPayment>().AddRangeAsync(liabilityPaymentEntities, ct);
             counts["liability_payments"] = liabilityPaymentEntities.Count;

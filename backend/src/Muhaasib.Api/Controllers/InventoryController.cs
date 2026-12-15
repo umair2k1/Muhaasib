@@ -1,5 +1,6 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.Inventory.Queries;
 using Muhaasib.Application.Inventory.Adjustments;
 
@@ -31,6 +32,14 @@ public class InventoryController : ControllerBase
         Ok(await _mediator.Send(query, ct));
 
     [HttpPost("adjustments")]
-    public async Task<IActionResult> AdjustStock([FromBody] AdjustStockCommand command, CancellationToken ct) =>
-        Ok(await _mediator.Send(command, ct));
+    public async Task<IActionResult> AdjustStock(
+        [FromBody] AdjustStockCommand command,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        CancellationToken ct)
+    {
+        var result = await _mediator.Send(command with { IdempotencyKey = idempotencyKey }, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
+        return Ok(result);
+    }
 }

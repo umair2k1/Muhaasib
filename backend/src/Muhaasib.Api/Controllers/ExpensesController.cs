@@ -1,5 +1,6 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.FinanceOps.Expenses.CreateExpense;
 using Muhaasib.Application.FinanceOps.Expenses.GetExpenses;
 using Muhaasib.Application.FinanceOps.Expenses.GetMonthlyTotal;
@@ -15,9 +16,14 @@ public class ExpensesController : ControllerBase
     public ExpensesController(IMediator mediator) => _mediator = mediator;
 
     [HttpPost]
-    public async Task<IActionResult> Create([FromBody] CreateExpenseCommand command, CancellationToken ct)
+    public async Task<IActionResult> Create(
+        [FromBody] CreateExpenseCommand command,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        CancellationToken ct)
     {
-        var id = await _mediator.Send(command, ct);
+        var id = await _mediator.Send(command with { IdempotencyKey = idempotencyKey }, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
         return Ok(new { id });
     }
 

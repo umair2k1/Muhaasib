@@ -14,19 +14,25 @@ public class ReceiveTransferHandler : IRequestHandler<ReceiveTransferCommand>
     private readonly IBranchContext _branchContext;
     private readonly IInventoryStockService _stockService;
     private readonly IBusinessClock _clock;
+    private readonly IClientRequestContext? _clientContext;
+    private readonly IOperationContext? _operationContext;
 
     public ReceiveTransferHandler(
         IAppDbContext db,
         IAccessScope scope,
         IBranchContext branchContext,
         IInventoryStockService stockService,
-        IBusinessClock clock)
+        IBusinessClock clock,
+        IClientRequestContext? clientContext = null,
+        IOperationContext? operationContext = null)
     {
         _db = db;
         _scope = scope;
         _branchContext = branchContext;
         _stockService = stockService;
         _clock = clock;
+        _clientContext = clientContext;
+        _operationContext = operationContext;
     }
 
     public async Task Handle(ReceiveTransferCommand request, CancellationToken ct)
@@ -86,7 +92,9 @@ public class ReceiveTransferHandler : IRequestHandler<ReceiveTransferCommand>
             }
         }
 
-        transfer.MarkReceived(_scope.UserId, _clock.UtcNow);
+        var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
+        var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext);
+        transfer.MarkReceived(_scope.UserId, _clock.UtcNow, deviceId, operationId);
 
         await _db.SaveChangesAsync(ct);
     }
