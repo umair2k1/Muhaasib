@@ -21,6 +21,8 @@ public class SupplierReturn
     public string? Notes { get; private set; }
     public Guid CreatedBy { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
+    public string? DeviceId { get; private set; }
+    public string? OperationId { get; private set; }
 
     public IReadOnlyList<SupplierReturnItem> Items => _items.AsReadOnly();
 
@@ -38,7 +40,9 @@ public class SupplierReturn
         string? reason,
         string? notes,
         Guid createdBy,
-        DateTimeOffset? createdAt = null)
+        DateTimeOffset? createdAt = null,
+        string? deviceId = null,
+        string? operationId = null)
     {
         if (string.IsNullOrWhiteSpace(returnNumber))
             throw new DomainValidationException("invalid_return_number", "Return number is required.");
@@ -62,7 +66,9 @@ public class SupplierReturn
             Reason = reason,
             Notes = notes,
             CreatedBy = createdBy,
-            CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow()
+            CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow(),
+            DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
+            OperationId = Common.AttributionNormalizer.Normalize(operationId)
         };
     }
 
@@ -70,7 +76,8 @@ public class SupplierReturn
         Guid id, Guid tenantId, Guid branchId, string returnNumber, DateOnly returnDate,
         Guid supplierId, string? supplierPhone, string? supplierAddress, int totalQty,
         decimal totalAmount, string settlementType, string? reason, string? notes,
-        Guid createdBy, DateTimeOffset createdAt)
+        Guid createdBy, DateTimeOffset createdAt,
+        string? deviceId = null, string? operationId = null)
     {
         return new SupplierReturn
         {
@@ -88,7 +95,9 @@ public class SupplierReturn
             Reason = reason,
             Notes = notes,
             CreatedBy = createdBy,
-            CreatedAt = createdAt
+            CreatedAt = createdAt,
+            DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
+            OperationId = Common.AttributionNormalizer.Normalize(operationId)
         };
     }
 

@@ -44,6 +44,13 @@ public class IdempotencyRecordConfiguration : IEntityTypeConfiguration<Idempoten
             .HasDefaultValueSql("now()")
             .IsRequired();
 
+        builder.Property(i => i.OperationId)
+            .HasColumnName("operation_id")
+            .HasMaxLength(128);
+
+        builder.Property(i => i.EffectRef)
+            .HasColumnName("effect_ref");
+
         builder.HasIndex(i => i.CreatedAt)
             .HasDatabaseName("ix_idempotency_created");
     }

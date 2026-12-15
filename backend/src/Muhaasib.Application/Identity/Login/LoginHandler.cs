@@ -3,6 +3,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.Devices;
+using Muhaasib.Application.Platform;
 using Muhaasib.Domain.Devices;
 
 namespace Muhaasib.Application.Identity.Login;
@@ -19,6 +20,8 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
     private readonly IMemoryCache? _cache;
     private readonly DeviceStatusCacheCoordinator? _deviceCoordinator;
     private readonly TransactionPostCommitContext? _postCommit;
+    private readonly IAuditWriter? _audit;
+    private readonly IOperationContext? _operationContext;
 
     public LoginHandler(
         IAppDbContext db,
@@ -30,7 +33,9 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
         ICorrelationContextAccessor? correlation = null,
         IMemoryCache? cache = null,
         DeviceStatusCacheCoordinator? deviceCoordinator = null,
-        TransactionPostCommitContext? postCommit = null)
+        TransactionPostCommitContext? postCommit = null,
+        IAuditWriter? audit = null,
+        IOperationContext? operationContext = null)
     {
         _db = db;
         _hasher = hasher;
@@ -42,6 +47,8 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
         _cache = cache;
         _deviceCoordinator = deviceCoordinator;
         _postCommit = postCommit;
+        _audit = audit;
+        _operationContext = operationContext;
     }
 
     public async Task<LoginResult> Handle(LoginCommand request, CancellationToken ct)
@@ -63,18 +70,33 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
             ct,
             _cache,
             _deviceCoordinator,
-            _postCommit);
+            _postCommit,
+            RequestAttribution.ResolveOperationId(_operationContext, _clientContext));
 
         if (device.Status != DeviceStatus.Approved)
         {
-            await _db.SaveChangesAsync(ct);
-
             var (code, message) = device.Status switch
             {
                 DeviceStatus.Pending => ("device_pending_approval", "This device is awaiting owner approval before it can sign in."),
                 DeviceStatus.Rejected => ("device_rejected", "This device's enrollment request was rejected by an owner."),
                 _ => ("device_revoked", "This device has been revoked by an owner and cannot sign in.")
             };
+
+            if (_audit is not null)
+            {
+                await _audit.WriteForActorAsync(
+                    user.TenantId,
+                    branchId: null,
+                    user.Id,
+                    device.DeviceId,
+                    "auth.login.denied",
+                    "User",
+                    user.Id.ToString(),
+                    new { device.DeviceId, device.Status, DenialCode = code },
+                    ct);
+            }
+
+            await _db.SaveChangesAsync(ct);
 
             return new LoginResult(
                 string.Empty,
@@ -98,6 +120,19 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
 
         var familyId = Guid.NewGuid();
         var (rawRefreshToken, _) = await _refreshTokenService.IssueAsync(user.TenantId, user.Id, familyId, ct, device.DeviceId);
+        if (_audit is not null)
+        {
+            await _audit.WriteForActorAsync(
+                user.TenantId,
+                branchId: null,
+                user.Id,
+                device.DeviceId,
+                "auth.login",
+                "User",
+                user.Id.ToString(),
+                new { device.DeviceId, access.IsOwner, user.TokenVersion },
+                ct);
+        }
         await _db.SaveChangesAsync(ct);
 
         return new LoginResult(

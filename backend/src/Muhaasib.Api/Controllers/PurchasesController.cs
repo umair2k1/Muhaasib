@@ -1,5 +1,6 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.Purchasing.GetPurchases;
 using Muhaasib.Application.Purchasing.StockIn;
 
@@ -14,8 +15,16 @@ public class PurchasesController : ControllerBase
     public PurchasesController(IMediator mediator) => _mediator = mediator;
 
     [HttpPost]
-    public async Task<IActionResult> StockIn([FromBody] StockInCommand command, CancellationToken ct) =>
-        Ok(await _mediator.Send(command, ct));
+    public async Task<IActionResult> StockIn(
+        [FromBody] StockInCommand command,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        CancellationToken ct)
+    {
+        var result = await _mediator.Send(command with { IdempotencyKey = idempotencyKey }, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
+        return Ok(result);
+    }
 
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] GetPurchasesQuery query, CancellationToken ct) =>

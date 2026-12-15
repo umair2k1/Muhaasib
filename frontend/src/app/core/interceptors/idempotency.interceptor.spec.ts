@@ -29,6 +29,18 @@ describe('idempotencyInterceptor', () => {
     '/api/pos/checkout',
     '/api/pos/estimate/est-001/convert',
     '/api/sales/sale-002/payments',
+    '/api/sales/sale-002/void',
+    '/api/sales/sale-002/refund',
+    '/api/purchases',
+    '/api/expenses',
+    '/api/inventory/transfers',
+    '/api/inventory/transfers/tr-001/receive',
+    '/api/inventory/adjustments',
+    '/api/suppliers/sup-001/transactions',
+    '/api/supplier-returns',
+    '/api/imports/supplier-invoice',
+    '/api/liabilities',
+    '/api/liabilities/liab-001/repayments',
     '/api/tenant/import'
   ];
 

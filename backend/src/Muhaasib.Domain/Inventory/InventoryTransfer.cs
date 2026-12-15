@@ -22,11 +22,16 @@ public class InventoryTransfer
     public DateTimeOffset CreatedAt { get; private set; }
     public Guid? ReceivedBy { get; private set; }
     public DateTimeOffset? ReceivedAt { get; private set; }
+    public string? DeviceId { get; private set; }
+    public string? OperationId { get; private set; }
+    public string? ReceivedDeviceId { get; private set; }
+    public string? ReceivedOperationId { get; private set; }
 
     private InventoryTransfer() { }
 
     public static InventoryTransfer CreatePending(Guid tenantId, Guid fromBranchId, Guid toBranchId,
-        Guid productId, int qty, Guid[]? imeiIds, Guid createdBy, DateTimeOffset? createdAt = null)
+        Guid productId, int qty, Guid[]? imeiIds, Guid createdBy, DateTimeOffset? createdAt = null,
+        string? deviceId = null, string? operationId = null)
     {
         if (fromBranchId == toBranchId)
             throw new DomainValidationException("invalid_transfer_destination", "Cannot transfer to the same branch.");
@@ -44,7 +49,9 @@ public class InventoryTransfer
             Status = TransferStatus.Pending,
             ImeiIds = imeiIds,
             CreatedBy = createdBy,
-            CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow()
+            CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow(),
+            DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
+            OperationId = Common.AttributionNormalizer.Normalize(operationId)
         };
     }
 
@@ -60,7 +67,11 @@ public class InventoryTransfer
         Guid createdBy,
         DateTimeOffset createdAt,
         Guid? receivedBy,
-        DateTimeOffset? receivedAt)
+        DateTimeOffset? receivedAt,
+        string? deviceId = null,
+        string? operationId = null,
+        string? receivedDeviceId = null,
+        string? receivedOperationId = null)
     {
         return new InventoryTransfer
         {
@@ -75,11 +86,16 @@ public class InventoryTransfer
             CreatedBy = createdBy,
             CreatedAt = createdAt,
             ReceivedBy = receivedBy,
-            ReceivedAt = receivedAt
+            ReceivedAt = receivedAt,
+            DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
+            OperationId = Common.AttributionNormalizer.Normalize(operationId),
+            ReceivedDeviceId = Common.AttributionNormalizer.Normalize(receivedDeviceId),
+            ReceivedOperationId = Common.AttributionNormalizer.Normalize(receivedOperationId)
         };
     }
 
-    public void MarkReceived(Guid receivedBy, DateTimeOffset? receivedAt = null)
+    public void MarkReceived(Guid receivedBy, DateTimeOffset? receivedAt = null,
+        string? receivedDeviceId = null, string? receivedOperationId = null)
     {
         if (Status == TransferStatus.Received)
             throw new DomainValidationException("transfer_already_received", "Transfer has already been received.");
@@ -87,5 +103,7 @@ public class InventoryTransfer
         Status = TransferStatus.Received;
         ReceivedBy = receivedBy;
         ReceivedAt = receivedAt ?? TimeProvider.System.GetUtcNow();
+        ReceivedDeviceId = Common.AttributionNormalizer.Normalize(receivedDeviceId);
+        ReceivedOperationId = Common.AttributionNormalizer.Normalize(receivedOperationId);
     }
 }

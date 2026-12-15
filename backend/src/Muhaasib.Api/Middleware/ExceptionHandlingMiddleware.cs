@@ -3,6 +3,7 @@ using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Exceptions;
+using Serilog.Context;
 
 namespace Muhaasib.Api.Middleware;
 
@@ -25,6 +26,12 @@ public class ExceptionHandlingMiddleware
         }
         catch (ValidationException vex)
         {
+            context.Items["ErrorCode"] = "validation_error";
+            using (LogContext.PushProperty("ErrorCode", "validation_error"))
+            using (LogContext.PushProperty("StatusCode", (int)HttpStatusCode.BadRequest))
+            {
+                _logger.LogWarning("Request validation failed with {ErrorCount} errors", vex.Errors.Count());
+            }
             await WriteProblemAsync(context, correlation.CorrelationId, HttpStatusCode.BadRequest,
                 "validation_error", "One or more fields are invalid.",
                 vex.Errors.GroupBy(e => e.PropertyName)
@@ -32,8 +39,13 @@ public class ExceptionHandlingMiddleware
         }
         catch (DomainException dex)
         {
-            _logger.LogWarning(dex, "Domain rule violated: {Code}", dex.Code);
             var status = ErrorCatalog.StatusFor(dex.Code);
+            context.Items["ErrorCode"] = dex.Code;
+            using (LogContext.PushProperty("ErrorCode", dex.Code))
+            using (LogContext.PushProperty("StatusCode", (int)status))
+            {
+                _logger.LogWarning(dex, "Domain rule violated: {Code}", dex.Code);
+            }
             if (dex.Code == "serialization_conflict")
             {
                 context.Response.Headers["Retry-After"] = "1";
@@ -43,7 +55,12 @@ public class ExceptionHandlingMiddleware
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Unhandled exception");
+            context.Items["ErrorCode"] = "internal_error";
+            using (LogContext.PushProperty("ErrorCode", "internal_error"))
+            using (LogContext.PushProperty("StatusCode", (int)HttpStatusCode.InternalServerError))
+            {
+                _logger.LogError(ex, "Unhandled exception");
+            }
             await WriteProblemAsync(context, correlation.CorrelationId,
                 HttpStatusCode.InternalServerError, "internal_error",
                 "An unexpected error occurred.", null);

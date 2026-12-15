@@ -495,6 +495,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("description");
 
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("device_id");
+
                     b.Property<DateOnly>("ExpenseDate")
                         .HasColumnType("date")
                         .HasColumnName("expense_date");
@@ -502,6 +507,11 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.Property<string>("Notes")
                         .HasColumnType("text")
                         .HasColumnName("notes");
+
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation_id");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -597,6 +607,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
 
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("device_id");
+
                     b.Property<Guid>("LiabilityId")
                         .HasColumnType("uuid")
                         .HasColumnName("liability_id");
@@ -604,6 +619,11 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.Property<string>("Notes")
                         .HasColumnType("text")
                         .HasColumnName("notes");
+
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation_id");
 
                     b.Property<DateOnly>("PaymentDate")
                         .HasColumnType("date")
@@ -983,6 +1003,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
 
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("device_id");
+
                     b.Property<Guid?>("ImeiId")
                         .HasColumnType("uuid")
                         .HasColumnName("imei_id");
@@ -991,6 +1016,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("movement_type");
+
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation_id");
 
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uuid")
@@ -1048,6 +1078,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
 
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("device_id");
+
                     b.Property<Guid>("FromBranchId")
                         .HasColumnType("uuid")
                         .HasColumnName("from_branch_id");
@@ -1055,6 +1090,11 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.PrimitiveCollection<Guid[]>("ImeiIds")
                         .HasColumnType("uuid[]")
                         .HasColumnName("imei_ids");
+
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation_id");
 
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uuid")
@@ -1071,6 +1111,16 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.Property<Guid?>("ReceivedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("received_by");
+
+                    b.Property<string>("ReceivedDeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("received_device_id");
+
+                    b.Property<string>("ReceivedOperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("received_operation_id");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -1128,6 +1178,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("correlation_id");
 
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("device_id");
+
                     b.Property<string>("EntityId")
                         .IsRequired()
                         .HasColumnType("text")
@@ -1144,6 +1199,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnName("occurred_at")
                         .HasDefaultValueSql("now()");
 
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation_id");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -1158,7 +1218,141 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasDatabaseName("ix_audit_log_tenant_correlation")
                         .HasFilter("correlation_id IS NOT NULL");
 
+                    b.HasIndex("TenantId", "DeviceId")
+                        .HasDatabaseName("ix_audit_log_tenant_device")
+                        .HasFilter("device_id IS NOT NULL");
+
+                    b.HasIndex("TenantId", "OperationId")
+                        .HasDatabaseName("ix_audit_log_tenant_operation")
+                        .HasFilter("operation_id IS NOT NULL");
+
                     b.ToTable("audit_log", "public");
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Platform.ClientDiagnosticReport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("action");
+
+                    b.Property<string>("AppVersion")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("app_version");
+
+                    b.Property<Guid?>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("category");
+
+                    b.Property<string>("CorrelationId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("correlation_id");
+
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("device_id");
+
+                    b.Property<string>("ErrorCode")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("error_code");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("message");
+
+                    b.Property<string>("MetadataJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("metadata");
+
+                    b.Property<string>("Module")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("module");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation_id");
+
+                    b.Property<int?>("RetryCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("retry_count");
+
+                    b.Property<string>("Severity")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("severity");
+
+                    b.Property<string>("StackTrace")
+                        .HasMaxLength(8000)
+                        .HasColumnType("character varying(8000)")
+                        .HasColumnName("stack_trace");
+
+                    b.Property<string>("SyncState")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("sync_state");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UploadedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("uploaded_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "CorrelationId")
+                        .HasDatabaseName("ix_client_diag_tenant_correlation")
+                        .HasFilter("correlation_id IS NOT NULL");
+
+                    b.HasIndex("TenantId", "DeviceId")
+                        .HasDatabaseName("ix_client_diag_tenant_device")
+                        .HasFilter("device_id IS NOT NULL");
+
+                    b.HasIndex("TenantId", "OccurredAt")
+                        .HasDatabaseName("ix_client_diag_tenant_occurred");
+
+                    b.HasIndex("TenantId", "OperationId")
+                        .HasDatabaseName("ix_client_diag_tenant_operation")
+                        .HasFilter("operation_id IS NOT NULL");
+
+                    b.ToTable("client_diagnostic_reports", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_client_diagnostic_reports_retry_count", "retry_count IS NULL OR retry_count >= 0");
+
+                            t.HasCheckConstraint("ck_client_diagnostic_reports_severity", "severity IN ('Warning', 'Error', 'Critical', 'Fatal')");
+                        });
                 });
 
             modelBuilder.Entity("Muhaasib.Domain.Platform.IdempotencyRecord", b =>
@@ -1184,6 +1378,15 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
+
+                    b.Property<string>("EffectRef")
+                        .HasColumnType("text")
+                        .HasColumnName("effect_ref");
+
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation_id");
 
                     b.Property<string>("RequestHash")
                         .IsRequired()
@@ -1281,9 +1484,19 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
 
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("device_id");
+
                     b.Property<Guid?>("ImportBatchId")
                         .HasColumnType("uuid")
                         .HasColumnName("import_batch_id");
+
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation_id");
 
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uuid")
@@ -1370,6 +1583,16 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
+
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("device_id");
+
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation_id");
 
                     b.Property<DateOnly>("PaymentDate")
                         .HasColumnType("date")
@@ -1477,6 +1700,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("description");
 
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("device_id");
+
                     b.Property<decimal>("Discount")
                         .ValueGeneratedOnAdd()
                         .HasPrecision(18, 2)
@@ -1518,6 +1746,11 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.Property<Guid?>("LinkedTaxInvoiceId")
                         .HasColumnType("uuid")
                         .HasColumnName("linked_tax_invoice_id");
+
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation_id");
 
                     b.Property<string>("OriginalInvoiceNumber")
                         .HasColumnType("text")
@@ -1802,9 +2035,19 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
 
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("device_id");
+
                     b.Property<string>("Notes")
                         .HasColumnType("text")
                         .HasColumnName("notes");
+
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation_id");
 
                     b.Property<string>("Reason")
                         .HasColumnType("text")
@@ -1959,9 +2202,19 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
 
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("device_id");
+
                     b.Property<string>("Notes")
                         .HasColumnType("text")
                         .HasColumnName("notes");
+
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation_id");
 
                     b.Property<string>("PaymentMode")
                         .HasColumnType("text")

@@ -33,6 +33,14 @@ public class AuditLogEntryConfiguration : IEntityTypeConfiguration<AuditLogEntry
         builder.Property(a => a.UserId)
             .HasColumnName("user_id");
 
+        builder.Property(a => a.DeviceId)
+            .HasColumnName("device_id")
+            .HasMaxLength(128);
+
+        builder.Property(a => a.OperationId)
+            .HasColumnName("operation_id")
+            .HasMaxLength(128);
+
         builder.Property(a => a.Action)
             .HasColumnName("action")
             .IsRequired();
@@ -52,5 +60,13 @@ public class AuditLogEntryConfiguration : IEntityTypeConfiguration<AuditLogEntry
         builder.HasIndex(a => new { a.TenantId, a.CorrelationId })
             .HasDatabaseName("ix_audit_log_tenant_correlation")
             .HasFilter("correlation_id IS NOT NULL");
+
+        builder.HasIndex(a => new { a.TenantId, a.OperationId })
+            .HasDatabaseName("ix_audit_log_tenant_operation")
+            .HasFilter("operation_id IS NOT NULL");
+
+        builder.HasIndex(a => new { a.TenantId, a.DeviceId })
+            .HasDatabaseName("ix_audit_log_tenant_device")
+            .HasFilter("device_id IS NOT NULL");
     }
 }

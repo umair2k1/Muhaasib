@@ -78,6 +78,14 @@ public class PurchaseConfiguration : IEntityTypeConfiguration<Purchase>
             .HasDefaultValueSql("now()")
             .IsRequired();
 
+        builder.Property(x => x.DeviceId)
+            .HasColumnName("device_id")
+            .HasMaxLength(128);
+
+        builder.Property(x => x.OperationId)
+            .HasColumnName("operation_id")
+            .HasMaxLength(128);
+
         builder.HasIndex(x => new { x.TenantId, x.BranchId, x.ProductId })
             .HasDatabaseName("ix_purchases_tenant_branch_product");
 

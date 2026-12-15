@@ -60,6 +60,22 @@ public class InventoryTransferConfiguration : IEntityTypeConfiguration<Inventory
         builder.Property(x => x.ReceivedAt)
             .HasColumnName("received_at");
 
+        builder.Property(x => x.DeviceId)
+            .HasColumnName("device_id")
+            .HasMaxLength(128);
+
+        builder.Property(x => x.OperationId)
+            .HasColumnName("operation_id")
+            .HasMaxLength(128);
+
+        builder.Property(x => x.ReceivedDeviceId)
+            .HasColumnName("received_device_id")
+            .HasMaxLength(128);
+
+        builder.Property(x => x.ReceivedOperationId)
+            .HasColumnName("received_operation_id")
+            .HasMaxLength(128);
+
         builder.HasIndex(x => new { x.TenantId, x.FromBranchId })
             .HasDatabaseName("ix_transfers_tenant_from_branch");
 

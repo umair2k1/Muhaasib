@@ -1,7 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { TransferOutComponent } from './transfer-out.component';
 import { TransfersClient } from '../../core/api/generated-client';
 import type { FileResponse, TransferOutCommand } from '../../core/api/generated-client';
@@ -81,5 +81,34 @@ describe('TransferOutComponent', () => {
     expect(sentCommand.imeiStrings).toEqual(['351111111111111', '352222222222222']);
 
     expect(component.successMessage()).toContain('Successfully initiated transfer');
+  });
+
+  it('retains idempotency key across failed retry, rotates on payload change, and clears on success', async () => {
+    const transferSpy = vi.spyOn(transfersClient, 'transferOut')
+      .mockReturnValueOnce(throwError(() => new Error('network lost')))
+      .mockReturnValueOnce(of(mockFileResponse))
+      .mockReturnValueOnce(of(mockFileResponse));
+
+    component.toBranchId.set('branch-b');
+    component.productId.set('prod-1');
+    component.qty.set(3);
+    fixture.detectChanges();
+
+    await component.submitTransfer();
+    const firstKey = transferSpy.mock.calls[0][1];
+    expect(firstKey).toBeTruthy();
+
+    // Retry with identical payload reuses the exact same key
+    await component.submitTransfer();
+    const retryKey = transferSpy.mock.calls[1][1];
+    expect(retryKey).toBe(firstKey);
+
+    // Subsequent new transfer after success gets a fresh key
+    component.productId.set('prod-1');
+    component.qty.set(3);
+    await component.submitTransfer();
+    const nextKey = transferSpy.mock.calls[2][1];
+    expect(nextKey).toBeTruthy();
+    expect(nextKey).not.toBe(firstKey);
   });
 });

@@ -101,6 +101,57 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             }
         }
 
+        var diagDtos = DeserializeTable<BackupClientDiagnosticReportDto>(request.Backup.ClientDiagnosticReports);
+        var diagEntities = new List<ClientDiagnosticReport>(diagDtos.Count);
+        foreach (var dr in diagDtos)
+        {
+            if (dr.TenantId != tenantId)
+            {
+                return new ImportResultDto(false, new(), "cross_tenant_restore_not_allowed: Backup contains rows belonging to a different tenant.");
+            }
+            try
+            {
+                diagEntities.Add(ClientDiagnosticReport.Rehydrate(
+                    dr.Id, tenantId, dr.BranchId, dr.UserId, dr.DeviceId, dr.CorrelationId, dr.OperationId,
+                    dr.Severity, dr.Category, dr.Module, dr.Action, dr.AppVersion, dr.ErrorCode,
+                    dr.Message, dr.StackTrace, dr.SyncState, dr.RetryCount, dr.MetadataJson,
+                    dr.OccurredAt, dr.UploadedAt));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
+        var hasExplicitIdempotencyKeys = request.Backup.IdempotencyKeys is not null;
+        if (!TryDeserializeTable<BackupIdempotencyKeyDto>(request.Backup.IdempotencyKeys, out var idempotencyKeyDtos, out var idempotencyParseError))
+        {
+            return new ImportResultDto(false, new(), idempotencyParseError!);
+        }
+
+        var rawIdempotencyEntities = new List<IdempotencyRecord>(idempotencyKeyDtos.Count);
+        foreach (var ik in idempotencyKeyDtos)
+        {
+            if (ik.TenantId != tenantId)
+            {
+                return new ImportResultDto(false, new(), "cross_tenant_restore_not_allowed: Backup contains rows belonging to a different tenant.");
+            }
+            try
+            {
+                var entity = IdempotencyRecord.Rehydrate(
+                    tenantId, ik.UserId, ik.Key, ik.Endpoint, ik.RequestHash,
+                    ik.ResponseStatus, ik.ResponseBodyJson, ik.CreatedAt, ik.OperationId, ik.EffectRef);
+                if (!string.Equals(entity.Endpoint, "tenant.import", StringComparison.Ordinal))
+                {
+                    rawIdempotencyEntities.Add(entity);
+                }
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
         var tenantDto = DeserializeSingle<BackupTenantDto>(request.Backup.Tenant);
         if (tenantDto != null && tenantDto.Id != tenantId)
         {
@@ -166,10 +217,49 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             || HasForeignTenant(liabilityPaymentDtos, x => x.TenantId)
             || HasForeignTenant(approvalDtos, x => x.TenantId)
             || HasForeignTenant(deviceDtos, x => x.TenantId)
+            || HasForeignTenant(diagDtos, x => x.TenantId)
+            || HasForeignTenant(idempotencyKeyDtos, x => x.TenantId)
             || HasForeignTenant(sequenceDtos, x => x.TenantId))
         {
             return new ImportResultDto(false, new(), "cross_tenant_restore_not_allowed: Backup contains rows belonging to a different tenant.");
         }
+
+        var snapshotIds = new RestoredSnapshotIds(
+            Products: productDtos.Select(p => p.Id).ToHashSet(),
+            AdjustmentProductByMovementId: movementDtos
+                .Where(m => string.Equals(m.MovementType, MovementType.Adjustment, StringComparison.OrdinalIgnoreCase))
+                .ToDictionary(m => m.Id, m => m.ProductId),
+            Purchases: purchaseDtos.Select(p => p.Id).ToHashSet(),
+            ImportBatches: importBatchDtos.Select(ib => ib.Id).ToHashSet(),
+            Transfers: transferDtos.Select(t => t.Id).ToHashSet(),
+            ReceivedTransfers: transferDtos.Where(t => string.Equals(t.Status, TransferStatus.Received, StringComparison.OrdinalIgnoreCase)).Select(t => t.Id).ToHashSet(),
+            Sales: saleDtos.Select(s => s.Id).ToHashSet(),
+            VoidedSales: saleDtos.Where(s => string.Equals(s.Status, SaleStatus.Voided, StringComparison.OrdinalIgnoreCase)).Select(s => s.Id).ToHashSet(),
+            RefundedSales: saleDtos.Where(s => string.Equals(s.Status, SaleStatus.Refunded, StringComparison.OrdinalIgnoreCase)).Select(s => s.Id).ToHashSet(),
+            SaleRefundMovements: movementDtos
+                .Where(m => string.Equals(m.MovementType, MovementType.SaleRefund, StringComparison.OrdinalIgnoreCase)
+                    && Guid.TryParse(m.RefId, out _))
+                .Select(m => (m.Id, Guid.Parse(m.RefId)))
+                .ToHashSet(),
+            RefundLedgerSaleIds: custLedgerDtos
+                .Where(cl => string.Equals(cl.EntryType, CustomerLedgerEntryType.Refund, StringComparison.OrdinalIgnoreCase)
+                    && Guid.TryParse(cl.RefId, out _))
+                .Select(cl => Guid.Parse(cl.RefId!))
+                .ToHashSet(),
+            CustomerPayments: custPaymentDtos.Select(cp => cp.Id).ToHashSet(),
+            SupplierTransactions: supplierTxnDtos.Select(st => st.Id).ToHashSet(),
+            SupplierReturns: supplierReturnDtos.Select(sr => sr.Id).ToHashSet(),
+            Expenses: expenseDtos.Select(e => e.Id).ToHashSet(),
+            Liabilities: liabilityDtos.Select(l => l.Id).ToHashSet(),
+            LiabilityPayments: liabilityPaymentDtos.Select(lp => lp.Id).ToHashSet(),
+            DiagnosticReports: diagEntities.Select(dr => dr.Id).ToHashSet());
+
+        var idempotencyEntities = hasExplicitIdempotencyKeys
+            ? rawIdempotencyEntities
+                .Where(ik => ReferencesRestoredSnapshot(ik, snapshotIds))
+                .DistinctBy(ik => (ik.TenantId, ik.UserId, ik.Endpoint, ik.Key))
+                .ToList()
+            : new List<IdempotencyRecord>();
 
         var importedBranchIds = branchDtos.Select(b => b.Id).ToHashSet();
         var importedRoleIds = roleDtos.Select(r => r.Id).ToHashSet();
@@ -188,7 +278,10 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                                    || (ar.ApproverUserId.HasValue && !importedUserIds.Contains(ar.ApproverUserId.Value)))
             || deviceDtos.Any(d => !importedUserIds.Contains(d.RequestedByUserId)
                                 || (d.ApprovedByUserId.HasValue && !importedUserIds.Contains(d.ApprovedByUserId.Value))
-                                || (d.RevokedByUserId.HasValue && !importedUserIds.Contains(d.RevokedByUserId.Value))))
+                                || (d.RevokedByUserId.HasValue && !importedUserIds.Contains(d.RevokedByUserId.Value)))
+            || diagDtos.Any(dr => (dr.BranchId.HasValue && !importedBranchIds.Contains(dr.BranchId.Value))
+                               || (dr.UserId.HasValue && !importedUserIds.Contains(dr.UserId.Value)))
+            || idempotencyKeyDtos.Any(ik => !importedUserIds.Contains(ik.UserId)))
         {
             return new ImportResultDto(false, new(), "cross_tenant_restore_not_allowed: Backup references entities outside the restored tenant.");
         }
@@ -202,6 +295,27 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             .Where(d => d.TenantId == tenantId)
             .Select(d => d.DeviceId)
             .ToListAsync(ct);
+
+        // Pre-upgrade v2 backups omit IdempotencyKeys (`null`), whereas newer backups can send `[]` explicitly.
+        // For omitted collections, preserve only live replay keys whose operations exist in the restored snapshot.
+        if (!hasExplicitIdempotencyKeys)
+        {
+            var liveKeys = await _db.Set<IdempotencyRecord>()
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(ik => ik.TenantId == tenantId
+                    && ik.Endpoint != "tenant.import"
+                    && ik.ResponseBodyJson != null)
+                .ToListAsync(ct);
+
+            idempotencyEntities = liveKeys
+                .Where(ik => importedUserIds.Contains(ik.UserId) && ReferencesRestoredSnapshot(ik, snapshotIds))
+                .DistinctBy(ik => (ik.TenantId, ik.UserId, ik.Endpoint, ik.Key))
+                .Select(ik => IdempotencyRecord.Rehydrate(
+                    tenantId, ik.UserId, ik.Key, ik.Endpoint, ik.RequestHash,
+                    ik.ResponseStatus, ik.ResponseBodyJson!, ik.CreatedAt, ik.OperationId, ik.EffectRef))
+                .ToList();
+        }
 
         // 3. Reverse dependency deletion via sanctioned SECURITY DEFINER function
         // (preserves append-only table invariant while allowing authorized tenant disaster recovery)
@@ -415,7 +529,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             var purchaseEntities = purchaseDtos.Select(p => Purchase.Rehydrate(
                 p.Id, p.TenantId, p.BranchId, p.ProductId, p.Qty, p.PurchaseRate, p.SupplierId,
                 p.SupplierName, p.SupplierPhone, p.SupplierAddress, p.SellerName, p.SellerPhone,
-                p.SellerAddress, p.SupplierInvoiceNo, p.ImportBatchId, p.PurchaseDate, p.CreatedBy, p.CreatedAt
+                p.SellerAddress, p.SupplierInvoiceNo, p.ImportBatchId, p.PurchaseDate, p.CreatedBy, p.CreatedAt,
+                p.DeviceId, p.OperationId
             )).ToList();
             await _db.Set<Purchase>().AddRangeAsync(purchaseEntities, ct);
             counts["purchases"] = purchaseEntities.Count;
@@ -437,7 +552,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             var transferEntities = transferDtos.Select(t => InventoryTransfer.Rehydrate(
                 t.Id, t.TenantId, t.FromBranchId, t.ToBranchId, t.ProductId,
-                t.Qty, t.Status, t.ImeiIds, t.CreatedBy, t.CreatedAt, t.ReceivedBy, t.ReceivedAt
+                t.Qty, t.Status, t.ImeiIds, t.CreatedBy, t.CreatedAt, t.ReceivedBy, t.ReceivedAt,
+                t.DeviceId, t.OperationId, t.ReceivedDeviceId, t.ReceivedOperationId
             )).ToList();
             await _db.Set<InventoryTransfer>().AddRangeAsync(transferEntities, ct);
             counts["inventory_transfers"] = transferEntities.Count;
@@ -448,7 +564,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             var movementEntities = movementDtos.Select(m => InventoryMovement.Rehydrate(
                 m.Id, m.TenantId, m.BranchId, m.ProductId, m.ImeiId, m.MovementType, m.QtyDelta,
-                m.UnitCost, m.RefType, m.RefId, m.CreatedAt, m.CreatedBy
+                m.UnitCost, m.RefType, m.RefId, m.CreatedAt, m.CreatedBy, m.DeviceId, m.OperationId
             )).ToList();
             await _db.Set<InventoryMovement>().AddRangeAsync(movementEntities, ct);
             counts["inventory_movements"] = movementEntities.Count;
@@ -467,14 +583,33 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         // Sales
         if (saleDtos.Count > 0)
         {
-            var saleEntities = saleDtos.Select(s => Sale.Rehydrate(
-                s.Id, s.TenantId, s.BranchId, s.InvoiceNumber, s.InvoiceType, s.SaleDate,
-                s.CustomerId, s.CustomerName, s.CustomerGstin, s.TotalTaxable, s.TotalCgst,
-                s.TotalSgst, s.GrandTotal, s.Discount, s.AmountPaid, s.Status, s.PaymentMode,
-                s.GiftDetailsJson, s.Description, s.Irn, s.IrnAckNo, s.IrnQrData, s.CreatedBy,
-                s.CreatedAt, s.ConvertedFromEstimateId, s.LinkedTaxInvoiceId
-            )).ToList();
+            var deferredLinks = new List<(Sale Entity, Guid LinkedTaxInvoiceId)>();
+            var saleEntities = new List<Sale>(saleDtos.Count);
+            foreach (var s in saleDtos)
+            {
+                var entity = Sale.Rehydrate(
+                    s.Id, s.TenantId, s.BranchId, s.InvoiceNumber, s.InvoiceType, s.SaleDate,
+                    s.CustomerId, s.CustomerName, s.CustomerGstin, s.TotalTaxable, s.TotalCgst,
+                    s.TotalSgst, s.GrandTotal, s.Discount, s.AmountPaid, s.Status, s.PaymentMode,
+                    s.GiftDetailsJson, s.Description, s.Irn, s.IrnAckNo, s.IrnQrData, s.CreatedBy,
+                    s.CreatedAt, s.ConvertedFromEstimateId, linkedTaxInvoiceId: null,
+                    deviceId: s.DeviceId, operationId: s.OperationId);
+                saleEntities.Add(entity);
+                if (s.LinkedTaxInvoiceId.HasValue)
+                {
+                    deferredLinks.Add((entity, s.LinkedTaxInvoiceId.Value));
+                }
+            }
             await _db.Set<Sale>().AddRangeAsync(saleEntities, ct);
+            if (deferredLinks.Count > 0)
+            {
+                // Flush before linking estimates -> converted invoices to break mutual self-FK cycles.
+                await _db.SaveChangesAsync(ct);
+                foreach (var (estimate, linkedId) in deferredLinks)
+                {
+                    estimate.MarkConvertedToTaxInvoice(linkedId);
+                }
+            }
             counts["sales"] = saleEntities.Count;
         }
 
@@ -494,7 +629,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         if (custPaymentDtos.Count > 0)
         {
             var custPaymentEntities = custPaymentDtos.Select(cp => CustomerPayment.Rehydrate(
-                cp.Id, cp.TenantId, cp.SaleId, cp.Amount, cp.PaymentMode, cp.PaymentDate, cp.ReceivedBy, cp.CreatedAt
+                cp.Id, cp.TenantId, cp.SaleId, cp.Amount, cp.PaymentMode, cp.PaymentDate, cp.ReceivedBy, cp.CreatedAt,
+                cp.DeviceId, cp.OperationId
             )).ToList();
             await _db.Set<CustomerPayment>().AddRangeAsync(custPaymentEntities, ct);
             counts["customer_payments"] = custPaymentEntities.Count;
@@ -516,7 +652,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             var supplierTxnEntities = supplierTxnDtos.Select(st => SupplierTransaction.Rehydrate(
                 st.Id, st.TenantId, st.SupplierId, st.BranchId, st.Type, st.Amount,
-                st.PaymentMode, st.ReferenceNo, st.TxnDate, st.Notes, st.CreatedBy, st.CreatedAt
+                st.PaymentMode, st.ReferenceNo, st.TxnDate, st.Notes, st.CreatedBy, st.CreatedAt,
+                st.DeviceId, st.OperationId
             )).ToList();
             await _db.Set<SupplierTransaction>().AddRangeAsync(supplierTxnEntities, ct);
             counts["supplier_transactions"] = supplierTxnEntities.Count;
@@ -539,7 +676,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             var supplierReturnEntities = supplierReturnDtos.Select(sr => SupplierReturn.Rehydrate(
                 sr.Id, sr.TenantId, sr.BranchId, sr.ReturnNumber, sr.ReturnDate,
                 sr.SupplierId, sr.SupplierPhone, sr.SupplierAddress, sr.TotalQty,
-                sr.TotalAmount, sr.SettlementType, sr.Reason, sr.Notes, sr.CreatedBy, sr.CreatedAt
+                sr.TotalAmount, sr.SettlementType, sr.Reason, sr.Notes, sr.CreatedBy, sr.CreatedAt,
+                sr.DeviceId, sr.OperationId
             )).ToList();
             await _db.Set<SupplierReturn>().AddRangeAsync(supplierReturnEntities, ct);
             counts["supplier_returns"] = supplierReturnEntities.Count;
@@ -561,7 +699,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             var expenseEntities = expenseDtos.Select(e => Expense.Rehydrate(
                 e.Id, e.TenantId, e.BranchId, e.Description, e.Amount, e.Category,
-                e.ExpenseDate, e.Notes, e.CreatedBy, e.CreatedAt
+                e.ExpenseDate, e.Notes, e.CreatedBy, e.CreatedAt, e.DeviceId, e.OperationId
             )).ToList();
             await _db.Set<Expense>().AddRangeAsync(expenseEntities, ct);
             counts["expenses"] = expenseEntities.Count;
@@ -583,7 +721,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             var liabilityPaymentEntities = liabilityPaymentDtos.Select(lp => LiabilityPayment.Rehydrate(
                 lp.Id, lp.TenantId, lp.LiabilityId, lp.Amount, lp.PaymentMode,
-                lp.PaymentDate, lp.Notes, lp.CreatedAt
+                lp.PaymentDate, lp.Notes, lp.CreatedAt, lp.DeviceId, lp.OperationId
             )).ToList();
             await _db.Set<LiabilityPayment>().AddRangeAsync(liabilityPaymentEntities, ct);
             counts["liability_payments"] = liabilityPaymentEntities.Count;
@@ -614,6 +752,20 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             }
         }
 
+        // ClientDiagnosticReports (already validated pre-delete)
+        if (diagEntities.Count > 0)
+        {
+            await _db.Set<ClientDiagnosticReport>().AddRangeAsync(diagEntities, ct);
+            counts["client_diagnostic_reports"] = diagEntities.Count;
+        }
+
+        // Snapshot-verified IdempotencyKeys (post-backup keys wiped by delete_tenant_data_for_restore remain absent)
+        if (idempotencyEntities.Count > 0)
+        {
+            await _db.Set<IdempotencyRecord>().AddRangeAsync(idempotencyEntities, ct);
+            counts["idempotency_keys"] = idempotencyEntities.Count;
+        }
+
         // InvoiceSequences (depends on Branches)
         if (sequenceDtos.Count > 0)
         {
@@ -642,5 +794,207 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         if (rawObject is T typed) return typed;
         var json = JsonSerializer.Serialize(rawObject);
         return JsonSerializer.Deserialize<T>(json, JsonOpts);
+    }
+
+    private static bool TryDeserializeTable<T>(object? rawObjectOrArray, out List<T> rows, out string? error)
+    {
+        rows = new List<T>();
+        error = null;
+        if (rawObjectOrArray == null) return true;
+
+        if (rawObjectOrArray is IEnumerable<T?> typedList)
+        {
+            foreach (var item in typedList)
+            {
+                if (item is null)
+                {
+                    error = "idempotency_invalid_payload: Backup idempotency keys cannot contain null entries.";
+                    return false;
+                }
+                rows.Add(item);
+            }
+            return true;
+        }
+
+        try
+        {
+            var json = JsonSerializer.Serialize(rawObjectOrArray);
+            var parsed = JsonSerializer.Deserialize<List<T?>>(json, JsonOpts);
+            if (parsed is null || parsed.Any(item => item is null))
+            {
+                error = "idempotency_invalid_payload: Backup idempotency keys must be a valid non-null array of objects.";
+                return false;
+            }
+            rows = parsed!;
+            return true;
+        }
+        catch (JsonException)
+        {
+            error = "idempotency_invalid_payload: Backup idempotency keys contain malformed row shapes.";
+            return false;
+        }
+    }
+
+    private sealed record RestoredSnapshotIds(
+        HashSet<Guid> Products,
+        Dictionary<long, Guid> AdjustmentProductByMovementId,
+        HashSet<Guid> Purchases,
+        HashSet<Guid> ImportBatches,
+        HashSet<Guid> Transfers,
+        HashSet<Guid> ReceivedTransfers,
+        HashSet<Guid> Sales,
+        HashSet<Guid> VoidedSales,
+        HashSet<Guid> RefundedSales,
+        HashSet<(long MovementId, Guid SaleId)> SaleRefundMovements,
+        HashSet<Guid> RefundLedgerSaleIds,
+        HashSet<Guid> CustomerPayments,
+        HashSet<Guid> SupplierTransactions,
+        HashSet<Guid> SupplierReturns,
+        HashSet<Guid> Expenses,
+        HashSet<Guid> Liabilities,
+        HashSet<Guid> LiabilityPayments,
+        HashSet<Guid> DiagnosticReports);
+
+    private static bool TryParseMovementEffectIds(string? effectRef, out List<long> movementIds)
+    {
+        movementIds = new List<long>();
+        if (string.IsNullOrWhiteSpace(effectRef) || !effectRef.StartsWith("mv:", StringComparison.Ordinal))
+            return false;
+
+        var rawList = effectRef["mv:".Length..];
+        if (string.IsNullOrWhiteSpace(rawList))
+            return false;
+
+        foreach (var part in rawList.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!long.TryParse(part, out var id) || id <= 0)
+                return false;
+            movementIds.Add(id);
+        }
+
+        return movementIds.Count > 0;
+    }
+
+    private static bool ReferencesRestoredSnapshot(IdempotencyRecord record, RestoredSnapshotIds ids)
+    {
+        if (string.IsNullOrWhiteSpace(record.ResponseBodyJson))
+            return false;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(record.ResponseBodyJson);
+            var root = doc.RootElement;
+            var endpoint = record.Endpoint;
+
+            if (endpoint == "expenses.create")
+                return TryReadGuidValue(root, out var expId) && ids.Expenses.Contains(expId);
+
+            if (endpoint == "liabilities.create")
+                return TryReadGuidValue(root, out var liabId) && ids.Liabilities.Contains(liabId);
+
+            if (TryExtractSuffixGuid(endpoint, "liabilities.repayment:", out var repayLiabId))
+                return ids.Liabilities.Contains(repayLiabId) && TryReadGuidValue(root, out var payId) && ids.LiabilityPayments.Contains(payId);
+
+            if (TryExtractSuffixGuid(endpoint, "inventory.adjust:", out var adjProdId))
+            {
+                return ids.Products.Contains(adjProdId)
+                    && TryParseMovementEffectIds(record.EffectRef, out var adjMvIds)
+                    && adjMvIds.All(id => ids.AdjustmentProductByMovementId.TryGetValue(id, out var movedProdId) && movedProdId == adjProdId);
+            }
+
+            if (endpoint == "inventory.transfer_out")
+                return TryReadGuidValue(root, out var trOutId) && ids.Transfers.Contains(trOutId);
+
+            if (TryExtractSuffixGuid(endpoint, "inventory.transfer_receive:", out var trRecvId))
+                return ids.ReceivedTransfers.Contains(trRecvId);
+
+            if (endpoint == "purchases.stock_in")
+                return TryReadGuidProperty(root, "purchaseId", out var purId) && ids.Purchases.Contains(purId);
+
+            if (TryExtractSuffixGuid(endpoint, "imports.supplier_invoice:", out _))
+                return TryReadGuidProperty(root, "importBatchId", out var batchId) && ids.ImportBatches.Contains(batchId);
+
+            if (endpoint == "pos.checkout")
+                return TryReadGuidProperty(root, "saleId", out var saleId) && ids.Sales.Contains(saleId);
+
+            if (TryExtractSuffixGuid(endpoint, "pos.estimate.convert:", out _))
+                return (TryReadGuidProperty(root, "newSaleId", out var convSaleId) || TryReadGuidProperty(root, "saleId", out convSaleId))
+                    && ids.Sales.Contains(convSaleId);
+
+            if (TryExtractSuffixGuid(endpoint, "sales.payment:", out var paySaleId))
+                return ids.Sales.Contains(paySaleId) && TryReadGuidProperty(root, "paymentId", out var cpId) && ids.CustomerPayments.Contains(cpId);
+
+            if (TryExtractSuffixGuid(endpoint, "sales.refund:", out var refSaleId))
+            {
+                return ids.Sales.Contains(refSaleId)
+                    && (ids.RefundedSales.Contains(refSaleId)
+                        || (TryParseMovementEffectIds(record.EffectRef, out var refMvIds)
+                            && refMvIds.All(id => ids.SaleRefundMovements.Contains((id, refSaleId))))
+                        || (string.IsNullOrEmpty(record.EffectRef) && ids.RefundLedgerSaleIds.Contains(refSaleId)));
+            }
+
+            if (TryExtractSuffixGuid(endpoint, "sales.void:", out var voidSaleId))
+                return ids.VoidedSales.Contains(voidSaleId);
+
+            if (TryExtractSuffixGuid(endpoint, "suppliers.return:", out _))
+                return TryReadGuidProperty(root, "returnId", out var retId) && ids.SupplierReturns.Contains(retId);
+
+            if (TryExtractSuffixGuid(endpoint, "suppliers.transaction:", out _))
+                return TryReadGuidValue(root, out var stId) && ids.SupplierTransactions.Contains(stId);
+
+            if (endpoint == "diagnostics.client_errors")
+            {
+                if (!TryReadPropertyIgnoreCase(root, "reportIds", out var arr) || arr.ValueKind != JsonValueKind.Array || arr.GetArrayLength() == 0)
+                    return false;
+                foreach (var item in arr.EnumerateArray())
+                {
+                    if (!TryReadGuidValue(item, out var reportId) || !ids.DiagnosticReports.Contains(reportId))
+                        return false;
+                }
+                return true;
+            }
+
+            return false;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static bool TryExtractSuffixGuid(string endpoint, string prefix, out Guid id)
+    {
+        id = Guid.Empty;
+        if (!endpoint.StartsWith(prefix, StringComparison.Ordinal))
+            return false;
+        return Guid.TryParse(endpoint[prefix.Length..], out id);
+    }
+
+    private static bool TryReadGuidValue(JsonElement el, out Guid id)
+    {
+        id = Guid.Empty;
+        return el.ValueKind == JsonValueKind.String && Guid.TryParse(el.GetString(), out id);
+    }
+
+    private static bool TryReadGuidProperty(JsonElement obj, string propertyName, out Guid id)
+    {
+        id = Guid.Empty;
+        return TryReadPropertyIgnoreCase(obj, propertyName, out var prop) && TryReadGuidValue(prop, out id);
+    }
+
+    private static bool TryReadPropertyIgnoreCase(JsonElement obj, string propertyName, out JsonElement value)
+    {
+        value = default;
+        if (obj.ValueKind != JsonValueKind.Object)
+            return false;
+        foreach (var prop in obj.EnumerateObject())
+        {
+            if (string.Equals(prop.Name, propertyName, StringComparison.OrdinalIgnoreCase))
+            {
+                value = prop.Value;
+                return true;
+            }
+        }
+        return false;
     }
 }

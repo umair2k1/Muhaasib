@@ -7,4 +7,8 @@ public interface IClientRequestContext
 {
     string? DeviceId { get; }
     bool IsOfflineSync { get; }
+    string? OperationId => null;
+    string? AppVersion => null;
+    string? SyncState => null;
+    int? RetryCount => null;
 }

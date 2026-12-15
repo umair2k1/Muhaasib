@@ -15,19 +15,25 @@ public class RecordPaymentHandler : IRequestHandler<RecordPaymentCommand, Record
     private readonly ICustomerLedgerService _ledgerService;
     private readonly IAuditWriter _audit;
     private readonly IBusinessClock _clock;
+    private readonly IClientRequestContext? _clientContext;
+    private readonly IOperationContext? _operationContext;
 
     public RecordPaymentHandler(
         IAppDbContext db,
         IAccessScope scope,
         ICustomerLedgerService ledgerService,
         IAuditWriter audit,
-        IBusinessClock clock)
+        IBusinessClock clock,
+        IClientRequestContext? clientContext = null,
+        IOperationContext? operationContext = null)
     {
         _db = db;
         _scope = scope;
         _ledgerService = ledgerService;
         _audit = audit;
         _clock = clock;
+        _clientContext = clientContext;
+        _operationContext = operationContext;
     }
 
     public async Task<RecordPaymentResult> Handle(RecordPaymentCommand request, CancellationToken ct)
@@ -49,6 +55,8 @@ public class RecordPaymentHandler : IRequestHandler<RecordPaymentCommand, Record
         }
 
         var paymentDate = _clock.BusinessDate;
+        var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
+        var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext) ?? request.IdempotencyKey;
         var payment = CustomerPayment.Create(
             _scope.TenantId,
             sale.Id,
@@ -56,7 +64,9 @@ public class RecordPaymentHandler : IRequestHandler<RecordPaymentCommand, Record
             request.PaymentMode,
             paymentDate,
             _scope.UserId,
-            _clock.UtcNow);
+            _clock.UtcNow,
+            deviceId,
+            operationId);
 
         await _db.Set<CustomerPayment>().AddAsync(payment, ct);
 

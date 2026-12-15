@@ -1,5 +1,6 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.Suppliers.CreateSupplier;
 using Muhaasib.Application.Suppliers.GetSupplierById;
 using Muhaasib.Application.Suppliers.GetSupplierPayable;
@@ -47,7 +48,12 @@ public class SuppliersController : ControllerBase
     }
 
     [HttpPost("{id:guid}/transactions")]
-    public async Task<IActionResult> RecordTransaction(Guid id, [FromBody] RecordSupplierTransactionBody body, CancellationToken ct)
+    public async Task<IActionResult> RecordTransaction(
+        Guid id,
+        [FromBody] RecordSupplierTransactionBody body,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        CancellationToken ct)
     {
         var txnId = await _mediator.Send(new RecordSupplierTransactionCommand(
             id,
@@ -56,7 +62,11 @@ public class SuppliersController : ControllerBase
             body.PaymentMode,
             body.ReferenceNo,
             body.TxnDate,
-            body.Notes), ct);
+            body.Notes)
+        {
+            IdempotencyKey = idempotencyKey
+        }, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
         return Ok(new { id = txnId });
     }
 

@@ -1,5 +1,6 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.Suppliers.CreateReturn;
 
 using Muhaasib.Application.Abstractions;
@@ -17,9 +18,14 @@ public class SupplierReturnsController : ControllerBase
     public SupplierReturnsController(IMediator mediator) => _mediator = mediator;
 
     [HttpPost]
-    public async Task<IActionResult> Create([FromBody] CreateSupplierReturnCommand command, CancellationToken ct)
+    public async Task<IActionResult> Create(
+        [FromBody] CreateSupplierReturnCommand command,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        CancellationToken ct)
     {
-        var result = await _mediator.Send(command, ct);
+        var result = await _mediator.Send(command with { IdempotencyKey = idempotencyKey }, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
         return Ok(result);
     }
 

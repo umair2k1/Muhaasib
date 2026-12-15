@@ -1,5 +1,6 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.FinanceOps.Liabilities.CreateLiability;
 using Muhaasib.Application.FinanceOps.Liabilities.GetLiabilities;
 using Muhaasib.Application.FinanceOps.Liabilities.GetLiabilityById;
@@ -25,9 +26,14 @@ public class LiabilitiesController : ControllerBase
         Ok(await _mediator.Send(new GetLiabilityByIdQuery(id), ct));
 
     [HttpPost]
-    public async Task<IActionResult> Create([FromBody] CreateLiabilityCommand command, CancellationToken ct)
+    public async Task<IActionResult> Create(
+        [FromBody] CreateLiabilityCommand command,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        CancellationToken ct)
     {
-        var id = await _mediator.Send(command, ct);
+        var id = await _mediator.Send(command with { IdempotencyKey = idempotencyKey }, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
         return CreatedAtAction(nameof(GetById), new { id }, new { id });
     }
 
@@ -46,15 +52,24 @@ public class LiabilitiesController : ControllerBase
     }
 
     [HttpPost("{id:guid}/repayments")]
-    public async Task<IActionResult> RecordRepayment(Guid id, [FromBody] RecordRepaymentBody body, CancellationToken ct)
+    public async Task<IActionResult> RecordRepayment(
+        Guid id,
+        [FromBody] RecordRepaymentBody body,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        CancellationToken ct)
     {
         var paymentId = await _mediator.Send(new RecordRepaymentCommand(
             id,
             body.Amount,
             body.PaymentMode,
             body.PaymentDate,
-            body.Notes), ct);
+            body.Notes)
+        {
+            IdempotencyKey = idempotencyKey
+        }, ct);
 
+        this.ApplyIdempotentReplayHeader(replayFlag);
         return Ok(new { id = paymentId });
     }
 }

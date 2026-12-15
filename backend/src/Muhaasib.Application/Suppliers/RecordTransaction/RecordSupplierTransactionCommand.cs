@@ -10,7 +10,10 @@ public record RecordSupplierTransactionCommand(
     string? PaymentMode = null,
     string? ReferenceNo = null,
     DateOnly TxnDate = default,
-    string? Notes = null) : IRequest<Guid>, IRequiresPermission
+    string? Notes = null) : IRequest<Guid>, IRequiresPermission, IIdempotentRequest
 {
     public string RequiredPermission => "purchases:manage";
+    public string? IdempotencyKey { get; init; }
+    public string IdempotencyScope => $"suppliers.transaction:{SupplierId}";
+    public bool IdempotencyRequired => false;
 }

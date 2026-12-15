@@ -9,7 +9,10 @@ public record RefundSaleCommand(
     string Reason,
     decimal RefundAmount,
     Guid? ReturnBranchId = null
-) : IRequest, IHighImpactOperation, ISerializableRequest
+) : IRequest, IHighImpactOperation, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => "sales:refund";
+    public string? IdempotencyKey { get; init; }
+    public string IdempotencyScope => $"sales.refund:{SaleId}";
+    public bool IdempotencyRequired => false;
 }

@@ -119,6 +119,14 @@ public class SaleConfiguration : IEntityTypeConfiguration<Sale>
         builder.Property(s => s.OriginalInvoiceNumber)
             .HasColumnName("original_invoice_number");
 
+        builder.Property(s => s.DeviceId)
+            .HasColumnName("device_id")
+            .HasMaxLength(128);
+
+        builder.Property(s => s.OperationId)
+            .HasColumnName("operation_id")
+            .HasMaxLength(128);
+
         builder.HasOne<Sale>()
             .WithMany()
             .HasForeignKey(s => s.ConvertedFromEstimateId)

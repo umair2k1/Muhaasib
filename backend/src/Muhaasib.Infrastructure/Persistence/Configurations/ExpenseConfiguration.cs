@@ -55,6 +55,14 @@ public class ExpenseConfiguration : IEntityTypeConfiguration<Expense>
             .HasDefaultValueSql("now()")
             .IsRequired();
 
+        builder.Property(e => e.DeviceId)
+            .HasColumnName("device_id")
+            .HasMaxLength(128);
+
+        builder.Property(e => e.OperationId)
+            .HasColumnName("operation_id")
+            .HasMaxLength(128);
+
         builder.HasIndex(e => new { e.TenantId, e.BranchId, e.ExpenseDate })
             .HasDatabaseName("ix_expenses_tenant_branch_date");
 

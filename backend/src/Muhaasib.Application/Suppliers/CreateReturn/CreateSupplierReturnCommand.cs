@@ -18,9 +18,12 @@ public record CreateSupplierReturnCommand(
     string SettlementType,
     string? Reason = null,
     string? Notes = null)
-    : IRequest<CreateSupplierReturnResult>, IRequiresPermission
+    : IRequest<CreateSupplierReturnResult>, IRequiresPermission, IIdempotentRequest
 {
     public string RequiredPermission => "purchases:manage";
+    public string? IdempotencyKey { get; init; }
+    public string IdempotencyScope => $"suppliers.return:{SupplierId}";
+    public bool IdempotencyRequired => false;
 }
 
 public record CreateSupplierReturnResult(Guid ReturnId, string ReturnNumber, decimal TotalAmount);

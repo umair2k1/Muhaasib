@@ -24,6 +24,8 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
     private readonly IInvoiceSequenceAllocator _sequenceAllocator;
     private readonly IAuditWriter _audit;
     private readonly IBusinessClock _clock;
+    private readonly IClientRequestContext? _clientContext;
+    private readonly IOperationContext? _operationContext;
 
     public CheckoutHandler(
         IAppDbContext db,
@@ -35,7 +37,9 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         CreditLimitChecker creditLimitChecker,
         IInvoiceSequenceAllocator sequenceAllocator,
         IAuditWriter audit,
-        IBusinessClock clock)
+        IBusinessClock clock,
+        IClientRequestContext? clientContext = null,
+        IOperationContext? operationContext = null)
     {
         _db = db;
         _scope = scope;
@@ -47,6 +51,8 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         _sequenceAllocator = sequenceAllocator;
         _audit = audit;
         _clock = clock;
+        _clientContext = clientContext;
+        _operationContext = operationContext;
     }
 
     public async Task<CheckoutResult> Handle(CheckoutCommand request, CancellationToken ct)
@@ -110,17 +116,20 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
             }
         }
 
+        var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
+        var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext) ?? request.IdempotencyKey;
+
         var placeholderInvoice = Guid.NewGuid().ToString("N");
         var isTaxInvoice = string.IsNullOrWhiteSpace(request.InvoiceType) || request.InvoiceType.Equals(InvoiceType.TaxInvoice, StringComparison.OrdinalIgnoreCase);
         var sale = isTaxInvoice
             ? Sale.CreateTaxInvoice(
                 _scope.TenantId, branchId, placeholderInvoice, saleDate, customerId, customerName, customerGstin,
                 totalTaxable, totalCgst, totalSgst, grandTotal, request.InvoiceDiscount, 0m,
-                null, null, request.Description, _scope.UserId, saleDate)
+                null, null, request.Description, _scope.UserId, saleDate, deviceId, operationId)
             : Sale.CreateEstimate(
                 _scope.TenantId, branchId, placeholderInvoice, saleDate, customerId, customerName, customerGstin,
                 totalTaxable, totalCgst, totalSgst, grandTotal, request.InvoiceDiscount, 0m,
-                null, null, request.Description, _scope.UserId, saleDate);
+                null, null, request.Description, _scope.UserId, saleDate, deviceId, operationId);
 
         await _db.Set<Sale>().AddAsync(sale, ct);
         // Corrected ordering (fixes Guid.Empty issue):
@@ -158,7 +167,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
 
         // Step 8: Payments & ledger
         var (payments, totalPaid) = PaymentComposer.Compose(
-            _scope.TenantId, sale.Id, request.Payments, businessDate, _scope.UserId);
+            _scope.TenantId, sale.Id, request.Payments, businessDate, _scope.UserId, deviceId, operationId);
 
         foreach (var payment in payments)
         {

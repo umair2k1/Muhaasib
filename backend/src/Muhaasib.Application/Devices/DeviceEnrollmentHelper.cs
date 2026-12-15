@@ -72,7 +72,8 @@ internal static class DeviceEnrollmentHelper
         CancellationToken ct,
         IMemoryCache? cache = null,
         DeviceStatusCacheCoordinator? deviceCoordinator = null,
-        TransactionPostCommitContext? postCommit = null)
+        TransactionPostCommitContext? postCommit = null,
+        string? operationId = null)
     {
         var existing = await db.Set<Device>().IgnoreQueryFilters()
             .FirstOrDefaultAsync(d => d.TenantId == user.TenantId && d.DeviceId == deviceId, ct);
@@ -110,7 +111,9 @@ internal static class DeviceEnrollmentHelper
                             ApprovedAt = now,
                             Bootstrap = true
                         }),
-                        occurredAt: now), ct);
+                        occurredAt: now,
+                        deviceId: existing.DeviceId,
+                        operationId: operationId), ct);
                     return (existing, true);
                 }
             }
@@ -136,7 +139,9 @@ internal static class DeviceEnrollmentHelper
                         RequestedByUserId = user.Id,
                         RequestedAt = now
                     }),
-                    occurredAt: now), ct);
+                    occurredAt: now,
+                    deviceId: existing.DeviceId,
+                    operationId: operationId), ct);
                 return (existing, true);
             }
 
@@ -175,7 +180,9 @@ internal static class DeviceEnrollmentHelper
                     ApprovedAt = now,
                     Bootstrap = true
                 }),
-                occurredAt: now), ct);
+                occurredAt: now,
+                deviceId: bootstrap.DeviceId,
+                operationId: operationId), ct);
             return (bootstrap, true);
         }
 
@@ -199,7 +206,9 @@ internal static class DeviceEnrollmentHelper
                 RequestedByUserId = user.Id,
                 RequestedAt = now
             }),
-            occurredAt: now), ct);
+            occurredAt: now,
+            deviceId: pending.DeviceId,
+            operationId: operationId), ct);
         return (pending, true);
     }
 }

@@ -3,7 +3,7 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO storeos_app;
 DO $$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['audit_log','customer_ledger_entries','supplier_ledger_entries',
+  FOREACH t IN ARRAY ARRAY['audit_log','client_diagnostic_reports','customer_ledger_entries','supplier_ledger_entries',
       'inventory_movements','customer_payments','liability_payments'] LOOP
     IF to_regclass('public.' || t) IS NOT NULL THEN
       EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON public.%I FROM storeos_app', t);
@@ -56,6 +56,8 @@ BEGIN
     DELETE FROM public.settings WHERE tenant_id = p_tenant_id;
     DELETE FROM public.branches WHERE tenant_id = p_tenant_id;
     DELETE FROM public.location_types WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.client_diagnostic_reports WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.idempotency_keys WHERE tenant_id = p_tenant_id AND endpoint <> 'tenant.import';
 END;
 $$;
 

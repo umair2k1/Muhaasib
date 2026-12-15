@@ -12,11 +12,19 @@ public sealed class IdempotencyBehavior<TRequest, TResponse> : IPipelineBehavior
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly IIdempotencyStore _store;
     private readonly IdempotencyReplayFlag _flag;
+    private readonly IOperationContext? _operationContext;
+    private readonly IBranchContext? _branchContext;
 
-    public IdempotencyBehavior(IIdempotencyStore store, IdempotencyReplayFlag flag)
+    public IdempotencyBehavior(
+        IIdempotencyStore store,
+        IdempotencyReplayFlag flag,
+        IOperationContext? operationContext = null,
+        IBranchContext? branchContext = null)
     {
         _store = store;
         _flag = flag;
+        _operationContext = operationContext;
+        _branchContext = branchContext;
     }
 
     public async Task<TResponse> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken ct)
@@ -33,8 +41,30 @@ public sealed class IdempotencyBehavior<TRequest, TResponse> : IPipelineBehavior
         if (!Guid.TryParse(idem.IdempotencyKey, out _))
             throw new DomainException("idempotency_key_invalid", "Idempotency-Key must be a UUID.");
 
-        var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request, Json)));
-        var begin = await _store.BeginAsync(idem.IdempotencyKey, idem.IdempotencyScope, hash, ct);
+        if (_operationContext is not null && string.IsNullOrWhiteSpace(_operationContext.OperationId))
+        {
+            _operationContext.OperationId = RequestAttribution.Normalize(idem.IdempotencyKey);
+        }
+
+        var operationId = RequestAttribution.Normalize(_operationContext?.OperationId)
+            ?? RequestAttribution.Normalize(idem.IdempotencyKey);
+        var currentBranchId = _branchContext?.CurrentBranchId;
+        var legacyHashPayload = JsonSerializer.SerializeToUtf8Bytes(request, Json);
+        var legacyHash = Convert.ToHexString(SHA256.HashData(legacyHashPayload));
+        // Tenant-wide imports replace the whole business regardless of active branch context.
+        var isTenantWide = string.Equals(idem.IdempotencyScope, "tenant.import", StringComparison.Ordinal);
+        var scopedPayload = isTenantWide
+            ? legacyHashPayload
+            : JsonSerializer.SerializeToUtf8Bytes(new { Request = request, BranchId = currentBranchId }, Json);
+        var scopedHash = Convert.ToHexString(SHA256.HashData(scopedPayload));
+        var begin = await _store.BeginAsync(
+            idem.IdempotencyKey,
+            idem.IdempotencyScope,
+            scopedHash,
+            ct,
+            legacyHash,
+            currentBranchId,
+            operationId);
 
         switch (begin.Outcome)
         {

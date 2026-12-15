@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Platform;
 using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Identity;
@@ -14,19 +15,22 @@ public class RefreshHandler : IRequestHandler<RefreshCommand, RefreshResult>
     private readonly IJwtTokenService _jwt;
     private readonly IBusinessClock _clock;
     private readonly IClientRequestContext? _clientContext;
+    private readonly IAuditWriter? _audit;
 
     public RefreshHandler(
         IAppDbContext db,
         IRefreshTokenService refreshTokenService,
         IJwtTokenService jwt,
         IBusinessClock clock,
-        IClientRequestContext? clientContext = null)
+        IClientRequestContext? clientContext = null,
+        IAuditWriter? audit = null)
     {
         _db = db;
         _refreshTokenService = refreshTokenService;
         _jwt = jwt;
         _clock = clock;
         _clientContext = clientContext;
+        _audit = audit;
     }
 
     public async Task<RefreshResult> Handle(RefreshCommand request, CancellationToken ct)
@@ -73,6 +77,19 @@ public class RefreshHandler : IRequestHandler<RefreshCommand, RefreshResult>
                 .Where(t => t.FamilyId == token.FamilyId).ToListAsync(ct);
             foreach (var t in family) t.Revoke();
             user.BumpTokenVersion();
+            if (_audit is not null)
+            {
+                await _audit.WriteForActorAsync(
+                    user.TenantId,
+                    branchId: null,
+                    user.Id,
+                    token.DeviceId,
+                    "auth.refresh.reuse_detected",
+                    "User",
+                    user.Id.ToString(),
+                    new { token.FamilyId, token.DeviceId, ReuseDetected = true },
+                    ct);
+            }
             await _db.SaveChangesAsync(ct);
 
             return new RefreshResult(
@@ -101,6 +118,19 @@ public class RefreshHandler : IRequestHandler<RefreshCommand, RefreshResult>
         var (newRawToken, newRecord) = await _refreshTokenService.IssueAsync(user.TenantId, user.Id, token.FamilyId, ct, token.DeviceId);
         await _db.SaveChangesAsync(ct); // ensure newRecord has its Id assigned before linking
         token.RotateTo(newRecord.Id);
+        if (_audit is not null)
+        {
+            await _audit.WriteForActorAsync(
+                user.TenantId,
+                branchId: null,
+                user.Id,
+                token.DeviceId,
+                "auth.refresh",
+                "User",
+                user.Id.ToString(),
+                new { token.FamilyId, token.DeviceId },
+                ct);
+        }
         await _db.SaveChangesAsync(ct);
 
         var (accessToken, expiresAt) = _jwt.IssueAccessToken(

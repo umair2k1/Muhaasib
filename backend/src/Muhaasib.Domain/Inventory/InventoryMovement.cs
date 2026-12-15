@@ -16,11 +16,14 @@ public class InventoryMovement
     public string RefId { get; private set; } = default!;
     public DateTimeOffset CreatedAt { get; private set; }
     public Guid? CreatedBy { get; private set; }
+    public string? DeviceId { get; private set; }
+    public string? OperationId { get; private set; }
 
     private InventoryMovement() { }
 
     public static InventoryMovement Create(Guid tenantId, Guid branchId, Guid productId, Guid? imeiId,
-        string movementType, int qtyDelta, decimal unitCost, string refType, string refId, Guid? createdBy, DateTimeOffset? createdAt = null)
+        string movementType, int qtyDelta, decimal unitCost, string refType, string refId, Guid? createdBy,
+        DateTimeOffset? createdAt = null, string? deviceId = null, string? operationId = null)
     {
         if (!Muhaasib.Domain.Inventory.MovementType.All.Contains(movementType))
             throw new DomainValidationException("invalid_movement_type", $"Unknown movement type '{movementType}'.");
@@ -40,14 +43,16 @@ public class InventoryMovement
             RefType = refType,
             RefId = refId,
             CreatedBy = createdBy,
-            CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow()
+            CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow(),
+            DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
+            OperationId = Common.AttributionNormalizer.Normalize(operationId)
         };
     }
 
     public static InventoryMovement Rehydrate(
         long id, Guid tenantId, Guid branchId, Guid productId, Guid? imeiId,
         string movementType, int qtyDelta, decimal unitCost, string refType, string refId,
-        DateTimeOffset createdAt, Guid? createdBy)
+        DateTimeOffset createdAt, Guid? createdBy, string? deviceId = null, string? operationId = null)
     {
         return new InventoryMovement
         {
@@ -62,7 +67,9 @@ public class InventoryMovement
             RefType = refType,
             RefId = refId,
             CreatedBy = createdBy,
-            CreatedAt = createdAt
+            CreatedAt = createdAt,
+            DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
+            OperationId = Common.AttributionNormalizer.Normalize(operationId)
         };
     }
 }

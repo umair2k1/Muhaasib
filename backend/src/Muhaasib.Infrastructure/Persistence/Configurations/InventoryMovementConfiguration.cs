@@ -62,6 +62,14 @@ public class InventoryMovementConfiguration : IEntityTypeConfiguration<Inventory
         builder.Property(im => im.CreatedBy)
             .HasColumnName("created_by");
 
+        builder.Property(im => im.DeviceId)
+            .HasColumnName("device_id")
+            .HasMaxLength(128);
+
+        builder.Property(im => im.OperationId)
+            .HasColumnName("operation_id")
+            .HasMaxLength(128);
+
         builder.HasIndex(im => new { im.TenantId, im.BranchId, im.ProductId })
             .HasDatabaseName("ix_movements_tenant_branch_product");
 

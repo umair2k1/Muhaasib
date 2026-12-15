@@ -11,15 +11,21 @@ public class RecordRepaymentHandler : IRequestHandler<RecordRepaymentCommand, Gu
     private readonly IAppDbContext _db;
     private readonly IAccessScope _scope;
     private readonly ILiabilityBalanceService _balanceService;
+    private readonly IClientRequestContext? _clientContext;
+    private readonly IOperationContext? _operationContext;
 
     public RecordRepaymentHandler(
         IAppDbContext db,
         IAccessScope scope,
-        ILiabilityBalanceService balanceService)
+        ILiabilityBalanceService balanceService,
+        IClientRequestContext? clientContext = null,
+        IOperationContext? operationContext = null)
     {
         _db = db;
         _scope = scope;
         _balanceService = balanceService;
+        _clientContext = clientContext;
+        _operationContext = operationContext;
     }
 
     public async Task<Guid> Handle(RecordRepaymentCommand request, CancellationToken ct)
@@ -38,13 +44,18 @@ public class RecordRepaymentHandler : IRequestHandler<RecordRepaymentCommand, Gu
                 $"Repayment amount {request.Amount} exceeds current balance {currentBalance}.");
         }
 
+        var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
+        var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext);
+
         var payment = LiabilityPayment.Create(
             _scope.TenantId,
             request.LiabilityId,
             request.Amount,
             request.PaymentMode,
             request.PaymentDate,
-            request.Notes);
+            request.Notes,
+            deviceId: deviceId,
+            operationId: operationId);
 
         await _db.Set<LiabilityPayment>().AddAsync(payment, ct);
         await _db.SaveChangesAsync(ct);
