@@ -57,6 +57,26 @@ public class LogRedactorTests
     }
 
     [Fact]
+    public void RedactText_RedactsUnterminatedQuotedCredentialsCompletely_AndIsIdempotent()
+    {
+        const string unclosedDouble = "token=\"alpha bravo charlie";
+        const string unclosedSingle = "password='sec\\'ret bravo charlie";
+
+        var r1 = LogRedactor.RedactText(unclosedDouble);
+        var r2 = LogRedactor.RedactText(unclosedSingle);
+
+        r1.Should().Be("token=[REDACTED]");
+        r2.Should().Be("password=[REDACTED]");
+
+        const string repeated = "token=abc end {\"password\":\"sec\"} Authorization: Bearer xyz123456";
+        var once = LogRedactor.RedactText(repeated);
+        var twice = LogRedactor.RedactText(once);
+
+        once.Should().Be("token=[REDACTED] end {\"password\":\"[REDACTED]\"} Authorization:[REDACTED] [REDACTED]");
+        twice.Should().Be(once);
+    }
+
+    [Fact]
     public void RedactJson_RedactsSensitiveKeysNestedAndRemovesNullChars()
     {
         const string json = "{\"user\":\"alice\",\"password\":\"hunter2\",\"nested\":{\"refreshToken\":\"rt_12345\",\"note\":\"ok\\u0000text\"}}";

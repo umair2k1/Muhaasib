@@ -92,4 +92,31 @@ public class ClientDiagnosticReportTests
         blankCatAct.Should().Throw<DomainValidationException>()
             .Which.Code.Should().Be("diagnostic_category_required");
     }
+
+    [Fact]
+    public void Rehydrate_IsIdempotentWithRedactText_AtMessageLengthLimit()
+    {
+        var now = new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.Zero);
+        // "token=abc " (10) -> "token=[REDACTED] " (17) + 1982 'x' + 'Z' == 2000 chars exactly
+        var message = "token=abc " + new string('x', 1982) + "Z";
+
+        var created = ClientDiagnosticReport.Create(
+            Guid.NewGuid(), null, null, "dev-1", null, null,
+            "Error", "Sync", "POS", "token=act_secret end", null, null,
+            message, "token=stack_secret end", null, 0, null, now, now);
+
+        created.Message.Should().HaveLength(2000);
+        created.Message.Should().EndWith("Z");
+
+        var rehydrated = ClientDiagnosticReport.Rehydrate(
+            created.Id, created.TenantId, created.BranchId, created.UserId, created.DeviceId,
+            created.CorrelationId, created.OperationId, created.Severity, created.Category,
+            created.Module, created.Action, created.AppVersion, created.ErrorCode,
+            created.Message, created.StackTrace, created.SyncState, created.RetryCount,
+            created.MetadataJson, created.OccurredAt, created.UploadedAt);
+
+        rehydrated.Message.Should().Be(created.Message);
+        rehydrated.StackTrace.Should().Be(created.StackTrace);
+        rehydrated.Action.Should().Be(created.Action);
+    }
 }

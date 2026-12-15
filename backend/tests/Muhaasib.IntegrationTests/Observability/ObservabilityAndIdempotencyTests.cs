@@ -1159,6 +1159,150 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task BackupRestore_RejectsMalformedIdempotencyKeysPreDelete_AndHandlesLegacyOmittedAndOperationEvidence()
+    {
+        // 1. Create an active sale + estimate conversion + un-reconciled product/sale controls
+        var estReq = new HttpRequestMessage(HttpMethod.Post, "/api/pos/estimate")
+        {
+            Content = JsonContent.Create(new
+            {
+                lines = new[] { new CheckoutCartLine(_productAId, 1, null, false, null) },
+                customerId = (Guid?)null,
+                walkInCustomerName = "Est Cust",
+                invoiceDiscount = 0m,
+                payments = Array.Empty<CheckoutPayment>(),
+                description = (string?)null
+            })
+        };
+        estReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", IssueToken());
+        estReq.Headers.Add("X-Branch-Id", _branchA1Id.ToString());
+        estReq.Headers.Add("X-Device-Id", DeviceA);
+        var estResp = await _client.SendAsync(estReq);
+        estResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var estId = (await estResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("saleId").GetGuid();
+
+        var convKey = Guid.NewGuid().ToString();
+        var convBody = new { payments = new[] { new CheckoutPayment(PaymentMode.Cash, 2200m) } };
+        Guid convertedSaleId;
+        using (var cReq = NewAuthedRequest(HttpMethod.Post, $"/api/pos/estimate/{estId}/convert", convBody, convKey))
+        {
+            var cResp = await _client.SendAsync(cReq);
+            cResp.StatusCode.Should().Be(HttpStatusCode.Created);
+            convertedSaleId = (await cResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("saleId").GetGuid();
+        }
+
+        // Export v2 backup containing the converted sale & replay key
+        TenantBackupDto backupWithKeys;
+        using (var expReq = NewAuthedRequest(HttpMethod.Post, "/api/tenant/export"))
+        {
+            var expResp = await _client.SendAsync(expReq);
+            expResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            backupWithKeys = (await expResp.Content.ReadFromJsonAsync<TenantBackupDto>())!;
+        }
+
+        // 2. Malformed idempotencyKeys ([null]) returns 400 BEFORE deleting existing data
+        var malformedBackup = backupWithKeys with { IdempotencyKeys = new object[] { null! } };
+        using (var badReq = NewAuthedRequest(HttpMethod.Post, "/api/tenant/import", malformedBackup, Guid.NewGuid().ToString()))
+        {
+            var badResp = await _client.SendAsync(badReq);
+            badResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            var badRes = await badResp.Content.ReadFromJsonAsync<ImportResultDto>();
+            badRes!.Success.Should().BeFalse();
+        }
+
+        // 3. Inject unverified inventory.adjust (wrong operationId) and sales.refund (active sale with no refund evidence)
+        var ghostAdjKey = Guid.NewGuid().ToString();
+        var ghostRefundKey = Guid.NewGuid().ToString();
+        var backupWithGhostKeys = backupWithKeys with
+        {
+            IdempotencyKeys = (backupWithKeys.IdempotencyKeys ?? Array.Empty<object>())
+                .Append(new BackupIdempotencyKeyDto(_tenantAId, _userAId, ghostAdjKey, $"inventory.adjust:{_productAId}", "H1", 200, "{\"newStockQty\":99}", DateTimeOffset.UtcNow))
+                .Append(new BackupIdempotencyKeyDto(_tenantAId, _userAId, ghostRefundKey, $"sales.refund:{convertedSaleId}", "H2", 200, "{}", DateTimeOffset.UtcNow))
+                .ToArray()
+        };
+
+        using (var goodReq = NewAuthedRequest(HttpMethod.Post, "/api/tenant/import", backupWithGhostKeys, Guid.NewGuid().ToString()))
+        {
+            var goodResp = await _client.SendAsync(goodReq);
+            goodResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+        await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
+        {
+            (await db.IdempotencyRecords.IgnoreQueryFilters().AnyAsync(ik => ik.TenantId == _tenantAId && ik.Key == convKey))
+                .Should().BeTrue("pos.estimate.convert uses newSaleId and convertedSaleId exists in snapshot");
+            (await db.IdempotencyRecords.IgnoreQueryFilters().AnyAsync(ik => ik.TenantId == _tenantAId && ik.Key == ghostAdjKey))
+                .Should().BeFalse("inventory.adjust without matching adjustment movement operation must not be restored");
+            (await db.IdempotencyRecords.IgnoreQueryFilters().AnyAsync(ik => ik.TenantId == _tenantAId && ik.Key == ghostRefundKey))
+                .Should().BeFalse("sales.refund without refund evidence must not be restored");
+        }
+
+        // 4. Pre-upgrade v2 backup omitting idempotencyKeys (null) preserves eligible live replay keys (convKey) while dropping post-backup ones
+        var postExpKey = Guid.NewGuid().ToString();
+        using (var postReq = NewAuthedRequest(HttpMethod.Post, "/api/expenses",
+            new CreateExpenseCommand("Post-Backup", 50m, "Misc", new DateOnly(2026, 12, 15)), postExpKey))
+        {
+            (await _client.SendAsync(postReq)).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        var omittedKeysBackup = backupWithKeys with { ClientDiagnosticReports = null, IdempotencyKeys = null };
+        var legacyImportKey = Guid.NewGuid().ToString();
+        using (var legacyImpReq = NewAuthedRequest(HttpMethod.Post, "/api/tenant/import", omittedKeysBackup, legacyImportKey))
+        {
+            var resp = await _client.SendAsync(legacyImpReq);
+            resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
+        {
+            (await db.IdempotencyRecords.IgnoreQueryFilters().AnyAsync(ik => ik.TenantId == _tenantAId && ik.Key == convKey))
+                .Should().BeTrue("omitted IdempotencyKeys (pre-upgrade backup) must preserve eligible live keys");
+            (await db.IdempotencyRecords.IgnoreQueryFilters().AnyAsync(ik => ik.TenantId == _tenantAId && ik.Key == postExpKey))
+                .Should().BeFalse("post-backup keys must not survive pre-upgrade restore");
+        }
+
+        // Verify legacy tenant.import key replay works even when ClientDiagnosticReports/IdempotencyKeys are null (omitted in pre-upgrade payload)
+        var legacyImportCmd = new ImportTenantDataCommand(omittedKeysBackup) { IdempotencyKey = legacyImportKey };
+        var preUpgradeImportHash = Convert.ToHexString(SHA256.HashData(
+            JsonSerializer.SerializeToUtf8Bytes(legacyImportCmd, new JsonSerializerOptions(JsonSerializerDefaults.Web))));
+        await using (var conn = new NpgsqlConnection(_fixture.OwnerConnectionString))
+        {
+            await conn.OpenAsync();
+            await using var cmd = new NpgsqlCommand(
+                "UPDATE idempotency_keys SET request_hash = @h WHERE tenant_id = @t AND user_id = @u AND endpoint = 'tenant.import' AND key = @k;",
+                conn);
+            cmd.Parameters.AddWithValue("h", preUpgradeImportHash);
+            cmd.Parameters.AddWithValue("t", _tenantAId);
+            cmd.Parameters.AddWithValue("u", _userAId);
+            cmd.Parameters.AddWithValue("k", legacyImportKey);
+            (await cmd.ExecuteNonQueryAsync()).Should().Be(1);
+        }
+
+        using (var retryImportReq = NewAuthedRequest(HttpMethod.Post, "/api/tenant/import", omittedKeysBackup, legacyImportKey))
+        {
+            var retryResp = await _client.SendAsync(retryImportReq);
+            retryResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            retryResp.Headers.Contains("Idempotency-Replayed").Should().BeTrue();
+        }
+
+        // 5. Explicit empty IdempotencyKeys ([]) must clear replay keys rather than preserving live ones
+        var emptyKeysBackup = backupWithKeys with { IdempotencyKeys = Array.Empty<object>() };
+        using (var emptyImpReq = NewAuthedRequest(HttpMethod.Post, "/api/tenant/import", emptyKeysBackup, Guid.NewGuid().ToString()))
+        {
+            (await _client.SendAsync(emptyImpReq)).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
+        {
+            (await db.IdempotencyRecords.IgnoreQueryFilters().AnyAsync(ik => ik.TenantId == _tenantAId && ik.Key == convKey))
+                .Should().BeFalse("explicit empty IdempotencyKeys must clear replay keys");
+        }
+    }
+
     private sealed class CapturingJsonSink : ILogEventSink
     {
         private readonly StructuredJsonLogFormatter _formatter;

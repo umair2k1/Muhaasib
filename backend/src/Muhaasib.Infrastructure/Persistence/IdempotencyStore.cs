@@ -99,9 +99,14 @@ public class IdempotencyStore : IIdempotencyStore
             if (Guid.TryParse(scope["sales.payment:".Length..], out var parsed))
                 saleId = parsed;
         }
-        else if (scope == "pos.checkout" || scope.StartsWith("pos.estimate.convert:", StringComparison.Ordinal))
+        else if (scope == "pos.checkout")
         {
-            saleId = TryReadSaleIdFromResponse(responseBodyJson);
+            saleId = TryReadGuidProperty(responseBodyJson, "saleId");
+        }
+        else if (scope.StartsWith("pos.estimate.convert:", StringComparison.Ordinal))
+        {
+            saleId = TryReadGuidProperty(responseBodyJson, "newSaleId")
+                ?? TryReadGuidProperty(responseBodyJson, "saleId");
         }
         else
         {
@@ -121,7 +126,7 @@ public class IdempotencyStore : IIdempotencyStore
             && (currentBranchId is null || b == currentBranchId.Value);
     }
 
-    private static Guid? TryReadSaleIdFromResponse(string responseBodyJson)
+    private static Guid? TryReadGuidProperty(string responseBodyJson, string propertyName)
     {
         try
         {
@@ -130,11 +135,11 @@ public class IdempotencyStore : IIdempotencyStore
                 return null;
             foreach (var prop in doc.RootElement.EnumerateObject())
             {
-                if (string.Equals(prop.Name, "saleId", StringComparison.OrdinalIgnoreCase)
+                if (string.Equals(prop.Name, propertyName, StringComparison.OrdinalIgnoreCase)
                     && prop.Value.ValueKind == JsonValueKind.String
-                    && Guid.TryParse(prop.Value.GetString(), out var saleId))
+                    && Guid.TryParse(prop.Value.GetString(), out var id))
                 {
-                    return saleId;
+                    return id;
                 }
             }
             return null;

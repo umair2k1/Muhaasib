@@ -40,7 +40,7 @@ public static partial class LogRedactor
     [GeneratedRegex(@"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9\-._~+/=]{6,}")]
     private static partial Regex AuthSchemePattern();
 
-    [GeneratedRegex(@"(?i)\b(password|passwd|pwd|secret|token|refresh_token|refreshToken|access_token|accessToken|api_key|apiKey|signing_key|signingKey|encryption_key|encryptionKey|private_key|privateKey|card_number|cardNumber|cvv|cvc|jwt|bearer|authorization|cookie|pin)([""']?)\s*([=:])\s*(?:""(?:\\.|[^""\\])*""|'(?:\\.|[^'\\])*'|[^\s,;}\]]+)")]
+    [GeneratedRegex(@"(?i)\b(password|passwd|pwd|secret|token|refresh_token|refreshToken|access_token|accessToken|api_key|apiKey|signing_key|signingKey|encryption_key|encryptionKey|private_key|privateKey|card_number|cardNumber|cvv|cvc|jwt|bearer|authorization|cookie|pin)([""']?)\s*([=:])\s*(?:""(?:\\.|[^""\\])*(?:""|$)|'(?:\\.|[^'\\])*(?:'|$)|\[REDACTED\]|[^\s,;}\]]+)")]
     private static partial Regex KeyValueSecretPattern();
 
     [GeneratedRegex(@"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")]
