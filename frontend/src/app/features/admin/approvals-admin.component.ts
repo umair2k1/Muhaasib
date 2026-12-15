@@ -109,8 +109,15 @@ export class ApprovalsAdminComponent implements OnInit {
         this.approvalsClient.list(decision, undefined, branchId, this.currentPage(), this.pageSize)
       );
       if (reqId !== this.loadRequestSeq) return;
+      const total = result.totalCount ?? 0;
+      const lastValidPage = Math.max(1, Math.ceil(total / this.pageSize));
+      if (this.currentPage() > lastValidPage) {
+        this.currentPage.set(lastValidPage);
+        await this.loadApprovals();
+        return;
+      }
       this.approvals.set(result.items ?? []);
-      this.totalCount.set(result.totalCount ?? 0);
+      this.totalCount.set(total);
     } catch (err: unknown) {
       if (reqId !== this.loadRequestSeq) return;
       const msg = err instanceof Error ? err.message : 'Failed to load approval requests.';

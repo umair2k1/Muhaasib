@@ -128,5 +128,18 @@ public class ApprovalRequestTests
             "Discount", null, ApprovalDecision.Cancelled, Guid.NewGuid(), "dev-2", requestedAt.AddMinutes(1), "cancel");
         cancelledWithApprover.Should().Throw<DomainValidationException>()
             .Where(e => e.Code == "invalid_approval_record");
+
+        var lowercaseApprovedWithoutApprover = () => ApprovalRequest.Rehydrate(
+            Guid.NewGuid(), Guid.NewGuid(), null, ApprovalOperationTypes.ExcessDiscount,
+            "Sale", "INV-004", requesterId, "dev-1", requestedAt, 100m, 50m,
+            "Discount", null, "approved", null, "dev-2", requestedAt.AddMinutes(1), "ok");
+        lowercaseApprovedWithoutApprover.Should().Throw<DomainValidationException>()
+            .Where(e => e.Code == "invalid_approval_record");
+
+        var lowercaseValid = ApprovalRequest.Rehydrate(
+            Guid.NewGuid(), Guid.NewGuid(), null, ApprovalOperationTypes.ExcessDiscount,
+            "Sale", "INV-005", requesterId, "dev-1", requestedAt, 100m, 50m,
+            "Discount", null, "approved", Guid.NewGuid(), "dev-2", requestedAt.AddMinutes(1), "ok");
+        lowercaseValid.Decision.Should().Be(ApprovalDecision.Approved);
     }
 }

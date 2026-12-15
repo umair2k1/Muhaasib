@@ -329,6 +329,20 @@ public class LocationTypesAndNonShopTests : IAsyncLifetime
         (await txToCashResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
             .Should().Be("non_inventory_location_not_allowed");
 
+        // Retail POS checkout on CashCounter (maintainsCashBalance=true, holdsInventory=false) is also rejected upfront with non_inventory_location_not_allowed
+        var checkoutCashOnlyReq = new HttpRequestMessage(HttpMethod.Post, "/api/pos/checkout");
+        checkoutCashOnlyReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        checkoutCashOnlyReq.Headers.Add(BranchContextMiddleware.HeaderName, cc1Id.ToString());
+        checkoutCashOnlyReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        checkoutCashOnlyReq.Content = JsonContent.Create(new CheckoutCommand(
+            new[] { new CheckoutCartLine(_productId, 1, null, false, null) },
+            null, "Walk-in", 0m, "TaxInvoice",
+            new[] { new CheckoutPayment("Cash", 1500m) }, null));
+        var checkoutCashOnlyResp = await _client.SendAsync(checkoutCashOnlyReq);
+        checkoutCashOnlyResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await checkoutCashOnlyResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("non_inventory_location_not_allowed");
+
         // 4. Disabling HoldsInventory fails with 422 location_holds_inventory_in_use while stock or pending transfers exist
         var annexTypeReq = new HttpRequestMessage(HttpMethod.Post, "/api/location-types");
         annexTypeReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -402,7 +416,7 @@ public class LocationTypesAndNonShopTests : IAsyncLifetime
         (await disableDuringTransferResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
             .Should().Be("location_holds_inventory_in_use");
 
-        // 5. Deactivate custom type, then edit branch profile with the same unchanged type -> succeeds cleanly
+        // 5. Deactivate custom type, verify it is inactive, then edit branch profile with the same unchanged type and read back updated state
         var deactivateTypeReq = new HttpRequestMessage(HttpMethod.Put, $"/api/location-types/{annexTypeId}");
         deactivateTypeReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         deactivateTypeReq.Content = JsonContent.Create(new
@@ -414,6 +428,14 @@ public class LocationTypesAndNonShopTests : IAsyncLifetime
         });
         (await _client.SendAsync(deactivateTypeReq)).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
+        var typesAfterDeactivateResp = await _client.SendAsync(new HttpRequestMessage(HttpMethod.Get, "/api/location-types?includeInactive=true")
+        {
+            Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) }
+        });
+        typesAfterDeactivateResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var allTypes = await typesAfterDeactivateResp.Content.ReadFromJsonAsync<List<LocationTypeDto>>();
+        allTypes!.First(x => x.Id == annexTypeId).IsActive.Should().BeFalse();
+
         var editBranchSameInactiveTypeReq = new HttpRequestMessage(HttpMethod.Patch, $"/api/branches/{an1Id}");
         editBranchSameInactiveTypeReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         editBranchSameInactiveTypeReq.Content = JsonContent.Create(new
@@ -423,6 +445,31 @@ public class LocationTypesAndNonShopTests : IAsyncLifetime
             locationTypeId = annexTypeId
         });
         (await _client.SendAsync(editBranchSameInactiveTypeReq)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var getAn1Resp = await _client.SendAsync(new HttpRequestMessage(HttpMethod.Get, $"/api/branches/{an1Id}")
+        {
+            Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) }
+        });
+        getAn1Resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var updatedAn1 = await getAn1Resp.Content.ReadFromJsonAsync<BranchDto>();
+        updatedAn1!.Name.Should().Be("Annex 1 Renamed");
+        updatedAn1.LocationTypeId.Should().Be(annexTypeId);
+
+        // 6. Alias equivalence ("home storage" -> "HomeStorage") preserves unchanged inactive type edits
+        var hsTypeId = allTypes!.First(x => x.Code == LocationTypeCodes.HomeStorage).Id;
+        var hs1Id = await CreateLocationAsync(token, "HS2", "Home Annex Two", LocationTypeCodes.HomeStorage);
+        (await _client.SendAsync(new HttpRequestMessage(HttpMethod.Put, $"/api/location-types/{hsTypeId}")
+        {
+            Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
+            Content = JsonContent.Create(new { name = "Home Storage", maintainsCashBalance = false, holdsInventory = true, isActive = false })
+        })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var editHsAliasResp = await _client.SendAsync(new HttpRequestMessage(HttpMethod.Patch, $"/api/branches/{hs1Id}")
+        {
+            Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
+            Content = JsonContent.Create(new { name = "Home Annex Renamed", isActive = true, locationType = "home storage" })
+        });
+        editHsAliasResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
     }
 
     private async Task<Guid> CreateLocationAsync(string token, string code, string name, string locationType)

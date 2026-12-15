@@ -611,7 +611,7 @@ public class ImportTenantDataTests : IAsyncLifetime
         var corruptApproval = new BackupApprovalRequestDto(
             Guid.NewGuid(), _tenantId, _branchAId, ApprovalOperationTypes.ExcessDiscount, "Sale", _saleAId.ToString(),
             _unprivilegedUserId, "android-1", DateTimeOffset.UtcNow.AddMinutes(-5), 500m, 200m,
-            "Invalid missing approver", null, ApprovalDecision.Approved, null, "web-1", DateTimeOffset.UtcNow, "Approved");
+            "Invalid missing approver", null, "approved", null, "web-1", DateTimeOffset.UtcNow, "Approved");
 
         var corruptBackup = backup! with { ApprovalRequests = new object[] { corruptApproval } };
         var importRequest = new HttpRequestMessage(HttpMethod.Post, "/api/tenant/import")

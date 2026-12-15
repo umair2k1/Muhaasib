@@ -351,7 +351,7 @@ public partial class Program
                 var clock = scope.ServiceProvider.GetRequiredService<IBusinessClock>();
                 var handler = new ExportTenantDataHandler(db, accessScope, storage, clock);
 
-                await using var tx = await db.Database.BeginTransactionAsync();
+                await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
                 var backup = await handler.Handle(new ExportTenantDataCommand(), CancellationToken.None);
                 await tx.CommitAsync();
 
@@ -380,7 +380,7 @@ public partial class Program
                 var accessScope = new DrillAccessScope(backup.TenantId);
                 var handler = new ImportTenantDataHandler(db, accessScope);
 
-                await using var tx = await db.Database.BeginTransactionAsync();
+                await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
                 var result = await handler.Handle(new ImportTenantDataCommand(backup), CancellationToken.None);
                 if (!result.Success)
                 {

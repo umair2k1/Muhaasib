@@ -27,9 +27,21 @@ public class UpdateBranchHandler : IRequestHandler<UpdateBranchCommand>
         branch.UpdateProfile(request.Name, request.Address, request.Phone, request.Email, request.Gstin);
 
         var isSameTypeById = request.LocationTypeId.HasValue && branch.LocationTypeId == request.LocationTypeId.Value;
+        string? normalizedRequestType = null;
+        if (!request.LocationTypeId.HasValue && !string.IsNullOrWhiteSpace(request.LocationType))
+        {
+            try
+            {
+                normalizedRequestType = LocationTypeCodes.Normalize(request.LocationType);
+            }
+            catch (ArgumentException)
+            {
+                // Let ResolveAsync validate invalid syntax and throw DomainValidationException.
+            }
+        }
         var isSameTypeByCode = !request.LocationTypeId.HasValue
-            && !string.IsNullOrWhiteSpace(request.LocationType)
-            && string.Equals(request.LocationType.Trim(), branch.LocationType, StringComparison.OrdinalIgnoreCase);
+            && normalizedRequestType is not null
+            && string.Equals(normalizedRequestType, branch.LocationType, StringComparison.OrdinalIgnoreCase);
 
         if ((request.LocationTypeId.HasValue || !string.IsNullOrWhiteSpace(request.LocationType))
             && !isSameTypeById

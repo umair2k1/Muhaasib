@@ -208,12 +208,6 @@ namespace Muhaasib.Infrastructure.Migrations
                 onDelete: ReferentialAction.SetNull);
 
             migrationBuilder.Sql("""
-                CREATE UNIQUE INDEX IF NOT EXISTS ux_location_types_tenant_lower_code
-                    ON public.location_types (tenant_id, lower(code));
-
-                CREATE UNIQUE INDEX IF NOT EXISTS ux_roles_tenant_lower_name
-                    ON public.roles (tenant_id, lower(btrim(name)));
-
                 UPDATE public.roles r
                 SET is_owner = true
                 WHERE lower(btrim(r.name)) = 'owner'
@@ -225,6 +219,46 @@ namespace Muhaasib.Infrastructure.Migrations
                       GROUP BY rp.role_id
                       HAVING COUNT(DISTINCT rp.permission_code) = 3
                   );
+
+                DO $$
+                DECLARE
+                    rec RECORD;
+                    candidate text;
+                    suffix_num int;
+                BEGIN
+                    FOR rec IN (
+                        SELECT id, tenant_id, name
+                        FROM (
+                            SELECT id, tenant_id, name,
+                                   ROW_NUMBER() OVER (
+                                       PARTITION BY tenant_id, lower(btrim(name))
+                                       ORDER BY is_owner DESC, id ASC
+                                   ) AS rn
+                            FROM public.roles
+                        ) ranked
+                        WHERE rn > 1
+                    ) LOOP
+                        candidate := btrim(rec.name) || ' (' || substr(replace(rec.id::text, '-', ''), 1, 8) || ')';
+                        suffix_num := 1;
+                        WHILE EXISTS (
+                            SELECT 1 FROM public.roles r
+                            WHERE r.tenant_id = rec.tenant_id
+                              AND r.id <> rec.id
+                              AND lower(btrim(r.name)) = lower(btrim(candidate))
+                        ) LOOP
+                            suffix_num := suffix_num + 1;
+                            candidate := btrim(rec.name) || ' (' || substr(replace(rec.id::text, '-', ''), 1, 8) || '-' || suffix_num || ')';
+                        END LOOP;
+
+                        UPDATE public.roles SET name = candidate WHERE id = rec.id;
+                    END LOOP;
+                END $$;
+
+                CREATE UNIQUE INDEX IF NOT EXISTS ux_location_types_tenant_lower_code
+                    ON public.location_types (tenant_id, lower(code));
+
+                CREATE UNIQUE INDEX IF NOT EXISTS ux_roles_tenant_lower_name
+                    ON public.roles (tenant_id, lower(btrim(name)));
 
                 INSERT INTO public.location_types (id, tenant_id, code, name, maintains_cash_balance, holds_inventory, is_built_in, is_active, created_at)
                 SELECT gen_random_uuid(), t.id, v.code, v.name, v.maintains_cash, v.holds_inv, true, true, now()
@@ -272,6 +306,10 @@ namespace Muhaasib.Infrastructure.Migrations
                 SECURITY DEFINER
                 AS $$
                 BEGIN
+                    IF session_user = 'storeos_app'
+                       AND NULLIF(current_setting('app.tenant_id', true), '')::uuid IS DISTINCT FROM p_tenant_id THEN
+                        RAISE EXCEPTION 'Tenant mismatch for delete_tenant_data_for_restore' USING ERRCODE = '42501';
+                    END IF;
                     DELETE FROM public.customer_payments WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.sale_items WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.customer_ledger_entries WHERE tenant_id = p_tenant_id;
@@ -332,6 +370,10 @@ namespace Muhaasib.Infrastructure.Migrations
                 SECURITY DEFINER
                 AS $$
                 BEGIN
+                    IF session_user = 'storeos_app'
+                       AND NULLIF(current_setting('app.tenant_id', true), '')::uuid IS DISTINCT FROM p_tenant_id THEN
+                        RAISE EXCEPTION 'Tenant mismatch for delete_tenant_data_for_restore' USING ERRCODE = '42501';
+                    END IF;
                     DELETE FROM public.customer_payments WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.sale_items WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.customer_ledger_entries WHERE tenant_id = p_tenant_id;

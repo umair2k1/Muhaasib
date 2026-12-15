@@ -64,6 +64,8 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
         if (estimate.BranchId != branchId)
             throw new DomainValidationException("branch_mismatch", "Estimate belongs to a different branch.");
 
+        var branch = await LocationTypeResolver.EnsurePosCheckoutAllowedAsync(_db, _scope.TenantId, branchId, ct);
+
         // Step 3: verify current stock/IMEI availability for every product line
         foreach (var item in estimate.Items.Where(i => i.ProductId.HasValue))
         {
@@ -96,14 +98,6 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
         // Step 5: reserve new tax invoice number
         var now = _clock.UtcNow;
         var businessDate = _clock.BusinessDate;
-        var branchCaps = await LocationTypeResolver.LoadAuthoritativeCapabilitiesAsync(_db, _scope.TenantId, branchId, ct);
-        var branch = branchCaps.Branch;
-        if (!branch.IsActive)
-            throw new DomainValidationException("branch_inactive", $"Location '{branch.Code}' is inactive.");
-        if (!branchCaps.MaintainsCashBalance)
-            throw new DomainValidationException(
-                "non_shop_location_not_allowed",
-                $"Location '{branch.Name}' ({branch.LocationType}) does not support retail POS checkout.");
         var fyLabel = InvoiceNumberFormatter.FinancialYearLabel(businessDate);
         var seriesKey = $"FY{fyLabel}";
         var seq = await _sequenceAllocator.AllocateNextAsync(_scope.TenantId, branchId, seriesKey, ct);

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Behaviors;
+using Muhaasib.Application.Identity;
 using Muhaasib.Application.Platform;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Identity;
@@ -46,17 +47,11 @@ public class AdminResetPasswordHandler : IRequestHandler<AdminResetPasswordComma
             throw new DomainException("user_not_found", "The specified user does not exist in this tenant.");
 
         // Rule: Owner accounts may only be reset by another Owner (verified via Role.IsOwner with tenant-wide assignment)
-        var ownerAssignments = await (
-            from a in _db.Set<UserRoleAssignment>().IgnoreQueryFilters()
-            join r in _db.Set<Role>().IgnoreQueryFilters() on a.RoleId equals r.Id
-            join b in _db.Set<Branch>().IgnoreQueryFilters() on a.BranchId equals b.Id into branchGroup
-            from b in branchGroup.DefaultIfEmpty()
-            where (a.UserId == targetUser.Id || a.UserId == _scope.UserId) && r.TenantId == _scope.TenantId && r.IsOwner
-            select new { a.UserId, BranchId = (Guid?)b.Id }
-        ).ToListAsync(ct);
+        var liveOwnerIds = await UserAccessLoader.GetLiveOwnerUserIdsAsync(
+            _db, _scope.TenantId, new[] { targetUser.Id, _scope.UserId }, ct);
 
-        var targetIsOwner = ownerAssignments.Any(x => x.UserId == targetUser.Id && x.BranchId == null);
-        var callerIsOwner = ownerAssignments.Any(x => x.UserId == _scope.UserId && x.BranchId == null);
+        var targetIsOwner = liveOwnerIds.Contains(targetUser.Id);
+        var callerIsOwner = liveOwnerIds.Contains(_scope.UserId);
 
         if (targetIsOwner && !callerIsOwner)
             throw new DomainException("forbidden", "Only an Owner can reset an Owner account password.");

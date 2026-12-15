@@ -20,6 +20,10 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 AS $$
 BEGIN
+    IF session_user = 'storeos_app'
+       AND NULLIF(current_setting('app.tenant_id', true), '')::uuid IS DISTINCT FROM p_tenant_id THEN
+        RAISE EXCEPTION 'Tenant mismatch for delete_tenant_data_for_restore' USING ERRCODE = '42501';
+    END IF;
     DELETE FROM public.customer_payments WHERE tenant_id = p_tenant_id;
     DELETE FROM public.sale_items WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_ledger_entries WHERE tenant_id = p_tenant_id;

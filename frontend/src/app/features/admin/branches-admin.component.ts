@@ -242,7 +242,7 @@ export class BranchesAdminComponent implements OnInit {
     const hasCash = b.maintainsCashBalance !== false;
     const hasStock = b.holdsInventory !== false;
     if (hasCash && hasStock) return 'POS Cash + Stock';
-    if (hasCash) return 'POS Cash Only (No Stock)';
+    if (hasCash) return 'Cash Ledger Only (No Retail Stock)';
     if (hasStock) return 'Stock Only (No Retail POS)';
     return 'No Cash or Stock';
   }

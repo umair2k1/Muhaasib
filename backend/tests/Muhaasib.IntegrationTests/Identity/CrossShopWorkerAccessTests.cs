@@ -5,7 +5,9 @@ using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Muhaasib.Api.Middleware;
+using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Inventory.Adjustments;
 using Muhaasib.Application.Sales.Checkout;
 using Muhaasib.Application.Sales.GetSaleById;
@@ -291,5 +293,38 @@ public class CrossShopWorkerAccessTests : IAsyncLifetime
             permissionCodes = new[] { PermissionCatalog.PosCheckout }
         });
         (await _client.SendAsync(editMatrixReq)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // 3. Stale JWT claiming isOwner=true cannot assign Owner role when live DB confirms no tenant-wide Owner assignment
+        var grantUsersManageReq = new HttpRequestMessage(HttpMethod.Put, $"/api/roles/{_workerRoleId}");
+        grantUsersManageReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+        grantUsersManageReq.Content = JsonContent.Create(new
+        {
+            name = "Worker",
+            permissionCodes = new[] { PermissionCatalog.PosCheckout, PermissionCatalog.UsersManage }
+        });
+        (await _client.SendAsync(grantUsersManageReq)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        int currentTokenVersion;
+        var opts = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+        await using (var db = new MuhaasibDbContext(opts, new NullAccessScope()))
+        {
+            currentTokenVersion = await db.Users.IgnoreQueryFilters()
+                .Where(u => u.Id == _workerUserId)
+                .Select(u => u.TokenVersion)
+                .FirstAsync();
+        }
+
+        using var scope = _factory.Services.CreateScope();
+        var jwt = scope.ServiceProvider.GetRequiredService<IJwtTokenService>();
+        var (staleOwnerToken, _) = jwt.IssueAccessToken(
+            _workerUserId, _tenantId, allBranches: true, branchIds: new[] { _shopB01Id },
+            permissions: new[] { PermissionCatalog.UsersManage }, tokenVersion: currentTokenVersion, isOwner: true);
+
+        var escalateReq = new HttpRequestMessage(HttpMethod.Post, $"/api/users/{_workerUserId}/roles");
+        escalateReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", staleOwnerToken);
+        escalateReq.Content = JsonContent.Create(new { roleId = _ownerRoleId });
+        (await _client.SendAsync(escalateReq)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 }

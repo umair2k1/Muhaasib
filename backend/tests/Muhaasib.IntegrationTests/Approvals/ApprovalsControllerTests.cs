@@ -296,11 +296,12 @@ public class ApprovalsControllerTests : IAsyncLifetime
         (await noDevResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
             .Should().Be("device_id_required");
 
-        // 2. Validator checks: EntityId > 100 chars, invalid JSON metadata, out-of-range decimal
+        // 2. Validator checks: EntityId > 100 chars, invalid JSON metadata, decoded NUL in jsonb metadata, out-of-range decimal
         foreach (var badPayload in new object[]
         {
             new { operationType = ApprovalOperationTypes.ExcessDiscount, entityType = "Sale", entityId = new string('X', 101) },
             new { operationType = ApprovalOperationTypes.ExcessDiscount, entityType = "Sale", entityId = "INV-1", metadataJson = "{not-json" },
+            new { operationType = ApprovalOperationTypes.ExcessDiscount, entityType = "Sale", entityId = "INV-1", metadataJson = "{\"note\":\"\\u0000\"}" },
             new { operationType = ApprovalOperationTypes.ExcessDiscount, entityType = "Sale", entityId = "INV-1", requestedValue = 10_000_000_000_000_000m }
         })
         {
@@ -310,6 +311,20 @@ public class ApprovalsControllerTests : IAsyncLifetime
             badReq.Content = JsonContent.Create(badPayload);
             (await _client.SendAsync(badReq)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         }
+
+        // Literal "\\u0000" text (not decoded NUL) is preserved in jsonb safely
+        var literalEscapedMetaReq = new HttpRequestMessage(HttpMethod.Post, "/api/approvals");
+        literalEscapedMetaReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", workerToken);
+        literalEscapedMetaReq.Headers.Add("X-Device-Id", "android-pos-01");
+        literalEscapedMetaReq.Content = JsonContent.Create(new
+        {
+            operationType = ApprovalOperationTypes.ExcessDiscount,
+            entityType = "Sale",
+            entityId = "INV-ESCAPED",
+            metadataJson = "{\"note\":\"\\\\u0000\"}"
+        });
+        var literalEscapedResp = await _client.SendAsync(literalEscapedMetaReq);
+        literalEscapedResp.StatusCode.Should().Be(HttpStatusCode.Created, await literalEscapedResp.Content.ReadAsStringAsync());
 
         // 3. Create valid request and check missing X-Device-Id on cancel/approve/reject + comment > 500 chars
         var createReq = new HttpRequestMessage(HttpMethod.Post, "/api/approvals");

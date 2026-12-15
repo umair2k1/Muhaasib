@@ -38,12 +38,37 @@ public class CreateApprovalRequestValidator : AbstractValidator<CreateApprovalRe
         if (string.IsNullOrWhiteSpace(json)) return true;
         try
         {
-            using var _ = JsonDocument.Parse(json);
-            return true;
+            using var doc = JsonDocument.Parse(json);
+            return !ContainsNulCharacter(doc.RootElement);
         }
         catch (JsonException)
         {
             return false;
+        }
+    }
+
+    private static bool ContainsNulCharacter(JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                foreach (var prop in element.EnumerateObject())
+                {
+                    if (prop.Name.Contains('\0') || ContainsNulCharacter(prop.Value))
+                        return true;
+                }
+                return false;
+            case JsonValueKind.Array:
+                foreach (var item in element.EnumerateArray())
+                {
+                    if (ContainsNulCharacter(item))
+                        return true;
+                }
+                return false;
+            case JsonValueKind.String:
+                return element.GetString()?.Contains('\0') == true;
+            default:
+                return false;
         }
     }
 }

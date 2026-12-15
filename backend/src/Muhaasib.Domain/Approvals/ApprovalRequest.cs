@@ -95,22 +95,22 @@ public class ApprovalRequest
         DateTimeOffset? decidedAt,
         string? decisionComment)
     {
-        if (!ApprovalDecision.IsValid(decision))
+        if (!ApprovalDecision.TryNormalize(decision, out var canonicalDecision))
             throw new DomainValidationException("invalid_approval_record", $"Invalid approval decision '{decision}'.");
 
-        if (decision == ApprovalDecision.Pending)
+        if (canonicalDecision == ApprovalDecision.Pending)
         {
             if (approverUserId.HasValue || decidedAt.HasValue)
                 throw new DomainValidationException("invalid_approval_record", "Pending approval requests cannot have an approver or decision timestamp.");
         }
-        else if (decision is ApprovalDecision.Approved or ApprovalDecision.Rejected)
+        else if (canonicalDecision is ApprovalDecision.Approved or ApprovalDecision.Rejected)
         {
             if (!approverUserId.HasValue || approverUserId.Value == Guid.Empty || !decidedAt.HasValue)
-                throw new DomainValidationException("invalid_approval_record", $"'{decision}' approval requests must retain an approver user and decision timestamp.");
+                throw new DomainValidationException("invalid_approval_record", $"'{canonicalDecision}' approval requests must retain an approver user and decision timestamp.");
             if (approverUserId.Value == requesterUserId)
                 throw new DomainValidationException("invalid_approval_record", "Approver cannot match requester on an approval record.");
         }
-        else if (decision == ApprovalDecision.Cancelled)
+        else if (canonicalDecision == ApprovalDecision.Cancelled)
         {
             if (approverUserId.HasValue || !decidedAt.HasValue)
                 throw new DomainValidationException("invalid_approval_record", "Cancelled approval requests must retain a decision timestamp without an approver.");
@@ -131,7 +131,7 @@ public class ApprovalRequest
             BaselineValue = baselineValue,
             RequestReason = requestReason,
             MetadataJson = metadataJson,
-            Decision = decision,
+            Decision = canonicalDecision,
             ApproverUserId = approverUserId,
             ApproverDeviceId = approverDeviceId,
             DecidedAt = decidedAt,

@@ -183,7 +183,7 @@ describe('BranchesAdminComponent', () => {
     expect(component.formatCapabilities({
       id: 'b-cash-only', code: 'CC1', name: 'Cash Desk', isActive: true,
       maintainsCashBalance: true, holdsInventory: false
-    })).toBe('POS Cash Only (No Stock)');
+    })).toBe('Cash Ledger Only (No Retail Stock)');
     expect(component.formatCapabilities({
       id: 'b-stock-only', code: 'GD1', name: 'Godown', isActive: true,
       maintainsCashBalance: false, holdsInventory: true

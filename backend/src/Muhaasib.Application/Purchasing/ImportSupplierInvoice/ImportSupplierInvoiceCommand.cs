@@ -8,7 +8,7 @@ public record SupplierInvoiceImportLine(string ProductNameRaw, string? HsnCode, 
 
 public record ImportSupplierInvoiceCommand(Guid SupplierId, string SupplierInvoiceNo,
     DateOnly InvoiceDate, string SourceRef, IReadOnlyList<SupplierInvoiceImportLine> Lines)
-    : IRequest<ImportResult>, IRequiresPermission
+    : IRequest<ImportResult>, IRequiresPermission, ISerializableRequest
 {
     public string RequiredPermission => "purchases:manage";
 }

@@ -56,4 +56,38 @@ internal static class UserAccessLoader
 
         return new LoadedUserAccess(allBranches, isOwner, userBranchIds, permissions);
     }
+
+    public static async Task<bool> IsLiveOwnerAsync(
+        IAppDbContext db,
+        Guid tenantId,
+        Guid userId,
+        CancellationToken ct)
+    {
+        var ownerIds = await GetLiveOwnerUserIdsAsync(db, tenantId, new[] { userId }, ct);
+        return ownerIds.Contains(userId);
+    }
+
+    public static async Task<HashSet<Guid>> GetLiveOwnerUserIdsAsync(
+        IAppDbContext db,
+        Guid tenantId,
+        IReadOnlyCollection<Guid> userIds,
+        CancellationToken ct)
+    {
+        if (userIds.Count == 0)
+            return new HashSet<Guid>();
+
+        var rows = await (
+            from a in db.Set<UserRoleAssignment>().IgnoreQueryFilters()
+            join r in db.Set<Role>().IgnoreQueryFilters() on a.RoleId equals r.Id
+            join b in db.Set<Branch>().IgnoreQueryFilters() on a.BranchId equals b.Id into branchGroup
+            from b in branchGroup.DefaultIfEmpty()
+            where userIds.Contains(a.UserId) && r.TenantId == tenantId && r.IsOwner
+            select new { a.UserId, BranchId = (Guid?)b.Id }
+        ).ToListAsync(ct);
+
+        return rows
+            .Where(x => x.BranchId == null)
+            .Select(x => x.UserId)
+            .ToHashSet();
+    }
 }

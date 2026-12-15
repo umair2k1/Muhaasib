@@ -16,6 +16,24 @@ public static class ApprovalDecision
     ];
 
     public static bool IsValid(string? decision) =>
-        !string.IsNullOrWhiteSpace(decision) &&
-        All.Contains(decision, StringComparer.OrdinalIgnoreCase);
+        TryNormalize(decision, out _);
+
+    public static bool TryNormalize(string? decision, out string canonical)
+    {
+        if (!string.IsNullOrWhiteSpace(decision))
+        {
+            var trimmed = decision.Trim();
+            foreach (var candidate in All)
+            {
+                if (string.Equals(candidate, trimmed, StringComparison.OrdinalIgnoreCase))
+                {
+                    canonical = candidate;
+                    return true;
+                }
+            }
+        }
+
+        canonical = string.Empty;
+        return false;
+    }
 }

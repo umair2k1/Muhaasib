@@ -96,6 +96,28 @@ internal static class LocationTypeResolver
         return new AuthoritativeBranchCapabilities(branch, branch.MaintainsCashBalance, branch.HoldsInventory);
     }
 
+    public static async Task<Branch> EnsurePosCheckoutAllowedAsync(
+        IAppDbContext db,
+        Guid tenantId,
+        Guid branchId,
+        CancellationToken ct)
+    {
+        var caps = await LoadAuthoritativeCapabilitiesAsync(db, tenantId, branchId, ct);
+        var branch = caps.Branch;
+        if (!branch.IsActive)
+            throw new DomainValidationException("branch_inactive", $"Location '{branch.Code}' is inactive.");
+        if (!caps.MaintainsCashBalance)
+            throw new DomainValidationException(
+                "non_shop_location_not_allowed",
+                $"Location '{branch.Name}' ({branch.LocationType}) does not support retail POS checkout.");
+        if (!caps.HoldsInventory)
+            throw new DomainValidationException(
+                "non_inventory_location_not_allowed",
+                $"Location '{branch.Name}' ({branch.LocationType}) does not hold stock for retail POS product checkout.");
+
+        return branch;
+    }
+
     public static async Task EnsureCanDisableHoldsInventoryAsync(
         IAppDbContext db,
         Guid tenantId,

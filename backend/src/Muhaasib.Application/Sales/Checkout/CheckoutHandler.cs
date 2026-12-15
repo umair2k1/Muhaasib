@@ -95,14 +95,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
             await _creditLimitChecker.CheckAsync(customerId.Value, newCreditAmount, ct);
         }
 
-        var branchCaps = await LocationTypeResolver.LoadAuthoritativeCapabilitiesAsync(_db, _scope.TenantId, branchId, ct);
-        var branch = branchCaps.Branch;
-        if (!branch.IsActive)
-            throw new DomainValidationException("branch_inactive", $"Location '{branch.Code}' is inactive.");
-        if (!branchCaps.MaintainsCashBalance)
-            throw new DomainValidationException(
-                "non_shop_location_not_allowed",
-                $"Location '{branch.Name}' ({branch.LocationType}) does not support retail POS checkout.");
+        var branch = await LocationTypeResolver.EnsurePosCheckoutAllowedAsync(_db, _scope.TenantId, branchId, ct);
 
         // Step 1: Create the sale header
         var customerName = request.WalkInCustomerName ?? "Walk-in Customer";

@@ -226,5 +226,20 @@ describe('ApprovalsAdminComponent', () => {
     await Promise.resolve();
 
     expect(component.approvals().map(a => a.id)).toEqual(['fresh-approved']);
+
+    // Page-shrink recovery: on page 2, when last item disappears leaving totalCount = 50, clamp back to page 1 and refetch
+    component.currentPage.set(2);
+    listSpy.mockClear();
+    listSpy
+      .mockReturnValueOnce(of({ items: [], totalCount: 50, page: 2, pageSize: 50 }))
+      .mockReturnValueOnce(of({ items: mockApprovals, totalCount: 50, page: 1, pageSize: 50 }));
+
+    await component.loadApprovals();
+
+    expect(component.currentPage()).toBe(1);
+    expect(component.totalCount()).toBe(50);
+    expect(component.approvals().map(a => a.id)).toEqual(['app-1', 'app-2']);
+    expect(listSpy).toHaveBeenCalledTimes(2);
+    expect(listSpy).toHaveBeenLastCalledWith('Approved', undefined, undefined, 1, 50);
   });
 });
