@@ -1,7 +1,9 @@
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Platform;
+using Muhaasib.Domain.Tenancy;
 
 namespace Muhaasib.Application.Platform.Diagnostics;
 
@@ -48,10 +50,20 @@ public sealed class UploadClientDiagnosticsHandler
         var userId = _scope.UserId == Guid.Empty ? (Guid?)null : _scope.UserId;
         var reportIds = new List<Guid>(request.Reports.Count);
 
+        var validBranchIds = request.Reports.Any(r => r.BranchId.HasValue)
+            ? await _db.Set<Branch>().IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(b => b.TenantId == _scope.TenantId)
+                .Select(b => b.Id)
+                .ToHashSetAsync(ct)
+            : null;
+
         foreach (var item in request.Reports)
         {
             var branchId = item.BranchId ?? defaultBranchId;
-            if (branchId.HasValue && !_scope.HasBranchAccess(branchId.Value))
+            if (branchId.HasValue
+                && (!_scope.HasBranchAccess(branchId.Value)
+                    || (validBranchIds is not null && !validBranchIds.Contains(branchId.Value))))
             {
                 branchId = defaultBranchId;
             }

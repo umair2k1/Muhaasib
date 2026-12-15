@@ -852,7 +852,8 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
                 OperationId: offlineOpId,
                 SyncState: "FAILED",
                 RetryCount: 4,
-                MetadataJson: "{\"apiKey\":\"secret_key_val\",\"attempt\":4}")
+                MetadataJson: "{\"apiKey\":\"secret_key_val\",\"attempt\":4}",
+                BranchId: Guid.NewGuid())
         });
 
         UploadClientDiagnosticsResult firstResult;
