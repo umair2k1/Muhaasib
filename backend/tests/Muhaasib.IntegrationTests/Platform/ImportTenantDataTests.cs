@@ -678,4 +678,36 @@ public class ImportTenantDataTests : IAsyncLifetime
         restoredBranches.First(b => b.Id == _branchAId).LocationTypeId.Should().Be(shopTypeId);
         restoredBranches.First(b => b.Id == _branchBId).LocationTypeId.Should().Be(godownTypeId);
     }
+
+    [Fact]
+    public async Task Import_CrossTenantLocationTypeOrApprovalRow_FailsPreDeleteAndLeavesDatabaseUntouched()
+    {
+        using var client = CreateClientForUser(_userId, _roleId, hasSettingsManage: true, _branchAId, isOwner: true);
+        var preCounts = await GetTableRowCountsAsync();
+
+        var exportResponse = await client.PostAsync("/api/tenant/export", null);
+        exportResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var backup = await exportResponse.Content.ReadFromJsonAsync<TenantBackupDto>();
+
+        var foreignTenantId = Guid.NewGuid();
+        var smuggledLocationType = new BackupLocationTypeDto(
+            Guid.NewGuid(), foreignTenantId, "ForeignLoc", "Foreign Location",
+            false, true, false, true, DateTimeOffset.UtcNow);
+
+        var corruptedBackup = backup! with { LocationTypes = new object[] { smuggledLocationType } };
+        var importRequest = new HttpRequestMessage(HttpMethod.Post, "/api/tenant/import")
+        {
+            Content = JsonContent.Create(corruptedBackup)
+        };
+        importRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+
+        var importResponse = await client.SendAsync(importRequest);
+        importResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var result = await importResponse.Content.ReadFromJsonAsync<ImportResultDto>();
+        result!.Success.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("cross_tenant_restore_not_allowed");
+
+        var postCounts = await GetTableRowCountsAsync();
+        postCounts.Should().BeEquivalentTo(preCounts);
+    }
 }

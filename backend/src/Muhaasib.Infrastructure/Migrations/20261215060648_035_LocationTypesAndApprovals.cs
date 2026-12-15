@@ -225,8 +225,14 @@ namespace Muhaasib.Infrastructure.Migrations
                     rec RECORD;
                     base_name text;
                     suffix text;
+                    truncated_base text;
                     candidate text;
                     suffix_num int;
+                    max_utf16 int;
+                    acc_utf16 int;
+                    idx int;
+                    ch text;
+                    ch_utf16 int;
                 BEGIN
                     FOR rec IN (
                         SELECT id, tenant_id, name
@@ -242,17 +248,33 @@ namespace Muhaasib.Infrastructure.Migrations
                     ) LOOP
                         base_name := btrim(rec.name);
                         suffix := ' (' || substr(replace(rec.id::text, '-', ''), 1, 8) || ')';
-                        candidate := rtrim(left(base_name, 100 - char_length(suffix))) || suffix;
                         suffix_num := 1;
-                        WHILE EXISTS (
-                            SELECT 1 FROM public.roles r
-                            WHERE r.tenant_id = rec.tenant_id
-                              AND r.id <> rec.id
-                              AND lower(btrim(r.name)) = lower(btrim(candidate))
-                        ) LOOP
+
+                        LOOP
+                            -- Budget base length in UTF-16 code units to match FluentValidation's string.Length(100)
+                            max_utf16 := 100 - char_length(suffix);
+                            acc_utf16 := 0;
+                            idx := 1;
+                            truncated_base := '';
+                            WHILE idx <= char_length(base_name) LOOP
+                                ch := substr(base_name, idx, 1);
+                                ch_utf16 := CASE WHEN octet_length(ch) = 4 THEN 2 ELSE 1 END;
+                                EXIT WHEN acc_utf16 + ch_utf16 > max_utf16;
+                                acc_utf16 := acc_utf16 + ch_utf16;
+                                truncated_base := truncated_base || ch;
+                                idx := idx + 1;
+                            END LOOP;
+
+                            candidate := rtrim(truncated_base) || suffix;
+                            EXIT WHEN NOT EXISTS (
+                                SELECT 1 FROM public.roles r
+                                WHERE r.tenant_id = rec.tenant_id
+                                  AND r.id <> rec.id
+                                  AND lower(btrim(r.name)) = lower(btrim(candidate))
+                            );
+
                             suffix_num := suffix_num + 1;
                             suffix := ' (' || substr(replace(rec.id::text, '-', ''), 1, 8) || '-' || suffix_num || ')';
-                            candidate := rtrim(left(base_name, 100 - char_length(suffix))) || suffix;
                         END LOOP;
 
                         UPDATE public.roles SET name = candidate WHERE id = rec.id;

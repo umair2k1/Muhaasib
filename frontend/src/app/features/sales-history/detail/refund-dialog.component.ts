@@ -3,9 +3,12 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { PzDialogRef, PZ_DIALOG_DATA } from '../../../shared/components/pz-dialog/pz-dialog.service';
 import type { SaleDetailDto, SaleLineDto } from '../../../core/api/generated-client';
+import type { ReturnLocationOption } from './void-dialog.component';
 
 export interface RefundDialogData {
   sale: SaleDetailDto;
+  requiresReturnLocation?: boolean;
+  returnLocations?: ReturnLocationOption[];
 }
 
 export interface RefundDialogResult {
@@ -13,6 +16,7 @@ export interface RefundDialogResult {
   reason: string;
   saleItemIds: string[];
   refundAmount: number;
+  returnBranchId?: string;
 }
 
 @Component({
@@ -54,6 +58,25 @@ export interface RefundDialogResult {
                 </label>
               }
             </div>
+          </div>
+        }
+
+        @if (data.requiresReturnLocation) {
+          <div class="form-group">
+            <label for="refundReturnBranchSelect" class="form-label">
+              Return Stock Location <span class="required">*</span>
+            </label>
+            <select
+              id="refundReturnBranchSelect"
+              class="form-control"
+              [ngModel]="returnBranchId()"
+              (ngModelChange)="returnBranchId.set($event)"
+            >
+              <option value="">-- Select inventory location --</option>
+              @for (loc of data.returnLocations ?? []; track loc.id) {
+                <option [value]="loc.id">{{ loc.code }} — {{ loc.name }}</option>
+              }
+            </select>
           </div>
         }
 
@@ -240,8 +263,15 @@ export class RefundDialogComponent {
     this.data?.sale?.amountPaid || this.data?.sale?.grandTotal || 0
   );
   readonly reason = signal<string>('');
+  readonly returnBranchId = signal<string>(
+    this.data?.returnLocations?.length === 1 ? (this.data.returnLocations[0].id || '') : ''
+  );
   readonly isValid = computed(() => {
-    return this.reason().trim().length > 0 && this.refundAmount() > 0;
+    return (
+      this.reason().trim().length > 0 &&
+      this.refundAmount() > 0 &&
+      (!this.data?.requiresReturnLocation || this.returnBranchId().trim().length > 0)
+    );
   });
 
   isItemSelected(id: string): boolean {
@@ -290,7 +320,8 @@ export class RefundDialogComponent {
       confirmed: true,
       reason: this.reason().trim(),
       saleItemIds: Array.from(this.selectedItemIds()),
-      refundAmount: this.refundAmount()
+      refundAmount: this.refundAmount(),
+      ...(this.data?.requiresReturnLocation && this.returnBranchId() ? { returnBranchId: this.returnBranchId() } : {})
     });
   }
 }

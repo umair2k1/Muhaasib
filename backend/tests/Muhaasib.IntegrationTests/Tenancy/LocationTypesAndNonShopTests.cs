@@ -584,7 +584,26 @@ public class LocationTypesAndNonShopTests : IAsyncLifetime
         (await voidNoTargetResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
             .Should().Be("non_inventory_location_not_allowed");
 
-        // Refund & Void specifying an active inventory-enabled returnBranchId (Return Godown) succeed and restore stock there
+        // Active inventory-enabled origin sale cannot redirect return stock to another location
+        var stockB01Req = new HttpRequestMessage(HttpMethod.Post, "/api/purchases");
+        stockB01Req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        stockB01Req.Headers.Add(BranchContextMiddleware.HeaderName, _shopB01Id.ToString());
+        stockB01Req.Content = JsonContent.Create(new StockInCommand(
+            _productId, 1, 1000m, null, "Test Supplier", null, null,
+            new DateOnly(2026, 12, 15), "SUP-B01-RED", null));
+        (await _client.SendAsync(stockB01Req)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var (eligibleSaleId, _) = await SellLastUnitAsync(_shopB01Id);
+
+        var redirectBlockedResp = await _client.SendAsync(new HttpRequestMessage(HttpMethod.Post, $"/api/sales/{eligibleSaleId}/void")
+        {
+            Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
+            Content = JsonContent.Create(new { reason = "Unauthorized custody shift", returnBranchId = godownId })
+        });
+        redirectBlockedResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await redirectBlockedResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("return_branch_redirect_not_allowed");
+
+        // Refund & Void specifying an active inventory-enabled returnBranchId (Return Godown) succeed and restore stock & purchase cost there
         var refundWithTargetResp = await _client.SendAsync(new HttpRequestMessage(HttpMethod.Post, $"/api/sales/{refundSaleId}/refund")
         {
             Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
@@ -612,13 +631,13 @@ public class LocationTypesAndNonShopTests : IAsyncLifetime
             .Where(bi => bi.TenantId == _tenantId && bi.BranchId == shopVoidId && bi.ProductId == _productId)
             .Select(bi => bi.StockQty)
             .FirstAsync();
-        var godownQty = await db.BranchInventories.IgnoreQueryFilters()
+        var godownInv = await db.BranchInventories.IgnoreQueryFilters()
             .Where(bi => bi.TenantId == _tenantId && bi.BranchId == godownId && bi.ProductId == _productId)
-            .Select(bi => bi.StockQty)
             .FirstAsync();
 
         shopRefQty.Should().Be(0);
         shopVoidQty.Should().Be(0);
-        godownQty.Should().Be(2);
+        godownInv.StockQty.Should().Be(2);
+        godownInv.CostPrice.Should().Be(1000m);
     }
 }

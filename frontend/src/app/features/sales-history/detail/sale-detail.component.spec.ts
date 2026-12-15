@@ -235,5 +235,92 @@ describe('SaleDetailComponent', () => {
       expect(paySpy).toHaveBeenCalledWith('sale-111', { amount: 4000, paymentMode: 'upi' });
       expect(getSpy).toHaveBeenCalled();
     });
+
+    it('includes selected returnBranchId for void and refund when origin location cannot hold returned stock', async () => {
+      const cashOnlySale = { ...mockActiveSaleWithDue, branchId: 'branch-cash' };
+      component.sale.set(cashOnlySale);
+      component.branches.set([
+        { id: 'branch-cash', code: 'C01', name: 'Cash Counter', isActive: true, holdsInventory: false },
+        { id: 'branch-godown', code: 'G01', name: 'Main Godown', isActive: true, holdsInventory: true }
+      ] as any);
+
+      const okResp: FileResponse = {
+        data: new Blob([]),
+        status: 200,
+        fileName: 'ok.txt',
+        headers: {}
+      };
+      const voidSpy = vi.spyOn(salesClient, 'voidSale').mockReturnValue(of(okResp));
+      const refundSpy = vi.spyOn(salesClient, 'refundSale').mockReturnValue(of(okResp));
+      const openSpy = vi.spyOn(dialogService, 'open');
+
+      openSpy.mockReturnValueOnce({
+        afterClosed: () => of({ confirmed: true, reason: 'Branch converted to cash-only', returnBranchId: 'branch-godown' })
+      } as any);
+      component.openVoidDialog();
+      expect((openSpy.mock.calls[0][1] as any).data.requiresReturnLocation).toBe(true);
+      expect(voidSpy).toHaveBeenCalledWith('sale-111', {
+        reason: 'Branch converted to cash-only',
+        returnBranchId: 'branch-godown'
+      });
+
+      openSpy.mockReturnValueOnce({
+        afterClosed: () =>
+          of({
+            confirmed: true,
+            reason: 'Returned to godown',
+            saleItemIds: ['item-1'],
+            refundAmount: 6000,
+            returnBranchId: 'branch-godown'
+          })
+      } as any);
+      component.openRefundDialog();
+      expect((openSpy.mock.calls[1][1] as any).data.requiresReturnLocation).toBe(true);
+      expect(refundSpy).toHaveBeenCalledWith('sale-111', {
+        reason: 'Returned to godown',
+        saleItemIds: ['item-1'],
+        refundAmount: 6000,
+        returnBranchId: 'branch-godown'
+      });
+    });
+  });
+
+  describe('(d) dialog return location validation', () => {
+    it('VoidDialogComponent requires returnBranchId when requiresReturnLocation is true', async () => {
+      const closeSpy = vi.fn();
+      await TestBed.resetTestingModule();
+      await TestBed.configureTestingModule({
+        imports: [VoidDialogComponent],
+        providers: [
+          { provide: PzDialogRef, useValue: { close: closeSpy } },
+          {
+            provide: PZ_DIALOG_DATA,
+            useValue: {
+              saleId: 'sale-1',
+              invoiceNumber: 'INV-1',
+              requiresReturnLocation: true,
+              returnLocations: [
+                { id: 'b-inv-1', code: 'G01', name: 'Godown 1' },
+                { id: 'b-inv-2', code: 'S02', name: 'Shop 2' }
+              ]
+            }
+          }
+        ]
+      }).compileComponents();
+
+      const voidFixture = TestBed.createComponent(VoidDialogComponent);
+      const voidComp = voidFixture.componentInstance;
+      voidComp.reason.set('Wrong bill');
+      expect(voidComp.isValid()).toBe(false);
+
+      voidComp.returnBranchId.set('b-inv-1');
+      expect(voidComp.isValid()).toBe(true);
+      voidComp.confirm();
+      expect(closeSpy).toHaveBeenCalledWith({
+        confirmed: true,
+        reason: 'Wrong bill',
+        returnBranchId: 'b-inv-1'
+      });
+    });
   });
 });

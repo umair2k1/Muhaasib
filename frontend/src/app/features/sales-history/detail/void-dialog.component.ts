@@ -3,14 +3,25 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { PzDialogRef, PZ_DIALOG_DATA } from '../../../shared/components/pz-dialog/pz-dialog.service';
 
+export interface ReturnLocationOption {
+  id: string;
+  code: string;
+  name: string;
+  isActive?: boolean;
+  holdsInventory?: boolean;
+}
+
 export interface VoidDialogData {
   saleId: string;
   invoiceNumber: string;
+  requiresReturnLocation?: boolean;
+  returnLocations?: ReturnLocationOption[];
 }
 
 export interface VoidDialogResult {
   confirmed: boolean;
   reason: string;
+  returnBranchId?: string;
 }
 
 @Component({
@@ -31,6 +42,25 @@ export interface VoidDialogResult {
             A non-empty reason is strictly required.
           </p>
         </div>
+
+        @if (data.requiresReturnLocation) {
+          <div class="form-group" style="margin-bottom: 1rem;">
+            <label for="voidReturnBranchSelect" class="form-label">
+              Return Stock Location <span class="required">*</span>
+            </label>
+            <select
+              id="voidReturnBranchSelect"
+              class="form-control"
+              [ngModel]="returnBranchId()"
+              (ngModelChange)="returnBranchId.set($event)"
+            >
+              <option value="">-- Select inventory location --</option>
+              @for (loc of data.returnLocations ?? []; track loc.id) {
+                <option [value]="loc.id">{{ loc.code }} — {{ loc.name }}</option>
+              }
+            </select>
+          </div>
+        }
 
         <div class="form-group">
           <label for="voidReasonInput" class="form-label">
@@ -167,8 +197,15 @@ export class VoidDialogComponent {
   private readonly dialogRef = inject(PzDialogRef) as PzDialogRef<VoidDialogComponent, VoidDialogResult>;
   readonly data = inject(PZ_DIALOG_DATA) as VoidDialogData;
   readonly reason = signal<string>('');
+  readonly returnBranchId = signal<string>(
+    this.data?.returnLocations?.length === 1 ? (this.data.returnLocations[0].id || '') : ''
+  );
 
-  readonly isValid = computed(() => this.reason().trim().length > 0);
+  readonly isValid = computed(
+    () =>
+      this.reason().trim().length > 0 &&
+      (!this.data?.requiresReturnLocation || this.returnBranchId().trim().length > 0)
+  );
 
   cancel(): void {
     this.dialogRef.close({ confirmed: false, reason: '' });
@@ -178,6 +215,10 @@ export class VoidDialogComponent {
     if (!this.isValid()) {
       return;
     }
-    this.dialogRef.close({ confirmed: true, reason: this.reason().trim() });
+    this.dialogRef.close({
+      confirmed: true,
+      reason: this.reason().trim(),
+      ...(this.data?.requiresReturnLocation && this.returnBranchId() ? { returnBranchId: this.returnBranchId() } : {})
+    });
   }
 }

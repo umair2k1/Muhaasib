@@ -4,7 +4,6 @@ using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Customers;
 using Muhaasib.Application.Inventory;
 using Muhaasib.Application.Platform;
-using Muhaasib.Application.Tenancy.LocationTypes;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Sales;
@@ -43,32 +42,24 @@ public class VoidSaleHandler : IRequestHandler<VoidSaleCommand>
         sale.MarkVoided(); // throws if not currently Active (guards double-void)
 
         var stockLines = sale.Items.Where(i => i.ProductId.HasValue).ToList();
-        var stockReturnBranchId = request.ReturnBranchId ?? sale.BranchId;
-        if (request.ReturnBranchId.HasValue || stockLines.Count > 0)
-        {
-            await LocationTypeResolver.EnsureInventoryReturnLocationAsync(_db, sale.TenantId, stockReturnBranchId, ct);
-        }
+        var stockReturnBranchId = await SaleReturnStockHelper.ResolveAndValidateReturnBranchAsync(
+            _db, sale, request.ReturnBranchId, stockLines.Count > 0, ct);
 
         var businessDate = _clock.BusinessDate;
+        var initializedProductIds = new HashSet<Guid>();
 
         // All sold lines with a backing product (including gift lines) have their stock restored on void
         foreach (var item in stockLines)
         {
-            if (!string.IsNullOrEmpty(item.Imei))
-            {
-                var imeiRow = await _db.Set<InventoryImei>()
-                    .FirstAsync(i => i.TenantId == sale.TenantId && i.SaleId == sale.Id && i.SaleItemId == item.Id, ct);
-                imeiRow.RestoreToStock(stockReturnBranchId);
-            }
-
-            await _stockService.IncreaseStockAsync(
+            await SaleReturnStockHelper.RestoreItemStockAsync(
+                _db,
+                _stockService,
+                sale,
+                item,
                 stockReturnBranchId,
-                item.ProductId!.Value,
-                item.Qty,
-                null,
                 MovementType.SaleVoid,
                 "SaleVoid",
-                sale.Id.ToString(),
+                initializedProductIds,
                 ct);
         }
 
