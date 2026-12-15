@@ -1408,6 +1408,79 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task TransactionRollbackBeforeRetry_ExcludesFailedAttemptMovementIdsFromEffectRef()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var sp = scope.ServiceProvider;
+
+        // Authenticate the scoped HttpContext BEFORE resolving HttpAccessScope/DbContext/stock service
+        var principal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(new[]
+        {
+            new System.Security.Claims.Claim("sub", _userAId.ToString()),
+            new System.Security.Claims.Claim("tenant_id", _tenantAId.ToString()),
+            new System.Security.Claims.Claim("device_id", DeviceA),
+            new System.Security.Claims.Claim("all_branches", "true")
+        }, "Test"));
+        var httpAccessor = sp.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>();
+        httpAccessor.HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = principal };
+
+        var accessScope = sp.GetRequiredService<IAccessScope>();
+        var branchCtx = sp.GetRequiredService<Muhaasib.Infrastructure.Security.MutableBranchContext>();
+        var db = sp.GetRequiredService<MuhaasibDbContext>();
+        var stockService = sp.GetRequiredService<Muhaasib.Application.Inventory.IInventoryStockService>();
+        var store = sp.GetRequiredService<IIdempotencyStore>();
+        var opContext = sp.GetRequiredService<IOperationContext>();
+        var txLogger = sp.GetRequiredService<ILogger<TransactionBehavior<AdjustStockCommand, AdjustStockResult>>>();
+
+        branchCtx.CurrentBranchId = _branchA1Id;
+        accessScope.IsAuthenticated.Should().BeTrue();
+
+        var key = Guid.NewGuid().ToString();
+        var cmd = new AdjustStockCommand(_productAId, 1, "Rollback retry test") { IdempotencyKey = key };
+        opContext.OperationId = "op-rollback-" + Guid.NewGuid().ToString("N")[..8];
+
+        var txBehavior = new TransactionBehavior<AdjustStockCommand, AdjustStockResult>(
+            sp, accessScope, txLogger, operationContext: opContext);
+
+        // Attempt 1 (mirrors TransactionBehavior -> IdempotencyBehavior -> Handler):
+        // creates & saves movement (getting non-zero DB Id), then fails before Commit -> must clear RecordedMovements
+        var attempt1 = async () => await txBehavior.Handle(cmd, async () =>
+        {
+            await store.BeginAsync(key, cmd.IdempotencyScope, "ROLLBACKHASH", CancellationToken.None, operationId: opContext.OperationId);
+            await stockService.IncreaseStockAsync(_branchA1Id, _productAId, 1, null, MovementType.Adjustment, "Adjustment", key, CancellationToken.None);
+            await db.SaveChangesAsync(CancellationToken.None);
+            throw new InvalidOperationException("Simulated commit/serialization failure before commit");
+        }, CancellationToken.None);
+
+        await attempt1.Should().ThrowAsync<InvalidOperationException>();
+
+        // Attempt 2 in the SAME DI scope: commits movement #2 and records effect_ref inside transaction
+        await txBehavior.Handle(cmd, async () =>
+        {
+            await store.BeginAsync(key, cmd.IdempotencyScope, "ROLLBACKHASH", CancellationToken.None, operationId: opContext.OperationId);
+            await stockService.IncreaseStockAsync(_branchA1Id, _productAId, 1, null, MovementType.Adjustment, "Adjustment", key, CancellationToken.None);
+            await db.SaveChangesAsync(CancellationToken.None);
+            var result = new AdjustStockResult(1);
+            await store.CompleteAsync(key, cmd.IdempotencyScope, JsonSerializer.Serialize(result), CancellationToken.None);
+            return result;
+        }, CancellationToken.None);
+
+        var checkOpts = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+        await using var checkDb = new MuhaasibDbContext(checkOpts, new NullAccessScope());
+        var persistedMovements = await checkDb.InventoryMovements.IgnoreQueryFilters()
+            .Where(m => m.TenantId == _tenantAId && m.OperationId == opContext.OperationId)
+            .ToListAsync();
+        persistedMovements.Should().HaveCount(1, "only attempt 2's movement committed");
+
+        var savedRecord = await checkDb.IdempotencyRecords.IgnoreQueryFilters()
+            .SingleAsync(ik => ik.TenantId == _tenantAId && ik.Key == key);
+        savedRecord.EffectRef.Should().Be($"mv:{persistedMovements[0].Id}",
+            "rolled-back attempt 1 movement ID must be cleared before retry and excluded from effect_ref");
+    }
+
     private sealed class CapturingJsonSink : ILogEventSink
     {
         private readonly StructuredJsonLogFormatter _formatter;

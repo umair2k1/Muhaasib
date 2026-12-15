@@ -168,6 +168,7 @@ public class IdempotencyStore : IIdempotencyStore
                 .Distinct()
                 .OrderBy(id => id)
                 .ToArray();
+            opCtx.RecordedMovements.Clear();
             if (ids.Length > 0)
             {
                 effectRef = "mv:" + string.Join(",", ids);

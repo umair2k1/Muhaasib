@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Behaviors;
 using Muhaasib.Domain.Exceptions;
+using Muhaasib.Infrastructure.Observability;
 
 namespace Muhaasib.Infrastructure.Persistence;
 
@@ -18,12 +19,14 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
     private readonly TokenVersionCacheCoordinator? _tokenVersionCoordinator;
     private readonly DeviceStatusCacheCoordinator? _deviceStatusCoordinator;
     private readonly TransactionPostCommitContext? _postCommit;
+    private readonly IOperationContext? _operationContext;
 
     public TransactionBehavior(IServiceProvider services, IAccessScope scope,
         ILogger<TransactionBehavior<TRequest, TResponse>> logger,
         TokenVersionCacheCoordinator? tokenVersionCoordinator = null,
         TransactionPostCommitContext? postCommit = null,
-        DeviceStatusCacheCoordinator? deviceStatusCoordinator = null)
+        DeviceStatusCacheCoordinator? deviceStatusCoordinator = null,
+        IOperationContext? operationContext = null)
     {
         _services = services;
         _scope = scope;
@@ -31,6 +34,7 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
         _tokenVersionCoordinator = tokenVersionCoordinator;
         _postCommit = postCommit;
         _deviceStatusCoordinator = deviceStatusCoordinator;
+        _operationContext = operationContext;
     }
 
     public async Task<TResponse> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken ct)
@@ -54,6 +58,11 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
             : _services.GetRequiredService<MuhaasibDbContext>();
 
         if (db.Database.CurrentTransaction is not null) return await next(); // nested Send(): join the outer transaction
+
+        if (!isReporting)
+        {
+            (_operationContext as OperationContext)?.RecordedMovements.Clear();
+        }
 
         if (_postCommit is not null)
         {
@@ -99,6 +108,10 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
         catch
         {
             _postCommit?.Clear();
+            if (!isReporting)
+            {
+                (_operationContext as OperationContext)?.RecordedMovements.Clear();
+            }
             if (writeTx != null)
             {
                 try { await writeTx.RollbackAsync(CancellationToken.None); }
