@@ -274,11 +274,14 @@ namespace Muhaasib.Infrastructure.Migrations
                     DELETE FROM public.liabilities WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.expenses WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.inventory_movements WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.inventory_transfers WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.inventory_imeis WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.purchases WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.import_batches WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.branch_inventory WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.products WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.approval_requests WHERE tenant_id = p_tenant_id;
+                    DELETE FROM public.invoice_sequences WHERE tenant_id = p_tenant_id;
                     DELETE FROM public.refresh_tokens WHERE user_id IN (SELECT id FROM public.users WHERE tenant_id = p_tenant_id);
                     DELETE FROM public.user_role_assignments WHERE user_id IN (SELECT id FROM public.users WHERE tenant_id = p_tenant_id);
                     DELETE FROM public.user_branches WHERE user_id IN (SELECT id FROM public.users WHERE tenant_id = p_tenant_id);

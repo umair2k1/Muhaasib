@@ -6282,6 +6282,7 @@ export interface TenantBackupDto {
     liabilityPayments?: any[];
     locationTypes?: any[] | undefined;
     approvalRequests?: any[] | undefined;
+    invoiceSequences?: any[] | undefined;
 }
 
 export interface PosSearchResultDto {

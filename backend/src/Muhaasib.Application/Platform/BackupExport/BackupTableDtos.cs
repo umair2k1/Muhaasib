@@ -376,3 +376,10 @@ public record BackupApprovalRequestDto(
     DateTimeOffset? DecidedAt,
     string? DecisionComment
 );
+
+public record BackupInvoiceSequenceDto(
+    Guid TenantId,
+    Guid BranchId,
+    string SeriesKey,
+    int LastSeq
+);

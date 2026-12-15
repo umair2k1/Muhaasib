@@ -296,6 +296,14 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             ))
             .ToArrayAsync(ct);
 
+        var invoiceSequences = await _db.Set<InvoiceSequence>().IgnoreQueryFilters()
+            .Where(s => s.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(s => new BackupInvoiceSequenceDto(
+                s.TenantId, s.BranchId, s.SeriesKey, s.LastSeq
+            ))
+            .ToArrayAsync(ct);
+
         var exportedAt = _clock.UtcNow;
         var dto = new TenantBackupDto(
             "1.0",
@@ -328,7 +336,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             liabilities.Cast<object>().ToArray(),
             liabilityPayments.Cast<object>().ToArray(),
             locationTypes.Cast<object>().ToArray(),
-            approvalRequests.Cast<object>().ToArray()
+            approvalRequests.Cast<object>().ToArray(),
+            invoiceSequences.Cast<object>().ToArray()
         );
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions

@@ -408,6 +408,17 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             counts["approval_requests"] = approvalEntities.Count;
         }
 
+        // InvoiceSequences (depends on Branches)
+        var sequenceDtos = DeserializeTable<BackupInvoiceSequenceDto>(request.Backup.InvoiceSequences);
+        if (sequenceDtos.Count > 0)
+        {
+            var sequenceEntities = sequenceDtos.Select(s => InvoiceSequence.Create(
+                s.TenantId, s.BranchId, s.SeriesKey, s.LastSeq
+            )).ToList();
+            await _db.Set<InvoiceSequence>().AddRangeAsync(sequenceEntities, ct);
+            counts["invoice_sequences"] = sequenceEntities.Count;
+        }
+
         await _db.SaveChangesAsync(ct);
         return new ImportResultDto(true, counts, null);
     }

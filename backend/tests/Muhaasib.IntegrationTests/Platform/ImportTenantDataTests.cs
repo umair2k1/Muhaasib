@@ -11,6 +11,7 @@ using Muhaasib.Api.Middleware;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Platform.BackupExport;
 using Muhaasib.Application.Platform.BackupImport;
+using Muhaasib.Domain.Approvals;
 using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.FinanceOps;
@@ -177,6 +178,11 @@ public class ImportTenantDataTests : IAsyncLifetime
         await conn.OpenAsync();
 
         await using var cmd = new NpgsqlCommand(
+            "DELETE FROM idempotency_keys WHERE tenant_id = @tId; " +
+            "DELETE FROM approval_requests WHERE tenant_id = @tId; " +
+            "DELETE FROM invoice_sequences WHERE tenant_id = @tId; " +
+            "DELETE FROM inventory_transfers WHERE tenant_id = @tId; " +
+            "DELETE FROM import_batches WHERE tenant_id = @tId; " +
             "DELETE FROM customer_payments WHERE tenant_id = @tId; " +
             "DELETE FROM sale_items WHERE tenant_id = @tId; " +
             "DELETE FROM sales WHERE tenant_id = @tId; " +
@@ -191,6 +197,7 @@ public class ImportTenantDataTests : IAsyncLifetime
             "DELETE FROM roles WHERE tenant_id = @tId; " +
             "DELETE FROM users WHERE tenant_id = @tId; " +
             "DELETE FROM branches WHERE tenant_id = @tId; " +
+            "DELETE FROM location_types WHERE tenant_id = @tId; " +
             "DELETE FROM tenants WHERE id = @tId;", conn);
 
         cmd.Parameters.AddWithValue("tId", _tenantId);
@@ -396,5 +403,96 @@ public class ImportTenantDataTests : IAsyncLifetime
 
         var response = await client.SendAsync(importRequest);
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Import_AfterInvoicesTransfersLocationTypesAndApprovals_RestoresSnapshotCleanlyAndPreservesSequences()
+    {
+        var opts = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+
+        var customTypeId = Guid.Empty;
+        var approvalId = Guid.Empty;
+        await using (var db = new MuhaasibDbContext(opts, new NullAccessScope()))
+        {
+            var customType = LocationTypeDefinition.Create(
+                _tenantId, "Kiosk", "Pop-Up Kiosk", maintainsCashBalance: false, holdsInventory: true);
+            customTypeId = customType.Id;
+            await db.LocationTypes.AddAsync(customType);
+
+            var seq = InvoiceSequence.Create(_tenantId, _branchAId, "FY26-27", 7);
+            await db.InvoiceSequences.AddAsync(seq);
+
+            var transfer = InventoryTransfer.CreatePending(
+                _tenantId, _branchAId, _branchBId, _productId, 1, null, _userId, DateTimeOffset.UtcNow);
+            await db.InventoryTransfers.AddAsync(transfer);
+
+            var approval = ApprovalRequest.Create(
+                _tenantId, _branchAId, ApprovalOperationTypes.ExcessDiscount, "Sale", _saleAId.ToString(),
+                _unprivilegedUserId, "android-1", DateTimeOffset.UtcNow.AddMinutes(-10), 750m, 500m, "Festival discount");
+            approval.Approve(_userId, "web-1", DateTimeOffset.UtcNow.AddMinutes(-5), "Approved");
+            approvalId = approval.Id;
+            await db.ApprovalRequests.AddAsync(approval);
+
+            await db.SaveChangesAsync();
+        }
+
+        using var client = CreateClientForUser(_userId, _roleId, hasSettingsManage: true, _branchAId);
+
+        // 1. Export snapshot containing invoice sequence, custom location type, and approval history
+        var exportResponse = await client.PostAsync("/api/tenant/export", null);
+        exportResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var backupDto = await exportResponse.Content.ReadFromJsonAsync<TenantBackupDto>();
+        backupDto.Should().NotBeNull();
+
+        // 2. Simulate post-export mutations: new branch + new invoice sequence on that branch + advanced sequence on branch A
+        Guid postExportBranchId;
+        await using (var db = new MuhaasibDbContext(opts, new NullAccessScope()))
+        {
+            var extraBranch = Branch.Create(_tenantId, "X99", "Post Export Location");
+            postExportBranchId = extraBranch.Id;
+            await db.Branches.AddAsync(extraBranch);
+            await db.InvoiceSequences.AddAsync(InvoiceSequence.Create(_tenantId, postExportBranchId, "FY26-27", 1));
+            await db.SaveChangesAsync();
+        }
+
+        // 3. Import pre-mutation backup -> must succeed without FK violations on invoice_sequences/inventory_transfers
+        var importRequest = new HttpRequestMessage(HttpMethod.Post, "/api/tenant/import")
+        {
+            Content = JsonContent.Create(backupDto)
+        };
+        importRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+
+        var importResponse = await client.SendAsync(importRequest);
+        importResponse.StatusCode.Should().Be(HttpStatusCode.OK, await importResponse.Content.ReadAsStringAsync());
+        var result = await importResponse.Content.ReadFromJsonAsync<ImportResultDto>();
+        result!.Success.Should().BeTrue();
+
+        // 4. Verify post-export branch is removed and pre-export custom type, approval & invoice sequence are preserved
+        await using (var db = new MuhaasibDbContext(opts, new NullAccessScope()))
+        {
+            var branchCodes = await db.Branches.IgnoreQueryFilters()
+                .Where(b => b.TenantId == _tenantId)
+                .Select(b => b.Code)
+                .ToListAsync();
+            branchCodes.Should().NotContain("X99");
+
+            var customType = await db.LocationTypes.IgnoreQueryFilters()
+                .FirstOrDefaultAsync(x => x.TenantId == _tenantId && x.Id == customTypeId);
+            customType.Should().NotBeNull();
+            customType!.Code.Should().Be("Kiosk");
+
+            var restoredApproval = await db.ApprovalRequests.IgnoreQueryFilters()
+                .FirstOrDefaultAsync(x => x.TenantId == _tenantId && x.Id == approvalId);
+            restoredApproval.Should().NotBeNull();
+            restoredApproval!.Decision.Should().Be(ApprovalDecision.Approved);
+            restoredApproval.ApproverUserId.Should().Be(_userId);
+
+            var restoredSeq = await db.InvoiceSequences.IgnoreQueryFilters()
+                .FirstOrDefaultAsync(x => x.TenantId == _tenantId && x.BranchId == _branchAId && x.SeriesKey == "FY26-27");
+            restoredSeq.Should().NotBeNull();
+            restoredSeq!.LastSeq.Should().Be(7);
+        }
     }
 }

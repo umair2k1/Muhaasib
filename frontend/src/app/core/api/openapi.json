@@ -4969,6 +4969,11 @@
             "type": "array",
             "nullable": true,
             "items": {}
+          },
+          "invoiceSequences": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
           }
         }
       },

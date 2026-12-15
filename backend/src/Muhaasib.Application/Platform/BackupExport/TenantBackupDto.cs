@@ -13,5 +13,5 @@ public record TenantBackupDto(
     object[] SupplierReturns, object[] SupplierReturnItems,
     object[] Expenses,
     object[] Liabilities, object[] LiabilityPayments,
-    object[]? LocationTypes = null, object[]? ApprovalRequests = null
+    object[]? LocationTypes = null, object[]? ApprovalRequests = null, object[]? InvoiceSequences = null
 );
