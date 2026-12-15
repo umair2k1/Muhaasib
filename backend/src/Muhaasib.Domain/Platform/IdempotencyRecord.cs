@@ -15,6 +15,7 @@ public class IdempotencyRecord
     public string? ResponseBodyJson { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public string? OperationId { get; private set; }
+    public string? EffectRef { get; private set; }
 
     private IdempotencyRecord() { }
 
@@ -27,7 +28,8 @@ public class IdempotencyRecord
         int? responseStatus,
         string responseBodyJson,
         DateTimeOffset createdAt,
-        string? operationId = null)
+        string? operationId = null,
+        string? effectRef = null)
     {
         if (tenantId == Guid.Empty)
             throw new DomainValidationException("idempotency_tenant_required", "Idempotency tenant ID is required.");
@@ -61,7 +63,8 @@ public class IdempotencyRecord
             ResponseStatus = responseStatus,
             ResponseBodyJson = cleanedJson,
             CreatedAt = createdAt.ToUniversalTime(),
-            OperationId = AttributionNormalizer.Normalize(operationId)
+            OperationId = AttributionNormalizer.Normalize(operationId),
+            EffectRef = string.IsNullOrWhiteSpace(effectRef) ? null : effectRef.Replace("\0", string.Empty, StringComparison.Ordinal).Trim()
         };
     }
 

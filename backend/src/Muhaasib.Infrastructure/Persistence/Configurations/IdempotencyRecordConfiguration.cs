@@ -48,6 +48,9 @@ public class IdempotencyRecordConfiguration : IEntityTypeConfiguration<Idempoten
             .HasColumnName("operation_id")
             .HasMaxLength(128);
 
+        builder.Property(i => i.EffectRef)
+            .HasColumnName("effect_ref");
+
         builder.HasIndex(i => i.CreatedAt)
             .HasDatabaseName("ix_idempotency_created");
     }

@@ -1224,16 +1224,19 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
         }
 
         Guid firstLineItemId;
+        Guid secondLineItemId;
         var preOptions = new DbContextOptionsBuilder<MuhaasibDbContext>()
             .UseNpgsql(_fixture.OwnerConnectionString)
             .Options;
         await using (var dbPre = new MuhaasibDbContext(preOptions, new NullAccessScope()))
         {
-            firstLineItemId = await dbPre.SaleItems.IgnoreQueryFilters()
+            var lineIds = await dbPre.SaleItems.IgnoreQueryFilters()
                 .Where(si => si.SaleId == partialSaleId)
                 .OrderBy(si => si.Id)
                 .Select(si => si.Id)
-                .FirstAsync();
+                .ToListAsync();
+            firstLineItemId = lineIds[0];
+            secondLineItemId = lineIds[1];
         }
 
         var distinctRefKey = Guid.NewGuid().ToString();
@@ -1312,11 +1315,26 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
         }
 
         // 4. Pre-upgrade v2 backup omitting idempotencyKeys (null) preserves eligible live replay keys (convKey) while dropping post-backup ones
+        // Including post-backup adjustment/refund keys that SHARE the same X-Operation-Id as pre-backup operations
         var postExpKey = Guid.NewGuid().ToString();
         using (var postReq = NewAuthedRequest(HttpMethod.Post, "/api/expenses",
             new CreateExpenseCommand("Post-Backup", 50m, "Misc", new DateOnly(2026, 12, 15)), postExpKey))
         {
             (await _client.SendAsync(postReq)).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        var postAdjKey2 = Guid.NewGuid().ToString();
+        var postAdjBody2 = new AdjustStockCommand(_productAId, 5, "Post-backup adjustment sharing op id");
+        using (var postAdjReq2 = NewAuthedRequest(HttpMethod.Post, "/api/inventory/adjustments", postAdjBody2, postAdjKey2, distinctAdjOpId))
+        {
+            (await _client.SendAsync(postAdjReq2)).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        var postRefKey2 = Guid.NewGuid().ToString();
+        var postRefBody2 = new { reason = "2nd unit returned post-backup", refundAmount = 2200m, saleItemIds = new[] { secondLineItemId } };
+        using (var postRefReq2 = NewAuthedRequest(HttpMethod.Post, $"/api/sales/{partialSaleId}/refund", postRefBody2, postRefKey2, distinctRefOpId))
+        {
+            (await _client.SendAsync(postRefReq2)).StatusCode.Should().Be(HttpStatusCode.OK);
         }
 
         var omittedKeysBackup = backupWithKeys with { ClientDiagnosticReports = null, IdempotencyKeys = null };
@@ -1331,8 +1349,25 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
         {
             (await db.IdempotencyRecords.IgnoreQueryFilters().AnyAsync(ik => ik.TenantId == _tenantAId && ik.Key == convKey))
                 .Should().BeTrue("omitted IdempotencyKeys (pre-upgrade backup) must preserve eligible live keys");
+            (await db.IdempotencyRecords.IgnoreQueryFilters().AnyAsync(ik => ik.TenantId == _tenantAId && ik.Key == distinctAdjKey))
+                .Should().BeTrue("pre-backup adjustment key whose movement survived must stay");
+            (await db.IdempotencyRecords.IgnoreQueryFilters().AnyAsync(ik => ik.TenantId == _tenantAId && ik.Key == distinctRefKey))
+                .Should().BeTrue("pre-backup partial refund key whose movement survived must stay");
             (await db.IdempotencyRecords.IgnoreQueryFilters().AnyAsync(ik => ik.TenantId == _tenantAId && ik.Key == postExpKey))
                 .Should().BeFalse("post-backup keys must not survive pre-upgrade restore");
+            (await db.IdempotencyRecords.IgnoreQueryFilters().AnyAsync(ik => ik.TenantId == _tenantAId && ik.Key == postAdjKey2))
+                .Should().BeFalse("post-backup adjustment sharing X-Operation-Id must be discarded when its movement was removed");
+            (await db.IdempotencyRecords.IgnoreQueryFilters().AnyAsync(ik => ik.TenantId == _tenantAId && ik.Key == postRefKey2))
+                .Should().BeFalse("post-backup partial refund sharing X-Operation-Id must be discarded when its movement was removed");
+        }
+
+        // Retrying the discarded postAdjKey2 after restore must execute +5 cleanly instead of skipping via shared X-Operation-Id
+        using (var retryPostAdj = NewAuthedRequest(HttpMethod.Post, "/api/inventory/adjustments", postAdjBody2, postAdjKey2, distinctAdjOpId))
+        {
+            var retryAdjResp = await _client.SendAsync(retryPostAdj);
+            retryAdjResp.StatusCode.Should().Be(HttpStatusCode.OK);
+            retryAdjResp.Headers.Contains("Idempotent-Replayed").Should().BeFalse();
+            (await retryAdjResp.Content.ReadFromJsonAsync<AdjustStockResult>())!.NewStockQty.Should().Be(postAdjStock + 4);
         }
 
         // Verify legacy tenant.import key replay works even when ClientDiagnosticReports/IdempotencyKeys are null (omitted in pre-upgrade payload)

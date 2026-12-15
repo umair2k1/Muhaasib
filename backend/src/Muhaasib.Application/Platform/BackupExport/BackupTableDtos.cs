@@ -479,5 +479,6 @@ public record BackupIdempotencyKeyDto(
     int? ResponseStatus,
     string ResponseBodyJson,
     DateTimeOffset CreatedAt,
-    string? OperationId = null
+    string? OperationId = null,
+    string? EffectRef = null
 );

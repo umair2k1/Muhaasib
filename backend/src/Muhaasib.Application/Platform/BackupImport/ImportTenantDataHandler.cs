@@ -140,7 +140,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             {
                 var entity = IdempotencyRecord.Rehydrate(
                     tenantId, ik.UserId, ik.Key, ik.Endpoint, ik.RequestHash,
-                    ik.ResponseStatus, ik.ResponseBodyJson, ik.CreatedAt, ik.OperationId);
+                    ik.ResponseStatus, ik.ResponseBodyJson, ik.CreatedAt, ik.OperationId, ik.EffectRef);
                 if (!string.Equals(entity.Endpoint, "tenant.import", StringComparison.Ordinal))
                 {
                     rawIdempotencyEntities.Add(entity);
@@ -226,11 +226,9 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
 
         var snapshotIds = new RestoredSnapshotIds(
             Products: productDtos.Select(p => p.Id).ToHashSet(),
-            AdjustmentOperations: movementDtos
-                .Where(m => string.Equals(m.MovementType, MovementType.Adjustment, StringComparison.OrdinalIgnoreCase)
-                    && !string.IsNullOrEmpty(m.OperationId))
-                .Select(m => (m.ProductId, m.OperationId!))
-                .ToHashSet(),
+            AdjustmentProductByMovementId: movementDtos
+                .Where(m => string.Equals(m.MovementType, MovementType.Adjustment, StringComparison.OrdinalIgnoreCase))
+                .ToDictionary(m => m.Id, m => m.ProductId),
             Purchases: purchaseDtos.Select(p => p.Id).ToHashSet(),
             ImportBatches: importBatchDtos.Select(ib => ib.Id).ToHashSet(),
             Transfers: transferDtos.Select(t => t.Id).ToHashSet(),
@@ -238,11 +236,10 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             Sales: saleDtos.Select(s => s.Id).ToHashSet(),
             VoidedSales: saleDtos.Where(s => string.Equals(s.Status, SaleStatus.Voided, StringComparison.OrdinalIgnoreCase)).Select(s => s.Id).ToHashSet(),
             RefundedSales: saleDtos.Where(s => string.Equals(s.Status, SaleStatus.Refunded, StringComparison.OrdinalIgnoreCase)).Select(s => s.Id).ToHashSet(),
-            RefundMovementOperations: movementDtos
+            SaleRefundMovements: movementDtos
                 .Where(m => string.Equals(m.MovementType, MovementType.SaleRefund, StringComparison.OrdinalIgnoreCase)
-                    && !string.IsNullOrEmpty(m.OperationId)
                     && Guid.TryParse(m.RefId, out _))
-                .Select(m => (Guid.Parse(m.RefId), m.OperationId!))
+                .Select(m => (m.Id, Guid.Parse(m.RefId)))
                 .ToHashSet(),
             RefundLedgerSaleIds: custLedgerDtos
                 .Where(cl => string.Equals(cl.EntryType, CustomerLedgerEntryType.Refund, StringComparison.OrdinalIgnoreCase)
@@ -316,7 +313,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 .DistinctBy(ik => (ik.TenantId, ik.UserId, ik.Endpoint, ik.Key))
                 .Select(ik => IdempotencyRecord.Rehydrate(
                     tenantId, ik.UserId, ik.Key, ik.Endpoint, ik.RequestHash,
-                    ik.ResponseStatus, ik.ResponseBodyJson!, ik.CreatedAt, ik.OperationId))
+                    ik.ResponseStatus, ik.ResponseBodyJson!, ik.CreatedAt, ik.OperationId, ik.EffectRef))
                 .ToList();
         }
 
@@ -840,7 +837,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
 
     private sealed record RestoredSnapshotIds(
         HashSet<Guid> Products,
-        HashSet<(Guid ProductId, string OperationId)> AdjustmentOperations,
+        Dictionary<long, Guid> AdjustmentProductByMovementId,
         HashSet<Guid> Purchases,
         HashSet<Guid> ImportBatches,
         HashSet<Guid> Transfers,
@@ -848,7 +845,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         HashSet<Guid> Sales,
         HashSet<Guid> VoidedSales,
         HashSet<Guid> RefundedSales,
-        HashSet<(Guid SaleId, string OperationId)> RefundMovementOperations,
+        HashSet<(long MovementId, Guid SaleId)> SaleRefundMovements,
         HashSet<Guid> RefundLedgerSaleIds,
         HashSet<Guid> CustomerPayments,
         HashSet<Guid> SupplierTransactions,
@@ -857,6 +854,26 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         HashSet<Guid> Liabilities,
         HashSet<Guid> LiabilityPayments,
         HashSet<Guid> DiagnosticReports);
+
+    private static bool TryParseMovementEffectIds(string? effectRef, out List<long> movementIds)
+    {
+        movementIds = new List<long>();
+        if (string.IsNullOrWhiteSpace(effectRef) || !effectRef.StartsWith("mv:", StringComparison.Ordinal))
+            return false;
+
+        var rawList = effectRef["mv:".Length..];
+        if (string.IsNullOrWhiteSpace(rawList))
+            return false;
+
+        foreach (var part in rawList.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!long.TryParse(part, out var id) || id <= 0)
+                return false;
+            movementIds.Add(id);
+        }
+
+        return movementIds.Count > 0;
+    }
 
     private static bool ReferencesRestoredSnapshot(IdempotencyRecord record, RestoredSnapshotIds ids)
     {
@@ -878,10 +895,12 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             if (TryExtractSuffixGuid(endpoint, "liabilities.repayment:", out var repayLiabId))
                 return ids.Liabilities.Contains(repayLiabId) && TryReadGuidValue(root, out var payId) && ids.LiabilityPayments.Contains(payId);
 
-            var operationId = !string.IsNullOrEmpty(record.OperationId) ? record.OperationId : record.Key;
-
             if (TryExtractSuffixGuid(endpoint, "inventory.adjust:", out var adjProdId))
-                return ids.Products.Contains(adjProdId) && ids.AdjustmentOperations.Contains((adjProdId, operationId));
+            {
+                return ids.Products.Contains(adjProdId)
+                    && TryParseMovementEffectIds(record.EffectRef, out var adjMvIds)
+                    && adjMvIds.All(id => ids.AdjustmentProductByMovementId.TryGetValue(id, out var movedProdId) && movedProdId == adjProdId);
+            }
 
             if (endpoint == "inventory.transfer_out")
                 return TryReadGuidValue(root, out var trOutId) && ids.Transfers.Contains(trOutId);
@@ -906,10 +925,13 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 return ids.Sales.Contains(paySaleId) && TryReadGuidProperty(root, "paymentId", out var cpId) && ids.CustomerPayments.Contains(cpId);
 
             if (TryExtractSuffixGuid(endpoint, "sales.refund:", out var refSaleId))
+            {
                 return ids.Sales.Contains(refSaleId)
                     && (ids.RefundedSales.Contains(refSaleId)
-                        || ids.RefundMovementOperations.Contains((refSaleId, operationId))
-                        || ids.RefundLedgerSaleIds.Contains(refSaleId));
+                        || (TryParseMovementEffectIds(record.EffectRef, out var refMvIds)
+                            && refMvIds.All(id => ids.SaleRefundMovements.Contains((id, refSaleId))))
+                        || (string.IsNullOrEmpty(record.EffectRef) && ids.RefundLedgerSaleIds.Contains(refSaleId)));
+            }
 
             if (TryExtractSuffixGuid(endpoint, "sales.void:", out var voidSaleId))
                 return ids.VoidedSales.Contains(voidSaleId);

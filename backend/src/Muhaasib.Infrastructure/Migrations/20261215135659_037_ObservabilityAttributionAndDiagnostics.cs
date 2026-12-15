@@ -195,6 +195,13 @@ namespace Muhaasib.Infrastructure.Migrations
                 maxLength: 128,
                 nullable: true);
 
+            migrationBuilder.AddColumn<string>(
+                name: "effect_ref",
+                schema: "public",
+                table: "idempotency_keys",
+                type: "text",
+                nullable: true);
+
             migrationBuilder.CreateTable(
                 name: "client_diagnostic_reports",
                 schema: "public",
@@ -520,6 +527,11 @@ namespace Muhaasib.Infrastructure.Migrations
 
             migrationBuilder.DropColumn(
                 name: "operation_id",
+                schema: "public",
+                table: "idempotency_keys");
+
+            migrationBuilder.DropColumn(
+                name: "effect_ref",
                 schema: "public",
                 table: "idempotency_keys");
         }

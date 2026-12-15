@@ -3,6 +3,7 @@ using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Inventory;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Inventory;
+using Muhaasib.Infrastructure.Observability;
 using Muhaasib.Infrastructure.Persistence;
 
 namespace Muhaasib.Infrastructure.Inventory;
@@ -60,6 +61,10 @@ public class InventoryStockService : IInventoryStockService
             deviceId: RequestAttribution.ResolveDeviceId(_scope, _clientContext),
             operationId: RequestAttribution.ResolveOperationId(_operationContext, _clientContext));
         await _db.Set<InventoryMovement>().AddAsync(movement, ct);
+        if (_operationContext is OperationContext opCtx)
+        {
+            opCtx.RecordedMovements.Add(movement);
+        }
     }
 
     public async Task IncreaseStockAsync(Guid branchId, Guid productId, int qty, decimal? newCostPrice,
@@ -104,6 +109,10 @@ public class InventoryStockService : IInventoryStockService
             deviceId: RequestAttribution.ResolveDeviceId(_scope, _clientContext),
             operationId: RequestAttribution.ResolveOperationId(_operationContext, _clientContext));
         await _db.Set<InventoryMovement>().AddAsync(movement, ct);
+        if (_operationContext is OperationContext opCtx)
+        {
+            opCtx.RecordedMovements.Add(movement);
+        }
     }
 
     public async Task<InventoryImeiSnapshot> LoadImeiForSaleAsync(Guid branchId, string imei, CancellationToken ct)

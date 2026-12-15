@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Infrastructure.Observability;
 
 namespace Muhaasib.Infrastructure.Persistence;
 
@@ -8,11 +9,13 @@ public class IdempotencyStore : IIdempotencyStore
 {
     private readonly MuhaasibDbContext _db;
     private readonly IAccessScope _scope;
+    private readonly IOperationContext? _operationContext;
 
-    public IdempotencyStore(MuhaasibDbContext db, IAccessScope scope)
+    public IdempotencyStore(MuhaasibDbContext db, IAccessScope scope, IOperationContext? operationContext = null)
     {
         _db = db;
         _scope = scope;
+        _operationContext = operationContext;
     }
 
     public async Task<IdempotencyBegin> BeginAsync(
@@ -156,10 +159,24 @@ public class IdempotencyStore : IIdempotencyStore
     {
         var tenantId = _scope.TenantId;
         var userId = _scope.UserId;
+        string? effectRef = null;
+        if (_operationContext is OperationContext opCtx && opCtx.RecordedMovements.Count > 0)
+        {
+            var ids = opCtx.RecordedMovements
+                .Where(m => m.Id > 0)
+                .Select(m => m.Id)
+                .Distinct()
+                .OrderBy(id => id)
+                .ToArray();
+            if (ids.Length > 0)
+            {
+                effectRef = "mv:" + string.Join(",", ids);
+            }
+        }
 
         await _db.Database.ExecuteSqlInterpolatedAsync($@"
             UPDATE idempotency_keys
-            SET response_status = 200, response_body = {responseJson}::jsonb
+            SET response_status = 200, response_body = {responseJson}::jsonb, effect_ref = {effectRef}
             WHERE tenant_id = {tenantId} AND user_id = {userId} AND endpoint = {scope} AND key = {key};
         ", ct);
     }

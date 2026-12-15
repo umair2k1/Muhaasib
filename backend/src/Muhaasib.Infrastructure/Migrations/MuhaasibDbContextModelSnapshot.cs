@@ -1379,6 +1379,10 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
 
+                    b.Property<string>("EffectRef")
+                        .HasColumnType("text")
+                        .HasColumnName("effect_ref");
+
                     b.Property<string>("OperationId")
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)")
