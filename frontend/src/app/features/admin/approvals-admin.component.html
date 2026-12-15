@@ -1,0 +1,271 @@
+<div class="admin-container">
+  <div class="page-header">
+    <div class="header-titles">
+      <div class="admin-nav-bar">
+        <a routerLink="/admin/branches" class="nav-tab">Branches & Locations</a>
+        <a routerLink="/admin/users" class="nav-tab">Users & Roles</a>
+        <a routerLink="/admin/roles" class="nav-tab">Permission Matrix</a>
+        <a routerLink="/admin/approvals" class="nav-tab active">Approvals</a>
+      </div>
+      <h1 class="page-title">Owner Approvals Queue</h1>
+      <p class="page-subtitle">
+        Online-only owner authorization log for high-risk discounts, returns, price overrides, and adjustments
+      </p>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="btn btn-primary btn-new-approval" (click)="openCreateModal()">
+        + New Request
+      </button>
+    </div>
+  </div>
+
+  <div class="filter-bar">
+    <div class="filter-tabs">
+      @for (tab of ['Pending', 'Approved', 'Rejected', 'Cancelled', '']; track tab) {
+      <button type="button" class="btn btn-sm"
+        [class.btn-primary]="decisionFilter() === tab"
+        [class.btn-outline]="decisionFilter() !== tab"
+        (click)="setDecisionFilter(tab)">
+        {{ tab || 'All' }}
+      </button>
+      }
+    </div>
+
+    <div class="filter-location">
+      <select class="form-control" [ngModel]="branchFilter()" (ngModelChange)="onBranchFilterChange($event)">
+        <option value="">All Locations</option>
+        @for (b of branches(); track b.id) {
+        <option [value]="b.id">{{ b.name }} ({{ b.code }})</option>
+        }
+      </select>
+    </div>
+  </div>
+
+  @if (errorMessage()) {
+  <div class="alert alert-danger" role="alert">
+    {{ errorMessage() }}
+  </div>
+  }
+
+  <section class="card table-card">
+    @if (isLoading()) {
+    <div class="loading-state">
+      <span>Loading approval requests...</span>
+    </div>
+    }
+
+    @if (!isLoading() && approvals().length === 0) {
+    <div class="empty-state">
+      <p>No approval requests match the selected filter.</p>
+    </div>
+    }
+
+    @if (!isLoading() && approvals().length > 0) {
+    <div class="table-responsive">
+      <table class="approvals-table">
+        <thead>
+          <tr>
+            <th>Operation</th>
+            <th>Location</th>
+            <th>Requested / Baseline</th>
+            <th>Requester &amp; Reason</th>
+            <th>Status &amp; Decision</th>
+            <th class="text-center">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (item of approvals(); track item.id) {
+          <tr class="approval-row" [attr.data-approval-id]="item.id">
+            <td>
+              <div class="font-semibold">{{ item.operationType }}</div>
+              <div class="text-xs text-muted">{{ item.entityType }}{{ item.entityId ? ' · ' + item.entityId : '' }}</div>
+            </td>
+            <td>
+              @if (item.branchCode) {
+              <span class="badge badge-secondary">{{ item.branchCode }}</span>
+              <span class="text-xs text-muted">{{ item.branchName }}</span>
+              } @else {
+              <span class="text-xs text-muted">Tenant-wide</span>
+              }
+            </td>
+            <td class="font-mono text-xs">
+              <div>Req: {{ item.requestedValue ?? '—' }}</div>
+              <div class="text-muted">Base: {{ item.baselineValue ?? '—' }}</div>
+            </td>
+            <td>
+              <div class="font-semibold">{{ item.requesterDisplayName || item.requesterUserId }}</div>
+              @if (item.requestReason) {
+              <div class="text-xs text-muted">{{ item.requestReason }}</div>
+              }
+              @if (item.requesterDeviceId) {
+              <div class="text-xs text-muted">Device: {{ item.requesterDeviceId }}</div>
+              }
+            </td>
+            <td>
+              <span class="badge"
+                [class.badge-pending]="item.decision === 'Pending'"
+                [class.badge-success]="item.decision === 'Approved'"
+                [class.badge-danger]="item.decision === 'Rejected'"
+                [class.badge-secondary]="item.decision === 'Cancelled'">
+                {{ item.decision }}
+              </span>
+              @if (item.approverDisplayName) {
+              <div class="text-xs text-muted">By {{ item.approverDisplayName }}</div>
+              }
+              @if (item.decisionComment) {
+              <div class="text-xs text-muted">{{ item.decisionComment }}</div>
+              }
+            </td>
+            <td class="col-actions text-center">
+              @if (canDecide(item)) {
+              <button type="button" class="btn btn-sm btn-primary btn-approve"
+                (click)="openDecisionModal(item, 'approve')">
+                Approve
+              </button>
+              <button type="button" class="btn btn-sm btn-outline text-danger btn-reject"
+                (click)="openDecisionModal(item, 'reject')">
+                Reject
+              </button>
+              } @else if (isOwnPending(item)) {
+              <span class="text-xs text-muted" style="margin-right: 0.4rem;">Co-Owner Required</span>
+              <button type="button" class="btn btn-sm btn-outline btn-cancel-approval" (click)="cancelRequest(item)">
+                Cancel
+              </button>
+              } @else {
+              <span class="text-xs text-muted">—</span>
+              }
+            </td>
+          </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    @if (totalCount() > pageSize) {
+    <div class="pagination-bar" style="display:flex;align-items:center;justify-content:space-between;padding:0.75rem 1rem;border-top:1px solid var(--border, #e2e8f0);">
+      <span class="text-xs text-muted">Page {{ currentPage() }} of {{ totalPages() }} ({{ totalCount() }} total)</span>
+      <div class="pagination-actions" style="display:flex;gap:0.5rem;">
+        <button type="button" class="btn btn-sm btn-outline btn-prev-page"
+          [disabled]="currentPage() <= 1" (click)="goToPage(currentPage() - 1)">
+          Previous
+        </button>
+        <button type="button" class="btn btn-sm btn-outline btn-next-page"
+          [disabled]="currentPage() >= totalPages()" (click)="goToPage(currentPage() + 1)">
+          Next
+        </button>
+      </div>
+    </div>
+    }
+    }
+  </section>
+
+  <!-- New Approval Request Modal -->
+  @if (isCreateModalOpen()) {
+  <div class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 class="modal-title">Submit Owner Approval Request</h2>
+        <button type="button" class="btn-close" (click)="closeCreateModal()">&times;</button>
+      </div>
+      <form (ngSubmit)="submitCreateRequest()">
+        <div class="modal-body">
+          <div class="form-row">
+            <div class="form-group col-half">
+              <label for="newOperationType">Operation Type *</label>
+              <select id="newOperationType" name="newOperationType" class="form-control"
+                [ngModel]="newOperationType()" (ngModelChange)="newOperationType.set($event)">
+                @for (op of operationOptions; track op) {
+                <option [value]="op">{{ op }}</option>
+                }
+              </select>
+            </div>
+            <div class="form-group col-half">
+              <label for="newEntityType">Entity Type *</label>
+              <input id="newEntityType" name="newEntityType" type="text" class="form-control"
+                [ngModel]="newEntityType()" (ngModelChange)="newEntityType.set($event)" required />
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group col-half">
+              <label for="newEntityId">Reference / Entity ID</label>
+              <input id="newEntityId" name="newEntityId" type="text" class="form-control"
+                [ngModel]="newEntityId()" (ngModelChange)="newEntityId.set($event)" placeholder="e.g. INV-1042" />
+            </div>
+            <div class="form-group col-half">
+              <label for="newBranchId">Location</label>
+              <select id="newBranchId" name="newBranchId" class="form-control"
+                [ngModel]="newBranchId()" (ngModelChange)="newBranchId.set($event)">
+                <option value="">-- Tenant-wide --</option>
+                @for (b of branches(); track b.id) {
+                <option [value]="b.id">{{ b.name }} ({{ b.code }})</option>
+                }
+              </select>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group col-half">
+              <label for="newRequestedValue">Requested Value</label>
+              <input id="newRequestedValue" name="newRequestedValue" type="number" step="0.01" class="form-control"
+                [ngModel]="newRequestedValue()" (ngModelChange)="newRequestedValue.set($event)" />
+            </div>
+            <div class="form-group col-half">
+              <label for="newBaselineValue">Baseline / Threshold Value</label>
+              <input id="newBaselineValue" name="newBaselineValue" type="number" step="0.01" class="form-control"
+                [ngModel]="newBaselineValue()" (ngModelChange)="newBaselineValue.set($event)" />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="newReason">Reason</label>
+            <textarea id="newReason" name="newReason" rows="2" class="form-control"
+              [ngModel]="newReason()" (ngModelChange)="newReason.set($event)"
+              placeholder="Explain why owner approval is required"></textarea>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" (click)="closeCreateModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary" [disabled]="isSubmittingCreate()">
+            {{ isSubmittingCreate() ? 'Submitting...' : 'Submit Request' }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+  }
+
+  <!-- Approve / Reject Decision Modal -->
+  @if (decisionModalItem(); as item) {
+  <div class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 class="modal-title">
+          {{ decisionModalMode() === 'approve' ? 'Approve Request' : 'Reject Request' }}: {{ item.operationType }}
+        </h2>
+        <button type="button" class="btn-close" (click)="closeDecisionModal()">&times;</button>
+      </div>
+      <form (ngSubmit)="submitDecision()">
+        <div class="modal-body">
+          <p class="text-sm text-muted">
+            Requested by <strong>{{ item.requesterDisplayName || item.requesterUserId }}</strong>
+            @if (item.requestReason) { — {{ item.requestReason }} }
+          </p>
+          <div class="form-group">
+            <label for="decisionComment">Decision Comment</label>
+            <textarea id="decisionComment" name="decisionComment" rows="2" class="form-control"
+              [ngModel]="decisionComment()" (ngModelChange)="decisionComment.set($event)"
+              placeholder="Optional audit note for this decision"></textarea>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" (click)="closeDecisionModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary" [disabled]="isSubmittingDecision()">
+            {{ isSubmittingDecision() ? 'Saving...' : (decisionModalMode() === 'approve' ? 'Confirm Approve' : 'Confirm Reject') }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+  }
+</div>

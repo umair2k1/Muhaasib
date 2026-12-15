@@ -9,6 +9,7 @@ export interface AuthState {
   allBranches: boolean;
   branchIds: string[];
   permissions: string[];
+  isOwner?: boolean;
 }
 
 const EMPTY_STATE: AuthState = {
@@ -19,7 +20,8 @@ const EMPTY_STATE: AuthState = {
   tenantId: null,
   allBranches: false,
   branchIds: [],
-  permissions: []
+  permissions: [],
+  isOwner: false
 };
 const STORAGE_KEY = 'muhaasib_auth_state';
 
@@ -49,6 +51,7 @@ export class AuthSignalStore {
   readonly permissions = computed(() => this.state().permissions);
   readonly branchIds = computed(() => this.state().branchIds);
   readonly allBranches = computed(() => this.state().allBranches);
+  readonly isOwner = computed(() => this.state().isOwner ?? false);
   readonly userId = computed(() => this.state().userId);
   readonly tenantId = computed(() => this.state().tenantId);
 

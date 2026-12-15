@@ -9,7 +9,9 @@ public record CreateBranchCommand(
     string? Address,
     string? Phone,
     string? Email,
-    string? Gstin) : IRequest<Guid>, IHighImpactOperation
+    string? Gstin,
+    string? LocationType = null,
+    Guid? LocationTypeId = null) : IRequest<Guid>, IHighImpactOperation, ISerializableRequest
 {
     public string RequiredPermission => "branches:manage";
 }

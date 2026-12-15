@@ -36,6 +36,11 @@
   </div>
   }
 
+  @if (!authStore.isOwner()) {
+  <div class="alert alert-danger" role="alert">
+    <strong>Owner Access Required:</strong> Full tenant backup export and restore can only be performed by an Owner account.
+  </div>
+  } @else {
   <div class="backup-grid">
     <!-- 1. Export Backup Card -->
     <section class="card backup-card export-card">
@@ -80,6 +85,7 @@
       </div>
     </section>
   </div>
+  }
 
   <!-- HARD CONSTRAINT: Strong confirmation dialog requiring user to type confirmation phrase -->
   @if (isConfirmDialogOpen()) {

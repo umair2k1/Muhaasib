@@ -28,7 +28,7 @@ public class GetUsersHandler : IRequestHandler<GetUsersQuery, IReadOnlyList<User
 
         var roles = await _db.Set<Role>()
             .Where(r => r.TenantId == _scope.TenantId)
-            .ToDictionaryAsync(r => r.Id, r => r.Name, ct);
+            .ToDictionaryAsync(r => r.Id, r => new { r.Name, r.IsOwner }, ct);
 
         var branches = await _db.Set<Branch>()
             .Where(b => b.TenantId == _scope.TenantId)
@@ -52,8 +52,13 @@ public class GetUsersHandler : IRequestHandler<GetUsersQuery, IReadOnlyList<User
                 g => g.Key,
                 g => g.Select(a => new UserRoleAssignmentDto(
                     a.RoleId,
-                    roles.TryGetValue(a.RoleId, out var rName) ? rName : "Unknown",
+                    roles.TryGetValue(a.RoleId, out var rInfo) ? rInfo.Name : "Unknown",
                     a.BranchId)).ToList());
+
+        var ownerUserIds = assignments
+            .Where(a => a.BranchId == null && roles.TryGetValue(a.RoleId, out var rInfo) && rInfo.IsOwner)
+            .Select(a => a.UserId)
+            .ToHashSet();
 
         var branchLookup = userBranches
             .GroupBy(ub => ub.UserId)
@@ -72,7 +77,8 @@ public class GetUsersHandler : IRequestHandler<GetUsersQuery, IReadOnlyList<User
             u.IsActive,
             u.TokenVersion,
             roleLookup.TryGetValue(u.Id, out var rList) ? rList : Array.Empty<UserRoleAssignmentDto>(),
-            branchLookup.TryGetValue(u.Id, out var bList) ? bList : Array.Empty<UserBranchAssignmentDto>()))
+            branchLookup.TryGetValue(u.Id, out var bList) ? bList : Array.Empty<UserBranchAssignmentDto>(),
+            ownerUserIds.Contains(u.Id)))
             .ToList();
     }
 }

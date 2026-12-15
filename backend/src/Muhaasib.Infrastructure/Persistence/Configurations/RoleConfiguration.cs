@@ -20,5 +20,10 @@ public class RoleConfiguration : IEntityTypeConfiguration<Role>
         builder.Property(r => r.Name)
             .HasColumnName("name")
             .IsRequired();
+
+        builder.Property(r => r.IsOwner)
+            .HasColumnName("is_owner")
+            .HasDefaultValue(false)
+            .IsRequired();
     }
 }

@@ -9,6 +9,7 @@ import type {
   FileResponse
 } from '../../../core/api/generated-client';
 import { BrandingSignalStore } from '../../../core/branding/branding-signal-store';
+import { AuthSignalStore } from '../../../core/auth/auth-signal-store';
 import { ToastService } from '../../../shared/services/toast.service';
 import { PermissionDirective } from '../../../core/directives/permission.directive';
 
@@ -28,6 +29,7 @@ export interface ImportResult {
 export class BackupRestoreComponent {
   private readonly platformClient = inject(PlatformClient);
   private readonly brandingStore = inject(BrandingSignalStore);
+  readonly authStore = inject(AuthSignalStore);
   private readonly toastService = inject(ToastService);
 
   readonly isExporting = signal<boolean>(false);

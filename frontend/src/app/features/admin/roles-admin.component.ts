@@ -6,8 +6,10 @@ import { firstValueFrom } from 'rxjs';
 import { RolesClient } from '../../core/api/generated-client';
 import type {
   CreateRoleCommand,
+  UpdateRoleBody,
   FileResponse
 } from '../../core/api/generated-client';
+import { AuthSignalStore } from '../../core/auth/auth-signal-store';
 import { ToastService } from '../../shared/services/toast.service';
 import {
   PERMISSION_DEFINITIONS,
@@ -22,6 +24,7 @@ export interface RoleItem {
   id: string;
   name: string;
   permissions?: string[];
+  isOwner?: boolean;
 }
 
 @Component({
@@ -33,6 +36,7 @@ export interface RoleItem {
 })
 export class RolesAdminComponent implements OnInit {
   private readonly rolesClient = inject(RolesClient);
+  readonly authStore = inject(AuthSignalStore);
   private readonly toastService = inject(ToastService);
 
   readonly permissionDefinitions: readonly PermissionDefinition[] = PERMISSION_DEFINITIONS;
@@ -42,9 +46,10 @@ export class RolesAdminComponent implements OnInit {
   readonly isLoading = signal<boolean>(false);
   readonly errorMessage = signal<string | null>(null);
 
-  // Modal / Create Role Form State
+  // Modal / Create or Edit Role Form State
   readonly isCreateModalOpen = signal<boolean>(false);
   readonly isCreating = signal<boolean>(false);
+  readonly editingRoleId = signal<string | null>(null);
   readonly newRoleName = signal<string>('');
   readonly selectedPermissionCodes = signal<string[]>([]);
 
@@ -69,14 +74,23 @@ export class RolesAdminComponent implements OnInit {
   }
 
   openCreateModal(): void {
+    this.editingRoleId.set(null);
     this.newRoleName.set('');
-    // Default with POS permissions pre-checked
     this.selectedPermissionCodes.set(['pos:checkout']);
+    this.isCreateModalOpen.set(true);
+  }
+
+  openEditModal(role: RoleItem): void {
+    if (role.isOwner) return;
+    this.editingRoleId.set(role.id);
+    this.newRoleName.set(role.name);
+    this.selectedPermissionCodes.set([...(role.permissions || [])]);
     this.isCreateModalOpen.set(true);
   }
 
   closeCreateModal(): void {
     this.isCreateModalOpen.set(false);
+    this.editingRoleId.set(null);
   }
 
   togglePermission(code: string): void {
@@ -102,28 +116,38 @@ export class RolesAdminComponent implements OnInit {
   async submitCreateRole(): Promise<void> {
     const name = this.newRoleName().trim();
     const codes = this.selectedPermissionCodes();
+    const editId = this.editingRoleId();
 
     if (!name) {
       this.toastService.error('Role name is required.');
       return;
     }
-    if (codes.length === 0) {
+    if (!editId && codes.length === 0) {
       this.toastService.error('Select at least one permission.');
       return;
     }
 
     this.isCreating.set(true);
     try {
-      const command: CreateRoleCommand = {
-        name,
-        permissionCodes: codes
-      };
-      await firstValueFrom(this.rolesClient.create(command));
-      this.toastService.success(`Role '${name}' created successfully.`);
+      if (editId) {
+        const body: UpdateRoleBody = {
+          name,
+          permissionCodes: codes
+        };
+        await firstValueFrom(this.rolesClient.update(editId, body));
+        this.toastService.success(`Permissions updated for role '${name}'.`);
+      } else {
+        const command: CreateRoleCommand = {
+          name,
+          permissionCodes: codes
+        };
+        await firstValueFrom(this.rolesClient.create(command));
+        this.toastService.success(`Role '${name}' created successfully.`);
+      }
       this.closeCreateModal();
       await this.loadRoles();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to create role.';
+      const msg = err instanceof Error ? err.message : 'Failed to save role.';
       this.toastService.error(msg);
     } finally {
       this.isCreating.set(false);

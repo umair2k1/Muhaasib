@@ -4,6 +4,7 @@ using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Customers;
 using Muhaasib.Application.Inventory;
 using Muhaasib.Application.Platform;
+using Muhaasib.Application.Tenancy.LocationTypes;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Sales;
@@ -94,7 +95,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
             await _creditLimitChecker.CheckAsync(customerId.Value, newCreditAmount, ct);
         }
 
-        var branch = await _db.Set<Muhaasib.Domain.Tenancy.Branch>().AsNoTracking().FirstAsync(b => b.Id == branchId, ct);
+        var branch = await LocationTypeResolver.EnsurePosCheckoutAllowedAsync(_db, _scope.TenantId, branchId, ct);
 
         // Step 1: Create the sale header
         var customerName = request.WalkInCustomerName ?? "Walk-in Customer";

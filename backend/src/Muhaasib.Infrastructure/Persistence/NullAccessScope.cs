@@ -13,6 +13,7 @@ public sealed class NullAccessScope : IAccessScope
     public bool AllBranches => false;
     public IReadOnlySet<string> Permissions => EmptyPermissions;
     public int TokenVersion => 0;
+    public bool IsOwner => false;
     public bool IsAuthenticated => false;
     public bool HasTenantContext => false;
 

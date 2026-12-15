@@ -2,6 +2,8 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Platform;
+using Muhaasib.Application.Tenancy.LocationTypes;
+using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Inventory;
 
 namespace Muhaasib.Application.Inventory.Adjustments;
@@ -27,6 +29,13 @@ public class AdjustStockHandler : IRequestHandler<AdjustStockCommand, AdjustStoc
     public async Task<AdjustStockResult> Handle(AdjustStockCommand request, CancellationToken ct)
     {
         var branchId = _branchContext.CurrentBranchId!.Value;
+        var branchCaps = await LocationTypeResolver.LoadAuthoritativeCapabilitiesAsync(_db, _scope.TenantId, branchId, ct);
+        if (!branchCaps.Branch.IsActive)
+            throw new DomainValidationException("branch_inactive", $"Location '{branchCaps.Branch.Code}' is inactive.");
+        if (!branchCaps.HoldsInventory)
+            throw new DomainValidationException(
+                "non_inventory_location_not_allowed",
+                $"Location '{branchCaps.Branch.Name}' ({branchCaps.Branch.LocationType}) is not configured to hold inventory.");
         var refId = Guid.NewGuid().ToString();
 
         if (request.QtyDelta > 0)

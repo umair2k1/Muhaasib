@@ -122,6 +122,8 @@ builder.Services.AddHostedService<Muhaasib.Infrastructure.Platform.ObjectStorage
 builder.Services.AddHangfireConfiguration(builder.Configuration);
 // MediatR Pipeline & Behaviors (P-109, P-114, P-307)
 builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<Muhaasib.Application.Behaviors.TokenVersionCacheCoordinator>();
+builder.Services.AddScoped<Muhaasib.Application.Behaviors.TransactionPostCommitContext>();
 builder.Services.AddMediatR(cfg =>
 {
     cfg.RegisterServicesFromAssembly(typeof(Muhaasib.Application.AssemblyMarker).Assembly);
@@ -170,6 +172,7 @@ builder.Services.AddScoped<Muhaasib.Application.Abstractions.IRefreshTokenServic
 // Access Scope & HttpContext (P-106)
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<Muhaasib.Application.Abstractions.IAccessScope, Muhaasib.Infrastructure.Security.HttpAccessScope>();
+builder.Services.AddScoped<Muhaasib.Application.Abstractions.IClientRequestContext, Muhaasib.Infrastructure.Security.HttpClientRequestContext>();
 builder.Services.AddScoped<Muhaasib.Infrastructure.Security.MutableBranchContext>();
 builder.Services.AddScoped<Muhaasib.Application.Abstractions.IBranchContext>(
     sp => sp.GetRequiredService<Muhaasib.Infrastructure.Security.MutableBranchContext>());
@@ -348,7 +351,7 @@ public partial class Program
                 var clock = scope.ServiceProvider.GetRequiredService<IBusinessClock>();
                 var handler = new ExportTenantDataHandler(db, accessScope, storage, clock);
 
-                await using var tx = await db.Database.BeginTransactionAsync();
+                await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
                 var backup = await handler.Handle(new ExportTenantDataCommand(), CancellationToken.None);
                 await tx.CommitAsync();
 
@@ -377,7 +380,7 @@ public partial class Program
                 var accessScope = new DrillAccessScope(backup.TenantId);
                 var handler = new ImportTenantDataHandler(db, accessScope);
 
-                await using var tx = await db.Database.BeginTransactionAsync();
+                await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
                 var result = await handler.Handle(new ImportTenantDataCommand(backup), CancellationToken.None);
                 if (!result.Success)
                 {
@@ -413,6 +416,7 @@ internal sealed class DrillAccessScope : IAccessScope
     public bool AllBranches => true;
     public IReadOnlySet<string> Permissions { get; } = new HashSet<string> { "settings:manage" };
     public int TokenVersion => 1;
+    public bool IsOwner => true;
     public bool IsAuthenticated => true;
     public bool HasBranchAccess(Guid branchId) => true;
     public bool HasPermission(string permissionCode) => true;

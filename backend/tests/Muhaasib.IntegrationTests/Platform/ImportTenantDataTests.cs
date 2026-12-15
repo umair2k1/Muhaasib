@@ -11,12 +11,16 @@ using Muhaasib.Api.Middleware;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Platform.BackupExport;
 using Muhaasib.Application.Platform.BackupImport;
+using Muhaasib.Application.Purchasing.ImportSupplierInvoice;
+using Muhaasib.Domain.Approvals;
 using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.FinanceOps;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Inventory;
+using Muhaasib.Domain.Platform;
 using Muhaasib.Domain.Sales;
+using Muhaasib.Domain.Suppliers;
 using Muhaasib.Domain.Tenancy;
 using Muhaasib.Infrastructure.Identity;
 using Muhaasib.Infrastructure.Persistence;
@@ -37,9 +41,12 @@ public class ImportTenantDataTests : IAsyncLifetime
     private readonly Guid _userId = Guid.NewGuid();
     private readonly Guid _unprivilegedUserId = Guid.NewGuid();
     private readonly Guid _roleId = Guid.NewGuid();
+    private readonly Guid _nonOwnerSettingsUserId = Guid.NewGuid();
+    private readonly Guid _nonOwnerSettingsRoleId = Guid.NewGuid();
     private readonly Guid _unprivilegedRoleId = Guid.NewGuid();
 
     private Guid _productId;
+    private Guid _supplierId;
     private Guid _saleAId;
     private Guid _saleBId;
 
@@ -85,11 +92,15 @@ public class ImportTenantDataTests : IAsyncLifetime
         db.Settings.Add(setting);
 
         // 4. Roles & Permissions
-        var role = Role.Create(_tenantId, "Tenant Admin");
+        var role = Role.Create(_tenantId, StandardRoles.Owner, isOwner: true);
         typeof(Role).GetProperty(nameof(Role.Id))!.SetValue(role, _roleId);
         db.Roles.Add(role);
 
-        var perm = RolePermission.Create(_roleId, PermissionCatalog.SettingsManage);
+        var nonOwnerSettingsRole = Role.Create(_tenantId, "Settings Manager", isOwner: false);
+        typeof(Role).GetProperty(nameof(Role.Id))!.SetValue(nonOwnerSettingsRole, _nonOwnerSettingsRoleId);
+        db.Roles.Add(nonOwnerSettingsRole);
+
+        var perm = RolePermission.Create(_nonOwnerSettingsRoleId, PermissionCatalog.SettingsManage);
         db.RolePermissions.Add(perm);
 
         var unprivilegedRole = Role.Create(_tenantId, "Viewer");
@@ -100,9 +111,13 @@ public class ImportTenantDataTests : IAsyncLifetime
         db.RolePermissions.Add(unprivPerm);
 
         // 5. Users
-        var user = User.Create(_tenantId, "admin@importtest.io", passwordHash, "Admin User");
+        var user = User.Create(_tenantId, "owner@importtest.io", passwordHash, "Owner User");
         typeof(User).GetProperty(nameof(User.Id))!.SetValue(user, _userId);
         db.Users.Add(user);
+
+        var nonOwnerSettingsUser = User.Create(_tenantId, "manager@importtest.io", passwordHash, "Settings Manager User");
+        typeof(User).GetProperty(nameof(User.Id))!.SetValue(nonOwnerSettingsUser, _nonOwnerSettingsUserId);
+        db.Users.Add(nonOwnerSettingsUser);
 
         var unprivilegedUser = User.Create(_tenantId, "viewer@importtest.io", passwordHash, "Viewer User");
         typeof(User).GetProperty(nameof(User.Id))!.SetValue(unprivilegedUser, _unprivilegedUserId);
@@ -112,8 +127,11 @@ public class ImportTenantDataTests : IAsyncLifetime
         var ubA = UserBranch.Create(_userId, _branchAId, isDefault: true);
         db.UserBranches.Add(ubA);
 
-        var ura = UserRoleAssignment.Create(_userId, _roleId, _branchAId);
-        db.UserRoleAssignments.Add(ura);
+        var mgrUb = UserBranch.Create(_nonOwnerSettingsUserId, _branchAId, isDefault: true);
+        db.UserBranches.Add(mgrUb);
+
+        var mgrUra = UserRoleAssignment.Create(_nonOwnerSettingsUserId, _nonOwnerSettingsRoleId, _branchAId);
+        db.UserRoleAssignments.Add(mgrUra);
 
         var unprivUb = UserBranch.Create(_unprivilegedUserId, _branchAId, isDefault: true);
         db.UserBranches.Add(unprivUb);
@@ -134,9 +152,13 @@ public class ImportTenantDataTests : IAsyncLifetime
         invB.IncreaseStock(5, 40000m);
         db.BranchInventories.Add(invB);
 
-        // 8. Customer
+        // 8. Customer & Supplier
         var customer = Customer.Create(_tenantId, "Customer Bob", "9876543211", null);
         db.Customers.Add(customer);
+
+        var supplier = Supplier.Create(_tenantId, "Wholesaler Alpha", "9988776655", "Depot Road", "Cookware", null);
+        db.Suppliers.Add(supplier);
+        _supplierId = supplier.Id;
 
         // 9. Sales across branches
         var saleA = Sale.CreateTaxInvoice(
@@ -169,6 +191,15 @@ public class ImportTenantDataTests : IAsyncLifetime
         db.Expenses.AddRange(expA, expB);
 
         await db.SaveChangesAsync();
+
+        // Owner role must be assigned tenant-wide (branch_id IS NULL).
+        await using var conn = new NpgsqlConnection(_fixture.OwnerConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand(
+            "INSERT INTO user_role_assignments (user_id, role_id, branch_id) VALUES (@uId, @rId, NULL);", conn);
+        cmd.Parameters.AddWithValue("uId", _userId);
+        cmd.Parameters.AddWithValue("rId", _roleId);
+        await cmd.ExecuteNonQueryAsync();
     }
 
     public async Task DisposeAsync()
@@ -177,26 +208,38 @@ public class ImportTenantDataTests : IAsyncLifetime
         await conn.OpenAsync();
 
         await using var cmd = new NpgsqlCommand(
+            "DELETE FROM audit_log WHERE tenant_id = @tId; " +
+            "DELETE FROM idempotency_keys WHERE tenant_id = @tId; " +
+            "DELETE FROM approval_requests WHERE tenant_id = @tId; " +
+            "DELETE FROM invoice_sequences WHERE tenant_id = @tId; " +
+            "DELETE FROM inventory_transfers WHERE tenant_id = @tId; " +
+            "DELETE FROM import_batches WHERE tenant_id = @tId; " +
+            "DELETE FROM inventory_movements WHERE tenant_id = @tId; " +
             "DELETE FROM customer_payments WHERE tenant_id = @tId; " +
             "DELETE FROM sale_items WHERE tenant_id = @tId; " +
             "DELETE FROM sales WHERE tenant_id = @tId; " +
+            "DELETE FROM purchases WHERE tenant_id = @tId; " +
+            "DELETE FROM suppliers WHERE tenant_id = @tId; " +
             "DELETE FROM expenses WHERE tenant_id = @tId; " +
             "DELETE FROM customers WHERE tenant_id = @tId; " +
             "DELETE FROM branch_inventory WHERE tenant_id = @tId; " +
             "DELETE FROM products WHERE tenant_id = @tId; " +
             "DELETE FROM settings WHERE tenant_id = @tId; " +
-            "DELETE FROM user_role_assignments WHERE user_id = @uId OR user_id = @unprivUId; " +
-            "DELETE FROM user_branches WHERE user_id = @uId OR user_id = @unprivUId; " +
-            "DELETE FROM role_permissions WHERE role_id = @rId OR role_id = @unprivRId; " +
+            "DELETE FROM user_role_assignments WHERE user_id IN (@uId, @mgrUId, @unprivUId); " +
+            "DELETE FROM user_branches WHERE user_id IN (@uId, @mgrUId, @unprivUId); " +
+            "DELETE FROM role_permissions WHERE role_id IN (@rId, @mgrRId, @unprivRId); " +
             "DELETE FROM roles WHERE tenant_id = @tId; " +
             "DELETE FROM users WHERE tenant_id = @tId; " +
             "DELETE FROM branches WHERE tenant_id = @tId; " +
+            "DELETE FROM location_types WHERE tenant_id = @tId; " +
             "DELETE FROM tenants WHERE id = @tId;", conn);
 
         cmd.Parameters.AddWithValue("tId", _tenantId);
         cmd.Parameters.AddWithValue("uId", _userId);
+        cmd.Parameters.AddWithValue("mgrUId", _nonOwnerSettingsUserId);
         cmd.Parameters.AddWithValue("unprivUId", _unprivilegedUserId);
         cmd.Parameters.AddWithValue("rId", _roleId);
+        cmd.Parameters.AddWithValue("mgrRId", _nonOwnerSettingsRoleId);
         cmd.Parameters.AddWithValue("unprivRId", _unprivilegedRoleId);
         await cmd.ExecuteNonQueryAsync();
 
@@ -204,14 +247,16 @@ public class ImportTenantDataTests : IAsyncLifetime
         _factory.Dispose();
     }
 
-    private string IssueToken(Guid userId, Guid roleId, bool hasSettingsManage, Guid branchId)
+    private string IssueToken(Guid userId, Guid roleId, bool hasSettingsManage, Guid branchId, bool isOwner = false)
     {
         using var scope = _factory.Services.CreateScope();
         var jwtService = scope.ServiceProvider.GetRequiredService<IJwtTokenService>();
 
-        var permissions = hasSettingsManage
-            ? new[] { PermissionCatalog.SettingsManage }
-            : new[] { PermissionCatalog.InventoryManage };
+        var permissions = isOwner
+            ? PermissionCatalog.All
+            : hasSettingsManage
+                ? new[] { PermissionCatalog.SettingsManage }
+                : new[] { PermissionCatalog.InventoryManage };
 
         var (token, _) = jwtService.IssueAccessToken(
             userId,
@@ -219,15 +264,16 @@ public class ImportTenantDataTests : IAsyncLifetime
             allBranches: true,
             branchIds: new[] { branchId },
             permissions,
-            tokenVersion: 1);
+            tokenVersion: 1,
+            isOwner: isOwner);
 
         return token;
     }
 
-    private HttpClient CreateClientForUser(Guid userId, Guid roleId, bool hasSettingsManage, Guid branchId)
+    private HttpClient CreateClientForUser(Guid userId, Guid roleId, bool hasSettingsManage, Guid branchId, bool isOwner = false)
     {
         var client = _factory.CreateClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", IssueToken(userId, roleId, hasSettingsManage, branchId));
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", IssueToken(userId, roleId, hasSettingsManage, branchId, isOwner));
         client.DefaultRequestHeaders.Add(BranchContextMiddleware.HeaderName, branchId.ToString());
         return client;
     }
@@ -263,7 +309,7 @@ public class ImportTenantDataTests : IAsyncLifetime
     {
         // (a) full round-trip: export a tenant's seeded data, import that SAME backup back,
         // and confirm every table's row COUNT matches pre-export state exactly
-        using var client = CreateClientForUser(_userId, _roleId, hasSettingsManage: true, _branchAId);
+        using var client = CreateClientForUser(_userId, _roleId, hasSettingsManage: true, _branchAId, isOwner: true);
 
         var preExportCounts = await GetTableRowCountsAsync();
 
@@ -304,7 +350,7 @@ public class ImportTenantDataTests : IAsyncLifetime
     {
         // (b) importing a backup with unrecognized SchemaVersion fails cleanly with Success: false
         // and database is COMPLETELY UNTOUCHED
-        using var client = CreateClientForUser(_userId, _roleId, hasSettingsManage: true, _branchAId);
+        using var client = CreateClientForUser(_userId, _roleId, hasSettingsManage: true, _branchAId, isOwner: true);
 
         var preCounts = await GetTableRowCountsAsync();
 
@@ -338,7 +384,7 @@ public class ImportTenantDataTests : IAsyncLifetime
     {
         // (c) simulate failure mid-import (inject a malformed row that violates FK)
         // confirm ENTIRE transaction rolls back, leaving pre-import data fully intact (Invariant 12)
-        using var client = CreateClientForUser(_userId, _roleId, hasSettingsManage: true, _branchAId);
+        using var client = CreateClientForUser(_userId, _roleId, hasSettingsManage: true, _branchAId, isOwner: true);
 
         var preCounts = await GetTableRowCountsAsync();
 
@@ -396,5 +442,272 @@ public class ImportTenantDataTests : IAsyncLifetime
 
         var response = await client.SendAsync(importRequest);
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Import_NonOwnerWithSettingsManagePermission_Returns403()
+    {
+        using var client = CreateClientForUser(_nonOwnerSettingsUserId, _nonOwnerSettingsRoleId, hasSettingsManage: true, _branchAId, isOwner: false);
+
+        var dummyBackup = new TenantBackupDto(
+            "2.0", DateTimeOffset.UtcNow, _tenantId,
+            new { }, Array.Empty<object>(), Array.Empty<object>(),
+            Array.Empty<object>(), Array.Empty<object>(), Array.Empty<object>(),
+            Array.Empty<object>(), Array.Empty<object>(), Array.Empty<object>(),
+            Array.Empty<object>(), Array.Empty<object>(), Array.Empty<object>(),
+            Array.Empty<object>(), Array.Empty<object>(), Array.Empty<object>(),
+            Array.Empty<object>(), Array.Empty<object>(), Array.Empty<object>(),
+            Array.Empty<object>(), Array.Empty<object>(), Array.Empty<object>(),
+            Array.Empty<object>(), Array.Empty<object>(), Array.Empty<object>(),
+            Array.Empty<object>(), Array.Empty<object>()
+        );
+
+        var importRequest = new HttpRequestMessage(HttpMethod.Post, "/api/tenant/import")
+        {
+            Content = JsonContent.Create(dummyBackup)
+        };
+        importRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+
+        var response = await client.SendAsync(importRequest);
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Import_AfterInvoicesTransfersLocationTypesAndApprovals_RestoresSnapshotCleanlyAndPreservesSequences()
+    {
+        var opts = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+
+        var customTypeId = Guid.Empty;
+        var approvalId = Guid.Empty;
+        var transferId = Guid.Empty;
+        await using (var db = new MuhaasibDbContext(opts, new NullAccessScope()))
+        {
+            var customType = LocationTypeDefinition.Create(
+                _tenantId, "Kiosk", "Pop-Up Kiosk", maintainsCashBalance: false, holdsInventory: true);
+            customTypeId = customType.Id;
+            await db.LocationTypes.AddAsync(customType);
+
+            var seq = InvoiceSequence.Create(_tenantId, _branchAId, "FY26-27", 7);
+            await db.InvoiceSequences.AddAsync(seq);
+
+            var transfer = InventoryTransfer.CreatePending(
+                _tenantId, _branchAId, _branchBId, _productId, 1, null, _userId, DateTimeOffset.UtcNow);
+            transferId = transfer.Id;
+            await db.InventoryTransfers.AddAsync(transfer);
+
+            var approval = ApprovalRequest.Create(
+                _tenantId, _branchAId, ApprovalOperationTypes.ExcessDiscount, "Sale", _saleAId.ToString(),
+                _unprivilegedUserId, "android-1", DateTimeOffset.UtcNow.AddMinutes(-10), 750m, 500m, "Festival discount");
+            approval.Approve(_userId, "web-1", DateTimeOffset.UtcNow.AddMinutes(-5), "Approved");
+            approvalId = approval.Id;
+            await db.ApprovalRequests.AddAsync(approval);
+
+            await db.SaveChangesAsync();
+        }
+
+        using var client = CreateClientForUser(_userId, _roleId, hasSettingsManage: true, _branchAId, isOwner: true);
+
+        // Execute a real supplier invoice import before backup so ImportBatch deduplication state is backed up
+        var supplierImportCmd = new ImportSupplierInvoiceCommand(
+            SupplierId: _supplierId,
+            SupplierInvoiceNo: "SUP-BACKUP-01",
+            InvoiceDate: new DateOnly(2026, 12, 10),
+            SourceRef: "hash-backup-dedup-01",
+            Lines: new[] { new SupplierInvoiceImportLine("Import Test Product", "76151011", 2, 4000m, null) });
+        var preSupplierImportResp = await client.PostAsJsonAsync("/api/imports/supplier-invoice", supplierImportCmd);
+        preSupplierImportResp.StatusCode.Should().Be(HttpStatusCode.OK, await preSupplierImportResp.Content.ReadAsStringAsync());
+        var preImportBatch = await preSupplierImportResp.Content.ReadFromJsonAsync<ImportResult>();
+
+        // 1. Export snapshot containing invoice sequence, transfer, import batch, custom location type, and approval history
+        var exportResponse = await client.PostAsync("/api/tenant/export", null);
+        exportResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var backupDto = await exportResponse.Content.ReadFromJsonAsync<TenantBackupDto>();
+        backupDto.Should().NotBeNull();
+        backupDto!.SchemaVersion.Should().Be("2.0");
+
+        // 2. Simulate post-export mutations: new branch + new invoice sequence on that branch
+        Guid postExportBranchId;
+        await using (var db = new MuhaasibDbContext(opts, new NullAccessScope()))
+        {
+            var extraBranch = Branch.Create(_tenantId, "X99", "Post Export Location");
+            postExportBranchId = extraBranch.Id;
+            await db.Branches.AddAsync(extraBranch);
+            await db.InvoiceSequences.AddAsync(InvoiceSequence.Create(_tenantId, postExportBranchId, "FY26-27", 1));
+            await db.SaveChangesAsync();
+        }
+
+        // 3. Import pre-mutation backup -> must succeed without FK violations on invoice_sequences/inventory_transfers/import_batches
+        var importRequest = new HttpRequestMessage(HttpMethod.Post, "/api/tenant/import")
+        {
+            Content = JsonContent.Create(backupDto)
+        };
+        importRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+
+        var importResponse = await client.SendAsync(importRequest);
+        importResponse.StatusCode.Should().Be(HttpStatusCode.OK, await importResponse.Content.ReadAsStringAsync());
+        var result = await importResponse.Content.ReadFromJsonAsync<ImportResultDto>();
+        result!.Success.Should().BeTrue();
+
+        // 4. Verify post-export branch is removed and pre-export custom type, approval & invoice sequence are preserved
+        await using (var db = new MuhaasibDbContext(opts, new NullAccessScope()))
+        {
+            var branchCodes = await db.Branches.IgnoreQueryFilters()
+                .Where(b => b.TenantId == _tenantId)
+                .Select(b => b.Code)
+                .ToListAsync();
+            branchCodes.Should().NotContain("X99");
+
+            var customType = await db.LocationTypes.IgnoreQueryFilters()
+                .FirstOrDefaultAsync(x => x.TenantId == _tenantId && x.Id == customTypeId);
+            customType.Should().NotBeNull();
+            customType!.Code.Should().Be("Kiosk");
+
+            var restoredApproval = await db.ApprovalRequests.IgnoreQueryFilters()
+                .FirstOrDefaultAsync(x => x.TenantId == _tenantId && x.Id == approvalId);
+            restoredApproval.Should().NotBeNull();
+            restoredApproval!.Decision.Should().Be(ApprovalDecision.Approved);
+            restoredApproval.ApproverUserId.Should().Be(_userId);
+
+            var restoredSeq = await db.InvoiceSequences.IgnoreQueryFilters()
+                .FirstOrDefaultAsync(x => x.TenantId == _tenantId && x.BranchId == _branchAId && x.SeriesKey == "FY26-27");
+            restoredSeq.Should().NotBeNull();
+            restoredSeq!.LastSeq.Should().Be(7);
+        }
+
+        // 5. Restored pending InventoryTransfer can be received on target Branch B
+        var ownerToken = IssueToken(_userId, _roleId, hasSettingsManage: true, _branchBId, isOwner: true);
+        var receiveReq = new HttpRequestMessage(HttpMethod.Post, $"/api/inventory/transfers/{transferId}/receive");
+        receiveReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+        receiveReq.Headers.Add(BranchContextMiddleware.HeaderName, _branchBId.ToString());
+        var receiveResp = await _client.SendAsync(receiveReq);
+        receiveResp.StatusCode.Should().Be(HttpStatusCode.OK, await receiveResp.Content.ReadAsStringAsync());
+
+        // 6. Restored ImportBatch deduplicates repeated supplier invoice submission without creating duplicate purchases
+        var replayImportResp = await client.PostAsJsonAsync("/api/imports/supplier-invoice", supplierImportCmd);
+        replayImportResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var replayResult = await replayImportResp.Content.ReadFromJsonAsync<ImportResult>();
+        replayResult!.ImportBatchId.Should().Be(preImportBatch!.ImportBatchId);
+
+        await using (var db = new MuhaasibDbContext(opts, new NullAccessScope()))
+        {
+            var purchaseCount = await db.Purchases.IgnoreQueryFilters()
+                .CountAsync(p => p.TenantId == _tenantId && p.SupplierInvoiceNo == "SUP-BACKUP-01");
+            purchaseCount.Should().Be(1);
+        }
+    }
+
+    [Fact]
+    public async Task Import_InvalidApprovalDecisionEvidence_FailsPreDeleteAndLeavesDatabaseUntouched()
+    {
+        using var client = CreateClientForUser(_userId, _roleId, hasSettingsManage: true, _branchAId, isOwner: true);
+        var preCounts = await GetTableRowCountsAsync();
+
+        var exportResponse = await client.PostAsync("/api/tenant/export", null);
+        exportResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var backup = await exportResponse.Content.ReadFromJsonAsync<TenantBackupDto>();
+
+        var corruptApproval = new BackupApprovalRequestDto(
+            Guid.NewGuid(), _tenantId, _branchAId, ApprovalOperationTypes.ExcessDiscount, "Sale", _saleAId.ToString(),
+            _unprivilegedUserId, "android-1", DateTimeOffset.UtcNow.AddMinutes(-5), 500m, 200m,
+            "Invalid missing approver", null, "approved", null, "web-1", DateTimeOffset.UtcNow, "Approved");
+
+        var corruptBackup = backup! with { ApprovalRequests = new object[] { corruptApproval } };
+        var importRequest = new HttpRequestMessage(HttpMethod.Post, "/api/tenant/import")
+        {
+            Content = JsonContent.Create(corruptBackup)
+        };
+        importRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+
+        var importResponse = await client.SendAsync(importRequest);
+        importResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var result = await importResponse.Content.ReadFromJsonAsync<ImportResultDto>();
+        result!.Success.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("invalid_approval_record");
+
+        var postCounts = await GetTableRowCountsAsync();
+        postCounts.Should().BeEquivalentTo(preCounts);
+    }
+
+    [Fact]
+    public async Task Import_LegacySchema10WithoutLocationTypes_InitializesBuiltInsAndLinksBranches()
+    {
+        using var client = CreateClientForUser(_userId, _roleId, hasSettingsManage: true, _branchAId, isOwner: true);
+
+        var exportResponse = await client.PostAsync("/api/tenant/export", null);
+        exportResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var backup = await exportResponse.Content.ReadFromJsonAsync<TenantBackupDto>();
+
+        var legacyBranches = new object[]
+        {
+            new BackupBranchDto(_branchAId, _tenantId, "B01", "Branch Alpha", null, null, null, null, true, DateTimeOffset.UtcNow, LocationTypeCodes.Shop, true, true, null),
+            new BackupBranchDto(_branchBId, _tenantId, "B02", "Branch Beta", null, null, null, null, true, DateTimeOffset.UtcNow, LocationTypeCodes.Godown, false, true, null)
+        };
+
+        var legacyBackup = backup! with
+        {
+            SchemaVersion = "1.0",
+            LocationTypes = null,
+            Branches = legacyBranches,
+            InventoryTransfers = null,
+            ImportBatches = null
+        };
+
+        var importRequest = new HttpRequestMessage(HttpMethod.Post, "/api/tenant/import")
+        {
+            Content = JsonContent.Create(legacyBackup)
+        };
+        importRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+
+        var importResponse = await client.SendAsync(importRequest);
+        importResponse.StatusCode.Should().Be(HttpStatusCode.OK, await importResponse.Content.ReadAsStringAsync());
+        var result = await importResponse.Content.ReadFromJsonAsync<ImportResultDto>();
+        result!.Success.Should().BeTrue();
+
+        var opts = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+        await using var db = new MuhaasibDbContext(opts, new NullAccessScope());
+        var types = await db.LocationTypes.IgnoreQueryFilters().Where(x => x.TenantId == _tenantId).ToListAsync();
+        types.Select(t => t.Code).Should().Contain(new[] { LocationTypeCodes.Shop, LocationTypeCodes.Godown, LocationTypeCodes.HomeStorage });
+
+        var shopTypeId = types.First(t => t.Code == LocationTypeCodes.Shop).Id;
+        var godownTypeId = types.First(t => t.Code == LocationTypeCodes.Godown).Id;
+        var restoredBranches = await db.Branches.IgnoreQueryFilters().Where(b => b.TenantId == _tenantId).ToListAsync();
+        restoredBranches.First(b => b.Id == _branchAId).LocationTypeId.Should().Be(shopTypeId);
+        restoredBranches.First(b => b.Id == _branchBId).LocationTypeId.Should().Be(godownTypeId);
+    }
+
+    [Fact]
+    public async Task Import_CrossTenantLocationTypeOrApprovalRow_FailsPreDeleteAndLeavesDatabaseUntouched()
+    {
+        using var client = CreateClientForUser(_userId, _roleId, hasSettingsManage: true, _branchAId, isOwner: true);
+        var preCounts = await GetTableRowCountsAsync();
+
+        var exportResponse = await client.PostAsync("/api/tenant/export", null);
+        exportResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var backup = await exportResponse.Content.ReadFromJsonAsync<TenantBackupDto>();
+
+        var foreignTenantId = Guid.NewGuid();
+        var smuggledLocationType = new BackupLocationTypeDto(
+            Guid.NewGuid(), foreignTenantId, "ForeignLoc", "Foreign Location",
+            false, true, false, true, DateTimeOffset.UtcNow);
+
+        var corruptedBackup = backup! with { LocationTypes = new object[] { smuggledLocationType } };
+        var importRequest = new HttpRequestMessage(HttpMethod.Post, "/api/tenant/import")
+        {
+            Content = JsonContent.Create(corruptedBackup)
+        };
+        importRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+
+        var importResponse = await client.SendAsync(importRequest);
+        importResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var result = await importResponse.Content.ReadFromJsonAsync<ImportResultDto>();
+        result!.Success.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("cross_tenant_restore_not_allowed");
+
+        var postCounts = await GetTableRowCountsAsync();
+        postCounts.Should().BeEquivalentTo(preCounts);
     }
 }

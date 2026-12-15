@@ -1,3 +1,5 @@
+using Muhaasib.Domain.Tenancy;
+
 namespace Muhaasib.Application.Tenancy.Branches;
 
 public record BranchDto(
@@ -8,4 +10,8 @@ public record BranchDto(
     string? Phone,
     string? Email,
     string? Gstin,
-    bool IsActive);
+    bool IsActive,
+    string LocationType = LocationTypeCodes.Shop,
+    bool MaintainsCashBalance = true,
+    bool HoldsInventory = true,
+    Guid? LocationTypeId = null);

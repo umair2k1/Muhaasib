@@ -42,18 +42,18 @@ public class SeedDemoTenantTests
         tenant.IsActive.Should().BeTrue();
 
         var branches = await db.Branches.IgnoreQueryFilters().Where(b => b.TenantId == tenantId).ToListAsync();
-        branches.Should().HaveCount(2);
-        branches.Select(b => b.Code).Should().BeEquivalentTo(new[] { "B01", "B02" });
-        branches.Select(b => b.Name).Should().BeEquivalentTo(new[] { "Main Branch", "Mall Branch" });
+        branches.Should().HaveCount(3);
+        branches.Select(b => b.Code).Should().BeEquivalentTo(new[] { "B01", "B02", "GD1" });
+        branches.Select(b => b.Name).Should().BeEquivalentTo(new[] { "Main Branch", "Mall Branch", "Central Godown" });
 
-        // 2. Users (3 users per role, password Demo@12345)
+        // 2. Users (3 users per Owner / Co-Owner / Worker roles, password Demo@12345)
         var users = await db.Users.IgnoreQueryFilters().Where(u => u.TenantId == tenantId).ToListAsync();
         users.Should().HaveCount(3);
         users.Select(u => u.Email).Should().BeEquivalentTo(new[]
         {
             "owner@apex.example",
-            "manager@apex.example",
-            "cashier@apex.example"
+            "coowner@apex.example",
+            "worker@apex.example"
         });
 
         foreach (var u in users)

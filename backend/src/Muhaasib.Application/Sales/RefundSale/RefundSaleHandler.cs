@@ -59,25 +59,24 @@ public class RefundSaleHandler : IRequestHandler<RefundSaleCommand>
             throw new DomainValidationException("no_lines_to_refund", "No matching sale lines found to refund.");
         }
 
+        var stockLines = linesToRefund.Where(i => i.ProductId.HasValue).ToList();
+        var stockReturnBranchId = await SaleReturnStockHelper.ResolveAndValidateReturnBranchAsync(
+            _db, sale, request.ReturnBranchId, stockLines.Count > 0, ct);
+
         var businessDate = _clock.BusinessDate;
+        var initializedProductIds = new HashSet<Guid>();
 
-        foreach (var item in linesToRefund.Where(i => i.ProductId.HasValue))
+        foreach (var item in stockLines)
         {
-            if (!string.IsNullOrEmpty(item.Imei))
-            {
-                var imeiRow = await _db.Set<InventoryImei>()
-                    .FirstAsync(i => i.TenantId == sale.TenantId && i.SaleId == sale.Id && i.SaleItemId == item.Id, ct);
-                imeiRow.RestoreToStock();
-            }
-
-            await _stockService.IncreaseStockAsync(
-                sale.BranchId,
-                item.ProductId!.Value,
-                item.Qty,
-                null,
+            await SaleReturnStockHelper.RestoreItemStockAsync(
+                _db,
+                _stockService,
+                sale,
+                item,
+                stockReturnBranchId,
                 MovementType.SaleRefund,
                 "SaleRefund",
-                sale.Id.ToString(),
+                initializedProductIds,
                 ct);
         }
 
@@ -115,7 +114,8 @@ public class RefundSaleHandler : IRequestHandler<RefundSaleCommand>
                 request.Reason,
                 request.RefundAmount,
                 IsWholeSaleRefund = isWholeSaleRefund,
-                RefundedLineIds = linesToRefund.Select(l => l.Id)
+                RefundedLineIds = linesToRefund.Select(l => l.Id),
+                ReturnBranchId = stockLines.Count > 0 ? stockReturnBranchId : (Guid?)null
             },
             ct);
 

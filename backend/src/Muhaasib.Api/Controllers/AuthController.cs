@@ -67,7 +67,8 @@ public class AuthController : ControllerBase
             tenantId = result.TenantId,
             allBranches = result.AllBranches,
             branchIds = result.BranchIds,
-            permissions = result.Permissions
+            permissions = result.Permissions,
+            isOwner = result.IsOwner
         });
     }
 
@@ -93,7 +94,7 @@ public class AuthController : ControllerBase
 
         var allPerms = Muhaasib.Domain.Identity.PermissionCatalog.All;
         var (token, expires) = jwtService.IssueAccessToken(
-            uId, tId, allBranches: true, new[] { bId }, allPerms, tokenVersion: 1);
+            uId, tId, allBranches: true, new[] { bId }, allPerms, tokenVersion: 1, isOwner: true);
 
         return Ok(new
         {
@@ -143,7 +144,8 @@ public class AuthController : ControllerBase
             tenantId = result.TenantId,
             allBranches = result.AllBranches,
             branchIds = result.BranchIds,
-            permissions = result.Permissions
+            permissions = result.Permissions,
+            isOwner = result.IsOwner
         });
     }
 
@@ -172,7 +174,8 @@ public class AuthController : ControllerBase
             allBranches = scope.AllBranches,
             branchIds = scope.BranchIds,
             permissions = scope.Permissions,
-            tokenVersion = scope.TokenVersion
+            tokenVersion = scope.TokenVersion,
+            isOwner = scope.IsOwner
         });
     }
 

@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Tenancy.LocationTypes;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Inventory;
 
@@ -51,6 +52,14 @@ public class ReceiveTransferHandler : IRequestHandler<ReceiveTransferCommand>
             throw new DomainValidationException("transfer_already_received",
                 "This transfer has already been received.");
         }
+
+        var destCaps = await LocationTypeResolver.LoadAuthoritativeCapabilitiesAsync(_db, _scope.TenantId, currentBranchId, ct);
+        if (!destCaps.Branch.IsActive)
+            throw new DomainValidationException("branch_inactive", $"Location '{destCaps.Branch.Code}' is inactive.");
+        if (!destCaps.HoldsInventory)
+            throw new DomainValidationException(
+                "non_inventory_location_not_allowed",
+                $"Destination location '{destCaps.Branch.Name}' ({destCaps.Branch.LocationType}) is not configured to hold inventory.");
 
         await _stockService.IncreaseStockAsync(
             currentBranchId,

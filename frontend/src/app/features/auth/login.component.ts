@@ -3,6 +3,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
 import { AuthSignalStore } from '../../core/auth/auth-signal-store';
+import { BranchContextService } from '../../core/branch/branch-context.service';
 import { BrandingSignalStore } from '../../core/branding/branding-signal-store';
 
 interface LoginResponse {
@@ -14,6 +15,7 @@ interface LoginResponse {
   allBranches: boolean;
   branchIds: string[];
   permissions: string[];
+  isOwner?: boolean;
 }
 
 interface LoginErrorPayload {
@@ -32,6 +34,7 @@ export class LoginComponent {
   private readonly fb = inject(FormBuilder);
   private readonly http = inject(HttpClient);
   private readonly authStore = inject(AuthSignalStore);
+  private readonly branchContext = inject(BranchContextService);
   private readonly router = inject(Router);
   readonly branding = inject(BrandingSignalStore);
 
@@ -71,8 +74,10 @@ export class LoginComponent {
           tenantId: response.tenantId,
           allBranches: response.allBranches,
           branchIds: response.branchIds || [],
-          permissions: response.permissions || []
+          permissions: response.permissions || [],
+          isOwner: Boolean(response.isOwner)
         });
+        this.branchContext.setCurrentBranchId(null);
         this.isSubmitting.set(false);
         this.router.navigateByUrl('/pos');
       },

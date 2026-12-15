@@ -32,7 +32,11 @@ public class GetBranchByIdHandler : IRequestHandler<GetBranchByIdQuery, BranchDt
                 b.Phone,
                 b.Email,
                 b.Gstin,
-                b.IsActive))
+                b.IsActive,
+                b.LocationType,
+                b.MaintainsCashBalance,
+                b.HoldsInventory,
+                b.LocationTypeId))
             .FirstOrDefaultAsync(ct);
 
         if (branch is null)

@@ -23,6 +23,133 @@ namespace Muhaasib.Infrastructure.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Muhaasib.Domain.Approvals.ApprovalRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ApproverDeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("approver_device_id");
+
+                    b.Property<Guid?>("ApproverUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approver_user_id");
+
+                    b.Property<decimal?>("BaselineValue")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("baseline_value");
+
+                    b.Property<Guid?>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<string>("Decision")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("Pending")
+                        .HasColumnName("decision");
+
+                    b.Property<string>("DecisionComment")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("decision_comment");
+
+                    b.Property<string>("EntityId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("entity_id");
+
+                    b.Property<string>("EntityType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("entity_type");
+
+                    b.Property<string>("MetadataJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("metadata");
+
+                    b.Property<string>("OperationType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("operation_type");
+
+                    b.Property<string>("RequestReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("request_reason");
+
+                    b.Property<DateTimeOffset>("RequestedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("requested_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<decimal?>("RequestedValue")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("requested_value");
+
+                    b.Property<string>("RequesterDeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("requester_device_id");
+
+                    b.Property<Guid>("RequesterUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requester_user_id");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApproverUserId");
+
+                    b.HasIndex("BranchId");
+
+                    b.HasIndex("RequesterUserId");
+
+                    b.HasIndex("TenantId", "Decision", "RequestedAt")
+                        .HasDatabaseName("ix_approval_requests_tenant_decision_requested");
+
+                    b.HasIndex("TenantId", "OperationType", "EntityId")
+                        .HasDatabaseName("ix_approval_requests_tenant_op_entity");
+
+                    b.HasIndex("TenantId", "RequesterUserId", "RequestedAt")
+                        .HasDatabaseName("ix_approval_requests_tenant_requester_requested");
+
+                    b.ToTable("approval_requests", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_approval_requests_decision", "decision IN ('Pending','Approved','Rejected','Cancelled')");
+
+                            t.HasCheckConstraint("ck_approval_requests_decision_evidence", "(decision = 'Pending' AND approver_user_id IS NULL AND decided_at IS NULL) OR (decision IN ('Approved','Rejected') AND approver_user_id IS NOT NULL AND decided_at IS NOT NULL) OR (decision = 'Cancelled' AND approver_user_id IS NULL AND decided_at IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_approval_requests_not_self", "approver_user_id IS NULL OR approver_user_id <> requester_user_id");
+
+                            t.HasCheckConstraint("ck_approval_requests_operation_type", "char_length(btrim(operation_type)) > 0");
+                        });
+                });
+
             modelBuilder.Entity("Muhaasib.Domain.Catalog.Product", b =>
                 {
                     b.Property<Guid>("Id")
@@ -462,6 +589,12 @@ namespace Muhaasib.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<bool>("IsOwner")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_owner");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -1795,11 +1928,35 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("gstin");
 
+                    b.Property<bool>("HoldsInventory")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("holds_inventory");
+
                     b.Property<bool>("IsActive")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
                         .HasDefaultValue(true)
                         .HasColumnName("is_active");
+
+                    b.Property<string>("LocationType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasDefaultValue("Shop")
+                        .HasColumnName("location_type");
+
+                    b.Property<Guid?>("LocationTypeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("location_type_id");
+
+                    b.Property<bool>("MaintainsCashBalance")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("maintains_cash_balance");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -1816,12 +1973,83 @@ namespace Muhaasib.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("LocationTypeId");
+
                     b.HasIndex("TenantId", "Code")
                         .IsUnique();
 
                     b.ToTable("branches", "public", t =>
                         {
                             t.HasCheckConstraint("ck_branches_code", "code ~ '^[A-Z1-9][A-Z0-9]{0,2}$'");
+
+                            t.HasCheckConstraint("ck_branches_location_type", "char_length(btrim(location_type)) > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Tenancy.LocationTypeDefinition", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<bool>("HoldsInventory")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("holds_inventory");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsBuiltIn")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_built_in");
+
+                    b.Property<bool>("MaintainsCashBalance")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("maintains_cash_balance");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("ux_location_types_tenant_code");
+
+                    b.ToTable("location_types", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_location_types_capability", "holds_inventory = true OR maintains_cash_balance = true");
+
+                            t.HasCheckConstraint("ck_location_types_code", "code ~ '^[A-Za-z][A-Za-z0-9_-]{1,49}$'");
                         });
                 });
 
@@ -1909,6 +2137,31 @@ namespace Muhaasib.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("ck_tenants_subdomain", "subdomain ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'");
                         });
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Approvals.ApprovalRequest", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("ApproverUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("RequesterUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Muhaasib.Domain.Customers.CustomerLedgerEntry", b =>
@@ -2204,6 +2457,20 @@ namespace Muhaasib.Infrastructure.Migrations
                 });
 
             modelBuilder.Entity("Muhaasib.Domain.Tenancy.Branch", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Tenancy.LocationTypeDefinition", null)
+                        .WithMany()
+                        .HasForeignKey("LocationTypeId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Muhaasib.Domain.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Tenancy.LocationTypeDefinition", b =>
                 {
                     b.HasOne("Muhaasib.Domain.Tenancy.Tenant", null)
                         .WithMany()

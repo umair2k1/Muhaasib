@@ -106,7 +106,8 @@ export const routes: Routes = [
           { path: '', redirectTo: 'users', pathMatch: 'full' },
           { path: 'branches', loadComponent: () => import('./features/admin/branches-admin.component').then(m => m.BranchesAdminComponent) },
           { path: 'users', loadComponent: () => import('./features/admin/users-admin.component').then(m => m.UsersAdminComponent) },
-          { path: 'roles', loadComponent: () => import('./features/admin/roles-admin.component').then(m => m.RolesAdminComponent) }
+          { path: 'roles', loadComponent: () => import('./features/admin/roles-admin.component').then(m => m.RolesAdminComponent) },
+          { path: 'approvals', loadComponent: () => import('./features/admin/approvals-admin.component').then(m => m.ApprovalsAdminComponent) }
         ]
       },
     ]

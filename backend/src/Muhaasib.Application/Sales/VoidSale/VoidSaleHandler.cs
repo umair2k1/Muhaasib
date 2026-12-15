@@ -41,38 +41,26 @@ public class VoidSaleHandler : IRequestHandler<VoidSaleCommand>
 
         sale.MarkVoided(); // throws if not currently Active (guards double-void)
 
+        var stockLines = sale.Items.Where(i => i.ProductId.HasValue).ToList();
+        var stockReturnBranchId = await SaleReturnStockHelper.ResolveAndValidateReturnBranchAsync(
+            _db, sale, request.ReturnBranchId, stockLines.Count > 0, ct);
+
         var businessDate = _clock.BusinessDate;
+        var initializedProductIds = new HashSet<Guid>();
 
         // All sold lines with a backing product (including gift lines) have their stock restored on void
-        foreach (var item in sale.Items.Where(i => i.ProductId.HasValue))
+        foreach (var item in stockLines)
         {
-            if (!string.IsNullOrEmpty(item.Imei))
-            {
-                var imeiRow = await _db.Set<InventoryImei>()
-                    .FirstAsync(i => i.TenantId == sale.TenantId && i.SaleId == sale.Id && i.SaleItemId == item.Id, ct);
-                imeiRow.RestoreToStock();
-                await _stockService.IncreaseStockAsync(
-                    sale.BranchId,
-                    item.ProductId!.Value,
-                    item.Qty,
-                    null,
-                    MovementType.SaleVoid,
-                    "SaleVoid",
-                    sale.Id.ToString(),
-                    ct);
-            }
-            else
-            {
-                await _stockService.IncreaseStockAsync(
-                    sale.BranchId,
-                    item.ProductId!.Value,
-                    item.Qty,
-                    null,
-                    MovementType.SaleVoid,
-                    "SaleVoid",
-                    sale.Id.ToString(),
-                    ct);
-            }
+            await SaleReturnStockHelper.RestoreItemStockAsync(
+                _db,
+                _stockService,
+                sale,
+                item,
+                stockReturnBranchId,
+                MovementType.SaleVoid,
+                "SaleVoid",
+                initializedProductIds,
+                ct);
         }
 
         if (sale.CustomerId is not null &&
@@ -96,7 +84,13 @@ public class VoidSaleHandler : IRequestHandler<VoidSaleCommand>
             "sale.voided",
             "Sale",
             sale.Id.ToString(),
-            new { request.Reason, sale.InvoiceNumber, sale.GrandTotal },
+            new
+            {
+                request.Reason,
+                sale.InvoiceNumber,
+                sale.GrandTotal,
+                ReturnBranchId = stockLines.Count > 0 ? stockReturnBranchId : (Guid?)null
+            },
             ct);
 
         await _db.SaveChangesAsync(ct);

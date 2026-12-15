@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Identity;
+using Muhaasib.Domain.Tenancy;
 
 namespace Muhaasib.Application.Behaviors;
 
@@ -23,30 +24,51 @@ public class LiveDbPermissionBehavior<TRequest, TResponse> : IPipelineBehavior<T
         RequestHandlerDelegate<TResponse> next,
         CancellationToken cancellationToken)
     {
-        if (request is not IHighImpactOperation highImpact) return await next();
+        var requiresOwner = request is IRequiresOwner;
+        var highImpact = request as IHighImpactOperation;
+        if (!requiresOwner && highImpact is null)
+            return await next();
 
         if (!_scope.IsAuthenticated)
             throw new DomainException("unauthenticated", "Authentication is required.");
 
         // NO CACHE. Direct DB query, every time, inside the ambient transaction.
-        var roleIds = await _db.Set<UserRoleAssignment>().IgnoreQueryFilters()
-            .Where(a => a.UserId == _scope.UserId)
-            .Select(a => a.RoleId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
+        var assignedRoles = await (
+            from a in _db.Set<UserRoleAssignment>().IgnoreQueryFilters()
+            join r in _db.Set<Role>().IgnoreQueryFilters() on a.RoleId equals r.Id
+            join b in _db.Set<Branch>().IgnoreQueryFilters() on a.BranchId equals b.Id into branchGroup
+            from b in branchGroup.DefaultIfEmpty()
+            where a.UserId == _scope.UserId && r.TenantId == _scope.TenantId
+            select new { r.Id, r.IsOwner, BranchId = (Guid?)b.Id }
+        ).Distinct().ToListAsync(cancellationToken);
 
-        var livePermissions = await _db.Set<RolePermission>().IgnoreQueryFilters()
-            .Where(rp => roleIds.Contains(rp.RoleId) && rp.PermissionCode == highImpact.RequiredPermission)
-            .AnyAsync(cancellationToken);
+        var isLiveOwner = assignedRoles.Any(r => r.IsOwner && r.BranchId == null);
+        if (requiresOwner && !isLiveOwner)
+        {
+            throw new DomainException("forbidden", "Missing required Owner role (live check).");
+        }
 
-        if (!livePermissions)
-            throw new DomainException("forbidden",
-                $"Missing required permission (live check): {highImpact.RequiredPermission}");
+        if (highImpact is not null && !isLiveOwner)
+        {
+            var roleIds = assignedRoles.Select(r => r.Id).ToList();
+            var hasLivePermission = await _db.Set<RolePermission>().IgnoreQueryFilters()
+                .Where(rp => roleIds.Contains(rp.RoleId) && rp.PermissionCode == highImpact.RequiredPermission)
+                .AnyAsync(cancellationToken);
+
+            if (!hasLivePermission)
+            {
+                throw new DomainException("forbidden",
+                    $"Missing required permission (live check): {highImpact.RequiredPermission}");
+            }
+        }
 
         // Also re-check the user is still active (covers deactivation mid-session even
         // faster than the token_version cache would).
-        var stillActive = await _db.Set<Muhaasib.Domain.Identity.User>().IgnoreQueryFilters()
-            .Where(u => u.Id == _scope.UserId).Select(u => u.IsActive).FirstOrDefaultAsync(cancellationToken);
+        var stillActive = await _db.Set<User>().IgnoreQueryFilters()
+            .Where(u => u.Id == _scope.UserId)
+            .Select(u => u.IsActive)
+            .FirstOrDefaultAsync(cancellationToken);
+
         if (!stillActive)
             throw new DomainException("forbidden", "Account is no longer active.");
 

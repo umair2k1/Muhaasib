@@ -5,6 +5,7 @@ using Muhaasib.Application.Customers;
 using Muhaasib.Application.Inventory;
 using Muhaasib.Application.Platform;
 using Muhaasib.Application.Sales.Checkout;
+using Muhaasib.Application.Tenancy.LocationTypes;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Sales;
@@ -63,6 +64,8 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
         if (estimate.BranchId != branchId)
             throw new DomainValidationException("branch_mismatch", "Estimate belongs to a different branch.");
 
+        var branch = await LocationTypeResolver.EnsurePosCheckoutAllowedAsync(_db, _scope.TenantId, branchId, ct);
+
         // Step 3: verify current stock/IMEI availability for every product line
         foreach (var item in estimate.Items.Where(i => i.ProductId.HasValue))
         {
@@ -95,8 +98,6 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
         // Step 5: reserve new tax invoice number
         var now = _clock.UtcNow;
         var businessDate = _clock.BusinessDate;
-        var branch = await _db.Set<Muhaasib.Domain.Tenancy.Branch>().AsNoTracking()
-            .FirstAsync(b => b.Id == branchId, ct);
         var fyLabel = InvoiceNumberFormatter.FinancialYearLabel(businessDate);
         var seriesKey = $"FY{fyLabel}";
         var seq = await _sequenceAllocator.AllocateNextAsync(_scope.TenantId, branchId, seriesKey, ct);

@@ -20,24 +20,32 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 AS $$
 BEGIN
+    IF session_user = 'storeos_app'
+       AND NULLIF(current_setting('app.tenant_id', true), '')::uuid IS DISTINCT FROM p_tenant_id THEN
+        RAISE EXCEPTION 'Tenant mismatch for delete_tenant_data_for_restore' USING ERRCODE = '42501';
+    END IF;
     DELETE FROM public.customer_payments WHERE tenant_id = p_tenant_id;
     DELETE FROM public.sale_items WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_ledger_entries WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.inventory_movements WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.inventory_transfers WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.inventory_imeis WHERE tenant_id = p_tenant_id;
     DELETE FROM public.sales WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customers WHERE tenant_id = p_tenant_id;
     DELETE FROM public.supplier_return_items WHERE tenant_id = p_tenant_id;
     DELETE FROM public.supplier_returns WHERE tenant_id = p_tenant_id;
     DELETE FROM public.supplier_ledger_entries WHERE tenant_id = p_tenant_id;
     DELETE FROM public.supplier_transactions WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.purchases WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.import_batches WHERE tenant_id = p_tenant_id;
     DELETE FROM public.suppliers WHERE tenant_id = p_tenant_id;
     DELETE FROM public.liability_payments WHERE tenant_id = p_tenant_id;
     DELETE FROM public.liabilities WHERE tenant_id = p_tenant_id;
     DELETE FROM public.expenses WHERE tenant_id = p_tenant_id;
-    DELETE FROM public.inventory_movements WHERE tenant_id = p_tenant_id;
-    DELETE FROM public.inventory_imeis WHERE tenant_id = p_tenant_id;
-    DELETE FROM public.purchases WHERE tenant_id = p_tenant_id;
     DELETE FROM public.branch_inventory WHERE tenant_id = p_tenant_id;
     DELETE FROM public.products WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.approval_requests WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.invoice_sequences WHERE tenant_id = p_tenant_id;
     DELETE FROM public.refresh_tokens WHERE user_id IN (SELECT id FROM public.users WHERE tenant_id = p_tenant_id);
     DELETE FROM public.user_role_assignments WHERE user_id IN (SELECT id FROM public.users WHERE tenant_id = p_tenant_id);
     DELETE FROM public.user_branches WHERE user_id IN (SELECT id FROM public.users WHERE tenant_id = p_tenant_id);
@@ -46,6 +54,7 @@ BEGIN
     DELETE FROM public.users WHERE tenant_id = p_tenant_id;
     DELETE FROM public.settings WHERE tenant_id = p_tenant_id;
     DELETE FROM public.branches WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.location_types WHERE tenant_id = p_tenant_id;
 END;
 $$;
 

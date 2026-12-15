@@ -22,7 +22,11 @@ public record BackupBranchDto(
     string? Email,
     string? Gstin,
     bool IsActive,
-    DateTimeOffset CreatedAt
+    DateTimeOffset CreatedAt,
+    string LocationType = "Shop",
+    bool MaintainsCashBalance = true,
+    bool HoldsInventory = true,
+    Guid? LocationTypeId = null
 );
 
 public record BackupSettingDto(
@@ -51,7 +55,8 @@ public record BackupUserDto(
 public record BackupRoleDto(
     Guid Id,
     Guid TenantId,
-    string Name
+    string Name,
+    bool IsOwner = false
 );
 
 public record BackupRolePermissionDto(
@@ -336,5 +341,72 @@ public record BackupLiabilityPaymentDto(
     string PaymentMode,
     DateOnly PaymentDate,
     string? Notes,
+    DateTimeOffset CreatedAt
+);
+
+public record BackupLocationTypeDto(
+    Guid Id,
+    Guid TenantId,
+    string Code,
+    string Name,
+    bool MaintainsCashBalance,
+    bool HoldsInventory,
+    bool IsBuiltIn,
+    bool IsActive,
+    DateTimeOffset CreatedAt
+);
+
+public record BackupApprovalRequestDto(
+    Guid Id,
+    Guid TenantId,
+    Guid? BranchId,
+    string OperationType,
+    string EntityType,
+    string? EntityId,
+    Guid RequesterUserId,
+    string? RequesterDeviceId,
+    DateTimeOffset RequestedAt,
+    decimal? RequestedValue,
+    decimal? BaselineValue,
+    string? RequestReason,
+    string? MetadataJson,
+    string Decision,
+    Guid? ApproverUserId,
+    string? ApproverDeviceId,
+    DateTimeOffset? DecidedAt,
+    string? DecisionComment
+);
+
+public record BackupInvoiceSequenceDto(
+    Guid TenantId,
+    Guid BranchId,
+    string SeriesKey,
+    int LastSeq
+);
+
+public record BackupInventoryTransferDto(
+    Guid Id,
+    Guid TenantId,
+    Guid FromBranchId,
+    Guid ToBranchId,
+    Guid ProductId,
+    int Qty,
+    string Status,
+    Guid[]? ImeiIds,
+    Guid CreatedBy,
+    DateTimeOffset CreatedAt,
+    Guid? ReceivedBy,
+    DateTimeOffset? ReceivedAt
+);
+
+public record BackupImportBatchDto(
+    Guid Id,
+    Guid TenantId,
+    Guid? BranchId,
+    string SourceType,
+    string SourceRef,
+    string Status,
+    string? RecordCounts,
+    Guid CreatedBy,
     DateTimeOffset CreatedAt
 );

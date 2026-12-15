@@ -35,7 +35,8 @@ public class GetRolesHandler : IRequestHandler<GetRolesQuery, IReadOnlyList<Role
         return roles.Select(r => new RoleDto(
             r.Id,
             r.Name,
-            permLookup.TryGetValue(r.Id, out var perms) ? perms : Array.Empty<string>()))
+            permLookup.TryGetValue(r.Id, out var perms) ? perms : Array.Empty<string>(),
+            r.IsOwner))
             .ToList();
     }
 }

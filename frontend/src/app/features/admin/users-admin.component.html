@@ -2,12 +2,13 @@
   <div class="page-header">
     <div class="header-titles">
       <div class="admin-nav-bar">
-        <a routerLink="/admin/branches" class="nav-tab">Branches</a>
+        <a routerLink="/admin/branches" class="nav-tab">Branches & Locations</a>
         <a routerLink="/admin/users" class="nav-tab active">Users & Roles</a>
         <a routerLink="/admin/roles" class="nav-tab">Permission Matrix</a>
+        <a routerLink="/admin/approvals" class="nav-tab">Approvals</a>
       </div>
-      <h1 class="page-title">User Accounts & Access</h1>
-      <p class="page-subtitle">Manage employee accounts, role assignments, branch access, and credentials</p>
+      <h1 class="page-title">User Accounts &amp; Access</h1>
+      <p class="page-subtitle">Manage Owner and cross-shop Worker accounts, default shop context, and credentials</p>
     </div>
     <div class="header-actions">
       <button type="button" class="btn btn-primary btn-new-user" (click)="openCreateModal()">
@@ -45,14 +46,19 @@
             <th>Email</th>
             <th>Status</th>
             <th>Assigned Roles</th>
-            <th>Branch Access</th>
+            <th>Shop Access &amp; Default</th>
             <th class="text-center">Actions</th>
           </tr>
         </thead>
         <tbody>
           @for (u of users(); track u.id) {
           <tr class="user-row" [attr.data-user-id]="u.id">
-            <td class="col-name font-semibold">{{ u.displayName }}</td>
+            <td class="col-name font-semibold">
+              {{ u.displayName }}
+              @if (u.isOwner) {
+              <span class="badge badge-success" style="margin-left: 0.35rem;">Owner</span>
+              }
+            </td>
             <td class="col-email">{{ u.email }}</td>
             <td class="col-status">
               <span class="badge" [class.badge-success]="u.isActive" [class.badge-secondary]="!u.isActive">
@@ -67,13 +73,15 @@
               }
             </td>
             <td class="col-branches">
+              <span class="badge badge-branch">All Locations</span>
               @for (b of u.branches || []; track b.branchId) {
-              <span class="badge badge-branch">{{ b.branchName }}</span>
-              } @empty {
-              <span class="text-muted text-xs">All / None</span>
+              <span class="badge badge-branch">{{ b.isDefault ? 'Default: ' + b.branchName : b.branchName }}</span>
               }
             </td>
             <td class="col-actions text-center">
+              <button type="button" class="btn btn-sm btn-outline btn-manage-access" (click)="openAccessModal(u)">
+                Access
+              </button>
               @if (u.isActive) {
               <button type="button" class="btn btn-sm btn-outline text-danger btn-deactivate"
                 (click)="deactivateUser(u)">
@@ -135,10 +143,10 @@
             </div>
 
             <div class="form-group col-half">
-              <label for="newBranchId">Primary Branch</label>
+              <label for="newBranchId">Default Shop / Location</label>
               <select id="newBranchId" name="newBranchId" class="form-control" [ngModel]="newBranchId()"
                 (ngModelChange)="newBranchId.set($event)">
-                <option value="">-- All Branches --</option>
+                <option value="">-- No Default Location --</option>
                 @for (b of branches(); track b.id) {
                 <option [value]="b.id">{{ b.name }} ({{ b.code }})</option>
                 }
@@ -158,7 +166,55 @@
   </div>
   }
 
-  <!-- Reset Password Modal (Review v2) -->
+  <!-- Manage Access Modal (Role & Default Location) -->
+  @if (isAccessModalOpen() && accessUser(); as u) {
+  <div class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 class="modal-title">Manage Access: {{ u.displayName }}</h2>
+        <button type="button" class="btn-close" (click)="closeAccessModal()">&times;</button>
+      </div>
+      <form (ngSubmit)="submitAccessUpdate()">
+        <div class="modal-body">
+          <p class="text-sm text-muted">
+            Owners and Workers operate across all locations; choose a default location and/or assign an additional role.
+          </p>
+
+          <div class="form-group">
+            <label for="assignRoleId">Assign Role</label>
+            <select id="assignRoleId" name="assignRoleId" class="form-control" [ngModel]="assignRoleId()"
+              (ngModelChange)="assignRoleId.set($event)">
+              <option value="">-- Keep Existing Role(s) --</option>
+              @for (r of roles(); track r.id) {
+              <option [value]="r.id">{{ r.name }}</option>
+              }
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="assignDefaultBranchId">Default Shop / Location</label>
+            <select id="assignDefaultBranchId" name="assignDefaultBranchId" class="form-control"
+              [ngModel]="assignDefaultBranchId()" (ngModelChange)="assignDefaultBranchId.set($event)">
+              <option value="">-- No Change --</option>
+              @for (b of branches(); track b.id) {
+              <option [value]="b.id">{{ b.name }} ({{ b.code }})</option>
+              }
+            </select>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" (click)="closeAccessModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary" [disabled]="isSavingAccess()">
+            {{ isSavingAccess() ? 'Saving...' : 'Save Access' }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+  }
+
+  <!-- Reset Password Modal -->
   @if (isResetModalOpen() && selectedUser(); as u) {
   <div class="modal-backdrop">
     <div class="modal-card modal-reset-password">

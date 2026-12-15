@@ -10,7 +10,9 @@ public record UpdateBranchCommand(
     string? Phone,
     string? Email,
     string? Gstin,
-    bool IsActive) : IRequest, IHighImpactOperation
+    bool IsActive,
+    string? LocationType = null,
+    Guid? LocationTypeId = null) : IRequest, IHighImpactOperation, ISerializableRequest
 {
     public string RequiredPermission => "branches:manage";
 }

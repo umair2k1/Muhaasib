@@ -4,6 +4,7 @@ using System.Data.Common;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Inventory;
 using Muhaasib.Application.Platform;
+using Muhaasib.Application.Tenancy.LocationTypes;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Purchasing;
@@ -31,6 +32,14 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
     public async Task<StockInResult> Handle(StockInCommand request, CancellationToken ct)
     {
         var branchId = _branchContext.CurrentBranchId!.Value;
+
+        var branchCaps = await LocationTypeResolver.LoadAuthoritativeCapabilitiesAsync(_db, _scope.TenantId, branchId, ct);
+        if (!branchCaps.Branch.IsActive)
+            throw new DomainValidationException("branch_inactive", $"Location '{branchCaps.Branch.Code}' is inactive.");
+        if (!branchCaps.HoldsInventory)
+            throw new DomainValidationException(
+                "non_inventory_location_not_allowed",
+                $"Location '{branchCaps.Branch.Name}' ({branchCaps.Branch.LocationType}) is not configured to hold inventory.");
 
         var purchase = Purchase.Create(_scope.TenantId, branchId, request.ProductId, request.Qty,
             request.PurchaseRate, request.SupplierId, request.SupplierName, request.SupplierPhone,
