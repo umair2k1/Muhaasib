@@ -223,6 +223,8 @@ namespace Muhaasib.Infrastructure.Migrations
                 DO $$
                 DECLARE
                     rec RECORD;
+                    base_name text;
+                    suffix text;
                     candidate text;
                     suffix_num int;
                 BEGIN
@@ -238,7 +240,9 @@ namespace Muhaasib.Infrastructure.Migrations
                         ) ranked
                         WHERE rn > 1
                     ) LOOP
-                        candidate := btrim(rec.name) || ' (' || substr(replace(rec.id::text, '-', ''), 1, 8) || ')';
+                        base_name := btrim(rec.name);
+                        suffix := ' (' || substr(replace(rec.id::text, '-', ''), 1, 8) || ')';
+                        candidate := rtrim(left(base_name, 100 - char_length(suffix))) || suffix;
                         suffix_num := 1;
                         WHILE EXISTS (
                             SELECT 1 FROM public.roles r
@@ -247,7 +251,8 @@ namespace Muhaasib.Infrastructure.Migrations
                               AND lower(btrim(r.name)) = lower(btrim(candidate))
                         ) LOOP
                             suffix_num := suffix_num + 1;
-                            candidate := btrim(rec.name) || ' (' || substr(replace(rec.id::text, '-', ''), 1, 8) || '-' || suffix_num || ')';
+                            suffix := ' (' || substr(replace(rec.id::text, '-', ''), 1, 8) || '-' || suffix_num || ')';
+                            candidate := rtrim(left(base_name, 100 - char_length(suffix))) || suffix;
                         END LOOP;
 
                         UPDATE public.roles SET name = candidate WHERE id = rec.id;

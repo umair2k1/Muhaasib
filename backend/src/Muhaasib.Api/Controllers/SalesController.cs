@@ -130,7 +130,7 @@ public class SalesController : ControllerBase
         return Ok(result);
     }
 
-    public record VoidSaleBody(string Reason);
+    public record VoidSaleBody(string Reason, Guid? ReturnBranchId = null);
 
     [HttpPost("{id:guid}/void")]
     public async Task<IActionResult> VoidSale(
@@ -138,14 +138,15 @@ public class SalesController : ControllerBase
         [FromBody] VoidSaleBody body,
         CancellationToken ct)
     {
-        await _mediator.Send(new VoidSaleCommand(id, body.Reason), ct);
+        await _mediator.Send(new VoidSaleCommand(id, body.Reason, body.ReturnBranchId), ct);
         return Ok();
     }
 
     public record RefundSaleBody(
         IReadOnlyList<Guid>? SaleItemIds,
         string Reason,
-        decimal RefundAmount);
+        decimal RefundAmount,
+        Guid? ReturnBranchId = null);
 
     [HttpPost("{id:guid}/refund")]
     public async Task<IActionResult> RefundSale(
@@ -153,7 +154,7 @@ public class SalesController : ControllerBase
         [FromBody] RefundSaleBody body,
         CancellationToken ct)
     {
-        await _mediator.Send(new RefundSaleCommand(id, body.SaleItemIds, body.Reason, body.RefundAmount), ct);
+        await _mediator.Send(new RefundSaleCommand(id, body.SaleItemIds, body.Reason, body.RefundAmount, body.ReturnBranchId), ct);
         return Ok();
     }
 }

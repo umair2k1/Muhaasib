@@ -296,12 +296,15 @@ public class ApprovalsControllerTests : IAsyncLifetime
         (await noDevResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
             .Should().Be("device_id_required");
 
-        // 2. Validator checks: EntityId > 100 chars, invalid JSON metadata, decoded NUL in jsonb metadata, out-of-range decimal
+        // 2. Validator checks: EntityId > 100 chars, invalid JSON metadata, decoded NUL / lone surrogates in jsonb metadata, out-of-range decimal
         foreach (var badPayload in new object[]
         {
             new { operationType = ApprovalOperationTypes.ExcessDiscount, entityType = "Sale", entityId = new string('X', 101) },
             new { operationType = ApprovalOperationTypes.ExcessDiscount, entityType = "Sale", entityId = "INV-1", metadataJson = "{not-json" },
             new { operationType = ApprovalOperationTypes.ExcessDiscount, entityType = "Sale", entityId = "INV-1", metadataJson = "{\"note\":\"\\u0000\"}" },
+            new { operationType = ApprovalOperationTypes.ExcessDiscount, entityType = "Sale", entityId = "INV-1", metadataJson = "{\"\\u0000\":1}" },
+            new { operationType = ApprovalOperationTypes.ExcessDiscount, entityType = "Sale", entityId = "INV-1", metadataJson = "{\"note\":\"\\uD800\"}" },
+            new { operationType = ApprovalOperationTypes.ExcessDiscount, entityType = "Sale", entityId = "INV-1", metadataJson = "{\"\\uD800\":1}" },
             new { operationType = ApprovalOperationTypes.ExcessDiscount, entityType = "Sale", entityId = "INV-1", requestedValue = 10_000_000_000_000_000m }
         })
         {
@@ -312,19 +315,22 @@ public class ApprovalsControllerTests : IAsyncLifetime
             (await _client.SendAsync(badReq)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         }
 
-        // Literal "\\u0000" text (not decoded NUL) is preserved in jsonb safely
-        var literalEscapedMetaReq = new HttpRequestMessage(HttpMethod.Post, "/api/approvals");
-        literalEscapedMetaReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", workerToken);
-        literalEscapedMetaReq.Headers.Add("X-Device-Id", "android-pos-01");
-        literalEscapedMetaReq.Content = JsonContent.Create(new
+        // Literal "\\u0000" text and valid UTF-16 surrogate pairs are preserved safely
+        foreach (var validMetadata in new[] { "{\"note\":\"\\\\u0000\"}", "{\"note\":\"\\uD83D\\uDE00\"}" })
         {
-            operationType = ApprovalOperationTypes.ExcessDiscount,
-            entityType = "Sale",
-            entityId = "INV-ESCAPED",
-            metadataJson = "{\"note\":\"\\\\u0000\"}"
-        });
-        var literalEscapedResp = await _client.SendAsync(literalEscapedMetaReq);
-        literalEscapedResp.StatusCode.Should().Be(HttpStatusCode.Created, await literalEscapedResp.Content.ReadAsStringAsync());
+            var validMetaReq = new HttpRequestMessage(HttpMethod.Post, "/api/approvals");
+            validMetaReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", workerToken);
+            validMetaReq.Headers.Add("X-Device-Id", "android-pos-01");
+            validMetaReq.Content = JsonContent.Create(new
+            {
+                operationType = ApprovalOperationTypes.ExcessDiscount,
+                entityType = "Sale",
+                entityId = "INV-ESCAPED",
+                metadataJson = validMetadata
+            });
+            var validMetaResp = await _client.SendAsync(validMetaReq);
+            validMetaResp.StatusCode.Should().Be(HttpStatusCode.Created, await validMetaResp.Content.ReadAsStringAsync());
+        }
 
         // 3. Create valid request and check missing X-Device-Id on cancel/approve/reject + comment > 500 chars
         var createReq = new HttpRequestMessage(HttpMethod.Post, "/api/approvals");
@@ -380,5 +386,36 @@ public class ApprovalsControllerTests : IAsyncLifetime
         freshReq.Content = JsonContent.Create(new { comment = "Fresh check", expectedRowVersion = created.RowVersion });
         var freshResp = await _client.SendAsync(freshReq);
         freshResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 5. Stale expectedRowVersion on cancel returns 409 approval_stale_state, while current rowVersion succeeds
+        var createCancelTargetReq = new HttpRequestMessage(HttpMethod.Post, "/api/approvals");
+        createCancelTargetReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", workerToken);
+        createCancelTargetReq.Headers.Add("X-Device-Id", "android-pos-01");
+        createCancelTargetReq.Content = JsonContent.Create(new
+        {
+            operationType = ApprovalOperationTypes.ExcessDiscount,
+            entityType = "Sale",
+            entityId = "INV-CANCEL-CONC"
+        });
+        var cancelTargetResp = await _client.SendAsync(createCancelTargetReq);
+        cancelTargetResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var cancelTarget = await cancelTargetResp.Content.ReadFromJsonAsync<ApprovalRequestDto>();
+
+        var staleCancelReq = new HttpRequestMessage(HttpMethod.Post, $"/api/approvals/{cancelTarget!.Id}/cancel");
+        staleCancelReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", workerToken);
+        staleCancelReq.Headers.Add("X-Device-Id", "android-pos-01");
+        staleCancelReq.Content = JsonContent.Create(new { comment = "Stale cancel", expectedRowVersion = cancelTarget.RowVersion + 1 });
+        var staleCancelResp = await _client.SendAsync(staleCancelReq);
+        staleCancelResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await staleCancelResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("approval_stale_state");
+
+        var freshCancelReq = new HttpRequestMessage(HttpMethod.Post, $"/api/approvals/{cancelTarget.Id}/cancel");
+        freshCancelReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", workerToken);
+        freshCancelReq.Headers.Add("X-Device-Id", "android-pos-01");
+        freshCancelReq.Content = JsonContent.Create(new { comment = "Fresh cancel", expectedRowVersion = cancelTarget.RowVersion });
+        var freshCancelResp = await _client.SendAsync(freshCancelReq);
+        freshCancelResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await freshCancelResp.Content.ReadFromJsonAsync<ApprovalRequestDto>())!.Decision.Should().Be(ApprovalDecision.Cancelled);
     }
 }

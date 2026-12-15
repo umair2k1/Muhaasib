@@ -71,11 +71,15 @@ public class InventoryImei
         Status = ImeiStatus.Sold; SaleId = saleId; SaleItemId = saleItemId;
     }
 
-    public void RestoreToStock()
+    public void RestoreToStock(Guid? branchId = null)
     {
         if (Status != ImeiStatus.Sold)
             throw new DomainValidationException("imei_not_sold", $"IMEI {Imei} is not currently sold (status: {Status}).");
-        Status = ImeiStatus.InStock; SaleId = null; SaleItemId = null;
+        Status = ImeiStatus.InStock;
+        SaleId = null;
+        SaleItemId = null;
+        if (branchId.HasValue)
+            BranchId = branchId.Value;
     }
 
     public void MarkReturnedToSupplier(Guid returnId)

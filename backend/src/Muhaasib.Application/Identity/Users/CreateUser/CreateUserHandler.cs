@@ -39,7 +39,7 @@ public class CreateUserHandler : IRequestHandler<CreateUserCommand, Guid>
                 .FirstOrDefaultAsync(r => r.TenantId == _scope.TenantId && r.Id == request.InitialRoleId.Value, ct);
             if (role is null)
                 throw new DomainException("role_not_found", "The specified role does not exist in this tenant.");
-            if (role.IsOwner && !_scope.IsOwner)
+            if (role.IsOwner && !await UserAccessLoader.IsLiveOwnerAsync(_db, _scope.TenantId, _scope.UserId, ct))
                 throw new DomainException("forbidden", "Only an Owner can assign the Owner role.");
 
             if (request.InitialBranchId.HasValue)

@@ -146,4 +146,39 @@ internal static class LocationTypeResolver
                 "Cannot disable inventory holding while pending stock transfers reference one or more affected locations.");
         }
     }
+
+    public static async Task EnsureCanDeactivateBranchAsync(
+        IAppDbContext db,
+        Guid tenantId,
+        Guid branchId,
+        CancellationToken ct)
+    {
+        var hasIncomingPendingTransfers = await db.Set<InventoryTransfer>().AsNoTracking()
+            .AnyAsync(t => t.TenantId == tenantId
+                        && t.Status == TransferStatus.Pending
+                        && t.ToBranchId == branchId, ct);
+        if (hasIncomingPendingTransfers)
+        {
+            throw new DomainValidationException(
+                "branch_pending_transfers",
+                "Cannot deactivate this location while pending stock transfers are awaiting receipt at it.");
+        }
+    }
+
+    public static async Task EnsureInventoryReturnLocationAsync(
+        IAppDbContext db,
+        Guid tenantId,
+        Guid branchId,
+        CancellationToken ct)
+    {
+        var caps = await LoadAuthoritativeCapabilitiesAsync(db, tenantId, branchId, ct);
+        if (!caps.Branch.IsActive)
+            throw new DomainValidationException(
+                "branch_inactive",
+                $"Location '{caps.Branch.Code}' is inactive. Specify an active inventory-enabled return location.");
+        if (!caps.HoldsInventory)
+            throw new DomainValidationException(
+                "non_inventory_location_not_allowed",
+                $"Location '{caps.Branch.Name}' ({caps.Branch.LocationType}) is not configured to hold inventory. Specify an inventory-enabled return location.");
+    }
 }

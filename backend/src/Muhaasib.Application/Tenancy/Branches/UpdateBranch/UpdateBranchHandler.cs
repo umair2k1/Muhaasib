@@ -69,6 +69,7 @@ public class UpdateBranchHandler : IRequestHandler<UpdateBranchCommand>
         }
         else if (!request.IsActive && branch.IsActive)
         {
+            await LocationTypeResolver.EnsureCanDeactivateBranchAsync(_db, _scope.TenantId, branch.Id, ct);
             branch.Deactivate();
         }
 

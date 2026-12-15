@@ -4228,6 +4228,10 @@
           "comment": {
             "type": "string",
             "nullable": true
+          },
+          "expectedRowVersion": {
+            "type": "integer",
+            "nullable": true
           }
         }
       },
@@ -5606,6 +5610,11 @@
         "properties": {
           "reason": {
             "type": "string"
+          },
+          "returnBranchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
           }
         }
       },
@@ -5627,6 +5636,11 @@
           "refundAmount": {
             "type": "number",
             "format": "decimal"
+          },
+          "returnBranchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
           }
         }
       },

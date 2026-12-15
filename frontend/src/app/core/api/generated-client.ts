@@ -6048,6 +6048,7 @@ export interface DecideApprovalBody {
 
 export interface CancelApprovalBody {
     comment?: string | undefined;
+    expectedRowVersion?: number | undefined;
 }
 
 export interface LoginCommand {
@@ -6465,12 +6466,14 @@ export interface RecordPaymentBody {
 
 export interface VoidSaleBody {
     reason?: string;
+    returnBranchId?: string | undefined;
 }
 
 export interface RefundSaleBody {
     saleItemIds?: string[] | undefined;
     reason?: string;
     refundAmount?: number;
+    returnBranchId?: string | undefined;
 }
 
 export interface CreateSupplierReturnCommand {

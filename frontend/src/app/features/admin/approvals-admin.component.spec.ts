@@ -143,7 +143,8 @@ describe('ApprovalsAdminComponent', () => {
     // Cancel own pending request
     await component.cancelRequest(ownItem);
     expect(approvalsClient.cancel).toHaveBeenCalledWith('app-2', {
-      comment: 'Cancelled by requester'
+      comment: 'Cancelled by requester',
+      expectedRowVersion: 22
     });
   });
 

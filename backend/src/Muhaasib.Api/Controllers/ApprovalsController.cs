@@ -59,7 +59,7 @@ public class ApprovalsController : ControllerBase
 
     [HttpPost("{id:guid}/cancel")]
     public async Task<ActionResult<ApprovalRequestDto>> Cancel(Guid id, [FromBody] CancelApprovalBody? body, CancellationToken ct)
-        => Ok(await _mediator.Send(new CancelApprovalRequestCommand(id, body?.Comment), ct));
+        => Ok(await _mediator.Send(new CancelApprovalRequestCommand(id, body?.Comment, body?.ExpectedRowVersion), ct));
 }
 
 public record CreateApprovalBody(
@@ -75,4 +75,4 @@ public record CreateApprovalBody(
 
 public record DecideApprovalBody(string? Comment = null, bool IsOffline = false, uint? ExpectedRowVersion = null);
 
-public record CancelApprovalBody(string? Comment = null);
+public record CancelApprovalBody(string? Comment = null, uint? ExpectedRowVersion = null);

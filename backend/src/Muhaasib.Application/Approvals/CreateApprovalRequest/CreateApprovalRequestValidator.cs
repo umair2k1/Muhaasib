@@ -41,7 +41,7 @@ public class CreateApprovalRequestValidator : AbstractValidator<CreateApprovalRe
             using var doc = JsonDocument.Parse(json);
             return !ContainsNulCharacter(doc.RootElement);
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             return false;
         }

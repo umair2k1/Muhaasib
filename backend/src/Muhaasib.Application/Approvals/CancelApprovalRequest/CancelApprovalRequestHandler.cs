@@ -46,6 +46,13 @@ public class CancelApprovalRequestHandler : IRequestHandler<CancelApprovalReques
         if (entity is null)
             throw new DomainValidationException("approval_not_found", $"Approval request '{request.Id}' was not found.");
 
+        if (request.ExpectedRowVersion.HasValue && entity.RowVersion != request.ExpectedRowVersion.Value)
+        {
+            throw new DomainValidationException(
+                "approval_stale_state",
+                "This approval request was modified or replaced since you opened it. Please reload and review again.");
+        }
+
         var cancelledDeviceId = _clientContext.DeviceId.Trim();
         entity.Cancel(_scope.UserId, cancelledDeviceId, _clock.UtcNow, request.Comment);
 
@@ -68,7 +75,16 @@ public class CancelApprovalRequestHandler : IRequestHandler<CancelApprovalReques
             },
             ct: ct);
 
-        await _db.SaveChangesAsync(ct);
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new DomainValidationException(
+                "approval_not_pending",
+                "This approval request was already decided concurrently.");
+        }
 
         return await ApprovalQueryHelper.MapOneAsync(_db, entity, ct);
     }

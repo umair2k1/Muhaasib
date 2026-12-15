@@ -255,7 +255,10 @@ export class ApprovalsAdminComponent implements OnInit {
   async cancelRequest(item: ApprovalRequestDto): Promise<void> {
     if (!item.id) return;
     try {
-      await firstValueFrom(this.approvalsClient.cancel(item.id, { comment: 'Cancelled by requester' }));
+      await firstValueFrom(this.approvalsClient.cancel(item.id, {
+        comment: 'Cancelled by requester',
+        expectedRowVersion: item.rowVersion
+      }));
       this.toastService.success('Approval request cancelled.');
       await this.loadApprovals();
     } catch (err: unknown) {

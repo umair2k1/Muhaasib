@@ -4,6 +4,7 @@ using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Customers;
 using Muhaasib.Application.Inventory;
 using Muhaasib.Application.Platform;
+using Muhaasib.Application.Tenancy.LocationTypes;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Sales;
@@ -59,19 +60,26 @@ public class RefundSaleHandler : IRequestHandler<RefundSaleCommand>
             throw new DomainValidationException("no_lines_to_refund", "No matching sale lines found to refund.");
         }
 
+        var stockLines = linesToRefund.Where(i => i.ProductId.HasValue).ToList();
+        var stockReturnBranchId = request.ReturnBranchId ?? sale.BranchId;
+        if (request.ReturnBranchId.HasValue || stockLines.Count > 0)
+        {
+            await LocationTypeResolver.EnsureInventoryReturnLocationAsync(_db, sale.TenantId, stockReturnBranchId, ct);
+        }
+
         var businessDate = _clock.BusinessDate;
 
-        foreach (var item in linesToRefund.Where(i => i.ProductId.HasValue))
+        foreach (var item in stockLines)
         {
             if (!string.IsNullOrEmpty(item.Imei))
             {
                 var imeiRow = await _db.Set<InventoryImei>()
                     .FirstAsync(i => i.TenantId == sale.TenantId && i.SaleId == sale.Id && i.SaleItemId == item.Id, ct);
-                imeiRow.RestoreToStock();
+                imeiRow.RestoreToStock(stockReturnBranchId);
             }
 
             await _stockService.IncreaseStockAsync(
-                sale.BranchId,
+                stockReturnBranchId,
                 item.ProductId!.Value,
                 item.Qty,
                 null,
@@ -115,7 +123,8 @@ public class RefundSaleHandler : IRequestHandler<RefundSaleCommand>
                 request.Reason,
                 request.RefundAmount,
                 IsWholeSaleRefund = isWholeSaleRefund,
-                RefundedLineIds = linesToRefund.Select(l => l.Id)
+                RefundedLineIds = linesToRefund.Select(l => l.Id),
+                ReturnBranchId = stockLines.Count > 0 ? stockReturnBranchId : (Guid?)null
             },
             ct);
 

@@ -326,5 +326,17 @@ public class CrossShopWorkerAccessTests : IAsyncLifetime
         escalateReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", staleOwnerToken);
         escalateReq.Content = JsonContent.Create(new { roleId = _ownerRoleId });
         (await _client.SendAsync(escalateReq)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        var createOwnerReq = new HttpRequestMessage(HttpMethod.Post, "/api/users");
+        createOwnerReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", staleOwnerToken);
+        createOwnerReq.Content = JsonContent.Create(new
+        {
+            email = $"escalate-{Guid.NewGuid():N}@worker.example",
+            displayName = "Escalated Owner",
+            password = WorkerPassword,
+            initialRoleId = _ownerRoleId,
+            initialBranchId = _shopB01Id
+        });
+        (await _client.SendAsync(createOwnerReq)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 }

@@ -407,6 +407,16 @@ public class LocationTypesAndNonShopTests : IAsyncLifetime
         txOutAllReq.Content = JsonContent.Create(new TransferOutCommand(_shopB01Id, _productId, 2));
         (await _client.SendAsync(txOutAllReq)).StatusCode.Should().Be(HttpStatusCode.Created);
 
+        // Destination branch with incoming pending transfers cannot be deactivated either
+        var deactivatePendingDestResp = await _client.SendAsync(new HttpRequestMessage(HttpMethod.Patch, $"/api/branches/{_shopB01Id}")
+        {
+            Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
+            Content = JsonContent.Create(new { name = "Main Shop", isActive = false })
+        });
+        deactivatePendingDestResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await deactivatePendingDestResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("branch_pending_transfers");
+
         var disableDuringTransferResp = await _client.SendAsync(new HttpRequestMessage(HttpMethod.Put, $"/api/location-types/{annexTypeId}")
         {
             Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
@@ -486,5 +496,129 @@ public class LocationTypesAndNonShopTests : IAsyncLifetime
         resp.StatusCode.Should().Be(HttpStatusCode.Created);
         var json = await resp.Content.ReadFromJsonAsync<JsonElement>();
         return json.GetProperty("id").GetGuid();
+    }
+
+    [Fact]
+    public async Task RefundAndVoidAfterInventoryDisabled_RequireActiveInventoryReturnBranch_AndRestoreToIt()
+    {
+        var token = await LoginOwnerAsync();
+
+        // Create CashOnly custom type (maintainsCashBalance=true, holdsInventory=false)
+        var createCashTypeResp = await _client.SendAsync(new HttpRequestMessage(HttpMethod.Post, "/api/location-types")
+        {
+            Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
+            Content = JsonContent.Create(new
+            {
+                code = "CashCounterRet",
+                name = "Cash Counter Return Test",
+                maintainsCashBalance = true,
+                holdsInventory = false
+            })
+        });
+        createCashTypeResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var cashTypeId = (await createCashTypeResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        var godownId = await CreateLocationAsync(token, "GR1", "Return Godown", LocationTypeCodes.Godown);
+        var shopRefId = await CreateLocationAsync(token, "SR1", "Shop For Refund", LocationTypeCodes.Shop);
+        var shopVoidId = await CreateLocationAsync(token, "SV1", "Shop For Void", LocationTypeCodes.Shop);
+
+        // Stock 1 unit in SR1 and 1 unit in SV1
+        foreach (var bid in new[] { shopRefId, shopVoidId })
+        {
+            var stockInReq = new HttpRequestMessage(HttpMethod.Post, "/api/purchases");
+            stockInReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            stockInReq.Headers.Add(BranchContextMiddleware.HeaderName, bid.ToString());
+            stockInReq.Content = JsonContent.Create(new StockInCommand(
+                _productId, 1, 1000m, null, "Test Supplier", null, null,
+                new DateOnly(2026, 12, 15), $"SUP-{bid:N}"[..12], null));
+            (await _client.SendAsync(stockInReq)).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        // Sell last unit at SR1 and SV1 -> StockQty becomes 0 at both locations
+        async Task<(Guid saleId, decimal grandTotal)> SellLastUnitAsync(Guid branchId)
+        {
+            var req = new HttpRequestMessage(HttpMethod.Post, "/api/pos/checkout");
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            req.Headers.Add(BranchContextMiddleware.HeaderName, branchId.ToString());
+            req.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+            req.Content = JsonContent.Create(new CheckoutCommand(
+                new[] { new CheckoutCartLine(_productId, 1, null, false, null) },
+                null, "Walk-in", 0m, "TaxInvoice",
+                new[] { new CheckoutPayment("Cash", 1500m) }, null));
+            var resp = await _client.SendAsync(req);
+            resp.StatusCode.Should().Be(HttpStatusCode.Created, await resp.Content.ReadAsStringAsync());
+            var payload = await resp.Content.ReadFromJsonAsync<JsonElement>();
+            return (payload.GetProperty("saleId").GetGuid(), payload.GetProperty("grandTotal").GetDecimal());
+        }
+
+        var (refundSaleId, refundTotal) = await SellLastUnitAsync(shopRefId);
+        var (voidSaleId, _) = await SellLastUnitAsync(shopVoidId);
+
+        // Convert both shops to CashOnly (allowed cleanly because StockQty == 0 and no pending transfers)
+        foreach (var (bid, bname) in new[] { (shopRefId, "Shop For Refund"), (shopVoidId, "Shop For Void") })
+        {
+            var switchResp = await _client.SendAsync(new HttpRequestMessage(HttpMethod.Patch, $"/api/branches/{bid}")
+            {
+                Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
+                Content = JsonContent.Create(new { name = bname, isActive = true, locationTypeId = cashTypeId })
+            });
+            switchResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        // Refund & Void without returnBranchId reject with non_inventory_location_not_allowed (do not strand stock)
+        var refundNoTargetResp = await _client.SendAsync(new HttpRequestMessage(HttpMethod.Post, $"/api/sales/{refundSaleId}/refund")
+        {
+            Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
+            Content = JsonContent.Create(new { reason = "Customer return", refundAmount = refundTotal })
+        });
+        refundNoTargetResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await refundNoTargetResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("non_inventory_location_not_allowed");
+
+        var voidNoTargetResp = await _client.SendAsync(new HttpRequestMessage(HttpMethod.Post, $"/api/sales/{voidSaleId}/void")
+        {
+            Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
+            Content = JsonContent.Create(new { reason = "Entered in error" })
+        });
+        voidNoTargetResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await voidNoTargetResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("non_inventory_location_not_allowed");
+
+        // Refund & Void specifying an active inventory-enabled returnBranchId (Return Godown) succeed and restore stock there
+        var refundWithTargetResp = await _client.SendAsync(new HttpRequestMessage(HttpMethod.Post, $"/api/sales/{refundSaleId}/refund")
+        {
+            Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
+            Content = JsonContent.Create(new { reason = "Customer return", refundAmount = refundTotal, returnBranchId = godownId })
+        });
+        refundWithTargetResp.StatusCode.Should().Be(HttpStatusCode.OK, await refundWithTargetResp.Content.ReadAsStringAsync());
+
+        var voidWithTargetResp = await _client.SendAsync(new HttpRequestMessage(HttpMethod.Post, $"/api/sales/{voidSaleId}/void")
+        {
+            Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
+            Content = JsonContent.Create(new { reason = "Entered in error", returnBranchId = godownId })
+        });
+        voidWithTargetResp.StatusCode.Should().Be(HttpStatusCode.OK, await voidWithTargetResp.Content.ReadAsStringAsync());
+
+        var opts = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+        await using var db = new MuhaasibDbContext(opts, new NullAccessScope());
+
+        var shopRefQty = await db.BranchInventories.IgnoreQueryFilters()
+            .Where(bi => bi.TenantId == _tenantId && bi.BranchId == shopRefId && bi.ProductId == _productId)
+            .Select(bi => bi.StockQty)
+            .FirstAsync();
+        var shopVoidQty = await db.BranchInventories.IgnoreQueryFilters()
+            .Where(bi => bi.TenantId == _tenantId && bi.BranchId == shopVoidId && bi.ProductId == _productId)
+            .Select(bi => bi.StockQty)
+            .FirstAsync();
+        var godownQty = await db.BranchInventories.IgnoreQueryFilters()
+            .Where(bi => bi.TenantId == _tenantId && bi.BranchId == godownId && bi.ProductId == _productId)
+            .Select(bi => bi.StockQty)
+            .FirstAsync();
+
+        shopRefQty.Should().Be(0);
+        shopVoidQty.Should().Be(0);
+        godownQty.Should().Be(2);
     }
 }
