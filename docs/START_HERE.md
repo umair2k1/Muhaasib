@@ -1,3 +1,6 @@
+> [!NOTE]
+> **Historical Reference (StoreOS Cloud Prompt Pack):** Describes the legacy 157-prompt StoreOS workflow replaced by `tools/muhaasib_dev.py` (`commit 8be3d27`). Only open human decisions `O-01`/`O-02` in `docs/prompts/_shared/DECISIONS.md` remain active references; see [requirements.md](../requirements.md) and [docs/COMPLETENESS_AUDIT.md](./COMPLETENESS_AUDIT.md) for Muhaasib status.
+
 # StoreOS prompt pack — START HERE (review v2)
 
 This is the corrected version of `storeos-prompts.zip`. It still has the same shape (157 self-contained prompts, run in the order of

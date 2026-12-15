@@ -1,3 +1,6 @@
+> [!NOTE]
+> **Historical Reference (StoreOS Cloud Prompt Pack):** Applies only to the legacy StoreOS Cloud prompt pack (`docs/prompts/`) superseded by the Muhaasib issue-driven workflow (`tools/muhaasib_dev.py`, [requirements.md](../requirements.md), and [docs/COMPLETENESS_AUDIT.md](./COMPLETENESS_AUDIT.md)).
+
 # Review report — storeos-prompts.zip (v1 -> v2)
 
 Reviewed against `StoreOS-Complete-Product-Requirements.md` and `StoreOS-Cloud-Implementation-Plan.md`.

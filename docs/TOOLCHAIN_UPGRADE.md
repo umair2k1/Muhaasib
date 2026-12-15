@@ -1,3 +1,6 @@
+> [!NOTE]
+> **Historical Decision Record (StoreOS Cloud Bootstrap):** Documents the O-03 runtime upgrade decision (.NET 10 LTS, Node 24 LTS, Angular 21) applied before `P-001`. Active Muhaasib requirements and implementation status are tracked in [requirements.md](../requirements.md) and [docs/COMPLETENESS_AUDIT.md](./COMPLETENESS_AUDIT.md).
+
 # Toolchain decision (open question O-03) — read before running P-001
 
 The prompt pack pins **.NET 8**, **Angular 18** and **Node 20**. Support status as of 30 Sep 2026:

@@ -1,3 +1,7 @@
+> [!WARNING]
+> **Historical Reference — Scope: StoreOS Cloud (Superseded)**
+> This comparison describes the legacy **StoreOS Cloud** multi-tenant mobile-shop design prior to the **2026-12-11** pivot to **Muhaasib** (`commit 12f94b4`, Repairs removal `#2`, PhoneZone cleanup `#37`). It is no longer the active architecture or completeness reference; see [requirements.md](../requirements.md) and [docs/COMPLETENESS_AUDIT.md](./COMPLETENESS_AUDIT.md).
+
 # StoreOS vs. Phone Zone: Architectural, Functional & Engineering Comparison
 
 > **Document Type:** Migration Provenance & Technical Deep-Dive  

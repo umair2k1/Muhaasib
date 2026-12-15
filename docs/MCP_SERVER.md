@@ -1,3 +1,6 @@
+> [!WARNING]
+> **Historical / Deprecated Reference (StoreOS Cloud Scope):** `tools/storeos_mcp.py` and the StoreOS `Repairs` module were removed in `commit 8be3d27` and `commit 12f94b4` / `#2`. Active Muhaasib workflow and requirement status live in `tools/muhaasib_dev.py`, [requirements.md](../requirements.md), and [docs/COMPLETENESS_AUDIT.md](./COMPLETENESS_AUDIT.md).
+
 # StoreOS Model Context Protocol (MCP) Server
 
 The **StoreOS Model Context Protocol (MCP) Server** allows AI assistants (Claude Desktop, Google Antigravity / Gemini CLI, Cursor, Windsurf) to securely inspect and control all operations across the StoreOS retail, POS, inventory, repairs, and financial management platform.

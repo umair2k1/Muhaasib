@@ -1,5 +1,8 @@
 # StoreOS Cloud — Artifact Registry
 
+> [!NOTE]
+> **Historical Provenance (StoreOS Cloud Scope Only):** Records symbols and files generated during the legacy StoreOS Cloud prompt-pack build (`P-001`–`P-1206`) prior to the 2026-12-11 Muhaasib pivot (`commit 12f94b4`, Repairs removal `#2`, and PhoneZone cleanup `#37`). For current Muhaasib architecture and requirement coverage, see [requirements.md](../requirements.md), [CODING_STANDARDS.md](../CODING_STANDARDS.md), and [docs/COMPLETENESS_AUDIT.md](./COMPLETENESS_AUDIT.md).
+
 This file is the single source of truth for every interface, entity, DB table/column,
 REST endpoint, and Angular component/service signature created so far. Every later
 prompt's CONTEXT BLOCK must be checked against this file. Sections are appended in
@@ -5765,6 +5768,8 @@ var sgst = Money.Round2(totalGst - cgst);
     - Confirms multi-tenant RLS isolation and visibility under `storeos_app` connection.
 
 ## P-1205
+> **Historical StoreOS Cloud Record:** The original `StoreOS Cloud` completeness audit is archived at [`docs/archive/storeos-completeness-audit.md`](./archive/storeos-completeness-audit.md). Active Muhaasib status is tracked in [`docs/COMPLETENESS_AUDIT.md`](./COMPLETENESS_AUDIT.md).
+
 ### Final Completeness Audit + Remediation Templates
 - Deliverable Artifact:
   - `docs/COMPLETENESS_AUDIT.md`: Authoritative completeness verification table covering all 7 checks, architectural invariants, manifest section mappings, and final certification.

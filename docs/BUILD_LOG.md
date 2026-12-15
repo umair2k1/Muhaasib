@@ -1,5 +1,8 @@
 # StoreOS Cloud — Build Log
 
+> [!NOTE]
+> **Historical Log (StoreOS Cloud Scope Only):** Records completion of the legacy 157-prompt StoreOS Cloud bootstrap (`P-001`–`P-1206`) prior to the 2026-12-11 Muhaasib pivot (`commit 12f94b4`). It does **not** track or certify Muhaasib [requirements.md](../requirements.md) implementation. Active status is tracked in [docs/COMPLETENESS_AUDIT.md](./COMPLETENESS_AUDIT.md) and GitHub tracker `#1`.
+
 Append-only. One line per completed prompt: `<PROMPT_ID> | <STATUS> | <FILES>`.
 If a prompt is blocked, insert a line starting with `BLOCKED:` as the FIRST line below
 the `---
