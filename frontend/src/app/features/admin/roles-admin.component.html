@@ -2,12 +2,13 @@
   <div class="page-header">
     <div class="header-titles">
       <div class="admin-nav-bar">
-        <a routerLink="/admin/branches" class="nav-tab">Branches</a>
+        <a routerLink="/admin/branches" class="nav-tab">Branches & Locations</a>
         <a routerLink="/admin/users" class="nav-tab">Users & Roles</a>
         <a routerLink="/admin/roles" class="nav-tab active">Permission Matrix</a>
+        <a routerLink="/admin/approvals" class="nav-tab">Approvals</a>
       </div>
-      <h1 class="page-title">Roles & Permission Matrix</h1>
-      <p class="page-subtitle">Configure granular functional permissions across POS, Inventory, and Administration</p>
+      <h1 class="page-title">Roles &amp; Permission Matrix</h1>
+      <p class="page-subtitle">Configure cross-shop Worker permissions and Owner controls across POS, Inventory, and Administration</p>
     </div>
     <div class="header-actions">
       <button type="button" class="btn btn-primary btn-new-role" (click)="openCreateModal()">
@@ -49,12 +50,18 @@
             <th>Role Name</th>
             <th class="text-center">Permissions Count</th>
             <th>Assigned Permissions</th>
+            <th class="text-center">Actions</th>
           </tr>
         </thead>
         <tbody>
           @for (r of roles(); track r.id) {
           <tr class="role-row" [attr.data-role-id]="r.id">
-            <td class="font-semibold col-role-name">{{ r.name }}</td>
+            <td class="font-semibold col-role-name">
+              {{ r.name }}
+              @if (r.isOwner) {
+              <span class="badge badge-success" style="margin-left: 0.35rem;">Owner Baseline</span>
+              }
+            </td>
             <td class="text-center font-semibold col-perm-count">{{ r.permissions?.length || 0 }} / {{ allCodes.length }}</td>
             <td class="col-permissions">
               <div class="permission-chips">
@@ -62,6 +69,15 @@
                 <span class="badge badge-perm">{{ code }}</span>
                 }
               </div>
+            </td>
+            <td class="text-center col-actions">
+              @if (r.isOwner) {
+              <span class="text-xs text-muted">Fixed Full Access</span>
+              } @else {
+              <button type="button" class="btn btn-sm btn-outline btn-edit-role" (click)="openEditModal(r)">
+                Edit Matrix
+              </button>
+              }
             </td>
           </tr>
           }
@@ -71,12 +87,14 @@
     }
   </section>
 
-  <!-- Create Role Modal with Permission Matrix Grid -->
+  <!-- Create / Edit Role Modal with Permission Matrix Grid -->
   @if (isCreateModalOpen()) {
   <div class="modal-backdrop">
     <div class="modal-card modal-large">
       <div class="modal-header">
-        <h2 class="modal-title">Create Role & Configure Permission Matrix</h2>
+        <h2 class="modal-title">
+          {{ editingRoleId() ? 'Edit Role Permission Matrix' : 'Create Role & Configure Permission Matrix' }}
+        </h2>
         <button type="button" class="btn-close" (click)="closeCreateModal()">&times;</button>
       </div>
       <form (ngSubmit)="submitCreateRole()">
@@ -85,7 +103,7 @@
             <label for="newRoleName">Role Name *</label>
             <input id="newRoleName" name="newRoleName" type="text" class="form-control" [ngModel]="newRoleName()"
               (ngModelChange)="newRoleName.set($event)"
-              placeholder="e.g. Store Supervisor, Inventory Auditor, Head Technician" required />
+              placeholder="e.g. Worker, Store Supervisor, Inventory Auditor" required />
           </div>
 
           <div class="matrix-header-bar">
@@ -134,7 +152,7 @@
         <div class="modal-footer">
           <button type="button" class="btn btn-outline" (click)="closeCreateModal()">Cancel</button>
           <button type="submit" class="btn btn-primary btn-save-role" [disabled]="isCreating()">
-            {{ isCreating() ? 'Creating Role...' : 'Create Role' }}
+            {{ isCreating() ? 'Saving...' : (editingRoleId() ? 'Save Matrix' : 'Create Role') }}
           </button>
         </div>
       </form>

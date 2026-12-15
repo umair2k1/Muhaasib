@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Platform.BackupExport;
+using Muhaasib.Domain.Approvals;
 using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.FinanceOps;
@@ -72,12 +73,24 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
 
         // 5. Forward dependency insertion
 
+        // LocationTypes (must precede Branches because branches.location_type_id references location_types.id)
+        var locationTypeDtos = DeserializeTable<BackupLocationTypeDto>(request.Backup.LocationTypes);
+        if (locationTypeDtos.Count > 0)
+        {
+            var locationTypeEntities = locationTypeDtos.Select(lt => LocationTypeDefinition.Rehydrate(
+                lt.Id, lt.TenantId, lt.Code, lt.Name, lt.MaintainsCashBalance, lt.HoldsInventory, lt.IsBuiltIn, lt.IsActive, lt.CreatedAt
+            )).ToList();
+            await _db.Set<LocationTypeDefinition>().AddRangeAsync(locationTypeEntities, ct);
+            counts["location_types"] = locationTypeEntities.Count;
+        }
+
         // Branches
         var branchDtos = DeserializeTable<BackupBranchDto>(request.Backup.Branches);
         if (branchDtos.Count > 0)
         {
             var branchEntities = branchDtos.Select(b => Branch.Rehydrate(
-                b.Id, b.TenantId, b.Code, b.Name, b.Address, b.Phone, b.Email, b.Gstin, b.IsActive, b.CreatedAt
+                b.Id, b.TenantId, b.Code, b.Name, b.Address, b.Phone, b.Email, b.Gstin, b.IsActive, b.CreatedAt,
+                b.LocationType, b.MaintainsCashBalance, b.HoldsInventory, b.LocationTypeId
             )).ToList();
             await _db.Set<Branch>().AddRangeAsync(branchEntities, ct);
             counts["branches"] = branchEntities.Count;
@@ -99,7 +112,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         if (roleDtos.Count > 0)
         {
             var roleEntities = roleDtos.Select(r => Role.Rehydrate(
-                r.Id, r.TenantId, r.Name
+                r.Id, r.TenantId, r.Name,
+                r.IsOwner || string.Equals(r.Name, StandardRoles.Owner, StringComparison.OrdinalIgnoreCase)
             )).ToList();
             await _db.Set<Role>().AddRangeAsync(roleEntities, ct);
             counts["roles"] = roleEntities.Count;
@@ -378,6 +392,20 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             )).ToList();
             await _db.Set<LiabilityPayment>().AddRangeAsync(liabilityPaymentEntities, ct);
             counts["liability_payments"] = liabilityPaymentEntities.Count;
+        }
+
+        // ApprovalRequests
+        var approvalDtos = DeserializeTable<BackupApprovalRequestDto>(request.Backup.ApprovalRequests);
+        if (approvalDtos.Count > 0)
+        {
+            var approvalEntities = approvalDtos.Select(ar => ApprovalRequest.Rehydrate(
+                ar.Id, ar.TenantId, ar.BranchId, ar.OperationType, ar.EntityType, ar.EntityId,
+                ar.RequesterUserId, ar.RequesterDeviceId, ar.RequestedAt, ar.RequestedValue, ar.BaselineValue,
+                ar.RequestReason, ar.MetadataJson, ar.Decision, ar.ApproverUserId, ar.ApproverDeviceId,
+                ar.DecidedAt, ar.DecisionComment
+            )).ToList();
+            await _db.Set<ApprovalRequest>().AddRangeAsync(approvalEntities, ct);
+            counts["approval_requests"] = approvalEntities.Count;
         }
 
         await _db.SaveChangesAsync(ct);

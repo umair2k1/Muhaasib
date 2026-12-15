@@ -4,6 +4,10 @@ import { BrandingSignalStore } from '../branding/branding-signal-store';
 export interface BranchInfo {
   id: string;
   name: string;
+  code?: string;
+  locationType?: string;
+  maintainsCashBalance?: boolean;
+  holdsInventory?: boolean;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -15,6 +19,10 @@ export class BranchContextService {
 
   readonly currentBranchId = computed(() => this._currentBranchId());
   readonly branches = computed(() => this._branches());
+  readonly activeBranch = computed(() => {
+    const id = this._currentBranchId();
+    return id ? (this._branches().find(b => b.id === id) ?? null) : null;
+  });
 
   setBranches(branches: BranchInfo[]): void {
     this._branches.set(branches);

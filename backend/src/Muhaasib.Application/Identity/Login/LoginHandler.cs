@@ -37,35 +37,10 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
         if (tenant is null || !tenant.IsActive)
             throw new DomainException("tenant_inactive", "This tenant account is not active.");
 
-        var totalAssignments = await _db.Set<Muhaasib.Domain.Identity.UserRoleAssignment>().IgnoreQueryFilters()
-            .CountAsync(a => a.UserId == user.Id, ct);
-        var branchSpecificCount = await (
-            from a in _db.Set<Muhaasib.Domain.Identity.UserRoleAssignment>().IgnoreQueryFilters()
-            join b in _db.Set<Muhaasib.Domain.Tenancy.Branch>().IgnoreQueryFilters() on a.BranchId equals b.Id
-            where a.UserId == user.Id
-            select a.RoleId
-        ).CountAsync(ct);
-        var allBranches = totalAssignments > branchSpecificCount;
-
-        var roleIds = await _db.Set<Muhaasib.Domain.Identity.UserRoleAssignment>().IgnoreQueryFilters()
-            .Where(a => a.UserId == user.Id)
-            .Select(a => a.RoleId)
-            .Distinct()
-            .ToListAsync(ct);
-
-        var permissions = await _db.Set<Muhaasib.Domain.Identity.RolePermission>().IgnoreQueryFilters()
-            .Where(rp => roleIds.Contains(rp.RoleId))
-            .Select(rp => rp.PermissionCode)
-            .Distinct()
-            .ToListAsync(ct);
-
-        var userBranchIds = await _db.Set<Muhaasib.Domain.Identity.UserBranch>().IgnoreQueryFilters()
-            .Where(ub => ub.UserId == user.Id)
-            .Select(ub => ub.BranchId)
-            .ToListAsync(ct);
+        var access = await UserAccessLoader.LoadAsync(_db, user.Id, user.TenantId, ct);
 
         var (token, expiresAt) = _jwt.IssueAccessToken(
-            user.Id, user.TenantId, allBranches, userBranchIds, permissions, user.TokenVersion);
+            user.Id, user.TenantId, access.AllBranches, access.BranchIds, access.Permissions, user.TokenVersion, access.IsOwner);
 
         var familyId = Guid.NewGuid();
         var (rawRefreshToken, _) = await _refreshTokenService.IssueAsync(user.TenantId, user.Id, familyId, ct);
@@ -77,9 +52,10 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
             user.Id,
             user.DisplayName,
             user.TenantId,
-            allBranches,
-            userBranchIds,
-            permissions,
-            rawRefreshToken);
+            access.AllBranches,
+            access.BranchIds,
+            access.Permissions,
+            rawRefreshToken,
+            access.IsOwner);
     }
 }

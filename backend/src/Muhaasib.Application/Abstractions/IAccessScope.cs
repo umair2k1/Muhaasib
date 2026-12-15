@@ -8,6 +8,7 @@ public interface IAccessScope
     bool AllBranches { get; }
     IReadOnlySet<string> Permissions { get; }
     int TokenVersion { get; }
+    bool IsOwner => false;
     bool IsAuthenticated { get; }
     /// <summary>
     /// True when a tenant id is known (authenticated user OR an anonymous flow that called UseAnonymousTenant).

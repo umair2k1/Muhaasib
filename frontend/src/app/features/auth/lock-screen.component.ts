@@ -15,6 +15,7 @@ interface LoginResponse {
   allBranches: boolean;
   branchIds: string[];
   permissions: string[];
+  isOwner?: boolean;
 }
 
 interface LoginErrorPayload {
@@ -70,7 +71,8 @@ export class LockScreenComponent {
           tenantId: response.tenantId,
           allBranches: response.allBranches,
           branchIds: response.branchIds || [],
-          permissions: response.permissions || []
+          permissions: response.permissions || [],
+          isOwner: Boolean(response.isOwner)
         });
         this.isSubmitting.set(false);
         this.lockOverlay.hide();

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
+using Muhaasib.Domain.Approvals;
 using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.Exceptions;
@@ -74,38 +75,62 @@ public static class SeedDemoTenant
         var branchB01Id = provResult.BranchId;
         var ownerUserId = provResult.OwnerUserId;
 
-        // 3. Create Branch B02 ("Mall Branch")
-        var branchB02 = Branch.Create(tenantId, "B02", "Mall Branch");
+        // 3. Create Branch B02 ("Mall Branch" - Shop) and GD1 ("Central Godown" - Godown)
+        var shopType = await db.LocationTypes.IgnoreQueryFilters()
+            .FirstAsync(lt => lt.TenantId == tenantId && lt.Code == LocationTypeCodes.Shop, ct);
+        var godownType = await db.LocationTypes.IgnoreQueryFilters()
+            .FirstAsync(lt => lt.TenantId == tenantId && lt.Code == LocationTypeCodes.Godown, ct);
+
+        var branchB02 = Branch.Create(
+            tenantId, "B02", "Mall Branch",
+            locationType: LocationTypeCodes.Shop,
+            maintainsCashBalance: shopType.MaintainsCashBalance,
+            holdsInventory: shopType.HoldsInventory,
+            locationTypeId: shopType.Id);
         branchB02.UpdateProfile("Mall Branch", "Phoenix Mall, Lower Parel, Mumbai", "022-98765432", "mall@apex.example", "27AAAAA0000A1Z5");
         await db.Branches.AddAsync(branchB02, ct);
+
+        var branchGd1 = Branch.Create(
+            tenantId, "GD1", "Central Godown",
+            locationType: LocationTypeCodes.Godown,
+            maintainsCashBalance: godownType.MaintainsCashBalance,
+            holdsInventory: godownType.HoldsInventory,
+            locationTypeId: godownType.Id);
+        branchGd1.UpdateProfile("Central Godown", "Bhiwandi Logistics Park, Mumbai", "022-44556677", "godown@apex.example", null);
+        await db.Branches.AddAsync(branchGd1, ct);
+
         await db.SaveChangesAsync(ct);
         var branchB02Id = branchB02.Id;
+        var branchGd1Id = branchGd1.Id;
 
-        // 4. Create Users per role with known password "Demo@12345"
+        // 4. Create Co-Owner and cross-shop Worker accounts with known password "Demo@12345"
         var roles = await db.Roles.IgnoreQueryFilters().Where(r => r.TenantId == tenantId).ToDictionaryAsync(r => r.Name, StringComparer.OrdinalIgnoreCase, ct);
-        var managerRole = roles[StandardRoles.BranchManager];
-        var cashierRole = roles[StandardRoles.Cashier];
+        var ownerRole = roles[StandardRoles.Owner];
+        var workerRole = roles[StandardRoles.Worker];
 
         var hasher = new Argon2PasswordHasher();
         var demoPasswordHash = hasher.Hash("Demo@12345");
 
-        var managerUser = User.Create(tenantId, "manager@apex.example", demoPasswordHash, "Branch Manager");
-        await db.Users.AddAsync(managerUser, ct);
+        var coOwnerUser = User.Create(tenantId, "coowner@apex.example", demoPasswordHash, "Co-Owner User");
+        await db.Users.AddAsync(coOwnerUser, ct);
 
-        var cashierUser = User.Create(tenantId, "cashier@apex.example", demoPasswordHash, "Cashier User");
-        await db.Users.AddAsync(cashierUser, ct);
-
-        await db.SaveChangesAsync(ct);
-
-        // Assign default branch
-        await db.UserBranches.AddAsync(UserBranch.Create(managerUser.Id, branchB01Id, isDefault: true), ct);
-        await db.UserBranches.AddAsync(UserBranch.Create(cashierUser.Id, branchB01Id, isDefault: true), ct);
-
-        // Assign branch-scoped roles to B01
-        await db.UserRoleAssignments.AddAsync(UserRoleAssignment.Create(managerUser.Id, managerRole.Id, branchB01Id), ct);
-        await db.UserRoleAssignments.AddAsync(UserRoleAssignment.Create(cashierUser.Id, cashierRole.Id, branchB01Id), ct);
+        var workerUser = User.Create(tenantId, "worker@apex.example", demoPasswordHash, "Shop Worker");
+        await db.Users.AddAsync(workerUser, ct);
 
         await db.SaveChangesAsync(ct);
+
+        // Assign default active shop for quick branch context startup
+        await db.UserBranches.AddAsync(UserBranch.Create(coOwnerUser.Id, branchB01Id, isDefault: true), ct);
+        await db.UserBranches.AddAsync(UserBranch.Create(workerUser.Id, branchB01Id, isDefault: true), ct);
+        await db.SaveChangesAsync(ct);
+
+        // Assign tenant-wide Owner & Worker roles (cross-shop access per req §4.3)
+        await db.ExecuteRawSqlAsync(
+            "INSERT INTO user_role_assignments (user_id, role_id, branch_id) VALUES ({0}, {1}, NULL)",
+            new object[] { coOwnerUser.Id, ownerRole.Id }, ct);
+        await db.ExecuteRawSqlAsync(
+            "INSERT INTO user_role_assignments (user_id, role_id, branch_id) VALUES ({0}, {1}, NULL)",
+            new object[] { workerUser.Id, workerRole.Id }, ct);
 
         // 5. Catalog Products (Kitchenware & Appliances)
         var products = new List<Product>();
@@ -193,17 +218,22 @@ public static class SeedDemoTenant
         await db.SupplierReturnItems.AddAsync(sReturnItem, ct);
         await db.SaveChangesAsync(ct);
 
-        // 7. Stock: BranchInventory rows at BOTH branches for every product (20 products)
+        // 7. Stock: BranchInventory rows at B01, B02, and GD1 for every product (20 products)
         var physicalProducts = cookers.Concat(grinders).Concat(cookwareAndAccessories).ToList();
-        var branches = new[] { branchB01Id, branchB02Id };
+        var branchList = new[]
+        {
+            (Id: branchB01Id, Code: "B01"),
+            (Id: branchB02Id, Code: "B02"),
+            (Id: branchGd1Id, Code: "GD1")
+        };
         var branchInventories = new List<BranchInventory>();
         var totalImeis = new List<InventoryImei>();
         var totalPurchases = new List<Purchase>();
 
-        for (int bIdx = 0; bIdx < branches.Length; bIdx++)
+        for (int bIdx = 0; bIdx < branchList.Length; bIdx++)
         {
-            var branchId = branches[bIdx];
-            var branchCode = bIdx == 0 ? "B01" : "B02";
+            var branchId = branchList[bIdx].Id;
+            var branchCode = branchList[bIdx].Code;
 
             for (int pIdx = 0; pIdx < physicalProducts.Count; pIdx++)
             {
@@ -437,6 +467,21 @@ public static class SeedDemoTenant
         var loanPayment = LiabilityPayment.Create(
             tenantId, loan.Id, 50000m, "BankTransfer", DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-7)), "Monthly principal installment");
         await db.LiabilityPayments.AddAsync(loanPayment, ct);
+
+        // 12. Sample pending Owner ApprovalRequest from Worker for approval queue walkthroughs
+        var pendingApproval = ApprovalRequest.Create(
+            tenantId,
+            branchB01Id,
+            ApprovalOperationTypes.ExcessDiscount,
+            "Sale",
+            "DEMO-DISC-001",
+            workerUser.Id,
+            "seed-android-pos-1",
+            DateTimeOffset.UtcNow.AddHours(-2),
+            requestedValue: 850m,
+            baselineValue: 500m,
+            requestReason: "Festival bundle customer discount above worker limit");
+        await db.ApprovalRequests.AddAsync(pendingApproval, ct);
         await db.SaveChangesAsync(ct);
 
         return new SeedResult
@@ -447,6 +492,7 @@ public static class SeedDemoTenant
             TenantId = tenantId,
             BranchB01Id = branchB01Id,
             BranchB02Id = branchB02Id,
+            GodownGd1Id = branchGd1Id,
             ProductCount = products.Count,
             InventoryCount = branchInventories.Count,
             ImeiCount = totalImeis.Count,

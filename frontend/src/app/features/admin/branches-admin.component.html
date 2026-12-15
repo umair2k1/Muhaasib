@@ -2,16 +2,17 @@
   <div class="page-header">
     <div class="header-titles">
       <div class="admin-nav-bar">
-        <a routerLink="/admin/branches" class="nav-tab active">Branches</a>
+        <a routerLink="/admin/branches" class="nav-tab active">Branches & Locations</a>
         <a routerLink="/admin/users" class="nav-tab">Users & Roles</a>
         <a routerLink="/admin/roles" class="nav-tab">Permission Matrix</a>
+        <a routerLink="/admin/approvals" class="nav-tab">Approvals</a>
       </div>
-      <h1 class="page-title">Branch Management</h1>
-      <p class="page-subtitle">Configure physical retail outlets, warehouse locations, and branch GSTINs</p>
+      <h1 class="page-title">Locations & Storage Management</h1>
+      <p class="page-subtitle">Configure retail shops (POS + cash registers), godowns, home storage, and custom location types</p>
     </div>
     <div class="header-actions">
       <button type="button" class="btn btn-primary btn-new-branch" (click)="openCreateModal()">
-        + New Branch
+        + New Location
       </button>
     </div>
   </div>
@@ -25,14 +26,14 @@
   <section class="card table-card">
     @if (isLoading()) {
     <div class="loading-state">
-      <span>Loading branches...</span>
+      <span>Loading locations...</span>
     </div>
     }
 
     @if (!isLoading() && branches().length === 0) {
     <div class="empty-state">
-      <p>No branches configured.</p>
-      <button type="button" class="btn btn-outline" (click)="openCreateModal()">Create Branch</button>
+      <p>No locations configured.</p>
+      <button type="button" class="btn btn-outline" (click)="openCreateModal()">Create Location</button>
     </div>
     }
 
@@ -43,9 +44,9 @@
           <tr>
             <th>Code</th>
             <th>Name</th>
+            <th>Type</th>
+            <th>Capabilities</th>
             <th>Address</th>
-            <th>Phone</th>
-            <th>Email</th>
             <th>GSTIN</th>
             <th>Status</th>
             <th class="text-center">Actions</th>
@@ -56,9 +57,13 @@
           <tr class="branch-row" [attr.data-id]="b.id">
             <td class="col-code font-mono font-semibold">{{ b.code }}</td>
             <td class="col-name font-semibold">{{ b.name }}</td>
+            <td class="col-type">
+              <span class="badge">{{ b.locationType || 'Shop' }}</span>
+            </td>
+            <td class="col-capabilities text-xs">
+              {{ b.maintainsCashBalance !== false ? 'POS Cash + Stock' : 'Stock Only (No Retail POS)' }}
+            </td>
             <td class="col-address text-muted">{{ b.address || '—' }}</td>
-            <td class="col-phone">{{ b.phone || '—' }}</td>
-            <td class="col-email">{{ b.email || '—' }}</td>
             <td class="col-gstin font-mono">{{ b.gstin || '—' }}</td>
             <td class="col-status">
               <span class="badge" [class.badge-success]="b.isActive" [class.badge-secondary]="!b.isActive">
@@ -78,36 +83,113 @@
     }
   </section>
 
+  <!-- Custom & Built-in Location Types -->
+  <section class="card table-card" style="margin-top: 1.5rem;">
+    <div class="page-header" style="padding: 1rem 1.25rem; margin-bottom: 0;">
+      <div class="header-titles">
+        <h2 class="section-title" style="margin: 0; font-size: 1.05rem;">Location Types</h2>
+        <p class="page-subtitle">Define storage and retail location types without schema migrations</p>
+      </div>
+      @if (authStore.isOwner()) {
+      <div class="header-actions">
+        <button type="button" class="btn btn-outline btn-new-location-type" (click)="openCreateTypeModal()">
+          + Custom Location Type
+        </button>
+      </div>
+      }
+    </div>
+
+    <div class="table-responsive">
+      <table class="location-types-table">
+        <thead>
+          <tr>
+            <th>Code</th>
+            <th>Display Name</th>
+            <th>Cash Register</th>
+            <th>Inventory</th>
+            <th>Kind</th>
+            <th>Status</th>
+            @if (authStore.isOwner()) {
+            <th class="text-center">Actions</th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (lt of locationTypes(); track lt.code) {
+          <tr class="location-type-row" [attr.data-code]="lt.code">
+            <td class="font-mono font-semibold">{{ lt.code }}</td>
+            <td>{{ lt.name }}</td>
+            <td>{{ lt.maintainsCashBalance ? 'Maintains Cash Balance' : 'No Cash Balance' }}</td>
+            <td>{{ lt.holdsInventory ? 'Holds Stock' : 'No Stock' }}</td>
+            <td>
+              <span class="badge">{{ lt.isBuiltIn ? 'Built-in' : 'Custom' }}</span>
+            </td>
+            <td>
+              <span class="badge" [class.badge-success]="lt.isActive" [class.badge-secondary]="!lt.isActive">
+                {{ lt.isActive ? 'Active' : 'Inactive' }}
+              </span>
+            </td>
+            @if (authStore.isOwner()) {
+            <td class="text-center">
+              @if (lt.id) {
+              <button type="button" class="btn btn-sm btn-outline btn-edit-location-type" (click)="openEditTypeModal(lt)">
+                Edit
+              </button>
+              } @else {
+              <span class="text-muted text-xs">—</span>
+              }
+            </td>
+            }
+          </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
   <!-- Create / Edit Branch Modal -->
   @if (isModalOpen()) {
   <div class="modal-backdrop">
     <div class="modal-card">
       <div class="modal-header">
-        <h2 class="modal-title">{{ editingBranchId() ? 'Edit Branch' : 'Create New Branch' }}</h2>
+        <h2 class="modal-title">{{ editingBranchId() ? 'Edit Location' : 'Create New Location' }}</h2>
         <button type="button" class="btn-close" (click)="closeModal()">&times;</button>
       </div>
       <form (ngSubmit)="saveBranch()">
         <div class="modal-body">
           @if (!editingBranchId()) {
           <div class="form-group">
-            <label for="formCode">Branch Code *</label>
+            <label for="formCode">Location Code *</label>
             <input id="formCode" name="formCode" type="text" class="form-control font-mono" [ngModel]="formCode()"
-              (ngModelChange)="formCode.set($event)" placeholder="e.g. BLR01, DEL02" required />
-            <span class="field-hint">Unique uppercase code used for invoice prefixes</span>
+              (ngModelChange)="formCode.set($event)" placeholder="e.g. B01, GD1, HS1" required />
+            <span class="field-hint">1-3 uppercase letters/digits used in prefixes and stock transfers</span>
           </div>
           }
 
-          <div class="form-group">
-            <label for="formName">Branch Name *</label>
-            <input id="formName" name="formName" type="text" class="form-control" [ngModel]="formName()"
-              (ngModelChange)="formName.set($event)" placeholder="e.g. Indiranagar Store, Warehouse Central" required />
+          <div class="form-row">
+            <div class="form-group col-half">
+              <label for="formName">Location Name *</label>
+              <input id="formName" name="formName" type="text" class="form-control" [ngModel]="formName()"
+                (ngModelChange)="formName.set($event)" placeholder="e.g. Main Branch, Central Godown" required />
+            </div>
+
+            <div class="form-group col-half">
+              <label for="formLocationType">Location Type *</label>
+              <select id="formLocationType" name="formLocationType" class="form-control" [ngModel]="formLocationType()"
+                (ngModelChange)="formLocationType.set($event)">
+                @for (lt of locationTypes(); track lt.code) {
+                @if (lt.isActive || lt.code === formLocationType()) {
+                <option [value]="lt.code">{{ lt.name }} ({{ lt.code }})</option>
+                }
+                }
+              </select>
+            </div>
           </div>
 
           <div class="form-group">
             <label for="formAddress">Address</label>
             <textarea id="formAddress" name="formAddress" rows="2" class="form-control" [ngModel]="formAddress()"
-              (ngModelChange)="formAddress.set($event)">
-            </textarea>
+              (ngModelChange)="formAddress.set($event)"></textarea>
           </div>
 
           <div class="form-row">
@@ -125,9 +207,9 @@
           </div>
 
           <div class="form-group">
-            <label for="formGstin">Branch GSTIN</label>
+            <label for="formGstin">GSTIN</label>
             <input id="formGstin" name="formGstin" type="text" class="form-control font-mono" [ngModel]="formGstin()"
-              (ngModelChange)="formGstin.set($event)" placeholder="State-specific GSTIN if different from tenant" />
+              (ngModelChange)="formGstin.set($event)" placeholder="State-specific GSTIN if applicable" />
           </div>
 
           @if (editingBranchId()) {
@@ -135,7 +217,7 @@
             <label class="checkbox-label">
               <input type="checkbox" name="formIsActive" [ngModel]="formIsActive()"
                 (ngModelChange)="formIsActive.set($event)" />
-              Active Branch Location
+              Active Location
             </label>
           </div>
           }
@@ -144,7 +226,69 @@
         <div class="modal-footer">
           <button type="button" class="btn btn-outline" (click)="closeModal()">Cancel</button>
           <button type="submit" class="btn btn-primary" [disabled]="isSaving()">
-            {{ isSaving() ? 'Saving...' : (editingBranchId() ? 'Update Branch' : 'Create Branch') }}
+            {{ isSaving() ? 'Saving...' : (editingBranchId() ? 'Update Location' : 'Create Location') }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+  }
+
+  <!-- Create / Edit Custom Location Type Modal -->
+  @if (isTypeModalOpen()) {
+  <div class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 class="modal-title">{{ editingTypeId() ? 'Edit Location Type' : 'Create Custom Location Type' }}</h2>
+        <button type="button" class="btn-close" (click)="closeTypeModal()">&times;</button>
+      </div>
+      <form (ngSubmit)="saveLocationType()">
+        <div class="modal-body">
+          @if (!editingTypeId()) {
+          <div class="form-group">
+            <label for="typeCode">Type Code *</label>
+            <input id="typeCode" name="typeCode" type="text" class="form-control font-mono" [ngModel]="typeCode()"
+              (ngModelChange)="typeCode.set($event)" placeholder="e.g. PopUpStall, TransitVan" required />
+          </div>
+          }
+
+          <div class="form-group">
+            <label for="typeName">Display Name *</label>
+            <input id="typeName" name="typeName" type="text" class="form-control" [ngModel]="typeName()"
+              (ngModelChange)="typeName.set($event)" placeholder="e.g. Seasonal Pop-up Stall" required />
+          </div>
+
+          <div class="checkbox-container">
+            <label class="checkbox-label">
+              <input type="checkbox" name="typeMaintainsCash" [ngModel]="typeMaintainsCash()"
+                (ngModelChange)="typeMaintainsCash.set($event)" [disabled]="editingTypeIsShop()" />
+              Maintains Independent Cash Balance (allows Retail POS checkout)
+            </label>
+          </div>
+
+          <div class="checkbox-container">
+            <label class="checkbox-label">
+              <input type="checkbox" name="typeHoldsInventory" [ngModel]="typeHoldsInventory()"
+                (ngModelChange)="typeHoldsInventory.set($event)" />
+              Holds Inventory &amp; Stock Transfers
+            </label>
+          </div>
+
+          @if (editingTypeId()) {
+          <div class="checkbox-container">
+            <label class="checkbox-label">
+              <input type="checkbox" name="typeIsActive" [ngModel]="typeIsActive()"
+                (ngModelChange)="typeIsActive.set($event)" [disabled]="editingTypeIsShop()" />
+              Active Location Type
+            </label>
+          </div>
+          }
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" (click)="closeTypeModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary" [disabled]="isSavingType()">
+            {{ isSavingType() ? 'Saving...' : (editingTypeId() ? 'Save Type' : 'Create Type') }}
           </button>
         </div>
       </form>

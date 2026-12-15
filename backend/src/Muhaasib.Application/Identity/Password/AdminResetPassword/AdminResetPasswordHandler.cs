@@ -38,33 +38,23 @@ public class AdminResetPasswordHandler : IRequestHandler<AdminResetPasswordComma
         if (targetUser is null)
             throw new DomainException("user_not_found", "The specified user does not exist in this tenant.");
 
-        // Rule: Owner accounts (tenant-wide assignment, branch_id = null) may only be reset by another Owner
-        var targetTotalAssignments = await _db.Set<UserRoleAssignment>().IgnoreQueryFilters()
-            .CountAsync(a => a.UserId == targetUser.Id, ct);
-        var targetBranchAssignments = await (
+        // Rule: Owner accounts may only be reset by another Owner (verified via Role.IsOwner, not AllBranches)
+        var targetIsOwner = await (
             from a in _db.Set<UserRoleAssignment>().IgnoreQueryFilters()
-            join b in _db.Set<Branch>().IgnoreQueryFilters() on a.BranchId equals b.Id
-            where a.UserId == targetUser.Id
-            select a.RoleId
-        ).CountAsync(ct);
-        var targetIsOwner = targetTotalAssignments > targetBranchAssignments;
+            join r in _db.Set<Role>().IgnoreQueryFilters() on a.RoleId equals r.Id
+            where a.UserId == targetUser.Id && r.TenantId == _scope.TenantId && r.IsOwner
+            select r.Id
+        ).AnyAsync(ct);
 
-        var callerIsOwner = _scope.AllBranches;
-        if (!callerIsOwner)
-        {
-            var callerTotal = await _db.Set<UserRoleAssignment>().IgnoreQueryFilters()
-                .CountAsync(a => a.UserId == _scope.UserId, ct);
-            var callerBranch = await (
-                from a in _db.Set<UserRoleAssignment>().IgnoreQueryFilters()
-                join b in _db.Set<Branch>().IgnoreQueryFilters() on a.BranchId equals b.Id
-                where a.UserId == _scope.UserId
-                select a.RoleId
-            ).CountAsync(ct);
-            callerIsOwner = callerTotal > callerBranch;
-        }
+        var callerIsOwner = await (
+            from a in _db.Set<UserRoleAssignment>().IgnoreQueryFilters()
+            join r in _db.Set<Role>().IgnoreQueryFilters() on a.RoleId equals r.Id
+            where a.UserId == _scope.UserId && r.TenantId == _scope.TenantId && r.IsOwner
+            select r.Id
+        ).AnyAsync(ct);
 
         if (targetIsOwner && !callerIsOwner)
-            throw new DomainException("forbidden", "Only an Owner with tenant-wide access can reset an Owner account password.");
+            throw new DomainException("forbidden", "Only an Owner can reset an Owner account password.");
 
         targetUser.ChangePasswordHash(_hasher.Hash(request.NewTemporaryPassword));
         targetUser.BumpTokenVersion();

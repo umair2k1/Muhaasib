@@ -1,0 +1,77 @@
+using MediatR;
+using Microsoft.AspNetCore.Mvc;
+using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Approvals;
+using Muhaasib.Application.Approvals.ApproveApprovalRequest;
+using Muhaasib.Application.Approvals.CancelApprovalRequest;
+using Muhaasib.Application.Approvals.CreateApprovalRequest;
+using Muhaasib.Application.Approvals.GetApprovalRequestById;
+using Muhaasib.Application.Approvals.GetApprovalRequests;
+using Muhaasib.Application.Approvals.RejectApprovalRequest;
+
+namespace Muhaasib.Api.Controllers;
+
+[ApiController]
+[Route("api/approvals")]
+public class ApprovalsController : ControllerBase
+{
+    private readonly IMediator _mediator;
+    public ApprovalsController(IMediator mediator) => _mediator = mediator;
+
+    [HttpGet]
+    public async Task<ActionResult<PagedResult<ApprovalRequestDto>>> List(
+        [FromQuery] string? decision = null,
+        [FromQuery] string? operationType = null,
+        [FromQuery] Guid? branchId = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken ct = default)
+        => Ok(await _mediator.Send(new GetApprovalRequestsQuery(decision, operationType, branchId, page, pageSize), ct));
+
+    [HttpGet("{id:guid}")]
+    public async Task<ActionResult<ApprovalRequestDto>> GetById(Guid id, CancellationToken ct)
+        => Ok(await _mediator.Send(new GetApprovalRequestByIdQuery(id), ct));
+
+    [HttpPost]
+    public async Task<ActionResult<ApprovalRequestDto>> Create([FromBody] CreateApprovalBody body, CancellationToken ct)
+    {
+        var dto = await _mediator.Send(new CreateApprovalRequestCommand(
+            body.OperationType,
+            body.EntityType,
+            body.EntityId,
+            body.BranchId,
+            body.RequestedValue,
+            body.BaselineValue,
+            body.RequestReason,
+            body.MetadataJson,
+            body.IsOffline), ct);
+        return Created($"/api/approvals/{dto.Id}", dto);
+    }
+
+    [HttpPost("{id:guid}/approve")]
+    public async Task<ActionResult<ApprovalRequestDto>> Approve(Guid id, [FromBody] DecideApprovalBody? body, CancellationToken ct)
+        => Ok(await _mediator.Send(new ApproveApprovalRequestCommand(id, body?.Comment, body?.IsOffline ?? false), ct));
+
+    [HttpPost("{id:guid}/reject")]
+    public async Task<ActionResult<ApprovalRequestDto>> Reject(Guid id, [FromBody] DecideApprovalBody? body, CancellationToken ct)
+        => Ok(await _mediator.Send(new RejectApprovalRequestCommand(id, body?.Comment, body?.IsOffline ?? false), ct));
+
+    [HttpPost("{id:guid}/cancel")]
+    public async Task<ActionResult<ApprovalRequestDto>> Cancel(Guid id, [FromBody] CancelApprovalBody? body, CancellationToken ct)
+        => Ok(await _mediator.Send(new CancelApprovalRequestCommand(id, body?.Comment), ct));
+}
+
+public record CreateApprovalBody(
+    string OperationType,
+    string EntityType,
+    string? EntityId = null,
+    Guid? BranchId = null,
+    decimal? RequestedValue = null,
+    decimal? BaselineValue = null,
+    string? RequestReason = null,
+    string? MetadataJson = null,
+    bool IsOffline = false);
+
+public record DecideApprovalBody(string? Comment = null, bool IsOffline = false);
+
+public record CancelApprovalBody(string? Comment = null);

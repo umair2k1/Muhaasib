@@ -97,6 +97,12 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
         var businessDate = _clock.BusinessDate;
         var branch = await _db.Set<Muhaasib.Domain.Tenancy.Branch>().AsNoTracking()
             .FirstAsync(b => b.Id == branchId, ct);
+        if (!branch.IsActive)
+            throw new DomainValidationException("branch_inactive", $"Location '{branch.Code}' is inactive.");
+        if (!branch.MaintainsCashBalance)
+            throw new DomainValidationException(
+                "non_shop_location_not_allowed",
+                $"Location '{branch.Name}' ({branch.LocationType}) does not support retail POS checkout.");
         var fyLabel = InvoiceNumberFormatter.FinancialYearLabel(businessDate);
         var seriesKey = $"FY{fyLabel}";
         var seq = await _sequenceAllocator.AllocateNextAsync(_scope.TenantId, branchId, seriesKey, ct);

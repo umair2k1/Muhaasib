@@ -22,7 +22,11 @@ public record BackupBranchDto(
     string? Email,
     string? Gstin,
     bool IsActive,
-    DateTimeOffset CreatedAt
+    DateTimeOffset CreatedAt,
+    string LocationType = "Shop",
+    bool MaintainsCashBalance = true,
+    bool HoldsInventory = true,
+    Guid? LocationTypeId = null
 );
 
 public record BackupSettingDto(
@@ -51,7 +55,8 @@ public record BackupUserDto(
 public record BackupRoleDto(
     Guid Id,
     Guid TenantId,
-    string Name
+    string Name,
+    bool IsOwner = false
 );
 
 public record BackupRolePermissionDto(
@@ -337,4 +342,37 @@ public record BackupLiabilityPaymentDto(
     DateOnly PaymentDate,
     string? Notes,
     DateTimeOffset CreatedAt
+);
+
+public record BackupLocationTypeDto(
+    Guid Id,
+    Guid TenantId,
+    string Code,
+    string Name,
+    bool MaintainsCashBalance,
+    bool HoldsInventory,
+    bool IsBuiltIn,
+    bool IsActive,
+    DateTimeOffset CreatedAt
+);
+
+public record BackupApprovalRequestDto(
+    Guid Id,
+    Guid TenantId,
+    Guid? BranchId,
+    string OperationType,
+    string EntityType,
+    string? EntityId,
+    Guid RequesterUserId,
+    string? RequesterDeviceId,
+    DateTimeOffset RequestedAt,
+    decimal? RequestedValue,
+    decimal? BaselineValue,
+    string? RequestReason,
+    string? MetadataJson,
+    string Decision,
+    Guid? ApproverUserId,
+    string? ApproverDeviceId,
+    DateTimeOffset? DecidedAt,
+    string? DecisionComment
 );

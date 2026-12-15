@@ -14,6 +14,353 @@ import { HttpClient, HttpHeaders, HttpResponse, HttpResponseBase } from '@angula
 
 export const API_BASE_URL = new InjectionToken<string>('API_BASE_URL');
 
+export interface IApprovalsClient {
+    list(decision?: string | null | undefined, operationType?: string | null | undefined, branchId?: string | null | undefined, page?: number | undefined, pageSize?: number | undefined): Observable<PagedResultOfApprovalRequestDto>;
+    create(body: CreateApprovalBody): Observable<ApprovalRequestDto>;
+    getById(id: string): Observable<ApprovalRequestDto>;
+    approve(id: string, body?: DecideApprovalBody | undefined): Observable<ApprovalRequestDto>;
+    reject(id: string, body?: DecideApprovalBody | undefined): Observable<ApprovalRequestDto>;
+    cancel(id: string, body?: CancelApprovalBody | undefined): Observable<ApprovalRequestDto>;
+}
+
+@Injectable({
+    providedIn: 'root'
+})
+export class ApprovalsClient implements IApprovalsClient {
+    private http: HttpClient;
+    private baseUrl: string;
+    protected jsonParseReviver: ((key: string, value: any) => any) | undefined = undefined;
+
+    constructor(@Inject(HttpClient) http: HttpClient, @Optional() @Inject(API_BASE_URL) baseUrl?: string) {
+        this.http = http;
+        this.baseUrl = baseUrl ?? "";
+    }
+
+    list(decision?: string | null | undefined, operationType?: string | null | undefined, branchId?: string | null | undefined, page?: number | undefined, pageSize?: number | undefined): Observable<PagedResultOfApprovalRequestDto> {
+        let url_ = this.baseUrl + "/api/approvals?";
+        if (decision !== undefined && decision !== null)
+            url_ += "decision=" + encodeURIComponent("" + decision) + "&";
+        if (operationType !== undefined && operationType !== null)
+            url_ += "operationType=" + encodeURIComponent("" + operationType) + "&";
+        if (branchId !== undefined && branchId !== null)
+            url_ += "branchId=" + encodeURIComponent("" + branchId) + "&";
+        if (page === null)
+            throw new globalThis.Error("The parameter 'page' cannot be null.");
+        else if (page !== undefined)
+            url_ += "page=" + encodeURIComponent("" + page) + "&";
+        if (pageSize === null)
+            throw new globalThis.Error("The parameter 'pageSize' cannot be null.");
+        else if (pageSize !== undefined)
+            url_ += "pageSize=" + encodeURIComponent("" + pageSize) + "&";
+        url_ = url_.replace(/[?&]$/, "");
+
+        let options_ : any = {
+            observe: "response",
+            responseType: "blob",
+            headers: new HttpHeaders({
+                "Accept": "application/json"
+            })
+        };
+
+        return this.http.request("get", url_, options_).pipe(_observableMergeMap((response_ : any) => {
+            return this.processList(response_);
+        })).pipe(_observableCatch((response_: any) => {
+            if (response_ instanceof HttpResponseBase) {
+                try {
+                    return this.processList(response_ as any);
+                } catch (e) {
+                    return _observableThrow(e) as any as Observable<PagedResultOfApprovalRequestDto>;
+                }
+            } else
+                return _observableThrow(response_) as any as Observable<PagedResultOfApprovalRequestDto>;
+        }));
+    }
+
+    protected processList(response: HttpResponseBase): Observable<PagedResultOfApprovalRequestDto> {
+        const status = response.status;
+        const responseBlob =
+            response instanceof HttpResponse ? response.body :
+            (response as any).error instanceof Blob ? (response as any).error : undefined;
+
+        let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
+        if (status === 200) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            let result200: any = null;
+            result200 = _responseText === "" ? null : JSON.parse(_responseText, this.jsonParseReviver) as PagedResultOfApprovalRequestDto;
+            return _observableOf(result200);
+            }));
+        } else if (status !== 200 && status !== 204) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            return throwException("An unexpected server error occurred.", status, _responseText, _headers);
+            }));
+        }
+        return _observableOf(null as any);
+    }
+
+    create(body: CreateApprovalBody): Observable<ApprovalRequestDto> {
+        let url_ = this.baseUrl + "/api/approvals";
+        url_ = url_.replace(/[?&]$/, "");
+
+        const content_ = JSON.stringify(body);
+
+        let options_ : any = {
+            body: content_,
+            observe: "response",
+            responseType: "blob",
+            headers: new HttpHeaders({
+                "Content-Type": "application/json",
+                "Accept": "application/json"
+            })
+        };
+
+        return this.http.request("post", url_, options_).pipe(_observableMergeMap((response_ : any) => {
+            return this.processCreate(response_);
+        })).pipe(_observableCatch((response_: any) => {
+            if (response_ instanceof HttpResponseBase) {
+                try {
+                    return this.processCreate(response_ as any);
+                } catch (e) {
+                    return _observableThrow(e) as any as Observable<ApprovalRequestDto>;
+                }
+            } else
+                return _observableThrow(response_) as any as Observable<ApprovalRequestDto>;
+        }));
+    }
+
+    protected processCreate(response: HttpResponseBase): Observable<ApprovalRequestDto> {
+        const status = response.status;
+        const responseBlob =
+            response instanceof HttpResponse ? response.body :
+            (response as any).error instanceof Blob ? (response as any).error : undefined;
+
+        let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
+        if (status === 200) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            let result200: any = null;
+            result200 = _responseText === "" ? null : JSON.parse(_responseText, this.jsonParseReviver) as ApprovalRequestDto;
+            return _observableOf(result200);
+            }));
+        } else if (status !== 200 && status !== 204) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            return throwException("An unexpected server error occurred.", status, _responseText, _headers);
+            }));
+        }
+        return _observableOf(null as any);
+    }
+
+    getById(id: string): Observable<ApprovalRequestDto> {
+        let url_ = this.baseUrl + "/api/approvals/{id}";
+        if (id === undefined || id === null)
+            throw new globalThis.Error("The parameter 'id' must be defined.");
+        url_ = url_.replace("{id}", encodeURIComponent("" + id));
+        url_ = url_.replace(/[?&]$/, "");
+
+        let options_ : any = {
+            observe: "response",
+            responseType: "blob",
+            headers: new HttpHeaders({
+                "Accept": "application/json"
+            })
+        };
+
+        return this.http.request("get", url_, options_).pipe(_observableMergeMap((response_ : any) => {
+            return this.processGetById(response_);
+        })).pipe(_observableCatch((response_: any) => {
+            if (response_ instanceof HttpResponseBase) {
+                try {
+                    return this.processGetById(response_ as any);
+                } catch (e) {
+                    return _observableThrow(e) as any as Observable<ApprovalRequestDto>;
+                }
+            } else
+                return _observableThrow(response_) as any as Observable<ApprovalRequestDto>;
+        }));
+    }
+
+    protected processGetById(response: HttpResponseBase): Observable<ApprovalRequestDto> {
+        const status = response.status;
+        const responseBlob =
+            response instanceof HttpResponse ? response.body :
+            (response as any).error instanceof Blob ? (response as any).error : undefined;
+
+        let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
+        if (status === 200) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            let result200: any = null;
+            result200 = _responseText === "" ? null : JSON.parse(_responseText, this.jsonParseReviver) as ApprovalRequestDto;
+            return _observableOf(result200);
+            }));
+        } else if (status !== 200 && status !== 204) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            return throwException("An unexpected server error occurred.", status, _responseText, _headers);
+            }));
+        }
+        return _observableOf(null as any);
+    }
+
+    approve(id: string, body?: DecideApprovalBody | undefined): Observable<ApprovalRequestDto> {
+        let url_ = this.baseUrl + "/api/approvals/{id}/approve";
+        if (id === undefined || id === null)
+            throw new globalThis.Error("The parameter 'id' must be defined.");
+        url_ = url_.replace("{id}", encodeURIComponent("" + id));
+        url_ = url_.replace(/[?&]$/, "");
+
+        const content_ = JSON.stringify(body);
+
+        let options_ : any = {
+            body: content_,
+            observe: "response",
+            responseType: "blob",
+            headers: new HttpHeaders({
+                "Content-Type": "application/json",
+                "Accept": "application/json"
+            })
+        };
+
+        return this.http.request("post", url_, options_).pipe(_observableMergeMap((response_ : any) => {
+            return this.processApprove(response_);
+        })).pipe(_observableCatch((response_: any) => {
+            if (response_ instanceof HttpResponseBase) {
+                try {
+                    return this.processApprove(response_ as any);
+                } catch (e) {
+                    return _observableThrow(e) as any as Observable<ApprovalRequestDto>;
+                }
+            } else
+                return _observableThrow(response_) as any as Observable<ApprovalRequestDto>;
+        }));
+    }
+
+    protected processApprove(response: HttpResponseBase): Observable<ApprovalRequestDto> {
+        const status = response.status;
+        const responseBlob =
+            response instanceof HttpResponse ? response.body :
+            (response as any).error instanceof Blob ? (response as any).error : undefined;
+
+        let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
+        if (status === 200) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            let result200: any = null;
+            result200 = _responseText === "" ? null : JSON.parse(_responseText, this.jsonParseReviver) as ApprovalRequestDto;
+            return _observableOf(result200);
+            }));
+        } else if (status !== 200 && status !== 204) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            return throwException("An unexpected server error occurred.", status, _responseText, _headers);
+            }));
+        }
+        return _observableOf(null as any);
+    }
+
+    reject(id: string, body?: DecideApprovalBody | undefined): Observable<ApprovalRequestDto> {
+        let url_ = this.baseUrl + "/api/approvals/{id}/reject";
+        if (id === undefined || id === null)
+            throw new globalThis.Error("The parameter 'id' must be defined.");
+        url_ = url_.replace("{id}", encodeURIComponent("" + id));
+        url_ = url_.replace(/[?&]$/, "");
+
+        const content_ = JSON.stringify(body);
+
+        let options_ : any = {
+            body: content_,
+            observe: "response",
+            responseType: "blob",
+            headers: new HttpHeaders({
+                "Content-Type": "application/json",
+                "Accept": "application/json"
+            })
+        };
+
+        return this.http.request("post", url_, options_).pipe(_observableMergeMap((response_ : any) => {
+            return this.processReject(response_);
+        })).pipe(_observableCatch((response_: any) => {
+            if (response_ instanceof HttpResponseBase) {
+                try {
+                    return this.processReject(response_ as any);
+                } catch (e) {
+                    return _observableThrow(e) as any as Observable<ApprovalRequestDto>;
+                }
+            } else
+                return _observableThrow(response_) as any as Observable<ApprovalRequestDto>;
+        }));
+    }
+
+    protected processReject(response: HttpResponseBase): Observable<ApprovalRequestDto> {
+        const status = response.status;
+        const responseBlob =
+            response instanceof HttpResponse ? response.body :
+            (response as any).error instanceof Blob ? (response as any).error : undefined;
+
+        let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
+        if (status === 200) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            let result200: any = null;
+            result200 = _responseText === "" ? null : JSON.parse(_responseText, this.jsonParseReviver) as ApprovalRequestDto;
+            return _observableOf(result200);
+            }));
+        } else if (status !== 200 && status !== 204) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            return throwException("An unexpected server error occurred.", status, _responseText, _headers);
+            }));
+        }
+        return _observableOf(null as any);
+    }
+
+    cancel(id: string, body?: CancelApprovalBody | undefined): Observable<ApprovalRequestDto> {
+        let url_ = this.baseUrl + "/api/approvals/{id}/cancel";
+        if (id === undefined || id === null)
+            throw new globalThis.Error("The parameter 'id' must be defined.");
+        url_ = url_.replace("{id}", encodeURIComponent("" + id));
+        url_ = url_.replace(/[?&]$/, "");
+
+        const content_ = JSON.stringify(body);
+
+        let options_ : any = {
+            body: content_,
+            observe: "response",
+            responseType: "blob",
+            headers: new HttpHeaders({
+                "Content-Type": "application/json",
+                "Accept": "application/json"
+            })
+        };
+
+        return this.http.request("post", url_, options_).pipe(_observableMergeMap((response_ : any) => {
+            return this.processCancel(response_);
+        })).pipe(_observableCatch((response_: any) => {
+            if (response_ instanceof HttpResponseBase) {
+                try {
+                    return this.processCancel(response_ as any);
+                } catch (e) {
+                    return _observableThrow(e) as any as Observable<ApprovalRequestDto>;
+                }
+            } else
+                return _observableThrow(response_) as any as Observable<ApprovalRequestDto>;
+        }));
+    }
+
+    protected processCancel(response: HttpResponseBase): Observable<ApprovalRequestDto> {
+        const status = response.status;
+        const responseBlob =
+            response instanceof HttpResponse ? response.body :
+            (response as any).error instanceof Blob ? (response as any).error : undefined;
+
+        let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
+        if (status === 200) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            let result200: any = null;
+            result200 = _responseText === "" ? null : JSON.parse(_responseText, this.jsonParseReviver) as ApprovalRequestDto;
+            return _observableOf(result200);
+            }));
+        } else if (status !== 200 && status !== 204) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            return throwException("An unexpected server error occurred.", status, _responseText, _headers);
+            }));
+        }
+        return _observableOf(null as any);
+    }
+}
+
 export interface IAuthClient {
     login(command: LoginCommand): Observable<FileResponse>;
     generateDevToken(tenantId?: string | null | undefined, userId?: string | null | undefined, branchId?: string | null | undefined): Observable<FileResponse>;
@@ -613,7 +960,7 @@ export interface ICustomersClient {
     updateCustomerProfile(id: string, request: UpdateCustomerProfileRequest): Observable<FileResponse>;
     setCustomerCreditLimit(id: string, request: SetCustomerCreditLimitRequest): Observable<FileResponse>;
     getCreditBalance(id: string): Observable<CreditBalanceDto>;
-    getCustomerLedger(id: string, page?: number | undefined, pageSize?: number | undefined): Observable<PagedResultOfCustomerLedgerEntryDto>;
+    getCustomerLedger(id: string, page?: number | undefined, pageSize?: number | undefined, branchId?: string | null | undefined): Observable<PagedResultOfCustomerLedgerEntryDto>;
     getCustomerSales(id: string, page?: number | undefined, pageSize?: number | undefined): Observable<PagedResultOfSaleSummaryDto>;
     anonymizeCustomer(id: string): Observable<FileResponse>;
 }
@@ -957,7 +1304,7 @@ export class CustomersClient implements ICustomersClient {
         return _observableOf(null as any);
     }
 
-    getCustomerLedger(id: string, page?: number | undefined, pageSize?: number | undefined): Observable<PagedResultOfCustomerLedgerEntryDto> {
+    getCustomerLedger(id: string, page?: number | undefined, pageSize?: number | undefined, branchId?: string | null | undefined): Observable<PagedResultOfCustomerLedgerEntryDto> {
         let url_ = this.baseUrl + "/api/customers/{id}/ledger?";
         if (id === undefined || id === null)
             throw new globalThis.Error("The parameter 'id' must be defined.");
@@ -970,6 +1317,8 @@ export class CustomersClient implements ICustomersClient {
             throw new globalThis.Error("The parameter 'pageSize' cannot be null.");
         else if (pageSize !== undefined)
             url_ += "pageSize=" + encodeURIComponent("" + pageSize) + "&";
+        if (branchId !== undefined && branchId !== null)
+            url_ += "branchId=" + encodeURIComponent("" + branchId) + "&";
         url_ = url_.replace(/[?&]$/, "");
 
         let options_ : any = {
@@ -2134,6 +2483,197 @@ export class LiabilitiesClient implements ILiabilitiesClient {
     }
 
     protected processRecordRepayment(response: HttpResponseBase): Observable<FileResponse> {
+        const status = response.status;
+        const responseBlob =
+            response instanceof HttpResponse ? response.body :
+            (response as any).error instanceof Blob ? (response as any).error : undefined;
+
+        let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
+        if (status === 200 || status === 206) {
+            const contentDisposition = response.headers ? response.headers.get("content-disposition") : undefined;
+            let fileNameMatch = contentDisposition ? /filename\*=(?:(\\?['"])(.*?)\1|(?:[^\s]+'.*?')?([^;\n]*))/g.exec(contentDisposition) : undefined;
+            let fileName = fileNameMatch && fileNameMatch.length > 1 ? fileNameMatch[3] || fileNameMatch[2] : undefined;
+            if (fileName) {
+                fileName = decodeURIComponent(fileName);
+            } else {
+                fileNameMatch = contentDisposition ? /filename="?([^"]*?)"?(;|$)/g.exec(contentDisposition) : undefined;
+                fileName = fileNameMatch && fileNameMatch.length > 1 ? fileNameMatch[1] : undefined;
+            }
+            return _observableOf({ fileName: fileName, data: responseBlob as any, status: status, headers: _headers });
+        } else if (status !== 200 && status !== 204) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            return throwException("An unexpected server error occurred.", status, _responseText, _headers);
+            }));
+        }
+        return _observableOf(null as any);
+    }
+}
+
+export interface ILocationTypesClient {
+    list(includeInactive?: boolean | undefined): Observable<FileResponse>;
+    create(command: CreateLocationTypeCommand): Observable<FileResponse>;
+    update(id: string, body: UpdateLocationTypeBody): Observable<FileResponse>;
+}
+
+@Injectable({
+    providedIn: 'root'
+})
+export class LocationTypesClient implements ILocationTypesClient {
+    private http: HttpClient;
+    private baseUrl: string;
+    protected jsonParseReviver: ((key: string, value: any) => any) | undefined = undefined;
+
+    constructor(@Inject(HttpClient) http: HttpClient, @Optional() @Inject(API_BASE_URL) baseUrl?: string) {
+        this.http = http;
+        this.baseUrl = baseUrl ?? "";
+    }
+
+    list(includeInactive?: boolean | undefined): Observable<FileResponse> {
+        let url_ = this.baseUrl + "/api/location-types?";
+        if (includeInactive === null)
+            throw new globalThis.Error("The parameter 'includeInactive' cannot be null.");
+        else if (includeInactive !== undefined)
+            url_ += "includeInactive=" + encodeURIComponent("" + includeInactive) + "&";
+        url_ = url_.replace(/[?&]$/, "");
+
+        let options_ : any = {
+            observe: "response",
+            responseType: "blob",
+            headers: new HttpHeaders({
+                "Accept": "application/octet-stream"
+            })
+        };
+
+        return this.http.request("get", url_, options_).pipe(_observableMergeMap((response_ : any) => {
+            return this.processList(response_);
+        })).pipe(_observableCatch((response_: any) => {
+            if (response_ instanceof HttpResponseBase) {
+                try {
+                    return this.processList(response_ as any);
+                } catch (e) {
+                    return _observableThrow(e) as any as Observable<FileResponse>;
+                }
+            } else
+                return _observableThrow(response_) as any as Observable<FileResponse>;
+        }));
+    }
+
+    protected processList(response: HttpResponseBase): Observable<FileResponse> {
+        const status = response.status;
+        const responseBlob =
+            response instanceof HttpResponse ? response.body :
+            (response as any).error instanceof Blob ? (response as any).error : undefined;
+
+        let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
+        if (status === 200 || status === 206) {
+            const contentDisposition = response.headers ? response.headers.get("content-disposition") : undefined;
+            let fileNameMatch = contentDisposition ? /filename\*=(?:(\\?['"])(.*?)\1|(?:[^\s]+'.*?')?([^;\n]*))/g.exec(contentDisposition) : undefined;
+            let fileName = fileNameMatch && fileNameMatch.length > 1 ? fileNameMatch[3] || fileNameMatch[2] : undefined;
+            if (fileName) {
+                fileName = decodeURIComponent(fileName);
+            } else {
+                fileNameMatch = contentDisposition ? /filename="?([^"]*?)"?(;|$)/g.exec(contentDisposition) : undefined;
+                fileName = fileNameMatch && fileNameMatch.length > 1 ? fileNameMatch[1] : undefined;
+            }
+            return _observableOf({ fileName: fileName, data: responseBlob as any, status: status, headers: _headers });
+        } else if (status !== 200 && status !== 204) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            return throwException("An unexpected server error occurred.", status, _responseText, _headers);
+            }));
+        }
+        return _observableOf(null as any);
+    }
+
+    create(command: CreateLocationTypeCommand): Observable<FileResponse> {
+        let url_ = this.baseUrl + "/api/location-types";
+        url_ = url_.replace(/[?&]$/, "");
+
+        const content_ = JSON.stringify(command);
+
+        let options_ : any = {
+            body: content_,
+            observe: "response",
+            responseType: "blob",
+            headers: new HttpHeaders({
+                "Content-Type": "application/json",
+                "Accept": "application/octet-stream"
+            })
+        };
+
+        return this.http.request("post", url_, options_).pipe(_observableMergeMap((response_ : any) => {
+            return this.processCreate(response_);
+        })).pipe(_observableCatch((response_: any) => {
+            if (response_ instanceof HttpResponseBase) {
+                try {
+                    return this.processCreate(response_ as any);
+                } catch (e) {
+                    return _observableThrow(e) as any as Observable<FileResponse>;
+                }
+            } else
+                return _observableThrow(response_) as any as Observable<FileResponse>;
+        }));
+    }
+
+    protected processCreate(response: HttpResponseBase): Observable<FileResponse> {
+        const status = response.status;
+        const responseBlob =
+            response instanceof HttpResponse ? response.body :
+            (response as any).error instanceof Blob ? (response as any).error : undefined;
+
+        let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
+        if (status === 200 || status === 206) {
+            const contentDisposition = response.headers ? response.headers.get("content-disposition") : undefined;
+            let fileNameMatch = contentDisposition ? /filename\*=(?:(\\?['"])(.*?)\1|(?:[^\s]+'.*?')?([^;\n]*))/g.exec(contentDisposition) : undefined;
+            let fileName = fileNameMatch && fileNameMatch.length > 1 ? fileNameMatch[3] || fileNameMatch[2] : undefined;
+            if (fileName) {
+                fileName = decodeURIComponent(fileName);
+            } else {
+                fileNameMatch = contentDisposition ? /filename="?([^"]*?)"?(;|$)/g.exec(contentDisposition) : undefined;
+                fileName = fileNameMatch && fileNameMatch.length > 1 ? fileNameMatch[1] : undefined;
+            }
+            return _observableOf({ fileName: fileName, data: responseBlob as any, status: status, headers: _headers });
+        } else if (status !== 200 && status !== 204) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            return throwException("An unexpected server error occurred.", status, _responseText, _headers);
+            }));
+        }
+        return _observableOf(null as any);
+    }
+
+    update(id: string, body: UpdateLocationTypeBody): Observable<FileResponse> {
+        let url_ = this.baseUrl + "/api/location-types/{id}";
+        if (id === undefined || id === null)
+            throw new globalThis.Error("The parameter 'id' must be defined.");
+        url_ = url_.replace("{id}", encodeURIComponent("" + id));
+        url_ = url_.replace(/[?&]$/, "");
+
+        const content_ = JSON.stringify(body);
+
+        let options_ : any = {
+            body: content_,
+            observe: "response",
+            responseType: "blob",
+            headers: new HttpHeaders({
+                "Content-Type": "application/json",
+                "Accept": "application/octet-stream"
+            })
+        };
+
+        return this.http.request("put", url_, options_).pipe(_observableMergeMap((response_ : any) => {
+            return this.processUpdate(response_);
+        })).pipe(_observableCatch((response_: any) => {
+            if (response_ instanceof HttpResponseBase) {
+                try {
+                    return this.processUpdate(response_ as any);
+                } catch (e) {
+                    return _observableThrow(e) as any as Observable<FileResponse>;
+                }
+            } else
+                return _observableThrow(response_) as any as Observable<FileResponse>;
+        }));
+    }
+
+    protected processUpdate(response: HttpResponseBase): Observable<FileResponse> {
         const status = response.status;
         const responseBlob =
             response instanceof HttpResponse ? response.body :
@@ -3576,6 +4116,7 @@ export class ReportsClient implements IReportsClient {
 export interface IRolesClient {
     list(): Observable<FileResponse>;
     create(command: CreateRoleCommand): Observable<FileResponse>;
+    update(id: string, body: UpdateRoleBody): Observable<FileResponse>;
 }
 
 @Injectable({
@@ -3674,6 +4215,65 @@ export class RolesClient implements IRolesClient {
     }
 
     protected processCreate(response: HttpResponseBase): Observable<FileResponse> {
+        const status = response.status;
+        const responseBlob =
+            response instanceof HttpResponse ? response.body :
+            (response as any).error instanceof Blob ? (response as any).error : undefined;
+
+        let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
+        if (status === 200 || status === 206) {
+            const contentDisposition = response.headers ? response.headers.get("content-disposition") : undefined;
+            let fileNameMatch = contentDisposition ? /filename\*=(?:(\\?['"])(.*?)\1|(?:[^\s]+'.*?')?([^;\n]*))/g.exec(contentDisposition) : undefined;
+            let fileName = fileNameMatch && fileNameMatch.length > 1 ? fileNameMatch[3] || fileNameMatch[2] : undefined;
+            if (fileName) {
+                fileName = decodeURIComponent(fileName);
+            } else {
+                fileNameMatch = contentDisposition ? /filename="?([^"]*?)"?(;|$)/g.exec(contentDisposition) : undefined;
+                fileName = fileNameMatch && fileNameMatch.length > 1 ? fileNameMatch[1] : undefined;
+            }
+            return _observableOf({ fileName: fileName, data: responseBlob as any, status: status, headers: _headers });
+        } else if (status !== 200 && status !== 204) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            return throwException("An unexpected server error occurred.", status, _responseText, _headers);
+            }));
+        }
+        return _observableOf(null as any);
+    }
+
+    update(id: string, body: UpdateRoleBody): Observable<FileResponse> {
+        let url_ = this.baseUrl + "/api/roles/{id}";
+        if (id === undefined || id === null)
+            throw new globalThis.Error("The parameter 'id' must be defined.");
+        url_ = url_.replace("{id}", encodeURIComponent("" + id));
+        url_ = url_.replace(/[?&]$/, "");
+
+        const content_ = JSON.stringify(body);
+
+        let options_ : any = {
+            body: content_,
+            observe: "response",
+            responseType: "blob",
+            headers: new HttpHeaders({
+                "Content-Type": "application/json",
+                "Accept": "application/octet-stream"
+            })
+        };
+
+        return this.http.request("put", url_, options_).pipe(_observableMergeMap((response_ : any) => {
+            return this.processUpdate(response_);
+        })).pipe(_observableCatch((response_: any) => {
+            if (response_ instanceof HttpResponseBase) {
+                try {
+                    return this.processUpdate(response_ as any);
+                } catch (e) {
+                    return _observableThrow(e) as any as Observable<FileResponse>;
+                }
+            } else
+                return _observableThrow(response_) as any as Observable<FileResponse>;
+        }));
+    }
+
+    protected processUpdate(response: HttpResponseBase): Observable<FileResponse> {
         const status = response.status;
         const responseBlob =
             response instanceof HttpResponse ? response.body :
@@ -5400,6 +6000,59 @@ export class UsersClient implements IUsersClient {
     }
 }
 
+export interface PagedResultOfApprovalRequestDto {
+    items?: ApprovalRequestDto[];
+    totalCount?: number;
+    page?: number;
+    pageSize?: number;
+}
+
+export interface ApprovalRequestDto {
+    id?: string;
+    tenantId?: string;
+    branchId?: string | undefined;
+    branchCode?: string | undefined;
+    branchName?: string | undefined;
+    operationType?: string;
+    entityType?: string;
+    entityId?: string | undefined;
+    requesterUserId?: string;
+    requesterDisplayName?: string | undefined;
+    requesterDeviceId?: string | undefined;
+    requestedAt?: Date;
+    requestedValue?: number | undefined;
+    baselineValue?: number | undefined;
+    requestReason?: string | undefined;
+    metadataJson?: string | undefined;
+    decision?: string;
+    approverUserId?: string | undefined;
+    approverDisplayName?: string | undefined;
+    approverDeviceId?: string | undefined;
+    decidedAt?: Date | undefined;
+    decisionComment?: string | undefined;
+}
+
+export interface CreateApprovalBody {
+    operationType?: string;
+    entityType?: string;
+    entityId?: string | undefined;
+    branchId?: string | undefined;
+    requestedValue?: number | undefined;
+    baselineValue?: number | undefined;
+    requestReason?: string | undefined;
+    metadataJson?: string | undefined;
+    isOffline?: boolean;
+}
+
+export interface DecideApprovalBody {
+    comment?: string | undefined;
+    isOffline?: boolean;
+}
+
+export interface CancelApprovalBody {
+    comment?: string | undefined;
+}
+
 export interface LoginCommand {
     email?: string;
     password?: string;
@@ -5418,6 +6071,8 @@ export interface CreateBranchCommand {
     phone?: string | undefined;
     email?: string | undefined;
     gstin?: string | undefined;
+    locationType?: string | undefined;
+    locationTypeId?: string | undefined;
     requiredPermission?: string;
 }
 
@@ -5428,6 +6083,8 @@ export interface UpdateBranchBody {
     email?: string | undefined;
     gstin?: string | undefined;
     isActive?: boolean;
+    locationType?: string | undefined;
+    locationTypeId?: string | undefined;
 }
 
 export interface PagedResultOfCustomerListItemDto {
@@ -5578,6 +6235,21 @@ export interface RecordRepaymentBody {
     notes?: string | undefined;
 }
 
+export interface CreateLocationTypeCommand {
+    code?: string;
+    name?: string;
+    maintainsCashBalance?: boolean;
+    holdsInventory?: boolean;
+    requiredPermission?: string;
+}
+
+export interface UpdateLocationTypeBody {
+    name?: string;
+    maintainsCashBalance?: boolean;
+    holdsInventory?: boolean;
+    isActive?: boolean;
+}
+
 export interface TenantBackupDto {
     schemaVersion?: string;
     exportedAt?: Date;
@@ -5608,6 +6280,8 @@ export interface TenantBackupDto {
     expenses?: any[];
     liabilities?: any[];
     liabilityPayments?: any[];
+    locationTypes?: any[] | undefined;
+    approvalRequests?: any[] | undefined;
 }
 
 export interface PosSearchResultDto {
@@ -5720,6 +6394,11 @@ export interface CreateRoleCommand {
     name?: string;
     permissionCodes?: string[];
     requiredPermission?: string;
+}
+
+export interface UpdateRoleBody {
+    name?: string;
+    permissionCodes?: string[];
 }
 
 export interface SaleDetailDto {

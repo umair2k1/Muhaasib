@@ -35,10 +35,12 @@ public class CreateUserHandler : IRequestHandler<CreateUserCommand, Guid>
 
         if (request.InitialRoleId.HasValue)
         {
-            var roleExists = await _db.Set<Role>()
-                .AnyAsync(r => r.TenantId == _scope.TenantId && r.Id == request.InitialRoleId.Value, ct);
-            if (!roleExists)
+            var role = await _db.Set<Role>()
+                .FirstOrDefaultAsync(r => r.TenantId == _scope.TenantId && r.Id == request.InitialRoleId.Value, ct);
+            if (role is null)
                 throw new DomainException("role_not_found", "The specified role does not exist in this tenant.");
+            if (role.IsOwner && !_scope.IsOwner)
+                throw new DomainException("forbidden", "Only an Owner can assign the Owner role.");
 
             if (request.InitialBranchId.HasValue)
             {
@@ -51,19 +53,11 @@ public class CreateUserHandler : IRequestHandler<CreateUserCommand, Guid>
                 await _db.Set<UserBranch>().AddAsync(branchAssignment, ct);
             }
 
-            if (request.InitialBranchId.HasValue)
-            {
-                var roleAssignment = UserRoleAssignment.Create(user.Id, request.InitialRoleId.Value, request.InitialBranchId.Value);
-                await _db.Set<UserRoleAssignment>().AddAsync(roleAssignment, ct);
-                await _db.SaveChangesAsync(ct);
-            }
-            else
-            {
-                await _db.SaveChangesAsync(ct);
-                await _db.ExecuteRawSqlAsync(
-                    "INSERT INTO user_role_assignments (user_id, role_id, branch_id) VALUES ({0}, {1}, NULL)",
-                    new object[] { user.Id, request.InitialRoleId.Value }, ct);
-            }
+            await _db.SaveChangesAsync(ct);
+            // Cross-shop role assignment per req §4.3 (branch_id = NULL); InitialBranchId above sets the default shop.
+            await _db.ExecuteRawSqlAsync(
+                "INSERT INTO user_role_assignments (user_id, role_id, branch_id) VALUES ({0}, {1}, NULL)",
+                new object[] { user.Id, request.InitialRoleId.Value }, ct);
             return user.Id;
         }
 

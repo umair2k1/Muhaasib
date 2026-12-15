@@ -113,7 +113,22 @@ public class ProvisioningService
             var tenant = Tenant.Create(request.Name.Trim(), request.Timezone, normalizedSubdomain);
             await db.Tenants.AddAsync(tenant, ct);
 
-            var branch = Branch.Create(tenant.Id, branchCode, request.BranchName.Trim());
+            // Built-in physical location types per req §4.1 (Shop, Godown, HomeStorage)
+            var locationTypes = LocationTypeCodes.BuiltInDefaults
+                .Select(d => LocationTypeDefinition.Create(
+                    tenant.Id, d.Code, d.Name, d.MaintainsCashBalance, d.HoldsInventory, isBuiltIn: true))
+                .ToList();
+            await db.LocationTypes.AddRangeAsync(locationTypes, ct);
+
+            var shopType = locationTypes.First(lt => lt.Code == LocationTypeCodes.Shop);
+            var branch = Branch.Create(
+                tenant.Id,
+                branchCode,
+                request.BranchName.Trim(),
+                locationType: LocationTypeCodes.Shop,
+                maintainsCashBalance: shopType.MaintainsCashBalance,
+                holdsInventory: shopType.HoldsInventory,
+                locationTypeId: shopType.Id);
             if (gstin != null)
             {
                 branch.UpdateProfile(request.BranchName.Trim(), address: null, phone: null, email: null, gstin: gstin);
@@ -123,7 +138,10 @@ public class ProvisioningService
             var roleMap = new Dictionary<string, Role>(StringComparer.OrdinalIgnoreCase);
             foreach (var roleName in StandardRoles.All)
             {
-                var role = Role.Create(tenant.Id, roleName);
+                var role = Role.Create(
+                    tenant.Id,
+                    roleName,
+                    isOwner: string.Equals(roleName, StandardRoles.Owner, StringComparison.OrdinalIgnoreCase));
                 roleMap[roleName] = role;
                 await db.Roles.AddAsync(role, ct);
 

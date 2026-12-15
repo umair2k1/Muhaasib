@@ -2,6 +2,7 @@ using System.Text.Json;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Domain.Approvals;
 using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.FinanceOps;
@@ -49,11 +50,20 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             ))
             .FirstOrDefaultAsync(ct);
 
+        var locationTypes = await _db.Set<LocationTypeDefinition>().IgnoreQueryFilters()
+            .Where(lt => lt.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(lt => new BackupLocationTypeDto(
+                lt.Id, lt.TenantId, lt.Code, lt.Name, lt.MaintainsCashBalance, lt.HoldsInventory, lt.IsBuiltIn, lt.IsActive, lt.CreatedAt
+            ))
+            .ToArrayAsync(ct);
+
         var branches = await _db.Set<Branch>().IgnoreQueryFilters()
             .Where(b => b.TenantId == tenantId)
             .AsNoTracking()
             .Select(b => new BackupBranchDto(
-                b.Id, b.TenantId, b.Code, b.Name, b.Address, b.Phone, b.Email, b.Gstin, b.IsActive, b.CreatedAt
+                b.Id, b.TenantId, b.Code, b.Name, b.Address, b.Phone, b.Email, b.Gstin, b.IsActive, b.CreatedAt,
+                b.LocationType, b.MaintainsCashBalance, b.HoldsInventory, b.LocationTypeId
             ))
             .ToArrayAsync(ct);
 
@@ -77,7 +87,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .Where(r => r.TenantId == tenantId)
             .AsNoTracking()
             .Select(r => new BackupRoleDto(
-                r.Id, r.TenantId, r.Name
+                r.Id, r.TenantId, r.Name, r.IsOwner
             ))
             .ToArrayAsync(ct);
 
@@ -275,6 +285,17 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             ))
             .ToArrayAsync(ct);
 
+        var approvalRequests = await _db.Set<ApprovalRequest>().IgnoreQueryFilters()
+            .Where(ar => ar.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(ar => new BackupApprovalRequestDto(
+                ar.Id, ar.TenantId, ar.BranchId, ar.OperationType, ar.EntityType, ar.EntityId,
+                ar.RequesterUserId, ar.RequesterDeviceId, ar.RequestedAt, ar.RequestedValue, ar.BaselineValue,
+                ar.RequestReason, ar.MetadataJson, ar.Decision, ar.ApproverUserId, ar.ApproverDeviceId,
+                ar.DecidedAt, ar.DecisionComment
+            ))
+            .ToArrayAsync(ct);
+
         var exportedAt = _clock.UtcNow;
         var dto = new TenantBackupDto(
             "1.0",
@@ -305,7 +326,9 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             supplierReturnItems.Cast<object>().ToArray(),
             expenses.Cast<object>().ToArray(),
             liabilities.Cast<object>().ToArray(),
-            liabilityPayments.Cast<object>().ToArray()
+            liabilityPayments.Cast<object>().ToArray(),
+            locationTypes.Cast<object>().ToArray(),
+            approvalRequests.Cast<object>().ToArray()
         );
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions

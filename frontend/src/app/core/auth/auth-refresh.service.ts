@@ -13,6 +13,7 @@ export interface RefreshResultPayload {
   allBranches: boolean;
   branchIds: string[];
   permissions: string[];
+  isOwner?: boolean;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -35,7 +36,8 @@ export class AuthRefreshService {
             tenantId: response.tenantId,
             allBranches: response.allBranches,
             branchIds: response.branchIds ?? [],
-            permissions: response.permissions ?? []
+            permissions: response.permissions ?? [],
+            isOwner: Boolean(response.isOwner)
           })
         ),
         map(() => void 0),

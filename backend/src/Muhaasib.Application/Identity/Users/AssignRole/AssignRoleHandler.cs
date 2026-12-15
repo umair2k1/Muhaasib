@@ -29,6 +29,8 @@ public class AssignRoleHandler : IRequestHandler<AssignRoleCommand>
             .FirstOrDefaultAsync(r => r.Id == request.RoleId && r.TenantId == _scope.TenantId, ct);
         if (role is null)
             throw new DomainException("role_not_found", "The specified role does not exist in this tenant.");
+        if (role.IsOwner && !_scope.IsOwner)
+            throw new DomainException("forbidden", "Only an Owner can assign the Owner role.");
 
         if (request.BranchId.HasValue)
         {
@@ -37,15 +39,25 @@ public class AssignRoleHandler : IRequestHandler<AssignRoleCommand>
             if (branch is null)
                 throw new DomainException("branch_not_found", "The specified branch does not exist in this tenant.");
 
-            var assignment = UserRoleAssignment.Create(request.UserId, request.RoleId, request.BranchId.Value);
-            await _db.Set<UserRoleAssignment>().AddAsync(assignment, ct);
-            await _db.SaveChangesAsync(ct);
+            var exists = await _db.Set<UserRoleAssignment>()
+                .AnyAsync(a => a.UserId == request.UserId && a.RoleId == request.RoleId && a.BranchId == request.BranchId.Value, ct);
+            if (!exists)
+            {
+                var assignment = UserRoleAssignment.Create(request.UserId, request.RoleId, request.BranchId.Value);
+                await _db.Set<UserRoleAssignment>().AddAsync(assignment, ct);
+                await _db.SaveChangesAsync(ct);
+            }
         }
         else
         {
-            await _db.ExecuteRawSqlAsync(
-                "INSERT INTO user_role_assignments (user_id, role_id, branch_id) VALUES ({0}, {1}, NULL)",
-                new object[] { request.UserId, request.RoleId }, ct);
+            var exists = await _db.Set<UserRoleAssignment>()
+                .AnyAsync(a => a.UserId == request.UserId && a.RoleId == request.RoleId && a.BranchId == null, ct);
+            if (!exists)
+            {
+                await _db.ExecuteRawSqlAsync(
+                    "INSERT INTO user_role_assignments (user_id, role_id, branch_id) VALUES ({0}, {1}, NULL)",
+                    new object[] { request.UserId, request.RoleId }, ct);
+            }
         }
     }
 }

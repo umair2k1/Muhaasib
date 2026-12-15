@@ -15,4 +15,5 @@ public record LoginResult(
     bool AllBranches,
     IReadOnlyList<Guid> BranchIds,
     IReadOnlyList<string> Permissions,
-    string RawRefreshToken);
+    string RawRefreshToken,
+    bool IsOwner = false);

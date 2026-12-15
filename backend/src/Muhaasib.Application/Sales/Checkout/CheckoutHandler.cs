@@ -95,6 +95,12 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         }
 
         var branch = await _db.Set<Muhaasib.Domain.Tenancy.Branch>().AsNoTracking().FirstAsync(b => b.Id == branchId, ct);
+        if (!branch.IsActive)
+            throw new DomainValidationException("branch_inactive", $"Location '{branch.Code}' is inactive.");
+        if (!branch.MaintainsCashBalance)
+            throw new DomainValidationException(
+                "non_shop_location_not_allowed",
+                $"Location '{branch.Name}' ({branch.LocationType}) does not support retail POS checkout.");
 
         // Step 1: Create the sale header
         var customerName = request.WalkInCustomerName ?? "Walk-in Customer";

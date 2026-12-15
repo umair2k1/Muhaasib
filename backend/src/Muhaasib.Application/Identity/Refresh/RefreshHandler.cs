@@ -64,32 +64,7 @@ public class RefreshHandler : IRequestHandler<RefreshCommand, RefreshResult>
         if (!user.IsActive)
             throw new DomainException("invalid_refresh_token", "Refresh token is invalid.");
 
-        var totalAssignments = await _db.Set<Muhaasib.Domain.Identity.UserRoleAssignment>().IgnoreQueryFilters()
-            .CountAsync(a => a.UserId == user.Id, ct);
-        var branchSpecificCount = await (
-            from a in _db.Set<Muhaasib.Domain.Identity.UserRoleAssignment>().IgnoreQueryFilters()
-            join b in _db.Set<Muhaasib.Domain.Tenancy.Branch>().IgnoreQueryFilters() on a.BranchId equals b.Id
-            where a.UserId == user.Id
-            select a.RoleId
-        ).CountAsync(ct);
-        var allBranches = totalAssignments > branchSpecificCount;
-
-        var roleIds = await _db.Set<Muhaasib.Domain.Identity.UserRoleAssignment>().IgnoreQueryFilters()
-            .Where(a => a.UserId == user.Id)
-            .Select(a => a.RoleId)
-            .Distinct()
-            .ToListAsync(ct);
-
-        var permissions = await _db.Set<RolePermission>().IgnoreQueryFilters()
-            .Where(rp => roleIds.Contains(rp.RoleId))
-            .Select(rp => rp.PermissionCode)
-            .Distinct()
-            .ToListAsync(ct);
-
-        var userBranchIds = await _db.Set<UserBranch>().IgnoreQueryFilters()
-            .Where(ub => ub.UserId == user.Id)
-            .Select(ub => ub.BranchId)
-            .ToListAsync(ct);
+        var access = await UserAccessLoader.LoadAsync(_db, user.Id, user.TenantId, ct);
 
         // Rotate: issue a new refresh token in the SAME family, mark the presented one as
         // rotated-into it.
@@ -99,7 +74,7 @@ public class RefreshHandler : IRequestHandler<RefreshCommand, RefreshResult>
         await _db.SaveChangesAsync(ct);
 
         var (accessToken, expiresAt) = _jwt.IssueAccessToken(
-            user.Id, user.TenantId, allBranches, userBranchIds, permissions, user.TokenVersion);
+            user.Id, user.TenantId, access.AllBranches, access.BranchIds, access.Permissions, user.TokenVersion, access.IsOwner);
 
         return new RefreshResult(
             accessToken,
@@ -108,8 +83,10 @@ public class RefreshHandler : IRequestHandler<RefreshCommand, RefreshResult>
             user.Id,
             user.DisplayName,
             user.TenantId,
-            allBranches,
-            userBranchIds,
-            permissions);
+            access.AllBranches,
+            access.BranchIds,
+            access.Permissions,
+            ReuseDetected: false,
+            IsOwner: access.IsOwner);
     }
 }

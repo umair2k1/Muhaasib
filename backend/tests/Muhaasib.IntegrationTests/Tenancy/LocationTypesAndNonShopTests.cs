@@ -1,0 +1,267 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using FluentAssertions;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Muhaasib.Api.Middleware;
+using Muhaasib.Application.Inventory.Adjustments;
+using Muhaasib.Application.Inventory.Transfers.TransferOut;
+using Muhaasib.Application.Sales.Checkout;
+using Muhaasib.Application.Tenancy.Branches;
+using Muhaasib.Application.Tenancy.LocationTypes;
+using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Identity;
+using Muhaasib.Domain.Inventory;
+using Muhaasib.Domain.Tenancy;
+using Muhaasib.Infrastructure.Persistence;
+using Npgsql;
+using Muhaasib.Provisioning;
+
+namespace Muhaasib.IntegrationTests.Tenancy;
+
+[Collection("postgres")]
+public class LocationTypesAndNonShopTests : IAsyncLifetime
+{
+    private readonly PostgresTestFixture _fixture;
+    private readonly WebApplicationFactory<Program> _factory;
+    private readonly HttpClient _client;
+
+    private Guid _tenantId;
+    private Guid _shopB01Id;
+    private Guid _productId;
+    private string _ownerPassword = default!;
+    private const string OwnerEmail = "owner@loctest.example";
+
+    public LocationTypesAndNonShopTests(PostgresTestFixture fixture)
+    {
+        _fixture = fixture;
+        _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("ConnectionStrings:Default", _fixture.AppConnectionString);
+            builder.UseSetting("ConnectionStrings:Reporting", _fixture.AppConnectionString);
+        });
+        _client = _factory.CreateClient();
+    }
+
+    public async Task InitializeAsync()
+    {
+        var prov = new ProvisioningService(_fixture.OwnerConnectionString);
+        var res = await prov.ProvisionAsync(new ProvisionRequest(
+            Name: "Location Types Test " + Guid.NewGuid().ToString("N")[..6],
+            Subdomain: "loc-" + Guid.NewGuid().ToString("N")[..8],
+            OwnerEmail: OwnerEmail,
+            OwnerName: "Owner User",
+            BranchCode: "B01",
+            BranchName: "Main Shop"));
+        res.Success.Should().BeTrue();
+
+        _tenantId = res.TenantId;
+        _shopB01Id = res.BranchId;
+        _ownerPassword = res.OwnerPassword;
+
+        var opts = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+        await using var db = new MuhaasibDbContext(opts, new NullAccessScope());
+
+        var product = Product.Create(_tenantId, "Steel Kadhai", "Cookware", 1500m, 1000m, 12m, "7323");
+        _productId = product.Id;
+        await db.Products.AddAsync(product);
+        await db.BranchInventories.AddAsync(BranchInventory.Create(_tenantId, _shopB01Id, _productId));
+        await db.SaveChangesAsync();
+    }
+
+    public async Task DisposeAsync()
+    {
+        if (_tenantId != Guid.Empty)
+        {
+            await using var conn = new NpgsqlConnection(_fixture.OwnerConnectionString);
+            await conn.OpenAsync();
+            await using var cmd = new NpgsqlCommand(@"
+                DELETE FROM audit_log WHERE tenant_id = @t;
+                DELETE FROM idempotency_keys WHERE tenant_id = @t;
+                DELETE FROM invoice_sequences WHERE tenant_id = @t;
+                DELETE FROM inventory_transfers WHERE tenant_id = @t;
+                SELECT public.delete_tenant_data_for_restore(@t);
+                DELETE FROM tenants WHERE id = @t;", conn);
+            cmd.Parameters.AddWithValue("t", _tenantId);
+            await cmd.ExecuteNonQueryAsync();
+        }
+        _client.Dispose();
+        _factory.Dispose();
+    }
+
+    private async Task<string> LoginOwnerAsync()
+    {
+        var resp = await _client.PostAsJsonAsync("/api/auth/login", new
+        {
+            email = OwnerEmail,
+            password = _ownerPassword,
+            tenantId = _tenantId
+        });
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var json = await resp.Content.ReadFromJsonAsync<JsonElement>();
+        return json.GetProperty("accessToken").GetString()!;
+    }
+
+    [Fact]
+    public async Task CustomLocationType_CreateUpdateAndUseWithoutMigration_WorksAndProtectsShop()
+    {
+        var token = await LoginOwnerAsync();
+
+        // 1. Built-in types exist immediately after provisioning
+        var listReq = new HttpRequestMessage(HttpMethod.Get, "/api/location-types");
+        listReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var listResp = await _client.SendAsync(listReq);
+        listResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var builtIns = await listResp.Content.ReadFromJsonAsync<List<LocationTypeDto>>();
+        builtIns.Should().NotBeNull();
+        builtIns!.Select(x => x.Code).Should().Contain(new[] { "Shop", "Godown", "HomeStorage" });
+
+        // 2. Built-in Shop cannot be deactivated or lose cash register flag
+        var shopDef = builtIns!.First(x => x.Code == "Shop");
+        var badShopUpdate = new HttpRequestMessage(HttpMethod.Put, $"/api/location-types/{shopDef.Id}");
+        badShopUpdate.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        badShopUpdate.Content = JsonContent.Create(new { name = "Shop", maintainsCashBalance = false, holdsInventory = true, isActive = true });
+        var badShopResp = await _client.SendAsync(badShopUpdate);
+        badShopResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+
+        // 3. Create custom location type without migrations
+        var createTypeReq = new HttpRequestMessage(HttpMethod.Post, "/api/location-types");
+        createTypeReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        createTypeReq.Content = JsonContent.Create(new
+        {
+            code = "SeasonalStall",
+            name = "Festival Pop-Up",
+            maintainsCashBalance = false,
+            holdsInventory = true
+        });
+        var createTypeResp = await _client.SendAsync(createTypeReq);
+        createTypeResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var createdJson = await createTypeResp.Content.ReadFromJsonAsync<JsonElement>();
+        var customTypeId = createdJson.GetProperty("id").GetGuid();
+
+        // 4. Create branch using custom type and toggle capability via PUT /api/location-types/{id}
+        var createBranchReq = new HttpRequestMessage(HttpMethod.Post, "/api/branches");
+        createBranchReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        createBranchReq.Content = JsonContent.Create(new
+        {
+            code = "FS1",
+            name = "Diwali Stall",
+            locationTypeId = customTypeId
+        });
+        var createBranchResp = await _client.SendAsync(createBranchReq);
+        createBranchResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var branchId = (await createBranchResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        // Update custom location type -> syncs linked location
+        var updateTypeReq = new HttpRequestMessage(HttpMethod.Put, $"/api/location-types/{customTypeId}");
+        updateTypeReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        updateTypeReq.Content = JsonContent.Create(new
+        {
+            name = "Festival Pop-Up (Cash Enabled)",
+            maintainsCashBalance = true,
+            holdsInventory = true,
+            isActive = true
+        });
+        (await _client.SendAsync(updateTypeReq)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var getBranchReq = new HttpRequestMessage(HttpMethod.Get, $"/api/branches/{branchId}");
+        getBranchReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var dto = await (await _client.SendAsync(getBranchReq)).Content.ReadFromJsonAsync<BranchDto>();
+        dto!.LocationType.Should().Be("SeasonalStall");
+        dto.MaintainsCashBalance.Should().BeTrue();
+        dto.HoldsInventory.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GodownAndHomeStorage_AllowStockAndTransfers_ButBlockPosCheckout()
+    {
+        var token = await LoginOwnerAsync();
+
+        // Create Godown GD1 and HomeStorage HS1
+        var gd1Id = await CreateLocationAsync(token, "GD1", "Central Godown", LocationTypeCodes.Godown);
+        var hs1Id = await CreateLocationAsync(token, "HS1", "Home Annex", LocationTypeCodes.HomeStorage);
+
+        // Adjust stock in at GD1 (non-shop stock location works cleanly!)
+        var adjReq = new HttpRequestMessage(HttpMethod.Post, "/api/inventory/adjustments");
+        adjReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        adjReq.Headers.Add(BranchContextMiddleware.HeaderName, gd1Id.ToString());
+        adjReq.Content = JsonContent.Create(new AdjustStockCommand(_productId, 12, "Opening godown stock"));
+        var adjResp = await _client.SendAsync(adjReq);
+        adjResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Transfer stock from GD1 -> HS1 and receive at HS1
+        var txOutReq = new HttpRequestMessage(HttpMethod.Post, "/api/inventory/transfers");
+        txOutReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        txOutReq.Headers.Add(BranchContextMiddleware.HeaderName, gd1Id.ToString());
+        txOutReq.Content = JsonContent.Create(new TransferOutCommand(hs1Id, _productId, 5));
+        var txOutResp = await _client.SendAsync(txOutReq);
+        txOutResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var transferId = (await txOutResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        var rxReq = new HttpRequestMessage(HttpMethod.Post, $"/api/inventory/transfers/{transferId}/receive");
+        rxReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        rxReq.Headers.Add(BranchContextMiddleware.HeaderName, hs1Id.ToString());
+        var rxResp = await _client.SendAsync(rxReq);
+        rxResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Attempt POS checkout at Godown -> BLOCKED with 422 non_shop_location_not_allowed
+        var checkoutGodownReq = new HttpRequestMessage(HttpMethod.Post, "/api/pos/checkout");
+        checkoutGodownReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        checkoutGodownReq.Headers.Add(BranchContextMiddleware.HeaderName, gd1Id.ToString());
+        checkoutGodownReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        checkoutGodownReq.Content = JsonContent.Create(new CheckoutCommand(
+            new[] { new CheckoutCartLine(_productId, 1, null, false, null) },
+            null,
+            "Walk-in",
+            0m,
+            "TaxInvoice",
+            new[] { new CheckoutPayment("Cash", 1500m) },
+            null));
+        var checkoutGodownResp = await _client.SendAsync(checkoutGodownReq);
+        checkoutGodownResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        var errJson = await checkoutGodownResp.Content.ReadFromJsonAsync<JsonElement>();
+        errJson.GetProperty("code").GetString().Should().Be("non_shop_location_not_allowed");
+
+        // Retail POS checkout at Shop B01 succeeds when stock is present
+        var shopAdjReq = new HttpRequestMessage(HttpMethod.Post, "/api/inventory/adjustments");
+        shopAdjReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        shopAdjReq.Headers.Add(BranchContextMiddleware.HeaderName, _shopB01Id.ToString());
+        shopAdjReq.Content = JsonContent.Create(new AdjustStockCommand(_productId, 4, "Shop stock"));
+        (await _client.SendAsync(shopAdjReq)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var checkoutShopReq = new HttpRequestMessage(HttpMethod.Post, "/api/pos/checkout");
+        checkoutShopReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        checkoutShopReq.Headers.Add(BranchContextMiddleware.HeaderName, _shopB01Id.ToString());
+        checkoutShopReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        checkoutShopReq.Content = JsonContent.Create(new CheckoutCommand(
+            new[] { new CheckoutCartLine(_productId, 1, null, false, null) },
+            null,
+            "Walk-in",
+            0m,
+            "TaxInvoice",
+            new[] { new CheckoutPayment("Cash", 1500m) },
+            null));
+        var checkoutShopResp = await _client.SendAsync(checkoutShopReq);
+        checkoutShopResp.StatusCode.Should().BeOneOf(HttpStatusCode.OK, HttpStatusCode.Created);
+    }
+
+    private async Task<Guid> CreateLocationAsync(string token, string code, string name, string locationType)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Post, "/api/branches");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        req.Content = JsonContent.Create(new
+        {
+            code,
+            name,
+            locationType
+        });
+        var resp = await _client.SendAsync(req);
+        resp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var json = await resp.Content.ReadFromJsonAsync<JsonElement>();
+        return json.GetProperty("id").GetGuid();
+    }
+}

@@ -9,6 +9,8 @@ import {
   BranchesClient
 } from '../../core/api/generated-client';
 import type {
+  AssignBranchBody,
+  AssignRoleBody,
   CreateUserCommand,
   ResetPasswordBody,
   FileResponse
@@ -36,11 +38,13 @@ export interface UserItem {
   tokenVersion: number;
   roles?: UserRoleAssignment[];
   branches?: UserBranchAssignment[];
+  isOwner?: boolean;
 }
 
 export interface RoleOption {
   id: string;
   name: string;
+  isOwner?: boolean;
 }
 
 export interface BranchOption {
@@ -78,11 +82,18 @@ export class UsersAdminComponent implements OnInit {
   readonly newRoleId = signal<string>('');
   readonly newBranchId = signal<string>('');
 
-  // Reset Password Modal State (Review v2)
+  // Reset Password Modal State
   readonly isResetModalOpen = signal<boolean>(false);
   readonly isResetting = signal<boolean>(false);
   readonly selectedUser = signal<UserItem | null>(null);
   readonly tempPassword = signal<string>('');
+
+  // Manage Access Modal State (Role & Default Location)
+  readonly isAccessModalOpen = signal<boolean>(false);
+  readonly isSavingAccess = signal<boolean>(false);
+  readonly accessUser = signal<UserItem | null>(null);
+  readonly assignRoleId = signal<string>('');
+  readonly assignDefaultBranchId = signal<string>('');
 
   ngOnInit(): void {
     this.initData();
@@ -181,7 +192,6 @@ export class UsersAdminComponent implements OnInit {
     try {
       await firstValueFrom(this.usersClient.deactivate(user.id));
       this.toastService.success(`User '${user.displayName}' deactivated.`);
-      // Reflect new state in list
       this.users.update(list =>
         list.map(u => (u.id === user.id ? { ...u, isActive: false } : u))
       );
@@ -224,6 +234,51 @@ export class UsersAdminComponent implements OnInit {
       this.toastService.error(msg);
     } finally {
       this.isResetting.set(false);
+    }
+  }
+
+  openAccessModal(user: UserItem): void {
+    this.accessUser.set(user);
+    this.assignRoleId.set('');
+    const currentDefault = user.branches?.find(b => b.isDefault)?.branchId || '';
+    this.assignDefaultBranchId.set(currentDefault);
+    this.isAccessModalOpen.set(true);
+  }
+
+  closeAccessModal(): void {
+    this.isAccessModalOpen.set(false);
+    this.accessUser.set(null);
+  }
+
+  async submitAccessUpdate(): Promise<void> {
+    const user = this.accessUser();
+    if (!user) return;
+
+    const roleId = this.assignRoleId();
+    const defaultBranchId = this.assignDefaultBranchId();
+    if (!roleId && !defaultBranchId) {
+      this.toastService.error('Select a role or default location to apply.');
+      return;
+    }
+
+    this.isSavingAccess.set(true);
+    try {
+      if (roleId) {
+        const body: AssignRoleBody = { roleId };
+        await firstValueFrom(this.usersClient.assignRole(user.id, body));
+      }
+      if (defaultBranchId) {
+        const body: AssignBranchBody = { branchId: defaultBranchId, isDefault: true };
+        await firstValueFrom(this.usersClient.assignBranch(user.id, body));
+      }
+      this.toastService.success(`Access updated for ${user.displayName}.`);
+      this.closeAccessModal();
+      await this.loadUsers();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to update access.';
+      this.toastService.error(msg);
+    } finally {
+      this.isSavingAccess.set(false);
     }
   }
 

@@ -131,6 +131,8 @@ public class LogoutAndMeTests : IAsyncLifetime
 
         var loginJson = await loginResponse.Content.ReadFromJsonAsync<JsonElement>();
         var accessToken = loginJson.GetProperty("accessToken").GetString();
+        var loginBranchIds = loginJson.GetProperty("branchIds").EnumerateArray().Select(e => e.GetGuid()).ToList();
+        loginBranchIds.Should().Contain(_branchId);
 
         // 2. Call GET /api/auth/me with Bearer token
         var request = new HttpRequestMessage(HttpMethod.Get, "/api/auth/me");
@@ -142,10 +144,11 @@ public class LogoutAndMeTests : IAsyncLifetime
         var meJson = await response.Content.ReadFromJsonAsync<JsonElement>();
         meJson.GetProperty("userId").GetGuid().Should().Be(_userId);
         meJson.GetProperty("tenantId").GetGuid().Should().Be(_tenantId);
-        meJson.GetProperty("allBranches").GetBoolean().Should().BeFalse();
+        meJson.GetProperty("allBranches").GetBoolean().Should().BeTrue();
+        meJson.GetProperty("isOwner").GetBoolean().Should().BeFalse();
 
         var branchIds = meJson.GetProperty("branchIds").EnumerateArray().Select(e => e.GetGuid()).ToList();
-        branchIds.Should().Contain(_branchId);
+        branchIds.Should().BeEmpty(); // omitted from JWT claims when allBranches == true
 
         var perms = meJson.GetProperty("permissions").EnumerateArray().Select(e => e.GetString()).ToList();
         perms.Should().Contain("sales:create");

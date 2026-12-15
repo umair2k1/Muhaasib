@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using Muhaasib.Application.Identity.Roles.CreateRole;
 using Muhaasib.Application.Identity.Roles.GetRoles;
+using Muhaasib.Application.Identity.Roles.UpdateRole;
 
 namespace Muhaasib.Api.Controllers;
 
@@ -22,4 +23,13 @@ public class RolesController : ControllerBase
         var id = await _mediator.Send(command, ct);
         return Created($"/api/roles/{id}", new { id });
     }
+
+    [HttpPut("{id:guid}")]
+    public async Task<IActionResult> Update(Guid id, [FromBody] UpdateRoleBody body, CancellationToken ct)
+    {
+        await _mediator.Send(new UpdateRoleCommand(id, body.Name, body.PermissionCodes), ct);
+        return NoContent();
+    }
 }
+
+public record UpdateRoleBody(string Name, IReadOnlyList<string> PermissionCodes);

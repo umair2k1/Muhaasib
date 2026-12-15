@@ -92,6 +92,12 @@ describe('UsersAdminComponent', () => {
     vi.spyOn(usersClient, 'resetPassword').mockReturnValue(
       of(createFileResponse({}))
     );
+    vi.spyOn(usersClient, 'assignRole').mockReturnValue(
+      of(createFileResponse({}))
+    );
+    vi.spyOn(usersClient, 'assignBranch').mockReturnValue(
+      of(createFileResponse({}))
+    );
 
     fixture = TestBed.createComponent(UsersAdminComponent);
     component = fixture.componentInstance;
@@ -168,5 +174,24 @@ describe('UsersAdminComponent', () => {
       { newTemporaryPassword: 'TempSecret123!' }
     );
     expect(component.isResetModalOpen()).toBe(false);
+  });
+
+  it('displays cross-shop access and saves role and default location updates', async () => {
+    fixture.detectChanges();
+    await component.initData();
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('.col-branches')?.textContent).toContain('All Locations');
+
+    const user = component.users()[0];
+    component.openAccessModal(user);
+    component.assignRoleId.set('role-2');
+    component.assignDefaultBranchId.set('b-1');
+
+    await component.submitAccessUpdate();
+
+    expect(usersClient.assignRole).toHaveBeenCalledWith('user-1', { roleId: 'role-2' });
+    expect(usersClient.assignBranch).toHaveBeenCalledWith('user-1', { branchId: 'b-1', isDefault: true });
   });
 });

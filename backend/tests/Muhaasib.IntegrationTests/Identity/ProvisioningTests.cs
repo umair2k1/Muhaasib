@@ -120,7 +120,7 @@ public class ProvisioningTests : IAsyncLifetime
         branch.IsActive.Should().BeTrue();
 
         var roles = await db.Roles.IgnoreQueryFilters().Where(r => r.TenantId == result.TenantId).ToListAsync();
-        roles.Should().HaveCount(4);
+        roles.Should().HaveCount(2);
         roles.Select(r => r.Name).Should().BeEquivalentTo(StandardRoles.All);
 
         var user = await db.Users.IgnoreQueryFilters().FirstOrDefaultAsync(u => u.TenantId == result.TenantId);
@@ -350,7 +350,7 @@ public class ProvisioningTests : IAsyncLifetime
             await db1.Database.BeginTransactionAsync();
             var rolesTenant1 = await db1.Roles.ToListAsync();
 
-            rolesTenant1.Should().HaveCount(4);
+            rolesTenant1.Should().HaveCount(2);
             rolesTenant1.Should().OnlyContain(r => r.TenantId == tenant1Result.TenantId);
             rolesTenant1.Should().NotContain(r => r.TenantId == tenant2Result.TenantId);
         }
@@ -367,7 +367,7 @@ public class ProvisioningTests : IAsyncLifetime
             await db2.Database.BeginTransactionAsync();
             var rolesTenant2 = await db2.Roles.ToListAsync();
 
-            rolesTenant2.Should().HaveCount(4);
+            rolesTenant2.Should().HaveCount(2);
             rolesTenant2.Should().OnlyContain(r => r.TenantId == tenant2Result.TenantId);
             rolesTenant2.Should().NotContain(r => r.TenantId == tenant1Result.TenantId);
         }

@@ -19,4 +19,5 @@ public record RefreshResult(
     bool AllBranches,
     IReadOnlyList<Guid> BranchIds,
     IReadOnlyList<string> Permissions,
-    bool ReuseDetected = false);
+    bool ReuseDetected = false,
+    bool IsOwner = false);

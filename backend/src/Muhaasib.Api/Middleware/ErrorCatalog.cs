@@ -26,6 +26,8 @@ public static class ErrorCatalog
         ["sale_not_found"] = HttpStatusCode.NotFound,
         // 409 - state conflicts
         ["branch_code_taken"] = HttpStatusCode.Conflict,
+        ["location_type_code_taken"] = HttpStatusCode.Conflict,
+        ["role_name_taken"] = HttpStatusCode.Conflict,
         ["imei_already_active"] = HttpStatusCode.Conflict,
         ["idempotency_key_reuse"] = HttpStatusCode.Conflict,
         ["idempotency_in_progress"] = HttpStatusCode.Conflict,
@@ -37,6 +39,12 @@ public static class ErrorCatalog
         ["payment_exceeds_balance"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_refund_amount"] = HttpStatusCode.UnprocessableEntity,
         ["no_lines_to_refund"] = HttpStatusCode.UnprocessableEntity,
+        ["offline_approval_not_allowed"] = HttpStatusCode.UnprocessableEntity,
+        ["self_approval_not_allowed"] = HttpStatusCode.UnprocessableEntity,
+        ["approval_not_pending"] = HttpStatusCode.UnprocessableEntity,
+        ["non_shop_location_not_allowed"] = HttpStatusCode.UnprocessableEntity,
+        ["owner_role_immutable"] = HttpStatusCode.UnprocessableEntity,
+        ["builtin_location_type_immutable"] = HttpStatusCode.UnprocessableEntity,
     };
 
     public static HttpStatusCode StatusFor(string code)

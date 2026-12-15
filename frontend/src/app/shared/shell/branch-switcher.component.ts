@@ -18,7 +18,9 @@ import { BranchContextService } from '../../core/branch/branch-context.service';
           (change)="onBranchChange($event)"
         >
           @for (branch of branchContext.branches(); track branch.id) {
-            <option [value]="branch.id">{{ branch.name }}</option>
+            <option [value]="branch.id">
+              {{ branch.locationType && branch.locationType !== 'Shop' ? branch.name + ' (' + branch.locationType + ')' : branch.name }}
+            </option>
           }
         </select>
       </div>

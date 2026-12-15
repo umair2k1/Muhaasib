@@ -6,7 +6,8 @@ namespace Muhaasib.Application.Customers.GetCustomerLedger;
 public record GetCustomerLedgerQuery(
     Guid CustomerId,
     int Page = 1,
-    int PageSize = 50) : IRequest<PagedResult<CustomerLedgerEntryDto>>, IReadOnlyRequest;
+    int PageSize = 50,
+    Guid? BranchId = null) : IRequest<PagedResult<CustomerLedgerEntryDto>>, IReadOnlyRequest;
 
 public record CustomerLedgerEntryDto(
     long Id,

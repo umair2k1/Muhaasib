@@ -170,6 +170,7 @@ builder.Services.AddScoped<Muhaasib.Application.Abstractions.IRefreshTokenServic
 // Access Scope & HttpContext (P-106)
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<Muhaasib.Application.Abstractions.IAccessScope, Muhaasib.Infrastructure.Security.HttpAccessScope>();
+builder.Services.AddScoped<Muhaasib.Application.Abstractions.IClientRequestContext, Muhaasib.Infrastructure.Security.HttpClientRequestContext>();
 builder.Services.AddScoped<Muhaasib.Infrastructure.Security.MutableBranchContext>();
 builder.Services.AddScoped<Muhaasib.Application.Abstractions.IBranchContext>(
     sp => sp.GetRequiredService<Muhaasib.Infrastructure.Security.MutableBranchContext>());
@@ -413,6 +414,7 @@ internal sealed class DrillAccessScope : IAccessScope
     public bool AllBranches => true;
     public IReadOnlySet<string> Permissions { get; } = new HashSet<string> { "settings:manage" };
     public int TokenVersion => 1;
+    public bool IsOwner => true;
     public bool IsAuthenticated => true;
     public bool HasBranchAccess(Guid branchId) => true;
     public bool HasPermission(string permissionCode) => true;

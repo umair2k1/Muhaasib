@@ -33,9 +33,17 @@ public class BranchesController : ControllerBase
     public async Task<IActionResult> Update(Guid id, [FromBody] UpdateBranchBody body, CancellationToken ct)
     {
         await _mediator.Send(new UpdateBranchCommand(id, body.Name, body.Address, body.Phone,
-            body.Email, body.Gstin, body.IsActive), ct);
+            body.Email, body.Gstin, body.IsActive, body.LocationType, body.LocationTypeId), ct);
         return NoContent();
     }
 }
 
-public record UpdateBranchBody(string Name, string? Address, string? Phone, string? Email, string? Gstin, bool IsActive);
+public record UpdateBranchBody(
+    string Name,
+    string? Address,
+    string? Phone,
+    string? Email,
+    string? Gstin,
+    bool IsActive,
+    string? LocationType = null,
+    Guid? LocationTypeId = null);

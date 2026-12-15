@@ -38,6 +38,11 @@ public class GetCustomerLedgerHandler : IRequestHandler<GetCustomerLedgerQuery, 
             .AsNoTracking()
             .Where(e => e.CustomerId == request.CustomerId);
 
+        if (request.BranchId.HasValue)
+        {
+            baseQuery = baseQuery.Where(e => e.BranchId == request.BranchId.Value);
+        }
+
         var totalCount = await baseQuery.CountAsync(ct);
 
         var query = from e in baseQuery

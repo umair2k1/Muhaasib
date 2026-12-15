@@ -67,6 +67,9 @@ describe('RolesAdminComponent', () => {
     vi.spyOn(rolesClient, 'create').mockReturnValue(
       of(createFileResponse({ id: 'role-3' }))
     );
+    vi.spyOn(rolesClient, 'update').mockReturnValue(
+      of(createFileResponse({}))
+    );
 
     fixture = TestBed.createComponent(RolesAdminComponent);
     component = fixture.componentInstance;
@@ -130,5 +133,25 @@ describe('RolesAdminComponent', () => {
 
     component.selectAllPermissions();
     expect(component.selectedPermissionCodes().length).toBe(16);
+  });
+
+  it('edits an existing non-owner role permission matrix via PUT /api/roles/{id}', async () => {
+    fixture.detectChanges();
+    await component.loadRoles();
+    fixture.detectChanges();
+
+    const cashierRole = component.roles()[0];
+    component.openEditModal(cashierRole);
+    component.togglePermission('inventory:manage');
+
+    await component.submitCreateRole();
+
+    expect(rolesClient.update).toHaveBeenCalledWith(
+      'role-1',
+      expect.objectContaining({
+        name: 'Cashier',
+        permissionCodes: ['pos:checkout', 'sales:discount:apply', 'inventory:manage']
+      })
+    );
   });
 });

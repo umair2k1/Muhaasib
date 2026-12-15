@@ -38,6 +38,7 @@ BEGIN
     DELETE FROM public.purchases WHERE tenant_id = p_tenant_id;
     DELETE FROM public.branch_inventory WHERE tenant_id = p_tenant_id;
     DELETE FROM public.products WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.approval_requests WHERE tenant_id = p_tenant_id;
     DELETE FROM public.refresh_tokens WHERE user_id IN (SELECT id FROM public.users WHERE tenant_id = p_tenant_id);
     DELETE FROM public.user_role_assignments WHERE user_id IN (SELECT id FROM public.users WHERE tenant_id = p_tenant_id);
     DELETE FROM public.user_branches WHERE user_id IN (SELECT id FROM public.users WHERE tenant_id = p_tenant_id);
@@ -46,6 +47,7 @@ BEGIN
     DELETE FROM public.users WHERE tenant_id = p_tenant_id;
     DELETE FROM public.settings WHERE tenant_id = p_tenant_id;
     DELETE FROM public.branches WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.location_types WHERE tenant_id = p_tenant_id;
 END;
 $$;
 

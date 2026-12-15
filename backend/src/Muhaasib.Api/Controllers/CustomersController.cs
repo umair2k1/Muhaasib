@@ -86,9 +86,10 @@ public class CustomersController : ControllerBase
         Guid id,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 50,
+        [FromQuery] Guid? branchId = null,
         CancellationToken ct = default)
     {
-        var result = await _mediator.Send(new GetCustomerLedgerQuery(id, page, pageSize), ct);
+        var result = await _mediator.Send(new GetCustomerLedgerQuery(id, page, pageSize, branchId), ct);
         return Ok(result);
     }
 

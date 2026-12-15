@@ -1,0 +1,25 @@
+namespace Muhaasib.Application.Approvals;
+
+public record ApprovalRequestDto(
+    Guid Id,
+    Guid TenantId,
+    Guid? BranchId,
+    string? BranchCode,
+    string? BranchName,
+    string OperationType,
+    string EntityType,
+    string? EntityId,
+    Guid RequesterUserId,
+    string? RequesterDisplayName,
+    string? RequesterDeviceId,
+    DateTimeOffset RequestedAt,
+    decimal? RequestedValue,
+    decimal? BaselineValue,
+    string? RequestReason,
+    string? MetadataJson,
+    string Decision,
+    Guid? ApproverUserId,
+    string? ApproverDisplayName,
+    string? ApproverDeviceId,
+    DateTimeOffset? DecidedAt,
+    string? DecisionComment);

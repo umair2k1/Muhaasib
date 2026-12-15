@@ -1,0 +1,10 @@
+namespace Muhaasib.Application.Abstractions;
+
+/// <summary>
+/// Captures client metadata headers (device attribution, offline sync flags) for online-only validation and auditability.
+/// </summary>
+public interface IClientRequestContext
+{
+    string? DeviceId { get; }
+    bool IsOfflineSync { get; }
+}
