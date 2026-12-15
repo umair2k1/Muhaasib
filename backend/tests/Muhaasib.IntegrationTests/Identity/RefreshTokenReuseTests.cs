@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Muhaasib.Application.Identity;
 using Muhaasib.Application.Identity.Login;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Tenancy;
 using Muhaasib.Infrastructure.Identity;
@@ -26,6 +27,7 @@ public class RefreshTokenReuseTests : IAsyncLifetime
     private readonly Guid _tenantBId = Guid.NewGuid();
     private readonly Guid _userId = Guid.NewGuid();
     private const string Password = "StrongPassword123!";
+    private const string TestDeviceId = "rt-reuse-device";
 
     public RefreshTokenReuseTests(PostgresTestFixture fixture)
     {
@@ -38,6 +40,7 @@ public class RefreshTokenReuseTests : IAsyncLifetime
         });
 
         _client = _factory.CreateClient();
+        _client.DefaultRequestHeaders.Add("X-Device-Id", TestDeviceId);
     }
 
     public async Task InitializeAsync()
@@ -63,6 +66,8 @@ public class RefreshTokenReuseTests : IAsyncLifetime
         typeof(User).GetProperty(nameof(User.Id))!.SetValue(user, _userId);
         db.Users.Add(user);
 
+        db.Devices.Add(Device.CreateApprovedBootstrap(_tenantAId, TestDeviceId, "RT Reuse Device", DevicePlatform.Web, _userId, DateTimeOffset.UtcNow));
+
         await db.SaveChangesAsync();
     }
 
@@ -72,6 +77,8 @@ public class RefreshTokenReuseTests : IAsyncLifetime
         await conn.OpenAsync();
 
         await using var cmd = new NpgsqlCommand(
+            "DELETE FROM audit_log WHERE tenant_id IN (@tIdA, @tIdB); " +
+            "DELETE FROM devices WHERE tenant_id IN (@tIdA, @tIdB); " +
             "DELETE FROM refresh_tokens WHERE user_id = @uId; " +
             "DELETE FROM users WHERE id = @uId; " +
             "DELETE FROM tenants WHERE id IN (@tIdA, @tIdB);", conn);

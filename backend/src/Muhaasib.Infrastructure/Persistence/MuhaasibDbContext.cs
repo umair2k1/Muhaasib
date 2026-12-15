@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Approvals;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Tenancy;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Platform;
@@ -24,6 +25,7 @@ public class MuhaasibDbContext : DbContext, Muhaasib.Application.Abstractions.IA
     public DbSet<LocationTypeDefinition> LocationTypes => Set<LocationTypeDefinition>();
     public DbSet<Setting> Settings => Set<Setting>();
     public DbSet<ApprovalRequest> ApprovalRequests => Set<ApprovalRequest>();
+    public DbSet<Device> Devices => Set<Device>();
     public DbSet<User> Users => Set<User>();
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<RolePermission> RolePermissions => Set<RolePermission>();

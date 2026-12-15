@@ -1,7 +1,7 @@
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
-using Muhaasib.Domain.Exceptions;
+using Muhaasib.Application.Devices;
+using Muhaasib.Domain.Devices;
 
 namespace Muhaasib.Application.Identity.Login;
 
@@ -11,39 +11,79 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
     private readonly IPasswordHasher _hasher;
     private readonly IJwtTokenService _jwt;
     private readonly IRefreshTokenService _refreshTokenService;
+    private readonly IBusinessClock _clock;
+    private readonly IClientRequestContext? _clientContext;
+    private readonly ICorrelationContextAccessor? _correlation;
 
-    public LoginHandler(IAppDbContext db, IPasswordHasher hasher, IJwtTokenService jwt, IRefreshTokenService refreshTokenService)
+    public LoginHandler(
+        IAppDbContext db,
+        IPasswordHasher hasher,
+        IJwtTokenService jwt,
+        IRefreshTokenService refreshTokenService,
+        IBusinessClock clock,
+        IClientRequestContext? clientContext = null,
+        ICorrelationContextAccessor? correlation = null)
     {
         _db = db;
         _hasher = hasher;
         _jwt = jwt;
         _refreshTokenService = refreshTokenService;
+        _clock = clock;
+        _clientContext = clientContext;
+        _correlation = correlation;
     }
 
     public async Task<LoginResult> Handle(LoginCommand request, CancellationToken ct)
     {
-        var normalizedEmail = request.Email.Trim().ToLowerInvariant();
-        // IgnoreQueryFilters: this is the one sanctioned pre-authentication exception noted
-        // in P-107 — no IAccessScope exists yet, and tenant is disambiguated explicitly by
-        // request.TenantId rather than by an ambient scope.
-        var user = await _db.Set<Muhaasib.Domain.Identity.User>().IgnoreQueryFilters()
-            .FirstOrDefaultAsync(u => u.TenantId == request.TenantId && u.Email == normalizedEmail, ct);
+        var deviceId = DeviceEnrollmentHelper.ResolveDeviceId(request.DeviceId, _clientContext);
+        var (user, access) = await DeviceEnrollmentHelper.AuthenticateAsync(
+            _db, _hasher, request.TenantId, request.Email, request.Password, ct);
 
-        if (user is null || !user.IsActive || !_hasher.Verify(request.Password, user.PasswordHash))
-            throw new DomainException("invalid_credentials", "Invalid email or password.");
+        var (device, _) = await DeviceEnrollmentHelper.EnsureEnrolledOrBootstrapAsync(
+            _db,
+            user,
+            access,
+            deviceId,
+            request.DeviceName,
+            request.Platform,
+            _clock.UtcNow,
+            _correlation?.CorrelationId,
+            allowReRequestRejected: false,
+            ct);
 
-        var tenant = await _db.Set<Muhaasib.Domain.Tenancy.Tenant>().IgnoreQueryFilters()
-            .FirstOrDefaultAsync(t => t.Id == request.TenantId, ct);
-        if (tenant is null || !tenant.IsActive)
-            throw new DomainException("tenant_inactive", "This tenant account is not active.");
+        if (device.Status != DeviceStatus.Approved)
+        {
+            await _db.SaveChangesAsync(ct);
 
-        var access = await UserAccessLoader.LoadAsync(_db, user.Id, user.TenantId, ct);
+            var (code, message) = device.Status switch
+            {
+                DeviceStatus.Pending => ("device_pending_approval", "This device is awaiting owner approval before it can sign in."),
+                DeviceStatus.Rejected => ("device_rejected", "This device's enrollment request was rejected by an owner."),
+                _ => ("device_revoked", "This device has been revoked by an owner and cannot sign in.")
+            };
+
+            return new LoginResult(
+                string.Empty,
+                DateTimeOffset.MinValue,
+                user.Id,
+                user.DisplayName,
+                user.TenantId,
+                false,
+                Array.Empty<Guid>(),
+                Array.Empty<string>(),
+                string.Empty,
+                IsOwner: false,
+                DeviceId: device.DeviceId,
+                DenialCode: code,
+                DenialMessage: message,
+                DeviceStatus: device.Status);
+        }
 
         var (token, expiresAt) = _jwt.IssueAccessToken(
-            user.Id, user.TenantId, access.AllBranches, access.BranchIds, access.Permissions, user.TokenVersion, access.IsOwner);
+            user.Id, user.TenantId, access.AllBranches, access.BranchIds, access.Permissions, user.TokenVersion, access.IsOwner, device.DeviceId);
 
         var familyId = Guid.NewGuid();
-        var (rawRefreshToken, _) = await _refreshTokenService.IssueAsync(user.TenantId, user.Id, familyId, ct);
+        var (rawRefreshToken, _) = await _refreshTokenService.IssueAsync(user.TenantId, user.Id, familyId, ct, device.DeviceId);
         await _db.SaveChangesAsync(ct);
 
         return new LoginResult(
@@ -56,6 +96,8 @@ public class LoginHandler : IRequestHandler<LoginCommand, LoginResult>
             access.BranchIds,
             access.Permissions,
             rawRefreshToken,
-            access.IsOwner);
+            access.IsOwner,
+            DeviceId: device.DeviceId,
+            DeviceStatus: device.Status);
     }
 }

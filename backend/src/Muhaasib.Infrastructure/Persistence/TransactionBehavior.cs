@@ -16,18 +16,21 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
     private readonly IAccessScope _scope;
     private readonly ILogger<TransactionBehavior<TRequest, TResponse>> _logger;
     private readonly TokenVersionCacheCoordinator? _tokenVersionCoordinator;
+    private readonly DeviceStatusCacheCoordinator? _deviceStatusCoordinator;
     private readonly TransactionPostCommitContext? _postCommit;
 
     public TransactionBehavior(IServiceProvider services, IAccessScope scope,
         ILogger<TransactionBehavior<TRequest, TResponse>> logger,
         TokenVersionCacheCoordinator? tokenVersionCoordinator = null,
-        TransactionPostCommitContext? postCommit = null)
+        TransactionPostCommitContext? postCommit = null,
+        DeviceStatusCacheCoordinator? deviceStatusCoordinator = null)
     {
         _services = services;
         _scope = scope;
         _logger = logger;
         _tokenVersionCoordinator = tokenVersionCoordinator;
         _postCommit = postCommit;
+        _deviceStatusCoordinator = deviceStatusCoordinator;
     }
 
     public async Task<TResponse> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken ct)
@@ -57,6 +60,11 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
             _postCommit.Clear();
             _postCommit.TokenVersionSnapshotEpoch = _scope.IsAuthenticated && _tokenVersionCoordinator is not null
                 ? _tokenVersionCoordinator.GetEpoch(_scope.UserId)
+                : null;
+            _postCommit.DeviceStatusSnapshotEpoch = _scope.IsAuthenticated
+                && !string.IsNullOrWhiteSpace(_scope.DeviceId)
+                && _deviceStatusCoordinator is not null
+                ? (_scope.TenantId, _scope.DeviceId, _deviceStatusCoordinator.GetEpoch(_scope.TenantId, _scope.DeviceId))
                 : null;
         }
 
@@ -103,7 +111,11 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
         }
         finally
         {
-            if (_postCommit is not null) _postCommit.TokenVersionSnapshotEpoch = null;
+            if (_postCommit is not null)
+            {
+                _postCommit.TokenVersionSnapshotEpoch = null;
+                _postCommit.DeviceStatusSnapshotEpoch = null;
+            }
             if (writeTx != null) await writeTx.DisposeAsync();
         }
     }

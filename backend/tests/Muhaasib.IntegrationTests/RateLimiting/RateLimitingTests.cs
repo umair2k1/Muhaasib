@@ -26,7 +26,7 @@ public class RateLimitingTests : IClassFixture<WebApplicationFactory<Program>>
         using var isolatedFactory = new WebApplicationFactory<Program>();
         using var client = isolatedFactory.CreateClient();
 
-        var badLogin = new LoginCommand("wrong@test.com", "BadPassword123!", Guid.NewGuid());
+        var badLogin = new LoginCommand("wrong@test.com", "BadPassword123!", Guid.NewGuid(), DeviceId: "rate-limit-device");
 
         // First 5 attempts should reach the endpoint and return 401 Unauthorized
         for (var i = 1; i <= 5; i++)

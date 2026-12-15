@@ -1,0 +1,200 @@
+<div class="admin-container">
+  <div class="page-header">
+    <div class="header-titles">
+      <div class="admin-nav-bar">
+        <a routerLink="/admin/branches" class="nav-tab">Branches & Locations</a>
+        <a routerLink="/admin/users" class="nav-tab">Users & Roles</a>
+        <a routerLink="/admin/roles" class="nav-tab">Permission Matrix</a>
+        <a routerLink="/admin/approvals" class="nav-tab">Approvals</a>
+        @if (authStore.isOwner()) {
+        <a routerLink="/admin/devices" class="nav-tab active">Devices</a>
+        }
+      </div>
+      <h1 class="page-title">Device Enrollment &amp; Revocation</h1>
+      <p class="page-subtitle">
+        Online-only owner control for approving new business devices and immediately revoking lost or compromised devices
+      </p>
+    </div>
+  </div>
+
+  <div class="security-caveat-banner" role="note" data-testid="device-retention-caveat">
+    <strong>Security Notice (Local Data Retention — §18.2):</strong>
+    Revoking a device immediately blocks all future API access and offline sync from that device,
+    but <strong>cannot guarantee deletion of local data or exported backups already copied to the device</strong>.
+  </div>
+
+  <div class="filter-bar">
+    <div class="filter-tabs">
+      @for (tab of ['', 'Pending', 'Approved', 'Rejected', 'Revoked']; track tab) {
+      <button type="button" class="btn btn-sm"
+        [class.btn-primary]="statusFilter() === tab"
+        [class.btn-outline]="statusFilter() !== tab"
+        (click)="setStatusFilter(tab)">
+        {{ tab || 'All' }}
+      </button>
+      }
+    </div>
+    <div class="text-xs text-muted font-mono">
+      This device: {{ currentDeviceId }}
+    </div>
+  </div>
+
+  @if (errorMessage()) {
+  <div class="alert alert-danger" role="alert">
+    {{ errorMessage() }}
+  </div>
+  }
+
+  <section class="card table-card">
+    @if (isLoading()) {
+    <div class="loading-state">
+      <span>Loading devices...</span>
+    </div>
+    }
+
+    @if (!isLoading() && devices().length === 0) {
+    <div class="empty-state">
+      <p>No devices match the selected filter.</p>
+    </div>
+    }
+
+    @if (!isLoading() && devices().length > 0) {
+    <div class="table-responsive">
+      <table class="devices-table">
+        <thead>
+          <tr>
+            <th>Device &amp; Platform</th>
+            <th>Status</th>
+            <th>Requested By</th>
+            <th>Approval / Revocation Audit</th>
+            <th class="text-center">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (d of devices(); track d.id) {
+          <tr class="device-row" [attr.data-device-id]="d.deviceId">
+            <td>
+              <div class="font-semibold">
+                {{ d.friendlyName }}
+                @if (isCurrentDevice(d)) {
+                <span class="badge badge-info">This Device</span>
+                }
+              </div>
+              <div class="text-xs text-muted font-mono">{{ d.deviceId }} · {{ d.platform }}</div>
+            </td>
+            <td>
+              <span class="badge"
+                [class.badge-pending]="d.status === 'Pending'"
+                [class.badge-success]="d.status === 'Approved'"
+                [class.badge-danger]="d.status === 'Rejected' || d.status === 'Revoked'">
+                {{ d.status }}
+              </span>
+            </td>
+            <td>
+              <div class="font-semibold">{{ d.requestedByDisplayName || d.requestedByUserId }}</div>
+              <div class="text-xs text-muted">{{ d.enrolledAt | istDate:'DD-MMM-YYYY HH:mm' }}</div>
+            </td>
+            <td>
+              @if (d.approvedByDisplayName || d.approvedByUserId) {
+              <div class="text-xs">
+                Approved by <strong>{{ d.approvedByDisplayName || d.approvedByUserId }}</strong>
+                @if (d.approvedAt) { · {{ d.approvedAt | istDate:'DD-MMM-YYYY HH:mm' }} }
+              </div>
+              }
+              @if (d.revokedByDisplayName || d.revokedByUserId) {
+              <div class="text-xs text-danger">
+                {{ d.status === 'Rejected' ? 'Rejected' : 'Revoked' }} by
+                <strong>{{ d.revokedByDisplayName || d.revokedByUserId }}</strong>
+                @if (d.revokedAt) { · {{ d.revokedAt | istDate:'DD-MMM-YYYY HH:mm' }} }
+              </div>
+              }
+              @if (d.revocationReason) {
+              <div class="text-xs text-muted">Reason: {{ d.revocationReason }}</div>
+              }
+              @if (!d.approvedByUserId && !d.revokedByUserId) {
+              <span class="text-xs text-muted">Awaiting owner decision</span>
+              }
+            </td>
+            <td class="col-actions text-center">
+              @if (canApproveOrReject(d)) {
+              <button type="button" class="btn btn-sm btn-primary btn-approve-device"
+                (click)="openActionModal(d, 'approve')">
+                Approve
+              </button>
+              <button type="button" class="btn btn-sm btn-outline text-danger btn-reject-device"
+                (click)="openActionModal(d, 'reject')">
+                Reject
+              </button>
+              }
+              @if (canRevoke(d)) {
+              <button type="button" class="btn btn-sm btn-outline text-danger btn-revoke-device"
+                (click)="openActionModal(d, 'revoke')">
+                Revoke
+              </button>
+              }
+              @if (isCurrentDevice(d)) {
+              <span class="text-xs text-muted">Current Session</span>
+              } @else if (!canApproveOrReject(d) && !canRevoke(d)) {
+              <span class="text-xs text-muted">—</span>
+              }
+            </td>
+          </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    }
+  </section>
+
+  @if (actionModalDevice(); as target) {
+  <div class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 class="modal-title">
+          @if (actionModalMode() === 'approve') { Approve Device }
+          @else if (actionModalMode() === 'reject') { Reject Device Enrollment }
+          @else { Revoke Device Access }
+        </h2>
+        <button type="button" class="btn-close" (click)="closeActionModal()">&times;</button>
+      </div>
+      <form (ngSubmit)="submitAction()">
+        <div class="modal-body">
+          <p class="text-sm text-muted">
+            Device: <strong>{{ target.friendlyName }}</strong> (<span class="font-mono">{{ target.deviceId }}</span> · {{ target.platform }})
+          </p>
+
+          @if (actionModalMode() === 'approve') {
+          <div class="form-group">
+            <label for="actionFriendlyName">Friendly Name</label>
+            <input id="actionFriendlyName" name="actionFriendlyName" type="text" class="form-control"
+              [ngModel]="actionFriendlyName()" (ngModelChange)="actionFriendlyName.set($event)"
+              placeholder="e.g. Front Counter Tablet" />
+          </div>
+          } @else {
+          @if (actionModalMode() === 'revoke') {
+          <div class="security-caveat-banner" style="margin-bottom: 1rem;">
+            Revoking immediately blocks all API and sync tokens for this device, but cannot erase local data or backups already saved on it.
+          </div>
+          }
+          <div class="form-group">
+            <label for="actionReason">Reason</label>
+            <textarea id="actionReason" name="actionReason" rows="2" class="form-control"
+              [ngModel]="actionReason()" (ngModelChange)="actionReason.set($event)"
+              placeholder="e.g. Lost phone or replaced counter tablet"></textarea>
+          </div>
+          }
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" (click)="closeActionModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary" [disabled]="isSubmittingAction()">
+            @if (isSubmittingAction()) { Saving... }
+            @else if (actionModalMode() === 'approve') { Confirm Approve }
+            @else if (actionModalMode() === 'reject') { Confirm Reject }
+            @else { Confirm Revoke }
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+  }
+</div>

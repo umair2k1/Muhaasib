@@ -20,7 +20,7 @@ public class JwtTokenService : IJwtTokenService
 
     public (string token, DateTimeOffset expiresAt) IssueAccessToken(
         Guid userId, Guid tenantId, bool allBranches, IEnumerable<Guid> branchIds,
-        IEnumerable<string> permissions, int tokenVersion, bool isOwner = false)
+        IEnumerable<string> permissions, int tokenVersion, bool isOwner = false, string? deviceId = null)
     {
         // Note: Production deployment must source Jwt:SigningKey from a cloud secret manager (Plan §14.4).
         var signingKey = _config["Jwt:SigningKey"]!;
@@ -36,6 +36,8 @@ public class JwtTokenService : IJwtTokenService
             new("is_owner", isOwner ? "true" : "false"),
             new("token_version", tokenVersion.ToString())
         };
+        if (!string.IsNullOrWhiteSpace(deviceId))
+            claims.Add(new Claim("device_id", deviceId.Trim()));
         if (!allBranches)
             claims.AddRange(branchIds.Select(id => new Claim("branch_id", id.ToString())));
         claims.AddRange(permissions.Select(p => new Claim("perm", p)));

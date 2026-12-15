@@ -163,7 +163,7 @@ public class ProvisioningTests : IAsyncLifetime
         auditLog.UserId.Should().Be(user.Id);
 
         // Assert: Login via HTTP endpoint
-        var loginCmd = new LoginCommand(email, result.OwnerPassword, result.TenantId);
+        var loginCmd = new LoginCommand(email, result.OwnerPassword, result.TenantId, DeviceId: "prov-test-device");
         var response = await _client.PostAsJsonAsync("/api/auth/login", loginCmd);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
 

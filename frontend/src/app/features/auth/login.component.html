@@ -13,6 +13,31 @@
     </div>
     }
 
+    @if (enrollmentStatus(); as devStatus) {
+    <div class="device-enrollment-panel" data-testid="device-enrollment-panel">
+      <div class="enrollment-status-title">
+        Device Status: <strong>{{ devStatus }}</strong>
+      </div>
+      @if (enrollmentDeviceId(); as devId) {
+      <div class="enrollment-device-id">Device ID: <code>{{ devId }}</code></div>
+      }
+      @if (devStatus !== 'Revoked') {
+      <div class="form-group" style="margin-top: 0.75rem;">
+        <label for="deviceFriendlyName">Friendly Device Name</label>
+        <input id="deviceFriendlyName" name="deviceFriendlyName" type="text"
+          [ngModel]="deviceFriendlyName()" (ngModelChange)="deviceFriendlyName.set($event)"
+          placeholder="e.g. Front Counter Browser" />
+      </div>
+      <button type="button" class="enroll-btn" (click)="requestEnrollment()" [disabled]="isEnrolling() || form.invalid">
+        {{ isEnrolling() ? 'Submitting...' : 'Submit / Update Device Name for Owner Approval' }}
+      </button>
+      }
+      @if (enrollmentNotice()) {
+      <div class="enrollment-notice">{{ enrollmentNotice() }}</div>
+      }
+    </div>
+    }
+
     <form [formGroup]="form" (ngSubmit)="submit()">
       <div class="form-group">
         <label for="email">Email Address</label>

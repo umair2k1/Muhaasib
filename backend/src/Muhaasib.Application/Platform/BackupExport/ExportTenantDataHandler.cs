@@ -5,6 +5,7 @@ using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Approvals;
 using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Customers;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.FinanceOps;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Inventory;
@@ -323,6 +324,16 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             ))
             .ToArrayAsync(ct);
 
+        var devices = await _db.Set<Device>().IgnoreQueryFilters()
+            .Where(d => d.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(d => new BackupDeviceDto(
+                d.Id, d.TenantId, d.DeviceId, d.FriendlyName, d.Platform, d.Status,
+                d.RequestedByUserId, d.EnrolledAt, d.ApprovedByUserId, d.ApprovedAt,
+                d.RevokedByUserId, d.RevokedAt, d.RevocationReason
+            ))
+            .ToArrayAsync(ct);
+
         var exportedAt = _clock.UtcNow;
         var dto = new TenantBackupDto(
             "2.0",
@@ -358,7 +369,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             approvalRequests.Cast<object>().ToArray(),
             invoiceSequences.Cast<object>().ToArray(),
             inventoryTransfers.Cast<object>().ToArray(),
-            importBatches.Cast<object>().ToArray()
+            importBatches.Cast<object>().ToArray(),
+            devices.Cast<object>().ToArray()
         );
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions

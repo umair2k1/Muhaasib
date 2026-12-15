@@ -4,50 +4,84 @@ using Microsoft.Extensions.Caching.Memory;
 namespace Muhaasib.Application.Behaviors;
 
 /// <summary>
-/// Coordinates per-user token-version cache invalidation epochs across transactions so an overlapping
-/// pre-commit request can never repopulate the cache with a stale version after revocation commits.
+/// Generic per-key epoch coordinator preventing overlapping pre-commit requests from repopulating
+/// IMemoryCache with stale values after a concurrent state-changing transaction commits.
 /// </summary>
-public sealed class TokenVersionCacheCoordinator
+public sealed class EpochCacheCoordinator<TKey, TValue> where TKey : notnull
 {
-    private sealed class UserEpochState
+    private sealed class KeyEpochState
     {
         public readonly object SyncRoot = new();
         public long Epoch;
     }
 
-    private readonly ConcurrentDictionary<Guid, UserEpochState> _states = new();
+    private readonly ConcurrentDictionary<TKey, KeyEpochState> _states = new();
+    private readonly Func<TKey, string> _cacheKeyFactory;
 
-    public long GetEpoch(Guid userId)
+    public EpochCacheCoordinator(Func<TKey, string> cacheKeyFactory)
     {
-        var state = _states.GetOrAdd(userId, _ => new UserEpochState());
+        _cacheKeyFactory = cacheKeyFactory;
+    }
+
+    public long GetEpoch(TKey key)
+    {
+        var state = _states.GetOrAdd(key, _ => new KeyEpochState());
         lock (state.SyncRoot)
         {
             return state.Epoch;
         }
     }
 
-    public void Invalidate(Guid userId, IMemoryCache cache)
+    public void Invalidate(TKey key, IMemoryCache cache)
     {
-        var state = _states.GetOrAdd(userId, _ => new UserEpochState());
+        var state = _states.GetOrAdd(key, _ => new KeyEpochState());
         lock (state.SyncRoot)
         {
             state.Epoch++;
-            cache.Remove(CacheKey(userId));
+            cache.Remove(_cacheKeyFactory(key));
         }
     }
 
-    public bool TrySetCached(Guid userId, int? version, long expectedEpoch, IMemoryCache cache, TimeSpan ttl)
+    public bool TrySetCached(TKey key, TValue value, long expectedEpoch, IMemoryCache cache, TimeSpan ttl)
     {
-        var state = _states.GetOrAdd(userId, _ => new UserEpochState());
+        var state = _states.GetOrAdd(key, _ => new KeyEpochState());
         lock (state.SyncRoot)
         {
             if (state.Epoch != expectedEpoch)
                 return false;
 
-            cache.Set(CacheKey(userId), version, ttl);
+            cache.Set(_cacheKeyFactory(key), value, ttl);
             return true;
         }
     }
+
+    public void InvalidateAfterCommit(TransactionPostCommitContext? postCommit, IMemoryCache cache, TKey key)
+    {
+        if (postCommit is not null)
+        {
+            postCommit.Enqueue(() => Invalidate(key, cache));
+        }
+        else
+        {
+            cache.Remove(_cacheKeyFactory(key));
+        }
+    }
+}
+
+/// <summary>
+/// Coordinates per-user token-version cache invalidation epochs across transactions so an overlapping
+/// pre-commit request can never repopulate the cache with a stale version after revocation commits.
+/// </summary>
+public sealed class TokenVersionCacheCoordinator
+{
+    private readonly EpochCacheCoordinator<Guid, int?> _inner = new(CacheKey);
+
+    public long GetEpoch(Guid userId) => _inner.GetEpoch(userId);
+
+    public void Invalidate(Guid userId, IMemoryCache cache) => _inner.Invalidate(userId, cache);
+
+    public bool TrySetCached(Guid userId, int? version, long expectedEpoch, IMemoryCache cache, TimeSpan ttl)
+        => _inner.TrySetCached(userId, version, expectedEpoch, cache, ttl);
 
     public static string CacheKey(Guid userId) => $"token_version:{userId}";
 
@@ -69,7 +103,44 @@ public sealed class TokenVersionCacheCoordinator
 }
 
 /// <summary>
-/// Scoped per-request/per-transaction coordinator capturing the pre-transaction token-version epoch
+/// Coordinates per-device status cache invalidation epochs across transactions so an overlapping
+/// pre-commit request can never repopulate the cache with "Approved" after device revocation commits.
+/// </summary>
+public sealed class DeviceStatusCacheCoordinator
+{
+    private readonly EpochCacheCoordinator<(Guid TenantId, string DeviceId), string?> _inner =
+        new(k => CacheKey(k.TenantId, k.DeviceId));
+
+    public long GetEpoch(Guid tenantId, string deviceId) => _inner.GetEpoch((tenantId, deviceId));
+
+    public void Invalidate(Guid tenantId, string deviceId, IMemoryCache cache)
+        => _inner.Invalidate((tenantId, deviceId), cache);
+
+    public bool TrySetCached(Guid tenantId, string deviceId, string? status, long expectedEpoch, IMemoryCache cache, TimeSpan ttl)
+        => _inner.TrySetCached((tenantId, deviceId), status, expectedEpoch, cache, ttl);
+
+    public static string CacheKey(Guid tenantId, string deviceId) => $"device_status:{tenantId}:{deviceId}";
+
+    public static void InvalidateAfterCommit(
+        TransactionPostCommitContext? postCommit,
+        DeviceStatusCacheCoordinator? coordinator,
+        IMemoryCache cache,
+        Guid tenantId,
+        string deviceId)
+    {
+        if (postCommit is not null && coordinator is not null)
+        {
+            postCommit.Enqueue(() => coordinator.Invalidate(tenantId, deviceId, cache));
+        }
+        else
+        {
+            cache.Remove(CacheKey(tenantId, deviceId));
+        }
+    }
+}
+
+/// <summary>
+/// Scoped per-request/per-transaction coordinator capturing pre-transaction cache epochs
 /// and queuing cache invalidations to execute strictly after TransactionBehavior commits.
 /// </summary>
 public sealed class TransactionPostCommitContext
@@ -77,6 +148,7 @@ public sealed class TransactionPostCommitContext
     private readonly List<Action> _callbacks = new();
 
     public long? TokenVersionSnapshotEpoch { get; set; }
+    public (Guid TenantId, string DeviceId, long Epoch)? DeviceStatusSnapshotEpoch { get; set; }
 
     public void Enqueue(Action callback) => _callbacks.Add(callback);
 

@@ -6,6 +6,7 @@ using Muhaasib.Application.Platform.BackupExport;
 using Muhaasib.Domain.Approvals;
 using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Customers;
+using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.FinanceOps;
 using Muhaasib.Domain.Identity;
@@ -62,6 +63,23 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                     ar.RequesterUserId, ar.RequesterDeviceId, ar.RequestedAt, ar.RequestedValue, ar.BaselineValue,
                     ar.RequestReason, ar.MetadataJson, ar.Decision, ar.ApproverUserId, ar.ApproverDeviceId,
                     ar.DecidedAt, ar.DecisionComment));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
+        var deviceDtos = DeserializeTable<BackupDeviceDto>(request.Backup.Devices);
+        var deviceEntities = new List<Device>(deviceDtos.Count);
+        foreach (var dev in deviceDtos)
+        {
+            try
+            {
+                deviceEntities.Add(Device.Rehydrate(
+                    dev.Id, dev.TenantId, dev.DeviceId, dev.FriendlyName, dev.Platform, dev.Status,
+                    dev.RequestedByUserId, dev.EnrolledAt, dev.ApprovedByUserId, dev.ApprovedAt,
+                    dev.RevokedByUserId, dev.RevokedAt, dev.RevocationReason));
             }
             catch (DomainValidationException ex)
             {
@@ -133,6 +151,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             || HasForeignTenant(liabilityDtos, x => x.TenantId)
             || HasForeignTenant(liabilityPaymentDtos, x => x.TenantId)
             || HasForeignTenant(approvalDtos, x => x.TenantId)
+            || HasForeignTenant(deviceDtos, x => x.TenantId)
             || HasForeignTenant(sequenceDtos, x => x.TenantId))
         {
             return new ImportResultDto(false, new(), "cross_tenant_restore_not_allowed: Backup contains rows belonging to a different tenant.");
@@ -152,7 +171,10 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                                     || (ura.BranchId.HasValue && !importedBranchIds.Contains(ura.BranchId.Value)))
             || approvalDtos.Any(ar => (ar.BranchId.HasValue && !importedBranchIds.Contains(ar.BranchId.Value))
                                    || !importedUserIds.Contains(ar.RequesterUserId)
-                                   || (ar.ApproverUserId.HasValue && !importedUserIds.Contains(ar.ApproverUserId.Value))))
+                                   || (ar.ApproverUserId.HasValue && !importedUserIds.Contains(ar.ApproverUserId.Value)))
+            || deviceDtos.Any(d => !importedUserIds.Contains(d.RequestedByUserId)
+                                || (d.ApprovedByUserId.HasValue && !importedUserIds.Contains(d.ApprovedByUserId.Value))
+                                || (d.RevokedByUserId.HasValue && !importedUserIds.Contains(d.RevokedByUserId.Value))))
         {
             return new ImportResultDto(false, new(), "cross_tenant_restore_not_allowed: Backup references entities outside the restored tenant.");
         }
@@ -551,6 +573,13 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             await _db.Set<ApprovalRequest>().AddRangeAsync(approvalEntities, ct);
             counts["approval_requests"] = approvalEntities.Count;
+        }
+
+        // Devices (already validated pre-delete)
+        if (deviceEntities.Count > 0)
+        {
+            await _db.Set<Device>().AddRangeAsync(deviceEntities, ct);
+            counts["devices"] = deviceEntities.Count;
         }
 
         // InvoiceSequences (depends on Branches)

@@ -49,6 +49,18 @@ public class AuthController : ControllerBase
 
         var result = await _mediator.Send(command, ct);
 
+        if (!string.IsNullOrEmpty(result.DenialCode))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new
+            {
+                status = 403,
+                code = result.DenialCode,
+                title = result.DenialMessage,
+                deviceId = result.DeviceId,
+                enrollmentStatus = result.DeviceStatus
+            });
+        }
+
         Response.Cookies.Append("muhaasib_refresh_token", result.RawRefreshToken, new CookieOptions
         {
             HttpOnly = true,
@@ -68,7 +80,8 @@ public class AuthController : ControllerBase
             allBranches = result.AllBranches,
             branchIds = result.BranchIds,
             permissions = result.Permissions,
-            isOwner = result.IsOwner
+            isOwner = result.IsOwner,
+            deviceId = result.DeviceId
         });
     }
 

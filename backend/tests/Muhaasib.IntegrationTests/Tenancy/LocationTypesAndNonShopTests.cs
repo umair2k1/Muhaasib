@@ -44,6 +44,7 @@ public class LocationTypesAndNonShopTests : IAsyncLifetime
             builder.UseSetting("ConnectionStrings:Reporting", _fixture.AppConnectionString);
         });
         _client = _factory.CreateClient();
+        _client.DefaultRequestHeaders.Add("X-Device-Id", "loc-types-device");
     }
 
     public async Task InitializeAsync()

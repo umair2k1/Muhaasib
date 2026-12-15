@@ -1478,6 +1478,290 @@ export class CustomersClient implements ICustomersClient {
     }
 }
 
+export interface IDevicesClient {
+    list(status?: string | null | undefined): Observable<DeviceDto[]>;
+    enroll(body: EnrollDeviceBody): Observable<DeviceEnrollmentResult>;
+    approve(id: string, body?: ApproveDeviceBody | undefined): Observable<DeviceDto>;
+    reject(id: string, body?: DeviceDecisionReasonBody | undefined): Observable<DeviceDto>;
+    revoke(id: string, body?: DeviceDecisionReasonBody | undefined): Observable<DeviceDto>;
+}
+
+@Injectable({
+    providedIn: 'root'
+})
+export class DevicesClient implements IDevicesClient {
+    private http: HttpClient;
+    private baseUrl: string;
+    protected jsonParseReviver: ((key: string, value: any) => any) | undefined = undefined;
+
+    constructor(@Inject(HttpClient) http: HttpClient, @Optional() @Inject(API_BASE_URL) baseUrl?: string) {
+        this.http = http;
+        this.baseUrl = baseUrl ?? "";
+    }
+
+    list(status?: string | null | undefined): Observable<DeviceDto[]> {
+        let url_ = this.baseUrl + "/api/devices?";
+        if (status !== undefined && status !== null)
+            url_ += "status=" + encodeURIComponent("" + status) + "&";
+        url_ = url_.replace(/[?&]$/, "");
+
+        let options_ : any = {
+            observe: "response",
+            responseType: "blob",
+            headers: new HttpHeaders({
+                "Accept": "application/json"
+            })
+        };
+
+        return this.http.request("get", url_, options_).pipe(_observableMergeMap((response_ : any) => {
+            return this.processList(response_);
+        })).pipe(_observableCatch((response_: any) => {
+            if (response_ instanceof HttpResponseBase) {
+                try {
+                    return this.processList(response_ as any);
+                } catch (e) {
+                    return _observableThrow(e) as any as Observable<DeviceDto[]>;
+                }
+            } else
+                return _observableThrow(response_) as any as Observable<DeviceDto[]>;
+        }));
+    }
+
+    protected processList(response: HttpResponseBase): Observable<DeviceDto[]> {
+        const status = response.status;
+        const responseBlob =
+            response instanceof HttpResponse ? response.body :
+            (response as any).error instanceof Blob ? (response as any).error : undefined;
+
+        let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
+        if (status === 200) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            let result200: any = null;
+            result200 = _responseText === "" ? null : JSON.parse(_responseText, this.jsonParseReviver) as DeviceDto[];
+            return _observableOf(result200);
+            }));
+        } else if (status !== 200 && status !== 204) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            return throwException("An unexpected server error occurred.", status, _responseText, _headers);
+            }));
+        }
+        return _observableOf(null as any);
+    }
+
+    enroll(body: EnrollDeviceBody): Observable<DeviceEnrollmentResult> {
+        let url_ = this.baseUrl + "/api/devices/enroll";
+        url_ = url_.replace(/[?&]$/, "");
+
+        const content_ = JSON.stringify(body);
+
+        let options_ : any = {
+            body: content_,
+            observe: "response",
+            responseType: "blob",
+            headers: new HttpHeaders({
+                "Content-Type": "application/json",
+                "Accept": "application/json"
+            })
+        };
+
+        return this.http.request("post", url_, options_).pipe(_observableMergeMap((response_ : any) => {
+            return this.processEnroll(response_);
+        })).pipe(_observableCatch((response_: any) => {
+            if (response_ instanceof HttpResponseBase) {
+                try {
+                    return this.processEnroll(response_ as any);
+                } catch (e) {
+                    return _observableThrow(e) as any as Observable<DeviceEnrollmentResult>;
+                }
+            } else
+                return _observableThrow(response_) as any as Observable<DeviceEnrollmentResult>;
+        }));
+    }
+
+    protected processEnroll(response: HttpResponseBase): Observable<DeviceEnrollmentResult> {
+        const status = response.status;
+        const responseBlob =
+            response instanceof HttpResponse ? response.body :
+            (response as any).error instanceof Blob ? (response as any).error : undefined;
+
+        let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
+        if (status === 200) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            let result200: any = null;
+            result200 = _responseText === "" ? null : JSON.parse(_responseText, this.jsonParseReviver) as DeviceEnrollmentResult;
+            return _observableOf(result200);
+            }));
+        } else if (status !== 200 && status !== 204) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            return throwException("An unexpected server error occurred.", status, _responseText, _headers);
+            }));
+        }
+        return _observableOf(null as any);
+    }
+
+    approve(id: string, body?: ApproveDeviceBody | undefined): Observable<DeviceDto> {
+        let url_ = this.baseUrl + "/api/devices/{id}/approve";
+        if (id === undefined || id === null)
+            throw new globalThis.Error("The parameter 'id' must be defined.");
+        url_ = url_.replace("{id}", encodeURIComponent("" + id));
+        url_ = url_.replace(/[?&]$/, "");
+
+        const content_ = JSON.stringify(body);
+
+        let options_ : any = {
+            body: content_,
+            observe: "response",
+            responseType: "blob",
+            headers: new HttpHeaders({
+                "Content-Type": "application/json",
+                "Accept": "application/json"
+            })
+        };
+
+        return this.http.request("post", url_, options_).pipe(_observableMergeMap((response_ : any) => {
+            return this.processApprove(response_);
+        })).pipe(_observableCatch((response_: any) => {
+            if (response_ instanceof HttpResponseBase) {
+                try {
+                    return this.processApprove(response_ as any);
+                } catch (e) {
+                    return _observableThrow(e) as any as Observable<DeviceDto>;
+                }
+            } else
+                return _observableThrow(response_) as any as Observable<DeviceDto>;
+        }));
+    }
+
+    protected processApprove(response: HttpResponseBase): Observable<DeviceDto> {
+        const status = response.status;
+        const responseBlob =
+            response instanceof HttpResponse ? response.body :
+            (response as any).error instanceof Blob ? (response as any).error : undefined;
+
+        let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
+        if (status === 200) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            let result200: any = null;
+            result200 = _responseText === "" ? null : JSON.parse(_responseText, this.jsonParseReviver) as DeviceDto;
+            return _observableOf(result200);
+            }));
+        } else if (status !== 200 && status !== 204) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            return throwException("An unexpected server error occurred.", status, _responseText, _headers);
+            }));
+        }
+        return _observableOf(null as any);
+    }
+
+    reject(id: string, body?: DeviceDecisionReasonBody | undefined): Observable<DeviceDto> {
+        let url_ = this.baseUrl + "/api/devices/{id}/reject";
+        if (id === undefined || id === null)
+            throw new globalThis.Error("The parameter 'id' must be defined.");
+        url_ = url_.replace("{id}", encodeURIComponent("" + id));
+        url_ = url_.replace(/[?&]$/, "");
+
+        const content_ = JSON.stringify(body);
+
+        let options_ : any = {
+            body: content_,
+            observe: "response",
+            responseType: "blob",
+            headers: new HttpHeaders({
+                "Content-Type": "application/json",
+                "Accept": "application/json"
+            })
+        };
+
+        return this.http.request("post", url_, options_).pipe(_observableMergeMap((response_ : any) => {
+            return this.processReject(response_);
+        })).pipe(_observableCatch((response_: any) => {
+            if (response_ instanceof HttpResponseBase) {
+                try {
+                    return this.processReject(response_ as any);
+                } catch (e) {
+                    return _observableThrow(e) as any as Observable<DeviceDto>;
+                }
+            } else
+                return _observableThrow(response_) as any as Observable<DeviceDto>;
+        }));
+    }
+
+    protected processReject(response: HttpResponseBase): Observable<DeviceDto> {
+        const status = response.status;
+        const responseBlob =
+            response instanceof HttpResponse ? response.body :
+            (response as any).error instanceof Blob ? (response as any).error : undefined;
+
+        let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
+        if (status === 200) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            let result200: any = null;
+            result200 = _responseText === "" ? null : JSON.parse(_responseText, this.jsonParseReviver) as DeviceDto;
+            return _observableOf(result200);
+            }));
+        } else if (status !== 200 && status !== 204) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            return throwException("An unexpected server error occurred.", status, _responseText, _headers);
+            }));
+        }
+        return _observableOf(null as any);
+    }
+
+    revoke(id: string, body?: DeviceDecisionReasonBody | undefined): Observable<DeviceDto> {
+        let url_ = this.baseUrl + "/api/devices/{id}/revoke";
+        if (id === undefined || id === null)
+            throw new globalThis.Error("The parameter 'id' must be defined.");
+        url_ = url_.replace("{id}", encodeURIComponent("" + id));
+        url_ = url_.replace(/[?&]$/, "");
+
+        const content_ = JSON.stringify(body);
+
+        let options_ : any = {
+            body: content_,
+            observe: "response",
+            responseType: "blob",
+            headers: new HttpHeaders({
+                "Content-Type": "application/json",
+                "Accept": "application/json"
+            })
+        };
+
+        return this.http.request("post", url_, options_).pipe(_observableMergeMap((response_ : any) => {
+            return this.processRevoke(response_);
+        })).pipe(_observableCatch((response_: any) => {
+            if (response_ instanceof HttpResponseBase) {
+                try {
+                    return this.processRevoke(response_ as any);
+                } catch (e) {
+                    return _observableThrow(e) as any as Observable<DeviceDto>;
+                }
+            } else
+                return _observableThrow(response_) as any as Observable<DeviceDto>;
+        }));
+    }
+
+    protected processRevoke(response: HttpResponseBase): Observable<DeviceDto> {
+        const status = response.status;
+        const responseBlob =
+            response instanceof HttpResponse ? response.body :
+            (response as any).error instanceof Blob ? (response as any).error : undefined;
+
+        let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
+        if (status === 200) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            let result200: any = null;
+            result200 = _responseText === "" ? null : JSON.parse(_responseText, this.jsonParseReviver) as DeviceDto;
+            return _observableOf(result200);
+            }));
+        } else if (status !== 200 && status !== 204) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            return throwException("An unexpected server error occurred.", status, _responseText, _headers);
+            }));
+        }
+        return _observableOf(null as any);
+    }
+}
+
 export interface IExpensesClient {
     create(command: CreateExpenseCommand): Observable<FileResponse>;
     list(from?: Date | null | undefined, to?: Date | null | undefined, category?: string | null | undefined, branchId?: string | null | undefined, page?: number | undefined, pageSize?: number | undefined): Observable<FileResponse>;
@@ -6055,6 +6339,9 @@ export interface LoginCommand {
     email?: string;
     password?: string;
     tenantId?: string;
+    deviceId?: string | undefined;
+    deviceName?: string | undefined;
+    platform?: string | undefined;
 }
 
 export interface ChangePasswordCommand {
@@ -6174,6 +6461,53 @@ export interface SaleSummaryDto {
     paymentMode?: string | undefined;
 }
 
+export interface DeviceDto {
+    id?: string;
+    deviceId?: string;
+    friendlyName?: string;
+    platform?: string;
+    status?: string;
+    requestedByUserId?: string;
+    requestedByDisplayName?: string | undefined;
+    enrolledAt?: Date;
+    approvedByUserId?: string | undefined;
+    approvedByDisplayName?: string | undefined;
+    approvedAt?: Date | undefined;
+    revokedByUserId?: string | undefined;
+    revokedByDisplayName?: string | undefined;
+    revokedAt?: Date | undefined;
+    revocationReason?: string | undefined;
+    rowVersion?: number;
+}
+
+export interface DeviceEnrollmentResult {
+    id?: string;
+    deviceId?: string;
+    friendlyName?: string;
+    platform?: string;
+    status?: string;
+    enrolledAt?: Date;
+}
+
+export interface EnrollDeviceBody {
+    email?: string;
+    password?: string;
+    friendlyName?: string | undefined;
+    platform?: string | undefined;
+    deviceId?: string | undefined;
+    tenantId?: string | undefined;
+}
+
+export interface ApproveDeviceBody {
+    friendlyName?: string | undefined;
+    expectedRowVersion?: number | undefined;
+}
+
+export interface DeviceDecisionReasonBody {
+    reason?: string | undefined;
+    expectedRowVersion?: number | undefined;
+}
+
 export interface CreateExpenseCommand {
     description?: string;
     amount?: number;
@@ -6287,6 +6621,7 @@ export interface TenantBackupDto {
     invoiceSequences?: any[] | undefined;
     inventoryTransfers?: any[] | undefined;
     importBatches?: any[] | undefined;
+    devices?: any[] | undefined;
 }
 
 export interface PosSearchResultDto {

@@ -2,6 +2,7 @@ import { Routes } from '@angular/router';
 import { ShellComponent } from './shared/shell/shell.component';
 import { authGuard } from './core/guards/auth.guard';
 import { onboardingGuard } from './core/guards/onboarding.guard';
+import { ownerGuard } from './core/guards/owner.guard';
 
 export const routes: Routes = [
   {
@@ -107,7 +108,12 @@ export const routes: Routes = [
           { path: 'branches', loadComponent: () => import('./features/admin/branches-admin.component').then(m => m.BranchesAdminComponent) },
           { path: 'users', loadComponent: () => import('./features/admin/users-admin.component').then(m => m.UsersAdminComponent) },
           { path: 'roles', loadComponent: () => import('./features/admin/roles-admin.component').then(m => m.RolesAdminComponent) },
-          { path: 'approvals', loadComponent: () => import('./features/admin/approvals-admin.component').then(m => m.ApprovalsAdminComponent) }
+          { path: 'approvals', loadComponent: () => import('./features/admin/approvals-admin.component').then(m => m.ApprovalsAdminComponent) },
+          {
+            path: 'devices',
+            loadComponent: () => import('./features/admin/devices-admin.component').then(m => m.DevicesAdminComponent),
+            canActivate: [ownerGuard]
+          }
         ]
       },
     ]
