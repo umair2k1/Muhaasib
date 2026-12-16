@@ -279,6 +279,13 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions
     Predicate = check => check.Tags.Contains("ready")
 }).AllowAnonymous();
 
+// Export OpenAPI spec without touching PostgreSQL/Hangfire/background services.
+if (args.Contains("--export-openapi-and-exit"))
+{
+    Environment.ExitCode = await Program.ExportOpenApiAsync(args, app.Services);
+    return;
+}
+
 // Recurring Jobs (P-905, P-906)
 app.UseHangfireConfiguration();
 
@@ -295,6 +302,35 @@ app.Run();
 
 public partial class Program
 {
+    public static async Task<int> ExportOpenApiAsync(string[] args, IServiceProvider services)
+    {
+        string? outputPath = null;
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--output-path" && i + 1 < args.Length)
+                outputPath = args[++i];
+        }
+
+        if (string.IsNullOrWhiteSpace(outputPath))
+        {
+            Console.Error.WriteLine("--output-path is required.");
+            return 1;
+        }
+
+        using var scope = services.CreateScope();
+        var generator = scope.ServiceProvider.GetRequiredService<NSwag.Generation.IOpenApiDocumentGenerator>();
+        var document = await generator.GenerateAsync("v1");
+        var json = document.ToJson().Replace("\r\n", "\n", StringComparison.Ordinal);
+
+        var dir = Path.GetDirectoryName(outputPath);
+        if (!string.IsNullOrEmpty(dir))
+            Directory.CreateDirectory(dir);
+
+        await File.WriteAllTextAsync(outputPath, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        Console.WriteLine($"Exported OpenAPI specification to {outputPath}");
+        return 0;
+    }
+
     public static async Task<int> ExecuteCliModeAsync(string[] args, IServiceProvider services)
     {
         string backupPath = "restore-drill-backup.json";

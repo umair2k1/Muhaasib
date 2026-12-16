@@ -5,6 +5,7 @@ on:
     branches: ["main"]
   pull_request:
     branches: ["**"]
+  workflow_dispatch: {}
 
 jobs:
   backend-build-test:
@@ -20,6 +21,10 @@ jobs:
         run: dotnet restore Muhaasib.sln
       - name: Build
         run: dotnet build Muhaasib.sln --no-restore -c Release
+      - name: Check OpenAPI spec drift
+        run: |
+          dotnet run --no-build --no-launch-profile -c Release --project backend/src/Muhaasib.Api -- --export-openapi-and-exit --output-path frontend/src/app/core/api/openapi.json
+          git diff --exit-code frontend/src/app/core/api/openapi.json
       - name: Unit tests (Domain)
         run: dotnet test backend/tests/Muhaasib.Domain.Tests --no-build -c Release --logger "trx;LogFileName=domain-tests.trx"
       - name: Upload test results
@@ -29,7 +34,9 @@ jobs:
           name: domain-test-results
           path: "**/domain-tests.trx"
 
+  # Deferred to Phase 7 (requirements.md §1, §25); run manually via workflow_dispatch when needed.
   frontend-build:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -84,7 +91,9 @@ jobs:
           name: integration-test-results
           path: "**/*-tests.trx"
 
+  # Deferred to Phase 7 (requirements.md §1, §25); run manually via workflow_dispatch when needed.
   e2e-tests:
+    if: ${{ success() && github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     needs: [backend-integration-tests, frontend-build]
     steps:

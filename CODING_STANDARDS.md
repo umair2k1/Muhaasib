@@ -78,7 +78,7 @@ This document defines the engineering rules for the backend (ASP.NET Core + Post
 - **Token version cache eviction:** Whenever user auth state changes (`user.BumpTokenVersion()` or `user.Deactivate()`), immediately evict `_cache.Remove($"token_version:{userId}")` alongside persisting the DB update so revocations take effect without waiting for the 30-second TTL.
 
 ### 3.4 API, Middleware, Security & Observability
-- **API-first contract:** Maintain a versioned OpenAPI spec (`/api/v1/...`) and regenerate client DTOs whenever contracts change.
+- **API-first contract:** Maintain a versioned OpenAPI spec (`/api/v1/...`, `frontend/src/app/core/api/openapi.json`) exported via `backend/src/Muhaasib.Api/generate-client.sh` whenever contracts change. Angular TypeScript client regeneration (`generated-client.ts`) and `frontend/` UI work remain dormant until Phase 7 (`--with-frontend`).
 - **Branch context enforcement:** `BranchContextMiddleware` enforces an explicit branch context (`X-Branch-Id` header or user's default branch in `user_branches`) for authenticated HTTP mutations (`POST`, `PUT`, `PATCH`, `DELETE`), excluding `/api/auth/*`.
 - **Live authorization:** Enforce permissions and device validity on the backend on every request via `LiveDbPermissionBehavior` and `TokenVersionBehavior`. Never rely on UI hiding or stale JWT claims for security.
 - **Anti-enumeration responses:** Credential failures (wrong password, unknown email, inactive user) must return identical generic `401` responses with code `"invalid_credentials"` and title `"Invalid email or password."`.
@@ -123,8 +123,9 @@ This document defines the engineering rules for the backend (ASP.NET Core + Post
 
 ## 6. Git & Code Review Hygiene
 
+- **Phase 1–6 client scope (`requirements.md` §1, §25):** `frontend/` is dormant until Phase 7. During Phases 1–6, do **not** implement Angular UI features, edit `frontend/` source/tests, run Vitest/Playwright, or regenerate `generated-client.ts` (export `openapi.json` only).
 - **Small, vertical PRs/commits:** One feature slice or refactor per commit (e.g., `feat(savings): add deposit and redemption ledger endpoints`).
 - **Definition of Done before claiming completion:**
-  - Backend: `dotnet build Muhaasib.sln` (zero code warnings) and `dotnet test Muhaasib.sln` pass.
+  - Backend: `dotnet build Muhaasib.sln` (zero code warnings) and `dotnet test Muhaasib.sln` pass (plus `openapi.json` spec drift clean).
   - Android: `./gradlew testDebugUnitTest` and lint/compile checks pass.
   - No invariant from `requirements.md` Section 23 is violated.

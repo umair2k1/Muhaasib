@@ -24,7 +24,7 @@ Verify every item below before running `python3 tools/muhaasib_dev.py verify <N>
 - In SQL migration string truncation matching FluentValidation `MaximumLength(N)`, budget UTF-16 code units (`4`-byte UTF-8 chars count as 2 units), not PostgreSQL character count.
 - Append-only ledger tables revoke `UPDATE, DELETE, TRUNCATE` from `storeos_app` via `deploy/db/post-migrate.sql` (and a new migration when adding new append-only tables).
 - Whenever adding/altering tenant tables or FKs, update `deploy/db/post-migrate.sql` (`delete_tenant_data_for_restore`), migration `Up`/`Down`, and backup `Export`/`Import` handlers in lockstep (preserving FK delete order), pre-validate all backup `TenantId`s and intra-tenant FKs before deletion, and test full roundtrip restore after live transactions.
-- Regenerate OpenAPI & TypeScript client (`backend/src/Muhaasib.Api/generate-client.sh`) whenever API contracts or DTOs change.
+- Export OpenAPI spec (`backend/src/Muhaasib.Api/generate-client.sh`) whenever API contracts or DTOs change; TypeScript client regeneration (`generated-client.ts`) and Angular UI changes are deferred to Phase 7 (`--with-frontend`).
 
 ## 4. Code Craftsmanship & Testing
 - Extract shared helpers rather than duplicating logic; keep methods single-purpose with shallow nesting and early returns.

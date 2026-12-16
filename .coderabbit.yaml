@@ -15,6 +15,7 @@ reviews:
   path_filters:
     - "!**/*.Designer.cs"
     - "!**/Migrations/*ModelSnapshot.cs"
+    - "!frontend/**"
     - "!frontend/src/app/core/api/generated-client.ts"
     - "!frontend/src/app/core/api/openapi.json"
     - "!**/*.lock"
@@ -30,10 +31,6 @@ reviews:
         Do not raise hypothetical deployment-skew or binary-rollback findings (e.g., running an older binary
         against newer migrations or additive `SchemaVersion: "2.0"` backup fields), and do not request changes
         for pre-existing callers outside the PR scope unless directly regressed.
-    - path: "frontend/**"
-      instructions: |
-        Focus on Angular standalone component correctness, reactive state, retry-safe `Idempotency-Key`
-        handling on mutated endpoints, and real defects introduced in this PR. Ignore generated API files.
 
   auto_review:
     enabled: true
