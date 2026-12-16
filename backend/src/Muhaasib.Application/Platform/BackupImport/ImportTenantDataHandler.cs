@@ -5,6 +5,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.Platform.BackupExport;
+using Muhaasib.Application.Security;
 using Muhaasib.Domain.Approvals;
 using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Customers;
@@ -108,11 +109,17 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             try
             {
-                encryptionKeyEntities.Add(TenantEncryptionKey.Rehydrate(
+                var entity = TenantEncryptionKey.Rehydrate(
                     ek.Id, ek.TenantId, ek.KeyVersion, ek.Algorithm, ek.Status, ek.MasterKeyId,
                     ek.KeyFingerprint, ek.ServerWrappedKey, ek.RecoveryWrappedKey, ek.RecoveryKdfSalt, ek.RecoveryKdfParams,
                     ek.CreatedByUserId, ek.CreatedByDeviceId, ek.CreatedAt,
-                    ek.RotatedByUserId, ek.RotatedAt, ek.RevokedByUserId, ek.RevokedAt, ek.RevocationReason));
+                    ek.RotatedByUserId, ek.RotatedAt, ek.RevokedByUserId, ek.RevokedAt, ek.RevocationReason);
+                if (entity.HasRecoveryWrapping
+                    && !RecoveryKdfProfileValidator.TryParse(entity.RecoveryKdfSalt, entity.RecoveryKdfParams, out _, out _))
+                {
+                    return new ImportResultDto(false, new(), "invalid_encryption_key_record: Recovery KDF parameters are invalid or exceed supported bounds.");
+                }
+                encryptionKeyEntities.Add(entity);
             }
             catch (DomainValidationException ex)
             {
@@ -315,6 +322,35 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
 
         // 2. Lift RLS branch restriction for this transaction while keeping tenant_id strictly pinned
         await _db.ExecuteRawSqlAsync("SET LOCAL app.all_branches = 'true'", Array.Empty<object>(), ct);
+
+        var hasExplicitEncryptionKeys = request.Backup.TenantEncryptionKeys is not null;
+        var liveEncryptionKeyStates = await _db.Set<TenantEncryptionKey>().IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(k => k.TenantId == tenantId)
+            .Select(k => new { k.KeyVersion, k.Status })
+            .ToListAsync(ct);
+
+        if (!hasExplicitEncryptionKeys && liveEncryptionKeyStates.Count > 0)
+        {
+            return new ImportResultDto(
+                false,
+                new(),
+                "encryption_keys_missing_from_backup: Backup omits tenant encryption keys while the target business has existing keys.");
+        }
+
+        var liveRevokedVersions = liveEncryptionKeyStates
+            .Where(k => k.Status == EncryptionKeyStatus.Revoked)
+            .Select(k => k.KeyVersion)
+            .ToHashSet();
+
+        if (liveRevokedVersions.Count > 0
+            && encryptionKeyEntities.Any(k => liveRevokedVersions.Contains(k.KeyVersion) && k.Status != EncryptionKeyStatus.Revoked))
+        {
+            return new ImportResultDto(
+                false,
+                new(),
+                "encryption_key_revocation_rollback_not_allowed: Backup snapshot would reactivate an encryption key version already revoked on this business.");
+        }
 
         // Capture existing device identifiers before delete_tenant_data_for_restore removes them so
         // in-memory authorization caches for both removed and restored devices invalidate post-commit.

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Platform;
+using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Security;
 
 namespace Muhaasib.Application.Security;
@@ -88,9 +89,20 @@ internal static class KeyLifecycleHelper
         }
     }
 
-    public static async Task<int> GetMaxKeyVersionAsync(IAppDbContext db, Guid tenantId, CancellationToken ct) =>
-        await db.Set<TenantEncryptionKey>()
+    public static async Task<int> GetNextKeyVersionAsync(IAppDbContext db, Guid tenantId, CancellationToken ct)
+    {
+        var maxVersion = await db.Set<TenantEncryptionKey>()
             .Where(k => k.TenantId == tenantId)
             .Select(k => (int?)k.KeyVersion)
             .MaxAsync(ct) ?? 0;
+
+        if (maxVersion >= TenantEncryptionKey.MaxKeyVersion)
+        {
+            throw new DomainValidationException(
+                "encryption_key_version_exhausted",
+                $"Maximum encryption key version ({TenantEncryptionKey.MaxKeyVersion}) has been reached for this tenant.");
+        }
+
+        return checked(maxVersion + 1);
+    }
 }

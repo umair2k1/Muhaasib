@@ -36,13 +36,14 @@ public class RotateTenantKeyHandler : IRequestHandler<RotateTenantKeyCommand, Te
         var currentActive = await _db.Set<TenantEncryptionKey>()
             .FirstOrDefaultAsync(k => k.TenantId == _scope.TenantId && k.Status == EncryptionKeyStatus.Active, ct);
 
+        var nextVersion = await KeyLifecycleHelper.GetNextKeyVersionAsync(_db, _scope.TenantId, ct);
+
         var auditAction = currentActive is null ? "encryption_key.initialized" : "encryption_key.rotated";
         if (currentActive is not null)
         {
             currentActive.RotateOut(_scope.UserId, _clock.UtcNow);
         }
 
-        var maxVersion = await KeyLifecycleHelper.GetMaxKeyVersionAsync(_db, _scope.TenantId, ct);
         var nextKey = await KeyLifecycleHelper.CreateNextActiveKeyAsync(
             _db,
             _crypto,
@@ -50,7 +51,7 @@ public class RotateTenantKeyHandler : IRequestHandler<RotateTenantKeyCommand, Te
             _clientContext,
             _clock,
             _audit,
-            maxVersion + 1,
+            nextVersion,
             request.RecoveryPassphrase,
             auditAction,
             request.Reason,

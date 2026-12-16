@@ -16,6 +16,7 @@ public class TenantEncryptionKey
     public const int MaxKdfParamsLength = 256;
     public const int MaxDeviceIdLength = 128;
     public const int MaxReasonLength = 500;
+    public const int MaxKeyVersion = int.MaxValue - 1;
     public const string DefaultAlgorithm = "AES-256-GCM";
 
     public Guid Id { get; private set; }
@@ -62,8 +63,8 @@ public class TenantEncryptionKey
     {
         if (tenantId == Guid.Empty)
             throw new ArgumentException("TenantId is required.", nameof(tenantId));
-        if (keyVersion < 1)
-            throw new DomainValidationException("invalid_encryption_key_record", "KeyVersion must be >= 1.");
+        if (keyVersion < 1 || keyVersion > MaxKeyVersion)
+            throw new DomainValidationException("encryption_key_version_exhausted", $"KeyVersion must be between 1 and {MaxKeyVersion}.");
         if (createdByUserId == Guid.Empty)
             throw new ArgumentException("CreatedByUserId is required.", nameof(createdByUserId));
 
@@ -78,7 +79,7 @@ public class TenantEncryptionKey
             KeyFingerprint = NormalizeRequired(keyFingerprint, MaxFingerprintLength, "KeyFingerprint"),
             ServerWrappedKey = NormalizeRequired(serverWrappedKey, MaxWrappedKeyLength, "ServerWrappedKey"),
             CreatedByUserId = createdByUserId,
-            CreatedByDeviceId = NormalizeOptional(createdByDeviceId, MaxDeviceIdLength),
+            CreatedByDeviceId = NormalizeOptional(createdByDeviceId, MaxDeviceIdLength, "CreatedByDeviceId"),
             CreatedAt = createdAt
         };
 
@@ -115,19 +116,29 @@ public class TenantEncryptionKey
             throw new DomainValidationException("invalid_encryption_key_record", "Key Id is required.");
         if (tenantId == Guid.Empty)
             throw new DomainValidationException("invalid_encryption_key_record", "TenantId is required.");
-        if (keyVersion < 1)
-            throw new DomainValidationException("invalid_encryption_key_record", "KeyVersion must be >= 1.");
+        if (keyVersion < 1 || keyVersion > MaxKeyVersion)
+            throw new DomainValidationException("encryption_key_version_exhausted", $"KeyVersion must be between 1 and {MaxKeyVersion}.");
         if (!EncryptionKeyStatus.TryNormalize(status, out var canonicalStatus))
             throw new DomainValidationException("invalid_encryption_key_record", $"Invalid encryption key status '{status}'.");
         if (createdByUserId == Guid.Empty)
             throw new DomainValidationException("invalid_encryption_key_record", "CreatedByUserId is required.");
 
-        if (canonicalStatus == EncryptionKeyStatus.Active && (rotatedAt.HasValue || revokedAt.HasValue))
-            throw new DomainValidationException("invalid_encryption_key_record", "Active keys cannot carry rotation or revocation timestamps.");
-        if (canonicalStatus == EncryptionKeyStatus.Rotated && (!rotatedByUserId.HasValue || !rotatedAt.HasValue || revokedAt.HasValue))
+        if (canonicalStatus == EncryptionKeyStatus.Active
+            && (rotatedByUserId.HasValue || rotatedAt.HasValue || revokedByUserId.HasValue || revokedAt.HasValue))
+        {
+            throw new DomainValidationException("invalid_encryption_key_record", "Active keys cannot retain rotation or revocation actor or timestamp evidence.");
+        }
+        if (canonicalStatus == EncryptionKeyStatus.Rotated
+            && (!rotatedByUserId.HasValue || rotatedByUserId.Value == Guid.Empty || !rotatedAt.HasValue
+                || revokedByUserId.HasValue || revokedAt.HasValue))
+        {
             throw new DomainValidationException("invalid_encryption_key_record", "Rotated keys must retain rotation actor and timestamp without revocation evidence.");
-        if (canonicalStatus == EncryptionKeyStatus.Revoked && (!revokedByUserId.HasValue || !revokedAt.HasValue))
+        }
+        if (canonicalStatus == EncryptionKeyStatus.Revoked
+            && (!revokedByUserId.HasValue || revokedByUserId.Value == Guid.Empty || !revokedAt.HasValue))
+        {
             throw new DomainValidationException("invalid_encryption_key_record", "Revoked keys must retain revocation actor and timestamp.");
+        }
 
         var entity = new TenantEncryptionKey
         {
@@ -140,18 +151,18 @@ public class TenantEncryptionKey
             KeyFingerprint = NormalizeRequired(keyFingerprint, MaxFingerprintLength, "KeyFingerprint"),
             ServerWrappedKey = NormalizeRequired(serverWrappedKey, MaxWrappedKeyLength, "ServerWrappedKey"),
             CreatedByUserId = createdByUserId,
-            CreatedByDeviceId = NormalizeOptional(createdByDeviceId, MaxDeviceIdLength),
+            CreatedByDeviceId = NormalizeOptional(createdByDeviceId, MaxDeviceIdLength, "CreatedByDeviceId"),
             CreatedAt = createdAt,
             RotatedByUserId = rotatedByUserId,
             RotatedAt = rotatedAt,
             RevokedByUserId = revokedByUserId,
             RevokedAt = revokedAt,
-            RevocationReason = NormalizeOptional(revocationReason, MaxReasonLength)
+            RevocationReason = NormalizeOptional(revocationReason, MaxReasonLength, "RevocationReason")
         };
 
         if (recoveryWrappedKey is not null || recoveryKdfSalt is not null || recoveryKdfParams is not null)
         {
-            entity.SetRecoveryWrapping(recoveryWrappedKey, recoveryKdfSalt, recoveryKdfParams);
+            entity.AssignRecoveryWrapping(recoveryWrappedKey, recoveryKdfSalt, recoveryKdfParams);
         }
 
         return entity;
@@ -175,13 +186,14 @@ public class TenantEncryptionKey
     {
         if (actorUserId == Guid.Empty)
             throw new ArgumentException("ActorUserId is required.", nameof(actorUserId));
+        var normalizedReason = NormalizeOptional(reason, MaxReasonLength, "RevocationReason");
         if (Status == EncryptionKeyStatus.Revoked)
             throw new DomainValidationException("encryption_key_already_revoked", "This encryption key version is already revoked.");
 
         Status = EncryptionKeyStatus.Revoked;
         RevokedByUserId = actorUserId;
         RevokedAt = revokedAt;
-        RevocationReason = NormalizeOptional(reason, MaxReasonLength);
+        RevocationReason = normalizedReason;
     }
 
     public void SetRecoveryWrapping(string? wrappedKey, string? salt, string? kdfParams)
@@ -189,6 +201,11 @@ public class TenantEncryptionKey
         if (Status == EncryptionKeyStatus.Revoked)
             throw new DomainValidationException("encryption_key_revoked", "Cannot configure recovery wrapping on a revoked key version.");
 
+        AssignRecoveryWrapping(wrappedKey, salt, kdfParams);
+    }
+
+    private void AssignRecoveryWrapping(string? wrappedKey, string? salt, string? kdfParams)
+    {
         if (string.IsNullOrWhiteSpace(wrappedKey) || string.IsNullOrWhiteSpace(salt) || string.IsNullOrWhiteSpace(kdfParams))
             throw new DomainValidationException("invalid_encryption_key_record", "Recovery wrapped key, salt, and KDF parameters must all be provided together.");
 
@@ -216,6 +233,8 @@ public class TenantEncryptionKey
     {
         if (string.IsNullOrWhiteSpace(value))
             throw new DomainValidationException("invalid_encryption_key_record", $"{field} is required.");
+        if (value.Contains('\0'))
+            throw new DomainValidationException("invalid_encryption_key_record", $"{field} cannot contain NUL characters.");
 
         var trimmed = value.Trim();
         if (trimmed.Length > maxLength)
@@ -224,10 +243,12 @@ public class TenantEncryptionKey
         return trimmed;
     }
 
-    private static string? NormalizeOptional(string? value, int maxLength)
+    private static string? NormalizeOptional(string? value, int maxLength, string field)
     {
         if (string.IsNullOrWhiteSpace(value))
             return null;
+        if (value.Contains('\0'))
+            throw new DomainValidationException("invalid_encryption_key_record", $"{field} cannot contain NUL characters.");
 
         var trimmed = value.Trim();
         return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];

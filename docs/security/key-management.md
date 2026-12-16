@@ -45,45 +45,56 @@ Muhaasib uses a **hybrid encryption architecture** — explicitly **not** blanke
 - **Offline Owner Recovery Card:** The Owner writes down or prints the Recovery Passphrase / 256-bit recovery code in a sealed physical safe or offline password manager. It is never stored in plaintext on the server, in `audit_log`, or in structured logs.
 - **Verification without exposure:** Owners can verify that their stored offline Recovery Passphrase still unwraps the active key at any time via `POST /api/security/keys/recovery/verify` (verified by `KeyFingerprint` match without returning key bytes).
 
-### 3.3 Key Backup & Backup Distribution (`#32`)
+### 3.3 Key Backup & Backup Distribution (Envelope Crypto Implemented; Automated Scheduled Encryption Pending `#32`)
 1. **Server Master Key backup:** Store an offline copy of `Encryption:MasterKey` and `Encryption:MasterKeyId` in two separate sealed locations (business owner safe + technical operator vault) so a host rebuild can unwrap historical server-side secrets.
-2. **Encrypted business backups (`EncryptedEnvelope`):**
-   - Backup JSON payloads (`TenantBackupDto`, including `TenantEncryptionKeys` metadata/wrapped rows) are encrypted with a fresh `PayloadDek` via `IHybridEncryptionService.EncryptPayload(...)`.
-   - Every `EncryptedEnvelope` embeds both `serverWrappedPayloadKey` (unwrappable with `TenantEncryptionKey` + `Encryption:MasterKey`) and `recoveryWrappedTenantKey` + `recoveryKdfSalt` + `recoveryKdfParams` (unwrappable offline with **only** the Owner Recovery Passphrase).
-   - Distributed encrypted backups delivered to owners' devices (`#32`) therefore remain recoverable even if the cloud server and `Encryption:MasterKey` are completely destroyed.
+2. **Current export behavior vs. `#32` encrypted backups:**
+   - **Current baseline (`ExportTenantDataHandler`):** `POST /api/tenant/export` and `--export-backup-and-exit` currently serialize `TenantBackupDto` as **plaintext JSON** (including wrapped `TenantEncryptionKeys` metadata and password hashes) and upload JSON to `muhaasib-backups`. Until `#32` wires automated encrypted backup scheduling and distribution, operators must treat exported JSON backup files and S3 backup buckets as sensitive plaintext archives (encrypted storage/transport, strict access control, no unencrypted sharing) and retain the matching `Encryption:MasterKey` / `PreviousMasterKeys` entries needed to open wrapped key records.
+   - **Target encrypted envelope format (`EncryptedEnvelope` via `IHybridEncryptionService.EncryptPayload`):** Implemented and verified in recovery rehearsal tests; `#32` will wire scheduled Hangfire jobs to emit and distribute `EncryptedEnvelope` artifacts instead of plaintext JSON. Every `EncryptedEnvelope` embeds both `serverWrappedPayloadKey` (unwrappable with `TenantEncryptionKey` + `Encryption:MasterKey`) and `recoveryWrappedTenantKey` + `recoveryKdfSalt` + `recoveryKdfParams` (unwrappable offline with **only** the Owner Recovery Passphrase), so distributed encrypted backups remain recoverable even if the cloud server and `Encryption:MasterKey` are completely destroyed.
 
 ### 3.4 Owner Key-Recovery Procedure (Disaster Recovery)
 Use this procedure when an owner loses all enrolled devices, replaces a server, or loses `Encryption:MasterKey`:
 1. **Isolate compromised device (if lost/stolen):** From another authorized owner device (or after recovery), revoke the lost device via `POST /api/devices/{id}/revoke` (`#13`), blocking future API access and refresh tokens.
-2. **Locate encrypted backup & Owner Recovery Passphrase:** Retrieve the latest distributed `EncryptedEnvelope` from another owner device or S3 backup archive (`muhaasib-backups`), plus the offline Owner Recovery Passphrase.
-3. **Unwrap & decrypt offline / on clean host:** Call `IHybridEncryptionService.DecryptPayloadWithRecoveryPassphrase(envelope, recoveryPassphrase)`.
-   - Derives the Argon2id Recovery KEK from `recoveryKdfSalt` and `recoveryKdfParams` (requiring zero server `Encryption:MasterKey`).
-   - Unwraps `TenantKey`, unwraps `PayloadDek`, authenticates AES-256-GCM AAD (`tenantId|keyVersion|payloadKind|envelopeVersion`), and recovers the `TenantBackupDto` JSON.
-4. **Restore into clean/target PostgreSQL instance:** Run `ImportTenantDataHandler` (`POST /api/tenant/import` or `--import-backup-and-exit`), which validates `SchemaVersion`, `TenantId`, and all intra-tenant foreign keys before replacing tenant state inside a repeatable-read transaction.
+2. **Locate encrypted envelope & Owner Recovery Passphrase:** Retrieve the `EncryptedEnvelope` JSON file (`<envelope.json>`) plus the offline Owner Recovery Passphrase.
+3. **Unwrap & decrypt offline / on a clean host via the operator CLI:**
+   ```bash
+   MUHAASIB_RECOVERY_PASSPHRASE="<owner-recovery-passphrase>" \
+     dotnet run --project backend/src/Muhaasib.Api -- \
+       --decrypt-envelope-and-exit \
+       --envelope-path /path/to/envelope.json \
+       --output-path /path/to/recovered-backup.json
+   ```
+   - Runs completely offline without database connectivity or `Encryption:MasterKey`.
+   - Derives the Argon2id Recovery KEK from `recoveryKdfSalt` and `recoveryKdfParams` (bounded to supported Argon2id profiles), unwraps `TenantKey` and `PayloadDek`, verifies AES-256-GCM AAD (`tenantId|keyVersion|payloadKind|envelopeVersion`), and writes the decrypted `TenantBackupDto` JSON to `--output-path`.
+4. **Restore into clean/target PostgreSQL instance:** Run `ImportTenantDataHandler` (`POST /api/tenant/import` with `Idempotency-Key`, or `--import-backup-and-exit --backup-path /path/to/recovered-backup.json`), which validates `SchemaVersion`, `TenantId`, KDF profile bounds, and all intra-tenant foreign keys before replacing tenant state inside a repeatable-read transaction.
 5. **Post-recovery hardening:**
    - Enroll and approve the replacement device (`#13`).
    - Review `/admin/devices` and `/admin/users`; revoke any lost device and change passwords of affected accounts.
-   - Rotate the tenant encryption key (`POST /api/security/keys/rotate`) with a fresh Owner Recovery Passphrase and revoke the prior key version if compromise was suspected (`POST /api/security/keys/{version}/revoke`).
+   - Rotate the tenant encryption key (`POST /api/security/keys/rotate` with `recoveryPassphrase`) and revoke the prior key version if compromise was suspected (`POST /api/security/keys/{version}/revoke` with `replacementRecoveryPassphrase`), then verify via `POST /api/security/keys/recovery/verify`.
 
 ### 3.5 Rotation
 - **Tenant Encryption Key (`TenantEncryptionKey`):**
   - Recommended cadence: every **180 days** or immediately after any suspected compromise / personnel offboarding.
-  - Execute `POST /api/security/keys/rotate` (Owner-only, online-only, idempotent).
+  - Execute `POST /api/security/keys/rotate` (Owner-only, online-only, idempotent), supplying `recoveryPassphrase` in the request body so the new active key version retains offline recovery wrapping (if omitted, follow immediately with `POST /api/security/keys/recovery`), and confirm with `POST /api/security/keys/recovery/verify`.
   - Transitions the current `Active` key version (`vN`) to `Rotated` and creates `vN+1` as `Active` (enforced by unique partial index `ux_tenant_encryption_keys_one_active`).
   - **Zero-downtime decryption:** Historical backups and S3 attachments (`#27`) tagged with `KeyVersion = vN` continue to decrypt while `vN` is `Rotated`; all new exports and uploads use `vN+1`.
 - **Server Master Key (`Encryption:MasterKey`):**
-  - Move the retiring master key into `Encryption:PreviousMasterKeys:<oldMasterKeyId>`, set the new `Encryption:MasterKeyId` and `Encryption:MasterKey`, re-wrap active/rotated `tenant_encryption_keys` rows via `TenantEncryptionKey.RewrapServerKey(...)`, and remove the retired key from `PreviousMasterKeys` once all rows reference the new `MasterKeyId`.
+  - Move the retiring master key into `Encryption:PreviousMasterKeys:<oldMasterKeyId>`, set the new `Encryption:MasterKeyId` and `Encryption:MasterKey`, and run the operator re-wrap command to re-wrap every non-revoked `tenant_encryption_keys` row under the new active master key:
+    ```bash
+    STOREOS_MIGRATIONS_CONNECTION="<owner-connection-string>" \
+      dotnet run --project backend/src/Muhaasib.Api -- --rewrap-master-key-and-exit
+    ```
+  - Verify `GET /api/security/keys` shows every non-revoked key version updated to the new `masterKeyId` before removing the retired key from `Encryption:PreviousMasterKeys`.
 - **JWT Signing Key (`Jwt:SigningKey`):**
   - Recommended cadence: every **90–180 days**. Rotate during a maintenance window or bump `users.token_version` + revoke active refresh tokens so clients re-authenticate cleanly.
 - **Android Local Keys (`#16`):**
   - Rotate SQLCipher / local backup DEKs by re-wrapping under a new Keystore alias on OS security-patch upgrades or user credential reset.
 
 ### 3.6 Revocation & Compromise Handling
-1. **Compromised device:** Immediately call `POST /api/devices/{id}/revoke` (`#13`) from another approved owner device, then rotate affected user passwords and call `POST /api/security/keys/{version}/revoke` on any key version exposed to that device.
+1. **Compromised device:** Immediately call `POST /api/devices/{id}/revoke` (`#13`) from another approved owner device, then rotate affected user passwords and call `POST /api/security/keys/{version}/revoke` (supplying `replacementRecoveryPassphrase` when revoking the `Active` key) on any key version exposed to that device, followed by `POST /api/security/keys/recovery/verify` on the replacement key.
 2. **Key version revocation (`POST /api/security/keys/{version}/revoke`):**
    - Marks `vN` as `Revoked` with actor, UTC timestamp, and `RevocationReason` (audited via `encryption_key.revoked`).
-   - If `vN` was `Active`, atomically issues `vN+1` as the new `Active` key so ongoing business operations are never deadlocked.
-   - Server-side active decryption (`TenantEncryptionKey.EnsureUsableForServerDecryption()`) rejects `Revoked` key versions with `422 encryption_key_revoked`. Emergency recovery of historical backups using an offline Owner Recovery Passphrase remains possible on distributed envelopes, subject to explicit owner audit.
+   - If `vN` was `Active`, atomically issues `vN+1` as the new `Active` key (wrapped with `replacementRecoveryPassphrase` when supplied) so ongoing business operations are never deadlocked.
+   - Server-side active decryption (`TenantEncryptionKey.EnsureUsableForServerDecryption()`) rejects `Revoked` key versions with `422 encryption_key_revoked`. Restoring older snapshots onto a live database where a key version has already been revoked is rejected (`409 encryption_key_revocation_rollback_not_allowed`). Emergency recovery of historical backups using an offline Owner Recovery Passphrase remains possible on distributed envelopes, subject to explicit owner audit.
 3. **Retention Caveat (§18.2 / §18.3):**
    > Revocation immediately blocks future server API access, sync, and server-side decryption under revoked keys, and excludes revoked devices from future key/backup distribution. **Revocation cannot delete local databases, cached documents, or exported backups already copied onto a lost or compromised device prior to revocation.**
 

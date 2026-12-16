@@ -41,6 +41,9 @@ public class RevokeTenantKeyHandler : IRequestHandler<RevokeTenantKeyCommand, Re
             throw new DomainException("encryption_key_not_found", $"Encryption key version {request.KeyVersion} was not found.");
 
         var wasActive = target.Status == EncryptionKeyStatus.Active;
+        int? replacementVersion = wasActive
+            ? await KeyLifecycleHelper.GetNextKeyVersionAsync(_db, _scope.TenantId, ct)
+            : null;
         target.Revoke(_scope.UserId, _clock.UtcNow, request.Reason);
 
         await _audit.WriteAsync(
@@ -58,9 +61,8 @@ public class RevokeTenantKeyHandler : IRequestHandler<RevokeTenantKeyCommand, Re
             ct: ct);
 
         TenantEncryptionKey? replacement = null;
-        if (wasActive)
+        if (replacementVersion.HasValue)
         {
-            var maxVersion = await KeyLifecycleHelper.GetMaxKeyVersionAsync(_db, _scope.TenantId, ct);
             replacement = await KeyLifecycleHelper.CreateNextActiveKeyAsync(
                 _db,
                 _crypto,
@@ -68,7 +70,7 @@ public class RevokeTenantKeyHandler : IRequestHandler<RevokeTenantKeyCommand, Re
                 _clientContext,
                 _clock,
                 _audit,
-                maxVersion + 1,
+                replacementVersion.Value,
                 request.ReplacementRecoveryPassphrase,
                 "encryption_key.rotated",
                 $"Replacement issued after revoking key version {target.KeyVersion}",

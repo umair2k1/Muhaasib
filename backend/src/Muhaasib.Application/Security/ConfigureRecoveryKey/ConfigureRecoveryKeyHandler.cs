@@ -38,7 +38,7 @@ public class ConfigureRecoveryKeyHandler : IRequestHandler<ConfigureRecoveryKeyC
 
         if (activeKey is null)
         {
-            var maxVersion = await KeyLifecycleHelper.GetMaxKeyVersionAsync(_db, _scope.TenantId, ct);
+            var nextVersion = await KeyLifecycleHelper.GetNextKeyVersionAsync(_db, _scope.TenantId, ct);
             var initialized = await KeyLifecycleHelper.CreateNextActiveKeyAsync(
                 _db,
                 _crypto,
@@ -46,7 +46,7 @@ public class ConfigureRecoveryKeyHandler : IRequestHandler<ConfigureRecoveryKeyC
                 _clientContext,
                 _clock,
                 _audit,
-                maxVersion + 1,
+                nextVersion,
                 request.RecoveryPassphrase,
                 "encryption_key.initialized",
                 "Initialized alongside owner recovery key setup",

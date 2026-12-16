@@ -5,6 +5,7 @@ using Konscious.Security.Cryptography;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Security;
 using Muhaasib.Domain.Exceptions;
 
 namespace Muhaasib.Infrastructure.Security;
@@ -47,6 +48,27 @@ public sealed class HybridEncryptionService : IHybridEncryptionService
 
         var tag = HMACSHA256.HashData(keyBytes, "muhaasib-key-fingerprint-v1"u8);
         return Convert.ToHexString(tag.AsSpan(0, 8));
+    }
+
+    public string ComputeIdempotencyCommitment(byte[] payload)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+        var (_, masterKeyBytes) = ResolveActiveMasterKey();
+        var commitmentKey = HKDF.DeriveKey(
+            HashAlgorithmName.SHA256,
+            masterKeyBytes,
+            KeySizeBytes,
+            "muhaasib-idempotency-salt-v1"u8.ToArray(),
+            "muhaasib:idempotency-commitment:v1"u8.ToArray());
+        try
+        {
+            return Convert.ToHexString(HMACSHA256.HashData(commitmentKey, payload));
+        }
+        finally
+        {
+            Array.Clear(masterKeyBytes);
+            Array.Clear(commitmentKey);
+        }
     }
 
     public WrappedServerKey WrapWithServerMasterKey(Guid tenantId, int keyVersion, byte[] tenantKey)
@@ -93,7 +115,7 @@ public sealed class HybridEncryptionService : IHybridEncryptionService
             throw new DomainException("recovery_passphrase_invalid", "Recovery passphrase is required.");
 
         var salt = RandomNumberGenerator.GetBytes(SaltSizeBytes);
-        var kdfParams = new Argon2Params("argon2id", Argon2MemoryKb, Argon2Iterations, Argon2Parallelism);
+        var kdfParams = new RecoveryKdfProfileValidator.Argon2Profile("argon2id", Argon2MemoryKb, Argon2Iterations, Argon2Parallelism);
         var kek = DeriveRecoveryKek(recoveryPassphrase, salt, kdfParams);
         try
         {
@@ -119,24 +141,9 @@ public sealed class HybridEncryptionService : IHybridEncryptionService
         if (string.IsNullOrWhiteSpace(recoveryPassphrase))
             throw new DomainException("recovery_passphrase_invalid", "Recovery passphrase is required.");
 
-        byte[] salt;
-        Argon2Params kdfParams;
-        try
+        if (!RecoveryKdfProfileValidator.TryParse(saltBase64, kdfParamsJson, out var salt, out var kdfParams))
         {
-            salt = Convert.FromBase64String(saltBase64);
-            kdfParams = JsonSerializer.Deserialize<Argon2Params>(kdfParamsJson)
-                ?? throw new InvalidOperationException("Missing KDF params.");
-            if (!string.Equals(kdfParams.Alg, "argon2id", StringComparison.OrdinalIgnoreCase)
-                || kdfParams.MemoryKb < 1024
-                || kdfParams.Iterations < 1
-                || kdfParams.Parallelism < 1)
-            {
-                throw new InvalidOperationException("Unsupported KDF params.");
-            }
-        }
-        catch (Exception ex) when (ex is FormatException or JsonException or InvalidOperationException)
-        {
-            throw new DomainException("encrypted_envelope_invalid", "Recovery key metadata is malformed.");
+            throw new DomainException("encrypted_envelope_invalid", "Recovery key KDF metadata is malformed or exceeds supported bounds.");
         }
 
         var kek = DeriveRecoveryKek(recoveryPassphrase, salt, kdfParams);
@@ -349,7 +356,7 @@ public sealed class HybridEncryptionService : IHybridEncryptionService
         return HKDF.DeriveKey(HashAlgorithmName.SHA256, masterKey, KeySizeBytes, salt, info);
     }
 
-    private static byte[] DeriveRecoveryKek(string recoveryPassphrase, byte[] salt, Argon2Params p)
+    private static byte[] DeriveRecoveryKek(string recoveryPassphrase, byte[] salt, RecoveryKdfProfileValidator.Argon2Profile p)
     {
         using var argon2 = new Argon2id(Encoding.UTF8.GetBytes(recoveryPassphrase))
         {
@@ -413,7 +420,7 @@ public sealed class HybridEncryptionService : IHybridEncryptionService
             || string.IsNullOrWhiteSpace(envelope.PayloadKind)
             || string.IsNullOrWhiteSpace(envelope.Nonce)
             || string.IsNullOrWhiteSpace(envelope.Tag)
-            || string.IsNullOrWhiteSpace(envelope.Ciphertext)
+            || envelope.Ciphertext is null
             || string.IsNullOrWhiteSpace(envelope.ServerWrappedPayloadKey))
         {
             throw new DomainException("encrypted_envelope_invalid", "Encrypted envelope metadata is missing or unsupported.");
@@ -431,6 +438,4 @@ public sealed class HybridEncryptionService : IHybridEncryptionService
 
     private static byte[] BuildPayloadAad(Guid tenantId, int keyVersion, string payloadKind, string envelopeVersion) =>
         Encoding.UTF8.GetBytes($"payload:{tenantId:D}:{keyVersion}:{payloadKind}:{envelopeVersion}");
-
-    private sealed record Argon2Params(string Alg, int MemoryKb, int Iterations, int Parallelism);
 }

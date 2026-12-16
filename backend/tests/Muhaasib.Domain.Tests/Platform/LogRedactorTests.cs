@@ -128,4 +128,33 @@ public class LogRedactorTests
         redactedJson.Should().NotContain("ABCD-EFGH-1234");
         redactedJson.Should().NotContain("ciphertext");
     }
+
+    [Fact]
+    public void RedactText_ScrubsUnquotedMultiwordPassphrases_AndHandlesRepeatedUnmatchedPemHeadersInLinearTime()
+    {
+        const string multiword =
+            "recoveryPassphrase=alpha bravo charlie delta, safeField=keptValue; " +
+            "replacementRecoveryPassphrase=one two three four nextKey=ok " +
+            "seedPhrase=apple banana cherry";
+
+        var redacted = LogRedactor.RedactText(multiword);
+
+        redacted.Should().Contain("recoveryPassphrase=[REDACTED], safeField=keptValue");
+        redacted.Should().Contain("replacementRecoveryPassphrase=[REDACTED] nextKey=ok");
+        redacted.Should().Contain("seedPhrase=[REDACTED]");
+        redacted.Should().NotContain("bravo");
+        redacted.Should().NotContain("charlie");
+        redacted.Should().NotContain("delta");
+        redacted.Should().NotContain("banana");
+        redacted.Should().NotContain("cherry");
+
+        // Regression check against quadratic backtracking on unmatched PEM headers
+        var repeatedHeaders = string.Concat(Enumerable.Repeat("-----BEGIN PRIVATE KEY-----\nabc\n", 2000));
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var pemOut = LogRedactor.RedactText(repeatedHeaders);
+        sw.Stop();
+
+        pemOut.Should().Contain("-----BEGIN PRIVATE KEY-----");
+        sw.ElapsedMilliseconds.Should().BeLessThan(1000);
+    }
 }

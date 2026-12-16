@@ -6,7 +6,7 @@ namespace Muhaasib.Application.Security.RotateTenantKey;
 public record RotateTenantKeyCommand(
     string? RecoveryPassphrase = null,
     string? Reason = null)
-    : IRequest<TenantEncryptionKeyDto>, IRequiresOwner, IHighImpactOperation, IOnlineOnlyOperation, ISerializableRequest, IIdempotentRequest
+    : IRequest<TenantEncryptionKeyDto>, IRequiresOwner, IHighImpactOperation, IOnlineOnlyOperation, ISerializableRequest, ISecretBearingIdempotentRequest
 {
     public string RequiredPermission => "settings:manage";
     public string? IdempotencyKey { get; init; }

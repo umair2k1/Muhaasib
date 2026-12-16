@@ -34,6 +34,7 @@ public interface IHybridEncryptionService
 {
     byte[] GenerateKeyBytes();
     string ComputeKeyFingerprint(byte[] keyBytes);
+    string ComputeIdempotencyCommitment(byte[] payload);
     WrappedServerKey WrapWithServerMasterKey(Guid tenantId, int keyVersion, byte[] tenantKey);
     byte[] UnwrapWithServerMasterKey(Guid tenantId, int keyVersion, string masterKeyId, string serverWrappedKey);
     RecoveryWrappingBundle WrapWithRecoveryPassphrase(Guid tenantId, int keyVersion, byte[] tenantKey, string recoveryPassphrase);

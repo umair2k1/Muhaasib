@@ -7,7 +7,7 @@ public record RevokeTenantKeyCommand(
     int KeyVersion,
     string? Reason = null,
     string? ReplacementRecoveryPassphrase = null)
-    : IRequest<RevokeTenantKeyResult>, IRequiresOwner, IHighImpactOperation, IOnlineOnlyOperation, ISerializableRequest, IIdempotentRequest
+    : IRequest<RevokeTenantKeyResult>, IRequiresOwner, IHighImpactOperation, IOnlineOnlyOperation, ISerializableRequest, ISecretBearingIdempotentRequest
 {
     public string RequiredPermission => "settings:manage";
     public string? IdempotencyKey { get; init; }

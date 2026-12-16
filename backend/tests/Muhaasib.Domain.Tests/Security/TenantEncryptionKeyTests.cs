@@ -105,4 +105,92 @@ public class TenantEncryptionKeyTests
         act.Should().Throw<DomainValidationException>()
             .Where(e => e.Code == "invalid_encryption_key_record");
     }
+
+    [Fact]
+    public void Rehydrate_AllowsRevokedKeyWithRecoveryWrapping_AndRejectsInvalidActorsNulAndExhaustedVersion()
+    {
+        var tenantId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+
+        var revokedWithRecovery = TenantEncryptionKey.Rehydrate(
+            Guid.NewGuid(),
+            tenantId,
+            1,
+            TenantEncryptionKey.DefaultAlgorithm,
+            EncryptionKeyStatus.Revoked,
+            "mk-v1",
+            "0123456789ABCDEF",
+            "wrapped",
+            "rec-wrapped",
+            "c2FsdA==",
+            "{\"alg\":\"argon2id\",\"memoryKb\":65536,\"iterations\":3,\"parallelism\":4}",
+            userId,
+            "web-owner-1",
+            BaseTime,
+            null,
+            null,
+            userId,
+            BaseTime.AddHours(2),
+            "Compromised laptop");
+
+        revokedWithRecovery.Status.Should().Be(EncryptionKeyStatus.Revoked);
+        revokedWithRecovery.HasRecoveryWrapping.Should().BeTrue();
+
+        var mutateRevoked = () => revokedWithRecovery.SetRecoveryWrapping("new", "c2FsdA==", "{}");
+        mutateRevoked.Should().Throw<DomainValidationException>()
+            .Where(e => e.Code == "encryption_key_revoked");
+
+        var activeWithActor = () => TenantEncryptionKey.Rehydrate(
+            Guid.NewGuid(),
+            tenantId,
+            2,
+            TenantEncryptionKey.DefaultAlgorithm,
+            EncryptionKeyStatus.Active,
+            "mk-v1",
+            "0123456789ABCDEF",
+            "wrapped",
+            null,
+            null,
+            null,
+            userId,
+            null,
+            BaseTime,
+            userId,
+            null,
+            null,
+            null,
+            null);
+        activeWithActor.Should().Throw<DomainValidationException>()
+            .Where(e => e.Code == "invalid_encryption_key_record");
+
+        var activeKey = TenantEncryptionKey.CreateActive(
+            tenantId, 2, "mk-v1", "0123456789ABCDEF", "wrapped", userId, null, BaseTime);
+        var nulReason = () => activeKey.Revoke(userId, BaseTime.AddMinutes(1), "bad\0reason");
+        nulReason.Should().Throw<DomainValidationException>()
+            .Where(e => e.Code == "invalid_encryption_key_record");
+        activeKey.Status.Should().Be(EncryptionKeyStatus.Active);
+
+        var exhaustedVersion = () => TenantEncryptionKey.Rehydrate(
+            Guid.NewGuid(),
+            tenantId,
+            int.MaxValue,
+            TenantEncryptionKey.DefaultAlgorithm,
+            EncryptionKeyStatus.Active,
+            "mk-v1",
+            "0123456789ABCDEF",
+            "wrapped",
+            null,
+            null,
+            null,
+            userId,
+            null,
+            BaseTime,
+            null,
+            null,
+            null,
+            null,
+            null);
+        exhaustedVersion.Should().Throw<DomainValidationException>()
+            .Where(e => e.Code == "encryption_key_version_exhausted");
+    }
 }

@@ -16,6 +16,7 @@ public class RotateTenantKeyValidator : AbstractValidator<RotateTenantKeyCommand
         });
 
         RuleFor(x => x.Reason)
-            .MaximumLength(TenantEncryptionKey.MaxReasonLength);
+            .MaximumLength(TenantEncryptionKey.MaxReasonLength)
+            .Must(r => r is null || !r.Contains('\0')).WithMessage("Reason cannot contain NUL characters.");
     }
 }

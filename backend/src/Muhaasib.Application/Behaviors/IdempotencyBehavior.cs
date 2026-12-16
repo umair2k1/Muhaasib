@@ -14,17 +14,20 @@ public sealed class IdempotencyBehavior<TRequest, TResponse> : IPipelineBehavior
     private readonly IdempotencyReplayFlag _flag;
     private readonly IOperationContext? _operationContext;
     private readonly IBranchContext? _branchContext;
+    private readonly IHybridEncryptionService? _crypto;
 
     public IdempotencyBehavior(
         IIdempotencyStore store,
         IdempotencyReplayFlag flag,
         IOperationContext? operationContext = null,
-        IBranchContext? branchContext = null)
+        IBranchContext? branchContext = null,
+        IHybridEncryptionService? crypto = null)
     {
         _store = store;
         _flag = flag;
         _operationContext = operationContext;
         _branchContext = branchContext;
+        _crypto = crypto;
     }
 
     public async Task<TResponse> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken ct)
@@ -50,13 +53,29 @@ public sealed class IdempotencyBehavior<TRequest, TResponse> : IPipelineBehavior
             ?? RequestAttribution.Normalize(idem.IdempotencyKey);
         var currentBranchId = _branchContext?.CurrentBranchId;
         var legacyHashPayload = JsonSerializer.SerializeToUtf8Bytes(request, Json);
-        var legacyHash = Convert.ToHexString(SHA256.HashData(legacyHashPayload));
         // Tenant-wide imports replace the whole business regardless of active branch context.
         var isTenantWide = string.Equals(idem.IdempotencyScope, "tenant.import", StringComparison.Ordinal);
         var scopedPayload = isTenantWide
             ? legacyHashPayload
             : JsonSerializer.SerializeToUtf8Bytes(new { Request = request, BranchId = currentBranchId }, Json);
-        var scopedHash = Convert.ToHexString(SHA256.HashData(scopedPayload));
+
+        string scopedHash;
+        string? legacyHash;
+        if (request is ISecretBearingIdempotentRequest)
+        {
+            if (_crypto is null)
+            {
+                throw new DomainException("encryption_master_key_not_configured", "Keyed commitment service is required for secret-bearing idempotent requests.");
+            }
+            scopedHash = _crypto.ComputeIdempotencyCommitment(scopedPayload);
+            legacyHash = null;
+        }
+        else
+        {
+            legacyHash = Convert.ToHexString(SHA256.HashData(legacyHashPayload));
+            scopedHash = Convert.ToHexString(SHA256.HashData(scopedPayload));
+        }
+
         var begin = await _store.BeginAsync(
             idem.IdempotencyKey,
             idem.IdempotencyScope,

@@ -189,13 +189,21 @@ public class KeyManagementAndRecoveryTests : IAsyncLifetime
             v1.MasterKeyId.Should().Be(TestMasterKeyId);
         }
 
-        // Idempotent replay
+        // Idempotent replay with identical passphrase succeeds; different passphrase with same key is rejected
         using (var replayReq = NewAuthedRequest(HttpMethod.Post, "/api/security/keys/recovery", ownerToken, OwnerDeviceId,
             new ConfigureRecoveryKeyBody(OwnerRecoveryPassphrase), idempKey))
         {
             var resp = await _client.SendAsync(replayReq);
             resp.StatusCode.Should().Be(HttpStatusCode.OK);
             resp.Headers.Contains("Idempotent-Replayed").Should().BeTrue();
+        }
+
+        using (var mismatchReq = NewAuthedRequest(HttpMethod.Post, "/api/security/keys/recovery", ownerToken, OwnerDeviceId,
+            new ConfigureRecoveryKeyBody("Different-Recovery-Passphrase-2026!"), idempKey))
+        {
+            var resp = await _client.SendAsync(mismatchReq);
+            resp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await resp.Content.ReadAsStringAsync()).Should().Contain("idempotency_key_reuse");
         }
 
         // 4. Verify recovery passphrase (valid and invalid)
@@ -270,6 +278,22 @@ public class KeyManagementAndRecoveryTests : IAsyncLifetime
             payload.Should().NotContain(OwnerRecoveryPassphrase);
             payload.Should().NotContain(TestMasterKeySecret);
         }
+
+        // Verify idempotency_keys stores a keyed HMAC commitment, not an unkeyed SHA-256 of the passphrase
+        var idemRow = await db.IdempotencyRecords.IgnoreQueryFilters()
+            .SingleAsync(ik => ik.TenantId == _tenantId && ik.Key == idempKey);
+        var unkeyedBodySha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            JsonSerializer.SerializeToUtf8Bytes(
+                new
+                {
+                    Request = new Muhaasib.Application.Security.ConfigureRecoveryKey.ConfigureRecoveryKeyCommand(OwnerRecoveryPassphrase)
+                    {
+                        IdempotencyKey = idempKey
+                    },
+                    BranchId = _branchId
+                },
+                new JsonSerializerOptions(JsonSerializerDefaults.Web))));
+        idemRow.RequestHash.Should().NotBe(unkeyedBodySha256);
     }
 
     [Fact]
@@ -391,53 +415,128 @@ public class KeyManagementAndRecoveryTests : IAsyncLifetime
             checkRevoked.Should().Throw<DomainException>().Where(e => e.Code == "encryption_key_revoked");
         }
 
-        // 6. Simulate total server/MasterKey loss: decrypt with an isolated HybridEncryptionService having EMPTY config
-        var offlineRecoveryCrypto = new HybridEncryptionService(new ConfigurationBuilder().Build(), env: null);
-        var recoveredBytes = offlineRecoveryCrypto.DecryptPayloadWithRecoveryPassphrase(
-            encryptedBackupEnvelope,
-            OwnerRecoveryPassphrase);
-        var recoveredBackup = JsonSerializer.Deserialize<TenantBackupDto>(recoveredBytes);
-        recoveredBackup.Should().NotBeNull();
-        recoveredBackup!.TenantId.Should().Be(_tenantId);
-
-        // 7. Mutate live data (add extra product after backup) and restore from the recovered backup
-        using (var postBackupProd = NewAuthedRequest(HttpMethod.Post, "/api/products", ownerToken, OwnerDeviceId, new
+        // 6. Live restore protections:
+        //    (a) Pre-feature backup omitting TenantEncryptionKeys cannot wipe live keys
+        //    (b) Pre-revocation snapshot cannot un-revoke v1 on a live DB where v1 is already Revoked
+        //    (c) Post-revocation backup (v1 Revoked with recovery wrapping + v2 Active) restores cleanly
+        var omittedKeysBackup = exportedBackup with { TenantEncryptionKeys = null };
+        using (var omittedImportReq = NewAuthedRequest(HttpMethod.Post, "/api/tenant/import", ownerToken, OwnerDeviceId,
+            omittedKeysBackup, Guid.NewGuid().ToString("D")))
         {
-            sku = "KM-POST-BACKUP",
-            name = "Post Backup Temporary Item",
-            category = "General",
-            hsnCode = "8517",
-            taxRate = 18m,
-            sellingPrice = 500m,
-            costPrice = 300m,
-            isSerialized = false
-        }))
-        {
-            (await _client.SendAsync(postBackupProd)).StatusCode.Should().Be(HttpStatusCode.Created);
+            var resp = await _client.SendAsync(omittedImportReq);
+            resp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await resp.Content.ReadAsStringAsync()).Should().Contain("encryption_keys_missing_from_backup");
         }
 
-        using (var importReq = NewAuthedRequest(HttpMethod.Post, "/api/tenant/import", ownerToken, OwnerDeviceId,
-            recoveredBackup, Guid.NewGuid().ToString("D")))
+        using (var rollbackImportReq = NewAuthedRequest(HttpMethod.Post, "/api/tenant/import", ownerToken, OwnerDeviceId,
+            exportedBackup, Guid.NewGuid().ToString("D")))
         {
-            var importResp = await _client.SendAsync(importReq);
-            importResp.StatusCode.Should().Be(HttpStatusCode.OK);
-            var importResult = await importResp.Content.ReadFromJsonAsync<ImportResultDto>();
-            importResult!.Success.Should().BeTrue();
+            var resp = await _client.SendAsync(rollbackImportReq);
+            resp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await resp.Content.ReadAsStringAsync()).Should().Contain("encryption_key_revocation_rollback_not_allowed");
+        }
+
+        TenantBackupDto postRevocationBackup;
+        using (var exportAfterRevoke = NewAuthedRequest(HttpMethod.Post, "/api/tenant/export", ownerToken, OwnerDeviceId, new { }))
+        {
+            var resp = await _client.SendAsync(exportAfterRevoke);
+            resp.StatusCode.Should().Be(HttpStatusCode.OK);
+            postRevocationBackup = (await resp.Content.ReadFromJsonAsync<TenantBackupDto>())!;
+            postRevocationBackup.TenantEncryptionKeys!.Length.Should().Be(2);
+        }
+
+        using (var postRevokeImportReq = NewAuthedRequest(HttpMethod.Post, "/api/tenant/import", ownerToken, OwnerDeviceId,
+            postRevocationBackup, Guid.NewGuid().ToString("D")))
+        {
+            var resp = await _client.SendAsync(postRevokeImportReq);
+            resp.StatusCode.Should().Be(HttpStatusCode.OK);
+            var res = await resp.Content.ReadFromJsonAsync<ImportResultDto>();
+            res!.Success.Should().BeTrue();
+            res.RecordCounts["tenant_encryption_keys"].Should().Be(2);
+        }
+
+        // 7. Simulate total server/MasterKey loss via the executable CLI (--decrypt-envelope-and-exit)
+        //    on a clean target tenant (no live revoked keys blocking snapshot recovery)
+        var tempEnvelopePath = Path.Combine(Path.GetTempPath(), $"muhaasib-env-{Guid.NewGuid():N}.json");
+        var tempRecoveredPath = Path.Combine(Path.GetTempPath(), $"muhaasib-rec-{Guid.NewGuid():N}.json");
+        TenantBackupDto recoveredBackup;
+        var priorPassphraseEnv = Environment.GetEnvironmentVariable("MUHAASIB_RECOVERY_PASSPHRASE");
+        try
+        {
+            await File.WriteAllTextAsync(tempEnvelopePath, JsonSerializer.Serialize(encryptedBackupEnvelope));
+            Environment.SetEnvironmentVariable("MUHAASIB_RECOVERY_PASSPHRASE", OwnerRecoveryPassphrase);
+
+            var cliExit = await Program.ExecuteCliModeAsync(
+                new[] { "--decrypt-envelope-and-exit", "--envelope-path", tempEnvelopePath, "--output-path", tempRecoveredPath },
+                _factory.Services);
+            cliExit.Should().Be(0);
+
+            var recoveredJson = await File.ReadAllTextAsync(tempRecoveredPath);
+            recoveredBackup = JsonSerializer.Deserialize<TenantBackupDto>(recoveredJson)!;
+            recoveredBackup.Should().NotBeNull();
+            recoveredBackup.TenantId.Should().Be(_tenantId);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("MUHAASIB_RECOVERY_PASSPHRASE", priorPassphraseEnv);
+            if (File.Exists(tempEnvelopePath)) File.Delete(tempEnvelopePath);
+            if (File.Exists(tempRecoveredPath)) File.Delete(tempRecoveredPath);
+        }
+
+        // 8. Wipe live tenant (simulating fresh recovery host) and restore from the CLI-decrypted backup
+        await using (var cleanConn = new NpgsqlConnection(_fixture.OwnerConnectionString))
+        {
+            await cleanConn.OpenAsync();
+            await using var cleanCmd = new NpgsqlCommand("SELECT public.delete_tenant_data_for_restore(@t);", cleanConn);
+            cleanCmd.Parameters.AddWithValue("t", _tenantId);
+            await cleanCmd.ExecuteNonQueryAsync();
+        }
+
+        var accessScope = new TestDrillScope(_tenantId);
+        var restoreOpts = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+        await using (var restoreDb = new MuhaasibDbContext(restoreOpts, accessScope))
+        {
+            await using var restoreTx = await restoreDb.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
+            var importHandler = new ImportTenantDataHandler(restoreDb, accessScope);
+            var importResult = await importHandler.Handle(new ImportTenantDataCommand(recoveredBackup), CancellationToken.None);
+            importResult.Success.Should().BeTrue(because: importResult.ErrorMessage);
             importResult.RecordCounts["tenant_encryption_keys"].Should().Be(1);
+            await restoreTx.CommitAsync();
         }
 
-        // Verify restored state matches backup snapshot (post-backup product gone, v1 key restored cleanly)
+        // Verify restored state matches backup snapshot (v1 key restored cleanly)
         using (var listProds = NewAuthedRequest(HttpMethod.Get, "/api/products", ownerToken, OwnerDeviceId))
         {
             var prodJson = await (await _client.SendAsync(listProds)).Content.ReadAsStringAsync();
             prodJson.Should().Contain("Encrypted Backup Test Product");
-            prodJson.Should().NotContain("Post Backup Temporary Item");
         }
 
         using (var listKeys = NewAuthedRequest(HttpMethod.Get, "/api/security/keys", ownerToken, OwnerDeviceId))
         {
             var restoredKeys = await (await _client.SendAsync(listKeys)).Content.ReadFromJsonAsync<List<TenantEncryptionKeyDto>>();
             restoredKeys.Should().ContainSingle(k => k.KeyVersion == 1 && k.Status == EncryptionKeyStatus.Active);
+        }
+
+        // 9. Verify operator master-key rewrap CLI (--rewrap-master-key-and-exit) upgrades existing keys
+        using var rewrapFactory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("ConnectionStrings:Default", _fixture.AppConnectionString);
+            builder.UseSetting("ConnectionStrings:Reporting", _fixture.AppConnectionString);
+            builder.UseSetting("Encryption:MasterKeyId", "mk-test-v2");
+            builder.UseSetting("Encryption:MasterKey", "TestOnlyMasterKeyVersionTwoAtLeast32BytesLong!!");
+            builder.UseSetting($"Encryption:PreviousMasterKeys:{TestMasterKeyId}", TestMasterKeySecret);
+        });
+        var rewrapExit = await Program.ExecuteCliModeAsync(
+            new[] { "--rewrap-master-key-and-exit", "--tenant-id", _tenantId.ToString(), "--connection", _fixture.OwnerConnectionString },
+            rewrapFactory.Services);
+        rewrapExit.Should().Be(0);
+
+        using (var listRewrapped = NewAuthedRequest(HttpMethod.Get, "/api/security/keys", ownerToken, OwnerDeviceId))
+        {
+            var rewrappedKeys = await (await _client.SendAsync(listRewrapped)).Content.ReadFromJsonAsync<List<TenantEncryptionKeyDto>>();
+            rewrappedKeys.Should().ContainSingle(k => k.KeyVersion == 1 && k.MasterKeyId == "mk-test-v2");
         }
 
         // Verify PostgreSQL RLS isolates tenant_encryption_keys under storeos_app
@@ -490,6 +589,48 @@ public class KeyManagementAndRecoveryTests : IAsyncLifetime
         var v2Service = new HybridEncryptionService(rotatedConfig, prodEnv);
         var unwrapped = v2Service.UnwrapWithServerMasterKey(_tenantId, 1, wrappedUnderV1.MasterKeyId, wrappedUnderV1.WrappedKey);
         unwrapped.Should().Equal(originalKey);
+
+        // Empty payload round-trip alignment (EncryptPayload -> DecryptPayloadWithTenantKey & DecryptPayloadWithRecoveryPassphrase)
+        var recoveryBundle = v2Service.WrapWithRecoveryPassphrase(_tenantId, 1, originalKey, OwnerRecoveryPassphrase);
+        var emptyEnv = v2Service.EncryptPayload(
+            Array.Empty<byte>(),
+            _tenantId,
+            1,
+            originalKey,
+            v2Service.ComputeKeyFingerprint(originalKey),
+            "empty-payload",
+            DateTimeOffset.UnixEpoch,
+            recoveryBundle);
+        v2Service.DecryptPayloadWithTenantKey(emptyEnv, originalKey).Should().BeEmpty();
+        v2Service.DecryptPayloadWithRecoveryPassphrase(emptyEnv, OwnerRecoveryPassphrase).Should().BeEmpty();
+
+        // Bounded KDF profile rejects excessive memory/iteration costs before derivation
+        var unboundedKdf = () => v2Service.UnwrapWithRecoveryPassphrase(
+            _tenantId,
+            1,
+            recoveryBundle.WrappedKey,
+            recoveryBundle.SaltBase64,
+            "{\"Alg\":\"argon2id\",\"MemoryKb\":99999999,\"Iterations\":99,\"Parallelism\":4}",
+            OwnerRecoveryPassphrase);
+        unboundedKdf.Should().Throw<DomainException>().Where(e => e.Code == "encrypted_envelope_invalid");
+    }
+
+    private sealed class TestDrillScope : IAccessScope
+    {
+        public TestDrillScope(Guid tenantId) => TenantId = tenantId;
+        public Guid TenantId { get; }
+        public bool HasTenantContext => true;
+        public Guid UserId { get; } = Guid.NewGuid();
+        public IReadOnlySet<Guid> BranchIds { get; } = new HashSet<Guid>();
+        public bool AllBranches => true;
+        public IReadOnlySet<string> Permissions { get; } = new HashSet<string> { "settings:manage" };
+        public int TokenVersion => 1;
+        public bool IsOwner => true;
+        public bool IsAuthenticated => true;
+        public bool HasBranchAccess(Guid branchId) => true;
+        public bool HasPermission(string permissionCode) => true;
+        public void UseAnonymousTenant(Guid tenantId) { }
+        public void UseSystemContext(Guid tenantId) { }
     }
 
     private async Task<string> LoginAsync(string email, string password, string deviceId)
