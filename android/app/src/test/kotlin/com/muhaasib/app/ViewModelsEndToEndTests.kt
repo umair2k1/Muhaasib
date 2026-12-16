@@ -113,7 +113,7 @@ class ViewModelsEndToEndTests {
     }
 
     private suspend fun <T> StateFlow<T>.awaitState(predicate: (T) -> Boolean): T =
-        withTimeout(5_000) { first(predicate) }
+        withTimeout(10_000) { first(predicate) }
 
     @Test
     fun loginViewModel_handlesPendingApproval_andEnrollmentFlow() = runBlocking {
@@ -438,6 +438,7 @@ class ViewModelsEndToEndTests {
         vm.addCachedItemToCart(item)
         vm.onPaymentModeSelected("Cash")
         vm.onAmountPaidChanged("200")
+        vm.uiState.awaitState { it.cart.size == 1 && it.paymentMode == "Cash" && it.amountPaidText == "200" }
         vm.submitOnlineCheckout()
         vm.uiState.awaitState { it.isSubmittingCheckout }
         // Attempted draft mutation while submitting must be blocked

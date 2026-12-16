@@ -349,9 +349,9 @@ class PosViewModel @Inject constructor(
     }
 
     fun submitOnlineCheckout() {
-        val snapshot = uiState.value
-        if (snapshot.isSubmittingCheckout) return
-        val branch = snapshot.activeBranch
+        val draft = mutableState.value
+        if (draft.isSubmittingCheckout) return
+        val branch = uiState.value.activeBranch
         if (branch == null) {
             mutableState.update {
                 it.copy(error = ApiError(code = "branch_context_required", message = "Select an active shop before billing."))
@@ -369,9 +369,9 @@ class PosViewModel @Inject constructor(
             }
             return
         }
-        if (snapshot.cart.isEmpty()) return
+        if (draft.cart.isEmpty()) return
 
-        val rawDiscount = snapshot.invoiceDiscountText.trim()
+        val rawDiscount = draft.invoiceDiscountText.trim()
         val discount = if (rawDiscount.isEmpty()) {
             BigDecimal.ZERO
         } else {
@@ -383,11 +383,13 @@ class PosViewModel @Inject constructor(
             }
         }
 
-        val netEstimate = snapshot.subtotal.subtract(discount).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
-        val paidAmount = if (snapshot.paymentMode == "Credit") {
+        val subtotal = draft.cart.fold(BigDecimal.ZERO) { acc, line -> acc.add(line.lineTotal) }
+            .setScale(2, RoundingMode.HALF_UP)
+        val netEstimate = subtotal.subtract(discount).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
+        val paidAmount = if (draft.paymentMode == "Credit") {
             BigDecimal.ZERO
         } else {
-            val rawPaid = snapshot.amountPaidText.trim()
+            val rawPaid = draft.amountPaidText.trim()
             if (rawPaid.isEmpty()) {
                 netEstimate
             } else {
@@ -401,24 +403,24 @@ class PosViewModel @Inject constructor(
         }
 
         // Send only amounts actually received; unpaid balances remain due without adding a Credit payment row.
-        val payments = if (snapshot.paymentMode != "Credit" && paidAmount > BigDecimal.ZERO) {
-            listOf(PaymentInput(paymentMode = snapshot.paymentMode, amount = paidAmount))
+        val payments = if (draft.paymentMode != "Credit" && paidAmount > BigDecimal.ZERO) {
+            listOf(PaymentInput(paymentMode = draft.paymentMode, amount = paidAmount))
         } else {
             emptyList()
         }
 
         val submittedBranchId = branch.id
         val operationId = pendingCheckoutOperationId
+        val linesToSend = draft.cart.map { CartItemInput(productId = it.productId, qty = it.qty) }
+        val submittedCustomerId = draft.selectedCustomer?.id
+        mutableState.update { it.copy(isSubmittingCheckout = true, error = null) }
 
         viewModelScope.launch {
-            mutableState.update { it.copy(isSubmittingCheckout = true, error = null) }
             val result = posAndSalesRepository.checkoutOnline(
                 idempotencyKey = operationId,
-                lines = snapshot.cart.map {
-                    CartItemInput(productId = it.productId, qty = it.qty)
-                },
-                customerId = snapshot.selectedCustomer?.id,
-                walkInCustomerName = if (snapshot.selectedCustomer == null) "Walk-in Customer" else null,
+                lines = linesToSend,
+                customerId = submittedCustomerId,
+                walkInCustomerName = if (submittedCustomerId == null) "Walk-in Customer" else null,
                 invoiceDiscount = discount,
                 payments = payments,
                 description = null,
@@ -439,7 +441,7 @@ class PosViewModel @Inject constructor(
                     }
                     catalogueRepository.syncBranchInventory(submittedBranchId)
                     posAndSalesRepository.syncSalesForBranch(submittedBranchId)
-                    if (snapshot.selectedCustomer != null) {
+                    if (submittedCustomerId != null) {
                         customerRepository.syncCustomers()
                     }
                 }
