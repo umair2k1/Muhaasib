@@ -14,12 +14,23 @@ import javax.crypto.spec.GCMParameterSpec
 
 class InMemoryKeyValueVault : KeyValueVault {
     private val map = linkedMapOf<String, String>()
+    var failWrites: Boolean = false
     var failRemoves: Boolean = false
     var mutateMemoryBeforeFailedRemove: Boolean = true
 
     override fun getString(key: String): String? = map[key]
     override fun putString(key: String, value: String) {
+        if (!failWrites) {
+            map[key] = value
+        }
+    }
+
+    override fun putStringSync(key: String, value: String): Boolean {
+        if (failWrites) {
+            return false
+        }
         map[key] = value
+        return true
     }
 
     override fun remove(key: String): Boolean {

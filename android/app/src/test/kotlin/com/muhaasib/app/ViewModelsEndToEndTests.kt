@@ -1626,7 +1626,36 @@ class ViewModelsEndToEndTests {
         salesVm.uiState.awaitState { it.pendingPayments["s-1"]?.isInFlight == false }
         assertEquals("25.00", salesVm.uiState.value.pendingPayments["s-1"]?.amountText)
 
-        // Simulate cold process restart -> new PendingPaymentCoordinator restores persisted key/branch/amount as uncertain, not in-flight!
+        // Pre-startup cancellation: cancelling viewModelScope BEFORE recordBillPayment / recordPayment / reconcilePendingPayment
+        // launches on BOTH ViewModels still releases inFlight via invokeOnCompletion even though launch body never enters finally!
+        val postsBeforePreCancel = totalPaymentPosts.get()
+        val preCancelCustVm = CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor)
+        preCancelCustVm.uiState.awaitState { !it.isSyncing }
+        preCancelCustVm.viewModelScope.cancel()
+        preCancelCustVm.recordBillPayment("c1", "s-1", "25", "Cash")
+        assertEquals(false, salesVm.uiState.awaitState { it.pendingPayments["s-1"]?.isInFlight == false }.pendingPayments["s-1"]?.isInFlight)
+        assertEquals(postsBeforePreCancel, totalPaymentPosts.get())
+
+        val preCancelReconcileCustVm = CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor)
+        preCancelReconcileCustVm.uiState.awaitState { !it.isSyncing }
+        preCancelReconcileCustVm.viewModelScope.cancel()
+        preCancelReconcileCustVm.reconcilePendingPayment("c1", "s-1")
+        assertEquals(false, salesVm.uiState.awaitState { it.pendingPayments["s-1"]?.isInFlight == false }.pendingPayments["s-1"]?.isInFlight)
+
+        val preCancelSalesVm = SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor)
+        preCancelSalesVm.uiState.awaitState { !it.isSyncing }
+        preCancelSalesVm.viewModelScope.cancel()
+        preCancelSalesVm.recordPayment("s-1", "25", "Cash")
+        assertEquals(false, salesVm.uiState.awaitState { it.pendingPayments["s-1"]?.isInFlight == false }.pendingPayments["s-1"]?.isInFlight)
+        assertEquals(postsBeforePreCancel, totalPaymentPosts.get())
+
+        val preCancelReconcileSalesVm = SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor)
+        preCancelReconcileSalesVm.uiState.awaitState { !it.isSyncing }
+        preCancelReconcileSalesVm.viewModelScope.cancel()
+        preCancelReconcileSalesVm.reconcilePendingPayment("s-1")
+        assertEquals(false, salesVm.uiState.awaitState { it.pendingPayments["s-1"]?.isInFlight == false }.pendingPayments["s-1"]?.isInFlight)
+
+        // Simulate cold process restart -> new PendingPaymentCoordinator restores persisted key/branch/amount/elapsed/revision as uncertain, not in-flight!
         val restartedCoordinator = PendingPaymentCoordinator(sessionVault, clock, vault)
         val restoredDraft = restartedCoordinator.observePendingDrafts().first()["s-1"]!!
         assertEquals("25.00", restoredDraft.amountText)
@@ -1646,11 +1675,13 @@ class ViewModelsEndToEndTests {
         val otherUserCoordinator = PendingPaymentCoordinator(otherSessionVault, clock, otherAccountVault)
         assertEquals(emptyMap<String, PendingPaymentDraft>(), otherUserCoordinator.observePendingDrafts().first())
 
-        // Monotonic elapsed-time expiry: roll wall clock BACKWARDS 1 day while advancing monotonic elapsed clock 6+ days
+        // Monotonic elapsed-time expiry across BOTH live and restarted coordinators: roll wall clock BACKWARDS 1 day while advancing monotonic elapsed clock 6+ days
         val baseWall = clock.currentEpochMs
         clock.currentElapsedMs = baseWall + PendingPaymentCoordinator.SAFE_IDEMPOTENCY_WINDOW_MS + 1_000L
         clock.currentEpochMs = baseWall - 86_400_000L
         paymentCoordinator.refreshExpiry()
+        restartedCoordinator.refreshExpiry()
+        assertTrue(restartedCoordinator.observePendingDrafts().first()["s-1"]?.isExpired == true)
         val expiredState = salesVm.uiState.awaitState { it.pendingPayments["s-1"]?.isExpired == true }
         assertTrue(expiredState.pendingPayments["s-1"]?.isExpired == true)
         val postsBeforeExpiredRetry = totalPaymentPosts.get()
@@ -1686,6 +1717,23 @@ class ViewModelsEndToEndTests {
         val reconciledState = salesVm.uiState.awaitState { !it.isSubmittingPayment && !it.pendingPayments.containsKey("s-1") }
         assertNull(reconciledState.paymentDialogError)
         assertEquals(postsBeforeExpiredRetry, totalPaymentPosts.get())
+
+        // If synchronous disk persistence fails (failWrites = true), payment submission is blocked with zero POST /payments
+        val postsBeforePersistFail = totalPaymentPosts.get()
+        vault.failWrites = true
+        try {
+            salesVm.recordPayment("s-1", "30", "Cash")
+            val persistFailSales = salesVm.uiState.awaitState { it.paymentDialogError?.code == "payment_persistence_failed" }
+            assertEquals("payment_persistence_failed", persistFailSales.paymentDialogError?.code)
+            assertFalse(persistFailSales.pendingPayments.containsKey("s-1"))
+
+            custVm.recordBillPayment("c1", "s-1", "30", "Cash")
+            val persistFailCust = custVm.uiState.awaitState { it.paymentDialogError?.code == "payment_persistence_failed" }
+            assertEquals("payment_persistence_failed", persistFailCust.paymentDialogError?.code)
+            assertEquals(postsBeforePersistFail, totalPaymentPosts.get())
+        } finally {
+            vault.failWrites = false
+        }
 
         // 5. PosViewModel preview discount matches checkout rounding (0.005 -> 0.01) and bounded money rounding stays valid
         val posVm = PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor)

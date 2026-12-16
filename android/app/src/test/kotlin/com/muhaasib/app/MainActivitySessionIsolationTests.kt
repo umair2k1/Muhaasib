@@ -355,7 +355,10 @@ class MainActivitySessionIsolationTests {
                 ),
             )
             firstStoreOwnerVm!!.onDiscountChanged("25")
-            composeRule.waitForIdle()
+            composeRule.waitUntil(5_000) {
+                firstStoreOwnerVm!!.uiState.value.invoiceDiscountText == "25" &&
+                    isNodeDisplayed("25")
+            }
             composeRule.onNodeWithText("25").assertIsDisplayed()
 
             // Simulate configuration change (Activity recreation while same sessionGeneration=gen1)
@@ -375,6 +378,10 @@ class MainActivitySessionIsolationTests {
             vmAfterRotation = renderedPosVm!!
             assertSame("Session ViewModel must survive Activity configuration change", firstStoreOwnerVm, vmAfterRotation)
             assertTrue(vmAfterRotation.viewModelScope.isActive)
+            composeRule.waitUntil(5_000) {
+                vmAfterRotation!!.uiState.value.invoiceDiscountText == "25" &&
+                    isNodeDisplayed("25")
+            }
             composeRule.onNodeWithText("25").assertIsDisplayed()
 
             // Drive sign-out through MuhaasibRoot (authRepo.logout()) and assert rendered ViewModel is cleared
@@ -610,5 +617,12 @@ class MainActivitySessionIsolationTests {
         composeRule.onNodeWithText("Verify on Server").assertIsEnabled().performClick()
         composeRule.waitForIdle()
         assertEquals(listOf("customers:sale-settled", "sales:sale-active-2"), reconciledCalls)
+    }
+
+    private fun isNodeDisplayed(text: String): Boolean = try {
+        composeRule.onNodeWithText(text).assertIsDisplayed()
+        true
+    } catch (_: AssertionError) {
+        false
     }
 }

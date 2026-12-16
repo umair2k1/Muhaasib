@@ -34,6 +34,7 @@ sealed interface AttemptAcquisition {
     data class ExpiredForReconciliation(val draft: PendingPaymentDraft) : AttemptAcquisition
     data class UnreconciledAttemptExists(val draft: PendingPaymentDraft) : AttemptAcquisition
     data class OriginalBranchUnavailable(val branchId: String) : AttemptAcquisition
+    data object PersistenceFailed : AttemptAcquisition
     data object BranchRequired : AttemptAcquisition
 
     fun toBlockingApiError(): ApiError? = when (this) {
@@ -53,6 +54,10 @@ sealed interface AttemptAcquisition {
         is OriginalBranchUnavailable -> ApiError(
             code = "original_branch_unavailable",
             message = "Original branch ($branchId) is unavailable for this account. Switch back to that branch or ask an owner for access before retrying.",
+        )
+        PersistenceFailed -> ApiError(
+            code = "payment_persistence_failed",
+            message = "Could not securely save payment recovery state before sending. Please retry.",
         )
         BranchRequired -> ApiError(
             code = "branch_context_required",
@@ -114,6 +119,8 @@ private data class PersistedPendingPaymentRecord(
     val branchId: String,
     val idempotencyKey: String,
     val createdAtEpochMs: Long,
+    val createdAtElapsedMs: Long? = null,
+    val submissionRevision: Long = 1L,
 )
 
 private data class PendingPaymentSlot(
@@ -160,6 +167,8 @@ private data class PendingPaymentSlot(
         branchId = branchId,
         idempotencyKey = idempotencyKey,
         createdAtEpochMs = createdAtEpochMs,
+        createdAtElapsedMs = createdAtElapsedMs,
+        submissionRevision = submissionRevision,
     )
 }
 
@@ -235,10 +244,17 @@ class PendingPaymentCoordinator @Inject constructor(
                     publishLocked(nowEpoch, nowElapsed)
                     return AttemptAcquisition.OriginalBranchUnavailable(existing.branchId)
                 }
+                val prevRevision = existing.submissionRevision
+                val prevToken = existing.activeSubmissionToken
                 val token = nextTokenCounter++
                 existing.submissionRevision += 1L
                 existing.activeSubmissionToken = token
-                persistSlotsForSessionLocked(session)
+                if (!persistSlotsForSessionLocked(session)) {
+                    existing.submissionRevision = prevRevision
+                    existing.activeSubmissionToken = prevToken
+                    publishLocked(nowEpoch, nowElapsed)
+                    return AttemptAcquisition.PersistenceFailed
+                }
                 val draft = existing.toDraft(nowEpoch, nowElapsed)
                 publishLocked(nowEpoch, nowElapsed)
                 return AttemptAcquisition.Acquired(
@@ -282,8 +298,12 @@ class PendingPaymentCoordinator @Inject constructor(
                 wasUncertain = false,
             )
             slots[saleId] = slot
-            // Persist unresolved attempt to EncryptedSharedPreferences BEFORE first HTTP POST fires.
-            persistSlotsForSessionLocked(session)
+            // Durably commit unresolved attempt to EncryptedSharedPreferences BEFORE first HTTP POST fires.
+            if (!persistSlotsForSessionLocked(session)) {
+                slots.remove(saleId)
+                publishLocked(nowEpoch, nowElapsed)
+                return AttemptAcquisition.PersistenceFailed
+            }
             val draft = slot.toDraft(nowEpoch, nowElapsed)
             publishLocked(nowEpoch, nowElapsed)
             return AttemptAcquisition.Acquired(
@@ -476,6 +496,9 @@ class PendingPaymentCoordinator @Inject constructor(
                     .forEach { rec ->
                         val parsedAmount = runCatching { BigDecimal(rec.amountText) }.getOrNull()
                         if (parsedAmount != null && parsedAmount > BigDecimal.ZERO) {
+                            // Keep monotonic elapsed origin across same-boot process restarts; if device rebooted
+                            // (nowElapsedMs < savedElapsed), fall back cleanly to wall-clock createdAtEpochMs.
+                            val restoredElapsedMs = rec.createdAtElapsedMs?.takeIf { nowElapsedMs >= it }
                             slots[rec.saleId] = PendingPaymentSlot(
                                 serverBaseUrl = rec.serverBaseUrl,
                                 tenantId = rec.tenantId,
@@ -487,8 +510,8 @@ class PendingPaymentCoordinator @Inject constructor(
                                 branchId = rec.branchId,
                                 idempotencyKey = rec.idempotencyKey,
                                 createdAtEpochMs = rec.createdAtEpochMs,
-                                createdAtElapsedMs = null,
-                                submissionRevision = 1L,
+                                createdAtElapsedMs = restoredElapsedMs,
+                                submissionRevision = rec.submissionRevision.coerceAtLeast(1L),
                                 activeSubmissionToken = null,
                                 wasUncertain = true,
                             )
@@ -506,8 +529,8 @@ class PendingPaymentCoordinator @Inject constructor(
             .getOrDefault(emptyList())
     }
 
-    private fun persistSlotsForSessionLocked(session: StoredSession?) {
-        val target = session ?: initializedForSession ?: return
+    private fun persistSlotsForSessionLocked(session: StoredSession?): Boolean {
+        val target = session ?: initializedForSession ?: return false
         val targetServer = normalizedSessionServer(target)
         val preservedOthers = readPersistedRecordsLocked().filterNot { rec ->
             rec.serverBaseUrl == targetServer &&
@@ -515,10 +538,10 @@ class PendingPaymentCoordinator @Inject constructor(
                 rec.userId == target.userId
         }
         val combined = preservedOthers + slots.values.map { it.toPersistedRecord() }
-        if (combined.isEmpty()) {
+        return if (combined.isEmpty()) {
             vault.remove(KEY_PENDING_PAYMENTS)
         } else {
-            vault.putString(KEY_PENDING_PAYMENTS, json.encodeToString(combined))
+            vault.putStringSync(KEY_PENDING_PAYMENTS, json.encodeToString(combined))
         }
     }
 

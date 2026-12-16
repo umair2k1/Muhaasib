@@ -783,49 +783,55 @@ class NetworkAuthAndApiClientTests {
             cacheCoordinator,
         )
 
-        // 1. Sign-out guard before revocation or session clear:
-        // Return 500 on /api/auth/logout (so revokedRefreshGenerations stays empty) and pause right
-        // before clearLocalStateInternal while sessionVault.getSession() is STILL live and non-null.
+        // 1. Sign-out guard before local session clear across BOTH 500 and 204 logout outcomes:
+        // Pause right before clearLocalStateInternal while sessionVault.getSession() is STILL live and non-null.
         // An authenticated 401 request during this pause triggers zero /api/auth/refresh calls!
         withContext(Dispatchers.Default) {
-            sessionVault.saveNewSession(
-                StoredSession("a-guard", "t1.rguard", "2026-12-16T12:00:00Z", "u-1", "Owner", "t-1", true, listOf("b-1"), listOf(), true, "dev", "b-1"),
-            )!!
-            val beforeClearEntered = CompletableDeferred<Unit>()
-            val releaseClear = CompletableDeferred<Unit>()
-            authRepoForLogoutFailure.beforeLocalClearInSignOut = {
-                beforeClearEntered.complete(Unit)
-                runBlocking { releaseClear.await() }
-            }
-            server.enqueue(MockResponse().setResponseCode(500).setBody("""{"code":"err","title":"Server error"}"""))
-            val logoutGuardJob = launch { authRepoForLogoutFailure.logout() }
-            try {
-                withTimeout(5_000) { beforeClearEntered.await() }
-                assertNotNull("Live session must still be present before clearLocalStateInternal runs", sessionVault.getSession())
-                assertTrue(logoutGuardJob.isActive)
-                server.enqueue(MockResponse().setResponseCode(401))
-                val reqCountBefore = server.requestCount
-                val catRepoDuringGuard = CatalogueAndInventoryRepository(
-                    apiProvider,
-                    db.productDao(),
-                    db.inventoryDao(),
-                    db.syncMetadataDao(),
-                    clock,
-                    cacheCoordinator,
+            for (logoutCode in listOf(500, 204)) {
+                sessionVault.saveNewSession(
+                    StoredSession("a-guard-$logoutCode", "t1.rguard$logoutCode", "2026-12-16T12:00:00Z", "u-1", "Owner", "t-1", true, listOf("b-1"), listOf(), true, "dev", "b-1"),
+                )!!
+                val beforeClearEntered = CompletableDeferred<Unit>()
+                val releaseClear = CompletableDeferred<Unit>()
+                authRepoForLogoutFailure.beforeLocalClearInSignOut = {
+                    beforeClearEntered.complete(Unit)
+                    runBlocking { releaseClear.await() }
+                }
+                server.enqueue(
+                    if (logoutCode == 204) MockResponse().setResponseCode(204)
+                    else MockResponse().setResponseCode(500).setBody("""{"code":"err","title":"Server error"}"""),
                 )
-                assertTrue(catRepoDuringGuard.syncProducts() is AppResult.Failure)
-                assertEquals(reqCountBefore + 1, server.requestCount)
-                val req1 = takeRequestOrFail(server, "guard failed logout")
-                val req2 = takeRequestOrFail(server, "guard interval 401 products")
-                assertEquals("/api/auth/logout", req1.path)
-                assertTrue(req2.path!!.startsWith("/api/products"))
-                assertEquals("Bearer a-guard", req2.getHeader("Authorization"))
-            } finally {
-                authRepoForLogoutFailure.beforeLocalClearInSignOut = null
-                releaseClear.complete(Unit)
-                withTimeout(5_000) { logoutGuardJob.join() }
+                lateinit var logoutResult: AppResult<Unit>
+                val logoutGuardJob = launch { logoutResult = authRepoForLogoutFailure.logout() }
+                try {
+                    withTimeout(5_000) { beforeClearEntered.await() }
+                    assertNotNull("Live session must still be present before clearLocalStateInternal runs", sessionVault.getSession())
+                    assertTrue(logoutGuardJob.isActive)
+                    server.enqueue(MockResponse().setResponseCode(401))
+                    val reqCountBefore = server.requestCount
+                    val catRepoDuringGuard = CatalogueAndInventoryRepository(
+                        apiProvider,
+                        db.productDao(),
+                        db.inventoryDao(),
+                        db.syncMetadataDao(),
+                        clock,
+                        cacheCoordinator,
+                    )
+                    assertTrue(catRepoDuringGuard.syncProducts() is AppResult.Failure)
+                    assertEquals(reqCountBefore + 1, server.requestCount)
+                    val req1 = takeRequestOrFail(server, "guard logout $logoutCode")
+                    val req2 = takeRequestOrFail(server, "guard interval 401 products ($logoutCode)")
+                    assertEquals("/api/auth/logout", req1.path)
+                    assertTrue(req2.path!!.startsWith("/api/products"))
+                    assertEquals("Bearer a-guard-$logoutCode", req2.getHeader("Authorization"))
+                } finally {
+                    authRepoForLogoutFailure.beforeLocalClearInSignOut = null
+                    releaseClear.complete(Unit)
+                    withTimeout(5_000) { logoutGuardJob.join() }
+                }
+                assertTrue(logoutResult is AppResult.Success)
+                assertNull(sessionVault.getSession())
             }
-            assertNull(sessionVault.getSession())
         }
 
         // 2. When 401/403 refresh expiry happens while vault.failRemoves=true, TokenAuthenticator still

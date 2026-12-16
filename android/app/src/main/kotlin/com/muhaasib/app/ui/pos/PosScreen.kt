@@ -2,6 +2,7 @@ package com.muhaasib.app.ui.pos
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,7 +16,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
@@ -80,69 +83,86 @@ fun PosScreen(
         "Credit" to stringResource(R.string.pos_payment_credit),
     )
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        SyncFreshnessBar(
-            isOnline = state.isOnline,
-            isSyncing = state.isSyncing,
-            lastSyncedEpochMs = state.catalogueLastSyncedMs,
-            onRefresh = onSyncCatalogue,
-        )
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val isCompactHeight = maxHeight < 560.dp
+        val containerModifier = if (isCompactHeight) {
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(12.dp)
+        } else {
+            Modifier
+                .fillMaxSize()
+                .padding(12.dp)
+        }
 
-        val activeBranch = state.activeBranch
-        if (activeBranch != null && !activeBranch.maintainsCashBalance) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+        Column(
+            modifier = containerModifier,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SyncFreshnessBar(
+                isOnline = state.isOnline,
+                isSyncing = state.isSyncing,
+                lastSyncedEpochMs = state.catalogueLastSyncedMs,
+                onRefresh = onSyncCatalogue,
+            )
+
+            val activeBranch = state.activeBranch
+            if (activeBranch != null && !activeBranch.maintainsCashBalance) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(R.string.pos_non_shop_warning, activeBranch.name, activeBranch.locationType),
+                        modifier = Modifier.padding(10.dp),
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            } else {
                 Text(
-                    text = stringResource(R.string.pos_non_shop_warning, activeBranch.name, activeBranch.locationType),
-                    modifier = Modifier.padding(10.dp),
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    style = MaterialTheme.typography.bodySmall,
+                    text = stringResource(R.string.pos_cached_catalogue_badge),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        } else {
-            Text(
-                text = stringResource(R.string.pos_cached_catalogue_badge),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
 
-        if (state.error != null) {
-            ApiErrorBanner(error = state.error, onDismiss = onDismissError)
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedTextField(
-                value = state.searchQuery,
-                onValueChange = onSearchQueryChanged,
-                placeholder = { Text(stringResource(R.string.pos_search_hint)) },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-            )
-            OutlinedButton(
-                onClick = onLiveSearch,
-                enabled = state.isOnline && state.searchQuery.isNotBlank(),
-            ) {
-                Text(stringResource(R.string.pos_live_search))
+            if (state.error != null) {
+                ApiErrorBanner(error = state.error, onDismiss = onDismissError)
             }
-        }
 
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = state.searchQuery,
+                    onValueChange = onSearchQueryChanged,
+                    placeholder = { Text(stringResource(R.string.pos_search_hint)) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(
+                    onClick = onLiveSearch,
+                    enabled = state.isOnline && state.searchQuery.isNotBlank(),
+                ) {
+                    Text(stringResource(R.string.pos_live_search))
+                }
+            }
+
+            LazyColumn(
+                modifier = if (isCompactHeight) {
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 180.dp)
+                } else {
+                    Modifier.weight(1f)
+                },
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
             if (state.liveSearchResults.isNotEmpty()) {
                 item {
                     Text(
@@ -364,6 +384,7 @@ fun PosScreen(
                 }
             }
         }
+    }
     }
 
     if (showCustomerPicker) {

@@ -12,6 +12,7 @@ import javax.inject.Singleton
 interface KeyValueVault {
     fun getString(key: String): String?
     fun putString(key: String, value: String)
+    fun putStringSync(key: String, value: String): Boolean
     fun remove(key: String): Boolean
     fun clear(): Boolean
 }
@@ -40,6 +41,10 @@ class EncryptedPrefsKeyValueVault @Inject constructor(
     override fun putString(key: String, value: String) {
         prefs.edit().putString(key, value).apply()
     }
+
+    @SuppressLint("ApplySharedPref")
+    override fun putStringSync(key: String, value: String): Boolean =
+        prefs.edit().putString(key, value).commit()
 
     @SuppressLint("ApplySharedPref")
     override fun remove(key: String): Boolean = prefs.edit().remove(key).commit()
