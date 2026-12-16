@@ -31,6 +31,7 @@ public static class ErrorCatalog
         // 404 - not found
         ["sale_not_found"] = HttpStatusCode.NotFound,
         ["device_not_found"] = HttpStatusCode.NotFound,
+        ["encryption_key_not_found"] = HttpStatusCode.NotFound,
         // 409 - state conflicts
         ["branch_code_taken"] = HttpStatusCode.Conflict,
         ["location_type_code_taken"] = HttpStatusCode.Conflict,
@@ -44,6 +45,17 @@ public static class ErrorCatalog
         ["multiple_active_businesses"] = HttpStatusCode.Conflict,
         // 422 - business-rule violation
         ["current_password_incorrect"] = HttpStatusCode.UnprocessableEntity,
+        ["encryption_master_key_not_configured"] = HttpStatusCode.UnprocessableEntity,
+        ["encryption_key_revoked"] = HttpStatusCode.UnprocessableEntity,
+        ["encryption_key_already_rotated"] = HttpStatusCode.UnprocessableEntity,
+        ["encryption_key_already_revoked"] = HttpStatusCode.UnprocessableEntity,
+        ["encryption_key_version_exhausted"] = HttpStatusCode.UnprocessableEntity,
+        ["encryption_keys_missing_from_backup"] = HttpStatusCode.UnprocessableEntity,
+        ["encryption_key_revocation_rollback_not_allowed"] = HttpStatusCode.Conflict,
+        ["invalid_encryption_key_record"] = HttpStatusCode.UnprocessableEntity,
+        ["recovery_key_not_configured"] = HttpStatusCode.UnprocessableEntity,
+        ["recovery_passphrase_invalid"] = HttpStatusCode.UnprocessableEntity,
+        ["encrypted_envelope_invalid"] = HttpStatusCode.UnprocessableEntity,
         ["sale_not_active"] = HttpStatusCode.UnprocessableEntity,
         ["payment_exceeds_balance"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_refund_amount"] = HttpStatusCode.UnprocessableEntity,

@@ -18,6 +18,14 @@ public interface IIdempotentRequest
     bool IdempotencyRequired { get; }
 }
 
+/// <summary>
+/// Marker for idempotent commands carrying sensitive secrets/passphrases so IdempotencyBehavior
+/// persists a server-keyed HMAC commitment rather than an unkeyed SHA-256 verifier.
+/// </summary>
+public interface ISecretBearingIdempotentRequest : IIdempotentRequest
+{
+}
+
 public enum IdempotencyOutcome
 {
     Started,
@@ -37,6 +45,7 @@ public interface IIdempotencyStore
         CancellationToken ct,
         string? legacyRequestHash = null,
         Guid? currentBranchId = null,
-        string? operationId = null);
+        string? operationId = null,
+        IReadOnlyList<string>? alternateRequestHashes = null);
     Task CompleteAsync(string key, string scope, string responseJson, CancellationToken ct);
 }

@@ -167,6 +167,7 @@ builder.Services.AddAuthorization(options =>
 });
 builder.Services.AddSingleton<Muhaasib.Application.Identity.IPermissionChecker, Muhaasib.Infrastructure.Identity.PermissionChecker>();
 builder.Services.AddSingleton<Muhaasib.Application.Identity.IPasswordHasher, Muhaasib.Infrastructure.Identity.Argon2PasswordHasher>();
+builder.Services.AddSingleton<Muhaasib.Application.Abstractions.IHybridEncryptionService, Muhaasib.Infrastructure.Security.HybridEncryptionService>();
 builder.Services.AddSingleton<Muhaasib.Application.Abstractions.IJwtTokenService, Muhaasib.Infrastructure.Identity.JwtTokenService>();
 builder.Services.AddSingleton<Muhaasib.Infrastructure.Identity.JwtTokenService>(sp => (Muhaasib.Infrastructure.Identity.JwtTokenService)sp.GetRequiredService<Muhaasib.Application.Abstractions.IJwtTokenService>());
 builder.Services.AddScoped<Muhaasib.Application.Abstractions.IRefreshTokenService, Muhaasib.Infrastructure.Identity.RefreshTokenService>();
@@ -281,9 +282,12 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions
 // Recurring Jobs (P-905, P-906)
 app.UseHangfireConfiguration();
 
-if (args.Contains("--export-backup-and-exit") || args.Contains("--import-backup-and-exit"))
+if (args.Contains("--export-backup-and-exit")
+    || args.Contains("--import-backup-and-exit")
+    || args.Contains("--decrypt-envelope-and-exit")
+    || args.Contains("--rewrap-master-key-and-exit"))
 {
-    var exitCode = await Program.ExecuteCliModeAsync(args, app.Services);
+    Environment.ExitCode = await Program.ExecuteCliModeAsync(args, app.Services);
     return;
 }
 
@@ -294,6 +298,8 @@ public partial class Program
     public static async Task<int> ExecuteCliModeAsync(string[] args, IServiceProvider services)
     {
         string backupPath = "restore-drill-backup.json";
+        string? envelopePath = null;
+        string? outputPath = null;
         string? connectionString = null;
         Guid? targetTenantId = null;
         string? targetSubdomain = null;
@@ -302,18 +308,72 @@ public partial class Program
         {
             if (args[i] == "--backup-path" && i + 1 < args.Length)
                 backupPath = args[++i];
+            else if (args[i] == "--envelope-path" && i + 1 < args.Length)
+                envelopePath = args[++i];
+            else if (args[i] == "--output-path" && i + 1 < args.Length)
+                outputPath = args[++i];
             else if (args[i] is "--connection" or "-c" && i + 1 < args.Length)
                 connectionString = args[++i];
-            else if (args[i] == "--tenant-id" && i + 1 < args.Length && Guid.TryParse(args[i + 1], out var parsedId))
+            else if (args[i] == "--tenant-id")
+            {
+                if (i + 1 >= args.Length || !Guid.TryParse(args[i + 1], out var parsedId) || parsedId == Guid.Empty)
+                {
+                    Console.Error.WriteLine("--tenant-id requires a valid non-empty UUID.");
+                    return 1;
+                }
                 targetTenantId = parsedId;
+                i++;
+            }
             else if (args[i] == "--subdomain" && i + 1 < args.Length)
                 targetSubdomain = args[++i];
+        }
+
+        using var scope = services.CreateScope();
+
+        if (args.Contains("--decrypt-envelope-and-exit"))
+        {
+            if (string.IsNullOrWhiteSpace(envelopePath) || !File.Exists(envelopePath))
+            {
+                Console.Error.WriteLine("An existing --envelope-path is required.");
+                return 1;
+            }
+            if (string.IsNullOrWhiteSpace(outputPath))
+            {
+                Console.Error.WriteLine("--output-path is required.");
+                return 1;
+            }
+
+            var passphrase = Environment.GetEnvironmentVariable("MUHAASIB_RECOVERY_PASSPHRASE");
+            if (string.IsNullOrWhiteSpace(passphrase))
+            {
+                passphrase = await Console.In.ReadLineAsync();
+            }
+            if (string.IsNullOrWhiteSpace(passphrase))
+            {
+                Console.Error.WriteLine("Recovery passphrase must be provided via MUHAASIB_RECOVERY_PASSPHRASE or standard input.");
+                return 1;
+            }
+
+            var envJson = await File.ReadAllTextAsync(envelopePath);
+            var envelope = JsonSerializer.Deserialize<EncryptedEnvelope>(
+                envJson,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (envelope is null)
+            {
+                Console.Error.WriteLine("Failed to deserialize encrypted envelope.");
+                return 1;
+            }
+
+            var crypto = scope.ServiceProvider.GetRequiredService<IHybridEncryptionService>();
+            var plaintext = crypto.DecryptPayloadWithRecoveryPassphrase(envelope, passphrase);
+            await File.WriteAllBytesAsync(outputPath, plaintext);
+            Console.WriteLine($"Decrypted envelope for tenant {envelope.TenantId} (key v{envelope.KeyVersion}) to {outputPath}");
+            return 0;
         }
 
         var cs = connectionString
             ?? Environment.GetEnvironmentVariable("STOREOS_MIGRATIONS_CONNECTION");
 
-        using var scope = services.CreateScope();
         MuhaasibDbContext db;
         bool disposeDb = false;
 
@@ -332,6 +392,73 @@ public partial class Program
 
         try
         {
+            if (args.Contains("--rewrap-master-key-and-exit"))
+            {
+                if (string.IsNullOrWhiteSpace(cs))
+                {
+                    Console.Error.WriteLine("--rewrap-master-key-and-exit requires --connection or STOREOS_MIGRATIONS_CONNECTION.");
+                    return 1;
+                }
+
+                var crypto = scope.ServiceProvider.GetRequiredService<IHybridEncryptionService>();
+                var clock = scope.ServiceProvider.GetRequiredService<IBusinessClock>();
+
+                var tenantIds = targetTenantId.HasValue
+                    ? new List<Guid> { targetTenantId.Value }
+                    : await db.Tenants.IgnoreQueryFilters().Select(t => t.Id).ToListAsync();
+
+                var totalRewrapped = 0;
+                foreach (var tid in tenantIds)
+                {
+                    await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
+                    await db.ExecuteRawSqlAsync("SELECT set_config('app.tenant_id', {0}, true)", new object[] { tid.ToString() }, CancellationToken.None);
+
+                    var keys = await db.TenantEncryptionKeys.IgnoreQueryFilters()
+                        .Where(k => k.TenantId == tid && k.Status != Muhaasib.Domain.Security.EncryptionKeyStatus.Revoked)
+                        .OrderBy(k => k.KeyVersion)
+                        .ToListAsync();
+
+                    var tenantRewrapped = 0;
+                    foreach (var key in keys)
+                    {
+                        var keyBytes = crypto.UnwrapWithServerMasterKey(key.TenantId, key.KeyVersion, key.MasterKeyId, key.ServerWrappedKey);
+                        try
+                        {
+                            var rewrapped = crypto.WrapWithServerMasterKey(key.TenantId, key.KeyVersion, keyBytes);
+                            if (!string.Equals(key.MasterKeyId, rewrapped.MasterKeyId, StringComparison.Ordinal))
+                            {
+                                key.RewrapServerKey(rewrapped.MasterKeyId, rewrapped.WrappedKey);
+                                tenantRewrapped++;
+                            }
+                        }
+                        finally
+                        {
+                            Array.Clear(keyBytes);
+                        }
+                    }
+
+                    if (tenantRewrapped > 0)
+                    {
+                        await db.AuditLogEntries.AddAsync(Muhaasib.Domain.Platform.AuditLogEntry.Create(
+                            tid,
+                            branchId: null,
+                            correlationId: Guid.NewGuid().ToString("D"),
+                            userId: null,
+                            action: "encryption_key.master_rewrapped",
+                            entityType: nameof(Muhaasib.Domain.Security.TenantEncryptionKey),
+                            entityId: tid.ToString(),
+                            changesJson: JsonSerializer.Serialize(new { RewrappedCount = tenantRewrapped }),
+                            occurredAt: clock.UtcNow));
+                        await db.SaveChangesAsync();
+                    }
+
+                    await tx.CommitAsync();
+                    totalRewrapped += tenantRewrapped;
+                }
+
+                Console.WriteLine($"Re-wrapped {totalRewrapped} tenant encryption key(s) under active master key.");
+                return 0;
+            }
             if (args.Contains("--export-backup-and-exit"))
             {
                 Muhaasib.Domain.Tenancy.Tenant? tenant = null;
@@ -380,7 +507,9 @@ public partial class Program
                 }
 
                 var json = await File.ReadAllTextAsync(backupPath);
-                var backup = JsonSerializer.Deserialize<TenantBackupDto>(json);
+                var backup = JsonSerializer.Deserialize<TenantBackupDto>(
+                    json,
+                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
                 if (backup == null)
                 {
                     Console.Error.WriteLine("Failed to deserialize backup file.");

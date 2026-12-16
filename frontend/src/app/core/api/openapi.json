@@ -1765,6 +1765,201 @@
         }
       }
     },
+    "/api/security/keys": {
+      "get": {
+        "tags": [
+          "KeyManagement"
+        ],
+        "operationId": "KeyManagement_List",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TenantEncryptionKeyDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/security/keys/rotate": {
+      "post": {
+        "tags": [
+          "KeyManagement"
+        ],
+        "operationId": "KeyManagement_Rotate",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RotateTenantKeyBody"
+              }
+            }
+          },
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantEncryptionKeyDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/security/keys/recovery": {
+      "post": {
+        "tags": [
+          "KeyManagement"
+        ],
+        "operationId": "KeyManagement_ConfigureRecovery",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigureRecoveryKeyBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantEncryptionKeyDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/security/keys/recovery/verify": {
+      "post": {
+        "tags": [
+          "KeyManagement"
+        ],
+        "operationId": "KeyManagement_VerifyRecovery",
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyRecoveryPassphraseBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryVerificationResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/security/keys/{version}/revoke": {
+      "post": {
+        "tags": [
+          "KeyManagement"
+        ],
+        "operationId": "KeyManagement_Revoke",
+        "parameters": [
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 3
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeTenantKeyBody"
+              }
+            }
+          },
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeTenantKeyResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/liabilities": {
       "get": {
         "tags": [
@@ -5418,6 +5613,148 @@
           }
         }
       },
+      "TenantEncryptionKeyDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "keyVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "algorithm": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "masterKeyId": {
+            "type": "string"
+          },
+          "keyFingerprint": {
+            "type": "string"
+          },
+          "hasRecoveryKey": {
+            "type": "boolean"
+          },
+          "createdByUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "createdByDeviceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "rotatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "revokedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "revocationReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "rowVersion": {
+            "type": "integer"
+          }
+        }
+      },
+      "RotateTenantKeyBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "recoveryPassphrase": {
+            "type": "string",
+            "nullable": true
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "ConfigureRecoveryKeyBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "recoveryPassphrase": {
+            "type": "string"
+          }
+        }
+      },
+      "RecoveryVerificationResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "verified": {
+            "type": "boolean"
+          },
+          "keyVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "keyFingerprint": {
+            "type": "string"
+          }
+        }
+      },
+      "VerifyRecoveryPassphraseBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "recoveryPassphrase": {
+            "type": "string"
+          },
+          "keyVersion": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          }
+        }
+      },
+      "RevokeTenantKeyResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "revokedKey": {
+            "$ref": "#/components/schemas/TenantEncryptionKeyDto"
+          },
+          "replacementActiveKey": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TenantEncryptionKeyDto"
+              }
+            ]
+          }
+        }
+      },
+      "RevokeTenantKeyBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "replacementRecoveryPassphrase": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
       "CreateLiabilityCommand": {
         "type": "object",
         "additionalProperties": false,
@@ -5708,6 +6045,11 @@
             "items": {}
           },
           "idempotencyKeys": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "tenantEncryptionKeys": {
             "type": "array",
             "nullable": true,
             "items": {}

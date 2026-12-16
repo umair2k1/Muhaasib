@@ -482,3 +482,25 @@ public record BackupIdempotencyKeyDto(
     string? OperationId = null,
     string? EffectRef = null
 );
+
+public record BackupTenantEncryptionKeyDto(
+    Guid Id,
+    Guid TenantId,
+    int KeyVersion,
+    string Algorithm,
+    string Status,
+    string MasterKeyId,
+    string KeyFingerprint,
+    string ServerWrappedKey,
+    string? RecoveryWrappedKey,
+    string? RecoveryKdfSalt,
+    string? RecoveryKdfParams,
+    Guid CreatedByUserId,
+    string? CreatedByDeviceId,
+    DateTimeOffset CreatedAt,
+    Guid? RotatedByUserId,
+    DateTimeOffset? RotatedAt,
+    Guid? RevokedByUserId,
+    DateTimeOffset? RevokedAt,
+    string? RevocationReason
+);
