@@ -68,7 +68,7 @@ public static partial class LogRedactor
     [GeneratedRegex(@"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9\-._~+/=]{6,}")]
     private static partial Regex AuthSchemePattern();
 
-    [GeneratedRegex(@"(?i)\b(passphrase|recovery_passphrase|recoveryPassphrase|replacement_recovery_passphrase|replacementRecoveryPassphrase|seed_phrase|seedPhrase|mnemonic)(?>\s*)([=:])(?>\s*)(?!""|'|\[REDACTED\])[^\s,;}\]\r\n]+(?:(?>\s+)(?![{\[""']|[A-Za-z0-9_.-]+(?>\s*)[=:])[^\s,;}\]\r\n]+)*")]
+    [GeneratedRegex(@"(?i)\b(passphrase|recovery_passphrase|recoveryPassphrase|replacement_recovery_passphrase|replacementRecoveryPassphrase|seed_phrase|seedPhrase|mnemonic)(?>\s*)([=:])(?>\s*)(?!""|'|\[REDACTED\])[^\s,;}\]\)\r\n]+(?:(?>\s+)(?![{\[\(<""']|[A-Za-z0-9_.-]+(?>\s*)[=:])[^\s,;}\]\)\r\n]+)*")]
     private static partial Regex UnquotedMultiwordSecretPattern();
 
     [GeneratedRegex(@"(?i)\b(password|passwd|pwd|passphrase|recovery_passphrase|recoveryPassphrase|replacement_recovery_passphrase|replacementRecoveryPassphrase|secret|token|refresh_token|refreshToken|access_token|accessToken|api_key|apiKey|access_key|accessKey|signing_key|signingKey|encryption_key|encryptionKey|master_key|masterKey|recovery_key|recoveryKey|recovery_code|recoveryCode|backup_key|backupKey|wrapped_key|wrappedKey|wrapped_dek|wrappedDek|payload_dek|payloadDek|tenant_kek|tenantKek|recovery_kek|recoveryKek|key_material|keyMaterial|private_key|privateKey|connection_string|connectionString|mnemonic|seed_phrase|seedPhrase|card_number|cardNumber|cvv|cvc|jwt|bearer|authorization|cookie|pin)([""']?)\s*([=:])\s*(?:""(?:\\.|[^""\\])*(?:""|$)|'(?:\\.|[^'\\])*(?:'|$)|\[REDACTED\]|[^\s,;}\]]+)")]
