@@ -168,6 +168,8 @@ internal fun MuhaasibRoot(
                 onPasswordChanged = loginViewModel::onPasswordChanged,
                 onSignIn = loginViewModel::signIn,
                 onRequestEnrollment = loginViewModel::requestEnrollment,
+                cleanupError = shellState.signedOutCleanupError,
+                onRetryCleanup = sessionViewModel::retryPendingCleanup,
                 modifier = Modifier.padding(padding),
             )
         }
@@ -318,6 +320,7 @@ internal fun MuhaasibRoot(
                         onReconcilePendingRetry = vm::reconcilePendingPayment,
                         onCloseSaleDetail = vm::closeSaleDetail,
                         onDismissPaymentError = vm::dismissPaymentDialogError,
+                        onDismissListRefreshError = vm::dismissListRefreshError,
                         onDismissError = vm::dismissError,
                     )
                 }
@@ -345,7 +348,7 @@ internal fun MuhaasibRoot(
                         onApproveDevice = vm::approveDevice,
                         onRejectDevice = vm::rejectDevice,
                         onRevokeDevice = vm::revokeDevice,
-                        onSignOut = vm::signOut,
+                        onSignOut = sessionViewModel::signOut,
                         onDismissError = vm::dismissError,
                     )
                 }

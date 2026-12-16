@@ -11,6 +11,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -214,23 +215,46 @@ class CoreSecurityTests {
         assertEquals("u-2", sessionVault.getSession()?.userId)
 
         // expireSessionIfGeneration clears in-memory session immediately and prevents stale restore across restart
-        // even when durable removal fails, leaving pending cleanup retryable once disk recovers.
+        // even when session_v1 stays intact on disk (mutateMemoryBeforeFailedRemove=false), leaving
+        // pending_durable_clear_v1 durably fenced and retryable once disk recovers.
+        vault.mutateMemoryBeforeFailedRemove = false
         vault.failRemoves = true
         val expiryResult = sessionVault.expireSessionIfGeneration(gen2)
         assertTrue(expiryResult.generationMatched)
         assertFalse(expiryResult.durableRemoved)
+        assertTrue(expiryResult.isDurablyFenced)
+        assertNotNull("Original session_v1 must remain in disk map in this restart fixture", vault.snapshot()["session_v1"])
         assertNull(sessionVault.getSession())
         assertNull(sessionVault.sessionFlow.value)
         assertTrue(sessionVault.currentGeneration() > gen2)
         assertEquals("1", vault.snapshot()["pending_durable_clear_v1"])
 
         val restartedVault = SessionVault(vault)
-        assertNull("Pending durable clear flag must keep restarted SessionVault signed out", restartedVault.getSession())
+        assertNull("Pending durable clear flag must keep restarted SessionVault signed out even while session_v1 exists on disk", restartedVault.getSession())
 
         vault.failRemoves = false
         assertTrue(restartedVault.retryPendingDurableClear())
         assertNull(vault.snapshot()["session_v1"])
         assertNull(vault.snapshot()["pending_durable_clear_v1"])
+
+        // When BOTH remove AND marker write fail (failRemoves=true, failWrites=true), in-memory session still clears
+        // immediately while isDurablyFenced=false distinguishes unfenced expiry.
+        val gen3 = restartedVault.saveNewSession(updatedAllowed.copy(userId = "u-3", accessToken = "c-user"))!!
+        vault.failRemoves = true
+        vault.failWrites = true
+        try {
+            val unfencedExpiry = restartedVault.expireSessionIfGeneration(gen3)
+            assertTrue(unfencedExpiry.generationMatched)
+            assertFalse(unfencedExpiry.durableRemoved)
+            assertFalse(unfencedExpiry.isDurablyFenced)
+            assertNull(restartedVault.getSession())
+        } finally {
+            vault.failRemoves = false
+            vault.failWrites = false
+            vault.mutateMemoryBeforeFailedRemove = true
+        }
+        assertTrue(restartedVault.retryPendingDurableClear())
+        assertNull(vault.snapshot()["session_v1"])
     }
 
     @Test

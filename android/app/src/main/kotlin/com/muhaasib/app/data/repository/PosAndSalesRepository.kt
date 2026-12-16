@@ -71,6 +71,7 @@ class PosAndSalesRepository @Inject constructor(
         payments: List<PaymentInput>,
         description: String?,
         branchId: String? = null,
+        expectedGeneration: Long? = null,
     ): AppResult<CheckoutResult> = withContext(ioDispatcher) {
         val command = CheckoutCommand(
             lines = lines.map {
@@ -92,13 +93,13 @@ class PosAndSalesRepository @Inject constructor(
         val pinnedBranchId = branchId?.takeIf { it.isNotBlank() }
         safeApiCall {
             if (pinnedBranchId != null) {
-                apiProvider.branchScopedPosApi().posCheckout(
+                apiProvider.branchScopedPosApi(expectedGeneration).posCheckout(
                     checkoutCommand = command,
                     idempotencyKey = idempotencyKey,
                     branchId = pinnedBranchId,
                 )
             } else {
-                apiProvider.posApi().posCheckout(command, idempotencyKey = idempotencyKey)
+                apiProvider.posApi(expectedGeneration).posCheckout(command, idempotencyKey = idempotencyKey)
             }
         }
     }
@@ -179,15 +180,22 @@ class PosAndSalesRepository @Inject constructor(
         safeApiCall { apiProvider.salesApi().salesGetSaleById(saleId) }
     }
 
-    suspend fun reconcileBillPayment(saleId: String, operationId: String): AppResult<ReconcilePaymentResult> =
-        withContext(ioDispatcher) {
-            safeApiCall {
-                apiProvider.salesApi().salesReconcilePayment(
-                    id = saleId,
-                    reconcilePaymentBody = ReconcilePaymentBody(operationId = operationId),
-                )
-            }
+    suspend fun reconcileBillPayment(
+        saleId: String,
+        operationId: String,
+        idempotencyKey: String = operationId,
+        expectedGeneration: Long? = null,
+    ): AppResult<ReconcilePaymentResult> = withContext(ioDispatcher) {
+        safeApiCall {
+            apiProvider.salesApi(expectedGeneration).salesReconcilePayment(
+                id = saleId,
+                reconcilePaymentBody = ReconcilePaymentBody(
+                    operationId = operationId,
+                    idempotencyKey = idempotencyKey,
+                ),
+            )
         }
+    }
 
     suspend fun recordBillPayment(
         saleId: String,
@@ -195,19 +203,20 @@ class PosAndSalesRepository @Inject constructor(
         paymentMode: String,
         idempotencyKey: String,
         branchId: String? = null,
+        expectedGeneration: Long? = null,
     ): AppResult<RecordedPaymentOutcome> = withContext(ioDispatcher) {
         val body = RecordPaymentBody(amount = amount, paymentMode = paymentMode)
         val pinnedBranchId = branchId?.takeIf { it.isNotBlank() }
         try {
             val response = if (pinnedBranchId != null) {
-                apiProvider.branchScopedSalesApi().salesRecordPayment(
+                apiProvider.branchScopedSalesApi(expectedGeneration).salesRecordPayment(
                     id = saleId,
                     recordPaymentBody = body,
                     idempotencyKey = idempotencyKey,
                     branchId = pinnedBranchId,
                 )
             } else {
-                apiProvider.salesApi().salesRecordPayment(
+                apiProvider.salesApi(expectedGeneration).salesRecordPayment(
                     id = saleId,
                     recordPaymentBody = body,
                     idempotencyKey = idempotencyKey,

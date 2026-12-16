@@ -39,6 +39,7 @@
     <string name="device_revoked_title">Device Revoked</string>
     <string name="request_enrollment_button">Request / Refresh Enrollment</string>
     <string name="retry_sign_in_button">Retry Sign In</string>
+    <string name="retry_cleanup_button">Retry Cleanup</string>
     <string name="enrollment_status_banner">Enrollment status: %1$s</string>
 
     <!-- POS Billing -->

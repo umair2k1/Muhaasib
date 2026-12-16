@@ -458,6 +458,7 @@ class PosViewModel @Inject constructor(
                 pendingCheckoutOperationId = generated
             }
         }
+        val submittedGeneration = authRepository.sessionGeneration.value
         mutableState.update { it.copy(isSubmittingCheckout = true, error = null) }
 
         viewModelScope.launch {
@@ -470,6 +471,7 @@ class PosViewModel @Inject constructor(
                 payments = payments,
                 description = null,
                 branchId = submittedBranchId,
+                expectedGeneration = submittedGeneration,
             )
             when (result) {
                 is AppResult.Success -> {

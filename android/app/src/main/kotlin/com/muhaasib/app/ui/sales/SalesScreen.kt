@@ -51,6 +51,7 @@ fun SalesScreen(
     onReconcilePendingRetry: (saleId: String) -> Unit = {},
     onCloseSaleDetail: () -> Unit,
     onDismissPaymentError: () -> Unit = {},
+    onDismissListRefreshError: () -> Unit = {},
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -81,6 +82,9 @@ fun SalesScreen(
 
         if (state.error != null) {
             ApiErrorBanner(error = state.error, onDismiss = onDismissError)
+        }
+        if (state.listRefreshError != null) {
+            ApiErrorBanner(error = state.listRefreshError, onDismiss = onDismissListRefreshError)
         }
 
         Row(

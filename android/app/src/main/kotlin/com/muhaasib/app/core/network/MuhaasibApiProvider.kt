@@ -103,15 +103,36 @@ class MuhaasibApiProvider @Inject constructor(
         return created
     }
 
+    private fun retrofitForGeneration(expectedGeneration: Long?): Retrofit {
+        val base = retrofit()
+        if (expectedGeneration == null) return base
+        return base.newBuilder()
+            .callFactory { request ->
+                val tagged = if (request.tag(SessionGenerationTag::class.java) != null) {
+                    request
+                } else {
+                    request.newBuilder()
+                        .tag(SessionGenerationTag::class.java, SessionGenerationTag(expectedGeneration))
+                        .build()
+                }
+                okHttpClient.newCall(tagged)
+            }
+            .build()
+    }
+
     fun authApi(): AuthApi = retrofit().create(AuthApi::class.java)
     fun devicesApi(): DevicesApi = retrofit().create(DevicesApi::class.java)
     fun branchesApi(): BranchesApi = retrofit().create(BranchesApi::class.java)
     fun productsApi(): ProductsApi = retrofit().create(ProductsApi::class.java)
     fun inventoryApi(): InventoryApi = retrofit().create(InventoryApi::class.java)
-    fun posApi(): PosApi = retrofit().create(PosApi::class.java)
-    fun branchScopedPosApi(): BranchScopedPosApi = retrofit().create(BranchScopedPosApi::class.java)
-    fun salesApi(): SalesApi = retrofit().create(SalesApi::class.java)
-    fun branchScopedSalesApi(): BranchScopedSalesApi = retrofit().create(BranchScopedSalesApi::class.java)
+    fun posApi(expectedGeneration: Long? = null): PosApi =
+        retrofitForGeneration(expectedGeneration).create(PosApi::class.java)
+    fun branchScopedPosApi(expectedGeneration: Long? = null): BranchScopedPosApi =
+        retrofitForGeneration(expectedGeneration).create(BranchScopedPosApi::class.java)
+    fun salesApi(expectedGeneration: Long? = null): SalesApi =
+        retrofitForGeneration(expectedGeneration).create(SalesApi::class.java)
+    fun branchScopedSalesApi(expectedGeneration: Long? = null): BranchScopedSalesApi =
+        retrofitForGeneration(expectedGeneration).create(BranchScopedSalesApi::class.java)
     fun customersApi(): CustomersApi = retrofit().create(CustomersApi::class.java)
     fun manifestApi(): ManifestApi = retrofit().create(ManifestApi::class.java)
 }

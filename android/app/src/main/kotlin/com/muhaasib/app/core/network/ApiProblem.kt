@@ -79,6 +79,10 @@ object ApiProblemParser {
 
     fun fromException(throwable: Throwable): ApiError {
         return when (throwable) {
+            is SessionGenerationMismatchException -> ApiError(
+                code = "session_retired",
+                message = "Session changed before request could be dispatched.",
+            )
             is IOException -> ApiError(
                 code = "network_unavailable",
                 message = "Unable to reach server. Check your internet connection.",

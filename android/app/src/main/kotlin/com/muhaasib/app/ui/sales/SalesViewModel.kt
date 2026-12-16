@@ -17,8 +17,11 @@ import com.muhaasib.app.data.repository.ReconciliationStartResult
 import com.muhaasib.app.ui.components.PendingPaymentDraft
 import com.muhaasib.app.ui.components.parsePositivePaymentAmount
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -29,7 +32,9 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 
 data class SalesUiState(
@@ -46,6 +51,7 @@ data class SalesUiState(
     val selectedSale: SaleDetailDto? = null,
     val isDetailBalanceStale: Boolean = false,
     val detailError: ApiError? = null,
+    val listRefreshError: ApiError? = null,
     val paymentDialogError: ApiError? = null,
     val lastPaymentSuccessSeq: Long = 0L,
     val lastPaymentSuccessSaleId: String? = null,
@@ -67,6 +73,7 @@ class SalesViewModel @Inject constructor(
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
     private var detailRequestGeneration: Long = 0L
+    private var listSyncSequence: Long = 0L
 
     private data class LocalSalesUiState(
         val isSyncing: Boolean = false,
@@ -75,6 +82,7 @@ class SalesViewModel @Inject constructor(
         val selectedSale: SaleDetailDto? = null,
         val isDetailBalanceStale: Boolean = false,
         val detailError: ApiError? = null,
+        val listRefreshError: ApiError? = null,
         val paymentDialogError: ApiError? = null,
         val lastPaymentSuccessSeq: Long = 0L,
         val lastPaymentSuccessSaleId: String? = null,
@@ -138,6 +146,7 @@ class SalesViewModel @Inject constructor(
             selectedSale = local.selectedSale,
             isDetailBalanceStale = local.isDetailBalanceStale,
             detailError = local.detailError,
+            listRefreshError = local.listRefreshError,
             paymentDialogError = local.paymentDialogError,
             lastPaymentSuccessSeq = local.lastPaymentSuccessSeq,
             lastPaymentSuccessSaleId = local.lastPaymentSuccessSaleId,
@@ -169,11 +178,48 @@ class SalesViewModel @Inject constructor(
     }
 
     private suspend fun syncSales(branchId: String) {
-        localState.update { it.copy(isSyncing = true, error = null) }
-        when (val res = posAndSalesRepository.syncSalesForBranch(branchId)) {
-            is AppResult.Success -> localState.update { it.copy(isSyncing = false) }
-            is AppResult.Failure -> localState.update { it.copy(isSyncing = false, error = res.error) }
+        val seq = ++listSyncSequence
+        localState.update { it.copy(isSyncing = true, error = null, listRefreshError = null) }
+        try {
+            when (val res = syncSalesSafely(branchId, seq = seq, updateListWarningOnFailure = false)) {
+                is AppResult.Success -> if (seq == listSyncSequence) {
+                    localState.update { it.copy(isSyncing = false, listRefreshError = null) }
+                }
+                is AppResult.Failure -> if (seq == listSyncSequence) {
+                    localState.update { it.copy(isSyncing = false, error = res.error) }
+                }
+            }
+        } finally {
+            if (seq == listSyncSequence) {
+                localState.update { it.copy(isSyncing = false) }
+            }
         }
+    }
+
+    private suspend fun syncSalesSafely(
+        branchId: String,
+        seq: Long = ++listSyncSequence,
+        updateListWarningOnFailure: Boolean = true,
+    ): AppResult<Int> {
+        val result = try {
+            posAndSalesRepository.syncSalesForBranch(branchId)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            AppResult.Failure(
+                ApiError(
+                    code = "cache_write_failed",
+                    message = e.message ?: "Saved payment, but sales cache refresh failed.",
+                ),
+            )
+        }
+        if (seq == listSyncSequence) {
+            val refreshErr = (result as? AppResult.Failure)?.error
+            if (refreshErr == null || updateListWarningOnFailure) {
+                localState.update { it.copy(listRefreshError = refreshErr) }
+            }
+        }
+        return result
     }
 
     fun openSaleDetail(saleId: String) {
@@ -235,31 +281,36 @@ class SalesViewModel @Inject constructor(
             ?.takeIf { it.isNotBlank() }
             ?: uiState.value.sales.firstOrNull { it.id == saleId }?.invoiceNumber?.takeIf { it.isNotBlank() }
             ?: saleId
-        val attempt = when (val acq = paymentCoordinator.acquireAttempt(saleId, amount, paymentMode)) {
-            is AttemptAcquisition.Acquired -> acq.attempt
-            else -> {
-                val err = acq.toBlockingApiError()!!
-                val stillOwnsDetail = submitDetailGen == detailRequestGeneration
-                    && (!wasOpenForSameSale || localState.value.selectedSale?.id == saleId)
-                if (stillOwnsDetail) {
-                    localState.update { it.copy(paymentDialogError = err) }
-                } else {
-                    _messages.trySend("Payment for $invoiceLabel cannot proceed: ${err.message}")
+        launchGuardedPaymentOperation(clearListError = true) { scope, registerRelease, markSettled ->
+            scope.ensureActive()
+            val attempt = withContext(NonCancellable) {
+                when (val acq = paymentCoordinator.acquireAttemptOffMain(saleId, amount, paymentMode)) {
+                    is AttemptAcquisition.Acquired -> {
+                        val a = acq.attempt
+                        registerRelease {
+                            paymentCoordinator.releaseAbandonedInFlight(
+                                expectedGeneration = a.sessionGeneration,
+                                saleId = saleId,
+                                idempotencyKey = a.idempotencyKey,
+                                submissionToken = a.submissionToken,
+                            )
+                        }
+                        a
+                    }
+                    else -> {
+                        val err = acq.toBlockingApiError()!!
+                        val stillOwnsDetail = submitDetailGen == detailRequestGeneration
+                            && (!wasOpenForSameSale || localState.value.selectedSale?.id == saleId)
+                        if (stillOwnsDetail) {
+                            localState.update { it.copy(paymentDialogError = err) }
+                        } else {
+                            _messages.trySend("Payment for $invoiceLabel cannot proceed: ${err.message}")
+                        }
+                        null
+                    }
                 }
-                return
-            }
-        }
-        launchGuardedPaymentOperation(
-            clearListError = true,
-            releaseInFlight = {
-                paymentCoordinator.releaseAbandonedInFlight(
-                    expectedGeneration = attempt.sessionGeneration,
-                    saleId = saleId,
-                    idempotencyKey = attempt.idempotencyKey,
-                    submissionToken = attempt.submissionToken,
-                )
-            },
-        ) { markSettled ->
+            } ?: return@launchGuardedPaymentOperation
+            scope.ensureActive()
             when (
                 val res = posAndSalesRepository.recordBillPayment(
                     saleId = saleId,
@@ -267,6 +318,7 @@ class SalesViewModel @Inject constructor(
                     paymentMode = paymentMode,
                     idempotencyKey = attempt.idempotencyKey,
                     branchId = attempt.branchId,
+                    expectedGeneration = attempt.sessionGeneration,
                 )
             ) {
                 is AppResult.Success -> {
@@ -315,7 +367,7 @@ class SalesViewModel @Inject constructor(
                     } else {
                         _messages.trySend("Payment recorded for $invoiceLabel. Remaining due: ₹${newBalance?.toPlainString() ?: "0.00"}")
                     }
-                    uiState.value.activeBranch?.id?.let { syncSales(it) }
+                    uiState.value.activeBranch?.id?.let { syncSalesSafely(it) }
                     if (submitDetailGen == detailRequestGeneration
                         && (!wasOpenForSameSale || localState.value.selectedSale?.id == saleId)
                     ) {
@@ -347,16 +399,6 @@ class SalesViewModel @Inject constructor(
 
     fun reconcilePendingPayment(saleId: String) {
         if (localState.value.isSubmittingPayment) return
-        val target = when (val start = paymentCoordinator.beginReconciliation(saleId)) {
-            is ReconciliationStartResult.Ready -> start.target
-            ReconciliationStartResult.InFlightElsewhere -> {
-                localState.update {
-                    it.copy(paymentDialogError = AttemptAcquisition.InFlightElsewhere(PendingPaymentDraft(saleId, "", "")).toBlockingApiError())
-                }
-                return
-            }
-            ReconciliationStartResult.NotFound -> return
-        }
         val submitDetailGen = detailRequestGeneration
         val wasOpenForSameSale = localState.value.selectedSale?.id == saleId
         val invoiceLabel = localState.value.selectedSale
@@ -365,18 +407,40 @@ class SalesViewModel @Inject constructor(
             ?.takeIf { it.isNotBlank() }
             ?: uiState.value.sales.firstOrNull { it.id == saleId }?.invoiceNumber?.takeIf { it.isNotBlank() }
             ?: saleId
-        launchGuardedPaymentOperation(
-            clearListError = false,
-            releaseInFlight = {
-                paymentCoordinator.releaseAbandonedInFlight(
-                    expectedGeneration = target.sessionGeneration,
+        launchGuardedPaymentOperation(clearListError = false) { scope, registerRelease, markSettled ->
+            scope.ensureActive()
+            val target = withContext(NonCancellable) {
+                when (val start = paymentCoordinator.beginReconciliation(saleId)) {
+                    is ReconciliationStartResult.Ready -> {
+                        val t = start.target
+                        registerRelease {
+                            paymentCoordinator.releaseAbandonedInFlight(
+                                expectedGeneration = t.sessionGeneration,
+                                saleId = saleId,
+                                idempotencyKey = t.idempotencyKey,
+                                submissionToken = t.submissionToken,
+                            )
+                        }
+                        t
+                    }
+                    ReconciliationStartResult.InFlightElsewhere -> {
+                        localState.update {
+                            it.copy(paymentDialogError = AttemptAcquisition.InFlightElsewhere(PendingPaymentDraft(saleId, "", "")).toBlockingApiError())
+                        }
+                        null
+                    }
+                    ReconciliationStartResult.NotFound -> null
+                }
+            } ?: return@launchGuardedPaymentOperation
+            scope.ensureActive()
+            when (
+                val reconcileRes = posAndSalesRepository.reconcileBillPayment(
                     saleId = saleId,
+                    operationId = target.idempotencyKey,
                     idempotencyKey = target.idempotencyKey,
-                    submissionToken = target.submissionToken,
+                    expectedGeneration = target.sessionGeneration,
                 )
-            },
-        ) { markSettled ->
-            when (val reconcileRes = posAndSalesRepository.reconcileBillPayment(saleId, target.idempotencyKey)) {
+            ) {
                 is AppResult.Failure -> {
                     markSettled()
                     paymentCoordinator.applyReconciliationResult(
@@ -416,7 +480,7 @@ class SalesViewModel @Inject constructor(
                         ReconciliationOutcome.CONFIRMED_ON_SERVER -> {
                             _messages.trySend("Confirmed: original payment for $invoiceLabel was already recorded on the server.")
                             applyVerifiedSaleSnapshot(saleId, refreshedSale, submitDetailGen, wasOpenForSameSale)
-                            uiState.value.activeBranch?.id?.let { syncSales(it) }
+                            uiState.value.activeBranch?.id?.let { syncSalesSafely(it) }
                         }
                         ReconciliationOutcome.EXPIRED_AND_CLEARED,
                         ReconciliationOutcome.ABORTED_AND_CLEARED -> {
@@ -443,14 +507,15 @@ class SalesViewModel @Inject constructor(
 
     private fun launchGuardedPaymentOperation(
         clearListError: Boolean,
-        releaseInFlight: () -> Unit,
-        block: suspend (markSettled: () -> Unit) -> Unit,
+        block: suspend (scope: kotlinx.coroutines.CoroutineScope, registerRelease: (() -> Unit) -> Unit, markSettled: () -> Unit) -> Unit,
     ) {
         val settled = AtomicBoolean(false)
+        val releaseRef = AtomicReference<(() -> Unit)?>(null)
+        val registerRelease: (() -> Unit) -> Unit = { handler -> releaseRef.set(handler) }
         val markSettled: () -> Unit = { settled.set(true) }
         val cleanupIfUnsettled = {
             if (settled.compareAndSet(false, true)) {
-                releaseInFlight()
+                releaseRef.get()?.invoke()
             }
             localState.update { it.copy(isSubmittingPayment = false) }
         }
@@ -463,7 +528,7 @@ class SalesViewModel @Inject constructor(
         }
         val job = viewModelScope.launch {
             try {
-                block(markSettled)
+                block(this, registerRelease, markSettled)
             } finally {
                 cleanupIfUnsettled()
             }
@@ -520,6 +585,10 @@ class SalesViewModel @Inject constructor(
 
     fun dismissPaymentDialogError() {
         localState.update { it.copy(paymentDialogError = null) }
+    }
+
+    fun dismissListRefreshError() {
+        localState.update { it.copy(listRefreshError = null) }
     }
 
     fun dismissError() {

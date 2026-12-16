@@ -244,23 +244,32 @@ public class MobileAuthContractTests : IAsyncLifetime
         webRefreshAttempt.Headers.Add("Cookie", $"muhaasib_refresh_token={webCookieToken}");
         var webRefreshResp = await _client.SendAsync(webRefreshAttempt);
         webRefreshResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var webAccessAfterRefresh = (await webRefreshResp.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("accessToken").GetString()!;
         var webCookie2 = webRefreshResp.Headers.GetValues("Set-Cookie")
             .First(c => c.StartsWith("muhaasib_refresh_token=", StringComparison.Ordinal))
             .Split(';')[0]["muhaasib_refresh_token=".Length..];
 
-        // Mixed-mode refresh reuse detection triggered by a revoked body token must not delete an unrelated browser cookie
+        // Presenting an explicitly logged-out (non-rotated) body token must fail as invalid_refresh_token
+        // WITHOUT bumping TokenVersion across unrelated sessions or deleting an unrelated browser cookie.
         using var mixedReuseRefresh = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
         mixedReuseRefresh.Headers.Add("X-Client-Platform", "android");
         mixedReuseRefresh.Headers.Add("Cookie", $"muhaasib_refresh_token={webCookie2}");
         mixedReuseRefresh.Content = JsonContent.Create(new { refreshToken = mobileRefresh });
         var mixedReuseResp = await _client.SendAsync(mixedReuseRefresh);
         mixedReuseResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        var mixedReuseJson = await mixedReuseResp.Content.ReadFromJsonAsync<JsonElement>();
+        mixedReuseJson.GetProperty("code").GetString().Should().Be("invalid_refresh_token");
         var deletedOnReuse = mixedReuseResp.Headers.TryGetValues("Set-Cookie", out var reuseCookies)
             && reuseCookies.Any(c => c.StartsWith("muhaasib_refresh_token=;", StringComparison.Ordinal)
                 || c.Contains("expires=Thu, 01 Jan 1970", StringComparison.OrdinalIgnoreCase));
         deletedOnReuse.Should().BeFalse();
 
-        // Browser cookie remains valid after mixed-mode body reuse detection
+        // Unrelated web access token AND browser refresh cookie both remain valid (TokenVersion not bumped)
+        using var webBranchesCheck = new HttpRequestMessage(HttpMethod.Get, "/api/branches");
+        webBranchesCheck.Headers.Authorization = new AuthenticationHeaderValue("Bearer", webAccessAfterRefresh);
+        (await _client.SendAsync(webBranchesCheck)).StatusCode.Should().Be(HttpStatusCode.OK);
+
         using var webRefreshAfterBodyReuse = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
         webRefreshAfterBodyReuse.Headers.Add("Cookie", $"muhaasib_refresh_token={webCookie2}");
         (await _client.SendAsync(webRefreshAfterBodyReuse)).StatusCode.Should().Be(HttpStatusCode.OK);

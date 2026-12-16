@@ -252,10 +252,10 @@ class TokenAuthenticator @Inject constructor(
     private fun expireAndNotify(generation: Long, baseReason: String) {
         val result = sessionVault.expireSessionIfGeneration(generation)
         if (result.generationMatched) {
-            val reason = if (result.durableRemoved) {
-                baseReason
-            } else {
-                "$baseReason Saved device credentials still require cleanup."
+            val reason = when {
+                result.durableRemoved -> baseReason
+                result.isDurablyFenced -> "$baseReason Saved device credentials still require cleanup."
+                else -> "$baseReason Local credential lock could not be flushed to disk."
             }
             sessionEventBus.notifyExpired(reason, generation)
         }

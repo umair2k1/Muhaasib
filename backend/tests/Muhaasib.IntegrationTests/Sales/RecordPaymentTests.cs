@@ -520,5 +520,81 @@ public class RecordPaymentTests : IAsyncLifetime
             var errJson = await res.Content.ReadFromJsonAsync<JsonElement>();
             errJson.GetProperty("code").GetString().Should().Be("invalid_operation_id");
         }
+
+        // 5. Distinct Idempotency-Key + X-Operation-Id: reconcile fences Idempotency-Key AND resolves committed payment
+        // by OperationId (even without X-Branch-Id header when user has no default branch!)
+        var distinctIdemKey = Guid.NewGuid().ToString();
+        var distinctOpId = "mobile-op-" + Guid.NewGuid().ToString("N");
+        using (var distinctPayReq = CreatePaymentRequest(saleId, 500m, PaymentMode.Cash, distinctIdemKey))
+        {
+            distinctPayReq.Headers.Add("X-Operation-Id", distinctOpId);
+            var payRes = await _client.SendAsync(distinctPayReq);
+            payRes.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+        await using (var conn = new NpgsqlConnection(_fixture.OwnerConnectionString))
+        {
+            await conn.OpenAsync();
+            await using var del = new NpgsqlCommand("DELETE FROM idempotency_keys WHERE tenant_id = @t AND key = @k;", conn);
+            del.Parameters.AddWithValue("t", _tenantId);
+            del.Parameters.AddWithValue("k", distinctIdemKey);
+            await del.ExecuteNonQueryAsync();
+
+            // Delete UserBranch fallback so request without X-Branch-Id exercises branchId=null path in BranchContextMiddleware
+            await using var clearUb = new NpgsqlCommand("DELETE FROM user_branches WHERE user_id = @u;", conn);
+            clearUb.Parameters.AddWithValue("u", _userId);
+            await clearUb.ExecuteNonQueryAsync();
+        }
+        try
+        {
+            using (var noBranchRecon = new HttpRequestMessage(HttpMethod.Post, $"/api/sales/{saleId}/payments/reconcile"))
+            {
+                noBranchRecon.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+                noBranchRecon.Content = JsonContent.Create(new { operationId = distinctOpId, idempotencyKey = distinctIdemKey });
+                var reconRes = await _client.SendAsync(noBranchRecon);
+                reconRes.StatusCode.Should().Be(HttpStatusCode.OK);
+                var reconJson = await reconRes.Content.ReadFromJsonAsync<JsonElement>();
+                reconJson.GetProperty("status").GetString().Should().Be(ReconcilePaymentStatuses.Committed);
+                reconJson.GetProperty("newBalance").GetDecimal().Should().Be(3500m);
+            }
+
+            // Explicit unauthorized X-Branch-Id on reconcile is still rejected with 403 forbidden
+            using (var forbiddenBranchRecon = new HttpRequestMessage(HttpMethod.Post, $"/api/sales/{saleId}/payments/reconcile"))
+            {
+                forbiddenBranchRecon.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+                forbiddenBranchRecon.Headers.Add("X-Branch-Id", Guid.NewGuid().ToString());
+                forbiddenBranchRecon.Content = JsonContent.Create(new { operationId = distinctOpId, idempotencyKey = distinctIdemKey });
+                (await _client.SendAsync(forbiddenBranchRecon)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            }
+
+            // Fencing distinct unused Idempotency-Key + distinct OperationId without X-Branch-Id blocks late POST on Idempotency-Key
+            var unusedIdemKey = Guid.NewGuid().ToString();
+            var unusedOpId = "mobile-op-" + Guid.NewGuid().ToString("N");
+            using (var fenceReq = new HttpRequestMessage(HttpMethod.Post, $"/api/sales/{saleId}/payments/reconcile"))
+            {
+                fenceReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+                fenceReq.Content = JsonContent.Create(new { operationId = unusedOpId, idempotencyKey = unusedIdemKey });
+                var fenceRes = await _client.SendAsync(fenceReq);
+                fenceRes.StatusCode.Should().Be(HttpStatusCode.OK);
+                (await fenceRes.Content.ReadFromJsonAsync<JsonElement>())
+                    .GetProperty("status").GetString().Should().Be(ReconcilePaymentStatuses.AbortedNotRecorded);
+            }
+            using (var lateDistinctPost = CreatePaymentRequest(saleId, 100m, PaymentMode.Cash, unusedIdemKey))
+            {
+                lateDistinctPost.Headers.Add("X-Operation-Id", unusedOpId);
+                var lateRes = await _client.SendAsync(lateDistinctPost);
+                lateRes.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            }
+        }
+        finally
+        {
+            await using var conn = new NpgsqlConnection(_fixture.OwnerConnectionString);
+            await conn.OpenAsync();
+            await using var restoreUb = new NpgsqlCommand(
+                "INSERT INTO user_branches (user_id, branch_id, is_default) VALUES (@u, @b, true) ON CONFLICT (user_id, branch_id) DO NOTHING;",
+                conn);
+            restoreUb.Parameters.AddWithValue("u", _userId);
+            restoreUb.Parameters.AddWithValue("b", _branchId);
+            await restoreUb.ExecuteNonQueryAsync();
+        }
     }
 }

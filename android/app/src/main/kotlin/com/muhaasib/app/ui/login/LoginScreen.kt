@@ -38,6 +38,8 @@ fun LoginScreen(
     onPasswordChanged: (String) -> Unit,
     onSignIn: () -> Unit,
     onRequestEnrollment: () -> Unit,
+    cleanupError: com.muhaasib.app.core.network.ApiError? = null,
+    onRetryCleanup: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -113,6 +115,16 @@ fun LoginScreen(
 
         if (state.error != null) {
             ApiErrorBanner(error = state.error)
+        }
+
+        if (cleanupError != null) {
+            ApiErrorBanner(error = cleanupError)
+            OutlinedButton(
+                onClick = onRetryCleanup,
+                enabled = !state.isSubmitting,
+            ) {
+                Text(stringResource(R.string.retry_cleanup_button))
+            }
         }
 
         val status = state.deviceStatusBanner

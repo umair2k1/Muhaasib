@@ -10,6 +10,7 @@ import com.muhaasib.app.core.network.MuhaasibApiProvider
 import com.muhaasib.app.core.network.MuhaasibHeadersInterceptor
 import com.muhaasib.app.core.network.NetworkMonitor
 import com.muhaasib.app.core.network.SessionEventBus
+import com.muhaasib.app.core.network.SessionExpiredEvent
 import com.muhaasib.app.core.network.TokenAuthenticator
 import com.muhaasib.app.core.security.DatabaseKeyManager
 import com.muhaasib.app.core.security.KeyProtectionLevel
@@ -835,11 +836,11 @@ class NetworkAuthAndApiClientTests {
         }
 
         // 2. When 401/403 refresh expiry happens while vault.failRemoves=true, TokenAuthenticator still
-        // emits SessionEventBus expiration immediately and keeps durable cleanup pending retry.
-        val expEvents = MutableStateFlow<List<String>>(emptyList())
-        val expJob = launch { sessionEventBus.sessionExpiredEvents.collect { ev -> expEvents.value = expEvents.value + ev.reason } }
+        // emits SessionEventBus expiration immediately with exact session generation and keeps durable cleanup pending retry.
+        val expEvents = MutableStateFlow<List<SessionExpiredEvent>>(emptyList())
+        val expJob = launch { sessionEventBus.sessionExpiredEvents.collect { ev -> expEvents.value = expEvents.value + ev } }
         try {
-            sessionVault.saveNewSession(
+            val expGen = sessionVault.saveNewSession(
                 StoredSession("a-exp", "t1.rexp", "2026-12-16T12:00:00Z", "u-1", "Owner", "t-1", true, listOf("b-1"), listOf(), true, "dev", "b-1"),
             )!!
             vault.failRemoves = true
@@ -851,11 +852,20 @@ class NetworkAuthAndApiClientTests {
             )
             assertNull(sessionVault.getSession())
             val emitted = withTimeout(5_000) { expEvents.first { it.isNotEmpty() } }
-            assertTrue(emitted.any { it.contains("Device revoked") && it.contains("cleanup", ignoreCase = true) })
+            assertTrue(emitted.any { it.generation == expGen && it.reason.contains("Device revoked") && it.reason.contains("cleanup", ignoreCase = true) })
             assertTrue(takeRequestOrFail(server, "401 triggering refresh").path!!.startsWith("/api/products"))
             assertEquals("/api/auth/refresh", takeRequestOrFail(server, "401 refresh revoked").path)
+
+            // Signed-out purgeCacheIfSignedOut reports local_credential_clear_failed while failRemoves=true
+            // WITHOUT throwing or skipping Room purge, and clears once vault recovers.
+            val credPending = authRepoForLogoutFailure.purgeCacheIfSignedOut()
+            assertTrue(credPending is AppResult.Failure)
+            assertEquals("local_credential_clear_failed", (credPending as AppResult.Failure).error.code)
+            assertEquals("local_credential_clear_failed", authRepoForLogoutFailure.pendingCleanupError.value?.code)
+
             vault.failRemoves = false
-            assertTrue(sessionVault.retryPendingDurableClear())
+            assertTrue(authRepoForLogoutFailure.purgeCacheIfSignedOut() is AppResult.Success)
+            assertNull(authRepoForLogoutFailure.pendingCleanupError.value)
         } finally {
             vault.failRemoves = false
             expJob.cancel()
@@ -919,15 +929,68 @@ class NetworkAuthAndApiClientTests {
         sessionVault.saveNewSession(
             StoredSession("a-cache", "t1.rcache", "2026-12-16T12:00:00Z", "u-1", "Owner", "t-1", true, listOf("b-1"), listOf(), true, "dev", "b-1"),
         )!!
+        db.productDao().replaceAllWithSync(
+            listOf(
+                ProductCacheEntity(
+                    id = "p-purge",
+                    name = "Purge Test Item",
+                    category = "Cat",
+                    sellPrice = BigDecimal("100.00"),
+                    purchasePrice = BigDecimal("50.00"),
+                    gstRate = BigDecimal.ZERO,
+                    isTaxable = false,
+                    hsnCode = null,
+                    description = null,
+                    isActive = true,
+                    lastSyncedAtEpochMs = clock.nowEpochMs(),
+                ),
+            ),
+            clock.nowEpochMs(),
+            db.syncMetadataDao(),
+        )
+        assertEquals(1, db.productDao().observeProducts("").first().size)
         server.enqueue(MockResponse().setResponseCode(204))
         val cacheFailLogout = cacheBrokenAuthRepo.logout()
         assertTrue(cacheFailLogout is AppResult.Failure)
         assertEquals("local_cache_purge_failed", (cacheFailLogout as AppResult.Failure).error.code)
+        assertEquals("local_cache_purge_failed", cacheBrokenAuthRepo.pendingCleanupError.value?.code)
         assertNull(sessionVault.getSession())
         assertTrue(sessionVault.hasPendingCachePurge())
+        assertEquals("Seeded row must survive failed cache purge", 1, db.productDao().observeProducts("").first().size)
         takeRequestOrFail(server, "logout with cache purge error")
         assertTrue(authRepoForLogoutFailure.purgeCacheIfSignedOut() is AppResult.Success)
+        assertNull(authRepoForLogoutFailure.pendingCleanupError.value)
         assertFalse(sessionVault.hasPendingCachePurge())
+        assertTrue("Retried cache purge must delete seeded Room data", db.productDao().observeProducts("").first().isEmpty())
+
+        // Generation-bound dispatch rejects stale expectedGeneration BEFORE attaching successor credentials
+        val genUser1 = sessionVault.saveNewSession(
+            StoredSession("tok-u1", "t1.ru1", "2026-12-16T12:00:00Z", "u-1", "User1", "t-1", true, listOf("b-1"), listOf("pos:checkout"), true, "dev", "b-1"),
+        )!!
+        val genUser2 = sessionVault.saveNewSession(
+            StoredSession("tok-u2", "t1.ru2", "2026-12-16T12:00:00Z", "u-2", "User2", "t-1", true, listOf("b-1"), listOf("pos:checkout"), false, "dev", "b-1"),
+        )!!
+        assertTrue(genUser2 > genUser1)
+        val genCheckSalesRepo = PosAndSalesRepository(apiProvider, db.saleDao(), db.syncMetadataDao(), clock, cacheCoordinator)
+        val reqCountBeforeStaleGen = server.requestCount
+        val staleGenPayment = genCheckSalesRepo.recordBillPayment(
+            saleId = "s-stale",
+            amount = BigDecimal("50.00"),
+            paymentMode = "Cash",
+            idempotencyKey = "11111111-1111-1111-1111-111111111111",
+            branchId = "b-1",
+            expectedGeneration = genUser1,
+        )
+        assertTrue(staleGenPayment is AppResult.Failure)
+        assertEquals("session_retired", (staleGenPayment as AppResult.Failure).error.code)
+        val staleGenRecon = genCheckSalesRepo.reconcileBillPayment(
+            saleId = "s-stale",
+            operationId = "11111111-1111-1111-1111-111111111111",
+            expectedGeneration = genUser1,
+        )
+        assertTrue(staleGenRecon is AppResult.Failure)
+        assertEquals("session_retired", (staleGenRecon as AppResult.Failure).error.code)
+        assertEquals("Stale-generation mutations must abort before dispatching HTTP", reqCountBeforeStaleGen, server.requestCount)
 
         // CustomerRepository.createCustomer catches non-cancellation DB errors during syncCustomers()
         val failingCustomerDao = object : CustomerDao by db.customerDao() {

@@ -235,7 +235,7 @@ class SessionVault @Inject constructor(
         }
         if (!vault.remove(KEY_SESSION_JSON)) {
             pendingDurableClear = true
-            vault.putString(KEY_PENDING_DURABLE_CLEAR, "1")
+            vault.putStringSync(KEY_PENDING_DURABLE_CLEAR, "1")
             return false
         }
         pendingDurableClear = false
@@ -254,7 +254,7 @@ class SessionVault @Inject constructor(
         }
         if (!vault.remove(KEY_SESSION_JSON)) {
             pendingDurableClear = true
-            vault.putString(KEY_PENDING_DURABLE_CLEAR, "1")
+            vault.putStringSync(KEY_PENDING_DURABLE_CLEAR, "1")
             return false
         }
         pendingDurableClear = false
@@ -269,6 +269,7 @@ class SessionVault @Inject constructor(
     data class SessionExpiryResult(
         val generationMatched: Boolean,
         val durableRemoved: Boolean,
+        val isDurablyFenced: Boolean = durableRemoved,
     )
 
     /**
@@ -278,21 +279,26 @@ class SessionVault @Inject constructor(
     @Synchronized
     fun expireSessionIfGeneration(expectedGeneration: Long): SessionExpiryResult {
         if (sessionGeneration != expectedGeneration || (cachedSession == null && !pendingDurableClear)) {
-            return SessionExpiryResult(generationMatched = false, durableRemoved = true)
+            return SessionExpiryResult(generationMatched = false, durableRemoved = true, isDurablyFenced = true)
         }
         val removed = vault.remove(KEY_SESSION_JSON)
-        if (removed) {
+        val fenced = if (removed) {
             pendingDurableClear = false
             vault.remove(KEY_PENDING_DURABLE_CLEAR)
+            true
         } else {
             pendingDurableClear = true
-            vault.putString(KEY_PENDING_DURABLE_CLEAR, "1")
+            vault.putStringSync(KEY_PENDING_DURABLE_CLEAR, "1")
         }
         cachedSession = null
         sessionGeneration += 1L
         _generationFlow.value = sessionGeneration
         _sessionFlow.value = null
-        return SessionExpiryResult(generationMatched = true, durableRemoved = removed)
+        return SessionExpiryResult(
+            generationMatched = true,
+            durableRemoved = removed,
+            isDurablyFenced = fenced,
+        )
     }
 
     @Synchronized
@@ -301,7 +307,10 @@ class SessionVault @Inject constructor(
             return true
         }
         if (cachedSession != null) {
-            return false
+            // A replacement session is now active; do not delete it or report an old retired cleanup failure.
+            pendingDurableClear = false
+            vault.remove(KEY_PENDING_DURABLE_CLEAR)
+            return true
         }
         return if (vault.remove(KEY_SESSION_JSON)) {
             pendingDurableClear = false
@@ -309,6 +318,7 @@ class SessionVault @Inject constructor(
             true
         } else {
             pendingDurableClear = true
+            vault.putStringSync(KEY_PENDING_DURABLE_CLEAR, "1")
             false
         }
     }
@@ -316,7 +326,7 @@ class SessionVault @Inject constructor(
     @Synchronized
     fun setPendingCachePurge(pending: Boolean) {
         if (pending) {
-            vault.putString(KEY_PENDING_CACHE_PURGE, "1")
+            vault.putStringSync(KEY_PENDING_CACHE_PURGE, "1")
         } else {
             vault.remove(KEY_PENDING_CACHE_PURGE)
         }

@@ -558,9 +558,9 @@ class MainActivitySessionIsolationTests {
         composeRule.onNodeWithText("Verify on Server").assertIsEnabled().performClick()
         composeRule.waitForIdle()
         assertEquals(listOf("customers:sale-settled"), reconciledCalls)
-        assertEquals(0, composeRule.onAllNodes(isDialog()).fetchSemanticsNodes().count {
-            it.children.isNotEmpty()
-        }.let { _ -> composeRule.onAllNodesWithText("Verify on Server").fetchSemanticsNodes().size })
+        assertEquals(0, composeRule.onAllNodesWithText("Verify on Server").fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithText("Payment Amount (₹)").fetchSemanticsNodes().size)
+        composeRule.onNodeWithText("Ali").assertIsDisplayed()
 
         // Active positive-due sale still keeps Record Payment disabled while requiresBalanceRefresh=true
         custState = custState.copy(

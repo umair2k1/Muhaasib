@@ -28,10 +28,20 @@ public class ReconcilePaymentHandler : IRequestHandler<ReconcilePaymentCommand, 
 
     public async Task<ReconcilePaymentResult> Handle(ReconcilePaymentCommand request, CancellationToken ct)
     {
-        var rawKey = request.OperationId?.Trim();
-        if (string.IsNullOrWhiteSpace(rawKey) || !Guid.TryParse(rawKey, out _))
+        var rawOpId = string.IsNullOrWhiteSpace(request.OperationId) ? null : request.OperationId.Trim();
+        if (rawOpId is not null && rawOpId.Length > 128)
         {
-            throw new DomainException("idempotency_key_invalid", "Operation ID must be a valid UUID.");
+            throw new DomainValidationException(
+                "invalid_operation_id",
+                "OperationId must not exceed 128 characters.");
+        }
+
+        var rawFenceKey = !string.IsNullOrWhiteSpace(request.IdempotencyKey)
+            ? request.IdempotencyKey.Trim()
+            : rawOpId;
+        if (string.IsNullOrWhiteSpace(rawFenceKey) || !Guid.TryParse(rawFenceKey, out _))
+        {
+            throw new DomainException("idempotency_key_invalid", "Idempotency key or operation ID must be a valid UUID.");
         }
 
         var saleExists = await _db.Set<Sale>()
@@ -42,7 +52,7 @@ public class ReconcilePaymentHandler : IRequestHandler<ReconcilePaymentCommand, 
             throw new DomainValidationException("sale_not_found", $"Sale with id '{request.SaleId}' was not found.");
         }
 
-        var fence = await _idempotencyStore.ReconcileOrAbortPaymentAsync(request.SaleId, rawKey, ct);
+        var fence = await _idempotencyStore.ReconcileOrAbortPaymentAsync(request.SaleId, rawFenceKey, ct);
         if (fence.Outcome == PaymentReconcileFenceOutcome.InProgress)
         {
             throw new DomainException(
@@ -51,7 +61,7 @@ public class ReconcilePaymentHandler : IRequestHandler<ReconcilePaymentCommand, 
         }
 
         var detail = await GetSaleByIdHandler.ReadDetailAsync(_db, request.SaleId, ct);
-        var normalizedOpId = RequestAttribution.Normalize(rawKey);
+        var normalizedOpId = RequestAttribution.Normalize(rawOpId ?? rawFenceKey);
         var matchedPayment = detail.Payments.FirstOrDefault(
             p => string.Equals(p.OperationId, normalizedOpId, StringComparison.Ordinal));
 

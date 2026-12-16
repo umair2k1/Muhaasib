@@ -5,9 +5,12 @@ import com.muhaasib.app.BuildConfig
 import com.muhaasib.app.core.security.SessionVault
 import okhttp3.Interceptor
 import okhttp3.Response
+import java.io.IOException
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+
+internal class SessionGenerationMismatchException(message: String) : IOException(message)
 
 @Singleton
 class DeviceIdentityProvider @Inject constructor(
@@ -39,7 +42,13 @@ class MuhaasibHeadersInterceptor @Inject constructor(
     override fun intercept(chain: Interceptor.Chain): Response {
         val original = chain.request()
         val path = original.url.encodedPath
+        val requiredGeneration = original.tag(SessionGenerationTag::class.java)?.generation
         val (generation, session) = sessionVault.snapshotWithGeneration()
+        if (requiredGeneration != null && generation != requiredGeneration) {
+            throw SessionGenerationMismatchException(
+                "Session changed before request dispatch (expected generation $requiredGeneration, current $generation).",
+            )
+        }
 
         val builder = original.newBuilder()
             .header("X-Device-Id", deviceIdentityProvider.deviceId())

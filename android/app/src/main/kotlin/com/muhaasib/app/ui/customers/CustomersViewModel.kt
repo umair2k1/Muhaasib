@@ -22,7 +22,9 @@ import com.muhaasib.app.ui.components.parsePositivePaymentAmount
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -32,7 +34,9 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 
 data class CustomerAccountView(
@@ -142,15 +146,22 @@ class CustomersViewModel @Inject constructor(
     }
 
     fun syncCustomers() {
+        val seq = ++listSyncSequence
         viewModelScope.launch {
             localState.update { it.copy(isSyncing = true, error = null, listRefreshError = null) }
             try {
-                when (val res = syncCustomersSafely(updateListRefreshWarningOnFailure = false)) {
-                    is AppResult.Success -> localState.update { it.copy(isSyncing = false, listRefreshError = null) }
-                    is AppResult.Failure -> localState.update { it.copy(isSyncing = false, error = res.error) }
+                when (val res = syncCustomersSafely(seq = seq, updateListRefreshWarningOnFailure = false)) {
+                    is AppResult.Success -> if (seq == listSyncSequence) {
+                        localState.update { it.copy(isSyncing = false, listRefreshError = null) }
+                    }
+                    is AppResult.Failure -> if (seq == listSyncSequence) {
+                        localState.update { it.copy(isSyncing = false, error = res.error) }
+                    }
                 }
             } finally {
-                localState.update { it.copy(isSyncing = false) }
+                if (seq == listSyncSequence) {
+                    localState.update { it.copy(isSyncing = false) }
+                }
             }
         }
     }
@@ -162,20 +173,30 @@ class CustomersViewModel @Inject constructor(
             }
             return
         }
+        val seq = ++listSyncSequence
         viewModelScope.launch {
             localState.update { it.copy(isSyncing = true, error = null, listRefreshError = null) }
-            when (val res = customerRepository.createCustomer(name, phone, gstin)) {
-                is AppResult.Success -> {
-                    val seq = ++listSyncSequence
-                    localState.update {
-                        it.copy(
-                            isSyncing = false,
-                            listRefreshError = if (seq == listSyncSequence) res.value.refreshError else it.listRefreshError,
-                        )
+            try {
+                when (val res = customerRepository.createCustomer(name, phone, gstin)) {
+                    is AppResult.Success -> {
+                        _messages.trySend("Customer created.")
+                        if (seq == listSyncSequence) {
+                            localState.update {
+                                it.copy(
+                                    isSyncing = false,
+                                    listRefreshError = res.value.refreshError,
+                                )
+                            }
+                        }
                     }
-                    _messages.trySend("Customer created.")
+                    is AppResult.Failure -> if (seq == listSyncSequence) {
+                        localState.update { it.copy(isSyncing = false, error = res.error) }
+                    }
                 }
-                is AppResult.Failure -> localState.update { it.copy(isSyncing = false, error = res.error) }
+            } finally {
+                if (seq == listSyncSequence) {
+                    localState.update { it.copy(isSyncing = false) }
+                }
             }
         }
     }
@@ -268,29 +289,34 @@ class CustomersViewModel @Inject constructor(
             ?.invoiceNumber
             ?.takeIf { it.isNotBlank() }
             ?: saleId
-        val attempt = when (val acq = paymentCoordinator.acquireAttempt(saleId, amount, paymentMode)) {
-            is AttemptAcquisition.Acquired -> acq.attempt
-            else -> {
-                val err = acq.toBlockingApiError()!!
-                if (submitDetailGen == accountRequestGeneration && localState.value.selectedAccount?.detail?.id == customerId) {
-                    localState.update { it.copy(paymentDialogError = err) }
-                } else {
-                    _messages.trySend("Payment for $invoiceLabel cannot proceed: ${err.message}")
+        launchGuardedPaymentOperation(clearListError = true) { scope, registerRelease, markSettled ->
+            scope.ensureActive()
+            val attempt = withContext(NonCancellable) {
+                when (val acq = paymentCoordinator.acquireAttemptOffMain(saleId, amount, paymentMode)) {
+                    is AttemptAcquisition.Acquired -> {
+                        val a = acq.attempt
+                        registerRelease {
+                            paymentCoordinator.releaseAbandonedInFlight(
+                                expectedGeneration = a.sessionGeneration,
+                                saleId = saleId,
+                                idempotencyKey = a.idempotencyKey,
+                                submissionToken = a.submissionToken,
+                            )
+                        }
+                        a
+                    }
+                    else -> {
+                        val err = acq.toBlockingApiError()!!
+                        if (submitDetailGen == accountRequestGeneration && localState.value.selectedAccount?.detail?.id == customerId) {
+                            localState.update { it.copy(paymentDialogError = err) }
+                        } else {
+                            _messages.trySend("Payment for $invoiceLabel cannot proceed: ${err.message}")
+                        }
+                        null
+                    }
                 }
-                return
-            }
-        }
-        launchGuardedPaymentOperation(
-            clearListError = true,
-            releaseInFlight = {
-                paymentCoordinator.releaseAbandonedInFlight(
-                    expectedGeneration = attempt.sessionGeneration,
-                    saleId = saleId,
-                    idempotencyKey = attempt.idempotencyKey,
-                    submissionToken = attempt.submissionToken,
-                )
-            },
-        ) { markSettled ->
+            } ?: return@launchGuardedPaymentOperation
+            scope.ensureActive()
             when (
                 val res = posAndSalesRepository.recordBillPayment(
                     saleId = saleId,
@@ -298,6 +324,7 @@ class CustomersViewModel @Inject constructor(
                     paymentMode = paymentMode,
                     idempotencyKey = attempt.idempotencyKey,
                     branchId = attempt.branchId,
+                    expectedGeneration = attempt.sessionGeneration,
                 )
             ) {
                 is AppResult.Success -> {
@@ -382,34 +409,46 @@ class CustomersViewModel @Inject constructor(
 
     fun reconcilePendingPayment(customerId: String, saleId: String) {
         if (localState.value.isSubmittingPayment) return
-        val target = when (val start = paymentCoordinator.beginReconciliation(saleId)) {
-            is ReconciliationStartResult.Ready -> start.target
-            ReconciliationStartResult.InFlightElsewhere -> {
-                localState.update {
-                    it.copy(paymentDialogError = AttemptAcquisition.InFlightElsewhere(PendingPaymentDraft(saleId, "", "")).toBlockingApiError())
-                }
-                return
-            }
-            ReconciliationStartResult.NotFound -> return
-        }
         val submitDetailGen = accountRequestGeneration
         val invoiceLabel = localState.value.selectedAccount?.sales
             ?.firstOrNull { it.id == saleId }
             ?.invoiceNumber
             ?.takeIf { it.isNotBlank() }
             ?: saleId
-        launchGuardedPaymentOperation(
-            clearListError = false,
-            releaseInFlight = {
-                paymentCoordinator.releaseAbandonedInFlight(
-                    expectedGeneration = target.sessionGeneration,
+        launchGuardedPaymentOperation(clearListError = false) { scope, registerRelease, markSettled ->
+            scope.ensureActive()
+            val target = withContext(NonCancellable) {
+                when (val start = paymentCoordinator.beginReconciliation(saleId)) {
+                    is ReconciliationStartResult.Ready -> {
+                        val t = start.target
+                        registerRelease {
+                            paymentCoordinator.releaseAbandonedInFlight(
+                                expectedGeneration = t.sessionGeneration,
+                                saleId = saleId,
+                                idempotencyKey = t.idempotencyKey,
+                                submissionToken = t.submissionToken,
+                            )
+                        }
+                        t
+                    }
+                    ReconciliationStartResult.InFlightElsewhere -> {
+                        localState.update {
+                            it.copy(paymentDialogError = AttemptAcquisition.InFlightElsewhere(PendingPaymentDraft(saleId, "", "")).toBlockingApiError())
+                        }
+                        null
+                    }
+                    ReconciliationStartResult.NotFound -> null
+                }
+            } ?: return@launchGuardedPaymentOperation
+            scope.ensureActive()
+            when (
+                val reconcileRes = posAndSalesRepository.reconcileBillPayment(
                     saleId = saleId,
+                    operationId = target.idempotencyKey,
                     idempotencyKey = target.idempotencyKey,
-                    submissionToken = target.submissionToken,
+                    expectedGeneration = target.sessionGeneration,
                 )
-            },
-        ) { markSettled ->
-            when (val reconcileRes = posAndSalesRepository.reconcileBillPayment(saleId, target.idempotencyKey)) {
+            ) {
                 is AppResult.Failure -> {
                     markSettled()
                     paymentCoordinator.applyReconciliationResult(
@@ -474,14 +513,15 @@ class CustomersViewModel @Inject constructor(
 
     private fun launchGuardedPaymentOperation(
         clearListError: Boolean,
-        releaseInFlight: () -> Unit,
-        block: suspend (markSettled: () -> Unit) -> Unit,
+        block: suspend (scope: kotlinx.coroutines.CoroutineScope, registerRelease: (() -> Unit) -> Unit, markSettled: () -> Unit) -> Unit,
     ) {
         val settled = AtomicBoolean(false)
+        val releaseRef = AtomicReference<(() -> Unit)?>(null)
+        val registerRelease: (() -> Unit) -> Unit = { handler -> releaseRef.set(handler) }
         val markSettled: () -> Unit = { settled.set(true) }
         val cleanupIfUnsettled = {
             if (settled.compareAndSet(false, true)) {
-                releaseInFlight()
+                releaseRef.get()?.invoke()
             }
             localState.update { it.copy(isSubmittingPayment = false) }
         }
@@ -494,7 +534,7 @@ class CustomersViewModel @Inject constructor(
         }
         val job = viewModelScope.launch {
             try {
-                block(markSettled)
+                block(this, registerRelease, markSettled)
             } finally {
                 cleanupIfUnsettled()
             }
@@ -531,8 +571,10 @@ class CustomersViewModel @Inject constructor(
         }
     }
 
-    private suspend fun syncCustomersSafely(updateListRefreshWarningOnFailure: Boolean = true): AppResult<Int> {
-        val seq = ++listSyncSequence
+    private suspend fun syncCustomersSafely(
+        seq: Long = ++listSyncSequence,
+        updateListRefreshWarningOnFailure: Boolean = true,
+    ): AppResult<Int> {
         val result = try {
             customerRepository.syncCustomers()
         } catch (c: CancellationException) {

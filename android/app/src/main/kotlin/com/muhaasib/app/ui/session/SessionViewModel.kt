@@ -27,6 +27,7 @@ data class AppShellState(
     val activeBranch: BranchEntity? = null,
     val isOnline: Boolean = true,
     val branchLoadError: ApiError? = null,
+    val signedOutCleanupError: ApiError? = null,
 )
 
 @HiltViewModel
@@ -46,7 +47,16 @@ class SessionViewModel @Inject constructor(
         authRepository.observeBranches(),
         networkMonitor.isOnline,
         _branchLoadError,
-    ) { session, sessionGen, branches, isOnline, branchError ->
+        authRepository.pendingCleanupError,
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val session = values[0] as StoredSession?
+        val sessionGen = values[1] as Long
+        @Suppress("UNCHECKED_CAST")
+        val branches = values[2] as List<BranchEntity>
+        val isOnline = values[3] as Boolean
+        val branchError = values[4] as ApiError?
+        val cleanupError = values[5] as ApiError?
         val activeBranch = branches.firstOrNull { it.id == session?.activeBranchId }
             ?: branches.firstOrNull { it.maintainsCashBalance && it.isActive }
             ?: branches.firstOrNull()
@@ -57,6 +67,7 @@ class SessionViewModel @Inject constructor(
             activeBranch = activeBranch,
             isOnline = isOnline,
             branchLoadError = branchError,
+            signedOutCleanupError = cleanupError,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -65,6 +76,7 @@ class SessionViewModel @Inject constructor(
             session = authRepository.session.value,
             sessionGeneration = authRepository.sessionGeneration.value,
             isOnline = networkMonitor.isOnline.value,
+            signedOutCleanupError = authRepository.pendingCleanupError.value,
         ),
     )
 
@@ -115,6 +127,15 @@ class SessionViewModel @Inject constructor(
             _branchLoadError.value = null
             when (val res = authRepository.logout()) {
                 is AppResult.Success -> Unit
+                is AppResult.Failure -> _effects.trySend(res.error.message)
+            }
+        }
+    }
+
+    fun retryPendingCleanup() {
+        viewModelScope.launch {
+            when (val res = authRepository.purgeCacheIfSignedOut()) {
+                is AppResult.Success -> _effects.trySend("Device cleanup completed.")
                 is AppResult.Failure -> _effects.trySend(res.error.message)
             }
         }

@@ -25,7 +25,9 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -44,6 +46,8 @@ class AuthRepository @Inject constructor(
 ) {
     val session: StateFlow<StoredSession?> = sessionVault.sessionFlow
     val sessionGeneration: StateFlow<Long> = sessionVault.generationFlow
+    private val _pendingCleanupError = MutableStateFlow<ApiError?>(null)
+    val pendingCleanupError: StateFlow<ApiError?> = _pendingCleanupError.asStateFlow()
 
     @androidx.annotation.VisibleForTesting
     internal var beforeLocalClearInSignOut: (() -> Unit)? = null
@@ -126,6 +130,7 @@ class AuthRepository @Inject constructor(
                         ),
                     )
                 }
+                _pendingCleanupError.value = null
                 AppResult.Success(postSession)
             }
         }
@@ -295,23 +300,41 @@ class AuthRepository @Inject constructor(
             sessionVault.clearSession() || sessionVault.getSession() == null
         }
         if (!cleared) {
-            return AppResult.Failure(
-                ApiError(
-                    code = "local_signout_failed",
-                    message = "Could not securely clear saved device credentials. Please try signing out again.",
-                ),
+            val err = ApiError(
+                code = "local_signout_failed",
+                message = "Could not securely clear saved device credentials. Please try signing out again.",
             )
+            _pendingCleanupError.value = err
+            return AppResult.Failure(err)
         }
-        sessionVault.retryPendingDurableClear()
-        return purgeCacheSafelyLocked()
+        return finalizeSignedOutCleanup()
     }
 
     suspend fun purgeCacheIfSignedOut(): AppResult<Unit> = withContext(ioDispatcher) {
         if (sessionVault.getSession() != null) {
+            _pendingCleanupError.value = null
             return@withContext AppResult.Success(Unit)
         }
-        sessionVault.retryPendingDurableClear()
-        purgeCacheSafelyLocked()
+        finalizeSignedOutCleanup()
+    }
+
+    private suspend fun finalizeSignedOutCleanup(): AppResult<Unit> {
+        val credentialsCleared = sessionVault.retryPendingDurableClear()
+        val cacheResult = purgeCacheSafelyLocked()
+        if (sessionVault.getSession() != null) {
+            _pendingCleanupError.value = null
+            return AppResult.Success(Unit)
+        }
+        val err = when {
+            cacheResult is AppResult.Failure -> cacheResult.error
+            !credentialsCleared -> ApiError(
+                code = "local_credential_clear_failed",
+                message = "Signed out, but saved credentials could not be cleared from storage. Tap Retry Cleanup.",
+            )
+            else -> null
+        }
+        _pendingCleanupError.value = err
+        return if (err == null) AppResult.Success(Unit) else AppResult.Failure(err)
     }
 
     private suspend fun purgeCacheSafelyLocked(): AppResult<Unit> = cacheCoordinator.withCacheLock {
@@ -329,7 +352,7 @@ class AuthRepository @Inject constructor(
             AppResult.Failure(
                 ApiError(
                     code = "local_cache_purge_failed",
-                    message = "Signed out, but cached shop data could not be cleared cleanly and will retry automatically.",
+                    message = "Signed out, but cached shop data could not be cleared cleanly. Tap Retry Cleanup.",
                 ),
             )
         }

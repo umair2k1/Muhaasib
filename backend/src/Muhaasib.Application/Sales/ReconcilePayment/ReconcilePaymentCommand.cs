@@ -12,7 +12,8 @@ public static class ReconcilePaymentStatuses
 
 public record ReconcilePaymentCommand(
     Guid SaleId,
-    string OperationId
+    string? OperationId = null,
+    string? IdempotencyKey = null
 ) : IRequest<ReconcilePaymentResult>, IRequiresPermission, IReadCommittedWriteRequest
 {
     public string RequiredPermission => "pos:checkout";

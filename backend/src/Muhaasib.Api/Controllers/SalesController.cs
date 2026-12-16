@@ -1,5 +1,6 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using Muhaasib.Api.Middleware;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Sales.Search;
 using Muhaasib.Application.Sales.GetSaleById;
@@ -131,15 +132,16 @@ public class SalesController : ControllerBase
         return Ok(result);
     }
 
-    public record ReconcilePaymentBody(string OperationId);
+    public record ReconcilePaymentBody(string? OperationId = null, string? IdempotencyKey = null);
 
     [HttpPost("{id:guid}/payments/reconcile")]
+    [AllowNullBranchContext]
     public async Task<ActionResult<ReconcilePaymentResult>> ReconcilePayment(
         Guid id,
         [FromBody] ReconcilePaymentBody body,
         CancellationToken ct)
     {
-        var result = await _mediator.Send(new ReconcilePaymentCommand(id, body.OperationId), ct);
+        var result = await _mediator.Send(new ReconcilePaymentCommand(id, body.OperationId, body.IdempotencyKey), ct);
         return Ok(result);
     }
 

@@ -7247,7 +7247,12 @@
         "additionalProperties": false,
         "properties": {
           "operationId": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "nullable": true
           }
         }
       },

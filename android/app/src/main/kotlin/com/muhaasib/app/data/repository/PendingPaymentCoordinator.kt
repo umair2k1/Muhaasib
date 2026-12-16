@@ -6,10 +6,14 @@ import com.muhaasib.app.core.network.SystemClockProvider
 import com.muhaasib.app.core.security.KeyValueVault
 import com.muhaasib.app.core.security.SessionVault
 import com.muhaasib.app.core.security.StoredSession
+import com.muhaasib.app.di.IoDispatcher
 import com.muhaasib.app.ui.components.PendingPaymentDraft
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -138,9 +142,10 @@ private data class PendingPaymentSlot(
     var submissionRevision: Long = 1L,
     var activeSubmissionToken: Long? = null,
     var wasUncertain: Boolean = false,
+    var isSettledPendingFlush: Boolean = false,
 ) {
     val inFlight: Boolean
-        get() = activeSubmissionToken != null
+        get() = !isSettledPendingFlush && activeSubmissionToken != null
 
     fun isExpired(nowEpochMs: Long, nowElapsedMs: Long): Boolean {
         val elapsedExpired = createdAtElapsedMs != null &&
@@ -184,6 +189,7 @@ class PendingPaymentCoordinator @Inject constructor(
     private val sessionVault: SessionVault,
     private val clock: ClockProvider = SystemClockProvider(),
     private val vault: KeyValueVault,
+    @IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val lock = Any()
@@ -210,9 +216,29 @@ class PendingPaymentCoordinator @Inject constructor(
         val nowEpoch = clock.nowEpochMs()
         val nowElapsed = clock.elapsedRealtimeMs()
         synchronized(lock) {
-            syncSessionStateLocked(nowEpoch, nowElapsed)
+            val (_, session) = syncSessionStateLocked(nowEpoch, nowElapsed)
+            flushSettledPendingSlotsLocked(session)
             publishLocked(nowEpoch, nowElapsed)
         }
+    }
+
+    fun retryPendingDiskFlush(): Boolean {
+        val nowEpoch = clock.nowEpochMs()
+        val nowElapsed = clock.elapsedRealtimeMs()
+        synchronized(lock) {
+            val (_, session) = syncSessionStateLocked(nowEpoch, nowElapsed)
+            val flushed = flushSettledPendingSlotsLocked(session)
+            publishLocked(nowEpoch, nowElapsed)
+            return flushed
+        }
+    }
+
+    suspend fun acquireAttemptOffMain(
+        saleId: String,
+        canonicalAmount: BigDecimal,
+        paymentMode: String,
+    ): AttemptAcquisition = withContext(ioDispatcher) {
+        acquireAttempt(saleId, canonicalAmount, paymentMode)
     }
 
     fun acquireAttempt(
@@ -225,8 +251,13 @@ class PendingPaymentCoordinator @Inject constructor(
         val canonicalText = canonicalAmount.toPlainString()
         synchronized(lock) {
             val (gen, session) = syncSessionStateLocked(nowEpoch, nowElapsed)
+            flushSettledPendingSlotsLocked(session)
             val existing = slots[saleId]
             if (existing != null) {
+                if (existing.isSettledPendingFlush) {
+                    publishLocked(nowEpoch, nowElapsed)
+                    return AttemptAcquisition.PersistenceFailed
+                }
                 if (existing.inFlight) {
                     publishLocked(nowEpoch, nowElapsed)
                     return AttemptAcquisition.InFlightElsewhere(existing.toDraft(nowEpoch, nowElapsed))
@@ -325,7 +356,7 @@ class PendingPaymentCoordinator @Inject constructor(
         val nowElapsed = clock.elapsedRealtimeMs()
         synchronized(lock) {
             val (gen, _) = syncSessionStateLocked(nowEpoch, nowElapsed)
-            val slot = slots[saleId] ?: return ReconciliationStartResult.NotFound
+            val slot = slots[saleId]?.takeUnless { it.isSettledPendingFlush } ?: return ReconciliationStartResult.NotFound
             if (slot.inFlight) {
                 publishLocked(nowEpoch, nowElapsed)
                 return ReconciliationStartResult.InFlightElsewhere
@@ -359,7 +390,7 @@ class PendingPaymentCoordinator @Inject constructor(
         synchronized(lock) {
             val (_, session) = syncSessionStateLocked(nowEpoch, nowElapsed)
             if (trackedGeneration != expectedGeneration) return ReconciliationOutcome.STALE
-            val slot = slots[saleId] ?: return ReconciliationOutcome.STALE
+            val slot = slots[saleId]?.takeUnless { it.isSettledPendingFlush } ?: return ReconciliationOutcome.STALE
             if (slot.idempotencyKey != idempotencyKey || slot.submissionRevision != expectedRevision) {
                 return ReconciliationOutcome.STALE
             }
@@ -373,8 +404,9 @@ class PendingPaymentCoordinator @Inject constructor(
                 return ReconciliationOutcome.STALE
             }
             val wasExpired = slot.isExpired(nowEpoch, nowElapsed)
-            slots.remove(saleId)
-            persistSlotsForSessionLocked(session)
+            slot.activeSubmissionToken = null
+            slot.isSettledPendingFlush = true
+            flushSettledPendingSlotsLocked(session)
             publishLocked(nowEpoch, nowElapsed)
             return when {
                 committedOnServer -> ReconciliationOutcome.CONFIRMED_ON_SERVER
@@ -395,7 +427,7 @@ class PendingPaymentCoordinator @Inject constructor(
         synchronized(lock) {
             val (_, session) = syncSessionStateLocked(nowEpoch, nowElapsed)
             if (trackedGeneration != expectedGeneration) return
-            val slot = slots[saleId] ?: return
+            val slot = slots[saleId]?.takeUnless { it.isSettledPendingFlush } ?: return
             if (slot.idempotencyKey != idempotencyKey || slot.activeSubmissionToken != submissionToken) return
             slot.activeSubmissionToken = null
             slot.wasUncertain = true
@@ -409,7 +441,7 @@ class PendingPaymentCoordinator @Inject constructor(
         val nowElapsed = clock.elapsedRealtimeMs()
         synchronized(lock) {
             syncSessionStateLocked(nowEpoch, nowElapsed)
-            val slot = slots[saleId] ?: return DiscardPendingOutcome.NOT_FOUND
+            val slot = slots[saleId]?.takeUnless { it.isSettledPendingFlush } ?: return DiscardPendingOutcome.NOT_FOUND
             return if (slot.inFlight) DiscardPendingOutcome.IN_FLIGHT else DiscardPendingOutcome.UNRECONCILED
         }
     }
@@ -425,10 +457,11 @@ class PendingPaymentCoordinator @Inject constructor(
         synchronized(lock) {
             val (_, session) = syncSessionStateLocked(nowEpoch, nowElapsed)
             if (trackedGeneration != expectedGeneration) return
-            val slot = slots[saleId] ?: return
+            val slot = slots[saleId]?.takeUnless { it.isSettledPendingFlush } ?: return
             if (slot.idempotencyKey != idempotencyKey || slot.activeSubmissionToken != submissionToken) return
-            slots.remove(saleId)
-            persistSlotsForSessionLocked(session)
+            slot.activeSubmissionToken = null
+            slot.isSettledPendingFlush = true
+            flushSettledPendingSlotsLocked(session)
             publishLocked(nowEpoch, nowElapsed)
         }
     }
@@ -445,15 +478,17 @@ class PendingPaymentCoordinator @Inject constructor(
         synchronized(lock) {
             val (_, session) = syncSessionStateLocked(nowEpoch, nowElapsed)
             if (trackedGeneration != expectedGeneration) return
-            val slot = slots[saleId] ?: return
+            val slot = slots[saleId]?.takeUnless { it.isSettledPendingFlush } ?: return
             if (slot.idempotencyKey != idempotencyKey || slot.activeSubmissionToken != submissionToken) return
             if (isDefinitivePreCommitRejection && !slot.wasUncertain) {
-                slots.remove(saleId)
+                slot.activeSubmissionToken = null
+                slot.isSettledPendingFlush = true
+                flushSettledPendingSlotsLocked(session)
             } else {
                 slot.activeSubmissionToken = null
                 slot.wasUncertain = true
+                persistSlotsForSessionLocked(session)
             }
-            persistSlotsForSessionLocked(session)
             publishLocked(nowEpoch, nowElapsed)
         }
     }
@@ -464,8 +499,11 @@ class PendingPaymentCoordinator @Inject constructor(
         synchronized(lock) {
             val (_, session) = syncSessionStateLocked(nowEpoch, nowElapsed)
             if (slots.isNotEmpty()) {
-                slots.clear()
-                persistSlotsForSessionLocked(session)
+                slots.values.forEach {
+                    it.activeSubmissionToken = null
+                    it.isSettledPendingFlush = true
+                }
+                flushSettledPendingSlotsLocked(session)
                 publishLocked(nowEpoch, nowElapsed)
             }
         }
@@ -529,6 +567,17 @@ class PendingPaymentCoordinator @Inject constructor(
             .getOrDefault(emptyList())
     }
 
+    private fun flushSettledPendingSlotsLocked(session: StoredSession?): Boolean {
+        val hasSettled = slots.values.any { it.isSettledPendingFlush }
+        if (!hasSettled) return true
+        return if (persistSlotsForSessionLocked(session)) {
+            slots.entries.removeAll { it.value.isSettledPendingFlush }
+            true
+        } else {
+            false
+        }
+    }
+
     private fun persistSlotsForSessionLocked(session: StoredSession?): Boolean {
         val target = session ?: initializedForSession ?: return false
         val targetServer = normalizedSessionServer(target)
@@ -537,9 +586,12 @@ class PendingPaymentCoordinator @Inject constructor(
                 rec.tenantId == target.tenantId &&
                 rec.userId == target.userId
         }
-        val combined = preservedOthers + slots.values.map { it.toPersistedRecord() }
+        val activeRecords = slots.values
+            .filterNot { it.isSettledPendingFlush }
+            .map { it.toPersistedRecord() }
+        val combined = preservedOthers + activeRecords
         return if (combined.isEmpty()) {
-            vault.remove(KEY_PENDING_PAYMENTS)
+            vault.remove(KEY_PENDING_PAYMENTS) || vault.putStringSync(KEY_PENDING_PAYMENTS, "[]")
         } else {
             vault.putStringSync(KEY_PENDING_PAYMENTS, json.encodeToString(combined))
         }
@@ -552,7 +604,8 @@ class PendingPaymentCoordinator @Inject constructor(
         nowEpochMs: Long = clock.nowEpochMs(),
         nowElapsedMs: Long = clock.elapsedRealtimeMs(),
     ) {
-        draftsState.value = slots.mapValues { (_, slot) -> slot.toDraft(nowEpochMs, nowElapsedMs) }
+        draftsState.value = slots.filterValues { !it.isSettledPendingFlush }
+            .mapValues { (_, slot) -> slot.toDraft(nowEpochMs, nowElapsedMs) }
     }
 
     companion object {
