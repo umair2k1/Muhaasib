@@ -56,6 +56,7 @@ fun CustomersScreen(
     onCreateCustomer: (String, String?, String?) -> Unit,
     onOpenCustomer: (String) -> Unit,
     onRecordPayment: (customerId: String, saleId: String, amountText: String, mode: String) -> Unit,
+    onReconcilePendingRetry: (customerId: String, saleId: String) -> Unit = { _, _ -> },
     onDiscardPendingRetry: (saleId: String) -> Unit = {},
     onCloseCustomerAccount: () -> Unit,
     onDismissPaymentError: () -> Unit = {},
@@ -106,7 +107,7 @@ fun CustomersScreen(
             if (state.listRefreshError != null) {
                 ApiErrorBanner(
                     error = state.listRefreshError.copy(
-                        message = stringResource(R.string.customer_created_sync_warning, state.listRefreshError.message),
+                        message = stringResource(R.string.customers_list_refresh_warning, state.listRefreshError.message),
                     ),
                     onDismiss = onDismissListRefreshError,
                     actionLabel = stringResource(R.string.action_retry_sync),
@@ -289,7 +290,9 @@ fun CustomersScreen(
                                     )
                                 }
                                 val saleId = sale.id
-                                val hasPendingRetry = !saleId.isNullOrBlank() && state.pendingPayments.containsKey(saleId)
+                                val pendingDraft = if (!saleId.isNullOrBlank()) state.pendingPayments[saleId] else null
+                                val hasPendingRetry = pendingDraft != null
+                                val isPendingInFlight = pendingDraft?.isInFlight == true
                                 val canOfferNewPayment = sale.status.equals("Active", ignoreCase = true)
                                     && due > BigDecimal.ZERO
                                     && !saleId.isNullOrBlank()
@@ -300,6 +303,7 @@ fun CustomersScreen(
                                             paymentTargetSaleId = saleId
                                         },
                                         enabled = !state.isSubmittingPayment
+                                            && !isPendingInFlight
                                             && !state.isLoadingAccount
                                             && (!account.requiresBalanceRefresh || hasPendingRetry),
                                     ) {
@@ -372,17 +376,25 @@ fun CustomersScreen(
         )
         } else {
             val targetSale = account.sales.firstOrNull { it.id == saleId }
-            val canDiscardToNew = targetSale?.status.equals("Active", ignoreCase = true)
-                && (targetSale?.balance ?: BigDecimal.ZERO) > BigDecimal.ZERO
             val defaults = state.pendingPayments.dialogDefaultsFor(saleId)
+            val canDiscardToNew = defaults.isPendingRetry
+                && defaults.isReconciledAbsent
+                && !defaults.isInFlight
+                && !account.requiresBalanceRefresh
+                && targetSale?.status.equals("Active", ignoreCase = true)
+                && (targetSale?.balance ?: BigDecimal.ZERO) > BigDecimal.ZERO
             RecordBillPaymentDialog(
                 saleId = saleId,
                 initialAmountText = defaults.amountText,
                 initialMode = defaults.paymentMode,
                 isPendingRetry = defaults.isPendingRetry,
+                isPendingInFlight = defaults.isInFlight,
+                isPendingExpired = defaults.isExpired,
+                isReconciledAbsent = defaults.isReconciledAbsent,
                 canDiscardRetry = canDiscardToNew,
                 isSubmitting = state.isSubmittingPayment,
                 error = state.paymentDialogError,
+                onReconcileRetry = { onReconcilePendingRetry(customerId, saleId) },
                 onDiscardRetry = { onDiscardPendingRetry(saleId) },
                 onDismiss = {
                     onDismissPaymentError()
@@ -402,15 +414,20 @@ fun RecordBillPaymentDialog(
     initialAmountText: String = "",
     initialMode: String = "Cash",
     isPendingRetry: Boolean = false,
+    isPendingInFlight: Boolean = false,
+    isPendingExpired: Boolean = false,
+    isReconciledAbsent: Boolean = false,
     canDiscardRetry: Boolean = false,
     isSubmitting: Boolean = false,
     error: ApiError? = null,
+    onReconcileRetry: () -> Unit = {},
     onDiscardRetry: () -> Unit = {},
     onDismiss: () -> Unit,
     onSubmit: (amountText: String, paymentMode: String) -> Unit,
 ) {
     var amountText by remember(saleId, initialAmountText, initialMode, isPendingRetry) { mutableStateOf(initialAmountText) }
     var mode by remember(saleId, initialAmountText, initialMode, isPendingRetry) { mutableStateOf(initialMode) }
+    val busy = isSubmitting || isPendingInFlight
     val modes = listOf(
         "Cash" to stringResource(R.string.pos_payment_cash),
         "UPI" to stringResource(R.string.pos_payment_upi),
@@ -418,12 +435,12 @@ fun RecordBillPaymentDialog(
     )
 
     AlertDialog(
-        onDismissRequest = { if (!isSubmitting) onDismiss() },
+        onDismissRequest = { if (!busy) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
-            .fillMaxWidth()
             .padding(horizontal = 24.dp)
-            .widthIn(max = 420.dp),
+            .widthIn(max = 420.dp)
+            .fillMaxWidth(),
         title = { Text(stringResource(if (isPendingRetry) R.string.retry_payment_button else R.string.record_payment_button)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -434,7 +451,14 @@ fun RecordBillPaymentDialog(
                         color = MaterialTheme.colorScheme.primary,
                     )
                     Text(
-                        text = stringResource(R.string.payment_retry_locked_note),
+                        text = stringResource(
+                            when {
+                                isPendingInFlight -> R.string.payment_in_flight_hint
+                                isPendingExpired -> R.string.payment_expired_hint
+                                isReconciledAbsent -> R.string.payment_reconciled_absent_hint
+                                else -> R.string.payment_retry_locked_note
+                            },
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -449,7 +473,7 @@ fun RecordBillPaymentDialog(
                 OutlinedTextField(
                     value = if (isPendingRetry) initialAmountText else amountText,
                     onValueChange = { if (!isPendingRetry) amountText = it },
-                    enabled = !isSubmitting && !isPendingRetry,
+                    enabled = !busy && !isPendingRetry,
                     readOnly = isPendingRetry,
                     label = { Text(stringResource(R.string.payment_amount_label)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -461,46 +485,62 @@ fun RecordBillPaymentDialog(
                     modes.forEach { (value, label) ->
                         FilterChip(
                             selected = activeMode == value,
-                            enabled = !isSubmitting && !isPendingRetry,
+                            enabled = !busy && !isPendingRetry,
                             onClick = { if (!isPendingRetry) mode = value },
                             label = { Text(label) },
                         )
                     }
                 }
-                if (isPendingRetry && canDiscardRetry) {
-                    TextButton(
-                        onClick = onDiscardRetry,
-                        enabled = !isSubmitting,
-                    ) {
-                        Text(stringResource(R.string.payment_discard_retry_button))
+                if (isPendingRetry) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(
+                            onClick = onReconcileRetry,
+                            enabled = !busy,
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (busy) R.string.action_verifying else R.string.payment_reconcile_button,
+                                ),
+                            )
+                        }
+                        if (canDiscardRetry) {
+                            TextButton(
+                                onClick = onDiscardRetry,
+                                enabled = !busy,
+                            ) {
+                                Text(stringResource(R.string.payment_discard_retry_button))
+                            }
+                        }
                     }
                 }
             }
         },
         confirmButton = {
-            Button(
-                onClick = {
-                    if (isPendingRetry) {
-                        onSubmit(initialAmountText, initialMode)
-                    } else {
-                        onSubmit(amountText, mode)
-                    }
-                },
-                enabled = !isSubmitting && (isPendingRetry || amountText.isNotBlank()),
-            ) {
-                Text(
-                    stringResource(
-                        when {
-                            isSubmitting -> R.string.action_saving
-                            isPendingRetry -> R.string.retry_payment_button
-                            else -> R.string.action_save
-                        },
-                    ),
-                )
+            if (!isPendingRetry || !isPendingExpired) {
+                Button(
+                    onClick = {
+                        if (isPendingRetry) {
+                            onSubmit(initialAmountText, initialMode)
+                        } else {
+                            onSubmit(amountText, mode)
+                        }
+                    },
+                    enabled = !busy && (isPendingRetry || amountText.isNotBlank()),
+                ) {
+                    Text(
+                        stringResource(
+                            when {
+                                busy -> R.string.action_saving
+                                isPendingRetry -> R.string.retry_payment_button
+                                else -> R.string.action_save
+                            },
+                        ),
+                    )
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !isSubmitting) {
+            TextButton(onClick = onDismiss, enabled = !busy) {
                 Text(stringResource(R.string.action_cancel))
             }
         },

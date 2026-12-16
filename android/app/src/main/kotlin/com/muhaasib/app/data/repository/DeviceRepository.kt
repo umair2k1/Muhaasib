@@ -14,11 +14,11 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class DeviceRepository @Inject constructor(
+open class DeviceRepository @Inject constructor(
     private val apiProvider: MuhaasibApiProvider,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
-    suspend fun listDevices(status: String? = null): AppResult<List<DeviceDto>> = withContext(ioDispatcher) {
+    open suspend fun listDevices(status: String? = null): AppResult<List<DeviceDto>> = withContext(ioDispatcher) {
         safeApiCall { apiProvider.devicesApi().devicesList(status = status) }
     }
 

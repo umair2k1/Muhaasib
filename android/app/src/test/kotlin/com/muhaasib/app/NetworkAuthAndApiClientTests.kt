@@ -16,8 +16,11 @@ import com.muhaasib.app.core.security.KeyProtectionLevel
 import com.muhaasib.app.core.security.SessionVault
 import com.muhaasib.app.core.security.StoredSession
 import com.muhaasib.app.data.local.BranchEntity
+import com.muhaasib.app.data.local.CustomerCacheEntity
+import com.muhaasib.app.data.local.CustomerDao
 import com.muhaasib.app.data.local.MuhaasibDatabase
 import com.muhaasib.app.data.local.ProductCacheEntity
+import com.muhaasib.app.data.local.SyncMetadataDao
 import com.muhaasib.app.data.repository.AuthRepository
 import com.muhaasib.app.data.repository.CartItemInput
 import com.muhaasib.app.data.repository.CatalogueAndInventoryRepository
@@ -27,11 +30,13 @@ import com.muhaasib.app.data.repository.PosAndSalesRepository
 import com.muhaasib.app.data.repository.SessionCacheCoordinator
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import net.zetetic.database.sqlcipher.SQLiteOpenHelper
 import net.zetetic.database.sqlcipher.SupportHelper
@@ -51,12 +56,14 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import java.math.BigDecimal
+import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34])
 class NetworkAuthAndApiClientTests {
 
     private lateinit var server: MockWebServer
+    private lateinit var vault: InMemoryKeyValueVault
     private lateinit var sessionVault: SessionVault
     private lateinit var apiProvider: MuhaasibApiProvider
     private lateinit var sessionEventBus: SessionEventBus
@@ -68,7 +75,7 @@ class NetworkAuthAndApiClientTests {
     fun setUp() {
         server = MockWebServer()
         server.start()
-        val vault = InMemoryKeyValueVault()
+        vault = InMemoryKeyValueVault()
         sessionVault = SessionVault(vault)
         sessionVault.setServerBaseUrl(server.url("/").toString())
         val deviceProvider = DeviceIdentityProvider(sessionVault)
@@ -91,6 +98,10 @@ class NetworkAuthAndApiClientTests {
         db.close()
         server.shutdown()
     }
+
+    private fun takeRequestOrFail(targetServer: MockWebServer, label: String, timeoutSec: Long = 5L): RecordedRequest =
+        targetServer.takeRequest(timeoutSec, TimeUnit.SECONDS)
+            ?: throw AssertionError("Timed out after ${timeoutSec}s waiting for $label")
 
     @Test
     fun loginAndCheckout_sendExpectedAttributionHeaders_andParseOpenApiModels() = runTest {
@@ -157,12 +168,12 @@ class NetworkAuthAndApiClientTests {
         )
         val loginRes = authRepo.login("owner@apex.com", "Pass123!")
         assertTrue(loginRes is AppResult.Success)
-        val loginReq = server.takeRequest()
+        val loginReq = takeRequestOrFail(server, "loginReq")
         assertEquals("/api/auth/login", loginReq.path)
         assertEquals("android", loginReq.getHeader("X-Client-Platform"))
         assertNotNull(loginReq.getHeader("X-Device-Id"))
 
-        val branchesReq = server.takeRequest()
+        val branchesReq = takeRequestOrFail(server, "branchesReq")
         assertEquals("/api/branches", branchesReq.path)
         assertEquals("Bearer access-owner-1", branchesReq.getHeader("Authorization"))
 
@@ -181,7 +192,7 @@ class NetworkAuthAndApiClientTests {
         assertEquals("S01/26-27/000001", checkoutValue.invoiceNumber)
         assertEquals(BigDecimal("250.50"), checkoutValue.grandTotal)
 
-        val checkoutReq = server.takeRequest()
+        val checkoutReq = takeRequestOrFail(server, "checkoutReq")
         assertEquals("/api/pos/checkout", checkoutReq.path)
         assertEquals("b-shop-1", checkoutReq.getHeader("X-Branch-Id"))
         assertEquals("op-checkout-1", checkoutReq.getHeader("Idempotency-Key"))
@@ -243,13 +254,13 @@ class NetworkAuthAndApiClientTests {
         assertEquals("fresh-access-2", sessionVault.getSession()?.accessToken)
         assertEquals("t1.refresh-new-2", sessionVault.getSession()?.refreshToken)
 
-        server.takeRequest() // initial 401
-        val refreshReq = server.takeRequest()
+        takeRequestOrFail(server, "initial 401")
+        val refreshReq = takeRequestOrFail(server, "refreshReq")
         assertEquals("/api/auth/refresh", refreshReq.path)
         assertTrue(refreshReq.body.readUtf8().contains("t1.refresh-old"))
-        val retriedReq = server.takeRequest()
+        val retriedReq = takeRequestOrFail(server, "retriedReq")
         assertEquals("Bearer fresh-access-2", retriedReq.getHeader("Authorization"))
-        server.takeRequest() // syncCustomers
+        takeRequestOrFail(server, "syncCustomers")
 
         // Now simulate revoked device on refresh -> clears session & emits sessionExpired
         val expiredDeferred = async(start = CoroutineStart.UNDISPATCHED) { sessionEventBus.sessionExpired.first() }
@@ -300,7 +311,7 @@ class NetworkAuthAndApiClientTests {
             val syncRes = customerRepo.syncCustomers()
             assertTrue(syncRes is AppResult.Failure)
             assertEquals(1, server2.requestCount)
-            val leakedReq = server2.takeRequest()
+            val leakedReq = takeRequestOrFail(server2, "server2 leakedReq")
             assertEquals("/api/customers", leakedReq.path?.substringBefore('?'))
             assertNull(leakedReq.getHeader("Authorization"))
             assertNull(leakedReq.getHeader("X-Branch-Id"))
@@ -328,17 +339,19 @@ class NetworkAuthAndApiClientTests {
                 ),
             )
             server.enqueue(MockResponse().setResponseCode(204))
-            // Keep global serverBaseUrl = server2Url; force saveRefreshedSessionIfGeneration or switch back right before logout?
-            // Notice executeRefreshCall still targets server1 even if saveRefreshedSessionIfGeneration rejects cross-server state:
-            sessionVault.setServerBaseUrl(server1Url)
             val snapshot = sessionVault.getSession()!!
-            sessionVault.setServerBaseUrl(server2Url)
-            apiProvider.tokenAuthenticator.refreshAndRevokeOnLogout(pinnedGen, snapshot)
+            val revoked = apiProvider.tokenAuthenticator.refreshAndRevokeOnLogout(pinnedGen, snapshot)
+            assertTrue("refreshAndRevokeOnLogout must send rotated-token logout to pinned server1", revoked)
 
             assertEquals("server2 must still receive zero auth requests", 1, server2.requestCount)
-            val s1Refresh = server.takeRequest()
+            val s1Refresh = takeRequestOrFail(server, "s1Refresh")
             assertEquals("/api/auth/refresh", s1Refresh.path)
             assertTrue(s1Refresh.body.readUtf8().contains("t1.refresh-s1"))
+            val s1Logout = takeRequestOrFail(server, "s1Logout")
+            assertEquals("/api/auth/logout", s1Logout.path)
+            assertEquals("Bearer fresh-s1-access", s1Logout.getHeader("Authorization"))
+            assertTrue(s1Logout.body.readUtf8().contains("t1.refresh-s1-rotated"))
+            assertEquals(2, server.requestCount)
         } finally {
             server2.shutdown()
         }
@@ -385,9 +398,10 @@ class NetworkAuthAndApiClientTests {
         )
         server.enqueue(MockResponse().setResponseCode(204))
 
-        authRepo.logout()
+        val logoutOutcome = authRepo.logout()
+        assertTrue(logoutOutcome is AppResult.Success)
         assertNull(sessionVault.getSession())
-        val reqs = (1..3).map { server.takeRequest() }
+        val reqs = (1..3).map { idx -> takeRequestOrFail(server, "logout sequence #$idx") }
         assertEquals("/api/auth/logout", reqs[0].path)
         assertNull(reqs[0].getHeader("Authorization"))
         assertEquals("/api/auth/refresh", reqs[1].path)
@@ -497,9 +511,9 @@ class NetworkAuthAndApiClientTests {
         val cachedSales = db.saleDao().observeSalesForBranch("b-shop-1", dueOnly = true, query = "Older").first()
         assertEquals(1, cachedSales.size)
         assertEquals("s-101", cachedSales.single().id)
-        val firstSalesReq = server.takeRequest()
+        val firstSalesReq = takeRequestOrFail(server, "sales page 1")
         assertTrue(firstSalesReq.path!!.contains("BranchId=b-shop-1"))
-        server.takeRequest()
+        takeRequestOrFail(server, "sales page 2")
 
         // Shifted page overlap on products retries cleanly from page 1 and succeeds with complete disjoint set
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[{"id":"p-1","name":"A","category":"Cat","sellPrice":10,"purchasePrice":5,"gstRate":0,"isTaxable":false,"isActive":true}],"totalCount":2,"page":1,"pageSize":100}"""))
@@ -511,7 +525,7 @@ class NetworkAuthAndApiClientTests {
         val prodRes = catRepo.syncProducts()
         assertTrue(prodRes is AppResult.Success)
         assertEquals(2, db.productDao().observeProducts("").first().size)
-        repeat(4) { server.takeRequest() }
+        repeat(4) { idx -> takeRequestOrFail(server, "shifted products page #$idx") }
 
         // Checkout pinned branchId wins even if active session branch changes before dispatch
         server.enqueue(
@@ -531,7 +545,7 @@ class NetworkAuthAndApiClientTests {
             branchId = "b-shop-1",
         )
         assertTrue(pinnedRes is AppResult.Success)
-        val checkoutReq = server.takeRequest()
+        val checkoutReq = takeRequestOrFail(server, "pinned checkout")
         assertEquals("b-shop-1", checkoutReq.getHeader("X-Branch-Id"))
     }
 
@@ -573,7 +587,7 @@ class NetworkAuthAndApiClientTests {
         assertEquals("sync_pagination_conflict", (conflictRes as AppResult.Failure).error.code)
         assertEquals("p-existing", db.productDao().observeProducts("").first().single().id)
         assertEquals(500L, db.syncMetadataDao().getScope("products")?.lastSyncedAtEpochMs)
-        repeat(4) { server.takeRequest() }
+        repeat(4) { idx -> takeRequestOrFail(server, "conflict products page #$idx") }
 
         // Per-scope ordering: R1 starts (returns stock=5 slowly), R2 starts & commits stock=4 first, R1 must NOT overwrite stock=4!
         val r1Entered = CompletableDeferred<Unit>()
@@ -703,7 +717,7 @@ class NetworkAuthAndApiClientTests {
         val syncRes = authRepo.syncBranches()
         assertTrue(syncRes is AppResult.Success)
         assertEquals("b-b", sessionVault.getSession()?.activeBranchId)
-        server.takeRequest()
+        takeRequestOrFail(server, "syncBranches")
 
         // Login succeeds, then initial /api/branches returns 401 and /api/auth/refresh returns 401 -> login returns Failure!
         server.enqueue(
@@ -737,6 +751,7 @@ class NetworkAuthAndApiClientTests {
         val createdValue = (createOutcome as AppResult.Success).value
         assertEquals("c-created", createdValue.created.id)
         assertEquals("sync_pagination_conflict", createdValue.refreshError?.code)
+        repeat(5) { takeRequestOrFail(server, "createCustomer / syncCustomers") }
 
         // NetworkMonitor replaces previous default network without waiting for onLost(A)
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -753,9 +768,105 @@ class NetworkAuthAndApiClientTests {
         monitor.networkCallback.onLost(netB)
         assertFalse("Losing active default network B must transition offline", monitor.isOnline.value)
 
+        // When durable vault removal fails on logout, AuthRepository returns Failure, keeps session consistent,
+        // still blocks refresh of the revoked token, and succeeds once vault removal recovers.
+        val authRepoForLogoutFailure = AuthRepository(
+            apiProvider,
+            sessionVault,
+            DeviceIdentityProvider(sessionVault),
+            db.branchDao(),
+            db.syncMetadataDao(),
+            db,
+            clock,
+            cacheCoordinator,
+        )
+
+        // Post-HTTP logout interval: after /api/auth/logout returns 204 and before finishSignOut runs
+        // (while cacheCoordinator.withCacheLock delays clearAllCachedData), concurrent 401 triggers zero refresh calls.
+        withContext(Dispatchers.Default) {
+            sessionVault.saveNewSession(
+                StoredSession("a-interval", "t1.rint", "2026-12-16T12:00:00Z", "u-1", "Owner", "t-1", true, listOf("b-1"), listOf(), true, "dev", "b-1"),
+            )!!
+            val lockAcquired = CompletableDeferred<Unit>()
+            val releaseLock = CompletableDeferred<Unit>()
+            val cacheLockHolder = async {
+                cacheCoordinator.withCacheLock {
+                    lockAcquired.complete(Unit)
+                    releaseLock.await()
+                }
+            }
+            withTimeout(5_000) { lockAcquired.await() }
+            server.enqueue(MockResponse().setResponseCode(204))
+            val logoutIntervalJob = launch { authRepoForLogoutFailure.logout() }
+            try {
+                withTimeout(5_000) { sessionVault.sessionFlow.first { it == null } }
+                assertTrue("Logout should remain paused at cache lock before finishSignOut", logoutIntervalJob.isActive)
+                server.enqueue(MockResponse().setResponseCode(401))
+                val reqBeforeInterval401 = server.requestCount
+                assertEquals(401, apiProvider.productsApi().productsList(isActive = true, page = 1, pageSize = 1).code())
+                assertEquals(reqBeforeInterval401 + 1, server.requestCount)
+                assertEquals("/api/auth/logout", takeRequestOrFail(server, "interval logout").path)
+                assertTrue(takeRequestOrFail(server, "interval 401 products").path!!.startsWith("/api/products"))
+            } finally {
+                releaseLock.complete(Unit)
+                withTimeout(5_000) { cacheLockHolder.await() }
+                withTimeout(5_000) { logoutIntervalJob.join() }
+            }
+        }
+
+        // When durable vault removal fails on logout, AuthRepository returns Failure, keeps session consistent,
+        // still blocks refresh of the revoked token, and succeeds once vault removal recovers.
+        val genFail = sessionVault.saveNewSession(
+            StoredSession("a-fail", "t1.rfail", "2026-12-16T12:00:00Z", "u-1", "Owner", "t-1", true, listOf("b-1"), listOf(), true, "dev", "b-1"),
+        )!!
+        server.enqueue(MockResponse().setResponseCode(204))
+        vault.failRemoves = true
+        val failedLogout = authRepoForLogoutFailure.logout()
+        assertTrue(failedLogout is AppResult.Failure)
+        assertEquals("local_signout_failed", (failedLogout as AppResult.Failure).error.code)
+        assertNotNull(sessionVault.getSession())
+        // Even though local clear failed and finishSignOut ran, the revoked refresh token cannot be refreshed on 401
+        val catRepoForRevokeCheck = CatalogueAndInventoryRepository(apiProvider, db.productDao(), db.inventoryDao(), db.syncMetadataDao(), clock, cacheCoordinator)
+        server.enqueue(MockResponse().setResponseCode(401))
+        val refreshAttemptCountBefore = server.requestCount
+        assertTrue(catRepoForRevokeCheck.syncProducts() is AppResult.Failure)
+        // Only the /api/products 401 request fired; no /api/auth/refresh request was sent
+        assertEquals(refreshAttemptCountBefore + 1, server.requestCount)
+        assertEquals("/api/auth/logout", takeRequestOrFail(server, "logout before failed remove").path)
+        assertTrue(takeRequestOrFail(server, "401 products after revoked logout").path!!.startsWith("/api/products"))
+
+        vault.failRemoves = false
+        server.enqueue(MockResponse().setResponseCode(204))
+        val recoveredLogout = authRepoForLogoutFailure.logout()
+        assertTrue(recoveredLogout is AppResult.Success)
+        assertNull(sessionVault.getSession())
+        assertTrue(sessionVault.currentGeneration() > genFail)
+        assertEquals("/api/auth/logout", takeRequestOrFail(server, "recovered logout").path)
+
+        // CustomerRepository.createCustomer catches non-cancellation DB errors during syncCustomers()
+        val failingCustomerDao = object : CustomerDao by db.customerDao() {
+            override suspend fun replaceAllWithSync(
+                items: List<CustomerCacheEntity>,
+                syncedAtEpochMs: Long,
+                syncDao: SyncMetadataDao,
+            ) {
+                throw java.io.IOException("Simulated disk full during customer cache write")
+            }
+        }
+        sessionVault.saveNewSession(
+            StoredSession("a-io", "t1.rio", "2026-12-16T12:00:00Z", "u-1", "Owner", "t-1", true, listOf("b-1"), listOf(), true, "dev", "b-1"),
+        )
+        val ioBrokenCustomerRepo = CustomerRepository(apiProvider, failingCustomerDao, db.syncMetadataDao(), clock, cacheCoordinator)
+        server.enqueue(MockResponse().setResponseCode(201).setBody("""{"id":"c-post-ok"}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[{"id":"c-post-ok","name":"IO","phone":"1","totalPurchases":0,"currentCreditBalance":0}],"totalCount":1,"page":1,"pageSize":100}"""))
+        val postRes = ioBrokenCustomerRepo.createCustomer("IO", "1", null)
+        assertTrue(postRes is AppResult.Success)
+        assertEquals("c-post-ok", (postRes as AppResult.Success).value.created.id)
+        assertNotNull(postRes.value.refreshError)
+
         // MuhaasibDatabase.createEncrypted passes non-zero DEK copy into SupportOpenHelper/SQLiteOpenHelper after wiping local buffer
-        val vault = InMemoryKeyValueVault()
-        val keyManager = DatabaseKeyManager(vault, JceAesGcmWrappingCipher(KeyProtectionLevel.STRONGBOX))
+        val encVault = InMemoryKeyValueVault()
+        val keyManager = DatabaseKeyManager(encVault, JceAesGcmWrappingCipher(KeyProtectionLevel.STRONGBOX))
         val expectedDek = keyManager.getOrCreateDatabaseDek()
         val encDb = MuhaasibDatabase.createEncrypted(context, keyManager, "disposable_unit_verify.db") {}
         try {

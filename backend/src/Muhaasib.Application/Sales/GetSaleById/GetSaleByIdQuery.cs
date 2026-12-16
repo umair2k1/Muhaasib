@@ -25,7 +25,8 @@ public record PaymentRecordDto(
     Guid Id,
     decimal Amount,
     string PaymentMode,
-    DateOnly PaymentDate);
+    DateOnly PaymentDate,
+    string? OperationId = null);
 
 public record SaleDetailDto(
     Guid Id,
@@ -77,7 +78,7 @@ public class GetSaleByIdHandler : IRequestHandler<GetSaleByIdQuery, SaleDetailDt
             .AsNoTracking()
             .Where(p => p.SaleId == request.Id)
             .OrderBy(p => p.CreatedAt)
-            .Select(p => new PaymentRecordDto(p.Id, p.Amount, p.PaymentMode, p.PaymentDate))
+            .Select(p => new PaymentRecordDto(p.Id, p.Amount, p.PaymentMode, p.PaymentDate, p.OperationId))
             .ToListAsync(ct);
 
         var items = sale.Items.Select(i => new SaleLineDto(

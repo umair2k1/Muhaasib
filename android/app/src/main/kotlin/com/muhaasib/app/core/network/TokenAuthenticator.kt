@@ -50,6 +50,7 @@ class TokenAuthenticator @Inject constructor(
 
     private val lock = Any()
     private val signingOutGenerations = mutableSetOf<Long>()
+    private val revokedRefreshGenerations = mutableSetOf<Long>()
 
     private val refreshClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -73,6 +74,13 @@ class TokenAuthenticator @Inject constructor(
         snapshot
     }
 
+    fun markRefreshRevoked(generation: Long) {
+        if (generation <= 0L) return
+        synchronized(lock) {
+            revokedRefreshGenerations.add(generation)
+        }
+    }
+
     fun finishSignOut(generation: Long) {
         synchronized(lock) {
             signingOutGenerations.remove(generation)
@@ -84,13 +92,20 @@ class TokenAuthenticator @Inject constructor(
      * an unauthenticated/expired-access request with 401. Executes under [lock] so no background
      * request can race with rotation, then revokes the rotated successor token directly.
      */
-    fun refreshAndRevokeOnLogout(expectedGeneration: Long, initial: StoredSession) {
+    fun refreshAndRevokeOnLogout(expectedGeneration: Long, initial: StoredSession): Boolean {
         synchronized(lock) {
             val (currentGen, currentSession) = sessionVault.snapshotWithGeneration()
             if (currentGen != expectedGeneration || currentSession == null || currentSession.refreshToken.isBlank()) {
-                return
+                return false
             }
-            val refreshed = executeRefreshCall(currentSession, expectedGeneration, notifyOnFailure = false) ?: return
+            val refreshed = executeRefreshCall(
+                current = currentSession,
+                capturedGeneration = expectedGeneration,
+                notifyOnFailure = false,
+                persistSession = false,
+            ) ?: return false
+            revokedRefreshGenerations.add(expectedGeneration)
+            sessionVault.saveRefreshedSessionIfGeneration(expectedGeneration, refreshed)
             val baseUrl = currentSession.serverBaseUrl.trim().takeIf { it.isNotEmpty() }?.trimEnd('/')
                 ?: sessionVault.getServerBaseUrl().trimEnd('/')
             val payload = MuhaasibJson.instance.encodeToString(RefreshTokenBody(refreshToken = refreshed.refreshToken))
@@ -103,9 +118,9 @@ class TokenAuthenticator @Inject constructor(
                 .header("X-App-Version", BuildConfig.VERSION_NAME)
                 .header("X-Correlation-ID", UUID.randomUUID().toString())
                 .build()
-            runCatching {
-                refreshClient.newCall(request).execute().close()
-            }
+            return runCatching {
+                refreshClient.newCall(request).execute().use { it.isSuccessful }
+            }.getOrDefault(false)
         }
     }
 
@@ -127,12 +142,12 @@ class TokenAuthenticator @Inject constructor(
         val requestGeneration = response.request.tag(SessionGenerationTag::class.java)?.generation
 
         synchronized(lock) {
-            if (requestGeneration != null && requestGeneration in signingOutGenerations) {
+            if (requestGeneration != null && (requestGeneration in signingOutGenerations || requestGeneration in revokedRefreshGenerations)) {
                 return null
             }
 
             val (capturedGen, currentSession) = sessionVault.snapshotWithGeneration()
-            if (currentSession == null || capturedGen in signingOutGenerations) {
+            if (currentSession == null || capturedGen in signingOutGenerations || capturedGen in revokedRefreshGenerations) {
                 return null
             }
 
@@ -176,6 +191,7 @@ class TokenAuthenticator @Inject constructor(
         current: StoredSession,
         capturedGeneration: Long,
         notifyOnFailure: Boolean,
+        persistSession: Boolean = true,
     ): StoredSession? {
         val baseUrl = current.serverBaseUrl.trim().takeIf { it.isNotEmpty() }?.trimEnd('/')
             ?: sessionVault.getServerBaseUrl().trimEnd('/')
@@ -227,7 +243,7 @@ class TokenAuthenticator @Inject constructor(
                     activeBranchId = null,
                     serverBaseUrl = current.serverBaseUrl,
                 )
-                if (!sessionVault.saveRefreshedSessionIfGeneration(capturedGeneration, updated)) {
+                if (persistSession && !sessionVault.saveRefreshedSessionIfGeneration(capturedGeneration, updated)) {
                     return null
                 }
                 updated

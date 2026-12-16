@@ -162,22 +162,55 @@ class CoreSecurityTests {
         )
         assertEquals("b-3", sessionVault.getSession()?.activeBranchId)
 
-        // Durable removal failure must not publish signed-out state before disk commit succeeds
+        // Restricted sync branch reconciliation must recheck current session permissions inside synchronized block
+        val genRestricted = sessionVault.saveNewSession(
+            StoredSession(
+                accessToken = "a-r",
+                refreshToken = "t1.rr",
+                expiresAt = "2026-12-16T12:00:00Z",
+                userId = "u-r",
+                displayName = "Worker",
+                tenantId = "t-1",
+                allBranches = false,
+                branchIds = listOf("b-2"),
+                permissions = listOf("pos:checkout"),
+                isOwner = false,
+                deviceId = "dev-1",
+                activeBranchId = "b-2",
+            ),
+        )!!
+        sessionVault.reconcileActiveBranchFromSync(
+            expectedGeneration = genRestricted,
+            activeAllowedBranchIds = listOf("b-1"), // stale list from before refresh removed b-1
+            preferredBranchId = "b-1",
+        )
+        assertNull(sessionVault.getSession()?.activeBranchId)
+
+        // Restore gen1 for clear failure & retry checks
+        val gen1Again = sessionVault.saveNewSession(
+            updatedAllowed.copy(allBranches = true, branchIds = listOf("b-2"), activeBranchId = "b-3"),
+        )!!
+
+        // Durable removal failure must keep getSession(), sessionFlow, and pendingDurableClear consistent and retryable
+        // even when SharedPreferences drops the key from memory before commit() returns false.
         vault.failRemoves = true
-        assertFalse(sessionVault.clearSessionIfGeneration(gen1))
+        assertFalse(sessionVault.clearSessionIfGeneration(gen1Again))
+        assertEquals("b-3", sessionVault.getSession()?.activeBranchId)
+        assertEquals("b-3", sessionVault.sessionFlow.value?.activeBranchId)
         assertFalse(sessionVault.clearSession())
         assertEquals("b-3", sessionVault.getSession()?.activeBranchId)
         vault.failRemoves = false
 
-        // Clear retires generation 1 so late refresh from gen1 is rejected even after gen2 signs in
-        assertTrue(sessionVault.clearSession())
-        assertFalse(sessionVault.saveRefreshedSessionIfGeneration(gen1, updatedAllowed))
+        // Retrying clear succeeds after disk failure clears, retiring gen1Again even though map key was already removed
+        assertTrue(sessionVault.clearSessionIfGeneration(gen1Again))
+        assertFalse(sessionVault.saveRefreshedSessionIfGeneration(gen1Again, updatedAllowed))
         assertNull(sessionVault.getSession())
+        assertNull(sessionVault.sessionFlow.value)
 
         val gen2 = sessionVault.saveNewSession(updatedAllowed.copy(userId = "u-2", accessToken = "b-user"))!!
-        assertNotEquals(gen1, gen2)
-        assertFalse(sessionVault.saveRefreshedSessionIfGeneration(gen1, updatedAllowed))
-        assertFalse(sessionVault.clearSessionIfGeneration(gen1))
+        assertNotEquals(gen1Again, gen2)
+        assertFalse(sessionVault.saveRefreshedSessionIfGeneration(gen1Again, updatedAllowed))
+        assertFalse(sessionVault.clearSessionIfGeneration(gen1Again))
         assertEquals("u-2", sessionVault.getSession()?.userId)
     }
 

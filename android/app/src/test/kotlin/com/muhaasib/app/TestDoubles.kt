@@ -15,6 +15,7 @@ import javax.crypto.spec.GCMParameterSpec
 class InMemoryKeyValueVault : KeyValueVault {
     private val map = linkedMapOf<String, String>()
     var failRemoves: Boolean = false
+    var mutateMemoryBeforeFailedRemove: Boolean = true
 
     override fun getString(key: String): String? = map[key]
     override fun putString(key: String, value: String) {
@@ -22,13 +23,24 @@ class InMemoryKeyValueVault : KeyValueVault {
     }
 
     override fun remove(key: String): Boolean {
-        if (failRemoves) return false
+        if (failRemoves) {
+            // Match Android 14 SharedPreferences.commit() behavior: in-memory map mutates before disk flush fails.
+            if (mutateMemoryBeforeFailedRemove) {
+                map.remove(key)
+            }
+            return false
+        }
         map.remove(key)
         return true
     }
 
     override fun clear(): Boolean {
-        if (failRemoves) return false
+        if (failRemoves) {
+            if (mutateMemoryBeforeFailedRemove) {
+                map.clear()
+            }
+            return false
+        }
         map.clear()
         return true
     }

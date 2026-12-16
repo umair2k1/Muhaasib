@@ -1,6 +1,7 @@
 package com.muhaasib.app.core.network
 
 import com.muhaasib.app.core.security.LogSanitizer
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -22,7 +23,13 @@ data class ApiError(
     val deviceId: String? = null,
     val enrollmentStatus: String? = null,
     val isNetworkError: Boolean = false,
-)
+) {
+    fun isDefinitivePreCommitRejection(): Boolean =
+        !isNetworkError
+            && httpStatus in setOf(400, 404, 422)
+            && code != "idempotency_key_reuse"
+            && code != "idempotency_in_progress"
+}
 
 object ApiProblemParser {
 
@@ -149,6 +156,8 @@ suspend fun <T> safeApiCall(block: suspend () -> Response<T>): AppResult<T> {
                 ),
             )
         }
+    } catch (c: CancellationException) {
+        throw c
     } catch (t: Throwable) {
         AppResult.Failure(ApiProblemParser.fromException(t))
     }

@@ -10,10 +10,13 @@ import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.core.network.NetworkMonitor
 import com.muhaasib.app.data.local.CustomerCacheEntity
+import com.muhaasib.app.data.repository.AttemptAcquisition
 import com.muhaasib.app.data.repository.AuthRepository
 import com.muhaasib.app.data.repository.CustomerRepository
 import com.muhaasib.app.data.repository.PendingPaymentCoordinator
 import com.muhaasib.app.data.repository.PosAndSalesRepository
+import com.muhaasib.app.data.repository.ReconciliationOutcome
+import com.muhaasib.app.data.repository.ReconciliationStartResult
 import com.muhaasib.app.ui.components.PendingPaymentDraft
 import com.muhaasib.app.ui.components.parsePositivePaymentAmount
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -171,6 +174,7 @@ class CustomersViewModel @Inject constructor(
 
     fun openCustomerAccount(customerId: String) {
         if (localState.value.isSubmittingPayment && localState.value.selectedAccount?.detail?.id == customerId) return
+        paymentCoordinator.refreshExpiry()
         val requestGen = ++accountRequestGeneration
         viewModelScope.launch {
             localState.update { it.copy(isLoadingAccount = true, error = null) }
@@ -250,24 +254,23 @@ class CustomersViewModel @Inject constructor(
             }
             return
         }
-        val attempt = paymentCoordinator.acquireAttempt(saleId, amount, paymentMode)
         val submitDetailGen = accountRequestGeneration
         val invoiceLabel = localState.value.selectedAccount?.sales
             ?.firstOrNull { it.id == saleId }
             ?.invoiceNumber
             ?.takeIf { it.isNotBlank() }
             ?: saleId
-        if (attempt.originalBranchUnavailable) {
-            val branchErr = ApiError(
-                code = "original_branch_unavailable",
-                message = "Original branch (${attempt.branchId}) is unavailable for this account. Switch back to that branch or ask an owner for access before retrying.",
-            )
-            if (submitDetailGen == accountRequestGeneration && localState.value.selectedAccount?.detail?.id == customerId) {
-                localState.update { it.copy(paymentDialogError = branchErr) }
-            } else {
-                _messages.trySend("Payment for $invoiceLabel cannot replay: ${branchErr.message}")
+        val attempt = when (val acq = paymentCoordinator.acquireAttempt(saleId, amount, paymentMode)) {
+            is AttemptAcquisition.Acquired -> acq.attempt
+            else -> {
+                val err = acq.toBlockingApiError()!!
+                if (submitDetailGen == accountRequestGeneration && localState.value.selectedAccount?.detail?.id == customerId) {
+                    localState.update { it.copy(paymentDialogError = err) }
+                } else {
+                    _messages.trySend("Payment for $invoiceLabel cannot proceed: ${err.message}")
+                }
+                return
             }
-            return
         }
         viewModelScope.launch {
             localState.update {
@@ -286,19 +289,21 @@ class CustomersViewModel @Inject constructor(
             )
             when (res) {
                 is AppResult.Success -> {
-                    paymentCoordinator.markSucceeded(attempt.sessionGeneration, saleId)
-                    val newBalance = res.value.newBalance
+                    paymentCoordinator.markSucceeded(attempt.sessionGeneration, saleId, attempt.idempotencyKey)
+                    val outcome = res.value
+                    val isHistoricalReplay = outcome.replayed || attempt.wasPreviouslyUncertain
+                    val newBalance = outcome.result.newBalance
                     val stillOnSameDetail =
                         submitDetailGen == accountRequestGeneration && localState.value.selectedAccount?.detail?.id == customerId
                     localState.update { current ->
                         val updatedAccount = if (stillOnSameDetail) {
                             current.selectedAccount?.let { acc ->
-                                if (acc.detail.id == customerId && newBalance != null) {
+                                if (acc.detail.id == customerId && !isHistoricalReplay && newBalance != null) {
                                     acc.copy(
                                         sales = acc.sales.map { s ->
                                             if (s.id == saleId) {
                                                 s.copy(
-                                                    amountPaid = res.value.newAmountPaid ?: s.amountPaid,
+                                                    amountPaid = outcome.result.newAmountPaid ?: s.amountPaid,
                                                     balance = newBalance,
                                                 )
                                             } else {
@@ -306,6 +311,8 @@ class CustomersViewModel @Inject constructor(
                                             }
                                         },
                                     )
+                                } else if (acc.detail.id == customerId && isHistoricalReplay) {
+                                    acc.copy(requiresBalanceRefresh = true)
                                 } else {
                                     acc
                                 }
@@ -320,8 +327,16 @@ class CustomersViewModel @Inject constructor(
                             lastPaymentSuccessSaleId = saleId,
                         )
                     }
-                    _messages.trySend("Payment recorded for $invoiceLabel. Remaining due: ₹${newBalance?.toPlainString() ?: "0.00"}")
-                    customerRepository.syncCustomers()
+                    if (isHistoricalReplay) {
+                        _messages.trySend("Payment confirmed for $invoiceLabel. Refreshing current balance…")
+                    } else {
+                        _messages.trySend("Payment recorded for $invoiceLabel. Remaining due: ₹${newBalance?.toPlainString() ?: "0.00"}")
+                    }
+                    val listSyncRes = customerRepository.syncCustomers()
+                    val listRefreshErr = (listSyncRes as? AppResult.Failure)?.error
+                    if (listRefreshErr != null) {
+                        localState.update { it.copy(listRefreshError = listRefreshErr) }
+                    }
                     val shouldRefreshOpenAccount =
                         submitDetailGen == accountRequestGeneration && localState.value.selectedAccount?.detail?.id == customerId
                     if (shouldRefreshOpenAccount) {
@@ -332,6 +347,12 @@ class CustomersViewModel @Inject constructor(
                     localState.update { it.copy(isSubmittingPayment = false) }
                 }
                 is AppResult.Failure -> {
+                    paymentCoordinator.markFailedOrUncertain(
+                        expectedGeneration = attempt.sessionGeneration,
+                        saleId = saleId,
+                        idempotencyKey = attempt.idempotencyKey,
+                        isDefinitivePreCommitRejection = res.error.isDefinitivePreCommitRejection(),
+                    )
                     val stillOnSameDetail =
                         submitDetailGen == accountRequestGeneration && localState.value.selectedAccount?.detail?.id == customerId
                     if (stillOnSameDetail) {
@@ -350,10 +371,74 @@ class CustomersViewModel @Inject constructor(
         }
     }
 
+    fun reconcilePendingPayment(customerId: String, saleId: String) {
+        if (localState.value.isSubmittingPayment) return
+        val target = when (val start = paymentCoordinator.beginReconciliation(saleId)) {
+            is ReconciliationStartResult.Ready -> start.target
+            ReconciliationStartResult.InFlightElsewhere -> {
+                localState.update {
+                    it.copy(paymentDialogError = AttemptAcquisition.InFlightElsewhere(PendingPaymentDraft(saleId, "", "")).toBlockingApiError())
+                }
+                return
+            }
+            ReconciliationStartResult.NotFound -> return
+        }
+        val submitDetailGen = accountRequestGeneration
+        viewModelScope.launch {
+            localState.update { it.copy(isSubmittingPayment = true, paymentDialogError = null) }
+            when (val detailRes = posAndSalesRepository.getSaleDetail(saleId)) {
+                is AppResult.Failure -> {
+                    localState.update { it.copy(isSubmittingPayment = false, paymentDialogError = detailRes.error) }
+                }
+                is AppResult.Success -> {
+                    val found = detailRes.value.payments.orEmpty().any { it.operationId == target.idempotencyKey }
+                    val outcome = paymentCoordinator.applyReconciliationResult(
+                        expectedGeneration = target.sessionGeneration,
+                        saleId = saleId,
+                        idempotencyKey = target.idempotencyKey,
+                        foundOnServer = found,
+                    )
+                    when (outcome) {
+                        ReconciliationOutcome.CONFIRMED_ON_SERVER -> {
+                            _messages.trySend("Confirmed: original payment was already recorded on the server.")
+                            val listSyncRes = customerRepository.syncCustomers()
+                            (listSyncRes as? AppResult.Failure)?.let { fail ->
+                                localState.update { it.copy(listRefreshError = fail.error) }
+                            }
+                            if (submitDetailGen == accountRequestGeneration && localState.value.selectedAccount?.detail?.id == customerId) {
+                                val refreshGen = ++accountRequestGeneration
+                                localState.update {
+                                    it.copy(
+                                        isLoadingAccount = true,
+                                        lastPaymentSuccessSeq = it.lastPaymentSuccessSeq + 1L,
+                                        lastPaymentSuccessSaleId = saleId,
+                                    )
+                                }
+                                loadCustomerAccountIntoState(customerId, refreshGen, isPostPaymentRefresh = true)
+                            }
+                            localState.update { it.copy(isSubmittingPayment = false, paymentDialogError = null) }
+                        }
+                        ReconciliationOutcome.EXPIRED_AND_CLEARED -> {
+                            _messages.trySend("Server check confirmed the expired attempt was not recorded; cleared for new payment.")
+                            localState.update { it.copy(isSubmittingPayment = false, paymentDialogError = null) }
+                        }
+                        ReconciliationOutcome.RECONCILED_NOT_RECORDED -> {
+                            _messages.trySend("Server check found no recorded payment for this key. You may retry or discard.")
+                            localState.update { it.copy(isSubmittingPayment = false, paymentDialogError = null) }
+                        }
+                        ReconciliationOutcome.STALE -> {
+                            localState.update { it.copy(isSubmittingPayment = false) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fun discardPendingRetry(saleId: String) {
         if (localState.value.isSubmittingPayment) return
-        paymentCoordinator.discardRetry(saleId)
-        localState.update { it.copy(paymentDialogError = null) }
+        val blocking = paymentCoordinator.discardRetry(saleId).toBlockingApiError()
+        localState.update { it.copy(paymentDialogError = blocking) }
     }
 
     fun closeCustomerAccount() {

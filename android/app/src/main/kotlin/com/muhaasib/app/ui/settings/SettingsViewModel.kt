@@ -160,7 +160,10 @@ class SettingsViewModel @Inject constructor(
 
     fun signOut() {
         viewModelScope.launch {
-            authRepository.logout()
+            when (val res = authRepository.logout()) {
+                is AppResult.Success -> Unit
+                is AppResult.Failure -> localState.update { it.copy(error = res.error) }
+            }
         }
     }
 

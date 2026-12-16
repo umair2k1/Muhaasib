@@ -353,15 +353,51 @@ public class RecordPaymentTests : IAsyncLifetime
             result2!.NewAmountPaid.Should().Be(1000m);
         }
 
-        // Verify exactly 1 payment was recorded in DB
+        // Verify exactly 1 payment was recorded in DB with OperationId
         await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
         {
             var payments = await db.CustomerPayments.IgnoreQueryFilters().Where(p => p.SaleId == saleId).ToListAsync();
             payments.Should().HaveCount(1);
             payments[0].Amount.Should().Be(1000m);
+            payments[0].OperationId.Should().Be(key);
 
             var sale = await db.Sales.IgnoreQueryFilters().FirstAsync(s => s.Id == saleId);
             sale.AmountPaid.Should().Be(1000m);
+        }
+
+        // Sale detail exposes payment operationId for client reconciliation
+        using (var detailReq = new HttpRequestMessage(HttpMethod.Get, $"/api/sales/{saleId}"))
+        {
+            detailReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+            detailReq.Headers.Add("X-Branch-Id", _branchId.ToString());
+            var detailRes = await _client.SendAsync(detailReq);
+            detailRes.StatusCode.Should().Be(HttpStatusCode.OK);
+            var detail = await detailRes.Content.ReadFromJsonAsync<JsonElement>();
+            detail.GetProperty("payments").EnumerateArray().Should().ContainSingle(p => p.GetProperty("operationId").GetString() == key);
+        }
+
+        // Even if idempotency_keys is purged (after 7 days), resubmitting the same OperationId/Idempotency-Key must not double-record
+        await using (var conn = new NpgsqlConnection(_fixture.OwnerConnectionString))
+        {
+            await conn.OpenAsync();
+            await using var cmd = new NpgsqlCommand("DELETE FROM idempotency_keys WHERE tenant_id = @tId AND key = @key;", conn);
+            cmd.Parameters.AddWithValue("tId", _tenantId);
+            cmd.Parameters.AddWithValue("key", key);
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        using (var postPurgeRetry = CreatePaymentRequest(saleId, 1000m, PaymentMode.Cash, key))
+        {
+            var res3 = await _client.SendAsync(postPurgeRetry);
+            res3.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+            var errJson = await res3.Content.ReadFromJsonAsync<JsonElement>();
+            errJson.GetProperty("code").GetString().Should().Be("duplicate_payment_operation");
+        }
+
+        await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
+        {
+            var payments = await db.CustomerPayments.IgnoreQueryFilters().Where(p => p.SaleId == saleId).ToListAsync();
+            payments.Should().HaveCount(1);
         }
     }
 }

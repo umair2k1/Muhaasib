@@ -7,6 +7,7 @@ import com.muhaasib.app.api.generated.models.CustomerDetailDto
 import com.muhaasib.app.api.generated.models.CustomerLedgerEntryDto
 import com.muhaasib.app.api.generated.models.SaleSummaryDto
 import com.muhaasib.app.core.network.ApiError
+import com.muhaasib.app.core.network.ApiProblemParser
 import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.core.network.ClockProvider
 import com.muhaasib.app.core.network.MuhaasibApiProvider
@@ -16,6 +17,7 @@ import com.muhaasib.app.data.local.CustomerDao
 import com.muhaasib.app.data.local.SyncMetadataDao
 import com.muhaasib.app.data.local.SyncMetadataEntity
 import com.muhaasib.app.di.IoDispatcher
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -109,7 +111,13 @@ class CustomerRepository @Inject constructor(
         when (result) {
             is AppResult.Failure -> result
             is AppResult.Success -> {
-                val syncRes = syncCustomers()
+                val syncRes = try {
+                    syncCustomers()
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (t: Throwable) {
+                    AppResult.Failure(ApiProblemParser.fromException(t))
+                }
                 AppResult.Success(
                     CustomerCreateResult(
                         created = result.value,

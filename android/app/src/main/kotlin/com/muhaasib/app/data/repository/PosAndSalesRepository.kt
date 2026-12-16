@@ -8,6 +8,7 @@ import com.muhaasib.app.api.generated.models.RecordPaymentBody
 import com.muhaasib.app.api.generated.models.RecordPaymentResult
 import com.muhaasib.app.api.generated.models.SaleDetailDto
 import com.muhaasib.app.core.network.ApiError
+import com.muhaasib.app.core.network.ApiProblemParser
 import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.core.network.ClockProvider
 import com.muhaasib.app.core.network.MuhaasibApiProvider
@@ -17,6 +18,7 @@ import com.muhaasib.app.data.local.SaleDao
 import com.muhaasib.app.data.local.SyncMetadataDao
 import com.muhaasib.app.data.local.SyncMetadataEntity
 import com.muhaasib.app.di.IoDispatcher
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -24,6 +26,11 @@ import kotlinx.coroutines.withContext
 import java.math.BigDecimal
 import javax.inject.Inject
 import javax.inject.Singleton
+
+data class RecordedPaymentOutcome(
+    val result: RecordPaymentResult,
+    val replayed: Boolean,
+)
 
 data class CartItemInput(
     val productId: String,
@@ -176,11 +183,11 @@ class PosAndSalesRepository @Inject constructor(
         paymentMode: String,
         idempotencyKey: String,
         branchId: String? = null,
-    ): AppResult<RecordPaymentResult> = withContext(ioDispatcher) {
+    ): AppResult<RecordedPaymentOutcome> = withContext(ioDispatcher) {
         val body = RecordPaymentBody(amount = amount, paymentMode = paymentMode)
         val pinnedBranchId = branchId?.takeIf { it.isNotBlank() }
-        safeApiCall {
-            if (pinnedBranchId != null) {
+        try {
+            val response = if (pinnedBranchId != null) {
                 apiProvider.branchScopedSalesApi().salesRecordPayment(
                     id = saleId,
                     recordPaymentBody = body,
@@ -194,6 +201,34 @@ class PosAndSalesRepository @Inject constructor(
                     idempotencyKey = idempotencyKey,
                 )
             }
+            if (response.isSuccessful) {
+                val payload = response.body()
+                if (payload != null) {
+                    val replayed = response.headers()["Idempotent-Replayed"].equals("true", ignoreCase = true)
+                    AppResult.Success(RecordedPaymentOutcome(result = payload, replayed = replayed))
+                } else {
+                    AppResult.Failure(
+                        ApiError(
+                            code = "empty_response",
+                            message = "Server returned an empty response.",
+                            httpStatus = response.code(),
+                            correlationId = response.headers()["X-Correlation-ID"],
+                        ),
+                    )
+                }
+            } else {
+                AppResult.Failure(
+                    ApiProblemParser.parseHttpError(
+                        statusCode = response.code(),
+                        rawBody = response.errorBody()?.string(),
+                        correlationIdHeader = response.headers()["X-Correlation-ID"],
+                    ),
+                )
+            }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            AppResult.Failure(ApiProblemParser.fromException(t))
         }
     }
 }

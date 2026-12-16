@@ -167,12 +167,18 @@ data class PendingPaymentDraft(
     val saleId: String,
     val amountText: String,
     val paymentMode: String,
+    val isInFlight: Boolean = false,
+    val isExpired: Boolean = false,
+    val isReconciledAbsent: Boolean = false,
 )
 
 data class BillPaymentDialogDefaults(
     val amountText: String,
     val paymentMode: String,
     val isPendingRetry: Boolean,
+    val isInFlight: Boolean = false,
+    val isExpired: Boolean = false,
+    val isReconciledAbsent: Boolean = false,
 )
 
 fun PendingPaymentDraft?.dialogDefaultsFor(saleId: String): BillPaymentDialogDefaults =
@@ -181,6 +187,9 @@ fun PendingPaymentDraft?.dialogDefaultsFor(saleId: String): BillPaymentDialogDef
             amountText = amountText,
             paymentMode = paymentMode,
             isPendingRetry = true,
+            isInFlight = isInFlight,
+            isExpired = isExpired,
+            isReconciledAbsent = isReconciledAbsent,
         )
     } else {
         BillPaymentDialogDefaults(
@@ -193,8 +202,23 @@ fun PendingPaymentDraft?.dialogDefaultsFor(saleId: String): BillPaymentDialogDef
 fun Map<String, PendingPaymentDraft>.dialogDefaultsFor(saleId: String): BillPaymentDialogDefaults =
     this[saleId].dialogDefaultsFor(saleId)
 
+private val PLAIN_DECIMAL_REGEX = Regex("""^(?:\d{1,12}(?:\.\d{0,6})?|\.\d{1,6})$""")
+
+/**
+ * Parses a plain non-negative monetary amount up to 12 whole digits and 6 fractional digits
+ * before applying HALF_UP 2-decimal rounding, preventing BigDecimal.setScale overflow on pasted exponents.
+ */
+fun parseBoundedNonNegativeMoney(rawText: String): BigDecimal? {
+    val trimmed = rawText.trim()
+    if (trimmed.isEmpty() || !PLAIN_DECIMAL_REGEX.matches(trimmed)) {
+        return null
+    }
+    val parsed = trimmed.toBigDecimalOrNull() ?: return null
+    if (parsed < BigDecimal.ZERO) return null
+    return parsed.setScale(2, RoundingMode.HALF_UP)
+}
+
 fun parsePositivePaymentAmount(amountText: String): BigDecimal? {
-    val parsed = amountText.trim().toBigDecimalOrNull() ?: return null
-    val normalized = parsed.setScale(2, RoundingMode.HALF_UP)
+    val normalized = parseBoundedNonNegativeMoney(amountText) ?: return null
     return normalized.takeIf { it > BigDecimal.ZERO }
 }

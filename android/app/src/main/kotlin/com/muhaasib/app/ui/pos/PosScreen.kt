@@ -457,9 +457,9 @@ fun NewCustomerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
-            .fillMaxWidth()
             .padding(horizontal = 24.dp)
-            .widthIn(max = 420.dp),
+            .widthIn(max = 420.dp)
+            .fillMaxWidth(),
         title = { Text(stringResource(R.string.customers_add_button)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

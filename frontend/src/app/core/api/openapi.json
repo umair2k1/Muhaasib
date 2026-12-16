@@ -7133,6 +7133,10 @@
           "paymentDate": {
             "type": "string",
             "format": "date"
+          },
+          "operationId": {
+            "type": "string",
+            "nullable": true
           }
         }
       },

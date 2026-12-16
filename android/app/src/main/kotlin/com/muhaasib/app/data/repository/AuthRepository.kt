@@ -232,8 +232,9 @@ class AuthRepository @Inject constructor(
         sessionVault.reloadFromVault()
     }
 
-    suspend fun logout() = withContext(ioDispatcher) {
+    suspend fun logout(): AppResult<Unit> = withContext(ioDispatcher) {
         val (capturedGen, initial) = apiProvider.tokenAuthenticator.beginSignOut()
+        var refreshRevoked = false
         try {
             if (initial != null && initial.refreshToken.isNotBlank()) {
                 val logoutResp = try {
@@ -243,23 +244,42 @@ class AuthRepository @Inject constructor(
                 } catch (_: Exception) {
                     null
                 }
-                if (logoutResp?.code() == 401) {
-                    apiProvider.tokenAuthenticator.refreshAndRevokeOnLogout(capturedGen, initial)
+                if (logoutResp?.isSuccessful == true) {
+                    refreshRevoked = true
+                } else if (logoutResp?.code() == 401) {
+                    refreshRevoked = apiProvider.tokenAuthenticator.refreshAndRevokeOnLogout(capturedGen, initial)
                 }
             }
         } finally {
             withContext(NonCancellable + ioDispatcher) {
-                apiProvider.tokenAuthenticator.finishSignOut(capturedGen)
-                clearLocalStateInternal(expectedGeneration = capturedGen)
+                if (refreshRevoked) {
+                    apiProvider.tokenAuthenticator.markRefreshRevoked(capturedGen)
+                }
+                try {
+                    clearLocalStateInternal(expectedGeneration = capturedGen)
+                } finally {
+                    apiProvider.tokenAuthenticator.finishSignOut(capturedGen)
+                }
             }
+        }
+        val (postGen, postSession) = sessionVault.snapshotWithGeneration()
+        if (postSession != null && postGen == capturedGen) {
+            AppResult.Failure(
+                ApiError(
+                    code = "local_signout_failed",
+                    message = "Could not securely clear saved device credentials. Please try signing out again.",
+                ),
+            )
+        } else {
+            AppResult.Success(Unit)
         }
     }
 
-    suspend fun clearLocalState(expectedGeneration: Long? = null) = withContext(ioDispatcher) {
+    suspend fun clearLocalState(expectedGeneration: Long? = null): Boolean = withContext(ioDispatcher) {
         clearLocalStateInternal(expectedGeneration)
     }
 
-    private suspend fun clearLocalStateInternal(expectedGeneration: Long?) {
+    private suspend fun clearLocalStateInternal(expectedGeneration: Long?): Boolean {
         val cleared = if (expectedGeneration != null) {
             sessionVault.clearSessionIfGeneration(expectedGeneration)
         } else {
@@ -271,7 +291,9 @@ class AuthRepository @Inject constructor(
                     database.clearAllCachedData()
                 }
             }
+            return true
         }
+        return false
     }
 
     suspend fun purgeCacheIfSignedOut() = withContext(ioDispatcher) {

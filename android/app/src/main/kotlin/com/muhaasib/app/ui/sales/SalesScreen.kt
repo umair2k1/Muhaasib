@@ -48,6 +48,7 @@ fun SalesScreen(
     onSyncSales: () -> Unit,
     onOpenSale: (String) -> Unit,
     onRecordPayment: (saleId: String, amountText: String, paymentMode: String) -> Unit,
+    onReconcilePendingRetry: (saleId: String) -> Unit = {},
     onDiscardPendingRetry: (saleId: String) -> Unit = {},
     onCloseSaleDetail: () -> Unit,
     onDismissPaymentError: () -> Unit = {},
@@ -199,7 +200,9 @@ fun SalesScreen(
             },
             confirmButton = {
                 val saleId = detail.id
-                val hasPendingRetry = !saleId.isNullOrBlank() && state.pendingPayments.containsKey(saleId)
+                val pendingDraft = if (!saleId.isNullOrBlank()) state.pendingPayments[saleId] else null
+                val hasPendingRetry = pendingDraft != null
+                val isPendingInFlight = pendingDraft?.isInFlight == true
                 val canOfferNewPayment = detail.status.equals("Active", ignoreCase = true)
                     && due > BigDecimal.ZERO
                     && !saleId.isNullOrBlank()
@@ -210,6 +213,7 @@ fun SalesScreen(
                             showPaymentDialog = true
                         },
                         enabled = !state.isSubmittingPayment
+                            && !isPendingInFlight
                             && !state.isLoadingDetail
                             && (!state.isDetailBalanceStale || hasPendingRetry),
                     ) {
@@ -228,16 +232,25 @@ fun SalesScreen(
             },
         )
         } else {
-            val canDiscardToNew = detail.status.equals("Active", ignoreCase = true) && due > BigDecimal.ZERO
             val defaults = state.pendingPayments.dialogDefaultsFor(saleId)
+            val canDiscardToNew = defaults.isPendingRetry
+                && defaults.isReconciledAbsent
+                && !defaults.isInFlight
+                && !state.isDetailBalanceStale
+                && detail.status.equals("Active", ignoreCase = true)
+                && due > BigDecimal.ZERO
             RecordBillPaymentDialog(
                 saleId = saleId,
                 initialAmountText = defaults.amountText,
                 initialMode = defaults.paymentMode,
                 isPendingRetry = defaults.isPendingRetry,
+                isPendingInFlight = defaults.isInFlight,
+                isPendingExpired = defaults.isExpired,
+                isReconciledAbsent = defaults.isReconciledAbsent,
                 canDiscardRetry = canDiscardToNew,
                 isSubmitting = state.isSubmittingPayment,
                 error = state.paymentDialogError,
+                onReconcileRetry = { onReconcilePendingRetry(saleId) },
                 onDiscardRetry = { onDiscardPendingRetry(saleId) },
                 onDismiss = {
                     onDismissPaymentError()

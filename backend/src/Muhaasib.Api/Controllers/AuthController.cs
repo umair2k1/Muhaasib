@@ -150,8 +150,9 @@ public class AuthController : ControllerBase
         CancellationToken ct = default)
     {
         var bodyToken = string.IsNullOrWhiteSpace(body?.RefreshToken) ? null : body!.RefreshToken.Trim();
-        var rawToken = bodyToken
-            ?? (Request.Cookies.TryGetValue("muhaasib_refresh_token", out var cookieToken) ? cookieToken : null);
+        var hasCookie = Request.Cookies.TryGetValue("muhaasib_refresh_token", out var cookieToken)
+            && !string.IsNullOrWhiteSpace(cookieToken);
+        var rawToken = bodyToken ?? (hasCookie ? cookieToken : null);
 
         if (string.IsNullOrEmpty(rawToken))
         {
@@ -162,7 +163,11 @@ public class AuthController : ControllerBase
 
         if (result.ReuseDetected)
         {
-            Response.Cookies.Delete("muhaasib_refresh_token", new CookieOptions { Path = "/api/auth" });
+            // Preserve any unrelated browser session cookie when reuse was triggered by a body token.
+            if (ShouldClearRefreshCookie(bodyToken, hasCookie, cookieToken))
+            {
+                Response.Cookies.Delete("muhaasib_refresh_token", new CookieOptions { Path = "/api/auth" });
+            }
             return Unauthorized(new AuthErrorResponse(
                 "refresh_token_reuse_detected",
                 "This refresh token has already been used. All sessions have been revoked for security. Please log in again."));
@@ -215,12 +220,15 @@ public class AuthController : ControllerBase
 
         // Only clear the browser refresh cookie for cookie-backed logouts or when the body token matches it;
         // a mixed-mode body logout must not discard an unrelated browser cookie without revoking it.
-        if (bodyToken is null || (hasCookie && string.Equals(cookieToken, bodyToken, StringComparison.Ordinal)))
+        if (ShouldClearRefreshCookie(bodyToken, hasCookie, cookieToken))
         {
             Response.Cookies.Delete("muhaasib_refresh_token", new CookieOptions { Path = "/api/auth" });
         }
         return NoContent();
     }
+
+    private static bool ShouldClearRefreshCookie(string? bodyToken, bool hasCookie, string? cookieToken) =>
+        bodyToken is null || (hasCookie && string.Equals(cookieToken, bodyToken, StringComparison.Ordinal));
 
     [HttpGet("me")]
     [ProducesResponseType(typeof(MeResult), StatusCodes.Status200OK)]

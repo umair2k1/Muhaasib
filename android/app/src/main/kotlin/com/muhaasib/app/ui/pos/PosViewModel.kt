@@ -17,6 +17,7 @@ import com.muhaasib.app.data.repository.CatalogueAndInventoryRepository
 import com.muhaasib.app.data.repository.CustomerRepository
 import com.muhaasib.app.data.repository.PaymentInput
 import com.muhaasib.app.data.repository.PosAndSalesRepository
+import com.muhaasib.app.ui.components.parseBoundedNonNegativeMoney
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -69,7 +70,7 @@ data class PosUiState(
             .setScale(2, RoundingMode.HALF_UP)
 
     val discount: BigDecimal
-        get() = invoiceDiscountText.trim().toBigDecimalOrNull()?.max(BigDecimal.ZERO) ?: BigDecimal.ZERO
+        get() = parseBoundedNonNegativeMoney(invoiceDiscountText) ?: BigDecimal.ZERO
 
     val estimatedNetTotal: BigDecimal
         get() = subtotal.subtract(discount).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
@@ -392,17 +393,16 @@ class PosViewModel @Inject constructor(
         if (draft.cart.isEmpty()) return
 
         val rawDiscount = draft.invoiceDiscountText.trim()
-        val parsedDiscount = if (rawDiscount.isEmpty()) {
-            BigDecimal.ZERO
+        val discount = if (rawDiscount.isEmpty()) {
+            BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
         } else {
-            rawDiscount.toBigDecimalOrNull()?.takeIf { it >= BigDecimal.ZERO } ?: run {
+            parseBoundedNonNegativeMoney(rawDiscount) ?: run {
                 mutableState.update {
                     it.copy(error = ApiError(code = "validation_error", message = "Enter a valid non-negative invoice discount."))
                 }
                 return
             }
         }
-        val discount = parsedDiscount.setScale(2, RoundingMode.HALF_UP)
 
         val subtotal = draft.cart.fold(BigDecimal.ZERO) { acc, line -> acc.add(line.lineTotal) }
             .setScale(2, RoundingMode.HALF_UP)
@@ -411,17 +411,16 @@ class PosViewModel @Inject constructor(
             BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
         } else {
             val rawPaid = draft.amountPaidText.trim()
-            val parsedPaid = if (rawPaid.isEmpty()) {
+            if (rawPaid.isEmpty()) {
                 netEstimate
             } else {
-                rawPaid.toBigDecimalOrNull()?.takeIf { it >= BigDecimal.ZERO } ?: run {
+                parseBoundedNonNegativeMoney(rawPaid) ?: run {
                     mutableState.update {
                         it.copy(error = ApiError(code = "validation_error", message = "Enter a valid non-negative payment amount."))
                     }
                     return
                 }
             }
-            parsedPaid.setScale(2, RoundingMode.HALF_UP)
         }
 
         // Send only amounts actually received; unpaid balances remain due without adding a Credit payment row.

@@ -44,6 +44,8 @@ class SessionVault @Inject constructor(
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private var sessionGeneration: Long = 0L
+    private var cachedSession: StoredSession? = null
+    private var pendingDurableClear: Boolean = false
     private val _sessionFlow = MutableStateFlow<StoredSession?>(null)
     val sessionFlow: StateFlow<StoredSession?> = _sessionFlow.asStateFlow()
     private val _generationFlow = MutableStateFlow(0L)
@@ -54,6 +56,7 @@ class SessionVault @Inject constructor(
         if (existing != null) {
             sessionGeneration = 1L
             val reconciled = reconcileSessionBranches(existing, fallbackActiveBranch = existing.activeBranchId)
+            cachedSession = reconciled
             _sessionFlow.value = reconciled
         }
         _generationFlow.value = sessionGeneration
@@ -82,14 +85,18 @@ class SessionVault @Inject constructor(
     fun currentGeneration(): Long = sessionGeneration
 
     @Synchronized
-    fun snapshotWithGeneration(): Pair<Long, StoredSession?> = sessionGeneration to readSessionFromVault()
+    fun snapshotWithGeneration(): Pair<Long, StoredSession?> = sessionGeneration to cachedSession
 
     @Synchronized
-    fun getSession(): StoredSession? = readSessionFromVault()
+    fun getSession(): StoredSession? = cachedSession
 
     @Synchronized
     fun reloadFromVault(): StoredSession? {
+        if (pendingDurableClear) {
+            return cachedSession
+        }
         val loaded = readSessionFromVault()
+        cachedSession = loaded
         _sessionFlow.value = loaded
         return loaded
     }
@@ -113,7 +120,7 @@ class SessionVault @Inject constructor(
 
     @Synchronized
     fun saveSession(session: StoredSession) {
-        val existing = readSessionFromVault()
+        val existing = cachedSession
         if (existing == null || existing.userId != session.userId || existing.tenantId != session.tenantId) {
             sessionGeneration += 1L
             _generationFlow.value = sessionGeneration
@@ -125,7 +132,7 @@ class SessionVault @Inject constructor(
 
     @Synchronized
     fun saveRefreshedSessionIfGeneration(expectedGeneration: Long, updated: StoredSession): Boolean {
-        val existing = readSessionFromVault() ?: return false
+        val existing = cachedSession ?: return false
         if (sessionGeneration != expectedGeneration) {
             return false
         }
@@ -148,7 +155,7 @@ class SessionVault @Inject constructor(
         expectedGeneration: Long,
         transform: (StoredSession) -> StoredSession,
     ): StoredSession? {
-        val existing = readSessionFromVault() ?: return null
+        val existing = cachedSession ?: return null
         if (sessionGeneration != expectedGeneration) {
             return null
         }
@@ -164,16 +171,21 @@ class SessionVault @Inject constructor(
         activeAllowedBranchIds: List<String>,
         preferredBranchId: String?,
     ): StoredSession? {
-        val existing = readSessionFromVault() ?: return null
+        val existing = cachedSession ?: return null
         if (sessionGeneration != expectedGeneration) {
             return null
         }
+        val permittedActiveIds = if (existing.allBranches) {
+            activeAllowedBranchIds
+        } else {
+            activeAllowedBranchIds.filter { it in existing.branchIds }
+        }
         val currentActive = existing.activeBranchId?.trim()?.takeIf { it.isNotEmpty() }
-        val nextActive = if (currentActive != null && currentActive in activeAllowedBranchIds) {
+        val nextActive = if (currentActive != null && currentActive in permittedActiveIds) {
             currentActive
         } else {
-            preferredBranchId?.takeIf { it in activeAllowedBranchIds }
-                ?: activeAllowedBranchIds.firstOrNull()
+            preferredBranchId?.takeIf { it in permittedActiveIds }
+                ?: permittedActiveIds.firstOrNull()
         }
         if (nextActive == existing.activeBranchId) {
             return existing
@@ -185,7 +197,7 @@ class SessionVault @Inject constructor(
 
     @Synchronized
     fun updateActiveBranch(branchId: String) {
-        val current = readSessionFromVault() ?: return
+        val current = cachedSession ?: return
         val requested = branchId.trim().takeIf { it.isNotEmpty() }
         val candidate = if (current.allBranches) {
             requested
@@ -209,9 +221,15 @@ class SessionVault @Inject constructor(
 
     @Synchronized
     fun clearSession(): Boolean {
-        if (!vault.remove(KEY_SESSION_JSON)) {
+        if (cachedSession == null && !pendingDurableClear) {
             return false
         }
+        if (!vault.remove(KEY_SESSION_JSON)) {
+            pendingDurableClear = true
+            return false
+        }
+        pendingDurableClear = false
+        cachedSession = null
         sessionGeneration += 1L
         _generationFlow.value = sessionGeneration
         _sessionFlow.value = null
@@ -220,12 +238,15 @@ class SessionVault @Inject constructor(
 
     @Synchronized
     fun clearSessionIfGeneration(expectedGeneration: Long): Boolean {
-        if (sessionGeneration != expectedGeneration || readSessionFromVault() == null) {
+        if (sessionGeneration != expectedGeneration || (cachedSession == null && !pendingDurableClear)) {
             return false
         }
         if (!vault.remove(KEY_SESSION_JSON)) {
+            pendingDurableClear = true
             return false
         }
+        pendingDurableClear = false
+        cachedSession = null
         sessionGeneration += 1L
         _generationFlow.value = sessionGeneration
         _sessionFlow.value = null
@@ -238,6 +259,8 @@ class SessionVault @Inject constructor(
     }
 
     private fun writeSessionLocked(session: StoredSession) {
+        pendingDurableClear = false
+        cachedSession = session
         vault.putString(KEY_SESSION_JSON, json.encodeToString(session))
         _sessionFlow.value = session
     }

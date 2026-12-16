@@ -8,9 +8,12 @@ import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.core.network.NetworkMonitor
 import com.muhaasib.app.data.local.BranchEntity
 import com.muhaasib.app.data.local.SaleCacheEntity
+import com.muhaasib.app.data.repository.AttemptAcquisition
 import com.muhaasib.app.data.repository.AuthRepository
 import com.muhaasib.app.data.repository.PendingPaymentCoordinator
 import com.muhaasib.app.data.repository.PosAndSalesRepository
+import com.muhaasib.app.data.repository.ReconciliationOutcome
+import com.muhaasib.app.data.repository.ReconciliationStartResult
 import com.muhaasib.app.ui.components.PendingPaymentDraft
 import com.muhaasib.app.ui.components.parsePositivePaymentAmount
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -174,6 +177,7 @@ class SalesViewModel @Inject constructor(
 
     fun openSaleDetail(saleId: String) {
         if (localState.value.isSubmittingPayment && localState.value.selectedSale?.id == saleId) return
+        paymentCoordinator.refreshExpiry()
         val requestGen = ++detailRequestGeneration
         viewModelScope.launch {
             localState.update { it.copy(isLoadingDetail = true, detailError = null, error = null) }
@@ -222,7 +226,6 @@ class SalesViewModel @Inject constructor(
             }
             return
         }
-        val attempt = paymentCoordinator.acquireAttempt(saleId, amount, paymentMode)
         val submitDetailGen = detailRequestGeneration
         val wasOpenForSameSale = localState.value.selectedSale?.id == saleId
         val invoiceLabel = localState.value.selectedSale
@@ -231,19 +234,19 @@ class SalesViewModel @Inject constructor(
             ?.takeIf { it.isNotBlank() }
             ?: uiState.value.sales.firstOrNull { it.id == saleId }?.invoiceNumber?.takeIf { it.isNotBlank() }
             ?: saleId
-        if (attempt.originalBranchUnavailable) {
-            val branchErr = ApiError(
-                code = "original_branch_unavailable",
-                message = "Original branch (${attempt.branchId}) is unavailable for this account. Switch back to that branch or ask an owner for access before retrying.",
-            )
-            val stillOwnsDetail = submitDetailGen == detailRequestGeneration
-                && (!wasOpenForSameSale || localState.value.selectedSale?.id == saleId)
-            if (stillOwnsDetail) {
-                localState.update { it.copy(paymentDialogError = branchErr) }
-            } else {
-                _messages.trySend("Payment for $invoiceLabel cannot replay: ${branchErr.message}")
+        val attempt = when (val acq = paymentCoordinator.acquireAttempt(saleId, amount, paymentMode)) {
+            is AttemptAcquisition.Acquired -> acq.attempt
+            else -> {
+                val err = acq.toBlockingApiError()!!
+                val stillOwnsDetail = submitDetailGen == detailRequestGeneration
+                    && (!wasOpenForSameSale || localState.value.selectedSale?.id == saleId)
+                if (stillOwnsDetail) {
+                    localState.update { it.copy(paymentDialogError = err) }
+                } else {
+                    _messages.trySend("Payment for $invoiceLabel cannot proceed: ${err.message}")
+                }
+                return
             }
-            return
         }
         viewModelScope.launch {
             localState.update {
@@ -262,17 +265,19 @@ class SalesViewModel @Inject constructor(
             )
             when (res) {
                 is AppResult.Success -> {
-                    paymentCoordinator.markSucceeded(attempt.sessionGeneration, saleId)
-                    val newBalance = res.value.newBalance
+                    paymentCoordinator.markSucceeded(attempt.sessionGeneration, saleId, attempt.idempotencyKey)
+                    val outcome = res.value
+                    val isHistoricalReplay = outcome.replayed || attempt.wasPreviouslyUncertain
+                    val newBalance = outcome.result.newBalance
                     val stillOwnsDetail = submitDetailGen == detailRequestGeneration
                         && (!wasOpenForSameSale || localState.value.selectedSale?.id == saleId)
                     localState.update { current ->
-                        val updatedSale = if (stillOwnsDetail) {
+                        val updatedSale = if (stillOwnsDetail && !isHistoricalReplay) {
                             current.selectedSale?.let { existing ->
-                                if (existing.id == saleId) {
+                                if (existing.id == saleId && newBalance != null) {
                                     existing.copy(
-                                        amountPaid = res.value.newAmountPaid ?: existing.amountPaid,
-                                        balance = newBalance ?: existing.balance,
+                                        amountPaid = outcome.result.newAmountPaid ?: existing.amountPaid,
+                                        balance = newBalance,
                                     )
                                 } else {
                                     existing
@@ -281,15 +286,24 @@ class SalesViewModel @Inject constructor(
                         } else {
                             current.selectedSale
                         }
+                        val staleBalance = if (stillOwnsDetail) {
+                            updatedSale != null && (isHistoricalReplay || newBalance == null)
+                        } else {
+                            current.isDetailBalanceStale
+                        }
                         current.copy(
                             selectedSale = updatedSale,
-                            isDetailBalanceStale = if (stillOwnsDetail) updatedSale != null && newBalance == null else current.isDetailBalanceStale,
+                            isDetailBalanceStale = staleBalance,
                             paymentDialogError = if (stillOwnsDetail) null else current.paymentDialogError,
                             lastPaymentSuccessSeq = current.lastPaymentSuccessSeq + 1L,
                             lastPaymentSuccessSaleId = saleId,
                         )
                     }
-                    _messages.trySend("Payment recorded for $invoiceLabel. Remaining due: ₹${newBalance?.toPlainString() ?: "0.00"}")
+                    if (isHistoricalReplay) {
+                        _messages.trySend("Payment confirmed for $invoiceLabel. Refreshing current balance…")
+                    } else {
+                        _messages.trySend("Payment recorded for $invoiceLabel. Remaining due: ₹${newBalance?.toPlainString() ?: "0.00"}")
+                    }
                     uiState.value.activeBranch?.id?.let { syncSales(it) }
                     if (submitDetailGen == detailRequestGeneration
                         && (!wasOpenForSameSale || localState.value.selectedSale?.id == saleId)
@@ -301,6 +315,12 @@ class SalesViewModel @Inject constructor(
                     localState.update { it.copy(isSubmittingPayment = false) }
                 }
                 is AppResult.Failure -> {
+                    paymentCoordinator.markFailedOrUncertain(
+                        expectedGeneration = attempt.sessionGeneration,
+                        saleId = saleId,
+                        idempotencyKey = attempt.idempotencyKey,
+                        isDefinitivePreCommitRejection = res.error.isDefinitivePreCommitRejection(),
+                    )
                     val stillOwnsDetail = submitDetailGen == detailRequestGeneration
                         && (!wasOpenForSameSale || localState.value.selectedSale?.id == saleId)
                     if (stillOwnsDetail) {
@@ -319,10 +339,89 @@ class SalesViewModel @Inject constructor(
         }
     }
 
+    fun reconcilePendingPayment(saleId: String) {
+        if (localState.value.isSubmittingPayment) return
+        val target = when (val start = paymentCoordinator.beginReconciliation(saleId)) {
+            is ReconciliationStartResult.Ready -> start.target
+            ReconciliationStartResult.InFlightElsewhere -> {
+                localState.update {
+                    it.copy(paymentDialogError = AttemptAcquisition.InFlightElsewhere(PendingPaymentDraft(saleId, "", "")).toBlockingApiError())
+                }
+                return
+            }
+            ReconciliationStartResult.NotFound -> return
+        }
+        val submitDetailGen = detailRequestGeneration
+        val wasOpenForSameSale = localState.value.selectedSale?.id == saleId
+        viewModelScope.launch {
+            localState.update { it.copy(isSubmittingPayment = true, paymentDialogError = null) }
+            when (val detailRes = posAndSalesRepository.getSaleDetail(saleId)) {
+                is AppResult.Failure -> {
+                    localState.update { it.copy(isSubmittingPayment = false, paymentDialogError = detailRes.error) }
+                }
+                is AppResult.Success -> {
+                    val found = detailRes.value.payments.orEmpty().any { it.operationId == target.idempotencyKey }
+                    val outcome = paymentCoordinator.applyReconciliationResult(
+                        expectedGeneration = target.sessionGeneration,
+                        saleId = saleId,
+                        idempotencyKey = target.idempotencyKey,
+                        foundOnServer = found,
+                    )
+                    val stillOwnsDetail = submitDetailGen == detailRequestGeneration
+                        && (!wasOpenForSameSale || localState.value.selectedSale?.id == saleId)
+                    when (outcome) {
+                        ReconciliationOutcome.CONFIRMED_ON_SERVER -> {
+                            _messages.trySend("Confirmed: original payment was already recorded on the server.")
+                            uiState.value.activeBranch?.id?.let { syncSales(it) }
+                            localState.update { current ->
+                                current.copy(
+                                    isSubmittingPayment = false,
+                                    selectedSale = if (stillOwnsDetail) detailRes.value else current.selectedSale,
+                                    isDetailBalanceStale = if (stillOwnsDetail) false else current.isDetailBalanceStale,
+                                    detailError = if (stillOwnsDetail) null else current.detailError,
+                                    paymentDialogError = null,
+                                    lastPaymentSuccessSeq = current.lastPaymentSuccessSeq + 1L,
+                                    lastPaymentSuccessSaleId = saleId,
+                                )
+                            }
+                        }
+                        ReconciliationOutcome.EXPIRED_AND_CLEARED -> {
+                            _messages.trySend("Server check confirmed the expired attempt was not recorded; cleared for new payment.")
+                            localState.update { current ->
+                                current.copy(
+                                    isSubmittingPayment = false,
+                                    selectedSale = if (stillOwnsDetail) detailRes.value else current.selectedSale,
+                                    isDetailBalanceStale = if (stillOwnsDetail) false else current.isDetailBalanceStale,
+                                    detailError = if (stillOwnsDetail) null else current.detailError,
+                                    paymentDialogError = null,
+                                )
+                            }
+                        }
+                        ReconciliationOutcome.RECONCILED_NOT_RECORDED -> {
+                            _messages.trySend("Server check found no recorded payment for this key. You may retry or discard.")
+                            localState.update { current ->
+                                current.copy(
+                                    isSubmittingPayment = false,
+                                    selectedSale = if (stillOwnsDetail) detailRes.value else current.selectedSale,
+                                    isDetailBalanceStale = if (stillOwnsDetail) false else current.isDetailBalanceStale,
+                                    detailError = if (stillOwnsDetail) null else current.detailError,
+                                    paymentDialogError = null,
+                                )
+                            }
+                        }
+                        ReconciliationOutcome.STALE -> {
+                            localState.update { it.copy(isSubmittingPayment = false) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fun discardPendingRetry(saleId: String) {
         if (localState.value.isSubmittingPayment) return
-        paymentCoordinator.discardRetry(saleId)
-        localState.update { it.copy(paymentDialogError = null) }
+        val blocking = paymentCoordinator.discardRetry(saleId).toBlockingApiError()
+        localState.update { it.copy(paymentDialogError = blocking) }
     }
 
     fun closeSaleDetail() {

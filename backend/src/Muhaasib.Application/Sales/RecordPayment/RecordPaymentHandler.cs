@@ -56,7 +56,20 @@ public class RecordPaymentHandler : IRequestHandler<RecordPaymentCommand, Record
 
         var paymentDate = _clock.BusinessDate;
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
-        var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext) ?? request.IdempotencyKey;
+        var operationId = RequestAttribution.Normalize(
+            RequestAttribution.ResolveOperationId(_operationContext, _clientContext) ?? request.IdempotencyKey);
+        if (operationId is not null)
+        {
+            var alreadyRecorded = await _db.Set<CustomerPayment>()
+                .AsNoTracking()
+                .AnyAsync(p => p.SaleId == sale.Id && p.OperationId == operationId, ct);
+            if (alreadyRecorded)
+            {
+                throw new DomainValidationException(
+                    "duplicate_payment_operation",
+                    "This payment operation has already been recorded for this sale. Refresh sale details to view current balance.");
+            }
+        }
         var payment = CustomerPayment.Create(
             _scope.TenantId,
             sale.Id,

@@ -99,7 +99,10 @@ class SessionViewModel @Inject constructor(
     fun signOut() {
         viewModelScope.launch {
             _branchLoadError.value = null
-            authRepository.logout()
+            when (val res = authRepository.logout()) {
+                is AppResult.Success -> Unit
+                is AppResult.Failure -> _effects.trySend(res.error.message)
+            }
         }
     }
 }
