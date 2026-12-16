@@ -35,6 +35,7 @@ import com.muhaasib.app.R
 import com.muhaasib.app.ui.components.ApiErrorBanner
 import com.muhaasib.app.ui.components.Formatters
 import com.muhaasib.app.ui.components.SyncFreshnessBar
+import com.muhaasib.app.ui.components.dialogDefaultsFor
 import com.muhaasib.app.ui.customers.RecordBillPaymentDialog
 import java.math.BigDecimal
 
@@ -143,6 +144,13 @@ fun SalesScreen(
                         Text(stringResource(R.string.pos_receipt_total, Formatters.currency(detail.grandTotal)))
                         Text(stringResource(R.string.pos_receipt_paid, Formatters.currency(detail.amountPaid)))
                         Text(stringResource(R.string.pos_receipt_balance, Formatters.currency(due)), fontWeight = FontWeight.Bold)
+                        if (state.error != null) {
+                            Text(
+                                text = state.error.message,
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                         Text(stringResource(R.string.sales_items_header), fontWeight = FontWeight.SemiBold)
                     }
@@ -165,12 +173,18 @@ fun SalesScreen(
                 }
             },
             confirmButton = {
-                if (due > BigDecimal.ZERO && !detail.id.isNullOrBlank()) {
+                val saleId = detail.id
+                if (due > BigDecimal.ZERO && !saleId.isNullOrBlank()) {
+                    val hasPendingRetry = state.pendingPayment?.saleId == saleId
                     Button(
                         onClick = { showPaymentDialog = true },
                         enabled = !state.isSubmittingPayment && !state.isSyncing,
                     ) {
-                        Text(stringResource(R.string.record_payment_button))
+                        Text(
+                            stringResource(
+                                if (hasPendingRetry) R.string.retry_payment_button else R.string.record_payment_button,
+                            ),
+                        )
                     }
                 }
             },
@@ -181,11 +195,17 @@ fun SalesScreen(
             },
         )
 
-        if (showPaymentDialog && !detail.id.isNullOrBlank()) {
+        val saleId = detail.id
+        if (showPaymentDialog && !saleId.isNullOrBlank()) {
+            val defaults = state.pendingPayment.dialogDefaultsFor(saleId)
             RecordBillPaymentDialog(
+                saleId = saleId,
+                initialAmountText = defaults.amountText,
+                initialMode = defaults.paymentMode,
+                isPendingRetry = defaults.isPendingRetry,
                 onDismiss = { showPaymentDialog = false },
                 onSubmit = { amountText, mode ->
-                    onRecordPayment(detail.id, amountText, mode)
+                    onRecordPayment(saleId, amountText, mode)
                     showPaymentDialog = false
                 },
             )

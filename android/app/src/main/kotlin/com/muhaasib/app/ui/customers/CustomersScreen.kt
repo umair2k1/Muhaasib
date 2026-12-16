@@ -40,6 +40,7 @@ import com.muhaasib.app.R
 import com.muhaasib.app.ui.components.ApiErrorBanner
 import com.muhaasib.app.ui.components.Formatters
 import com.muhaasib.app.ui.components.SyncFreshnessBar
+import com.muhaasib.app.ui.components.dialogDefaultsFor
 import com.muhaasib.app.ui.pos.NewCustomerDialog
 import java.math.BigDecimal
 
@@ -196,6 +197,13 @@ fun CustomersScreen(
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
+                        if (state.error != null) {
+                            Text(
+                                text = state.error.message,
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                         Text(stringResource(R.string.customer_recent_sales), fontWeight = FontWeight.SemiBold)
                     }
@@ -237,11 +245,16 @@ fun CustomersScreen(
                                     )
                                 }
                                 if (due > BigDecimal.ZERO && !sale.id.isNullOrBlank()) {
+                                    val hasPendingRetry = state.pendingPayment?.saleId == sale.id
                                     OutlinedButton(
                                         onClick = { paymentTargetSaleId = sale.id },
                                         enabled = !state.isSubmittingPayment && !state.isLoadingAccount,
                                     ) {
-                                        Text(stringResource(R.string.record_payment_button))
+                                        Text(
+                                            stringResource(
+                                                if (hasPendingRetry) R.string.retry_payment_button else R.string.record_payment_button,
+                                            ),
+                                        )
                                     }
                                 }
                             }
@@ -304,7 +317,12 @@ fun CustomersScreen(
 
         val saleId = paymentTargetSaleId
         if (saleId != null) {
+            val defaults = state.pendingPayment.dialogDefaultsFor(saleId)
             RecordBillPaymentDialog(
+                saleId = saleId,
+                initialAmountText = defaults.amountText,
+                initialMode = defaults.paymentMode,
+                isPendingRetry = defaults.isPendingRetry,
                 onDismiss = { paymentTargetSaleId = null },
                 onSubmit = { amountText, mode ->
                     onRecordPayment(customerId, saleId, amountText, mode)
@@ -317,11 +335,15 @@ fun CustomersScreen(
 
 @Composable
 fun RecordBillPaymentDialog(
+    saleId: String,
+    initialAmountText: String = "",
+    initialMode: String = "Cash",
+    isPendingRetry: Boolean = false,
     onDismiss: () -> Unit,
     onSubmit: (amountText: String, paymentMode: String) -> Unit,
 ) {
-    var amountText by remember { mutableStateOf("") }
-    var mode by remember { mutableStateOf("Cash") }
+    var amountText by remember(saleId, initialAmountText, initialMode) { mutableStateOf(initialAmountText) }
+    var mode by remember(saleId, initialAmountText, initialMode) { mutableStateOf(initialMode) }
     val modes = listOf(
         "Cash" to stringResource(R.string.pos_payment_cash),
         "UPI" to stringResource(R.string.pos_payment_upi),
@@ -330,9 +352,16 @@ fun RecordBillPaymentDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.record_payment_button)) },
+        title = { Text(stringResource(if (isPendingRetry) R.string.retry_payment_button else R.string.record_payment_button)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (isPendingRetry) {
+                    Text(
+                        text = stringResource(R.string.payment_retry_preserved_hint, initialAmountText, initialMode),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { amountText = it },

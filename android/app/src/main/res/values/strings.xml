@@ -82,7 +82,9 @@
     <string name="customer_recent_sales">Sales &amp; Bills</string>
     <string name="customer_recent_ledger">Ledger Entries</string>
     <string name="record_payment_button">Record Payment</string>
+    <string name="retry_payment_button">Retry Payment</string>
     <string name="payment_amount_label">Payment Amount (₹)</string>
+    <string name="payment_retry_preserved_hint">Retrying unconfirmed ₹%1$s (%2$s) attempt with preserved key.</string>
     <string name="payment_recorded_success">Payment recorded. Remaining due: %1$s</string>
 
     <!-- Sales -->

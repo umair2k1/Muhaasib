@@ -21,6 +21,8 @@ import com.muhaasib.app.data.repository.CustomerRepository
 import com.muhaasib.app.data.repository.DeviceRepository
 import com.muhaasib.app.data.repository.PosAndSalesRepository
 import com.muhaasib.app.data.repository.SessionCacheCoordinator
+import com.muhaasib.app.ui.components.PendingPaymentDraft
+import com.muhaasib.app.ui.components.dialogDefaultsFor
 import com.muhaasib.app.ui.customers.CustomersViewModel
 import com.muhaasib.app.ui.inventory.InventoryViewModel
 import com.muhaasib.app.ui.login.LoginViewModel
@@ -42,6 +44,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -291,7 +294,7 @@ class ViewModelsEndToEndTests {
             ),
         )
         val invVm = InventoryViewModel(authRepo, catalogueRepo, networkMonitor)
-        val invState = invVm.uiState.awaitState { it.items.isNotEmpty() && !it.isSyncing }
+        val invState = invVm.uiState.awaitState { it.items.isNotEmpty() && it.lastSyncedMs != null && !it.isSyncing }
         assertEquals(1, invState.items.size)
         assertEquals(clock.nowEpochMs(), invState.lastSyncedMs)
 
@@ -307,7 +310,7 @@ class ViewModelsEndToEndTests {
             ),
         )
         custVm.createCustomer("Zayd", "9811122233", null)
-        val custState = custVm.uiState.awaitState { it.customers.isNotEmpty() && !it.isSyncing }
+        val custState = custVm.uiState.awaitState { it.customers.isNotEmpty() && it.lastSyncedMs != null && !it.isSyncing }
         assertEquals(1, custState.customers.size)
         assertEquals(clock.nowEpochMs(), custState.lastSyncedMs)
 
@@ -318,7 +321,7 @@ class ViewModelsEndToEndTests {
             ),
         )
         val salesVm = SalesViewModel(authRepo, salesRepo, networkMonitor)
-        val salesState = salesVm.uiState.awaitState { it.sales.isNotEmpty() && !it.isSyncing }
+        val salesState = salesVm.uiState.awaitState { it.sales.isNotEmpty() && it.lastSyncedMs != null && !it.isSyncing }
         assertEquals(1, salesState.sales.size)
         assertEquals(clock.nowEpochMs(), salesState.lastSyncedMs)
 
@@ -685,11 +688,17 @@ class ViewModelsEndToEndTests {
         val server2 = MockWebServer()
         server2.start()
         try {
+            val profileRequestedOnServer1 = CompletableDeferred<Unit>()
+            val loginStartedOnServer1 = CompletableDeferred<Unit>()
             val releaseLoginSuccess = CompletableDeferred<Unit>()
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
-                    "/api/tenant/public-profile" -> MockResponse().setResponseCode(404)
+                    "/api/tenant/public-profile" -> {
+                        profileRequestedOnServer1.complete(Unit)
+                        MockResponse().setResponseCode(404)
+                    }
                     "/api/auth/login" -> {
+                        loginStartedOnServer1.complete(Unit)
                         runBlocking { releaseLoginSuccess.await() }
                         MockResponse().setResponseCode(200).setBody(
                             """{"accessToken":"secret-s1-access","refreshToken":"t1.secret-s1-refresh","expiresAt":"2026-12-16T12:00:00+00:00","userId":"u-1","displayName":"Owner","tenantId":"t-1","allBranches":true,"branchIds":["shop-1"],"permissions":["pos:checkout"],"isOwner":true,"deviceId":"dev-1"}""",
@@ -704,10 +713,12 @@ class ViewModelsEndToEndTests {
             }
 
             val loginVm = LoginViewModel(authRepo)
+            withTimeout(5_000) { profileRequestedOnServer1.await() }
             loginVm.onEmailChanged("owner@apex.com")
             loginVm.onPasswordChanged("Pass123!")
             loginVm.signIn()
             loginVm.uiState.awaitState { it.isSubmitting }
+            withTimeout(5_000) { loginStartedOnServer1.await() }
 
             // UI URL change is blocked while submitting
             loginVm.onServerUrlChanged(server2.url("/").toString())
@@ -725,5 +736,128 @@ class ViewModelsEndToEndTests {
         } finally {
             server2.shutdown()
         }
+    }
+
+    @Test
+    fun customersAndSalesViewModels_preservePendingUpiDraftAndKeyAcrossUncertainResponseLoss() = runBlocking {
+        sessionVault.saveNewSession(
+            StoredSession(
+                accessToken = "tok-o",
+                refreshToken = "t1.ro",
+                expiresAt = "2026-12-16T12:00:00Z",
+                userId = "u-o",
+                displayName = "Owner",
+                tenantId = "t-1",
+                allBranches = true,
+                branchIds = listOf("shop-1"),
+                permissions = listOf("pos:checkout"),
+                isOwner = true,
+                deviceId = "dev-o",
+                activeBranchId = "shop-1",
+            ),
+        )
+        db.branchDao().replaceAllWithSync(
+            listOf(BranchEntity("shop-1", "S01", "Shop 1", null, null, "Shop", true, true, true, clock.nowEpochMs())),
+            clock.nowEpochMs(),
+            db.syncMetadataDao(),
+        )
+
+        val recordedKeys = java.util.Collections.synchronizedSet(linkedSetOf<String>())
+        val paymentRequests = java.util.concurrent.CopyOnWriteArrayList<Pair<String?, String>>()
+        var dropNextResponse = true
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val p = request.path?.substringBefore('?')
+                return when (p) {
+                    "/api/customers" -> MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                    "/api/customers/c1" -> MockResponse().setResponseCode(200).setBody("""{"id":"c1","name":"Ali","phone":"999","creditLimit":1000,"currentCreditBalance":1000,"branchBalances":[]}""")
+                    "/api/customers/c1/credit-balance" -> MockResponse().setResponseCode(200).setBody("""{"customerId":"c1","consolidatedBalance":900,"branchBalances":[]}""")
+                    "/api/customers/c1/sales",
+                    "/api/customers/c1/ledger",
+                    "/api/sales" -> MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                    "/api/sales/s-1" -> MockResponse().setResponseCode(200).setBody(
+                        """{"id":"s-1","invoiceNumber":"INV-1","invoiceType":"TaxInvoice","saleDate":"2026-12-16T09:00:00+00:00","grandTotal":1000,"discount":0,"amountPaid":100,"balance":900,"status":"PartiallyPaid","items":[],"payments":[],"branchId":"shop-1"}""",
+                    )
+                    "/api/sales/s-1/payments" -> {
+                        val key = request.getHeader("Idempotency-Key")
+                        val body = request.body.readUtf8()
+                        paymentRequests.add(key to body)
+                        // Server commits once per unique Idempotency-Key even if first HTTP response is lost
+                        if (key != null) {
+                            recordedKeys.add(key)
+                        }
+                        if (dropNextResponse) {
+                            MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                        } else {
+                            MockResponse().setResponseCode(200).setBody("""{"paymentId":"p1","newAmountPaid":100,"newBalance":900}""")
+                        }
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        // 1. CustomersViewModel: ₹100 UPI succeeds on server, response lost -> draft & key stay preserved for dialog retry
+        val custVm = CustomersViewModel(authRepo, customerRepo, salesRepo, networkMonitor)
+        custVm.uiState.awaitState { !it.isSyncing && it.lastSyncedMs != null }
+        custVm.openCustomerAccount("c1")
+        custVm.uiState.awaitState { !it.isLoadingAccount && it.selectedAccount != null }
+
+        custVm.recordBillPayment("c1", "s-1", "100", "UPI")
+        val custFailed = custVm.uiState.awaitState { !it.isSubmittingPayment && it.error != null }
+        assertEquals(PendingPaymentDraft("s-1", "100", "UPI"), custFailed.pendingPayment)
+
+        val custDefaultsSameSale = custFailed.pendingPayment.dialogDefaultsFor("s-1")
+        assertEquals("100", custDefaultsSameSale.amountText)
+        assertEquals("UPI", custDefaultsSameSale.paymentMode)
+        assertEquals(true, custDefaultsSameSale.isPendingRetry)
+
+        val custDefaultsOtherSale = custFailed.pendingPayment.dialogDefaultsFor("s-2")
+        assertEquals("", custDefaultsOtherSale.amountText)
+        assertEquals("Cash", custDefaultsOtherSale.paymentMode)
+        assertEquals(false, custDefaultsOtherSale.isPendingRetry)
+
+        dropNextResponse = false
+        custVm.recordBillPayment("c1", "s-1", custDefaultsSameSale.amountText, custDefaultsSameSale.paymentMode)
+        val custSettled = custVm.uiState.awaitState { !it.isSubmittingPayment && it.pendingPayment == null && !it.isLoadingAccount }
+        assertNull(custSettled.pendingPayment)
+        assertEquals("", custSettled.pendingPayment.dialogDefaultsFor("s-1").amountText)
+        assertEquals("Cash", custSettled.pendingPayment.dialogDefaultsFor("s-1").paymentMode)
+        assertEquals(1, recordedKeys.size)
+        assertEquals(true, paymentRequests.size >= 2)
+        val expectedCustomerKey = recordedKeys.single()
+        assertEquals(true, paymentRequests.all { it.first == expectedCustomerKey })
+        assertEquals(true, paymentRequests.all { it.second.contains(""""paymentMode":"UPI"""") })
+
+        // 2. SalesViewModel: same uncertain ₹100 UPI result retains ("100", "UPI") defaults and idempotency key
+        recordedKeys.clear()
+        paymentRequests.clear()
+        dropNextResponse = true
+
+        val salesVm = SalesViewModel(authRepo, salesRepo, networkMonitor)
+        salesVm.uiState.awaitState { !it.isSyncing && it.lastSyncedMs != null }
+        salesVm.openSaleDetail("s-1")
+        salesVm.uiState.awaitState { !it.isSyncing && it.selectedSale != null }
+
+        salesVm.recordPayment("s-1", "100", "UPI")
+        val salesFailed = salesVm.uiState.awaitState { !it.isSubmittingPayment && it.error != null }
+        assertEquals(PendingPaymentDraft("s-1", "100", "UPI"), salesFailed.pendingPayment)
+
+        val salesDefaults = salesFailed.pendingPayment.dialogDefaultsFor("s-1")
+        assertEquals("100", salesDefaults.amountText)
+        assertEquals("UPI", salesDefaults.paymentMode)
+        assertEquals(true, salesDefaults.isPendingRetry)
+
+        dropNextResponse = false
+        salesVm.recordPayment("s-1", salesDefaults.amountText, salesDefaults.paymentMode)
+        val salesSettled = salesVm.uiState.awaitState { !it.isSubmittingPayment && it.pendingPayment == null && !it.isSyncing }
+        assertNull(salesSettled.pendingPayment)
+        assertEquals("", salesSettled.pendingPayment.dialogDefaultsFor("s-1").amountText)
+        assertEquals("Cash", salesSettled.pendingPayment.dialogDefaultsFor("s-1").paymentMode)
+        assertEquals(1, recordedKeys.size)
+        assertEquals(true, paymentRequests.size >= 2)
+        val expectedSalesKey = recordedKeys.single()
+        assertEquals(true, paymentRequests.all { it.first == expectedSalesKey })
+        assertEquals(true, paymentRequests.all { it.second.contains(""""paymentMode":"UPI"""") })
     }
 }

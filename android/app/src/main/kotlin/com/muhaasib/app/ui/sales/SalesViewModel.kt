@@ -10,7 +10,9 @@ import com.muhaasib.app.data.local.BranchEntity
 import com.muhaasib.app.data.local.SaleCacheEntity
 import com.muhaasib.app.data.repository.AuthRepository
 import com.muhaasib.app.data.repository.PosAndSalesRepository
+import com.muhaasib.app.ui.components.PendingPaymentDraft
 import com.muhaasib.app.ui.components.PendingPaymentKeyTracker
+import com.muhaasib.app.ui.components.parsePositivePaymentAmount
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -24,7 +26,6 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.math.BigDecimal
 import javax.inject.Inject
 
 data class SalesUiState(
@@ -32,6 +33,7 @@ data class SalesUiState(
     val isOnline: Boolean = true,
     val isSyncing: Boolean = false,
     val isSubmittingPayment: Boolean = false,
+    val pendingPayment: PendingPaymentDraft? = null,
     val dueOnly: Boolean = false,
     val searchQuery: String = "",
     val sales: List<SaleCacheEntity> = emptyList(),
@@ -59,6 +61,7 @@ class SalesViewModel @Inject constructor(
     private data class LocalSalesUiState(
         val isSyncing: Boolean = false,
         val isSubmittingPayment: Boolean = false,
+        val pendingPayment: PendingPaymentDraft? = null,
         val selectedSale: SaleDetailDto? = null,
         val error: ApiError? = null,
     )
@@ -108,6 +111,7 @@ class SalesViewModel @Inject constructor(
             isOnline = isOnline,
             isSyncing = local.isSyncing,
             isSubmittingPayment = local.isSubmittingPayment,
+            pendingPayment = local.pendingPayment,
             dueOnly = due,
             searchQuery = query,
             sales = sales,
@@ -169,29 +173,42 @@ class SalesViewModel @Inject constructor(
 
     fun recordPayment(saleId: String, amountText: String, paymentMode: String) {
         if (localState.value.isSubmittingPayment) return
-        val amount = amountText.trim().toBigDecimalOrNull()
-        if (amount == null || amount <= BigDecimal.ZERO) {
+        val amount = parsePositivePaymentAmount(amountText)
+        if (amount == null) {
             localState.update {
                 it.copy(error = ApiError(code = "validation_error", message = "Enter a valid positive payment amount."))
             }
             return
         }
-        val idempotencyKey = paymentKeyTracker.acquireKey(saleId, amount, paymentMode)
+        val attempt = paymentKeyTracker.acquireAttempt(saleId, amount, paymentMode, amountText)
         val openGen = detailRequestGeneration
         val wasOpenForSameSale = localState.value.selectedSale?.id == saleId
         viewModelScope.launch {
-            localState.update { it.copy(isSubmittingPayment = true, isSyncing = true, error = null) }
+            localState.update {
+                it.copy(
+                    isSubmittingPayment = true,
+                    isSyncing = true,
+                    pendingPayment = attempt.draft,
+                    error = null,
+                )
+            }
             when (
                 val res = posAndSalesRepository.recordBillPayment(
                     saleId = saleId,
                     amount = amount,
                     paymentMode = paymentMode,
-                    idempotencyKey = idempotencyKey,
+                    idempotencyKey = attempt.idempotencyKey,
                 )
             ) {
                 is AppResult.Success -> {
                     paymentKeyTracker.markSucceeded()
-                    localState.update { it.copy(isSubmittingPayment = false, isSyncing = false) }
+                    localState.update {
+                        it.copy(
+                            isSubmittingPayment = false,
+                            isSyncing = false,
+                            pendingPayment = null,
+                        )
+                    }
                     _messages.trySend("Payment recorded. Remaining due: ₹${res.value.newBalance?.toPlainString() ?: "0.00"}")
                     uiState.value.activeBranch?.id?.let { syncSales(it) }
                     if (openGen == detailRequestGeneration && (!wasOpenForSameSale || localState.value.selectedSale?.id == saleId)) {
@@ -200,7 +217,12 @@ class SalesViewModel @Inject constructor(
                 }
                 is AppResult.Failure -> {
                     localState.update {
-                        it.copy(isSubmittingPayment = false, isSyncing = false, error = res.error)
+                        it.copy(
+                            isSubmittingPayment = false,
+                            isSyncing = false,
+                            pendingPayment = attempt.draft,
+                            error = res.error,
+                        )
                     }
                 }
             }

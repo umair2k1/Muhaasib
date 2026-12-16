@@ -154,37 +154,104 @@ fun StatusChip(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+data class PendingPaymentDraft(
+    val saleId: String,
+    val amountText: String,
+    val paymentMode: String,
+)
+
+data class BillPaymentDialogDefaults(
+    val amountText: String,
+    val paymentMode: String,
+    val isPendingRetry: Boolean,
+)
+
+data class TrackedPaymentAttempt(
+    val draft: PendingPaymentDraft,
+    val idempotencyKey: String,
+)
+
+fun PendingPaymentDraft?.dialogDefaultsFor(saleId: String): BillPaymentDialogDefaults =
+    if (this != null && this.saleId == saleId) {
+        BillPaymentDialogDefaults(
+            amountText = amountText,
+            paymentMode = paymentMode,
+            isPendingRetry = true,
+        )
+    } else {
+        BillPaymentDialogDefaults(
+            amountText = "",
+            paymentMode = "Cash",
+            isPendingRetry = false,
+        )
+    }
+
+fun parsePositivePaymentAmount(amountText: String): BigDecimal? {
+    val amount = amountText.trim().toBigDecimalOrNull() ?: return null
+    return amount.takeIf { it > BigDecimal.ZERO }
+}
+
 /**
- * Retains the idempotency key for an identical payment attempt across failed/uncertain retries,
- * resetting only on confirmed success or when the payment target, amount, or mode changes.
+ * Retains the idempotency key and payload draft for an identical payment attempt across
+ * failed/uncertain retries, resetting only on confirmed success or when the payment target,
+ * amount, or mode changes.
  */
 class PendingPaymentKeyTracker {
     private var currentTargetId: String? = null
     private var currentAmount: BigDecimal? = null
+    private var currentAmountText: String? = null
     private var currentMode: String? = null
     private var currentKey: String? = null
 
     @Synchronized
-    fun acquireKey(targetId: String, amount: BigDecimal, paymentMode: String): String {
+    fun acquireKey(
+        targetId: String,
+        amount: BigDecimal,
+        paymentMode: String,
+        amountText: String = amount.toPlainString(),
+    ): String {
+        val trimmedText = amountText.trim()
         val sameIntent = currentKey != null
             && currentTargetId == targetId
             && currentAmount?.compareTo(amount) == 0
             && currentMode == paymentMode
         if (sameIntent) {
+            currentAmountText = trimmedText
             return currentKey!!
         }
         return UUID.randomUUID().toString().also { generated ->
             currentTargetId = targetId
             currentAmount = amount
+            currentAmountText = trimmedText
             currentMode = paymentMode
             currentKey = generated
         }
     }
 
     @Synchronized
+    fun acquireAttempt(
+        targetId: String,
+        amount: BigDecimal,
+        paymentMode: String,
+        amountText: String,
+    ): TrackedPaymentAttempt {
+        val trimmedText = amountText.trim()
+        val key = acquireKey(targetId, amount, paymentMode, trimmedText)
+        return TrackedPaymentAttempt(
+            draft = PendingPaymentDraft(
+                saleId = targetId,
+                amountText = trimmedText,
+                paymentMode = paymentMode,
+            ),
+            idempotencyKey = key,
+        )
+    }
+
+    @Synchronized
     fun markSucceeded() {
         currentTargetId = null
         currentAmount = null
+        currentAmountText = null
         currentMode = null
         currentKey = null
     }
