@@ -68,6 +68,24 @@ public class RecordPaymentHandler : IRequestHandler<RecordPaymentCommand, Record
             RequestAttribution.ResolveOperationId(_operationContext, _clientContext) ?? request.IdempotencyKey);
         if (operationId is not null || idempotencyKey is not null)
         {
+            if (operationId is not null)
+            {
+                var scope = $"sales.payment:{sale.Id}";
+                var abortedByOp = await _db.Set<Muhaasib.Domain.Platform.IdempotencyRecord>()
+                    .AsNoTracking()
+                    .AnyAsync(r => r.TenantId == _scope.TenantId
+                        && r.UserId == _scope.UserId
+                        && r.Endpoint == scope
+                        && r.RequestHash == "__ABORTED__"
+                        && r.OperationId == operationId, ct);
+                if (abortedByOp)
+                {
+                    throw new DomainException(
+                        "idempotency_key_reuse",
+                        "This payment operation was previously aborted during reconciliation and cannot be recorded.");
+                }
+            }
+
             var alreadyRecorded = await _db.Set<CustomerPayment>()
                 .AsNoTracking()
                 .AnyAsync(p => p.SaleId == sale.Id && (

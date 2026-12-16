@@ -1777,6 +1777,7 @@ class ViewModelsEndToEndTests {
         assertEquals(false, salesVm.uiState.awaitState { it.pendingPayments["s-1"]?.isInFlight == false }.pendingPayments["s-1"]?.isInFlight)
 
         // Queued-before-dispatch cancellation (launch queued on StandardTestDispatcher, cancelled before scheduler runs)
+        val expectedDraftBeforeQueuedCancel = paymentCoordinator.observePendingDrafts().first()["s-1"]!!
         val strictPausedDispatcher = kotlinx.coroutines.test.StandardTestDispatcher()
         val reconcilesBeforeQueued = reconciledCaptures.size
         Dispatchers.setMain(strictPausedDispatcher)
@@ -1788,15 +1789,19 @@ class ViewModelsEndToEndTests {
             try {
                 strictPausedDispatcher.scheduler.advanceUntilIdle()
                 strictQueuedCustVm.recordBillPayment("c1", "s-1", "99", "Cash")
+                assertTrue("Customers isSubmittingPayment must flip true at state owner before cancel", strictQueuedCustVm.isSubmittingPaymentForTest())
                 strictQueuedCustVm.viewModelScope.cancel()
                 strictQueuedSalesVm.recordPayment("s-1", "99", "Cash")
+                assertTrue("Sales isSubmittingPayment must flip true at state owner before cancel", strictQueuedSalesVm.isSubmittingPaymentForTest())
                 strictQueuedSalesVm.viewModelScope.cancel()
                 strictPausedDispatcher.scheduler.advanceUntilIdle()
+                assertFalse(strictQueuedCustVm.isSubmittingPaymentForTest())
+                assertFalse(strictQueuedSalesVm.isSubmittingPaymentForTest())
                 assertFalse(strictQueuedCustVm.uiState.value.isSubmittingPayment)
                 assertFalse(strictQueuedSalesVm.uiState.value.isSubmittingPayment)
                 assertEquals(postsBeforePreCancel, totalPaymentPosts.get())
                 assertEquals(reconcilesBeforeQueued, reconciledCaptures.size)
-                assertEquals("25.00", paymentCoordinator.observePendingDrafts().first()["s-1"]?.amountText)
+                assertEquals(expectedDraftBeforeQueuedCancel, paymentCoordinator.observePendingDrafts().first()["s-1"])
             } finally {
                 cJob.cancel()
                 sJob.cancel()
@@ -2022,32 +2027,99 @@ class ViewModelsEndToEndTests {
             vault.failKeyWrites = emptySet()
             vault.failWrites = false
         }
+
+        // Storage-wide failure where BOTH pending_payments_v1 AND tombstone writes fail during settlement:
+        // stays hidden in memory while process is alive, and cold restart from last durable record restores
+        // the original idempotencyKey so Verify on Server idempotently confirms settlement with zero duplicate POST.
+        val bothFailSlot = (paymentCoordinator.acquireAttempt(replacementGen, "s-1", BigDecimal("15.00"), "Cash") as com.muhaasib.app.data.repository.AttemptAcquisition.Acquired).attempt
+        vault.mutateMemoryBeforeFailedRemove = false
+        vault.failWrites = true
+        vault.failRemoves = true
+        try {
+            paymentCoordinator.markSucceeded(
+                expectedGeneration = bothFailSlot.sessionGeneration,
+                saleId = "s-1",
+                idempotencyKey = bothFailSlot.idempotencyKey,
+                submissionToken = bothFailSlot.submissionToken,
+            )
+            assertFalse("In-memory draft stays hidden even when both flush and tombstone fail", paymentCoordinator.observePendingDrafts().first().containsKey("s-1"))
+            assertEquals(
+                com.muhaasib.app.data.repository.AttemptAcquisition.PersistenceFailed,
+                paymentCoordinator.acquireAttempt(replacementGen, "s-1", BigDecimal("15.00"), "Cash"),
+            )
+            assertNotNull("Pre-settlement durable pending record remains on disk", vault.snapshot()["pending_payments_v1"])
+            assertNull("Tombstone write failed so none exists on disk", vault.snapshot()["pending_settled_payment_tombstones_v1"])
+        } finally {
+            vault.mutateMemoryBeforeFailedRemove = true
+            vault.failWrites = false
+            vault.failRemoves = false
+        }
+        // Cold restart from last durable state after storage recovers -> restores uncertain draft with original key K -> Verify reconciles cleanly
+        val postsBeforeRecoveredReconcile = totalPaymentPosts.get()
+        val restartedBothFail = PendingPaymentCoordinator(sessionVault, clock, vault)
+        val recoveredDraft = restartedBothFail.observePendingDrafts().first()["s-1"]!!
+        assertEquals("15.00", recoveredDraft.amountText)
+        assertFalse(recoveredDraft.isInFlight)
+        val reconcileTargetBothFail = (restartedBothFail.beginReconciliation(replacementGen, "s-1") as com.muhaasib.app.data.repository.ReconciliationStartResult.Ready).target
+        assertEquals(bothFailSlot.idempotencyKey, reconcileTargetBothFail.idempotencyKey)
+        restartedBothFail.releaseAbandonedInFlight(
+            expectedGeneration = reconcileTargetBothFail.sessionGeneration,
+            saleId = "s-1",
+            idempotencyKey = reconcileTargetBothFail.idempotencyKey,
+            submissionToken = reconcileTargetBothFail.submissionToken,
+        )
+        reconcileStatus = "Committed"
+        val bothFailVerifyVm = SalesViewModel(authRepo, salesRepo, restartedBothFail, networkMonitor)
+        bothFailVerifyVm.uiState.awaitState { !it.isSyncing }
+        bothFailVerifyVm.reconcilePendingPayment("s-1")
+        bothFailVerifyVm.uiState.awaitState { !it.isSubmittingPayment && !it.pendingPayments.containsKey("s-1") && it.lastPaymentSuccessSaleId == "s-1" }
+        assertEquals(postsBeforeRecoveredReconcile, totalPaymentPosts.get())
+        assertEquals(bothFailSlot.idempotencyKey, reconciledCaptures.last().first)
+        assertEquals(bothFailSlot.idempotencyKey, reconciledCaptures.last().second)
+        assertNull(vault.snapshot()["pending_payments_v1"])
+        reconcileStatus = "AbortedNotRecorded"
+        bothFailVerifyVm.viewModelScope.cancel()
         paymentCoordinator.clearAll()
 
         // Overlapping manual sync + payment follow-up clears isSyncing in BOTH CustomersViewModel and SalesViewModel,
-        // and rejected createCustomer surfaces error even when a later refresh advances listSyncSequence.
+        // and rejected createCustomer keeps createError distinct from list sync errors even when refreshes overlap.
         val slowCustListEntered = CompletableDeferred<Unit>()
         val releaseSlowCustList = CompletableDeferred<Unit>()
+        val followUpCustGetEntered = CompletableDeferred<Unit>()
+        val releaseFollowUpCustGet = CompletableDeferred<Unit>()
         val slowSalesListEntered = CompletableDeferred<Unit>()
         val releaseSlowSalesList = CompletableDeferred<Unit>()
+        val followUpSalesGetEntered = CompletableDeferred<Unit>()
+        val releaseFollowUpSalesGet = CompletableDeferred<Unit>()
         var failNextCustomerCreate = false
+        var failNextCustomerListGet = false
         var holdNextCustomerListSync = false
+        var holdFollowUpCustomerListSync = false
         var holdNextSalesListSync = false
-        val overlapDispatcher = server.dispatcher
+        var holdFollowUpSalesListSync = false
+        val overlapDispatcher = prevDispatcher
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path?.substringBefore('?')) {
                 "/api/customers" -> {
-                    if (holdNextCustomerListSync) {
-                        holdNextCustomerListSync = false
-                        slowCustListEntered.complete(Unit)
-                        runBlocking { releaseSlowCustList.await() }
-                    }
                     if (request.method == "POST") {
                         if (failNextCustomerCreate) {
                             MockResponse().setResponseCode(422).setBody("""{"code":"duplicate_phone","title":"Phone already used"}""")
                         } else {
                             MockResponse().setResponseCode(201).setBody("""{"id":"c-created-2"}""")
                         }
+                    } else if (holdNextCustomerListSync) {
+                        holdNextCustomerListSync = false
+                        slowCustListEntered.complete(Unit)
+                        runBlocking { releaseSlowCustList.await() }
+                        MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                    } else if (holdFollowUpCustomerListSync) {
+                        holdFollowUpCustomerListSync = false
+                        followUpCustGetEntered.complete(Unit)
+                        runBlocking { releaseFollowUpCustGet.await() }
+                        MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                    } else if (failNextCustomerListGet) {
+                        failNextCustomerListGet = false
+                        MockResponse().setResponseCode(500).setBody("""{"code":"list_sync_failed","title":"List failed"}""")
                     } else {
                         MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
                     }
@@ -2057,8 +2129,15 @@ class ViewModelsEndToEndTests {
                         holdNextSalesListSync = false
                         slowSalesListEntered.complete(Unit)
                         runBlocking { releaseSlowSalesList.await() }
+                        MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                    } else if (holdFollowUpSalesListSync) {
+                        holdFollowUpSalesListSync = false
+                        followUpSalesGetEntered.complete(Unit)
+                        runBlocking { releaseFollowUpSalesGet.await() }
+                        MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                    } else {
+                        MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
                     }
-                    MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
                 }
                 else -> overlapDispatcher.dispatch(request)
             }
@@ -2068,18 +2147,29 @@ class ViewModelsEndToEndTests {
         overlapCustVm.uiState.awaitState { !it.isSyncing }
         overlapSalesVm.uiState.awaitState { !it.isSyncing && it.activeBranch?.id == "shop-1" }
 
+        val custSuccessSeqBeforeOverlap = overlapCustVm.uiState.value.lastPaymentSuccessSeq
         holdNextCustomerListSync = true
         overlapCustVm.syncCustomers()
         withTimeout(5_000) { slowCustListEntered.await() }
-        // Payment follow-up advances listSyncSequence while manual syncCustomers() is still pending
+        // Keep manual GET blocked until server observes payment follow-up GET, then release manual GET first!
+        holdFollowUpCustomerListSync = true
         overlapCustVm.recordBillPayment("c1", "s-1", "10", "Cash")
+        withTimeout(5_000) { followUpCustGetEntered.await() }
+        assertTrue("Customers isSyncing must stay true while manual GET and follow-up GET overlap", overlapCustVm.uiState.value.isSyncing)
         releaseSlowCustList.complete(Unit)
+        withContext(Dispatchers.Default) { kotlinx.coroutines.delay(25) }
+        assertTrue("Customers isSyncing must remain true while payment follow-up GET is still active", overlapCustVm.uiState.value.isSyncing)
+        releaseFollowUpCustGet.complete(Unit)
         val overlapCustDone = overlapCustVm.uiState.awaitState { !it.isSubmittingPayment && !it.isSyncing }
-        assertFalse("Customers isSyncing must clear after overlapping payment follow-up", overlapCustDone.isSyncing)
+        assertFalse("Customers isSyncing must clear after both refreshes complete", overlapCustDone.isSyncing)
+        assertTrue("Overlapping Customers payment must confirm success", overlapCustDone.lastPaymentSuccessSeq > custSuccessSeqBeforeOverlap)
+        assertEquals("s-1", overlapCustDone.lastPaymentSuccessSaleId)
 
-        // Rejected customer create 1 still reports error even after a later refresh advances listSyncSequence
+        // Rejected customer create preserves createError even when an overlapping list refresh fails afterwards!
         val slowCreateEntered = CompletableDeferred<Unit>()
         val releaseSlowCreate = CompletableDeferred<Unit>()
+        val slowFailListEntered = CompletableDeferred<Unit>()
+        val releaseSlowFailList = CompletableDeferred<Unit>()
         val createOverlapDispatcher = server.dispatcher
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
@@ -2087,28 +2177,168 @@ class ViewModelsEndToEndTests {
                     slowCreateEntered.complete(Unit)
                     runBlocking { releaseSlowCreate.await() }
                     MockResponse().setResponseCode(422).setBody("""{"code":"duplicate_phone","title":"Phone already used"}""")
+                } else if (request.path?.substringBefore('?') == "/api/customers" && request.method == "GET") {
+                    slowFailListEntered.complete(Unit)
+                    runBlocking { releaseSlowFailList.await() }
+                    MockResponse().setResponseCode(500).setBody("""{"code":"list_sync_failed","title":"List failed"}""")
                 } else {
                     createOverlapDispatcher.dispatch(request)
                 }
         }
         failNextCustomerCreate = true
+        failNextCustomerListGet = true
         overlapCustVm.createCustomer("Dup Customer", "999", null)
         withTimeout(5_000) { slowCreateEntered.await() }
-        overlapCustVm.syncCustomers() // advances listSyncSequence while createCustomer is in flight
+        overlapCustVm.syncCustomers()
+        withTimeout(5_000) { slowFailListEntered.await() }
         releaseSlowCreate.complete(Unit)
-        val rejectedCreateState = overlapCustVm.uiState.awaitState { !it.isSyncing && it.error?.code == "duplicate_phone" }
-        assertEquals("duplicate_phone", rejectedCreateState.error?.code)
+        overlapCustVm.uiState.awaitState { it.createError?.code == "duplicate_phone" }
+        releaseSlowFailList.complete(Unit)
+        val rejectedCreateState = overlapCustVm.uiState.awaitState { !it.isSyncing && it.error?.code == "list_sync_failed" }
+        assertEquals("duplicate_phone", rejectedCreateState.createError?.code)
+        assertEquals("list_sync_failed", rejectedCreateState.error?.code)
+        overlapCustVm.dismissCreateError()
+        overlapCustVm.dismissError()
+        overlapCustVm.uiState.awaitState { it.createError == null && it.error == null }
 
+        server.dispatcher = overlapDispatcher.let { base ->
+            object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when (request.path?.substringBefore('?')) {
+                    "/api/sales" -> {
+                        if (holdNextSalesListSync) {
+                            holdNextSalesListSync = false
+                            slowSalesListEntered.complete(Unit)
+                            runBlocking { releaseSlowSalesList.await() }
+                            MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                        } else if (holdFollowUpSalesListSync) {
+                            holdFollowUpSalesListSync = false
+                            followUpSalesGetEntered.complete(Unit)
+                            runBlocking { releaseFollowUpSalesGet.await() }
+                            MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                        } else {
+                            MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                        }
+                    }
+                    else -> base.dispatch(request)
+                }
+            }
+        }
+        val salesSuccessSeqBeforeOverlap = overlapSalesVm.uiState.value.lastPaymentSuccessSeq
         holdNextSalesListSync = true
         overlapSalesVm.syncSales()
         withTimeout(5_000) { slowSalesListEntered.await() }
+        holdFollowUpSalesListSync = true
         overlapSalesVm.recordPayment("s-1", "10", "Cash")
+        withTimeout(5_000) { followUpSalesGetEntered.await() }
+        assertTrue("Sales isSyncing must stay true while manual GET and follow-up GET overlap", overlapSalesVm.uiState.value.isSyncing)
         releaseSlowSalesList.complete(Unit)
+        withContext(Dispatchers.Default) { kotlinx.coroutines.delay(25) }
+        assertTrue("Sales isSyncing must remain true while payment follow-up GET is still active", overlapSalesVm.uiState.value.isSyncing)
+        releaseFollowUpSalesGet.complete(Unit)
         val overlapSalesDone = overlapSalesVm.uiState.awaitState { !it.isSubmittingPayment && !it.isSyncing }
-        assertFalse("Sales isSyncing must clear after overlapping payment follow-up", overlapSalesDone.isSyncing)
+        assertFalse("Sales isSyncing must clear after both refreshes complete", overlapSalesDone.isSyncing)
+        assertTrue("Overlapping Sales payment must confirm success", overlapSalesDone.lastPaymentSuccessSeq > salesSuccessSeqBeforeOverlap)
+        assertEquals("s-1", overlapSalesDone.lastPaymentSuccessSaleId)
         server.dispatcher = prevDispatcher
 
-        // 5. PosViewModel preview discount matches checkout rounding (0.005 -> 0.01) and bounded money rounding stays valid
+        // 5. SessionViewModel ignores stale retired-session expiry events after replacement user signs in,
+        // and PosViewModel hides active branch & blocks checkout when branch reconciliation fails.
+        sessionVault.clearSession()
+        val staleGen = sessionVault.saveNewSession(
+            StoredSession("a-old", "t1.rold", "2026-12-16T12:00:00Z", "u-old", "Old", "t-1", true, listOf("shop-1"), listOf("pos:checkout"), true, "dev", "shop-1"),
+        )!!
+        var currentMeUser = "u-old"
+        var branchMode = "FAIL_BRANCH_FAIL"
+        val section5Base = prevDispatcher
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path?.substringBefore('?')) {
+                "/api/auth/me" -> MockResponse().setResponseCode(200).setBody(
+                    """{"id":"$currentMeUser","userId":"$currentMeUser","displayName":"User","tenantId":"t-1","allBranches":true,"branchIds":["shop-1","shop-2"],"permissions":["pos:checkout"],"isOwner":true,"deviceId":"dev"}""",
+                )
+                "/api/branches" -> when (branchMode) {
+                    "FAIL_BRANCH_FAIL" -> MockResponse().setResponseCode(500).setBody("""{"code":"branch_fail","title":"Branches down"}""")
+                    "FAIL_NEW_BRANCH" -> MockResponse().setResponseCode(500).setBody("""{"code":"new_branch_fail","title":"Replacement branch err"}""")
+                    "INACTIVE_SHOP1" -> MockResponse().setResponseCode(200).setBody(
+                        """[{"id":"shop-1","code":"S01","name":"Shop 1","isActive":false,"locationType":"Shop","maintainsCashBalance":true,"holdsInventory":true},{"id":"shop-2","code":"S02","name":"Shop 2","isActive":true,"locationType":"Shop","maintainsCashBalance":true,"holdsInventory":true}]""",
+                    )
+                    else -> MockResponse().setResponseCode(200).setBody(
+                        """[{"id":"shop-1","code":"S01","name":"Shop 1","isActive":true,"locationType":"Shop","maintainsCashBalance":true,"holdsInventory":true}]""",
+                    )
+                }
+                "/api/products" -> MockResponse().setResponseCode(200).setBody(
+                    """{"items":[{"id":"p-1","name":"Phone","category":"Phones","sellPrice":500.00,"purchasePrice":400.00,"gstRate":0.00,"isTaxable":false,"isActive":true}],"totalCount":1,"page":1,"pageSize":100}""",
+                )
+                else -> section5Base.dispatch(request)
+            }
+        }
+        val sessionVm = SessionViewModel(authRepo, networkMonitor, sessionEventBus)
+        val effectsList = mutableListOf<String>()
+        val effectsJob = launch { sessionVm.snackbarMessages.collect { effectsList.add(it) } }
+        try {
+            sessionVm.state.awaitState { it.branchLoadError?.code == "branch_fail" }
+            currentMeUser = "u-new"
+            sessionVault.saveNewSession(
+                StoredSession("a-new", "t1.rnew", "2026-12-16T12:00:00Z", "u-new", "New", "t-1", true, listOf("shop-1"), listOf("pos:checkout"), true, "dev", "shop-1"),
+            )!!
+            branchMode = "FAIL_NEW_BRANCH"
+            sessionVm.refreshProfileAndBranches()
+            sessionVm.state.awaitState { it.branchLoadError?.code == "new_branch_fail" }
+
+            sessionEventBus.notifyExpired("Please sign in again.", generation = staleGen)
+            withContext(Dispatchers.Default) { kotlinx.coroutines.delay(40) }
+            assertEquals("u-new", sessionVm.state.value.session?.userId)
+            assertEquals("new_branch_fail", sessionVm.state.value.branchLoadError?.code)
+            assertFalse("Stale expired event must not notify replacement session", effectsList.any { it == "Please sign in again." })
+
+            // When active shop-1 becomes inactive and writing shop-2 into session_v1 fails, PosViewModel clears displayed branch & blocks checkout
+            val posGuardVm = PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor)
+            posGuardVm.uiState.awaitState { it.activeBranch?.id == "shop-1" && !it.isSyncing }
+            branchMode = "INACTIVE_SHOP1"
+            vault.failKeyWrites = setOf("session_v1")
+            sessionVm.refreshProfileAndBranches()
+            val blockedBranchErr = sessionVm.state.awaitState {
+                it.branchLoadError?.code == "branch_reconciliation_failed" && it.branches.any { b -> b.id == "shop-2" }
+            }
+            vault.failKeyWrites = emptySet()
+            assertNull("Displayed branch must not fall back to shop-2 while vault still sends shop-1", blockedBranchErr.activeBranch)
+            val blockedPosState = posGuardVm.uiState.awaitState { it.activeBranch == null }
+            assertNull(blockedPosState.activeBranch)
+            posGuardVm.submitOnlineCheckout()
+            assertEquals("branch_context_required", posGuardVm.uiState.awaitState { it.error?.code == "branch_context_required" }.error?.code)
+            // Once storage recovers and sync retries, SessionViewModel and PosViewModel switch cleanly to shop-2 together
+            sessionVm.refreshProfileAndBranches()
+            val recoveredShell = sessionVm.state.awaitState { it.branchLoadError == null && it.activeBranch?.id == "shop-2" }
+            assertEquals("shop-2", recoveredShell.activeBranch?.id)
+            assertEquals("shop-2", posGuardVm.uiState.awaitState { it.activeBranch?.id == "shop-2" }.activeBranch?.id)
+            posGuardVm.viewModelScope.cancel()
+        } finally {
+            vault.failKeyWrites = emptySet()
+            effectsJob.cancel()
+            sessionVm.viewModelScope.cancel()
+        }
+        // Restore shop-1 session & inventory dispatcher for section 6 POS check
+        sessionVault.saveNewSession(
+            StoredSession("tok-shop1", "t1.r", "2026-12-16T12:00:00Z", "u-1", "Owner", "t-1", true, listOf("shop-1"), listOf("pos:checkout"), true, "dev", "shop-1"),
+        )
+        db.branchDao().replaceAllWithSync(
+            listOf(BranchEntity("shop-1", "S01", "Shop 1", null, null, "Shop", true, true, true, clock.nowEpochMs())),
+            clock.nowEpochMs(),
+            db.syncMetadataDao(),
+        )
+        val section6Base = prevDispatcher
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path?.substringBefore('?')) {
+                "/api/inventory" -> MockResponse().setResponseCode(200).setBody(
+                    """{"items":[{"productId":"p-1","branchId":"shop-1","productName":"Phone","category":"Phones","stockQty":10,"costPrice":400.00,"effectiveSellPrice":500.00,"gstRate":0.00,"stockStatus":"InStock"}],"totalCount":1,"page":1,"pageSize":100}""",
+                )
+                "/api/products" -> MockResponse().setResponseCode(200).setBody(
+                    """{"items":[{"id":"p-1","name":"Phone","category":"Phones","sellPrice":500.00,"purchasePrice":400.00,"gstRate":0.00,"isTaxable":false,"isActive":true}],"totalCount":1,"page":1,"pageSize":100}""",
+                )
+                else -> section6Base.dispatch(request)
+            }
+        }
+
+        // 6. PosViewModel preview discount matches checkout rounding (0.005 -> 0.01) and bounded money rounding stays valid
         val posVm = PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor)
         val item = posVm.uiState.awaitState { it.cachedCatalogue.isNotEmpty() && !it.isSyncing }.cachedCatalogue.single()
         posVm.addCachedItemToCart(item)

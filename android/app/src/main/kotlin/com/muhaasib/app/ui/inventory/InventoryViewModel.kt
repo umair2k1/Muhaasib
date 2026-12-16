@@ -51,9 +51,7 @@ class InventoryViewModel @Inject constructor(
         authRepository.session,
         authRepository.observeBranches(),
     ) { session, branches ->
-        branches.firstOrNull { it.id == session?.activeBranchId }
-            ?: branches.firstOrNull { it.holdsInventory && it.isActive }
-            ?: branches.firstOrNull()
+        AuthRepository.resolveDisplayedActiveBranch(session, branches)
     }
 
     private val itemsFlow = combine(activeBranchFlow, selectedCategory, searchQuery) { branch, cat, q ->

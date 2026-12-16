@@ -2,6 +2,7 @@ package com.muhaasib.app
 
 import com.muhaasib.app.core.security.DatabaseKeyManager
 import com.muhaasib.app.core.security.KeyProtectionLevel
+import com.muhaasib.app.core.security.KeyValueVault
 import com.muhaasib.app.core.security.LogSanitizer
 import com.muhaasib.app.core.security.SessionVault
 import com.muhaasib.app.core.security.StoredSession
@@ -227,7 +228,7 @@ class CoreSecurityTests {
         assertNull(sessionVault.getSession())
         assertNull(sessionVault.sessionFlow.value)
         assertTrue(sessionVault.currentGeneration() > gen2)
-        assertEquals("1", vault.snapshot()["pending_durable_clear_v1"])
+        assertTrue(vault.snapshot()["pending_durable_clear_v1"]?.startsWith("v2:") == true)
 
         val restartedVault = SessionVault(vault)
         assertNull("Pending durable clear flag must keep restarted SessionVault signed out even while session_v1 exists on disk", restartedVault.getSession())
@@ -312,5 +313,168 @@ class CoreSecurityTests {
 
         assertArrayEquals(expectedCopy, storedPassword)
         assertFalse(storedPassword.all { it == 0.toByte() })
+    }
+
+    @Test
+    fun android14StagingVault_rollsBackFailedSessionWrite_isolatesPredecessorMarkers_andReportsBranchPersistFailure() {
+        val staging = StagingKeyValueVault()
+        val vault = SessionVault(staging)
+        val baseSession = StoredSession(
+            accessToken = "acc-a",
+            refreshToken = "t1.ra",
+            expiresAt = "2026-12-16T12:00:00Z",
+            userId = "u-a",
+            displayName = "Alice",
+            tenantId = "t-1",
+            allBranches = true,
+            branchIds = listOf("b-1", "b-2"),
+            permissions = listOf("pos:checkout"),
+            isOwner = true,
+            deviceId = "dev-a",
+            activeBranchId = "b-1",
+            serverBaseUrl = "https://shop.example",
+        )
+
+        // 1. Failed initial sign-in must roll back staged credentials so a subsequent succeeding pref write does NOT leak them to disk.
+        staging.failSessionWrites = true
+        assertNull(vault.saveNewSession(baseSession))
+        assertNull(vault.getSession())
+        staging.failSessionWrites = false
+        vault.setServerBaseUrl("https://other.example")
+        assertNull(
+            "Subsequent successful write must not flush rolled-back failed sign-in credentials",
+            SessionVault(staging.diskSnapshot()).getSession(),
+        )
+
+        // 2. Failed replacement sign-in preserves active session A across subsequent preferences writes.
+        val genA = vault.saveNewSession(baseSession)!!
+        assertEquals("u-a", SessionVault(staging.diskSnapshot()).getSession()?.userId)
+        val replacementB = baseSession.copy(userId = "u-b", accessToken = "acc-b", refreshToken = "t1.rb")
+        staging.failSessionWrites = true
+        assertNull(vault.saveNewSession(replacementB))
+        assertEquals("u-a", vault.getSession()?.userId)
+        assertEquals(genA, vault.currentGeneration())
+        staging.failSessionWrites = false
+        vault.setServerBaseUrl("https://shop.example")
+        assertEquals("u-a", SessionVault(staging.diskSnapshot()).getSession()?.userId)
+
+        // 3. Atomic commitBatch keeps predecessor A's clear marker if replacement removal fails, and session-bound v2 marker never deletes B.
+        staging.failRemoves = true
+        val expiry = vault.expireSessionIfGeneration(genA)
+        assertFalse(expiry.durableRemoved)
+        assertTrue(expiry.isDurablyFenced)
+        assertNull("Replacement write must fail atomically when predecessor marker removal fails", vault.saveNewSession(replacementB))
+        assertNull("Restart must stay signed out while A clear marker stands and removal failed", SessionVault(staging.diskSnapshot()).getSession())
+
+        staging.failRemoves = false
+        val genB = vault.saveNewSession(replacementB)!!
+        assertNull(staging.getString("pending_durable_clear_v1"))
+        assertEquals("u-b", SessionVault(staging.diskSnapshot()).getSession()?.userId)
+
+        // Even if an old v2:<hash(A)> marker is injected next to committed B, startup preserves B and clears stale A marker.
+        val memVault = InMemoryKeyValueVault()
+        val svMem = SessionVault(memVault)
+        val memGenA = svMem.saveNewSession(baseSession)!!
+        memVault.mutateMemoryBeforeFailedRemove = false
+        memVault.failRemoves = true
+        assertTrue(svMem.expireSessionIfGeneration(memGenA).isDurablyFenced)
+        val markerForA = memVault.snapshot()["pending_durable_clear_v1"]!!
+        assertTrue(markerForA.startsWith("v2:"))
+        memVault.failRemoves = false
+        svMem.saveNewSession(replacementB)!!
+        memVault.putStringSync("pending_durable_clear_v1", markerForA)
+        val restartedWithOldMarker = SessionVault(memVault)
+        assertEquals("u-b", restartedWithOldMarker.getSession()?.userId)
+        assertNull("Stale v2 marker belonging to predecessor A must be dropped rather than wiping B", memVault.snapshot()["pending_durable_clear_v1"])
+
+        // 4. reconcileActiveBranchFromSyncWithOutcome returns PersistenceFailed when saving updated branch fails, and Reconciled once writable.
+        memVault.failWrites = true
+        val failOutcome = restartedWithOldMarker.reconcileActiveBranchFromSyncWithOutcome(
+            expectedGeneration = restartedWithOldMarker.currentGeneration(),
+            activeAllowedBranchIds = listOf("b-2"),
+            preferredBranchId = "b-2",
+        )
+        assertTrue(failOutcome is SessionVault.BranchReconcileOutcome.PersistenceFailed)
+        assertEquals("b-1", restartedWithOldMarker.getSession()?.activeBranchId)
+        memVault.failWrites = false
+        val okOutcome = restartedWithOldMarker.reconcileActiveBranchFromSyncWithOutcome(
+            expectedGeneration = restartedWithOldMarker.currentGeneration(),
+            activeAllowedBranchIds = listOf("b-2"),
+            preferredBranchId = "b-2",
+        )
+        assertTrue(okOutcome is SessionVault.BranchReconcileOutcome.Reconciled)
+        assertEquals("b-2", (okOutcome as SessionVault.BranchReconcileOutcome.Reconciled).session.activeBranchId)
+    }
+
+    private class StagingKeyValueVault : KeyValueVault {
+        private val stagedMap = linkedMapOf<String, String>()
+        private val diskMap = linkedMapOf<String, String>()
+        var failSessionWrites: Boolean = false
+        var failRemoves: Boolean = false
+
+        override fun getString(key: String): String? = stagedMap[key]
+
+        override fun putString(key: String, value: String) {
+            stagedMap[key] = value
+            if (!failSessionWrites) {
+                flushAllToDisk()
+            }
+        }
+
+        override fun putStringSync(key: String, value: String): Boolean {
+            stagedMap[key] = value
+            if (failSessionWrites && (key == "session_v1" || key == "pending_durable_clear_v1")) {
+                return false
+            }
+            flushAllToDisk()
+            return true
+        }
+
+        override fun remove(key: String): Boolean {
+            stagedMap.remove(key)
+            if (failRemoves) {
+                return false
+            }
+            flushAllToDisk()
+            return true
+        }
+
+        override fun commitBatch(puts: Map<String, String>, removes: Set<String>): Boolean {
+            puts.forEach { (k, v) -> stagedMap[k] = v }
+            removes.forEach { stagedMap.remove(it) }
+            val writeBlocked = failSessionWrites && puts.keys.any { it == "session_v1" || it == "pending_durable_clear_v1" }
+            val removeBlocked = failRemoves && removes.isNotEmpty()
+            if (writeBlocked || removeBlocked) {
+                return false
+            }
+            flushAllToDisk()
+            return true
+        }
+
+        override fun clear(): Boolean {
+            stagedMap.clear()
+            if (failRemoves) {
+                return false
+            }
+            flushAllToDisk()
+            return true
+        }
+
+        private fun flushAllToDisk() {
+            diskMap.clear()
+            diskMap.putAll(stagedMap)
+        }
+
+        fun diskSnapshot(): KeyValueVault {
+            val copy = diskMap.toMap()
+            return object : KeyValueVault {
+                override fun getString(key: String): String? = copy[key]
+                override fun putString(key: String, value: String) = Unit
+                override fun putStringSync(key: String, value: String): Boolean = false
+                override fun remove(key: String): Boolean = false
+                override fun commitBatch(puts: Map<String, String>, removes: Set<String>): Boolean = false
+                override fun clear(): Boolean = false
+            }
+        }
     }
 }

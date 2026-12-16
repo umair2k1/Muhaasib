@@ -9,6 +9,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
@@ -53,23 +54,38 @@ class SessionVault @Inject constructor(
     val generationFlow: StateFlow<Long> = _generationFlow.asStateFlow()
 
     init {
-        if (vault.getString(KEY_PENDING_DURABLE_CLEAR) == "1") {
-            if (vault.remove(KEY_SESSION_JSON)) {
+        val marker = vault.getString(KEY_PENDING_DURABLE_CLEAR)
+        val diskRaw = vault.getString(KEY_SESSION_JSON)
+        if (marker != null) {
+            if (diskRaw == null) {
                 vault.remove(KEY_PENDING_DURABLE_CLEAR)
                 pendingDurableClear = false
+            } else if (marker == LEGACY_PENDING_CLEAR_MARKER || marker == sessionFingerprint(diskRaw)) {
+                if (vault.commitBatch(removes = setOf(KEY_SESSION_JSON, KEY_PENDING_DURABLE_CLEAR))) {
+                    pendingDurableClear = false
+                } else {
+                    pendingDurableClear = true
+                }
             } else {
-                pendingDurableClear = true
+                // Marker belonged to a retired predecessor session; preserve the replacement session.
+                vault.remove(KEY_PENDING_DURABLE_CLEAR)
+                pendingDurableClear = false
+                restoreExistingSessionLocked(diskRaw)
             }
-        } else {
-            val existing = readSessionFromVault()
-            if (existing != null) {
-                sessionGeneration = 1L
-                val reconciled = reconcileSessionBranches(existing, fallbackActiveBranch = existing.activeBranchId)
-                cachedSession = reconciled
-                _sessionFlow.value = reconciled
-            }
+        } else if (diskRaw != null) {
+            restoreExistingSessionLocked(diskRaw)
         }
         _generationFlow.value = sessionGeneration
+    }
+
+    private fun restoreExistingSessionLocked(raw: String) {
+        val existing = runCatching { json.decodeFromString<StoredSession>(raw) }.getOrNull()
+        if (existing != null) {
+            sessionGeneration = 1L
+            val reconciled = reconcileSessionBranches(existing, fallbackActiveBranch = existing.activeBranchId)
+            cachedSession = reconciled
+            _sessionFlow.value = reconciled
+        }
     }
 
     @Synchronized
@@ -106,10 +122,17 @@ class SessionVault @Inject constructor(
 
     @Synchronized
     fun reloadFromVault(): StoredSession? {
-        if (pendingDurableClear || vault.getString(KEY_PENDING_DURABLE_CLEAR) == "1") {
-            return cachedSession
+        val marker = vault.getString(KEY_PENDING_DURABLE_CLEAR)
+        val diskRaw = vault.getString(KEY_SESSION_JSON)
+        if (pendingDurableClear && marker == null && diskRaw == null) {
+            pendingDurableClear = false
         }
-        val loaded = readSessionFromVault()
+        if (marker != null) {
+            if (diskRaw == null || marker == LEGACY_PENDING_CLEAR_MARKER || marker == sessionFingerprint(diskRaw)) {
+                return cachedSession
+            }
+        }
+        val loaded = diskRaw?.let { runCatching { json.decodeFromString<StoredSession>(it) }.getOrNull() }
         cachedSession = loaded
         _sessionFlow.value = loaded
         return loaded
@@ -182,13 +205,16 @@ class SessionVault @Inject constructor(
             return RefreshSaveOutcome.SAVED
         }
         // Server already rotated existing.refreshToken; fence local state so the stale token cannot trigger reuse detection.
-        val removed = vault.remove(KEY_SESSION_JSON)
+        val markerValue = vault.getString(KEY_SESSION_JSON)?.let(::sessionFingerprint)
+            ?: sessionFingerprint(json.encodeToString(existing))
+        val removed = vault.commitBatch(
+            removes = setOf(KEY_SESSION_JSON, KEY_PENDING_DURABLE_CLEAR),
+        )
         if (removed) {
             pendingDurableClear = false
-            vault.remove(KEY_PENDING_DURABLE_CLEAR)
         } else {
             pendingDurableClear = true
-            vault.putStringSync(KEY_PENDING_DURABLE_CLEAR, "1")
+            vault.putStringSync(KEY_PENDING_DURABLE_CLEAR, markerValue)
         }
         cachedSession = null
         sessionGeneration += 1L
@@ -211,15 +237,29 @@ class SessionVault @Inject constructor(
         return if (writeSessionLocked(next)) next else null
     }
 
+    sealed interface BranchReconcileOutcome {
+        data class Reconciled(val session: StoredSession) : BranchReconcileOutcome
+        data object GenerationMismatch : BranchReconcileOutcome
+        data object PersistenceFailed : BranchReconcileOutcome
+    }
+
     @Synchronized
     fun reconcileActiveBranchFromSync(
         expectedGeneration: Long,
         activeAllowedBranchIds: List<String>,
         preferredBranchId: String?,
-    ): StoredSession? {
-        val existing = cachedSession ?: return null
+    ): StoredSession? =
+        (reconcileActiveBranchFromSyncWithOutcome(expectedGeneration, activeAllowedBranchIds, preferredBranchId) as? BranchReconcileOutcome.Reconciled)?.session
+
+    @Synchronized
+    fun reconcileActiveBranchFromSyncWithOutcome(
+        expectedGeneration: Long,
+        activeAllowedBranchIds: List<String>,
+        preferredBranchId: String?,
+    ): BranchReconcileOutcome {
+        val existing = cachedSession ?: return BranchReconcileOutcome.GenerationMismatch
         if (sessionGeneration != expectedGeneration) {
-            return null
+            return BranchReconcileOutcome.GenerationMismatch
         }
         val permittedActiveIds = if (existing.allBranches) {
             activeAllowedBranchIds
@@ -234,10 +274,14 @@ class SessionVault @Inject constructor(
                 ?: permittedActiveIds.firstOrNull()
         }
         if (nextActive == existing.activeBranchId) {
-            return existing
+            return BranchReconcileOutcome.Reconciled(existing)
         }
         val updated = existing.copy(activeBranchId = nextActive)
-        return if (writeSessionLocked(updated)) updated else null
+        return if (writeSessionLocked(updated)) {
+            BranchReconcileOutcome.Reconciled(updated)
+        } else {
+            BranchReconcileOutcome.PersistenceFailed
+        }
     }
 
     @Synchronized
@@ -276,16 +320,16 @@ class SessionVault @Inject constructor(
 
     @Synchronized
     fun clearSessionWithOutcome(): ClearSessionOutcome {
-        if (cachedSession == null && !pendingDurableClear && vault.getString(KEY_PENDING_DURABLE_CLEAR) != "1") {
+        if (cachedSession == null && !pendingDurableClear && vault.getString(KEY_PENDING_DURABLE_CLEAR) == null) {
             return ClearSessionOutcome.ALREADY_SIGNED_OUT
         }
-        if (!vault.remove(KEY_SESSION_JSON)) {
+        val markerValue = retiredMarkerValueLocked()
+        if (!vault.commitBatch(removes = setOf(KEY_SESSION_JSON, KEY_PENDING_DURABLE_CLEAR))) {
             pendingDurableClear = true
-            vault.putStringSync(KEY_PENDING_DURABLE_CLEAR, "1")
+            vault.putStringSync(KEY_PENDING_DURABLE_CLEAR, markerValue)
             return ClearSessionOutcome.PERSISTENCE_FAILED
         }
         pendingDurableClear = false
-        vault.remove(KEY_PENDING_DURABLE_CLEAR)
         cachedSession = null
         sessionGeneration += 1L
         _generationFlow.value = sessionGeneration
@@ -305,13 +349,13 @@ class SessionVault @Inject constructor(
         if (cachedSession == null && !pendingDurableClear) {
             return ClearSessionOutcome.ALREADY_SIGNED_OUT
         }
-        if (!vault.remove(KEY_SESSION_JSON)) {
+        val markerValue = retiredMarkerValueLocked()
+        if (!vault.commitBatch(removes = setOf(KEY_SESSION_JSON, KEY_PENDING_DURABLE_CLEAR))) {
             pendingDurableClear = true
-            vault.putStringSync(KEY_PENDING_DURABLE_CLEAR, "1")
+            vault.putStringSync(KEY_PENDING_DURABLE_CLEAR, markerValue)
             return ClearSessionOutcome.PERSISTENCE_FAILED
         }
         pendingDurableClear = false
-        vault.remove(KEY_PENDING_DURABLE_CLEAR)
         cachedSession = null
         sessionGeneration += 1L
         _generationFlow.value = sessionGeneration
@@ -334,14 +378,14 @@ class SessionVault @Inject constructor(
         if (sessionGeneration != expectedGeneration || (cachedSession == null && !pendingDurableClear)) {
             return SessionExpiryResult(generationMatched = false, durableRemoved = true, isDurablyFenced = true)
         }
-        val removed = vault.remove(KEY_SESSION_JSON)
+        val markerValue = retiredMarkerValueLocked()
+        val removed = vault.commitBatch(removes = setOf(KEY_SESSION_JSON, KEY_PENDING_DURABLE_CLEAR))
         val fenced = if (removed) {
             pendingDurableClear = false
-            vault.remove(KEY_PENDING_DURABLE_CLEAR)
             true
         } else {
             pendingDurableClear = true
-            vault.putStringSync(KEY_PENDING_DURABLE_CLEAR, "1")
+            vault.putStringSync(KEY_PENDING_DURABLE_CLEAR, markerValue)
         }
         cachedSession = null
         sessionGeneration += 1L
@@ -356,7 +400,8 @@ class SessionVault @Inject constructor(
 
     @Synchronized
     fun retryPendingDurableClear(): Boolean {
-        if (!pendingDurableClear && vault.getString(KEY_PENDING_DURABLE_CLEAR) != "1") {
+        val marker = vault.getString(KEY_PENDING_DURABLE_CLEAR)
+        if (!pendingDurableClear && marker == null) {
             return true
         }
         if (cachedSession != null) {
@@ -365,13 +410,19 @@ class SessionVault @Inject constructor(
             vault.remove(KEY_PENDING_DURABLE_CLEAR)
             return true
         }
-        return if (vault.remove(KEY_SESSION_JSON)) {
+        val diskRaw = vault.getString(KEY_SESSION_JSON)
+        if (marker != null && diskRaw != null && marker != LEGACY_PENDING_CLEAR_MARKER && marker != sessionFingerprint(diskRaw)) {
             pendingDurableClear = false
             vault.remove(KEY_PENDING_DURABLE_CLEAR)
+            return true
+        }
+        return if (vault.commitBatch(removes = setOf(KEY_SESSION_JSON, KEY_PENDING_DURABLE_CLEAR))) {
+            pendingDurableClear = false
             true
         } else {
             pendingDurableClear = true
-            vault.putStringSync(KEY_PENDING_DURABLE_CLEAR, "1")
+            val nextMarker = marker ?: retiredMarkerValueLocked()
+            vault.putStringSync(KEY_PENDING_DURABLE_CLEAR, nextMarker)
             false
         }
     }
@@ -394,14 +445,39 @@ class SessionVault @Inject constructor(
     }
 
     private fun writeSessionLocked(session: StoredSession): Boolean {
-        if (!vault.putStringSync(KEY_SESSION_JSON, json.encodeToString(session))) {
+        val encoded = json.encodeToString(session)
+        val previousRaw = vault.getString(KEY_SESSION_JSON)
+        val previousMarker = vault.getString(KEY_PENDING_DURABLE_CLEAR)
+        val committed = vault.commitBatch(
+            puts = mapOf(KEY_SESSION_JSON to encoded),
+            removes = setOf(KEY_PENDING_DURABLE_CLEAR),
+        )
+        if (!committed) {
+            val rollbackPuts = buildMap<String, String> {
+                if (previousRaw != null) put(KEY_SESSION_JSON, previousRaw)
+                if (previousMarker != null) put(KEY_PENDING_DURABLE_CLEAR, previousMarker)
+            }
+            val rollbackRemoves = buildSet<String> {
+                if (previousRaw == null) add(KEY_SESSION_JSON)
+                if (previousMarker == null) add(KEY_PENDING_DURABLE_CLEAR)
+            }
+            vault.commitBatch(puts = rollbackPuts, removes = rollbackRemoves)
             return false
         }
         pendingDurableClear = false
-        vault.remove(KEY_PENDING_DURABLE_CLEAR)
         cachedSession = session
         _sessionFlow.value = session
         return true
+    }
+
+    private fun retiredMarkerValueLocked(): String =
+        vault.getString(KEY_SESSION_JSON)?.let(::sessionFingerprint)
+            ?: cachedSession?.let { sessionFingerprint(json.encodeToString(it)) }
+            ?: LEGACY_PENDING_CLEAR_MARKER
+
+    private fun sessionFingerprint(rawJson: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(rawJson.toByteArray(Charsets.UTF_8))
+        return "v2:" + digest.joinToString("") { b -> "%02x".format(b) }
     }
 
     private fun reconcileSessionBranches(
@@ -433,6 +509,7 @@ class SessionVault @Inject constructor(
         private const val KEY_SERVER_URL = "server_base_url_v1"
         private const val KEY_PENDING_DURABLE_CLEAR = "pending_durable_clear_v1"
         private const val KEY_PENDING_CACHE_PURGE = "pending_cache_purge_v1"
+        private const val LEGACY_PENDING_CLEAR_MARKER = "1"
 
         fun normalizeBaseUrl(raw: String): String {
             val trimmed = raw.trim().trimEnd('/')

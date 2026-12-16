@@ -63,6 +63,7 @@ data class CustomersUiState(
     val isSubmittingPayment: Boolean = false,
     val pendingPayments: Map<String, PendingPaymentDraft> = emptyMap(),
     val listRefreshError: ApiError? = null,
+    val createError: ApiError? = null,
     val paymentDialogError: ApiError? = null,
     val lastPaymentSuccessSeq: Long = 0L,
     val lastPaymentSuccessSaleId: String? = null,
@@ -93,6 +94,7 @@ class CustomersViewModel @Inject constructor(
         val isSubmittingPayment: Boolean = false,
         val selectedAccount: CustomerAccountView? = null,
         val listRefreshError: ApiError? = null,
+        val createError: ApiError? = null,
         val paymentDialogError: ApiError? = null,
         val lastPaymentSuccessSeq: Long = 0L,
         val lastPaymentSuccessSaleId: String? = null,
@@ -132,6 +134,7 @@ class CustomersViewModel @Inject constructor(
             isSubmittingPayment = local.isSubmittingPayment,
             pendingPayments = pendingPayments,
             listRefreshError = local.listRefreshError,
+            createError = local.createError,
             paymentDialogError = local.paymentDialogError,
             lastPaymentSuccessSeq = local.lastPaymentSuccessSeq,
             lastPaymentSuccessSaleId = local.lastPaymentSuccessSaleId,
@@ -158,24 +161,24 @@ class CustomersViewModel @Inject constructor(
     fun createCustomer(name: String, phone: String?, gstin: String?) {
         if (name.isBlank()) {
             localState.update {
-                it.copy(error = ApiError(code = "validation_error", message = "Customer name is required."))
+                it.copy(createError = ApiError(code = "validation_error", message = "Customer name is required."))
             }
             return
         }
         val seq = ++listSyncSequence
         viewModelScope.launch {
             activeListSyncCount.incrementAndGet()
-            localState.update { it.copy(isSyncing = true, error = null, listRefreshError = null) }
+            localState.update { it.copy(isSyncing = true, createError = null, listRefreshError = null) }
             try {
                 when (val res = customerRepository.createCustomer(name, phone, gstin)) {
                     is AppResult.Success -> {
                         _messages.trySend("Customer created.")
                         if (seq == listSyncSequence) {
-                            localState.update { it.copy(listRefreshError = res.value.refreshError) }
+                            localState.update { it.copy(createError = null, listRefreshError = res.value.refreshError) }
                         }
                     }
                     is AppResult.Failure -> {
-                        localState.update { it.copy(error = res.error) }
+                        localState.update { it.copy(createError = res.error) }
                     }
                 }
             } finally {
@@ -187,10 +190,10 @@ class CustomersViewModel @Inject constructor(
 
     fun openCustomerAccount(customerId: String) {
         if (localState.value.isSubmittingPayment && localState.value.selectedAccount?.detail?.id == customerId) return
-        paymentCoordinator.refreshExpiry()
         val requestGen = ++accountRequestGeneration
         viewModelScope.launch {
             localState.update { it.copy(isLoadingAccount = true, error = null) }
+            paymentCoordinator.refreshExpiryOffMain()
             loadCustomerAccountIntoState(customerId, requestGen, isPostPaymentRefresh = false)
         }
     }
@@ -281,7 +284,7 @@ class CustomersViewModel @Inject constructor(
                     is AttemptAcquisition.Acquired -> {
                         val a = acq.attempt
                         registerRelease {
-                            paymentCoordinator.releaseAbandonedInFlight(
+                            paymentCoordinator.releaseAbandonedInFlightAsync(
                                 expectedGeneration = a.sessionGeneration,
                                 saleId = saleId,
                                 idempotencyKey = a.idempotencyKey,
@@ -314,7 +317,7 @@ class CustomersViewModel @Inject constructor(
             ) {
                 is AppResult.Success -> {
                     markSettled()
-                    paymentCoordinator.markSucceeded(
+                    paymentCoordinator.markSucceededOffMain(
                         expectedGeneration = attempt.sessionGeneration,
                         saleId = saleId,
                         idempotencyKey = attempt.idempotencyKey,
@@ -373,7 +376,7 @@ class CustomersViewModel @Inject constructor(
                 }
                 is AppResult.Failure -> {
                     markSettled()
-                    paymentCoordinator.markFailedOrUncertain(
+                    paymentCoordinator.markFailedOrUncertainOffMain(
                         expectedGeneration = attempt.sessionGeneration,
                         saleId = saleId,
                         idempotencyKey = attempt.idempotencyKey,
@@ -404,11 +407,11 @@ class CustomersViewModel @Inject constructor(
         launchGuardedPaymentOperation(clearListError = false) { scope, registerRelease, markSettled ->
             scope.ensureActive()
             val target = withContext(NonCancellable) {
-                when (val start = paymentCoordinator.beginReconciliation(launchGeneration, saleId)) {
+                when (val start = paymentCoordinator.beginReconciliationOffMain(launchGeneration, saleId)) {
                     is ReconciliationStartResult.Ready -> {
                         val t = start.target
                         registerRelease {
-                            paymentCoordinator.releaseAbandonedInFlight(
+                            paymentCoordinator.releaseAbandonedInFlightAsync(
                                 expectedGeneration = t.sessionGeneration,
                                 saleId = saleId,
                                 idempotencyKey = t.idempotencyKey,
@@ -437,7 +440,7 @@ class CustomersViewModel @Inject constructor(
             ) {
                 is AppResult.Failure -> {
                     markSettled()
-                    paymentCoordinator.applyReconciliationResult(
+                    paymentCoordinator.applyReconciliationResultOffMain(
                         expectedGeneration = target.sessionGeneration,
                         saleId = saleId,
                         idempotencyKey = target.idempotencyKey,
@@ -461,7 +464,7 @@ class CustomersViewModel @Inject constructor(
                         else -> null
                     }
                     markSettled()
-                    val outcome = paymentCoordinator.applyReconciliationResult(
+                    val outcome = paymentCoordinator.applyReconciliationResultOffMain(
                         expectedGeneration = target.sessionGeneration,
                         saleId = saleId,
                         idempotencyKey = target.idempotencyKey,
@@ -622,7 +625,14 @@ class CustomersViewModel @Inject constructor(
         localState.update { it.copy(listRefreshError = null) }
     }
 
+    fun dismissCreateError() {
+        localState.update { it.copy(createError = null) }
+    }
+
     fun dismissError() {
         localState.update { it.copy(error = null) }
     }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun isSubmittingPaymentForTest(): Boolean = localState.value.isSubmittingPayment
 }

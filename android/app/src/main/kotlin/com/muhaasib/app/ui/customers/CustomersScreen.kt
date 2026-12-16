@@ -60,6 +60,7 @@ fun CustomersScreen(
     onCloseCustomerAccount: () -> Unit,
     onDismissPaymentError: () -> Unit = {},
     onDismissListRefreshError: () -> Unit = {},
+    onDismissCreateError: () -> Unit = {},
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -100,6 +101,9 @@ fun CustomersScreen(
                 onRefresh = onSyncCustomers,
             )
 
+            if (state.createError != null) {
+                ApiErrorBanner(error = state.createError, onDismiss = onDismissCreateError)
+            }
             if (state.error != null) {
                 ApiErrorBanner(error = state.error, onDismiss = onDismissError)
             }

@@ -95,9 +95,7 @@ class SalesViewModel @Inject constructor(
         authRepository.session,
         authRepository.observeBranches(),
     ) { session, branches ->
-        branches.firstOrNull { it.id == session?.activeBranchId }
-            ?: branches.firstOrNull { it.maintainsCashBalance && it.isActive }
-            ?: branches.firstOrNull()
+        AuthRepository.resolveDisplayedActiveBranch(session, branches)
     }
 
     private val salesFlow = combine(activeBranchFlow, dueOnly, searchQuery) { branch, due, q ->
@@ -228,10 +226,10 @@ class SalesViewModel @Inject constructor(
 
     fun openSaleDetail(saleId: String) {
         if (localState.value.isSubmittingPayment && localState.value.selectedSale?.id == saleId) return
-        paymentCoordinator.refreshExpiry()
         val requestGen = ++detailRequestGeneration
         viewModelScope.launch {
             localState.update { it.copy(isLoadingDetail = true, detailError = null, error = null) }
+            paymentCoordinator.refreshExpiryOffMain()
             loadSaleDetailIntoState(saleId, requestGen)
         }
     }
@@ -293,7 +291,7 @@ class SalesViewModel @Inject constructor(
                     is AttemptAcquisition.Acquired -> {
                         val a = acq.attempt
                         registerRelease {
-                            paymentCoordinator.releaseAbandonedInFlight(
+                            paymentCoordinator.releaseAbandonedInFlightAsync(
                                 expectedGeneration = a.sessionGeneration,
                                 saleId = saleId,
                                 idempotencyKey = a.idempotencyKey,
@@ -328,7 +326,7 @@ class SalesViewModel @Inject constructor(
             ) {
                 is AppResult.Success -> {
                     markSettled()
-                    paymentCoordinator.markSucceeded(
+                    paymentCoordinator.markSucceededOffMain(
                         expectedGeneration = attempt.sessionGeneration,
                         saleId = saleId,
                         idempotencyKey = attempt.idempotencyKey,
@@ -383,7 +381,7 @@ class SalesViewModel @Inject constructor(
                 }
                 is AppResult.Failure -> {
                     markSettled()
-                    paymentCoordinator.markFailedOrUncertain(
+                    paymentCoordinator.markFailedOrUncertainOffMain(
                         expectedGeneration = attempt.sessionGeneration,
                         saleId = saleId,
                         idempotencyKey = attempt.idempotencyKey,
@@ -416,11 +414,11 @@ class SalesViewModel @Inject constructor(
         launchGuardedPaymentOperation(clearListError = false) { scope, registerRelease, markSettled ->
             scope.ensureActive()
             val target = withContext(NonCancellable) {
-                when (val start = paymentCoordinator.beginReconciliation(launchGeneration, saleId)) {
+                when (val start = paymentCoordinator.beginReconciliationOffMain(launchGeneration, saleId)) {
                     is ReconciliationStartResult.Ready -> {
                         val t = start.target
                         registerRelease {
-                            paymentCoordinator.releaseAbandonedInFlight(
+                            paymentCoordinator.releaseAbandonedInFlightAsync(
                                 expectedGeneration = t.sessionGeneration,
                                 saleId = saleId,
                                 idempotencyKey = t.idempotencyKey,
@@ -449,7 +447,7 @@ class SalesViewModel @Inject constructor(
             ) {
                 is AppResult.Failure -> {
                     markSettled()
-                    paymentCoordinator.applyReconciliationResult(
+                    paymentCoordinator.applyReconciliationResultOffMain(
                         expectedGeneration = target.sessionGeneration,
                         saleId = saleId,
                         idempotencyKey = target.idempotencyKey,
@@ -473,7 +471,7 @@ class SalesViewModel @Inject constructor(
                         else -> null
                     }
                     markSettled()
-                    val outcome = paymentCoordinator.applyReconciliationResult(
+                    val outcome = paymentCoordinator.applyReconciliationResultOffMain(
                         expectedGeneration = target.sessionGeneration,
                         saleId = saleId,
                         idempotencyKey = target.idempotencyKey,
@@ -600,4 +598,7 @@ class SalesViewModel @Inject constructor(
     fun dismissError() {
         localState.update { it.copy(error = null) }
     }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun isSubmittingPaymentForTest(): Boolean = localState.value.isSubmittingPayment
 }

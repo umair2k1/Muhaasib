@@ -9,16 +9,22 @@ import com.muhaasib.app.core.security.StoredSession
 import com.muhaasib.app.di.IoDispatcher
 import com.muhaasib.app.ui.components.PendingPaymentDraft
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.math.BigDecimal
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -217,11 +223,19 @@ class PendingPaymentCoordinator @Inject constructor(
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val lock = Any()
+    private val coordinatorScope = CoroutineScope(SupervisorJob() + ioDispatcher)
+    private val pendingRefreshGeneration = AtomicLong(-1L)
     private var trackedGeneration: Long = -1L
     private var initializedForSession: StoredSession? = null
     private var nextTokenCounter: Long = 1L
     private val slots = linkedMapOf<String, PendingPaymentSlot>()
-    private val draftsState = MutableStateFlow<Map<String, PendingPaymentDraft>>(emptyMap())
+
+    private data class DraftSnapshot(
+        val trackedGeneration: Long = -1L,
+        val drafts: Map<String, PendingPaymentDraft> = emptyMap(),
+    )
+
+    private val draftsState = MutableStateFlow(DraftSnapshot())
 
     init {
         synchronized(lock) {
@@ -230,16 +244,26 @@ class PendingPaymentCoordinator @Inject constructor(
     }
 
     fun observePendingDrafts(): Flow<Map<String, PendingPaymentDraft>> =
-        combine(draftsState, sessionVault.generationFlow) { map, gen ->
-            synchronized(lock) {
-                if (gen != trackedGeneration) emptyMap() else map
+        combine(draftsState, sessionVault.generationFlow) { snapshot, gen ->
+            if (gen != snapshot.trackedGeneration) {
+                if (pendingRefreshGeneration.compareAndSet(-1L, gen)) {
+                    coordinatorScope.launch { refreshExpiry() }
+                }
+                emptyMap()
+            } else {
+                snapshot.drafts
             }
         }
+
+    suspend fun refreshExpiryOffMain() = withContext(ioDispatcher) {
+        refreshExpiry()
+    }
 
     fun refreshExpiry() {
         val nowEpoch = clock.nowEpochMs()
         val nowElapsed = clock.elapsedRealtimeMs()
         synchronized(lock) {
+            pendingRefreshGeneration.set(-1L)
             val (_, session) = syncSessionStateLocked(nowEpoch, nowElapsed)
             flushSettledPendingSlotsLocked(session)
             publishLocked(nowEpoch, nowElapsed)
@@ -377,6 +401,13 @@ class PendingPaymentCoordinator @Inject constructor(
         }
     }
 
+    suspend fun beginReconciliationOffMain(
+        expectedGeneration: Long,
+        saleId: String,
+    ): ReconciliationStartResult = withContext(ioDispatcher) {
+        beginReconciliation(expectedGeneration, saleId)
+    }
+
     fun beginReconciliation(expectedGeneration: Long, saleId: String): ReconciliationStartResult {
         val nowEpoch = clock.nowEpochMs()
         val nowElapsed = clock.elapsedRealtimeMs()
@@ -405,6 +436,24 @@ class PendingPaymentCoordinator @Inject constructor(
                 ),
             )
         }
+    }
+
+    suspend fun applyReconciliationResultOffMain(
+        expectedGeneration: Long,
+        saleId: String,
+        idempotencyKey: String,
+        expectedToken: Long,
+        expectedRevision: Long,
+        committedOnServer: Boolean?,
+    ): ReconciliationOutcome = withContext(ioDispatcher + NonCancellable) {
+        applyReconciliationResult(
+            expectedGeneration = expectedGeneration,
+            saleId = saleId,
+            idempotencyKey = idempotencyKey,
+            expectedToken = expectedToken,
+            expectedRevision = expectedRevision,
+            committedOnServer = committedOnServer,
+        )
     }
 
     fun applyReconciliationResult(
@@ -446,6 +495,24 @@ class PendingPaymentCoordinator @Inject constructor(
         }
     }
 
+    fun releaseAbandonedInFlightAsync(
+        expectedGeneration: Long,
+        saleId: String,
+        idempotencyKey: String,
+        submissionToken: Long,
+    ): Job = coordinatorScope.launch(NonCancellable) {
+        releaseAbandonedInFlight(expectedGeneration, saleId, idempotencyKey, submissionToken)
+    }
+
+    suspend fun releaseAbandonedInFlightOffMain(
+        expectedGeneration: Long,
+        saleId: String,
+        idempotencyKey: String,
+        submissionToken: Long,
+    ) = withContext(ioDispatcher + NonCancellable) {
+        releaseAbandonedInFlight(expectedGeneration, saleId, idempotencyKey, submissionToken)
+    }
+
     fun releaseAbandonedInFlight(
         expectedGeneration: Long,
         saleId: String,
@@ -467,13 +534,20 @@ class PendingPaymentCoordinator @Inject constructor(
     }
 
     fun discardRetry(saleId: String): DiscardPendingOutcome {
-        val nowEpoch = clock.nowEpochMs()
-        val nowElapsed = clock.elapsedRealtimeMs()
-        synchronized(lock) {
-            syncSessionStateLocked(nowEpoch, nowElapsed)
-            val slot = slots[saleId]?.takeUnless { it.isSettledPendingFlush } ?: return DiscardPendingOutcome.NOT_FOUND
-            return if (slot.inFlight) DiscardPendingOutcome.IN_FLIGHT else DiscardPendingOutcome.UNRECONCILED
-        }
+        val currentGen = sessionVault.snapshotWithGeneration().first
+        val snapshot = draftsState.value
+        if (snapshot.trackedGeneration != currentGen) return DiscardPendingOutcome.NOT_FOUND
+        val draft = snapshot.drafts[saleId] ?: return DiscardPendingOutcome.NOT_FOUND
+        return if (draft.isInFlight) DiscardPendingOutcome.IN_FLIGHT else DiscardPendingOutcome.UNRECONCILED
+    }
+
+    suspend fun markSucceededOffMain(
+        expectedGeneration: Long,
+        saleId: String,
+        idempotencyKey: String,
+        submissionToken: Long,
+    ) = withContext(ioDispatcher + NonCancellable) {
+        markSucceeded(expectedGeneration, saleId, idempotencyKey, submissionToken)
     }
 
     fun markSucceeded(
@@ -494,6 +568,22 @@ class PendingPaymentCoordinator @Inject constructor(
             flushSettledPendingSlotsLocked(session)
             publishLocked(nowEpoch, nowElapsed)
         }
+    }
+
+    suspend fun markFailedOrUncertainOffMain(
+        expectedGeneration: Long,
+        saleId: String,
+        idempotencyKey: String,
+        submissionToken: Long,
+        isDefinitivePreCommitRejection: Boolean,
+    ) = withContext(ioDispatcher + NonCancellable) {
+        markFailedOrUncertain(
+            expectedGeneration = expectedGeneration,
+            saleId = saleId,
+            idempotencyKey = idempotencyKey,
+            submissionToken = submissionToken,
+            isDefinitivePreCommitRejection = isDefinitivePreCommitRejection,
+        )
     }
 
     fun markFailedOrUncertain(
@@ -629,14 +719,71 @@ class PendingPaymentCoordinator @Inject constructor(
             clearSettledTombstonesForAccountLocked(target)
             return true
         }
-        return if (persistSlotsForSessionLocked(session)) {
-            clearSettledTombstonesForAccountLocked(target)
+        return if (persistSlotsAndClearTombstonesLocked(session, target)) {
             slots.entries.removeAll { it.value.isSettledPendingFlush }
             true
         } else {
+            // Note: persistSettledTombstonesLocked may also fail under storage-wide write failure;
+            // in-memory slots stay marked isSettledPendingFlush until recovery, and a cold restart
+            // from the last durable pending record retains the original idempotencyKey for safe Verify reconciliation.
             persistSettledTombstonesLocked(target, settledSlots)
             false
         }
+    }
+
+    private fun persistSlotsAndClearTombstonesLocked(
+        session: StoredSession?,
+        target: StoredSession?,
+    ): Boolean {
+        val account = session ?: target ?: return false
+        val targetServer = normalizedSessionServer(account)
+        val preservedOthers = readPersistedRecordsLocked().filterNot { rec ->
+            matchesAccount(rec.serverBaseUrl, rec.tenantId, rec.userId, targetServer, account.tenantId, account.userId)
+        }
+        val activeRecords = slots.values
+            .filterNot { it.isSettledPendingFlush }
+            .map { it.toPersistedRecord() }
+        val combinedRecords = preservedOthers + activeRecords
+
+        val rawTombstones = vault.getString(KEY_SETTLED_PAYMENT_TOMBSTONES)
+        val existingTombstones = if (rawTombstones != null) {
+            runCatching { json.decodeFromString<List<PersistedSettledPaymentTombstone>>(rawTombstones) }
+                .getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        val remainingTombstones = existingTombstones.filterNot { rec ->
+            matchesAccount(rec.serverBaseUrl, rec.tenantId, rec.userId, targetServer, account.tenantId, account.userId)
+        }
+        val tombstoneChanged = rawTombstones != null && remainingTombstones.size != existingTombstones.size
+        val puts = buildMap {
+            if (combinedRecords.isNotEmpty()) put(KEY_PENDING_PAYMENTS, json.encodeToString(combinedRecords))
+            if (tombstoneChanged && remainingTombstones.isNotEmpty()) {
+                put(KEY_SETTLED_PAYMENT_TOMBSTONES, json.encodeToString(remainingTombstones))
+            }
+        }
+        val removes = buildSet {
+            if (combinedRecords.isEmpty()) add(KEY_PENDING_PAYMENTS)
+            if (rawTombstones != null && remainingTombstones.isEmpty()) add(KEY_SETTLED_PAYMENT_TOMBSTONES)
+        }
+        if (vault.commitBatch(puts = puts, removes = removes)) {
+            return true
+        }
+        if (combinedRecords.isEmpty()) {
+            val fallbackPuts = buildMap {
+                put(KEY_PENDING_PAYMENTS, "[]")
+                if (tombstoneChanged && remainingTombstones.isNotEmpty()) {
+                    put(KEY_SETTLED_PAYMENT_TOMBSTONES, json.encodeToString(remainingTombstones))
+                }
+            }
+            val fallbackRemoves = buildSet {
+                if (rawTombstones != null && remainingTombstones.isEmpty()) add(KEY_SETTLED_PAYMENT_TOMBSTONES)
+            }
+            if (vault.commitBatch(puts = fallbackPuts, removes = fallbackRemoves)) {
+                return true
+            }
+        }
+        return false
     }
 
     private fun persistSlotsForSessionLocked(session: StoredSession?): Boolean {
@@ -706,8 +853,11 @@ class PendingPaymentCoordinator @Inject constructor(
         nowEpochMs: Long = clock.nowEpochMs(),
         nowElapsedMs: Long = clock.elapsedRealtimeMs(),
     ) {
-        draftsState.value = slots.filterValues { !it.isSettledPendingFlush }
-            .mapValues { (_, slot) -> slot.toDraft(nowEpochMs, nowElapsedMs) }
+        draftsState.value = DraftSnapshot(
+            trackedGeneration = trackedGeneration,
+            drafts = slots.filterValues { !it.isSettledPendingFlush }
+                .mapValues { (_, slot) -> slot.toDraft(nowEpochMs, nowElapsedMs) },
+        )
     }
 
     companion object {

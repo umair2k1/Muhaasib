@@ -722,6 +722,39 @@ class NetworkAuthAndApiClientTests {
         assertEquals("b-b", sessionVault.getSession()?.activeBranchId)
         takeRequestOrFail(server, "syncBranches")
 
+        // When persisting the newly resolved active branch fails during syncBranches, sync returns branch_reconciliation_failed
+        // and resolveDisplayedActiveBranch does not fall back to an unrelated active branch while requests still send b-b.
+        val inactiveBbBody =
+            """
+            [
+              {"id":"b-b","code":"B","name":"Shop B","isActive":false,"locationType":"Shop","maintainsCashBalance":true,"holdsInventory":true},
+              {"id":"b-c","code":"C","name":"Shop C","isActive":true,"locationType":"Shop","maintainsCashBalance":true,"holdsInventory":true}
+            ]
+            """.trimIndent()
+        server.enqueue(MockResponse().setResponseCode(200).setBody(inactiveBbBody))
+        vault.failKeyWrites = setOf("session_v1")
+        val failedBranchSync = authRepo.syncBranches()
+        vault.failKeyWrites = emptySet()
+        assertTrue(failedBranchSync is AppResult.Failure)
+        assertEquals("branch_reconciliation_failed", (failedBranchSync as AppResult.Failure).error.code)
+        assertEquals("b-b", sessionVault.getSession()?.activeBranchId)
+        assertNull(
+            "Displayed active branch must be null rather than falling back to b-c while session still pins inactive b-b",
+            AuthRepository.resolveDisplayedActiveBranch(sessionVault.getSession(), db.branchDao().observeActiveBranches().first()),
+        )
+        takeRequestOrFail(server, "syncBranches with failed session write")
+
+        // Retry succeeds once vault writes recover and switches displayed + request branch cleanly to b-c
+        server.enqueue(MockResponse().setResponseCode(200).setBody(inactiveBbBody))
+        val recoveredBranchSync = authRepo.syncBranches()
+        assertTrue(recoveredBranchSync is AppResult.Success)
+        assertEquals("b-c", sessionVault.getSession()?.activeBranchId)
+        assertEquals(
+            "b-c",
+            AuthRepository.resolveDisplayedActiveBranch(sessionVault.getSession(), db.branchDao().observeActiveBranches().first())?.id,
+        )
+        takeRequestOrFail(server, "recovered syncBranches")
+
         // Login succeeds, then initial /api/branches returns 401 and /api/auth/refresh returns 401 -> login returns Failure!
         server.enqueue(
             MockResponse().setResponseCode(200).setBody(
@@ -1041,8 +1074,10 @@ class NetworkAuthAndApiClientTests {
 
         // 6. Overlapping Retry Cleanup calls serialize status publication so an earlier failure cannot overwrite a newer success
         val firstClearEntered = CompletableDeferred<Unit>()
+        val secondApproachingLock = CompletableDeferred<Unit>()
         val releaseFirstClear = CompletableDeferred<Unit>()
         var failNextClearAttempt = true
+        var clearCalls = 0
         val serializedClearDb = object : MuhaasibDatabase() {
             override fun branchDao(): BranchDao = db.branchDao()
             override fun productDao() = db.productDao()
@@ -1054,6 +1089,7 @@ class NetworkAuthAndApiClientTests {
             override fun createInvalidationTracker() = db.invalidationTracker
             override fun clearAllTables() = db.clearAllTables()
             override suspend fun clearAllCachedData() {
+                clearCalls += 1
                 if (failNextClearAttempt) {
                     firstClearEntered.complete(Unit)
                     releaseFirstClear.await()
@@ -1075,10 +1111,19 @@ class NetworkAuthAndApiClientTests {
         val firstRetry = async { overlapAuthRepo.purgeCacheIfSignedOut() }
         withTimeout(5_000) { firstClearEntered.await() }
         failNextClearAttempt = false
+        overlapAuthRepo.onBeforeCleanupLockInPurge = {
+            overlapAuthRepo.onBeforeCleanupLockInPurge = null
+            secondApproachingLock.complete(Unit)
+        }
         val secondRetry = async { overlapAuthRepo.purgeCacheIfSignedOut() }
+        withTimeout(5_000) { secondApproachingLock.await() }
+        // Give the second retry time to attempt cacheCoordinator.withCacheLock while firstRetry still holds it
+        withContext(Dispatchers.Default) { kotlinx.coroutines.delay(25) }
+        assertEquals("Second cleanup call must wait behind cache lock before entering clearAllCachedData", 1, clearCalls)
         releaseFirstClear.complete(Unit)
         assertTrue(firstRetry.await() is AppResult.Failure)
         assertTrue(secondRetry.await() is AppResult.Success)
+        assertEquals(2, clearCalls)
         assertNull("Newer succeeding cleanup must remain final pendingCleanupError", overlapAuthRepo.pendingCleanupError.value)
 
         // 7. Failed durable write on 401 token refresh fences & clears session instead of leaving rotated old token active

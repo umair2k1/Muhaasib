@@ -39,8 +39,13 @@ public class ReconcilePaymentHandler : IRequestHandler<ReconcilePaymentCommand, 
         }
 
         var rawIdemKey = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey.Trim();
-        var rawFenceKey = rawIdemKey ?? rawOpId;
-        if (string.IsNullOrWhiteSpace(rawFenceKey) || !Guid.TryParse(rawFenceKey, out _))
+        if (rawIdemKey is not null && !Guid.TryParse(rawIdemKey, out _))
+        {
+            throw new DomainException("idempotency_key_invalid", "Idempotency key or operation ID must be a valid UUID.");
+        }
+
+        var primaryInput = rawIdemKey ?? rawOpId;
+        if (string.IsNullOrWhiteSpace(primaryInput))
         {
             throw new DomainException("idempotency_key_invalid", "Idempotency key or operation ID must be a valid UUID.");
         }
@@ -53,7 +58,50 @@ public class ReconcilePaymentHandler : IRequestHandler<ReconcilePaymentCommand, 
             throw new DomainValidationException("sale_not_found", $"Sale with id '{request.SaleId}' was not found.");
         }
 
-        var fence = await _idempotencyStore.ReconcileOrAbortPaymentAsync(request.SaleId, rawFenceKey, ct, rawOpId);
+        var normalizedOpId = RequestAttribution.Normalize(rawOpId);
+        var effectiveFenceKey = primaryInput;
+        if (rawIdemKey is null && normalizedOpId is not null)
+        {
+            // When the caller passes only OperationId, resolve the durable IdempotencyKey used by this operator
+            // if the payment already committed or is tracked in idempotency_keys under a distinct key.
+            var resolvedPaymentKey = await _db.Set<CustomerPayment>()
+                .AsNoTracking()
+                .Where(p => p.SaleId == request.SaleId
+                    && p.ReceivedBy == _scope.UserId
+                    && p.OperationId == normalizedOpId
+                    && p.IdempotencyKey != null)
+                .Select(p => p.IdempotencyKey)
+                .FirstOrDefaultAsync(ct);
+
+            if (!string.IsNullOrWhiteSpace(resolvedPaymentKey) && Guid.TryParse(resolvedPaymentKey, out _))
+            {
+                effectiveFenceKey = resolvedPaymentKey;
+            }
+            else
+            {
+                var scope = $"sales.payment:{request.SaleId}";
+                var resolvedIdemKey = await _db.Set<Muhaasib.Domain.Platform.IdempotencyRecord>()
+                    .AsNoTracking()
+                    .Where(r => r.TenantId == _scope.TenantId
+                        && r.UserId == _scope.UserId
+                        && r.Endpoint == scope
+                        && r.OperationId == normalizedOpId)
+                    .Select(r => r.Key)
+                    .FirstOrDefaultAsync(ct);
+
+                if (!string.IsNullOrWhiteSpace(resolvedIdemKey) && Guid.TryParse(resolvedIdemKey, out _))
+                {
+                    effectiveFenceKey = resolvedIdemKey;
+                }
+            }
+        }
+
+        if (!Guid.TryParse(effectiveFenceKey, out _))
+        {
+            throw new DomainException("idempotency_key_invalid", "Idempotency key or operation ID must be a valid UUID.");
+        }
+
+        var fence = await _idempotencyStore.ReconcileOrAbortPaymentAsync(request.SaleId, effectiveFenceKey, ct, rawOpId);
         if (fence.Outcome == PaymentReconcileFenceOutcome.InProgress)
         {
             throw new DomainException(
@@ -61,8 +109,7 @@ public class ReconcilePaymentHandler : IRequestHandler<ReconcilePaymentCommand, 
                 "Original payment request is still in progress. Retry verification momentarily.");
         }
 
-        var normalizedOpId = RequestAttribution.Normalize(rawOpId);
-        var normalizedFenceKey = RequestAttribution.Normalize(rawFenceKey)!;
+        var normalizedFenceKey = RequestAttribution.Normalize(effectiveFenceKey)!;
         var detail = await GetSaleByIdHandler.ReadDetailAsync(_db, request.SaleId, ct);
 
         if (fence.Outcome == PaymentReconcileFenceOutcome.AlreadyCommitted)

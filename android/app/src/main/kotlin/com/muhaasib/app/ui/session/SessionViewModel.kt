@@ -57,9 +57,7 @@ class SessionViewModel @Inject constructor(
         val isOnline = values[3] as Boolean
         val branchError = values[4] as ApiError?
         val cleanupError = values[5] as ApiError?
-        val activeBranch = branches.firstOrNull { it.id == session?.activeBranchId }
-            ?: branches.firstOrNull { it.maintainsCashBalance && it.isActive }
-            ?: branches.firstOrNull()
+        val activeBranch = AuthRepository.resolveDisplayedActiveBranch(session, branches)
         AppShellState(
             session = session,
             sessionGeneration = sessionGen,
@@ -93,7 +91,15 @@ class SessionViewModel @Inject constructor(
         }
         viewModelScope.launch {
             sessionEventBus.sessionExpiredEvents.collect { event ->
-                val cleanup = authRepository.clearLocalState(expectedGeneration = event.generation.takeIf { it > 0L })
+                val expectedGen = event.generation.takeIf { it > 0L }
+                val cleanup = authRepository.clearLocalState(expectedGeneration = expectedGen)
+                val (currentGen, currentSession) = authRepository.sessionSnapshotWithGeneration()
+                val staleAfterReplacement =
+                    (currentSession != null && (expectedGen == null || currentGen != expectedGen)) ||
+                        (expectedGen != null && currentGen > expectedGen + 1L)
+                if (staleAfterReplacement) {
+                    return@collect
+                }
                 _branchLoadError.value = null
                 _effects.trySend(event.reason)
                 if (cleanup is AppResult.Failure) {

@@ -52,6 +52,11 @@ class AuthRepository @Inject constructor(
     @androidx.annotation.VisibleForTesting
     internal var beforeLocalClearInSignOut: (() -> Unit)? = null
 
+    @androidx.annotation.VisibleForTesting
+    internal var onBeforeCleanupLockInPurge: (() -> Unit)? = null
+
+    fun sessionSnapshotWithGeneration(): Pair<Long, StoredSession?> = sessionVault.snapshotWithGeneration()
+
     fun currentServerUrl(): String = sessionVault.getServerBaseUrl()
 
     fun updateServerUrl(rawUrl: String): Result<String> {
@@ -213,6 +218,7 @@ class AuthRepository @Inject constructor(
                         lastSyncedAtEpochMs = now,
                     )
                 }
+                var branchPersistFailed = false
                 val commitResult = cacheCoordinator.commitScopeIfLatest(
                     sessionVault = sessionVault,
                     capturedGeneration = capturedGen,
@@ -227,17 +233,27 @@ class AuthRepository @Inject constructor(
                         }
                         val preferred = allowedActive.firstOrNull { it.maintainsCashBalance }
                             ?: allowedActive.firstOrNull()
-                        sessionVault.reconcileActiveBranchFromSync(
+                        val reconcileOutcome = sessionVault.reconcileActiveBranchFromSyncWithOutcome(
                             expectedGeneration = capturedGen,
                             activeAllowedBranchIds = allowedActive.map { it.id },
                             preferredBranchId = preferred?.id,
                         )
+                        if (reconcileOutcome is SessionVault.BranchReconcileOutcome.PersistenceFailed) {
+                            branchPersistFailed = true
+                        }
                     }
                 }
-                if (commitResult == ScopeCommitResult.SESSION_RETIRED) {
-                    AppResult.Failure(ApiError(code = "session_retired", message = "Session changed while syncing branches."))
-                } else {
-                    AppResult.Success(entities)
+                when {
+                    commitResult == ScopeCommitResult.SESSION_RETIRED ->
+                        AppResult.Failure(ApiError(code = "session_retired", message = "Session changed while syncing branches."))
+                    branchPersistFailed ->
+                        AppResult.Failure(
+                            ApiError(
+                                code = "branch_reconciliation_failed",
+                                message = "Branches synced from server, but saving the active branch failed locally. Please retry branch sync.",
+                            ),
+                        )
+                    else -> AppResult.Success(entities)
                 }
             }
         }
@@ -334,6 +350,7 @@ class AuthRepository @Inject constructor(
         }
 
     suspend fun purgeCacheIfSignedOut(): AppResult<Unit> = withContext(ioDispatcher) {
+        onBeforeCleanupLockInPurge?.invoke()
         cacheCoordinator.withCacheLock {
             if (sessionVault.getSession() != null) {
                 _pendingCleanupError.value = null
@@ -380,6 +397,21 @@ class AuthRepository @Inject constructor(
                     message = "Signed out, but cached shop data could not be cleared cleanly. Tap Retry Cleanup.",
                 ),
             )
+        }
+    }
+
+    companion object {
+        fun resolveDisplayedActiveBranch(
+            session: StoredSession?,
+            branches: List<BranchEntity>,
+        ): BranchEntity? {
+            if (session == null) return null
+            val requestedId = session.activeBranchId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            return branches.firstOrNull { branch ->
+                branch.id == requestedId &&
+                    branch.isActive &&
+                    (session.allBranches || branch.id in session.branchIds)
+            }
         }
     }
 }

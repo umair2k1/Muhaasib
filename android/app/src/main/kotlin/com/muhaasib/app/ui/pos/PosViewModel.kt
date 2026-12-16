@@ -119,9 +119,7 @@ class PosViewModel @Inject constructor(
         authRepository.session,
         authRepository.observeBranches(),
     ) { session, branches ->
-        branches.firstOrNull { it.id == session?.activeBranchId }
-            ?: branches.firstOrNull { it.maintainsCashBalance && it.isActive }
-            ?: branches.firstOrNull()
+        AuthRepository.resolveDisplayedActiveBranch(session, branches)
     }
 
     private val cachedCatalogueFlow = combine(branchSessionFlow, searchQuery) { branch, q ->
@@ -217,6 +215,12 @@ class PosViewModel @Inject constructor(
     }
 
     fun runLiveServerSearch() {
+        if (uiState.value.activeBranch == null) {
+            mutableState.update {
+                it.copy(error = ApiError(code = "branch_context_required", message = "Select an active shop before searching."))
+            }
+            return
+        }
         val q = searchQuery.value.trim()
         if (q.isEmpty()) return
         viewModelScope.launch {

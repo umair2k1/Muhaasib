@@ -301,6 +301,7 @@ internal fun MuhaasibRoot(
                         onCloseCustomerAccount = vm::closeCustomerAccount,
                         onDismissPaymentError = vm::dismissPaymentDialogError,
                         onDismissListRefreshError = vm::dismissListRefreshError,
+                        onDismissCreateError = vm::dismissCreateError,
                         onDismissError = vm::dismissError,
                     )
                 }

@@ -569,6 +569,53 @@ public class RecordPaymentTests : IAsyncLifetime
                 reconJson.GetProperty("newBalance").GetDecimal().Should().Be(3500m);
             }
 
+            // Operation-only reconcile ({ operationId: distinctOpId }) when payment committed under a distinct IdempotencyKey
+            // resolves the payment's durable IdempotencyKey rather than reporting AbortedNotRecorded (before & after purge)
+            using (var opOnlyRecon = new HttpRequestMessage(HttpMethod.Post, $"/api/sales/{saleId}/payments/reconcile"))
+            {
+                opOnlyRecon.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+                opOnlyRecon.Content = JsonContent.Create(new { operationId = distinctOpId });
+                var reconRes = await _client.SendAsync(opOnlyRecon);
+                reconRes.StatusCode.Should().Be(HttpStatusCode.OK);
+                var reconJson = await reconRes.Content.ReadFromJsonAsync<JsonElement>();
+                reconJson.GetProperty("status").GetString().Should().Be(ReconcilePaymentStatuses.Committed);
+                reconJson.GetProperty("newBalance").GetDecimal().Should().Be(3500m);
+            }
+            var prePurgeKey = Guid.NewGuid().ToString();
+            var prePurgeOp = Guid.NewGuid().ToString();
+            using (var prePurgePayReq = CreatePaymentRequest(saleId, 100m, PaymentMode.Cash, prePurgeKey))
+            {
+                prePurgePayReq.Headers.Add("X-Operation-Id", prePurgeOp);
+                (await _client.SendAsync(prePurgePayReq)).StatusCode.Should().Be(HttpStatusCode.OK);
+            }
+            using (var prePurgeOpOnly = new HttpRequestMessage(HttpMethod.Post, $"/api/sales/{saleId}/payments/reconcile"))
+            {
+                prePurgeOpOnly.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+                prePurgeOpOnly.Content = JsonContent.Create(new { operationId = prePurgeOp });
+                var reconRes = await _client.SendAsync(prePurgeOpOnly);
+                reconRes.StatusCode.Should().Be(HttpStatusCode.OK);
+                var reconJson = await reconRes.Content.ReadFromJsonAsync<JsonElement>();
+                reconJson.GetProperty("status").GetString().Should().Be(ReconcilePaymentStatuses.Committed);
+                reconJson.GetProperty("newBalance").GetDecimal().Should().Be(3400m);
+            }
+
+            // Operation-only fence ({ operationId: abortedOpGuid }) before a late distinct-key POST blocks the late POST
+            var abortedOpOnlyGuid = Guid.NewGuid().ToString();
+            using (var opOnlyAbortReq = new HttpRequestMessage(HttpMethod.Post, $"/api/sales/{saleId}/payments/reconcile"))
+            {
+                opOnlyAbortReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+                opOnlyAbortReq.Content = JsonContent.Create(new { operationId = abortedOpOnlyGuid });
+                var abortRes = await _client.SendAsync(opOnlyAbortReq);
+                abortRes.StatusCode.Should().Be(HttpStatusCode.OK);
+                (await abortRes.Content.ReadFromJsonAsync<JsonElement>())
+                    .GetProperty("status").GetString().Should().Be(ReconcilePaymentStatuses.AbortedNotRecorded);
+            }
+            using (var lateDistinctAfterOpOnlyAbort = CreatePaymentRequest(saleId, 50m, PaymentMode.Cash, Guid.NewGuid().ToString()))
+            {
+                lateDistinctAfterOpOnlyAbort.Headers.Add("X-Operation-Id", abortedOpOnlyGuid);
+                (await _client.SendAsync(lateDistinctAfterOpOnlyAbort)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+            }
+
             // Contradictory (IdempotencyKey=distinctIdemKey, OperationId=wrong) must reject instead of claiming wrong OperationId committed
             using (var mismatchedPairRecon = new HttpRequestMessage(HttpMethod.Post, $"/api/sales/{saleId}/payments/reconcile"))
             {
