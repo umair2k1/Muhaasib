@@ -1,0 +1,168 @@
+package com.muhaasib.app.core.network
+
+import com.muhaasib.app.core.security.LogSanitizer
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import retrofit2.Response
+import java.io.IOException
+
+sealed interface AppResult<out T> {
+    data class Success<T>(val value: T) : AppResult<T>
+    data class Failure(val error: ApiError) : AppResult<Nothing>
+}
+
+data class ApiError(
+    val code: String,
+    val message: String,
+    val httpStatus: Int? = null,
+    val correlationId: String? = null,
+    val deviceId: String? = null,
+    val enrollmentStatus: String? = null,
+    val isNetworkError: Boolean = false,
+) {
+    fun isDefinitivePreCommitRejection(): Boolean =
+        !isNetworkError
+            && httpStatus in setOf(400, 404, 422)
+            && code != "idempotency_key_reuse"
+            && code != "idempotency_in_progress"
+}
+
+object ApiProblemParser {
+
+    fun parseHttpError(
+        statusCode: Int,
+        rawBody: String?,
+        correlationIdHeader: String? = null,
+    ): ApiError {
+        if (rawBody.isNullOrBlank()) {
+            return ApiError(
+                code = defaultCodeForStatus(statusCode),
+                message = defaultMessageForStatus(statusCode),
+                httpStatus = statusCode,
+                correlationId = correlationIdHeader,
+            )
+        }
+
+        val parsed = runCatching { MuhaasibJson.instance.parseToJsonElement(rawBody).jsonObject }.getOrNull()
+        if (parsed == null) {
+            return ApiError(
+                code = defaultCodeForStatus(statusCode),
+                message = LogSanitizer.redact(rawBody.take(240)),
+                httpStatus = statusCode,
+                correlationId = correlationIdHeader,
+            )
+        }
+
+        val code = parsed.stringOrNull("code") ?: defaultCodeForStatus(statusCode)
+        val validationDetail = extractValidationSummary(parsed)
+        val title = parsed.stringOrNull("title")
+            ?: parsed.stringOrNull("message")
+            ?: defaultMessageForStatus(statusCode)
+        val message = if (validationDetail != null) "$title ($validationDetail)" else title
+        val correlationId = parsed.stringOrNull("correlationId") ?: correlationIdHeader
+        val deviceId = parsed.stringOrNull("deviceId")
+        val enrollmentStatus = parsed.stringOrNull("enrollmentStatus")
+
+        return ApiError(
+            code = code,
+            message = LogSanitizer.redact(message),
+            httpStatus = statusCode,
+            correlationId = correlationId,
+            deviceId = deviceId,
+            enrollmentStatus = enrollmentStatus,
+        )
+    }
+
+    fun fromException(throwable: Throwable): ApiError {
+        return when (throwable) {
+            is SessionGenerationMismatchException -> ApiError(
+                code = "session_retired",
+                message = "Session changed before request could be dispatched.",
+            )
+            is IOException -> ApiError(
+                code = "network_unavailable",
+                message = "Unable to reach server. Check your internet connection.",
+                isNetworkError = true,
+            )
+            else -> ApiError(
+                code = "client_error",
+                message = LogSanitizer.redact(throwable.message ?: "Unexpected client error."),
+            )
+        }
+    }
+
+    private fun extractValidationSummary(obj: JsonObject): String? {
+        val errorsObj = obj["errors"] as? JsonObject ?: return null
+        val messages = errorsObj.entries.flatMap { (field, value) ->
+            val items = (value as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+            if (items.isEmpty()) emptyList() else listOf("$field: ${items.joinToString(", ")}")
+        }
+        return messages.takeIf { it.isNotEmpty() }?.joinToString("; ")
+    }
+
+    private fun JsonObject.stringOrNull(key: String): String? =
+        (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+
+    private fun defaultCodeForStatus(status: Int): String = when (status) {
+        400 -> "bad_request"
+        401 -> "unauthenticated"
+        403 -> "forbidden"
+        404 -> "not_found"
+        409 -> "conflict"
+        422 -> "unprocessable_entity"
+        429 -> "rate_limited"
+        else -> "http_$status"
+    }
+
+    private fun defaultMessageForStatus(status: Int): String = when (status) {
+        401 -> "Session expired or invalid credentials."
+        403 -> "You do not have permission for this action."
+        404 -> "Requested record was not found."
+        409 -> "State conflict occurred. Refresh and try again."
+        429 -> "Too many requests. Please wait a moment."
+        else -> "Request failed (HTTP $status)."
+    }
+}
+
+suspend fun <T> safeApiCall(block: suspend () -> Response<T>): AppResult<T> {
+    return try {
+        val response = block()
+        if (response.isSuccessful) {
+            val body = response.body()
+            if (body != null) {
+                AppResult.Success(body)
+            } else {
+                @Suppress("UNCHECKED_CAST")
+                if (response.code() == 204) {
+                    AppResult.Success(Unit as T)
+                } else {
+                    AppResult.Failure(
+                        ApiError(
+                            code = "empty_response",
+                            message = "Server returned an empty response.",
+                            httpStatus = response.code(),
+                            correlationId = response.headers()["X-Correlation-ID"],
+                        ),
+                    )
+                }
+            }
+        } else {
+            val rawError = response.errorBody()?.string()
+            AppResult.Failure(
+                ApiProblemParser.parseHttpError(
+                    statusCode = response.code(),
+                    rawBody = rawError,
+                    correlationIdHeader = response.headers()["X-Correlation-ID"],
+                ),
+            )
+        }
+    } catch (c: CancellationException) {
+        throw c
+    } catch (t: Throwable) {
+        AppResult.Failure(ApiProblemParser.fromException(t))
+    }
+}

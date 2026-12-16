@@ -725,7 +725,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             var custPaymentEntities = custPaymentDtos.Select(cp => CustomerPayment.Rehydrate(
                 cp.Id, cp.TenantId, cp.SaleId, cp.Amount, cp.PaymentMode, cp.PaymentDate, cp.ReceivedBy, cp.CreatedAt,
-                cp.DeviceId, cp.OperationId
+                cp.DeviceId, cp.OperationId, cp.IdempotencyKey
             )).ToList();
             await _db.Set<CustomerPayment>().AddRangeAsync(custPaymentEntities, ct);
             counts["customer_payments"] = custPaymentEntities.Count;
@@ -1025,7 +1025,15 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                     && ids.Sales.Contains(convSaleId);
 
             if (TryExtractSuffixGuid(endpoint, "sales.payment:", out var paySaleId))
-                return ids.Sales.Contains(paySaleId) && TryReadGuidProperty(root, "paymentId", out var cpId) && ids.CustomerPayments.Contains(cpId);
+            {
+                if (!ids.Sales.Contains(paySaleId))
+                    return false;
+
+                if (string.Equals(record.RequestHash, "__ABORTED__", StringComparison.Ordinal))
+                    return true;
+
+                return TryReadGuidProperty(root, "paymentId", out var cpId) && ids.CustomerPayments.Contains(cpId);
+            }
 
             if (TryExtractSuffixGuid(endpoint, "sales.refund:", out var refSaleId))
             {

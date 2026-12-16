@@ -580,4 +580,16 @@ public class GetSalesTests : IAsyncLifetime
         var page1Ids = page1.Items.Select(x => x.Id).ToHashSet();
         page2.Items.Select(x => x.Id).Should().NotIntersectWith(page1Ids);
     }
+
+    [Fact]
+    public async Task Filter_ByBranchId_ReturnsOnlyMatchingBranchAndProjectsBranchId()
+    {
+        var matching = await ExecuteGetSalesAsync($"branchId={_branchId}");
+        matching.Items.Should().NotBeEmpty();
+        matching.Items.Should().OnlyContain(x => x.BranchId == _branchId);
+
+        var other = await ExecuteGetSalesAsync($"branchId={Guid.NewGuid()}");
+        other.TotalCount.Should().Be(0);
+        other.Items.Should().BeEmpty();
+    }
 }

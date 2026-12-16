@@ -524,6 +524,16 @@ public class ImportTenantDataTests : IAsyncLifetime
         preSupplierImportResp.StatusCode.Should().Be(HttpStatusCode.OK, await preSupplierImportResp.Content.ReadAsStringAsync());
         var preImportBatch = await preSupplierImportResp.Content.ReadFromJsonAsync<ImportResult>();
 
+        // Reconcile an aborted payment attempt on _saleAId before backup so __ABORTED__ fence must survive restore
+        var abortedPaymentKey = Guid.NewGuid().ToString();
+        var preAbortReq = new HttpRequestMessage(HttpMethod.Post, $"/api/sales/{_saleAId}/payments/reconcile")
+        {
+            Content = JsonContent.Create(new { operationId = abortedPaymentKey, idempotencyKey = abortedPaymentKey })
+        };
+        preAbortReq.Headers.Add(BranchContextMiddleware.HeaderName, _branchAId.ToString());
+        var preAbortResp = await client.SendAsync(preAbortReq);
+        preAbortResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
         // 1. Export snapshot containing invoice sequence, transfer, import batch, custom location type, and approval history
         var exportResponse = await client.PostAsync("/api/tenant/export", null);
         exportResponse.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -600,6 +610,16 @@ public class ImportTenantDataTests : IAsyncLifetime
                 .CountAsync(p => p.TenantId == _tenantId && p.SupplierInvoiceNo == "SUP-BACKUP-01");
             purchaseCount.Should().Be(1);
         }
+
+        // 7. Restored __ABORTED__ payment fence blocks a late POST with the cancelled Idempotency-Key
+        var lateAfterRestoreReq = new HttpRequestMessage(HttpMethod.Post, $"/api/sales/{_saleAId}/payments")
+        {
+            Content = JsonContent.Create(new { amount = 100m, paymentMode = "Cash" })
+        };
+        lateAfterRestoreReq.Headers.Add(BranchContextMiddleware.HeaderName, _branchAId.ToString());
+        lateAfterRestoreReq.Headers.Add("Idempotency-Key", abortedPaymentKey);
+        var lateAfterRestoreResp = await client.SendAsync(lateAfterRestoreReq);
+        lateAfterRestoreResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 
     [Fact]

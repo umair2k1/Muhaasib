@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
@@ -7,6 +9,8 @@ namespace Muhaasib.Infrastructure.Persistence;
 
 public class IdempotencyStore : IIdempotencyStore
 {
+    private const string AbortedMarkerHash = "__ABORTED__";
+    private const string AbortedMarkerResponseJson = """{"aborted":true}""";
     private readonly MuhaasibDbContext _db;
     private readonly IAccessScope _scope;
     private readonly IOperationContext? _operationContext;
@@ -31,6 +35,12 @@ public class IdempotencyStore : IIdempotencyStore
         var tenantId = _scope.TenantId;
         var userId = _scope.UserId;
         var normalizedOperationId = RequestAttribution.Normalize(operationId ?? key);
+
+        if (scope.StartsWith("sales.payment:", StringComparison.Ordinal) &&
+            Guid.TryParse(scope["sales.payment:".Length..], out var paySaleId))
+        {
+            await AcquireSalePaymentLockAsync(paySaleId, ct);
+        }
 
         var rows = await _db.Database.ExecuteSqlInterpolatedAsync($@"
             INSERT INTO idempotency_keys (tenant_id, user_id, key, endpoint, request_hash, operation_id)
@@ -184,5 +194,61 @@ public class IdempotencyStore : IIdempotencyStore
             SET response_status = 200, response_body = {responseJson}::jsonb, effect_ref = {effectRef}
             WHERE tenant_id = {tenantId} AND user_id = {userId} AND endpoint = {scope} AND key = {key};
         ", ct);
+    }
+
+    public async Task AcquireSalePaymentLockAsync(Guid saleId, CancellationToken ct)
+    {
+        var lockKey = ComputeSalePaymentLockKey(_scope.TenantId, saleId);
+        await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({lockKey});", ct);
+    }
+
+    private static long ComputeSalePaymentLockKey(Guid tenantId, Guid saleId)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"sales.payment:{tenantId:D}:{saleId:D}"));
+        return BitConverter.ToInt64(bytes, 0);
+    }
+
+    public async Task<PaymentReconcileFenceResult> ReconcileOrAbortPaymentAsync(
+        Guid saleId,
+        string key,
+        CancellationToken ct,
+        string? operationId = null)
+    {
+        var tenantId = _scope.TenantId;
+        var userId = _scope.UserId;
+        var scope = $"sales.payment:{saleId}";
+        var normalizedOperationId = RequestAttribution.Normalize(operationId ?? key);
+
+        var rows = await _db.Database.ExecuteSqlInterpolatedAsync($@"
+            INSERT INTO idempotency_keys (tenant_id, user_id, key, endpoint, request_hash, response_status, response_body, operation_id)
+            VALUES ({tenantId}, {userId}, {key}, {scope}, {AbortedMarkerHash}, 409, {AbortedMarkerResponseJson}::jsonb, {normalizedOperationId})
+            ON CONFLICT (tenant_id, user_id, endpoint, key) DO NOTHING;
+        ", ct);
+
+        if (rows > 0)
+        {
+            return new PaymentReconcileFenceResult(PaymentReconcileFenceOutcome.AbortedNotRecorded, null);
+        }
+
+        var existing = await _db.IdempotencyRecords
+            .AsNoTracking()
+            .FirstOrDefaultAsync(r => r.TenantId == tenantId && r.UserId == userId && r.Endpoint == scope && r.Key == key, ct);
+
+        if (existing is null)
+        {
+            return new PaymentReconcileFenceResult(PaymentReconcileFenceOutcome.InProgress, null);
+        }
+
+        if (string.Equals(existing.RequestHash, AbortedMarkerHash, StringComparison.Ordinal))
+        {
+            return new PaymentReconcileFenceResult(PaymentReconcileFenceOutcome.AbortedNotRecorded, null, existing.OperationId);
+        }
+
+        if (existing.ResponseBodyJson is null)
+        {
+            return new PaymentReconcileFenceResult(PaymentReconcileFenceOutcome.InProgress, null, existing.OperationId);
+        }
+
+        return new PaymentReconcileFenceResult(PaymentReconcileFenceOutcome.AlreadyCommitted, existing.ResponseBodyJson, existing.OperationId);
     }
 }

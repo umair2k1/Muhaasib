@@ -44,6 +44,7 @@ public class GetCustomersHandler : IRequestHandler<GetCustomersQuery, PagedResul
 
         var customers = await query
             .OrderBy(c => c.Name)
+            .ThenBy(c => c.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(ct);

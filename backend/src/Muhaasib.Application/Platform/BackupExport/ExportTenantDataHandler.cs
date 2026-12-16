@@ -196,7 +196,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .AsNoTracking()
             .Select(cp => new BackupCustomerPaymentDto(
                 cp.Id, cp.TenantId, cp.SaleId, cp.Amount, cp.PaymentMode, cp.PaymentDate,
-                cp.ReceivedBy, cp.CreatedAt, cp.DeviceId, cp.OperationId
+                cp.ReceivedBy, cp.CreatedAt, cp.DeviceId, cp.OperationId, cp.IdempotencyKey
             ))
             .ToArrayAsync(ct);
 

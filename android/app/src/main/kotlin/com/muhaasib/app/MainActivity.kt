@@ -1,0 +1,359 @@
+package com.muhaasib.app
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.PointOfSale
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.HasDefaultViewModelProviderFactory
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.muhaasib.app.ui.customers.CustomersScreen
+import com.muhaasib.app.ui.customers.CustomersViewModel
+import com.muhaasib.app.ui.inventory.InventoryScreen
+import com.muhaasib.app.ui.inventory.InventoryViewModel
+import com.muhaasib.app.ui.login.LoginScreen
+import com.muhaasib.app.ui.login.LoginViewModel
+import com.muhaasib.app.ui.pos.PosScreen
+import com.muhaasib.app.ui.pos.PosViewModel
+import com.muhaasib.app.ui.sales.SalesScreen
+import com.muhaasib.app.ui.sales.SalesViewModel
+import com.muhaasib.app.ui.session.SessionViewModel
+import com.muhaasib.app.ui.settings.SettingsAndDevicesScreen
+import com.muhaasib.app.ui.settings.SettingsViewModel
+import com.muhaasib.app.ui.theme.MuhaasibTheme
+import dagger.hilt.android.AndroidEntryPoint
+
+private enum class AppTab(val labelRes: Int, val icon: ImageVector) {
+    POS(R.string.nav_pos, Icons.Default.PointOfSale),
+    CUSTOMERS(R.string.nav_customers, Icons.Default.People),
+    SALES(R.string.nav_sales, Icons.AutoMirrored.Filled.ReceiptLong),
+    INVENTORY(R.string.nav_inventory, Icons.Default.Inventory2),
+    SETTINGS(R.string.nav_settings, Icons.Default.AdminPanelSettings),
+}
+
+internal class SessionScopedViewModelStoreHolder : ViewModel() {
+    private var activeGeneration: Long? = null
+    private var store: ViewModelStore? = null
+
+    fun ownerFor(sessionGeneration: Long, parentOwner: ViewModelStoreOwner?): ViewModelStoreOwner {
+        if (activeGeneration != sessionGeneration || store == null) {
+            store?.clear()
+            store = ViewModelStore()
+            activeGeneration = sessionGeneration
+        }
+        val targetStore = store!!
+        return object : ViewModelStoreOwner, HasDefaultViewModelProviderFactory {
+            override val viewModelStore: ViewModelStore = targetStore
+
+            override val defaultViewModelProviderFactory: ViewModelProvider.Factory
+                get() = (parentOwner as? HasDefaultViewModelProviderFactory)
+                    ?.defaultViewModelProviderFactory
+                    ?: ViewModelProvider.NewInstanceFactory()
+
+            override val defaultViewModelCreationExtras: CreationExtras
+                get() = (parentOwner as? HasDefaultViewModelProviderFactory)
+                    ?.defaultViewModelCreationExtras
+                    ?: CreationExtras.Empty
+        }
+    }
+
+    fun clear() {
+        store?.clear()
+        store = null
+        activeGeneration = null
+    }
+
+    override fun onCleared() {
+        clear()
+    }
+}
+
+internal data class RootScreenBindings(
+    val loginViewModel: @Composable () -> LoginViewModel = { hiltViewModel() },
+    val posViewModel: @Composable (ViewModelStoreOwner) -> PosViewModel = { hiltViewModel(viewModelStoreOwner = it) },
+    val customersViewModel: @Composable (ViewModelStoreOwner) -> CustomersViewModel = { hiltViewModel(viewModelStoreOwner = it) },
+    val salesViewModel: @Composable (ViewModelStoreOwner) -> SalesViewModel = { hiltViewModel(viewModelStoreOwner = it) },
+    val inventoryViewModel: @Composable (ViewModelStoreOwner) -> InventoryViewModel = { hiltViewModel(viewModelStoreOwner = it) },
+    val settingsViewModel: @Composable (ViewModelStoreOwner) -> SettingsViewModel = { hiltViewModel(viewModelStoreOwner = it) },
+)
+
+@AndroidEntryPoint
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MuhaasibTheme {
+                MuhaasibRoot()
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun MuhaasibRoot(
+    sessionViewModel: SessionViewModel = hiltViewModel(),
+    sessionStoreHolder: SessionScopedViewModelStoreHolder = viewModel(),
+    bindings: RootScreenBindings = remember { RootScreenBindings() },
+) {
+    val shellState by sessionViewModel.state.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(Unit) {
+        sessionViewModel.snackbarMessages.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    val session = shellState.session
+    LaunchedEffect(session == null, shellState.sessionGeneration) {
+        if (session == null) {
+            sessionStoreHolder.clear()
+        }
+    }
+
+    if (session == null) {
+        val loginViewModel = bindings.loginViewModel()
+        val loginState by loginViewModel.uiState.collectAsStateWithLifecycle()
+        Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
+            LoginScreen(
+                state = loginState,
+                onServerUrlChanged = loginViewModel::onServerUrlChanged,
+                onApplyServerUrl = loginViewModel::applyServerUrl,
+                onEmailChanged = loginViewModel::onEmailChanged,
+                onPasswordChanged = loginViewModel::onPasswordChanged,
+                onSignIn = loginViewModel::signIn,
+                onRequestEnrollment = loginViewModel::requestEnrollment,
+                cleanupError = shellState.signedOutCleanupError,
+                onRetryCleanup = sessionViewModel::retryPendingCleanup,
+                modifier = Modifier.padding(padding),
+            )
+        }
+        return
+    }
+
+    var currentTab by rememberSaveable(shellState.sessionGeneration) { mutableStateOf(AppTab.POS) }
+    var branchMenuExpanded by remember { mutableStateOf(false) }
+    val parentOwner = LocalViewModelStoreOwner.current
+    val sessionStoreOwner = remember(shellState.sessionGeneration, parentOwner) {
+        sessionStoreHolder.ownerFor(shellState.sessionGeneration, parentOwner)
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    val active = shellState.activeBranch
+                    Text(
+                        text = if (active != null) {
+                            stringResource(R.string.active_shop_label, active.name, active.code)
+                        } else {
+                            stringResource(R.string.app_name)
+                        },
+                    )
+                },
+                actions = {
+                    if (shellState.branches.isNotEmpty()) {
+                        Box {
+                            TextButton(onClick = { branchMenuExpanded = true }) {
+                                Text(stringResource(R.string.select_shop_prompt))
+                            }
+                            DropdownMenu(
+                                expanded = branchMenuExpanded,
+                                onDismissRequest = { branchMenuExpanded = false },
+                            ) {
+                                shellState.branches.forEach { branch ->
+                                    DropdownMenuItem(
+                                        text = { Text("${branch.name} (${branch.code} • ${branch.locationType})") },
+                                        onClick = {
+                                            sessionViewModel.selectBranch(branch.id)
+                                            branchMenuExpanded = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            NavigationBar {
+                AppTab.entries.forEach { tab ->
+                    NavigationBarItem(
+                        selected = currentTab == tab,
+                        onClick = { currentTab = tab },
+                        icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes)) },
+                        label = { Text(stringResource(tab.labelRes)) },
+                    )
+                }
+            }
+        },
+    ) { padding ->
+        Column(modifier = Modifier.padding(padding)) {
+            if (shellState.branchLoadError != null || shellState.branches.isEmpty()) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = shellState.branchLoadError?.message
+                                ?: stringResource(R.string.session_branches_load_error),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = sessionViewModel::refreshProfileAndBranches) {
+                            Text(stringResource(R.string.action_retry))
+                        }
+                    }
+                }
+            }
+            when (currentTab) {
+                AppTab.POS -> {
+                    val vm = bindings.posViewModel(sessionStoreOwner)
+                    val posState by vm.uiState.collectAsStateWithLifecycle()
+                    PosScreen(
+                        state = posState,
+                        onSearchQueryChanged = vm::onSearchQueryChanged,
+                        onSyncCatalogue = vm::syncCatalogue,
+                        onLiveSearch = vm::runLiveServerSearch,
+                        onAddCachedItem = vm::addCachedItemToCart,
+                        onAddLiveItem = vm::addLiveItemToCart,
+                        onUpdateQty = vm::updateLineQty,
+                        onSelectCustomer = vm::selectCustomer,
+                        onCreateQuickCustomer = vm::createQuickCustomer,
+                        onDiscountChanged = vm::onDiscountChanged,
+                        onPaymentModeSelected = vm::onPaymentModeSelected,
+                        onAmountPaidChanged = vm::onAmountPaidChanged,
+                        onSubmitCheckout = vm::submitOnlineCheckout,
+                        onDismissReceipt = vm::dismissReceipt,
+                        onDismissError = vm::dismissError,
+                    )
+                }
+                AppTab.CUSTOMERS -> {
+                    val vm = bindings.customersViewModel(sessionStoreOwner)
+                    val custState by vm.uiState.collectAsStateWithLifecycle()
+                    LaunchedEffect(vm) {
+                        vm.messages.collect { snackbarHostState.showSnackbar(it) }
+                    }
+                    CustomersScreen(
+                        state = custState,
+                        onSearchQueryChanged = vm::onSearchQueryChanged,
+                        onSyncCustomers = vm::syncCustomers,
+                        onCreateCustomer = vm::createCustomer,
+                        onOpenCustomer = vm::openCustomerAccount,
+                        onRecordPayment = vm::recordBillPayment,
+                        onReconcilePendingRetry = vm::reconcilePendingPayment,
+                        onCloseCustomerAccount = vm::closeCustomerAccount,
+                        onDismissPaymentError = vm::dismissPaymentDialogError,
+                        onDismissListRefreshError = vm::dismissListRefreshError,
+                        onDismissCreateError = vm::dismissCreateError,
+                        onDismissError = vm::dismissError,
+                    )
+                }
+                AppTab.SALES -> {
+                    val vm = bindings.salesViewModel(sessionStoreOwner)
+                    val salesState by vm.uiState.collectAsStateWithLifecycle()
+                    LaunchedEffect(vm) {
+                        vm.messages.collect { snackbarHostState.showSnackbar(it) }
+                    }
+                    SalesScreen(
+                        state = salesState,
+                        onSearchQueryChanged = vm::onSearchQueryChanged,
+                        onDueOnlyChanged = vm::onDueOnlyChanged,
+                        onSyncSales = vm::syncSales,
+                        onOpenSale = vm::openSaleDetail,
+                        onRecordPayment = vm::recordPayment,
+                        onReconcilePendingRetry = vm::reconcilePendingPayment,
+                        onCloseSaleDetail = vm::closeSaleDetail,
+                        onDismissPaymentError = vm::dismissPaymentDialogError,
+                        onDismissListRefreshError = vm::dismissListRefreshError,
+                        onDismissError = vm::dismissError,
+                    )
+                }
+                AppTab.INVENTORY -> {
+                    val vm = bindings.inventoryViewModel(sessionStoreOwner)
+                    val invState by vm.uiState.collectAsStateWithLifecycle()
+                    InventoryScreen(
+                        state = invState,
+                        onSearchQueryChanged = vm::onSearchQueryChanged,
+                        onCategorySelected = vm::onCategorySelected,
+                        onSync = vm::sync,
+                        onDismissError = vm::dismissError,
+                    )
+                }
+                AppTab.SETTINGS -> {
+                    val vm = bindings.settingsViewModel(sessionStoreOwner)
+                    val settingsState by vm.uiState.collectAsStateWithLifecycle()
+                    LaunchedEffect(vm) {
+                        vm.messages.collect { snackbarHostState.showSnackbar(it) }
+                    }
+                    SettingsAndDevicesScreen(
+                        state = settingsState,
+                        onSwitchBranch = vm::switchBranch,
+                        onLoadDevices = vm::loadDevices,
+                        onApproveDevice = vm::approveDevice,
+                        onRejectDevice = vm::rejectDevice,
+                        onRevokeDevice = vm::revokeDevice,
+                        onSignOut = sessionViewModel::signOut,
+                        onDismissError = vm::dismissError,
+                    )
+                }
+            }
+        }
+    }
+}

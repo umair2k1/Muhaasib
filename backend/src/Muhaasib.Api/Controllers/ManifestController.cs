@@ -75,7 +75,8 @@ public class ManifestController : ControllerBase
 
     [HttpGet("/api/tenant/public-profile")]
     [AllowAnonymous]
-    public async Task<IActionResult> GetPublicProfile(
+    [ProducesResponseType(typeof(TenantPublicProfileResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<TenantPublicProfileResponse>> GetPublicProfile(
         [FromQuery] Guid? tenantId,
         [FromServices] IAppDbContext db,
         [FromServices] IObjectStorageService storage,
@@ -111,12 +112,16 @@ public class ManifestController : ControllerBase
         var effectiveName = !string.IsNullOrWhiteSpace(branding.ShopName) ? branding.ShopName : tenant.Name;
         var hasLogo = branding.LogoBytes != null && branding.LogoBytes.Length > 0;
 
-        return Ok(new
-        {
-            tenantId = tenant.TenantId,
-            name = effectiveName,
-            subdomain = tenant.Subdomain,
-            logoUrl = hasLogo ? $"/api/tenant/logo.png?size=512&tenantId={tenant.TenantId}" : null
-        });
+        return Ok(new TenantPublicProfileResponse(
+            TenantId: tenant.TenantId,
+            Name: effectiveName,
+            Subdomain: tenant.Subdomain,
+            LogoUrl: hasLogo ? $"/api/tenant/logo.png?size=512&tenantId={tenant.TenantId}" : null));
     }
 }
+
+public record TenantPublicProfileResponse(
+    Guid TenantId,
+    string Name,
+    string Subdomain,
+    string? LogoUrl);

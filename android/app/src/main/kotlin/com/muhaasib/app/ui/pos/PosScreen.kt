@@ -1,0 +1,525 @@
+package com.muhaasib.app.ui.pos
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import com.muhaasib.app.R
+import com.muhaasib.app.data.local.CustomerCacheEntity
+import com.muhaasib.app.ui.components.ApiErrorBanner
+import com.muhaasib.app.ui.components.Formatters
+import com.muhaasib.app.ui.components.SyncFreshnessBar
+
+@Composable
+fun PosScreen(
+    state: PosUiState,
+    onSearchQueryChanged: (String) -> Unit,
+    onSyncCatalogue: () -> Unit,
+    onLiveSearch: () -> Unit,
+    onAddCachedItem: (com.muhaasib.app.data.local.InventoryCacheEntity) -> Unit,
+    onAddLiveItem: (com.muhaasib.app.api.generated.models.PosSearchResultDto) -> Unit,
+    onUpdateQty: (String, Int) -> Unit,
+    onSelectCustomer: (CustomerCacheEntity?) -> Unit,
+    onCreateQuickCustomer: (String, String?) -> Unit,
+    onDiscountChanged: (String) -> Unit,
+    onPaymentModeSelected: (String) -> Unit,
+    onAmountPaidChanged: (String) -> Unit,
+    onSubmitCheckout: () -> Unit,
+    onDismissReceipt: () -> Unit,
+    onDismissError: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var showCustomerPicker by remember { mutableStateOf(false) }
+    var showNewCustomerDialog by remember { mutableStateOf(false) }
+
+    val paymentModes = listOf(
+        "Cash" to stringResource(R.string.pos_payment_cash),
+        "UPI" to stringResource(R.string.pos_payment_upi),
+        "Card" to stringResource(R.string.pos_payment_card),
+        "Credit" to stringResource(R.string.pos_payment_credit),
+    )
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val catalogueMaxHeight = if (maxHeight < 560.dp) {
+            180.dp
+        } else {
+            (maxHeight * 0.42f).coerceIn(180.dp, 360.dp)
+        }
+        val catalogueMinHeight = if (state.cachedCatalogue.isNotEmpty() || state.liveSearchResults.isNotEmpty()) {
+            120.dp
+        } else {
+            0.dp
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SyncFreshnessBar(
+                isOnline = state.isOnline,
+                isSyncing = state.isSyncing,
+                lastSyncedEpochMs = state.catalogueLastSyncedMs,
+                onRefresh = onSyncCatalogue,
+            )
+
+            val activeBranch = state.activeBranch
+            if (activeBranch != null && !activeBranch.maintainsCashBalance) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(R.string.pos_non_shop_warning, activeBranch.name, activeBranch.locationType),
+                        modifier = Modifier.padding(10.dp),
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            } else {
+                Text(
+                    text = stringResource(R.string.pos_cached_catalogue_badge),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            if (state.error != null) {
+                ApiErrorBanner(error = state.error, onDismiss = onDismissError)
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = state.searchQuery,
+                    onValueChange = onSearchQueryChanged,
+                    placeholder = { Text(stringResource(R.string.pos_search_hint)) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(
+                    onClick = onLiveSearch,
+                    enabled = state.isOnline && state.searchQuery.isNotBlank(),
+                ) {
+                    Text(stringResource(R.string.pos_live_search))
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = catalogueMinHeight, max = catalogueMaxHeight),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+            if (state.liveSearchResults.isNotEmpty()) {
+                item {
+                    Text(
+                        text = stringResource(R.string.pos_live_results_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                items(state.liveSearchResults, key = { "live_${it.productId}" }) { item ->
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !state.isSubmittingCheckout) { onAddLiveItem(item) },
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(item.name.orEmpty(), fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = "${item.category.orEmpty()} • ${stringResource(R.string.pos_stock_badge, item.stockQty ?: 0)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            Text(Formatters.currency(item.sellPrice), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            if (state.cachedCatalogue.isEmpty()) {
+                item {
+                    Text(
+                        text = stringResource(R.string.pos_no_items_found),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                }
+            } else {
+                items(state.cachedCatalogue, key = { "${it.branchId}_${it.productId}" }) { item ->
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !state.isSubmittingCheckout) { onAddCachedItem(item) },
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(item.productName, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = "${item.category} • ${stringResource(R.string.pos_stock_badge, item.stockQty)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            Text(Formatters.currency(item.effectiveSellPrice), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.pos_cart_title, state.cart.sumOf { it.qty }),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(
+                            onClick = { showCustomerPicker = true },
+                            enabled = !state.isSubmittingCheckout && !state.isCreatingCustomer,
+                        ) {
+                            Text(state.selectedCustomer?.name ?: stringResource(R.string.pos_customer_walkin))
+                        }
+                        OutlinedButton(
+                            onClick = { showNewCustomerDialog = true },
+                            enabled = !state.isSubmittingCheckout && !state.isCreatingCustomer,
+                        ) {
+                            Text(stringResource(R.string.pos_new_customer))
+                        }
+                    }
+                }
+
+                if (state.cart.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.pos_cart_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 160.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        items(state.cart, key = { it.productId }) { line ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(line.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        text = "${Formatters.currency(line.unitPrice)} × ${line.qty} = ${Formatters.currency(line.lineTotal)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { onUpdateQty(line.productId, -1) },
+                                        enabled = !state.isSubmittingCheckout,
+                                    ) {
+                                        Icon(Icons.Default.Remove, contentDescription = null)
+                                    }
+                                    Text("${line.qty}", fontWeight = FontWeight.SemiBold)
+                                    IconButton(
+                                        onClick = { onUpdateQty(line.productId, 1) },
+                                        enabled = !state.isSubmittingCheckout,
+                                    ) {
+                                        Icon(Icons.Default.Add, contentDescription = null)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = state.invoiceDiscountText,
+                            onValueChange = onDiscountChanged,
+                            enabled = !state.isSubmittingCheckout,
+                            label = { Text(stringResource(R.string.pos_discount_label)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (state.paymentMode != "Credit") {
+                            OutlinedTextField(
+                                value = state.amountPaidText,
+                                onValueChange = onAmountPaidChanged,
+                                enabled = !state.isSubmittingCheckout,
+                                label = { Text(stringResource(R.string.pos_amount_paid_label)) },
+                                placeholder = { Text("0.00") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(paymentModes) { (mode, label) ->
+                            FilterChip(
+                                selected = state.paymentMode == mode,
+                                enabled = !state.isSubmittingCheckout,
+                                onClick = { onPaymentModeSelected(mode) },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.pos_cart_subtotal, Formatters.currency(state.subtotal)),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(
+                            text = stringResource(R.string.pos_cart_net_total, Formatters.currency(state.estimatedNetTotal)),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+
+                    val canBillOnBranch = activeBranch?.maintainsCashBalance == true
+                    if (!state.isOnline) {
+                        Text(
+                            text = stringResource(R.string.pos_offline_checkout_blocked),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+
+                    Button(
+                        onClick = onSubmitCheckout,
+                        enabled = state.isOnline && canBillOnBranch && !state.isSubmittingCheckout && !state.isCreatingCustomer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.pos_complete_sale, Formatters.currency(state.estimatedNetTotal)))
+                    }
+                }
+            }
+        }
+    }
+    }
+
+    if (showCustomerPicker) {
+        AlertDialog(
+            onDismissRequest = { showCustomerPicker = false },
+            title = { Text(stringResource(R.string.pos_customer_picker_title)) },
+            text = {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        TextButton(
+                            onClick = {
+                                onSelectCustomer(null)
+                                showCustomerPicker = false
+                            },
+                        ) {
+                            Text(stringResource(R.string.pos_customer_walkin))
+                        }
+                    }
+                    items(state.customers, key = { it.id }) { cust ->
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onSelectCustomer(cust)
+                                    showCustomerPicker = false
+                                },
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(cust.name, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = "${cust.phone.orEmpty()} • ${stringResource(R.string.customer_due_label, Formatters.currency(cust.currentCreditBalance))}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCustomerPicker = false }) {
+                    Text(stringResource(R.string.action_close))
+                }
+            },
+        )
+    }
+
+    if (showNewCustomerDialog) {
+        NewCustomerDialog(
+            includeGstin = false,
+            onDismiss = { showNewCustomerDialog = false },
+            onSave = { name, phone, _ ->
+                onCreateQuickCustomer(name, phone)
+                showNewCustomerDialog = false
+            },
+        )
+    }
+
+    val receipt = state.receipt
+    if (receipt != null) {
+        AlertDialog(
+            onDismissRequest = onDismissReceipt,
+            title = { Text(stringResource(R.string.pos_receipt_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(R.string.pos_receipt_invoice, receipt.invoiceNumber.orEmpty()), fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.pos_receipt_total, Formatters.currency(receipt.grandTotal)))
+                    Text(stringResource(R.string.pos_receipt_paid, Formatters.currency(receipt.amountPaid)))
+                    Text(stringResource(R.string.pos_receipt_balance, Formatters.currency(receipt.balance)))
+                }
+            },
+            confirmButton = {
+                Button(onClick = onDismissReceipt) {
+                    Text(stringResource(R.string.action_close))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+fun NewCustomerDialog(
+    includeGstin: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (name: String, phone: String?, gstin: String?) -> Unit,
+) {
+    var name by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var gstin by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .padding(horizontal = 24.dp)
+            .widthIn(max = 420.dp)
+            .fillMaxWidth(),
+        title = { Text(stringResource(R.string.customers_add_button)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(stringResource(R.string.customer_name_label)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = phone,
+                    onValueChange = { phone = it },
+                    label = { Text(stringResource(R.string.customer_phone_label)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (includeGstin) {
+                    OutlinedTextField(
+                        value = gstin,
+                        onValueChange = { gstin = it },
+                        label = { Text(stringResource(R.string.customer_gstin_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(name, phone, gstin) },
+                enabled = name.isNotBlank(),
+            ) {
+                Text(stringResource(R.string.action_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
+}

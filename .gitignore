@@ -33,3 +33,15 @@ skills-lock.json
 .seed-tenant-id
 playwright-report/
 test-results/
+
+# Android / Gradle
+android/.gradle/
+android/build/
+android/*/build/
+android/local.properties
+android/.idea/
+*.apk
+*.aab
+*.ap_
+*.jks
+*.keystore

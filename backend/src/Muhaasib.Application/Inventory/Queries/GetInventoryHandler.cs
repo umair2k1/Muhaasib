@@ -74,6 +74,7 @@ public class GetInventoryHandler : IRequestHandler<GetInventoryQuery, PagedResul
         var rawItems = await query
             .OrderBy(x => x.ProductName)
             .ThenBy(x => x.BranchId)
+            .ThenBy(x => x.ProductId)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(ct);

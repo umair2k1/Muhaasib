@@ -38,6 +38,13 @@ public class RecordPaymentHandler : IRequestHandler<RecordPaymentCommand, Record
 
     public async Task<RecordPaymentResult> Handle(RecordPaymentCommand request, CancellationToken ct)
     {
+        if (_clientContext?.HasOversizedOperationId == true)
+        {
+            throw new DomainValidationException(
+                "invalid_operation_id",
+                $"X-Operation-Id must not exceed {RequestAttribution.MaxAttributionLength} characters.");
+        }
+
         var sale = await _db.Set<Sale>().FirstOrDefaultAsync(s => s.Id == request.SaleId, ct)
             ?? throw new DomainValidationException("sale_not_found", "Sale not found.");
 
@@ -56,7 +63,41 @@ public class RecordPaymentHandler : IRequestHandler<RecordPaymentCommand, Record
 
         var paymentDate = _clock.BusinessDate;
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
-        var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext) ?? request.IdempotencyKey;
+        var idempotencyKey = RequestAttribution.Normalize(request.IdempotencyKey);
+        var operationId = RequestAttribution.Normalize(
+            RequestAttribution.ResolveOperationId(_operationContext, _clientContext) ?? request.IdempotencyKey);
+        if (operationId is not null || idempotencyKey is not null)
+        {
+            if (operationId is not null)
+            {
+                var scope = $"sales.payment:{sale.Id}";
+                var abortedByOp = await _db.Set<Muhaasib.Domain.Platform.IdempotencyRecord>()
+                    .AsNoTracking()
+                    .AnyAsync(r => r.TenantId == _scope.TenantId
+                        && r.UserId == _scope.UserId
+                        && r.Endpoint == scope
+                        && r.RequestHash == "__ABORTED__"
+                        && r.OperationId == operationId, ct);
+                if (abortedByOp)
+                {
+                    throw new DomainException(
+                        "idempotency_key_reuse",
+                        "This payment operation was previously aborted during reconciliation and cannot be recorded.");
+                }
+            }
+
+            var alreadyRecorded = await _db.Set<CustomerPayment>()
+                .AsNoTracking()
+                .AnyAsync(p => p.SaleId == sale.Id && (
+                    (operationId != null && p.OperationId == operationId) ||
+                    (idempotencyKey != null && p.ReceivedBy == _scope.UserId && p.IdempotencyKey == idempotencyKey)), ct);
+            if (alreadyRecorded)
+            {
+                throw new DomainValidationException(
+                    "duplicate_payment_operation",
+                    "This payment operation has already been recorded for this sale. Refresh sale details to view current balance.");
+            }
+        }
         var payment = CustomerPayment.Create(
             _scope.TenantId,
             sale.Id,
@@ -66,7 +107,8 @@ public class RecordPaymentHandler : IRequestHandler<RecordPaymentCommand, Record
             _scope.UserId,
             _clock.UtcNow,
             deviceId,
-            operationId);
+            operationId,
+            idempotencyKey);
 
         await _db.Set<CustomerPayment>().AddAsync(payment, ct);
 

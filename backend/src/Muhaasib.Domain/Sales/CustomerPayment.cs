@@ -14,12 +14,13 @@ public class CustomerPayment
     public DateTimeOffset CreatedAt { get; private set; }
     public string? DeviceId { get; private set; }
     public string? OperationId { get; private set; }
+    public string? IdempotencyKey { get; private set; }
 
     private CustomerPayment() { }
 
     public static CustomerPayment Create(Guid tenantId, Guid saleId, decimal amount,
         string paymentMode, DateOnly paymentDate, Guid receivedBy, DateTimeOffset? createdAt = null,
-        string? deviceId = null, string? operationId = null)
+        string? deviceId = null, string? operationId = null, string? idempotencyKey = null)
     {
         if (amount <= 0) throw new DomainValidationException("invalid_payment_amount", "Payment amount must be positive.");
         if (!Sales.PaymentMode.All.Contains(paymentMode))
@@ -35,7 +36,8 @@ public class CustomerPayment
             ReceivedBy = receivedBy,
             CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow(),
             DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
-            OperationId = Common.AttributionNormalizer.Normalize(operationId)
+            OperationId = Common.AttributionNormalizer.Normalize(operationId),
+            IdempotencyKey = Common.AttributionNormalizer.Normalize(idempotencyKey)
         };
     }
 
@@ -51,7 +53,7 @@ public class CustomerPayment
     public static CustomerPayment Rehydrate(
         Guid id, Guid tenantId, Guid saleId, decimal amount,
         string paymentMode, DateOnly paymentDate, Guid receivedBy, DateTimeOffset createdAt,
-        string? deviceId = null, string? operationId = null)
+        string? deviceId = null, string? operationId = null, string? idempotencyKey = null)
     {
         return new CustomerPayment
         {
@@ -64,7 +66,8 @@ public class CustomerPayment
             ReceivedBy = receivedBy,
             CreatedAt = createdAt,
             DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
-            OperationId = Common.AttributionNormalizer.Normalize(operationId)
+            OperationId = Common.AttributionNormalizer.Normalize(operationId),
+            IdempotencyKey = Common.AttributionNormalizer.Normalize(idempotencyKey)
         };
     }
 }

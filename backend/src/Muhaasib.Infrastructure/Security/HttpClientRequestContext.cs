@@ -17,6 +17,7 @@ public sealed class HttpClientRequestContext : IClientRequestContext
     public string? DeviceId { get; }
     public bool IsOfflineSync { get; }
     public string? OperationId { get; }
+    public bool HasOversizedOperationId { get; }
     public string? AppVersion { get; }
     public string? SyncState { get; }
     public int? RetryCount { get; }
@@ -30,6 +31,7 @@ public sealed class HttpClientRequestContext : IClientRequestContext
         }
 
         DeviceId = ReadBoundedHeader(headers, DeviceIdHeader, 128);
+        HasOversizedOperationId = IsHeaderOversized(headers, OperationIdHeader, RequestAttribution.MaxAttributionLength);
         OperationId = ReadBoundedHeader(headers, OperationIdHeader, 128)
             ?? ReadBoundedHeader(headers, IdempotencyKeyHeader, 128);
         AppVersion = ReadBoundedHeader(headers, AppVersionHeader, 64);
@@ -74,4 +76,7 @@ public sealed class HttpClientRequestContext : IClientRequestContext
 
         return trimmed.Length <= maxLen ? trimmed : trimmed[..maxLen];
     }
+
+    private static bool IsHeaderOversized(IHeaderDictionary headers, string name, int maxLen) =>
+        headers.TryGetValue(name, out var raw) && raw.ToString().Trim().Length > maxLen;
 }

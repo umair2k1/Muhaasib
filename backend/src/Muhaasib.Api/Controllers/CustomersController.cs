@@ -35,12 +35,13 @@ public class CustomersController : ControllerBase
     }
 
     [HttpPost]
-    public async Task<ActionResult<Guid>> CreateCustomer(
+    [ProducesResponseType(typeof(CreatedIdResponse), StatusCodes.Status201Created)]
+    public async Task<ActionResult<CreatedIdResponse>> CreateCustomer(
         [FromBody] CreateCustomerCommand command,
         CancellationToken ct)
     {
         var id = await _mediator.Send(command, ct);
-        return CreatedAtAction(nameof(GetCustomerById), new { id }, new { id });
+        return CreatedAtAction(nameof(GetCustomerById), new { id }, new CreatedIdResponse(id));
     }
 
     [HttpGet("{id:guid}")]

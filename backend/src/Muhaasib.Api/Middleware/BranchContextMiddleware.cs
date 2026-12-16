@@ -7,6 +7,11 @@ using Muhaasib.Infrastructure.Security;
 
 namespace Muhaasib.Api.Middleware;
 
+[AttributeUsage(AttributeTargets.Method | AttributeTargets.Class)]
+public sealed class AllowNullBranchContextAttribute : Attribute
+{
+}
+
 public class BranchContextMiddleware
 {
     public const string HeaderName = "X-Branch-Id";
@@ -47,7 +52,8 @@ public class BranchContextMiddleware
             branchId = defaultBranch;
         }
 
-        if (branchId is null && isMutation)
+        var allowsNullBranch = context.GetEndpoint()?.Metadata.GetMetadata<AllowNullBranchContextAttribute>() is not null;
+        if (branchId is null && isMutation && !allowsNullBranch)
             throw new DomainException("branch_context_required",
                 "This operation requires an X-Branch-Id header (no default branch could be determined).");
 

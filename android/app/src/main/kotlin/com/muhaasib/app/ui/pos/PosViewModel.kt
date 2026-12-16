@@ -1,0 +1,515 @@
+package com.muhaasib.app.ui.pos
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.muhaasib.app.api.generated.models.CheckoutResult
+import com.muhaasib.app.api.generated.models.PosSearchResultDto
+import com.muhaasib.app.core.network.ApiError
+import com.muhaasib.app.core.network.AppResult
+import com.muhaasib.app.core.network.ClockProvider
+import com.muhaasib.app.core.network.NetworkMonitor
+import com.muhaasib.app.data.local.BranchEntity
+import com.muhaasib.app.data.local.CustomerCacheEntity
+import com.muhaasib.app.data.local.InventoryCacheEntity
+import com.muhaasib.app.data.repository.AuthRepository
+import com.muhaasib.app.data.repository.CartItemInput
+import com.muhaasib.app.data.repository.CatalogueAndInventoryRepository
+import com.muhaasib.app.data.repository.CustomerRepository
+import com.muhaasib.app.data.repository.PaymentInput
+import com.muhaasib.app.data.repository.PosAndSalesRepository
+import com.muhaasib.app.ui.components.parseBoundedNonNegativeMoney
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.util.UUID
+import javax.inject.Inject
+
+data class PosCartLine(
+    val productId: String,
+    val name: String,
+    val unitPrice: BigDecimal,
+    val gstRate: BigDecimal,
+    val qty: Int,
+    val cachedStockQty: Int,
+) {
+    val lineTotal: BigDecimal
+        get() = unitPrice.multiply(BigDecimal(qty)).setScale(2, RoundingMode.HALF_UP)
+}
+
+data class PosUiState(
+    val activeBranch: BranchEntity? = null,
+    val isOnline: Boolean = true,
+    val isSyncing: Boolean = false,
+    val isCreatingCustomer: Boolean = false,
+    val isSubmittingCheckout: Boolean = false,
+    val searchQuery: String = "",
+    val cachedCatalogue: List<InventoryCacheEntity> = emptyList(),
+    val liveSearchResults: List<PosSearchResultDto> = emptyList(),
+    val catalogueLastSyncedMs: Long? = null,
+    val cart: List<PosCartLine> = emptyList(),
+    val selectedCustomer: CustomerCacheEntity? = null,
+    val customers: List<CustomerCacheEntity> = emptyList(),
+    val invoiceDiscountText: String = "0",
+    val paymentMode: String = "Cash",
+    val amountPaidText: String = "",
+    val receipt: CheckoutResult? = null,
+    val error: ApiError? = null,
+) {
+    val subtotal: BigDecimal
+        get() = cart.fold(BigDecimal.ZERO) { acc, line -> acc.add(line.lineTotal) }
+            .setScale(2, RoundingMode.HALF_UP)
+
+    val discount: BigDecimal
+        get() = parseBoundedNonNegativeMoney(invoiceDiscountText) ?: BigDecimal.ZERO
+
+    val estimatedNetTotal: BigDecimal
+        get() = subtotal.subtract(discount).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class PosViewModel @Inject constructor(
+    private val authRepository: AuthRepository,
+    private val catalogueRepository: CatalogueAndInventoryRepository,
+    private val customerRepository: CustomerRepository,
+    private val posAndSalesRepository: PosAndSalesRepository,
+    private val clock: ClockProvider,
+    networkMonitor: NetworkMonitor,
+) : ViewModel() {
+
+    private val searchQuery = MutableStateFlow("")
+    private val mutableState = MutableStateFlow(MutablePosData())
+    private var pendingCheckoutOperationId: String = UUID.randomUUID().toString()
+    private var pendingCheckoutFingerprint: CheckoutPayloadFingerprint? = null
+
+    private data class CheckoutPayloadFingerprint(
+        val branchId: String,
+        val lines: List<CartItemInput>,
+        val customerId: String?,
+        val walkInCustomerName: String?,
+        val discount: BigDecimal,
+        val payments: List<Pair<String, BigDecimal>>,
+    )
+
+    private data class MutablePosData(
+        val isSyncing: Boolean = false,
+        val isCreatingCustomer: Boolean = false,
+        val isSubmittingCheckout: Boolean = false,
+        val liveSearchResults: List<PosSearchResultDto> = emptyList(),
+        val cart: List<PosCartLine> = emptyList(),
+        val selectedCustomer: CustomerCacheEntity? = null,
+        val invoiceDiscountText: String = "0",
+        val paymentMode: String = "Cash",
+        val amountPaidText: String = "",
+        val receipt: CheckoutResult? = null,
+        val error: ApiError? = null,
+    )
+
+    private val branchSessionFlow = combine(
+        authRepository.session,
+        authRepository.observeBranches(),
+    ) { session, branches ->
+        AuthRepository.resolveDisplayedActiveBranch(session, branches)
+    }
+
+    private val cachedCatalogueFlow = combine(branchSessionFlow, searchQuery) { branch, q ->
+        branch to q
+    }.flatMapLatest { (branch, q) ->
+        if (branch == null) flowOf(emptyList())
+        else catalogueRepository.observeBranchInventory(branch.id, category = null, query = q)
+    }
+
+    private val syncMetaFlow = branchSessionFlow.flatMapLatest { branch ->
+        if (branch == null) flowOf(null)
+        else catalogueRepository.observeInventorySync(branch.id)
+    }
+
+    private val customersFlow = customerRepository.observeCustomers("")
+
+    val uiState: StateFlow<PosUiState> = combine(
+        branchSessionFlow,
+        networkMonitor.isOnline,
+        searchQuery,
+        cachedCatalogueFlow,
+        syncMetaFlow,
+        customersFlow,
+        mutableState,
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val branch = values[0] as BranchEntity?
+        val isOnline = values[1] as Boolean
+        val query = values[2] as String
+        @Suppress("UNCHECKED_CAST")
+        val catalogue = values[3] as List<InventoryCacheEntity>
+        val syncMeta = values[4] as com.muhaasib.app.data.local.SyncMetadataEntity?
+        @Suppress("UNCHECKED_CAST")
+        val customers = values[5] as List<CustomerCacheEntity>
+        val local = values[6] as MutablePosData
+
+        PosUiState(
+            activeBranch = branch,
+            isOnline = isOnline,
+            isSyncing = local.isSyncing,
+            isCreatingCustomer = local.isCreatingCustomer,
+            isSubmittingCheckout = local.isSubmittingCheckout,
+            searchQuery = query,
+            cachedCatalogue = catalogue,
+            liveSearchResults = local.liveSearchResults,
+            catalogueLastSyncedMs = syncMeta?.lastSyncedAtEpochMs,
+            cart = local.cart,
+            selectedCustomer = local.selectedCustomer,
+            customers = customers,
+            invoiceDiscountText = local.invoiceDiscountText,
+            paymentMode = local.paymentMode,
+            amountPaidText = local.amountPaidText,
+            receipt = local.receipt,
+            error = local.error,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PosUiState())
+
+    init {
+        viewModelScope.launch {
+            branchSessionFlow.collect { branch ->
+                if (branch != null) {
+                    syncCatalogueAndCustomers(branch.id)
+                }
+            }
+        }
+    }
+
+    fun onSearchQueryChanged(query: String) {
+        searchQuery.value = query
+        if (query.isBlank()) {
+            mutableState.update { it.copy(liveSearchResults = emptyList()) }
+        }
+    }
+
+    fun syncCatalogue() {
+        val branchId = uiState.value.activeBranch?.id ?: return
+        viewModelScope.launch {
+            syncCatalogueAndCustomers(branchId)
+        }
+    }
+
+    private suspend fun syncCatalogueAndCustomers(branchId: String) {
+        mutableState.update { it.copy(isSyncing = true, error = null) }
+        val invRes = catalogueRepository.syncBranchInventory(branchId)
+        catalogueRepository.syncProducts()
+        customerRepository.syncCustomers()
+        mutableState.update {
+            it.copy(
+                isSyncing = false,
+                error = (invRes as? AppResult.Failure)?.error,
+            )
+        }
+    }
+
+    fun runLiveServerSearch() {
+        if (uiState.value.activeBranch == null) {
+            mutableState.update {
+                it.copy(error = ApiError(code = "branch_context_required", message = "Select an active shop before searching."))
+            }
+            return
+        }
+        val q = searchQuery.value.trim()
+        if (q.isEmpty()) return
+        viewModelScope.launch {
+            mutableState.update { it.copy(isSyncing = true, error = null) }
+            when (val res = catalogueRepository.searchLivePos(q)) {
+                is AppResult.Success -> mutableState.update {
+                    it.copy(isSyncing = false, liveSearchResults = res.value)
+                }
+                is AppResult.Failure -> mutableState.update {
+                    it.copy(isSyncing = false, error = res.error)
+                }
+            }
+        }
+    }
+
+    fun addCachedItemToCart(item: InventoryCacheEntity) {
+        addToCart(
+            productId = item.productId,
+            name = item.productName,
+            price = item.effectiveSellPrice,
+            gstRate = item.gstRate,
+            stockQty = item.stockQty,
+        )
+    }
+
+    fun addLiveItemToCart(item: PosSearchResultDto) {
+        val id = item.productId ?: return
+        addToCart(
+            productId = id,
+            name = item.name.orEmpty(),
+            price = item.sellPrice ?: BigDecimal.ZERO,
+            gstRate = item.gstRate ?: BigDecimal.ZERO,
+            stockQty = item.stockQty ?: 0,
+        )
+    }
+
+    private fun addToCart(
+        productId: String,
+        name: String,
+        price: BigDecimal,
+        gstRate: BigDecimal,
+        stockQty: Int,
+    ) {
+        if (mutableState.value.isSubmittingCheckout) return
+        mutableState.update { current ->
+            if (current.isSubmittingCheckout) return@update current
+            val existing = current.cart.firstOrNull { it.productId == productId }
+            val nextCart = if (existing != null) {
+                current.cart.map { line ->
+                    if (line.productId == productId) line.copy(qty = line.qty + 1) else line
+                }
+            } else {
+                current.cart + PosCartLine(
+                    productId = productId,
+                    name = name,
+                    unitPrice = price,
+                    gstRate = gstRate,
+                    qty = 1,
+                    cachedStockQty = stockQty,
+                )
+            }
+            current.copy(cart = nextCart, error = null)
+        }
+    }
+
+    fun updateLineQty(productId: String, delta: Int) {
+        val current = mutableState.value
+        if (current.isSubmittingCheckout) return
+        if (current.cart.none { it.productId == productId } || delta == 0) return
+        mutableState.update { state ->
+            if (state.isSubmittingCheckout) return@update state
+            val nextCart = state.cart.mapNotNull { line ->
+                if (line.productId != productId) return@mapNotNull line
+                val nextQty = line.qty + delta
+                if (nextQty <= 0) null else line.copy(qty = nextQty)
+            }
+            state.copy(cart = nextCart)
+        }
+    }
+
+    fun selectCustomer(customer: CustomerCacheEntity?) {
+        val current = mutableState.value
+        if (current.isSubmittingCheckout || current.isCreatingCustomer || current.selectedCustomer?.id == customer?.id) return
+        mutableState.update { it.copy(selectedCustomer = customer) }
+    }
+
+    fun createQuickCustomer(name: String, phone: String?) {
+        val currentBefore = mutableState.value
+        if (name.isBlank() || currentBefore.isSubmittingCheckout || currentBefore.isCreatingCustomer) return
+        viewModelScope.launch {
+            mutableState.update { it.copy(isSyncing = true, isCreatingCustomer = true, error = null) }
+            when (val res = customerRepository.createCustomer(name, phone, gstin = null)) {
+                is AppResult.Success -> {
+                    val createdId = res.value.created.id
+                    val matched = uiState.value.customers.firstOrNull { it.id == createdId }
+                        ?: CustomerCacheEntity(
+                            id = createdId ?: "",
+                            name = name.trim(),
+                            phone = phone?.trim(),
+                            totalPurchases = BigDecimal.ZERO,
+                            currentCreditBalance = BigDecimal.ZERO,
+                            lastSyncedAtEpochMs = clock.nowEpochMs(),
+                        )
+                    mutableState.update { current ->
+                        if (current.isSubmittingCheckout) {
+                            current.copy(isSyncing = false, isCreatingCustomer = false, error = res.value.refreshError)
+                        } else {
+                            current.copy(
+                                isSyncing = false,
+                                isCreatingCustomer = false,
+                                selectedCustomer = matched,
+                                error = res.value.refreshError,
+                            )
+                        }
+                    }
+                }
+                is AppResult.Failure -> {
+                    mutableState.update { it.copy(isSyncing = false, isCreatingCustomer = false, error = res.error) }
+                }
+            }
+        }
+    }
+
+    fun onDiscountChanged(value: String) {
+        val current = mutableState.value
+        if (current.isSubmittingCheckout || current.invoiceDiscountText == value) return
+        mutableState.update { it.copy(invoiceDiscountText = value, error = null) }
+    }
+
+    fun onPaymentModeSelected(mode: String) {
+        val current = mutableState.value
+        if (current.isSubmittingCheckout || current.paymentMode == mode) return
+        mutableState.update { it.copy(paymentMode = mode, error = null) }
+    }
+
+    fun onAmountPaidChanged(value: String) {
+        val current = mutableState.value
+        if (current.isSubmittingCheckout || current.amountPaidText == value) return
+        mutableState.update { it.copy(amountPaidText = value, error = null) }
+    }
+
+    fun submitOnlineCheckout() {
+        val draft = mutableState.value
+        if (draft.isSubmittingCheckout) return
+        if (draft.isCreatingCustomer) {
+            mutableState.update {
+                it.copy(
+                    error = ApiError(
+                        code = "customer_creation_in_progress",
+                        message = "Wait for new customer creation to finish before completing sale.",
+                    ),
+                )
+            }
+            return
+        }
+        val branch = uiState.value.activeBranch
+        if (branch == null) {
+            mutableState.update {
+                it.copy(error = ApiError(code = "branch_context_required", message = "Select an active shop before billing."))
+            }
+            return
+        }
+        if (!branch.maintainsCashBalance) {
+            mutableState.update {
+                it.copy(
+                    error = ApiError(
+                        code = "non_shop_location_not_allowed",
+                        message = "Location '${branch.name}' does not support POS checkout. Switch to a Shop.",
+                    ),
+                )
+            }
+            return
+        }
+        if (draft.cart.isEmpty()) return
+
+        val rawDiscount = draft.invoiceDiscountText.trim()
+        val discount = if (rawDiscount.isEmpty()) {
+            BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+        } else {
+            parseBoundedNonNegativeMoney(rawDiscount) ?: run {
+                mutableState.update {
+                    it.copy(error = ApiError(code = "validation_error", message = "Enter a valid non-negative invoice discount."))
+                }
+                return
+            }
+        }
+
+        val subtotal = draft.cart.fold(BigDecimal.ZERO) { acc, line -> acc.add(line.lineTotal) }
+            .setScale(2, RoundingMode.HALF_UP)
+        val netEstimate = subtotal.subtract(discount).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
+        val paidAmount = if (draft.paymentMode == "Credit") {
+            BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+        } else {
+            val rawPaid = draft.amountPaidText.trim()
+            if (rawPaid.isEmpty()) {
+                mutableState.update {
+                    it.copy(
+                        error = ApiError(
+                            code = "validation_error",
+                            message = "Enter the received payment amount, or select Credit.",
+                        ),
+                    )
+                }
+                return
+            } else {
+                parseBoundedNonNegativeMoney(rawPaid) ?: run {
+                    mutableState.update {
+                        it.copy(error = ApiError(code = "validation_error", message = "Enter a valid non-negative payment amount."))
+                    }
+                    return
+                }
+            }
+        }
+
+        // Send only amounts actually received; unpaid balances remain due without adding a Credit payment row.
+        val payments = if (draft.paymentMode != "Credit" && paidAmount > BigDecimal.ZERO) {
+            listOf(PaymentInput(paymentMode = draft.paymentMode, amount = paidAmount))
+        } else {
+            emptyList()
+        }
+
+        val submittedBranchId = branch.id
+        val linesToSend = draft.cart.map { CartItemInput(productId = it.productId, qty = it.qty) }
+        val submittedCustomerId = draft.selectedCustomer?.id
+        val walkInCustomerName = if (submittedCustomerId == null) "Walk-in Customer" else null
+        val fingerprint = CheckoutPayloadFingerprint(
+            branchId = submittedBranchId,
+            lines = linesToSend,
+            customerId = submittedCustomerId,
+            walkInCustomerName = walkInCustomerName,
+            discount = discount,
+            payments = payments.map { it.paymentMode to it.amount },
+        )
+        val operationId = if (pendingCheckoutFingerprint == fingerprint) {
+            pendingCheckoutOperationId
+        } else {
+            UUID.randomUUID().toString().also { generated ->
+                pendingCheckoutFingerprint = fingerprint
+                pendingCheckoutOperationId = generated
+            }
+        }
+        val submittedGeneration = authRepository.sessionGeneration.value
+        mutableState.update { it.copy(isSubmittingCheckout = true, error = null) }
+
+        viewModelScope.launch {
+            val result = posAndSalesRepository.checkoutOnline(
+                idempotencyKey = operationId,
+                lines = linesToSend,
+                customerId = submittedCustomerId,
+                walkInCustomerName = walkInCustomerName,
+                invoiceDiscount = discount,
+                payments = payments,
+                description = null,
+                branchId = submittedBranchId,
+                expectedGeneration = submittedGeneration,
+            )
+            when (result) {
+                is AppResult.Success -> {
+                    pendingCheckoutFingerprint = null
+                    pendingCheckoutOperationId = UUID.randomUUID().toString()
+                    mutableState.update {
+                        it.copy(
+                            isSubmittingCheckout = false,
+                            cart = emptyList(),
+                            invoiceDiscountText = "0",
+                            amountPaidText = "",
+                            receipt = result.value,
+                            error = null,
+                        )
+                    }
+                    catalogueRepository.syncBranchInventory(submittedBranchId)
+                    posAndSalesRepository.syncSalesForBranch(submittedBranchId)
+                    if (submittedCustomerId != null) {
+                        customerRepository.syncCustomers()
+                    }
+                }
+                is AppResult.Failure -> {
+                    // Keep pendingCheckoutOperationId stable so user retry is idempotent.
+                    mutableState.update { it.copy(isSubmittingCheckout = false, error = result.error) }
+                }
+            }
+        }
+    }
+
+    fun dismissReceipt() {
+        mutableState.update { it.copy(receipt = null) }
+    }
+
+    fun dismissError() {
+        mutableState.update { it.copy(error = null) }
+    }
+}

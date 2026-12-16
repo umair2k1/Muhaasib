@@ -38,7 +38,7 @@ public class IdempotencyKeyPurgeJob
                 {
                     var scopedDb = sp.GetRequiredService<MuhaasibDbContext>();
                     await scopedDb.Database.ExecuteSqlInterpolatedAsync(
-                        $"DELETE FROM idempotency_keys WHERE tenant_id = {tenantId} AND created_at < {cutoff}", token);
+                        $"DELETE FROM idempotency_keys WHERE tenant_id = {tenantId} AND created_at < {cutoff} AND request_hash <> '__ABORTED__'", token);
                 }, ct);
             }
             catch (Exception ex)

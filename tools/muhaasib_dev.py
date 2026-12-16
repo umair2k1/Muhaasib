@@ -123,11 +123,41 @@ def podman_socket_uri() -> Optional[str]:
     return None
 
 
+def detect_jdk_home(home: Optional[Path] = None) -> Optional[str]:
+    """Return a JDK 17/21 home containing javac when JAVA_HOME is missing or points to a JRE."""
+    user_home = home or Path.home()
+    jdks_dir = user_home / ".jdks"
+    if jdks_dir.is_dir():
+        candidates = sorted((p for p in jdks_dir.iterdir() if p.is_dir()), key=lambda p: p.name, reverse=True)
+        for major in ("21", "17"):
+            pattern = re.compile(rf"^(?:[A-Za-z]+[-_])*{major}(?:[.+_-]|$)")
+            for candidate in candidates:
+                if pattern.match(candidate.name) and (
+                    (candidate / "bin" / "javac").is_file() or (candidate / "bin" / "javac.exe").is_file()
+                ):
+                    return str(candidate)
+    return None
+
+
 def build_env(extra: Optional[Dict[str, str]] = None) -> Dict[str, str]:
-    """Return environment with ~/.dotnet, ~/.local/bin, and Podman Testcontainers vars configured."""
+    """Return environment with ~/.dotnet, ~/.local/bin, JDK/Android SDK, and Podman vars configured."""
     env = os.environ.copy()
     home = Path.home()
     prepend_dirs = [str(home / ".dotnet"), str(home / ".local" / "bin")]
+
+    java_home = env.get("JAVA_HOME")
+    has_javac = bool(java_home and ((Path(java_home) / "bin" / "javac").is_file() or (Path(java_home) / "bin" / "javac.exe").is_file()))
+    if not has_javac:
+        detected_jdk = detect_jdk_home(home)
+        if detected_jdk:
+            env["JAVA_HOME"] = detected_jdk
+            prepend_dirs.append(str(Path(detected_jdk) / "bin"))
+
+    if not env.get("ANDROID_HOME") and not env.get("ANDROID_SDK_ROOT"):
+        android_sdk = home / "Android" / "Sdk"
+        if android_sdk.is_dir():
+            env["ANDROID_HOME"] = str(android_sdk)
+
     current_path = env.get("PATH", "")
     path_parts = [p for p in current_path.split(os.pathsep) if p]
     for d in reversed(prepend_dirs):
@@ -660,6 +690,21 @@ def parse_playwright_summary(output: str) -> str:
     """Extract scenario count from Playwright test output."""
     m = re.search(r"(\d+\s+(?:passed|failed)[^\n]*)", output)
     return m.group(1).strip() if m else "completed"
+
+
+def parse_gradle_summary(output: str) -> str:
+    """Extract exact pass/fail/skip/total counts from Gradle test output."""
+    matches = re.findall(
+        r"Gradle Test Summary:\s*passed=(\d+),\s*failed=(\d+),\s*skipped=(\d+),\s*total=(\d+)",
+        output,
+    )
+    if matches:
+        passed = sum(int(m[0]) for m in matches)
+        failed = sum(int(m[1]) for m in matches)
+        skipped = sum(int(m[2]) for m in matches)
+        total = sum(int(m[3]) for m in matches)
+        return f"passed={passed}, failed={failed}, skipped={skipped}, total={total}"
+    return "completed"
 
 
 @functools.lru_cache(maxsize=1)
@@ -1357,6 +1402,7 @@ def cmd_verify(
                 "Android Unit Tests & Lint",
                 ["./gradlew", "testDebugUnitTest", "lint"],
                 cwd=ROOT / "android",
+                parser=parse_gradle_summary,
             )
         )
 

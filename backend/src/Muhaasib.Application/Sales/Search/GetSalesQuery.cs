@@ -23,7 +23,8 @@ public record GetSalesQuery(
     string SortBy = "SaleDate",
     string SortDirection = "desc",
     int Page = 1,
-    int PageSize = 50
+    int PageSize = 50,
+    Guid? BranchId = null
 ) : IRequest<PagedResult<SaleSummaryDto>>, IReportingRequest;
 
 public record SaleSummaryDto(
@@ -36,7 +37,8 @@ public record SaleSummaryDto(
     decimal Balance,
     string Status,
     string InvoiceType,
-    string? PaymentMode
+    string? PaymentMode,
+    Guid BranchId = default
 );
 
 public class GetSalesHandler : IRequestHandler<GetSalesQuery, PagedResult<SaleSummaryDto>>
@@ -69,6 +71,11 @@ public class GetSalesHandler : IRequestHandler<GetSalesQuery, PagedResult<SaleSu
 
         var tz = _clock.BusinessTimeZone;
         var query = _reportingDb.Set<Sale>().AsNoTracking();
+
+        if (request.BranchId.HasValue)
+        {
+            query = query.Where(s => s.BranchId == request.BranchId.Value);
+        }
 
         if (!string.IsNullOrWhiteSpace(request.Search))
         {
@@ -129,18 +136,18 @@ public class GetSalesHandler : IRequestHandler<GetSalesQuery, PagedResult<SaleSu
 
         query = (sortBy, isAsc) switch
         {
-            ("saledate", true) => query.OrderBy(s => s.SaleDate),
-            ("saledate", false) => query.OrderByDescending(s => s.SaleDate),
-            ("grandtotal", true) => query.OrderBy(s => s.GrandTotal),
-            ("grandtotal", false) => query.OrderByDescending(s => s.GrandTotal),
-            ("invoicenumber", true) => query.OrderBy(s => s.InvoiceNumber),
-            ("invoicenumber", false) => query.OrderByDescending(s => s.InvoiceNumber),
-            ("customername", true) => query.OrderBy(s => s.CustomerName),
-            ("customername", false) => query.OrderByDescending(s => s.CustomerName),
-            ("balance", true) => query.OrderBy(s => s.GrandTotal - s.AmountPaid),
-            ("balance", false) => query.OrderByDescending(s => s.GrandTotal - s.AmountPaid),
-            (_, true) => query.OrderBy(s => s.SaleDate),
-            (_, false) => query.OrderByDescending(s => s.SaleDate),
+            ("saledate", true) => query.OrderBy(s => s.SaleDate).ThenBy(s => s.Id),
+            ("saledate", false) => query.OrderByDescending(s => s.SaleDate).ThenByDescending(s => s.Id),
+            ("grandtotal", true) => query.OrderBy(s => s.GrandTotal).ThenBy(s => s.Id),
+            ("grandtotal", false) => query.OrderByDescending(s => s.GrandTotal).ThenByDescending(s => s.Id),
+            ("invoicenumber", true) => query.OrderBy(s => s.InvoiceNumber).ThenBy(s => s.Id),
+            ("invoicenumber", false) => query.OrderByDescending(s => s.InvoiceNumber).ThenByDescending(s => s.Id),
+            ("customername", true) => query.OrderBy(s => s.CustomerName).ThenBy(s => s.Id),
+            ("customername", false) => query.OrderByDescending(s => s.CustomerName).ThenByDescending(s => s.Id),
+            ("balance", true) => query.OrderBy(s => s.GrandTotal - s.AmountPaid).ThenBy(s => s.Id),
+            ("balance", false) => query.OrderByDescending(s => s.GrandTotal - s.AmountPaid).ThenByDescending(s => s.Id),
+            (_, true) => query.OrderBy(s => s.SaleDate).ThenBy(s => s.Id),
+            (_, false) => query.OrderByDescending(s => s.SaleDate).ThenByDescending(s => s.Id),
         };
 
         var totalCount = await query.CountAsync(ct);
@@ -161,7 +168,8 @@ public class GetSalesHandler : IRequestHandler<GetSalesQuery, PagedResult<SaleSu
                 s.GrandTotal - s.AmountPaid,
                 s.Status,
                 s.InvoiceType,
-                s.PaymentMode
+                s.PaymentMode,
+                s.BranchId
             ))
             .ToListAsync(ct);
 

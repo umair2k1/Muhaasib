@@ -70,6 +70,13 @@ public class RefreshHandler : IRequestHandler<RefreshCommand, RefreshResult>
 
         if (token.IsRevoked)
         {
+            if (token.ReplacedByTokenId is null)
+            {
+                // Explicitly logged-out or revoked terminal token (never rotated): reject without bumping
+                // TokenVersion across unrelated sessions.
+                throw new DomainException("invalid_refresh_token", "Refresh token has been revoked.");
+            }
+
             // THEFT / REPLAY DETECTED: this token was already rotated once before on an approved
             // device. Revoke the ENTIRE family and bump the user's token_version so all active
             // access tokens are invalidated on next stale-check (P-307).
@@ -147,6 +154,7 @@ public class RefreshHandler : IRequestHandler<RefreshCommand, RefreshResult>
             access.BranchIds,
             access.Permissions,
             ReuseDetected: false,
-            IsOwner: access.IsOwner);
+            IsOwner: access.IsOwner,
+            DeviceId: token.DeviceId);
     }
 }

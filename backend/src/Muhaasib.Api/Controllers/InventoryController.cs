@@ -1,5 +1,6 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.Inventory.Queries;
 using Muhaasib.Application.Inventory.Adjustments;
@@ -15,24 +16,28 @@ public class InventoryController : ControllerBase
     public InventoryController(IMediator mediator) => _mediator = mediator;
 
     [HttpGet]
-    public async Task<IActionResult> List([FromQuery] GetInventoryQuery query, CancellationToken ct) =>
+    [ProducesResponseType(typeof(PagedResult<InventoryLineDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PagedResult<InventoryLineDto>>> List([FromQuery] GetInventoryQuery query, CancellationToken ct) =>
         Ok(await _mediator.Send(query, ct));
 
     [HttpGet("categories")]
     [ProducesResponseType(typeof(IReadOnlyList<string>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> Categories(CancellationToken ct) =>
+    public async Task<ActionResult<IReadOnlyList<string>>> Categories(CancellationToken ct) =>
         Ok(await _mediator.Send(new GetInventoryCategoriesQuery(), ct));
 
     [HttpGet("low-stock")]
-    public async Task<IActionResult> LowStock([FromQuery] GetLowStockQuery query, CancellationToken ct) =>
+    [ProducesResponseType(typeof(IReadOnlyList<InventoryLineDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<InventoryLineDto>>> LowStock([FromQuery] GetLowStockQuery query, CancellationToken ct) =>
         Ok(await _mediator.Send(query, ct));
 
     [HttpGet("valuation")]
-    public async Task<IActionResult> Valuation([FromQuery] GetValuationQuery query, CancellationToken ct) =>
+    [ProducesResponseType(typeof(ValuationDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<ValuationDto>> Valuation([FromQuery] GetValuationQuery query, CancellationToken ct) =>
         Ok(await _mediator.Send(query, ct));
 
     [HttpPost("adjustments")]
-    public async Task<IActionResult> AdjustStock(
+    [ProducesResponseType(typeof(AdjustStockResult), StatusCodes.Status200OK)]
+    public async Task<ActionResult<AdjustStockResult>> AdjustStock(
         [FromBody] AdjustStockCommand command,
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
         [FromServices] IdempotencyReplayFlag replayFlag,

@@ -101,7 +101,8 @@ public class PosController : ControllerBase
     public record ConvertEstimateBody(IReadOnlyList<Muhaasib.Application.Sales.Checkout.CheckoutPayment>? Payments);
 
     [HttpPost("estimate/{id:guid}/convert")]
-    public async Task<IActionResult> ConvertEstimate(
+    [ProducesResponseType(typeof(ConvertEstimateResponse), StatusCodes.Status201Created)]
+    public async Task<ActionResult<ConvertEstimateResponse>> ConvertEstimate(
         Guid id,
         [FromBody] ConvertEstimateBody? body,
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
@@ -130,13 +131,18 @@ public class PosController : ControllerBase
             Response.Headers["Idempotent-Replayed"] = "true";
         }
 
-        return Created($"/api/sales/{result.NewSaleId}", new
-        {
-            saleId = result.NewSaleId,
-            invoiceNumber = result.InvoiceNumber,
-            grandTotal = result.GrandTotal,
-            amountPaid = result.AmountPaid,
-            balance = result.Balance
-        });
+        return Created($"/api/sales/{result.NewSaleId}", new ConvertEstimateResponse(
+            SaleId: result.NewSaleId,
+            InvoiceNumber: result.InvoiceNumber,
+            GrandTotal: result.GrandTotal,
+            AmountPaid: result.AmountPaid,
+            Balance: result.Balance));
     }
 }
+
+public record ConvertEstimateResponse(
+    Guid SaleId,
+    string InvoiceNumber,
+    decimal GrandTotal,
+    decimal AmountPaid,
+    decimal Balance);
