@@ -260,10 +260,10 @@ class VerifyGatingTests(unittest.TestCase):
         nodes = {36: dev.IssueNode(36, 1, 4, "locs", (), (), False, ("backend",))}
         gh = {36: {"title": "Test issue"}}
         changed = [("M", "backend/src/Muhaasib.Api/Controllers/SalesController.cs")]
-        recorded_names: list[str] = []
+        recorded: list[tuple[str, list[str]]] = []
 
         def fake_timed(name, cmd, cwd=None, parser=None, extra_check=None, env=None):
-            recorded_names.append(name)
+            recorded.append((name, list(cmd)))
             return dev.CheckResult(name, " ".join(cmd), True, 0.1, "ok")
 
         with (
@@ -281,20 +281,62 @@ class VerifyGatingTests(unittest.TestCase):
         ):
             rc = dev.cmd_verify(36, with_frontend=False)
             self.assertEqual(rc, 0)
-            self.assertIn("OpenAPI Spec Drift Check", recorded_names)
-            self.assertNotIn("Frontend Production Build", recorded_names)
-            self.assertNotIn("Frontend Unit Tests (Vitest)", recorded_names)
-            self.assertNotIn("OpenAPI TypeScript Client Drift Check", recorded_names)
+            recorded_map_no_fe = dict(recorded)
+            self.assertIn("OpenAPI Spec Drift Check", recorded_map_no_fe)
+            self.assertEqual(
+                recorded_map_no_fe["OpenAPI Spec Drift Check"],
+                [
+                    "bash",
+                    "backend/src/Muhaasib.Api/generate-client.sh",
+                    "--no-build",
+                    "--configuration",
+                    "Release",
+                ],
+            )
+            self.assertNotIn("Frontend Production Build", recorded_map_no_fe)
+            self.assertNotIn("Frontend Unit Tests (Vitest)", recorded_map_no_fe)
+            self.assertNotIn("OpenAPI TypeScript Client Drift Check", recorded_map_no_fe)
             mock_e2e.assert_not_called()
 
-            recorded_names.clear()
+            recorded.clear()
             rc_fe = dev.cmd_verify(36, with_frontend=True)
             self.assertEqual(rc_fe, 0)
-            self.assertIn("OpenAPI Spec Drift Check", recorded_names)
-            self.assertIn("OpenAPI TypeScript Client Drift Check", recorded_names)
-            self.assertIn("Frontend Production Build", recorded_names)
-            self.assertIn("Frontend Unit Tests (Vitest)", recorded_names)
+            recorded_map = dict(recorded)
+            self.assertIn("OpenAPI Spec Drift Check", recorded_map)
+            self.assertIn("OpenAPI TypeScript Client Drift Check", recorded_map)
+            self.assertEqual(
+                recorded_map["OpenAPI TypeScript Client Drift Check"],
+                [
+                    "bash",
+                    "backend/src/Muhaasib.Api/generate-client.sh",
+                    "--no-build",
+                    "--configuration",
+                    "Release",
+                    "--with-frontend",
+                ],
+            )
+            self.assertIn("Frontend Production Build", recorded_map)
+            self.assertIn("Frontend Unit Tests (Vitest)", recorded_map)
             mock_e2e.assert_called_once()
+
+    def test_load_verified_proof_requires_frontend_for_phase_7_frontend_issues(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            orig_dir = dev.PROOFS_DIR
+            try:
+                dev.PROOFS_DIR = Path(tmp)
+                results = [dev.CheckResult("Build", "dotnet build", True, 1.2, "exit 0")]
+                md = dev.format_proof_markdown(14, "Localization", "feat/issue-14", "abc123", results)
+                dev.save_proof(14, "feat/issue-14", "abc123", results, md, with_frontend=False)
+
+                ok_no_fe, msg, _ = dev.load_verified_proof(14, "abc123", require_frontend=True)
+                self.assertFalse(ok_no_fe)
+                self.assertIn("--with-frontend", msg)
+
+                dev.save_proof(14, "feat/issue-14", "abc123", results, md, with_frontend=True)
+                ok_fe, _, _ = dev.load_verified_proof(14, "abc123", require_frontend=True)
+                self.assertTrue(ok_fe)
+            finally:
+                dev.PROOFS_DIR = orig_dir
 
 
 if __name__ == "__main__":

@@ -21,10 +21,6 @@ jobs:
         run: dotnet restore Muhaasib.sln
       - name: Build
         run: dotnet build Muhaasib.sln --no-restore -c Release
-      - name: Check OpenAPI spec drift
-        run: |
-          dotnet run --no-build --no-launch-profile -c Release --project backend/src/Muhaasib.Api -- --export-openapi-and-exit --output-path frontend/src/app/core/api/openapi.json
-          git diff --exit-code frontend/src/app/core/api/openapi.json
       - name: Unit tests (Domain)
         run: dotnet test backend/tests/Muhaasib.Domain.Tests --no-build -c Release --logger "trx;LogFileName=domain-tests.trx"
       - name: Upload test results
@@ -33,6 +29,11 @@ jobs:
         with:
           name: domain-test-results
           path: "**/domain-tests.trx"
+      - name: Check OpenAPI spec drift
+        run: |
+          git ls-files --error-unmatch frontend/src/app/core/api/openapi.json
+          bash backend/src/Muhaasib.Api/generate-client.sh --no-build --configuration Release
+          git diff --exit-code frontend/src/app/core/api/openapi.json
 
   # Deferred to Phase 7 (requirements.md §1, §25); run manually via workflow_dispatch when needed.
   frontend-build:
@@ -47,13 +48,14 @@ jobs:
         with:
           node-version: "24"
       - name: Build backend for client generation
-        run: dotnet build backend/src/Muhaasib.Api/Muhaasib.Api.csproj
+        run: dotnet build backend/src/Muhaasib.Api/Muhaasib.Api.csproj -c Release
       - name: Install frontend dependencies
         run: npm ci --prefix frontend
       - name: Check API client drift
         run: |
-          npm run --prefix frontend generate-client
-          git diff --exit-code frontend/src/app/core/api/generated-client.ts
+          git ls-files --error-unmatch frontend/src/app/core/api/openapi.json frontend/src/app/core/api/generated-client.ts
+          bash backend/src/Muhaasib.Api/generate-client.sh --no-build --configuration Release --with-frontend
+          git diff --exit-code frontend/src/app/core/api/openapi.json frontend/src/app/core/api/generated-client.ts
       - name: Unit tests (Frontend Vitest)
         run: npm test --prefix frontend -- --watch=false
       - name: Build frontend
