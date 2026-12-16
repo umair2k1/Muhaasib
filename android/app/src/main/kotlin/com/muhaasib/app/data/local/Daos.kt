@@ -174,6 +174,12 @@ interface CustomerDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(items: List<CustomerCacheEntity>)
 
+    @Query("DELETE FROM cached_customers WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("SELECT * FROM cached_customers WHERE id = :id")
+    suspend fun getById(id: String): CustomerCacheEntity?
+
     @Query("DELETE FROM cached_customers")
     suspend fun deleteAll()
 
@@ -216,6 +222,12 @@ interface SaleDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(items: List<SaleCacheEntity>)
 
+    @Query("SELECT * FROM cached_sales WHERE id = :id")
+    suspend fun getById(id: String): SaleCacheEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(sale: SaleCacheEntity)
+
     @Query("DELETE FROM cached_sales WHERE branchId = :branchId")
     suspend fun deleteForBranch(branchId: String)
 
@@ -245,3 +257,76 @@ interface SaleDao {
         fun scopeKey(branchId: String): String = "sales:$branchId"
     }
 }
+
+@Dao
+interface OutboxDao {
+    @Query("SELECT * FROM outbox_operations ORDER BY createdAtEpochMs DESC, operationId DESC")
+    fun observeAll(): Flow<List<OutboxOperationEntity>>
+
+    @Query("SELECT * FROM outbox_operations ORDER BY createdAtEpochMs ASC, operationId ASC")
+    suspend fun getAll(): List<OutboxOperationEntity>
+
+    @Query("SELECT * FROM outbox_operations WHERE operationId = :operationId")
+    suspend fun getById(operationId: String): OutboxOperationEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(operation: OutboxOperationEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(operations: List<OutboxOperationEntity>)
+
+    @Query(
+        """
+        UPDATE outbox_operations
+        SET status = 'SYNCING', updatedAtEpochMs = :now, lastAttemptAtEpochMs = :now
+        WHERE operationId = :operationId AND status IN (:allowedStatuses)
+        """,
+    )
+    suspend fun claimForSync(operationId: String, allowedStatuses: List<String>, now: Long): Int
+
+    @Query(
+        """
+        UPDATE outbox_operations
+        SET status = 'PENDING_SYNC', updatedAtEpochMs = :now, nextAttemptAtEpochMs = NULL
+        WHERE status = 'SYNCING'
+        """,
+    )
+    suspend fun recoverInterruptedSyncing(now: Long): Int
+
+    @Query("DELETE FROM outbox_operations")
+    suspend fun clearAll()
+}
+
+@Dao
+interface ProvisionalInventoryDao {
+    @Query("SELECT * FROM provisional_inventory_movements WHERE branchId = :branchId ORDER BY createdAtEpochMs ASC")
+    fun observeForBranch(branchId: String): Flow<List<ProvisionalInventoryMovementEntity>>
+
+    @Query("SELECT * FROM provisional_inventory_movements WHERE branchId = :branchId")
+    suspend fun getForBranch(branchId: String): List<ProvisionalInventoryMovementEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(movements: List<ProvisionalInventoryMovementEntity>)
+
+    @Query("DELETE FROM provisional_inventory_movements WHERE operationId = :operationId")
+    suspend fun deleteForOperation(operationId: String)
+
+    @Query("DELETE FROM provisional_inventory_movements")
+    suspend fun clearAll()
+}
+
+@Dao
+interface QueueLimitCacheDao {
+    @Query("SELECT * FROM cached_offline_queue_limits WHERE scopeKey = :scopeKey")
+    fun observe(scopeKey: String): Flow<QueueLimitCacheEntity?>
+
+    @Query("SELECT * FROM cached_offline_queue_limits WHERE scopeKey = :scopeKey")
+    suspend fun get(scopeKey: String): QueueLimitCacheEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(limits: QueueLimitCacheEntity)
+
+    @Query("DELETE FROM cached_offline_queue_limits")
+    suspend fun clearAll()
+}
+

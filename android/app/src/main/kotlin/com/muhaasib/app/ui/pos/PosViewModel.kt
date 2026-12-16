@@ -11,6 +11,12 @@ import com.muhaasib.app.core.network.NetworkMonitor
 import com.muhaasib.app.data.local.BranchEntity
 import com.muhaasib.app.data.local.CustomerCacheEntity
 import com.muhaasib.app.data.local.InventoryCacheEntity
+import com.muhaasib.app.data.local.PaymentVerificationStatuses
+import com.muhaasib.app.data.offline.OfflineCheckoutLinePayload
+import com.muhaasib.app.data.offline.OfflineEnqueueOutcome
+import com.muhaasib.app.data.offline.OfflinePaymentLinePayload
+import com.muhaasib.app.data.offline.OfflineSyncScheduler
+import com.muhaasib.app.data.offline.OutboxRepository
 import com.muhaasib.app.data.repository.AuthRepository
 import com.muhaasib.app.data.repository.CartItemInput
 import com.muhaasib.app.data.repository.CatalogueAndInventoryRepository
@@ -46,6 +52,23 @@ data class PosCartLine(
         get() = unitPrice.multiply(BigDecimal(qty)).setScale(2, RoundingMode.HALF_UP)
 }
 
+data class OfflineQueuedReceiptInfo(
+    val operationId: String,
+    val localInvoiceNumber: String,
+    val grandTotal: BigDecimal,
+    val amountPaid: BigDecimal,
+    val balance: BigDecimal,
+    val paymentVerificationStatus: String,
+    val warningMessage: String? = null,
+)
+
+data class QueueLimitPromptState(
+    val reason: String,
+    val breachedDimensions: List<String>,
+    val pendingValue: BigDecimal,
+    val pendingCount: Int,
+)
+
 data class PosUiState(
     val activeBranch: BranchEntity? = null,
     val isOnline: Boolean = true,
@@ -63,6 +86,9 @@ data class PosUiState(
     val paymentMode: String = "Cash",
     val amountPaidText: String = "",
     val receipt: CheckoutResult? = null,
+    val offlineReceiptInfo: OfflineQueuedReceiptInfo? = null,
+    val queueLimitPrompt: QueueLimitPromptState? = null,
+    val queueWarningMessage: String? = null,
     val error: ApiError? = null,
 ) {
     val subtotal: BigDecimal
@@ -84,7 +110,9 @@ class PosViewModel @Inject constructor(
     private val customerRepository: CustomerRepository,
     private val posAndSalesRepository: PosAndSalesRepository,
     private val clock: ClockProvider,
-    networkMonitor: NetworkMonitor,
+    private val networkMonitor: NetworkMonitor,
+    private val outboxRepository: OutboxRepository,
+    private val offlineSyncScheduler: OfflineSyncScheduler,
 ) : ViewModel() {
 
     private val searchQuery = MutableStateFlow("")
@@ -112,6 +140,8 @@ class PosViewModel @Inject constructor(
         val paymentMode: String = "Cash",
         val amountPaidText: String = "",
         val receipt: CheckoutResult? = null,
+        val offlineReceiptInfo: OfflineQueuedReceiptInfo? = null,
+        val queueLimitPrompt: QueueLimitPromptState? = null,
         val error: ApiError? = null,
     )
 
@@ -136,6 +166,10 @@ class PosViewModel @Inject constructor(
 
     private val customersFlow = customerRepository.observeCustomers("")
 
+    private val globalSyncStatusFlow = branchSessionFlow.flatMapLatest { branch ->
+        outboxRepository.observeGlobalSyncStatus(branch?.id)
+    }
+
     val uiState: StateFlow<PosUiState> = combine(
         branchSessionFlow,
         networkMonitor.isOnline,
@@ -143,6 +177,7 @@ class PosViewModel @Inject constructor(
         cachedCatalogueFlow,
         syncMetaFlow,
         customersFlow,
+        globalSyncStatusFlow,
         mutableState,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
@@ -154,7 +189,8 @@ class PosViewModel @Inject constructor(
         val syncMeta = values[4] as com.muhaasib.app.data.local.SyncMetadataEntity?
         @Suppress("UNCHECKED_CAST")
         val customers = values[5] as List<CustomerCacheEntity>
-        val local = values[6] as MutablePosData
+        val syncStatus = values[6] as com.muhaasib.app.data.offline.GlobalSyncStatus
+        val local = values[7] as MutablePosData
 
         PosUiState(
             activeBranch = branch,
@@ -173,6 +209,9 @@ class PosViewModel @Inject constructor(
             paymentMode = local.paymentMode,
             amountPaidText = local.amountPaidText,
             receipt = local.receipt,
+            offlineReceiptInfo = local.offlineReceiptInfo,
+            queueLimitPrompt = local.queueLimitPrompt,
+            queueWarningMessage = syncStatus.warningMessage,
             error = local.error,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PosUiState())
@@ -312,6 +351,48 @@ class PosViewModel @Inject constructor(
         if (name.isBlank() || currentBefore.isSubmittingCheckout || currentBefore.isCreatingCustomer) return
         viewModelScope.launch {
             mutableState.update { it.copy(isSyncing = true, isCreatingCustomer = true, error = null) }
+            if (!networkMonitor.isOnline.value) {
+                when (
+                    val res = outboxRepository.enqueueCustomerCreate(
+                        branchId = uiState.value.activeBranch?.id,
+                        name = name,
+                        phone = phone,
+                        gstin = null,
+                    )
+                ) {
+                    is OfflineEnqueueOutcome.Enqueued -> {
+                        val localCustomer = CustomerCacheEntity(
+                            id = res.localEntityId,
+                            name = name.trim(),
+                            phone = phone?.trim()?.takeIf { it.isNotEmpty() },
+                            totalPurchases = BigDecimal.ZERO,
+                            currentCreditBalance = BigDecimal.ZERO,
+                            lastSyncedAtEpochMs = clock.nowEpochMs(),
+                        )
+                        offlineSyncScheduler.scheduleImmediateSync()
+                        mutableState.update { current ->
+                            current.copy(
+                                isSyncing = false,
+                                isCreatingCustomer = false,
+                                selectedCustomer = if (current.isSubmittingCheckout) current.selectedCustomer else localCustomer,
+                            )
+                        }
+                    }
+                    is OfflineEnqueueOutcome.HardLimitBlocked -> {
+                        mutableState.update {
+                            it.copy(
+                                isSyncing = false,
+                                isCreatingCustomer = false,
+                                error = ApiError(code = "offline_queue_limit_breach", message = res.reason),
+                            )
+                        }
+                    }
+                    is OfflineEnqueueOutcome.Error -> {
+                        mutableState.update { it.copy(isSyncing = false, isCreatingCustomer = false, error = res.error) }
+                    }
+                }
+                return@launch
+            }
             when (val res = customerRepository.createCustomer(name, phone, gstin = null)) {
                 is AppResult.Success -> {
                     val createdId = res.value.created.id
@@ -363,6 +444,23 @@ class PosViewModel @Inject constructor(
     }
 
     fun submitOnlineCheckout() {
+        submitCheckout(saveWithOwnerReview = false)
+    }
+
+    fun confirmSaveWithOwnerReview() {
+        mutableState.update { it.copy(queueLimitPrompt = null) }
+        submitCheckout(saveWithOwnerReview = true)
+    }
+
+    fun dismissQueueLimitPrompt() {
+        mutableState.update { it.copy(queueLimitPrompt = null) }
+    }
+
+    fun dismissOfflineReceipt() {
+        mutableState.update { it.copy(offlineReceiptInfo = null) }
+    }
+
+    private fun submitCheckout(saveWithOwnerReview: Boolean) {
         val draft = mutableState.value
         if (draft.isSubmittingCheckout) return
         if (draft.isCreatingCustomer) {
@@ -463,7 +561,83 @@ class PosViewModel @Inject constructor(
             }
         }
         val submittedGeneration = authRepository.sessionGeneration.value
-        mutableState.update { it.copy(isSubmittingCheckout = true, error = null) }
+        mutableState.update { it.copy(isSubmittingCheckout = true, error = null, queueLimitPrompt = null) }
+
+        if (!networkMonitor.isOnline.value) {
+            val offlineLines = draft.cart.map {
+                OfflineCheckoutLinePayload(
+                    productId = it.productId,
+                    productName = it.name,
+                    qty = it.qty,
+                )
+            }
+            val offlinePayments = payments.map {
+                OfflinePaymentLinePayload(
+                    paymentMode = it.paymentMode,
+                    amount = it.amount,
+                )
+            }
+            val balance = (netEstimate - paidAmount).max(BigDecimal.ZERO)
+            val verificationStatus = if (offlinePayments.any { OutboxRepository.isElectronicPaymentMode(it.paymentMode) }) {
+                PaymentVerificationStatuses.PENDING_VERIFICATION
+            } else {
+                PaymentVerificationStatuses.NOT_REQUIRED
+            }
+            viewModelScope.launch {
+                when (
+                    val res = outboxRepository.enqueueSaleCheckout(
+                        branchId = submittedBranchId,
+                        lines = offlineLines,
+                        customerId = submittedCustomerId,
+                        walkInCustomerName = walkInCustomerName,
+                        invoiceDiscount = discount,
+                        payments = offlinePayments,
+                        description = null,
+                        estimatedGrandTotal = netEstimate,
+                        saveWithOwnerReview = saveWithOwnerReview,
+                    )
+                ) {
+                    is OfflineEnqueueOutcome.Enqueued -> {
+                        offlineSyncScheduler.scheduleImmediateSync()
+                        mutableState.update {
+                            it.copy(
+                                isSubmittingCheckout = false,
+                                cart = emptyList(),
+                                invoiceDiscountText = "0",
+                                amountPaidText = "",
+                                offlineReceiptInfo = OfflineQueuedReceiptInfo(
+                                    operationId = res.operationId,
+                                    localInvoiceNumber = res.localReference,
+                                    grandTotal = netEstimate,
+                                    amountPaid = paidAmount,
+                                    balance = balance,
+                                    paymentVerificationStatus = verificationStatus,
+                                    warningMessage = res.warningMessage,
+                                ),
+                                error = null,
+                            )
+                        }
+                    }
+                    is OfflineEnqueueOutcome.HardLimitBlocked -> {
+                        mutableState.update {
+                            it.copy(
+                                isSubmittingCheckout = false,
+                                queueLimitPrompt = QueueLimitPromptState(
+                                    reason = res.reason,
+                                    breachedDimensions = res.breachedDimensions,
+                                    pendingValue = res.pendingValue,
+                                    pendingCount = res.pendingCount,
+                                ),
+                            )
+                        }
+                    }
+                    is OfflineEnqueueOutcome.Error -> {
+                        mutableState.update { it.copy(isSubmittingCheckout = false, error = res.error) }
+                    }
+                }
+            }
+            return
+        }
 
         viewModelScope.launch {
             val result = posAndSalesRepository.checkoutOnline(

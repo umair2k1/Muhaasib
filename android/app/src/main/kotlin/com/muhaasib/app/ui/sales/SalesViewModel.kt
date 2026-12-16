@@ -8,6 +8,9 @@ import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.core.network.NetworkMonitor
 import com.muhaasib.app.data.local.BranchEntity
 import com.muhaasib.app.data.local.SaleCacheEntity
+import com.muhaasib.app.data.offline.OfflineEnqueueOutcome
+import com.muhaasib.app.data.offline.OfflineSyncScheduler
+import com.muhaasib.app.data.offline.OutboxRepository
 import com.muhaasib.app.data.repository.AttemptAcquisition
 import com.muhaasib.app.data.repository.AuthRepository
 import com.muhaasib.app.data.repository.PendingPaymentCoordinator
@@ -65,7 +68,9 @@ class SalesViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val posAndSalesRepository: PosAndSalesRepository,
     private val paymentCoordinator: PendingPaymentCoordinator,
-    networkMonitor: NetworkMonitor,
+    private val networkMonitor: NetworkMonitor,
+    private val outboxRepository: OutboxRepository,
+    private val offlineSyncScheduler: OfflineSyncScheduler,
 ) : ViewModel() {
 
     private val searchQuery = MutableStateFlow("")
@@ -261,7 +266,12 @@ class SalesViewModel @Inject constructor(
         }
     }
 
-    fun recordPayment(saleId: String, amountText: String, paymentMode: String) {
+    fun recordPayment(
+        saleId: String,
+        amountText: String,
+        paymentMode: String,
+        saveWithOwnerReview: Boolean = false,
+    ) {
         if (localState.value.isSubmittingPayment) return
         val amount = parsePositivePaymentAmount(amountText)
         if (amount == null) {
@@ -272,6 +282,56 @@ class SalesViewModel @Inject constructor(
                         message = "Enter a valid positive payment amount.",
                     ),
                 )
+            }
+            return
+        }
+        if (!networkMonitor.isOnline.value) {
+            val branchId = uiState.value.activeBranch?.id ?: authRepository.session.value?.activeBranchId
+            if (branchId.isNullOrBlank()) {
+                localState.update {
+                    it.copy(paymentDialogError = ApiError(code = "branch_context_required", message = "Select an active branch before recording a payment."))
+                }
+                return
+            }
+            viewModelScope.launch {
+                localState.update { it.copy(isSubmittingPayment = true, paymentDialogError = null) }
+                when (
+                    val res = outboxRepository.enqueueSalePayment(
+                        saleId = saleId,
+                        branchId = branchId,
+                        amount = amount,
+                        paymentMode = paymentMode,
+                        saveWithOwnerReview = saveWithOwnerReview,
+                    )
+                ) {
+                    is OfflineEnqueueOutcome.Enqueued -> {
+                        offlineSyncScheduler.scheduleImmediateSync()
+                        val verificationHint = if (OutboxRepository.isElectronicPaymentMode(paymentMode)) {
+                            " (PENDING_VERIFICATION until reconciled)"
+                        } else {
+                            ""
+                        }
+                        _messages.trySend("Payment queued offline$verificationHint.")
+                        localState.update {
+                            it.copy(
+                                isSubmittingPayment = false,
+                                lastPaymentSuccessSeq = it.lastPaymentSuccessSeq + 1L,
+                                lastPaymentSuccessSaleId = saleId,
+                            )
+                        }
+                    }
+                    is OfflineEnqueueOutcome.HardLimitBlocked -> {
+                        localState.update {
+                            it.copy(
+                                isSubmittingPayment = false,
+                                paymentDialogError = ApiError(code = "offline_queue_limit_breach", message = res.reason),
+                            )
+                        }
+                    }
+                    is OfflineEnqueueOutcome.Error -> {
+                        localState.update { it.copy(isSubmittingPayment = false, paymentDialogError = res.error) }
+                    }
+                }
             }
             return
         }

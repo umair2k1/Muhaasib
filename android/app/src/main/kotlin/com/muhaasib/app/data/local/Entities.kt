@@ -97,3 +97,90 @@ data class SyncMetadataEntity(
     val status: String,
     val lastError: String? = null,
 )
+
+object OutboxStatuses {
+    const val DRAFT = "DRAFT"
+    const val PENDING_SYNC = "PENDING_SYNC"
+    const val SYNCING = "SYNCING"
+    const val SYNCED = "SYNCED"
+    const val NEEDS_ATTENTION = "NEEDS_ATTENTION"
+    const val FAILED = "FAILED"
+}
+
+object OutboxOperationTypes {
+    const val SALE_CHECKOUT = "SaleCheckout"
+    const val CUSTOMER_CREATE = "CustomerCreate"
+    const val SALE_PAYMENT = "SalePayment"
+}
+
+object PaymentVerificationStatuses {
+    const val PENDING_VERIFICATION = "PENDING_VERIFICATION"
+    const val NOT_REQUIRED = "NOT_REQUIRED"
+}
+
+@Entity(
+    tableName = "outbox_operations",
+    indices = [
+        Index(value = ["status"], name = "index_outbox_operations_status"),
+        Index(value = ["createdAtEpochMs"], name = "index_outbox_operations_createdAtEpochMs"),
+        Index(value = ["branchId", "status"], name = "index_outbox_operations_branchId_status"),
+    ],
+)
+data class OutboxOperationEntity(
+    @PrimaryKey val operationId: String,
+    val operationType: String,
+    val status: String,
+    val branchId: String?,
+    val customerId: String?,
+    val userId: String?,
+    val deviceId: String?,
+    val title: String,
+    val summary: String?,
+    val amount: BigDecimal?,
+    val paymentMode: String?,
+    val paymentVerificationStatus: String?,
+    val payloadJson: String,
+    val dependencyOperationId: String?,
+    val createdAtEpochMs: Long,
+    val updatedAtEpochMs: Long,
+    val lastAttemptAtEpochMs: Long?,
+    val nextAttemptAtEpochMs: Long?,
+    val retryCount: Int,
+    val lastErrorCode: String?,
+    val lastErrorMessage: String?,
+    val conflictReasonCode: String?,
+    val needsOwnerReview: Boolean,
+    val approvalRequestId: String?,
+    val approvalRequestedAtEpochMs: Long?,
+    val approvalStatus: String?,
+    val serverEntityId: String?,
+    val serverReference: String?,
+    val syncedAtEpochMs: Long?,
+    val offlineSinceEpochMs: Long,
+)
+
+@Entity(
+    tableName = "provisional_inventory_movements",
+    primaryKeys = ["operationId", "productId"],
+    indices = [Index(value = ["branchId", "productId"], name = "index_provisional_inventory_movements_branchId_productId")],
+)
+data class ProvisionalInventoryMovementEntity(
+    val operationId: String,
+    val branchId: String,
+    val productId: String,
+    val productName: String,
+    val qtyDelta: Int,
+    val createdAtEpochMs: Long,
+)
+
+@Entity(tableName = "cached_offline_queue_limits")
+data class QueueLimitCacheEntity(
+    @PrimaryKey val scopeKey: String,
+    val effectiveScope: String?,
+    val maxPendingValue: BigDecimal?,
+    val maxPendingCount: Int?,
+    val maxOfflineDurationMinutes: Int?,
+    val warningPercent: Int?,
+    val syncedAtEpochMs: Long,
+)
+

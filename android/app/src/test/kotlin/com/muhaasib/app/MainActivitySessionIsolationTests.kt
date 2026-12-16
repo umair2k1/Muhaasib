@@ -51,6 +51,9 @@ import com.muhaasib.app.core.security.SessionVault
 import com.muhaasib.app.core.security.StoredSession
 import com.muhaasib.app.data.local.BranchEntity
 import com.muhaasib.app.data.local.MuhaasibDatabase
+import com.muhaasib.app.data.offline.OfflineSyncEngine
+import com.muhaasib.app.data.offline.OfflineSyncScheduler
+import com.muhaasib.app.data.offline.OutboxRepository
 import com.muhaasib.app.data.repository.AuthRepository
 import com.muhaasib.app.data.repository.CatalogueAndInventoryRepository
 import com.muhaasib.app.data.repository.CustomerRepository
@@ -71,6 +74,7 @@ import com.muhaasib.app.ui.sales.SalesUiState
 import com.muhaasib.app.ui.sales.SalesViewModel
 import com.muhaasib.app.ui.session.SessionViewModel
 import com.muhaasib.app.ui.settings.SettingsViewModel
+import com.muhaasib.app.ui.sync.SyncQueueViewModel
 import com.muhaasib.app.ui.theme.MuhaasibTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -125,6 +129,9 @@ class MainActivitySessionIsolationTests {
     private lateinit var sessionEventBus: SessionEventBus
     private lateinit var cacheCoordinator: SessionCacheCoordinator
     private lateinit var paymentCoordinator: PendingPaymentCoordinator
+    private lateinit var outboxRepo: OutboxRepository
+    private lateinit var syncEngine: OfflineSyncEngine
+    private lateinit var syncScheduler: OfflineSyncScheduler
 
     @Before
     fun setUp() {
@@ -155,6 +162,31 @@ class MainActivitySessionIsolationTests {
         customerRepo = CustomerRepository(apiProvider, db.customerDao(), db.syncMetadataDao(), clock, cacheCoordinator)
         salesRepo = PosAndSalesRepository(apiProvider, db.saleDao(), db.syncMetadataDao(), clock, cacheCoordinator)
         deviceRepo = DeviceRepository(apiProvider)
+        outboxRepo = OutboxRepository(
+            db = db,
+            outboxDao = db.outboxDao(),
+            provisionalInventoryDao = db.provisionalInventoryDao(),
+            queueLimitCacheDao = db.queueLimitCacheDao(),
+            customerDao = db.customerDao(),
+            saleDao = db.saleDao(),
+            branchDao = db.branchDao(),
+            apiProvider = apiProvider,
+            deviceIdentityProvider = deviceProvider,
+            networkMonitor = networkMonitor,
+            clock = clock,
+        )
+        syncEngine = OfflineSyncEngine(
+            db = db,
+            outboxDao = db.outboxDao(),
+            provisionalInventoryDao = db.provisionalInventoryDao(),
+            customerDao = db.customerDao(),
+            saleDao = db.saleDao(),
+            outboxRepository = outboxRepo,
+            apiProvider = apiProvider,
+            networkMonitor = networkMonitor,
+            clock = clock,
+        )
+        syncScheduler = OfflineSyncScheduler(context, networkMonitor, syncEngine)
     }
 
     @After
@@ -169,11 +201,12 @@ class MainActivitySessionIsolationTests {
         override fun <T : ViewModel> create(modelClass: Class<T>): T = when (modelClass) {
             SessionViewModel::class.java -> SessionViewModel(authRepo, networkMonitor, sessionEventBus) as T
             LoginViewModel::class.java -> LoginViewModel(authRepo) as T
-            PosViewModel::class.java -> PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor) as T
-            CustomersViewModel::class.java -> CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor) as T
-            SalesViewModel::class.java -> SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor) as T
-            InventoryViewModel::class.java -> InventoryViewModel(authRepo, catalogueRepo, networkMonitor) as T
+            PosViewModel::class.java -> PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler) as T
+            CustomersViewModel::class.java -> CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler) as T
+            SalesViewModel::class.java -> SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler) as T
+            InventoryViewModel::class.java -> InventoryViewModel(authRepo, catalogueRepo, outboxRepo, networkMonitor) as T
             SettingsViewModel::class.java -> SettingsViewModel(authRepo, deviceRepo, databaseKeyManager) as T
+            SyncQueueViewModel::class.java -> SyncQueueViewModel(authRepo, outboxRepo, syncScheduler) as T
             else -> throw IllegalArgumentException("Unexpected ViewModel: ${modelClass.name}")
         }
     }
@@ -229,6 +262,7 @@ class MainActivitySessionIsolationTests {
             salesViewModel = { owner -> ViewModelProvider(owner, vmFactory)[SalesViewModel::class.java] },
             inventoryViewModel = { owner -> ViewModelProvider(owner, vmFactory)[InventoryViewModel::class.java] },
             settingsViewModel = { owner -> ViewModelProvider(owner, vmFactory)[SettingsViewModel::class.java] },
+            syncQueueViewModel = { owner -> ViewModelProvider(owner, vmFactory)[SyncQueueViewModel::class.java] },
         )
         val sessionViewModel = ViewModelProvider(composeRule.activity, vmFactory)[SessionViewModel::class.java]
         val sessionStoreHolder = ViewModelProvider(composeRule.activity)[SessionScopedViewModelStoreHolder::class.java]
@@ -333,6 +367,7 @@ class MainActivitySessionIsolationTests {
             salesViewModel = { owner -> ViewModelProvider(owner, vmFactory)[SalesViewModel::class.java] },
             inventoryViewModel = { owner -> ViewModelProvider(owner, vmFactory)[InventoryViewModel::class.java] },
             settingsViewModel = { owner -> ViewModelProvider(owner, vmFactory)[SettingsViewModel::class.java] },
+            syncQueueViewModel = { owner -> ViewModelProvider(owner, vmFactory)[SyncQueueViewModel::class.java] },
         )
 
         val scenario = ActivityScenario.launch(ComponentActivity::class.java)

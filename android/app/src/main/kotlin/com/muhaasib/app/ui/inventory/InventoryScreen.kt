@@ -121,6 +121,16 @@ fun InventoryScreen(
                                     ),
                                     style = MaterialTheme.typography.bodySmall,
                                 )
+                                val pendingDelta = state.provisionalDeltaByProduct[item.productId] ?: 0
+                                if (pendingDelta != 0) {
+                                    val estStock = (item.stockQty + pendingDelta).coerceAtLeast(0)
+                                    val deltaText = if (pendingDelta > 0) "+$pendingDelta" else "$pendingDelta"
+                                    Text(
+                                        text = "Pending offline movement: $deltaText • Provisional est: $estStock (not yet server-confirmed)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.tertiary,
+                                    )
+                                }
                             }
                             StatusChip(text = item.stockStatus)
                         }

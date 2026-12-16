@@ -1,17 +1,21 @@
 package com.muhaasib.app.core.network
 
 import com.muhaasib.app.BuildConfig
+import com.muhaasib.app.api.generated.apis.ApprovalsApi
 import com.muhaasib.app.api.generated.apis.AuthApi
 import com.muhaasib.app.api.generated.apis.BranchesApi
 import com.muhaasib.app.api.generated.apis.CustomersApi
 import com.muhaasib.app.api.generated.apis.DevicesApi
 import com.muhaasib.app.api.generated.apis.InventoryApi
 import com.muhaasib.app.api.generated.apis.ManifestApi
+import com.muhaasib.app.api.generated.apis.OfflineSyncApi
 import com.muhaasib.app.api.generated.apis.PosApi
 import com.muhaasib.app.api.generated.apis.ProductsApi
 import com.muhaasib.app.api.generated.apis.SalesApi
 import com.muhaasib.app.api.generated.models.CheckoutCommand
 import com.muhaasib.app.api.generated.models.CheckoutResult
+import com.muhaasib.app.api.generated.models.CreateCustomerCommand
+import com.muhaasib.app.api.generated.models.CreatedIdResponse
 import com.muhaasib.app.api.generated.models.RecordPaymentBody
 import com.muhaasib.app.api.generated.models.RecordPaymentResult
 import com.muhaasib.app.core.security.SessionVault
@@ -46,6 +50,41 @@ interface BranchScopedSalesApi {
         @Body recordPaymentBody: RecordPaymentBody,
         @Header("Idempotency-Key") idempotencyKey: String,
         @Header("X-Branch-Id") branchId: String,
+    ): Response<RecordPaymentResult>
+}
+
+interface OfflineSyncWriteApi {
+    @POST("api/pos/checkout")
+    suspend fun syncPosCheckout(
+        @Body checkoutCommand: CheckoutCommand,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Header("X-Operation-Id") operationId: String,
+        @Header("X-Branch-Id") branchId: String,
+        @Header("X-Retry-Count") retryCount: Int,
+        @Header("X-Offline-Sync") offlineSync: String = "true",
+        @Header("X-Sync-Mode") syncMode: String = "offline",
+    ): Response<CheckoutResult>
+
+    @POST("api/customers")
+    suspend fun syncCreateCustomer(
+        @Body createCustomerCommand: CreateCustomerCommand,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Header("X-Operation-Id") operationId: String,
+        @Header("X-Retry-Count") retryCount: Int,
+        @Header("X-Offline-Sync") offlineSync: String = "true",
+        @Header("X-Sync-Mode") syncMode: String = "offline",
+    ): Response<CreatedIdResponse>
+
+    @POST("api/sales/{id}/payments")
+    suspend fun syncSalesRecordPayment(
+        @Path("id") id: String,
+        @Body recordPaymentBody: RecordPaymentBody,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Header("X-Operation-Id") operationId: String,
+        @Header("X-Branch-Id") branchId: String,
+        @Header("X-Retry-Count") retryCount: Int,
+        @Header("X-Offline-Sync") offlineSync: String = "true",
+        @Header("X-Sync-Mode") syncMode: String = "offline",
     ): Response<RecordPaymentResult>
 }
 
@@ -135,4 +174,10 @@ class MuhaasibApiProvider @Inject constructor(
         retrofitForGeneration(expectedGeneration).create(BranchScopedSalesApi::class.java)
     fun customersApi(): CustomersApi = retrofit().create(CustomersApi::class.java)
     fun manifestApi(): ManifestApi = retrofit().create(ManifestApi::class.java)
+    fun offlineSyncApi(expectedGeneration: Long? = null): OfflineSyncApi =
+        retrofitForGeneration(expectedGeneration).create(OfflineSyncApi::class.java)
+    fun approvalsApi(expectedGeneration: Long? = null): ApprovalsApi =
+        retrofitForGeneration(expectedGeneration).create(ApprovalsApi::class.java)
+    fun offlineSyncWriteApi(expectedGeneration: Long? = null): OfflineSyncWriteApi =
+        retrofitForGeneration(expectedGeneration).create(OfflineSyncWriteApi::class.java)
 }

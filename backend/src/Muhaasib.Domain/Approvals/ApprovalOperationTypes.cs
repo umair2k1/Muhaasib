@@ -20,4 +20,6 @@ public static class ApprovalOperationTypes
     public const string ExpenseThreshold = "ExpenseThreshold";
     public const string SupplierPaymentThreshold = "SupplierPaymentThreshold";
     public const string CompletedSaleCorrection = "CompletedSaleCorrection";
+    public const string OfflineQueueLimitBreach = "OfflineQueueLimitBreach";
+    public const string OfflineDuplicateSale = "OfflineDuplicateSale";
 }

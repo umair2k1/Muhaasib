@@ -144,4 +144,55 @@ class RoomCacheDaoTests {
         assertEquals(1, db.customerDao().observeCustomers("9876").first().size)
         assertEquals(syncTime, db.syncMetadataDao().getScope(CustomerDao.SCOPE_CUSTOMERS)?.lastSyncedAtEpochMs)
     }
+
+    @Test
+    fun migration1To2_preservesExistingDataAndCreatesOutboxTables() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "migration_1_2_test.db"
+        context.deleteDatabase(dbName)
+        try {
+            val v1Helper = androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory().create(
+                androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(context)
+                    .name(dbName)
+                    .callback(object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(1) {
+                        override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                            db.execSQL("CREATE TABLE IF NOT EXISTS `branches` (`id` TEXT NOT NULL, `code` TEXT NOT NULL, `name` TEXT NOT NULL, `address` TEXT, `phone` TEXT, `locationType` TEXT NOT NULL, `maintainsCashBalance` INTEGER NOT NULL, `holdsInventory` INTEGER NOT NULL, `isActive` INTEGER NOT NULL, `lastSyncedAtEpochMs` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                            db.execSQL("CREATE TABLE IF NOT EXISTS `cached_products` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `category` TEXT NOT NULL, `sellPrice` TEXT NOT NULL, `purchasePrice` TEXT NOT NULL, `gstRate` TEXT NOT NULL, `isTaxable` INTEGER NOT NULL, `hsnCode` TEXT, `description` TEXT, `isActive` INTEGER NOT NULL, `lastSyncedAtEpochMs` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                            db.execSQL("CREATE INDEX IF NOT EXISTS `index_cached_products_category` ON `cached_products` (`category`)")
+                            db.execSQL("CREATE INDEX IF NOT EXISTS `index_cached_products_name` ON `cached_products` (`name`)")
+                            db.execSQL("CREATE TABLE IF NOT EXISTS `cached_inventory` (`productId` TEXT NOT NULL, `branchId` TEXT NOT NULL, `productName` TEXT NOT NULL, `category` TEXT NOT NULL, `stockQty` INTEGER NOT NULL, `costPrice` TEXT NOT NULL, `effectiveSellPrice` TEXT NOT NULL, `gstRate` TEXT NOT NULL, `hsnCode` TEXT, `stockStatus` TEXT NOT NULL, `lastSyncedAtEpochMs` INTEGER NOT NULL, PRIMARY KEY(`productId`, `branchId`))")
+                            db.execSQL("CREATE INDEX IF NOT EXISTS `index_cached_inventory_branchId_category` ON `cached_inventory` (`branchId`, `category`)")
+                            db.execSQL("CREATE INDEX IF NOT EXISTS `index_cached_inventory_branchId_productName` ON `cached_inventory` (`branchId`, `productName`)")
+                            db.execSQL("CREATE TABLE IF NOT EXISTS `cached_customers` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `phone` TEXT, `totalPurchases` TEXT NOT NULL, `currentCreditBalance` TEXT NOT NULL, `lastSyncedAtEpochMs` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                            db.execSQL("CREATE INDEX IF NOT EXISTS `index_cached_customers_name` ON `cached_customers` (`name`)")
+                            db.execSQL("CREATE INDEX IF NOT EXISTS `index_cached_customers_phone` ON `cached_customers` (`phone`)")
+                            db.execSQL("CREATE TABLE IF NOT EXISTS `cached_sales` (`id` TEXT NOT NULL, `branchId` TEXT NOT NULL, `invoiceNumber` TEXT NOT NULL, `saleDateIso` TEXT NOT NULL, `customerName` TEXT NOT NULL, `grandTotal` TEXT NOT NULL, `amountPaid` TEXT NOT NULL, `balance` TEXT NOT NULL, `hasDue` INTEGER NOT NULL, `status` TEXT NOT NULL, `invoiceType` TEXT NOT NULL, `paymentMode` TEXT, `lastSyncedAtEpochMs` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                            db.execSQL("CREATE INDEX IF NOT EXISTS `index_cached_sales_branchId_saleDateIso` ON `cached_sales` (`branchId`, `saleDateIso`)")
+                            db.execSQL("CREATE TABLE IF NOT EXISTS `sync_metadata` (`scopeKey` TEXT NOT NULL, `lastSyncedAtEpochMs` INTEGER NOT NULL, `recordCount` INTEGER NOT NULL, `status` TEXT NOT NULL, `lastError` TEXT, PRIMARY KEY(`scopeKey`))")
+                            db.execSQL("INSERT INTO `branches` VALUES ('b1', 'B01', 'Legacy Shop', NULL, NULL, 'Shop', 1, 1, 1, 1000)")
+                        }
+
+                        override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+                    })
+                    .build(),
+            )
+            v1Helper.writableDatabase.close()
+            v1Helper.close()
+
+            val migratedDb = Room.databaseBuilder(context, MuhaasibDatabase::class.java, dbName)
+                .addMigrations(MuhaasibDatabase.MIGRATION_1_2)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                assertEquals("Legacy Shop", migratedDb.branchDao().getActiveBranches().single().name)
+                assertEquals(0, migratedDb.outboxDao().getAll().size)
+                assertEquals(0, migratedDb.provisionalInventoryDao().getForBranch("b1").size)
+                assertEquals(null, migratedDb.queueLimitCacheDao().get("default"))
+            } finally {
+                migratedDb.close()
+            }
+        } finally {
+            context.deleteDatabase(dbName)
+        }
+    }
 }
