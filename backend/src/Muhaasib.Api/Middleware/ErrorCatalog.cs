@@ -45,7 +45,7 @@ public static class ErrorCatalog
         ["multiple_active_businesses"] = HttpStatusCode.Conflict,
         // 422 - business-rule violation
         ["current_password_incorrect"] = HttpStatusCode.UnprocessableEntity,
-        ["encryption_master_key_not_configured"] = HttpStatusCode.ServiceUnavailable,
+        ["encryption_master_key_not_configured"] = HttpStatusCode.UnprocessableEntity,
         ["encryption_key_revoked"] = HttpStatusCode.UnprocessableEntity,
         ["encryption_key_already_rotated"] = HttpStatusCode.UnprocessableEntity,
         ["encryption_key_already_revoked"] = HttpStatusCode.UnprocessableEntity,

@@ -32,7 +32,7 @@ Muhaasib uses a **hybrid encryption architecture** — explicitly **not** blanke
 ### 3.1 Generation
 1. **Operator secrets (before first production boot):**
    - Generate a 256-bit `Encryption:MasterKey` (`openssl rand -base64 32`), a distinct `Encryption:MasterKeyId` (e.g., `mk-prod-2026-01`), and a 256-bit `Jwt:SigningKey`.
-   - Inject via deployment secret manager / environment variables (`Encryption__MasterKey`, `Encryption__MasterKeyId`, `Jwt__SigningKey`). Development fallback keys in `appsettings.Development.json` are restricted to `Development` only; non-Development environments reject key operations with `503 encryption_master_key_not_configured` if `Encryption:MasterKey` is absent.
+   - Inject via deployment secret manager / environment variables (`Encryption__MasterKey`, `Encryption__MasterKeyId`, `Jwt__SigningKey`). Development fallback keys in `appsettings.Development.json` are restricted to `Development` only; non-Development environments reject key operations with `422 encryption_master_key_not_configured` if `Encryption:MasterKey` is absent.
 2. **Tenant key initialization:**
    - An authenticated Owner on an approved online device (`IRequiresOwner`, `IHighImpactOperation`, `IOnlineOnlyOperation`) initializes key version `1` and configures the Owner Recovery Passphrase via `POST /api/security/keys/recovery` (or `POST /api/security/keys/rotate`).
    - Only `KeyFingerprint` (16-hex-char keyed HMAC check value), `KeyVersion`, `MasterKeyId`, `Status`, and timestamps are persisted/returned in API responses and `audit_log`; raw key bytes are cleared (`Array.Clear`) immediately after wrapping.
