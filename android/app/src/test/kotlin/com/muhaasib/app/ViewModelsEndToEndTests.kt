@@ -610,4 +610,120 @@ class ViewModelsEndToEndTests {
         val recovered = sessionVm.state.awaitState { it.branchLoadError == null && it.branches.isNotEmpty() }
         assertNull(recovered.branchLoadError)
     }
+
+    @Test
+    fun posViewModel_retainsOperationKeyWhenNormalizedPayloadIsUnchangedAcrossEquivalentEdits() = runBlocking {
+        sessionVault.saveNewSession(
+            StoredSession(
+                accessToken = "tok-norm",
+                refreshToken = "t1.rn",
+                expiresAt = "2026-12-16T12:00:00Z",
+                userId = "u-1",
+                displayName = "Cashier",
+                tenantId = "t-1",
+                allBranches = true,
+                branchIds = listOf("shop-1"),
+                permissions = listOf("pos:checkout"),
+                isOwner = false,
+                deviceId = "dev-1",
+                activeBranchId = "shop-1",
+            ),
+        )
+        db.branchDao().replaceAllWithSync(
+            listOf(BranchEntity("shop-1", "S01", "Shop 1", null, null, "Shop", true, true, true, clock.nowEpochMs())),
+            clock.nowEpochMs(),
+            db.syncMetadataDao(),
+        )
+        val checkoutKeys = java.util.concurrent.CopyOnWriteArrayList<String>()
+        var failNext = true
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path?.substringBefore('?')) {
+                "/api/inventory" -> MockResponse().setResponseCode(200).setBody(
+                    """{"items":[{"productId":"prod-1","branchId":"shop-1","productName":"Mixer","category":"Appliances","stockQty":5,"costPrice":400.00,"effectiveSellPrice":500.00,"gstRate":0.00,"stockStatus":"InStock"}],"totalCount":1,"page":1,"pageSize":100}""",
+                )
+                "/api/pos/checkout" -> {
+                    request.getHeader("Idempotency-Key")?.let { checkoutKeys.add(it) }
+                    if (failNext) {
+                        MockResponse().setResponseCode(500).setBody("""{"code":"err","title":"Timeout"}""")
+                    } else {
+                        MockResponse().setResponseCode(201).setBody("""{"saleId":"s-n1","invoiceNumber":"INV-N1","grandTotal":500.00,"amountPaid":500.00,"balance":0.00,"saleDate":"2026-12-16T10:10:00+00:00"}""")
+                    }
+                }
+                else -> MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+            }
+        }
+
+        val vm = PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor)
+        val item = vm.uiState.awaitState { it.cachedCatalogue.isNotEmpty() && !it.isSyncing }.cachedCatalogue.single()
+        vm.addCachedItemToCart(item)
+
+        // First attempt with discount="0", amountPaid="" fails
+        vm.submitOnlineCheckout()
+        vm.uiState.awaitState { !it.isSubmittingCheckout && it.error != null }
+
+        // Change discount from "0" -> "" and amountPaid from "" -> "500.00" (equivalent normalized payload!)
+        vm.onDiscountChanged("")
+        vm.onAmountPaidChanged("500.00")
+        vm.onPaymentModeSelected("Cash")
+        failNext = false
+        vm.submitOnlineCheckout()
+        vm.uiState.awaitState { !it.isSubmittingCheckout && it.receipt?.saleId == "s-n1" }
+        assertEquals(2, checkoutKeys.size)
+        assertEquals(checkoutKeys[0], checkoutKeys[1])
+
+        // Next sale after confirmed completion uses a new Idempotency-Key even with identical payload
+        vm.dismissReceipt()
+        vm.addCachedItemToCart(item)
+        vm.submitOnlineCheckout()
+        vm.uiState.awaitState { !it.isSubmittingCheckout && it.receipt != null }
+        assertEquals(3, checkoutKeys.size)
+        assertNotEquals(checkoutKeys[1], checkoutKeys[2])
+    }
+
+    @Test
+    fun loginViewModel_rejectsDelayedSuccessfulLoginAfterForcedServerSwitch_andLeaksNoTokensToSecondServer() = runBlocking {
+        val server2 = MockWebServer()
+        server2.start()
+        try {
+            val releaseLoginSuccess = CompletableDeferred<Unit>()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                    "/api/tenant/public-profile" -> MockResponse().setResponseCode(404)
+                    "/api/auth/login" -> {
+                        runBlocking { releaseLoginSuccess.await() }
+                        MockResponse().setResponseCode(200).setBody(
+                            """{"accessToken":"secret-s1-access","refreshToken":"t1.secret-s1-refresh","expiresAt":"2026-12-16T12:00:00+00:00","userId":"u-1","displayName":"Owner","tenantId":"t-1","allBranches":true,"branchIds":["shop-1"],"permissions":["pos:checkout"],"isOwner":true,"deviceId":"dev-1"}""",
+                        )
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+            server2.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    MockResponse().setResponseCode(200).setBody("""[]""")
+            }
+
+            val loginVm = LoginViewModel(authRepo)
+            loginVm.onEmailChanged("owner@apex.com")
+            loginVm.onPasswordChanged("Pass123!")
+            loginVm.signIn()
+            loginVm.uiState.awaitState { it.isSubmitting }
+
+            // UI URL change is blocked while submitting
+            loginVm.onServerUrlChanged(server2.url("/").toString())
+            loginVm.applyServerUrl()
+            assertEquals("request_in_progress", loginVm.uiState.value.error?.code)
+
+            // Even if base URL changes beneath the in-flight request, delayed 200 login is discarded
+            sessionVault.setServerBaseUrl(server2.url("/").toString())
+            releaseLoginSuccess.complete(Unit)
+            loginVm.uiState.awaitState { !it.isSubmitting }
+
+            assertNull(sessionVault.getSession())
+            assertNull(authRepo.session.value)
+            assertEquals(0, server2.requestCount)
+        } finally {
+            server2.shutdown()
+        }
+    }
 }

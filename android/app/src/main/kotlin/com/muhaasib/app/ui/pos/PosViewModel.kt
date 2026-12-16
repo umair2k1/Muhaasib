@@ -88,6 +88,16 @@ class PosViewModel @Inject constructor(
     private val searchQuery = MutableStateFlow("")
     private val mutableState = MutableStateFlow(MutablePosData())
     private var pendingCheckoutOperationId: String = UUID.randomUUID().toString()
+    private var pendingCheckoutFingerprint: CheckoutPayloadFingerprint? = null
+
+    private data class CheckoutPayloadFingerprint(
+        val branchId: String,
+        val lines: List<CartItemInput>,
+        val customerId: String?,
+        val walkInCustomerName: String?,
+        val discount: BigDecimal,
+        val payments: List<Pair<String, BigDecimal>>,
+    )
 
     private data class MutablePosData(
         val isSyncing: Boolean = false,
@@ -247,7 +257,6 @@ class PosViewModel @Inject constructor(
         stockQty: Int,
     ) {
         if (mutableState.value.isSubmittingCheckout) return
-        pendingCheckoutOperationId = UUID.randomUUID().toString()
         mutableState.update { current ->
             if (current.isSubmittingCheckout) return@update current
             val existing = current.cart.firstOrNull { it.productId == productId }
@@ -273,7 +282,6 @@ class PosViewModel @Inject constructor(
         val current = mutableState.value
         if (current.isSubmittingCheckout) return
         if (current.cart.none { it.productId == productId } || delta == 0) return
-        pendingCheckoutOperationId = UUID.randomUUID().toString()
         mutableState.update { state ->
             if (state.isSubmittingCheckout) return@update state
             val nextCart = state.cart.mapNotNull { line ->
@@ -287,9 +295,7 @@ class PosViewModel @Inject constructor(
 
     fun selectCustomer(customer: CustomerCacheEntity?) {
         val current = mutableState.value
-        if (current.isSubmittingCheckout) return
-        if (current.selectedCustomer?.id == customer?.id) return
-        pendingCheckoutOperationId = UUID.randomUUID().toString()
+        if (current.isSubmittingCheckout || current.selectedCustomer?.id == customer?.id) return
         mutableState.update { it.copy(selectedCustomer = customer) }
     }
 
@@ -313,9 +319,6 @@ class PosViewModel @Inject constructor(
                         if (current.isSubmittingCheckout) {
                             current.copy(isSyncing = false)
                         } else {
-                            if (current.selectedCustomer?.id != matched.id) {
-                                pendingCheckoutOperationId = UUID.randomUUID().toString()
-                            }
                             current.copy(isSyncing = false, selectedCustomer = matched)
                         }
                     }
@@ -330,21 +333,18 @@ class PosViewModel @Inject constructor(
     fun onDiscountChanged(value: String) {
         val current = mutableState.value
         if (current.isSubmittingCheckout || current.invoiceDiscountText == value) return
-        pendingCheckoutOperationId = UUID.randomUUID().toString()
         mutableState.update { it.copy(invoiceDiscountText = value, error = null) }
     }
 
     fun onPaymentModeSelected(mode: String) {
         val current = mutableState.value
         if (current.isSubmittingCheckout || current.paymentMode == mode) return
-        pendingCheckoutOperationId = UUID.randomUUID().toString()
         mutableState.update { it.copy(paymentMode = mode, error = null) }
     }
 
     fun onAmountPaidChanged(value: String) {
         val current = mutableState.value
         if (current.isSubmittingCheckout || current.amountPaidText == value) return
-        pendingCheckoutOperationId = UUID.randomUUID().toString()
         mutableState.update { it.copy(amountPaidText = value, error = null) }
     }
 
@@ -410,9 +410,25 @@ class PosViewModel @Inject constructor(
         }
 
         val submittedBranchId = branch.id
-        val operationId = pendingCheckoutOperationId
         val linesToSend = draft.cart.map { CartItemInput(productId = it.productId, qty = it.qty) }
         val submittedCustomerId = draft.selectedCustomer?.id
+        val walkInCustomerName = if (submittedCustomerId == null) "Walk-in Customer" else null
+        val fingerprint = CheckoutPayloadFingerprint(
+            branchId = submittedBranchId,
+            lines = linesToSend,
+            customerId = submittedCustomerId,
+            walkInCustomerName = walkInCustomerName,
+            discount = discount.setScale(2, RoundingMode.HALF_UP),
+            payments = payments.map { it.paymentMode to it.amount.setScale(2, RoundingMode.HALF_UP) },
+        )
+        val operationId = if (pendingCheckoutFingerprint == fingerprint) {
+            pendingCheckoutOperationId
+        } else {
+            UUID.randomUUID().toString().also { generated ->
+                pendingCheckoutFingerprint = fingerprint
+                pendingCheckoutOperationId = generated
+            }
+        }
         mutableState.update { it.copy(isSubmittingCheckout = true, error = null) }
 
         viewModelScope.launch {
@@ -420,7 +436,7 @@ class PosViewModel @Inject constructor(
                 idempotencyKey = operationId,
                 lines = linesToSend,
                 customerId = submittedCustomerId,
-                walkInCustomerName = if (submittedCustomerId == null) "Walk-in Customer" else null,
+                walkInCustomerName = walkInCustomerName,
                 invoiceDiscount = discount,
                 payments = payments,
                 description = null,
@@ -428,6 +444,7 @@ class PosViewModel @Inject constructor(
             )
             when (result) {
                 is AppResult.Success -> {
+                    pendingCheckoutFingerprint = null
                     pendingCheckoutOperationId = UUID.randomUUID().toString()
                     mutableState.update {
                         it.copy(
