@@ -48,12 +48,24 @@ abstract class MuhaasibDatabase : RoomDatabase() {
         fun createEncrypted(
             context: Context,
             databaseKeyManager: DatabaseKeyManager,
+        ): MuhaasibDatabase = createEncrypted(
+            context = context,
+            databaseKeyManager = databaseKeyManager,
+            dbName = DB_NAME,
+            loadNativeLibrary = { System.loadLibrary("sqlcipher") },
+        )
+
+        internal fun createEncrypted(
+            context: Context,
+            databaseKeyManager: DatabaseKeyManager,
+            dbName: String,
+            loadNativeLibrary: () -> Unit,
         ): MuhaasibDatabase {
-            System.loadLibrary("sqlcipher")
+            loadNativeLibrary()
             val dek = databaseKeyManager.getOrCreateDatabaseDek()
             try {
                 val factory = createSqlCipherFactory(dek)
-                return Room.databaseBuilder(context, MuhaasibDatabase::class.java, DB_NAME)
+                return Room.databaseBuilder(context, MuhaasibDatabase::class.java, dbName)
                     .openHelperFactory(factory)
                     .fallbackToDestructiveMigration()
                     .build()

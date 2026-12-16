@@ -20,8 +20,10 @@ import com.muhaasib.app.data.local.MuhaasibDatabase
 import com.muhaasib.app.data.local.SyncMetadataDao
 import com.muhaasib.app.data.local.SyncMetadataEntity
 import com.muhaasib.app.di.IoDispatcher
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
@@ -95,6 +97,7 @@ class AuthRepository @Inject constructor(
                     permissions = dto.permissions.orEmpty(),
                     isOwner = dto.isOwner ?: false,
                     deviceId = dto.deviceId ?: deviceId,
+                    serverBaseUrl = SessionVault.normalizeBaseUrl(requestServerUrl),
                 )
 
                 val savedGeneration = cacheCoordinator.withCacheLock {
@@ -110,9 +113,17 @@ class AuthRepository @Inject constructor(
                     ),
                 )
 
-                val effective = sessionVault.getSession() ?: stored
                 syncBranchesInternal(expectedGeneration = savedGeneration)
-                AppResult.Success(sessionVault.getSession() ?: effective)
+                val (postGen, postSession) = sessionVault.snapshotWithGeneration()
+                if (postSession == null || postGen != savedGeneration) {
+                    return@withContext AppResult.Failure(
+                        ApiError(
+                            code = "session_retired",
+                            message = "Session was revoked or replaced during sign-in.",
+                        ),
+                    )
+                }
+                AppResult.Success(postSession)
             }
         }
     }
@@ -163,6 +174,7 @@ class AuthRepository @Inject constructor(
         if (initialSession == null || (expectedGeneration != null && capturedGen != expectedGeneration)) {
             return AppResult.Failure(ApiError(code = "unauthenticated", message = "Sign in before syncing branches."))
         }
+        val fetchSeq = cacheCoordinator.beginScopeFetch(BranchDao.SCOPE_BRANCHES)
         return when (val res = safeApiCall { apiProvider.branchesApi().branchesList() }) {
             is AppResult.Failure -> res
             is AppResult.Success -> {
@@ -182,28 +194,28 @@ class AuthRepository @Inject constructor(
                         lastSyncedAtEpochMs = now,
                     )
                 }
-                val committed = cacheCoordinator.commitIfGenerationActive(sessionVault, capturedGen) {
+                val commitResult = cacheCoordinator.commitScopeIfLatest(
+                    sessionVault = sessionVault,
+                    capturedGeneration = capturedGen,
+                    scopeKey = BranchDao.SCOPE_BRANCHES,
+                    fetchSequence = fetchSeq,
+                ) {
                     branchDao.replaceAllWithSync(entities, now, syncMetadataDao)
                     val current = sessionVault.getSession()
                     if (current != null) {
-                        val allowedEntities = if (current.allBranches) {
-                            entities
-                        } else {
-                            entities.filter { it.id in current.branchIds }
+                        val allowedActive = entities.filter {
+                            it.isActive && (current.allBranches || it.id in current.branchIds)
                         }
-                        val activeValid = allowedEntities.any { it.id == current.activeBranchId }
-                        if (!activeValid) {
-                            val preferred = allowedEntities.firstOrNull { it.maintainsCashBalance && it.isActive }
-                                ?: allowedEntities.firstOrNull { it.isActive }
-                            if (preferred != null) {
-                                sessionVault.updateSessionMetadataIfGeneration(capturedGen) { latest ->
-                                    latest.copy(activeBranchId = preferred.id)
-                                }
-                            }
-                        }
+                        val preferred = allowedActive.firstOrNull { it.maintainsCashBalance }
+                            ?: allowedActive.firstOrNull()
+                        sessionVault.reconcileActiveBranchFromSync(
+                            expectedGeneration = capturedGen,
+                            activeAllowedBranchIds = allowedActive.map { it.id },
+                            preferredBranchId = preferred?.id,
+                        )
                     }
                 }
-                if (!committed) {
+                if (commitResult == ScopeCommitResult.SESSION_RETIRED) {
                     AppResult.Failure(ApiError(code = "session_retired", message = "Session changed while syncing branches."))
                 } else {
                     AppResult.Success(entities)
@@ -221,39 +233,43 @@ class AuthRepository @Inject constructor(
     }
 
     suspend fun logout() = withContext(ioDispatcher) {
-        val (capturedGen, initial) = apiProvider.tokenAuthenticator.withRefreshLock {
-            sessionVault.snapshotWithGeneration()
-        }
-        if (initial != null && initial.refreshToken.isNotBlank()) {
-            runCatching {
-                apiProvider.authApi().authLogout(RefreshTokenBody(refreshToken = initial.refreshToken))
-            }
-            // If logout's 401 triggered a refresh rotation, also revoke the newly rotated successor token.
-            val (postGen, postSession) = apiProvider.tokenAuthenticator.withRefreshLock {
-                sessionVault.snapshotWithGeneration()
-            }
-            if (postGen == capturedGen
-                && postSession != null
-                && postSession.refreshToken.isNotBlank()
-                && postSession.refreshToken != initial.refreshToken
-            ) {
-                runCatching {
-                    apiProvider.authApi().authLogout(RefreshTokenBody(refreshToken = postSession.refreshToken))
+        val (capturedGen, initial) = apiProvider.tokenAuthenticator.beginSignOut()
+        try {
+            if (initial != null && initial.refreshToken.isNotBlank()) {
+                val logoutResp = try {
+                    apiProvider.authApi().authLogout(RefreshTokenBody(refreshToken = initial.refreshToken))
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (_: Exception) {
+                    null
+                }
+                if (logoutResp?.code() == 401) {
+                    apiProvider.tokenAuthenticator.refreshAndRevokeOnLogout(capturedGen, initial)
                 }
             }
+        } finally {
+            withContext(NonCancellable + ioDispatcher) {
+                apiProvider.tokenAuthenticator.finishSignOut(capturedGen)
+                clearLocalStateInternal(expectedGeneration = capturedGen)
+            }
         }
-        clearLocalState(expectedGeneration = capturedGen)
     }
 
     suspend fun clearLocalState(expectedGeneration: Long? = null) = withContext(ioDispatcher) {
-        if (expectedGeneration != null) {
+        clearLocalStateInternal(expectedGeneration)
+    }
+
+    private suspend fun clearLocalStateInternal(expectedGeneration: Long?) {
+        val cleared = if (expectedGeneration != null) {
             sessionVault.clearSessionIfGeneration(expectedGeneration)
         } else {
             sessionVault.clearSession()
         }
-        cacheCoordinator.withCacheLock {
-            if (sessionVault.getSession() == null) {
-                database.clearAllCachedData()
+        if (cleared || sessionVault.getSession() == null) {
+            cacheCoordinator.withCacheLock {
+                if (sessionVault.getSession() == null) {
+                    database.clearAllCachedData()
+                }
             }
         }
     }

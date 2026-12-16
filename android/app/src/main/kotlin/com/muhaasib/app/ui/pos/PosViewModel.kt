@@ -49,6 +49,7 @@ data class PosUiState(
     val activeBranch: BranchEntity? = null,
     val isOnline: Boolean = true,
     val isSyncing: Boolean = false,
+    val isCreatingCustomer: Boolean = false,
     val isSubmittingCheckout: Boolean = false,
     val searchQuery: String = "",
     val cachedCatalogue: List<InventoryCacheEntity> = emptyList(),
@@ -101,6 +102,7 @@ class PosViewModel @Inject constructor(
 
     private data class MutablePosData(
         val isSyncing: Boolean = false,
+        val isCreatingCustomer: Boolean = false,
         val isSubmittingCheckout: Boolean = false,
         val liveSearchResults: List<PosSearchResultDto> = emptyList(),
         val cart: List<PosCartLine> = emptyList(),
@@ -159,6 +161,7 @@ class PosViewModel @Inject constructor(
             activeBranch = branch,
             isOnline = isOnline,
             isSyncing = local.isSyncing,
+            isCreatingCustomer = local.isCreatingCustomer,
             isSubmittingCheckout = local.isSubmittingCheckout,
             searchQuery = query,
             cachedCatalogue = catalogue,
@@ -295,17 +298,18 @@ class PosViewModel @Inject constructor(
 
     fun selectCustomer(customer: CustomerCacheEntity?) {
         val current = mutableState.value
-        if (current.isSubmittingCheckout || current.selectedCustomer?.id == customer?.id) return
+        if (current.isSubmittingCheckout || current.isCreatingCustomer || current.selectedCustomer?.id == customer?.id) return
         mutableState.update { it.copy(selectedCustomer = customer) }
     }
 
     fun createQuickCustomer(name: String, phone: String?) {
-        if (name.isBlank() || mutableState.value.isSubmittingCheckout) return
+        val currentBefore = mutableState.value
+        if (name.isBlank() || currentBefore.isSubmittingCheckout || currentBefore.isCreatingCustomer) return
         viewModelScope.launch {
-            mutableState.update { it.copy(isSyncing = true, error = null) }
+            mutableState.update { it.copy(isSyncing = true, isCreatingCustomer = true, error = null) }
             when (val res = customerRepository.createCustomer(name, phone, gstin = null)) {
                 is AppResult.Success -> {
-                    val createdId = res.value.id
+                    val createdId = res.value.created.id
                     val matched = uiState.value.customers.firstOrNull { it.id == createdId }
                         ?: CustomerCacheEntity(
                             id = createdId ?: "",
@@ -317,14 +321,19 @@ class PosViewModel @Inject constructor(
                         )
                     mutableState.update { current ->
                         if (current.isSubmittingCheckout) {
-                            current.copy(isSyncing = false)
+                            current.copy(isSyncing = false, isCreatingCustomer = false, error = res.value.refreshError)
                         } else {
-                            current.copy(isSyncing = false, selectedCustomer = matched)
+                            current.copy(
+                                isSyncing = false,
+                                isCreatingCustomer = false,
+                                selectedCustomer = matched,
+                                error = res.value.refreshError,
+                            )
                         }
                     }
                 }
                 is AppResult.Failure -> {
-                    mutableState.update { it.copy(isSyncing = false, error = res.error) }
+                    mutableState.update { it.copy(isSyncing = false, isCreatingCustomer = false, error = res.error) }
                 }
             }
         }
@@ -351,6 +360,17 @@ class PosViewModel @Inject constructor(
     fun submitOnlineCheckout() {
         val draft = mutableState.value
         if (draft.isSubmittingCheckout) return
+        if (draft.isCreatingCustomer) {
+            mutableState.update {
+                it.copy(
+                    error = ApiError(
+                        code = "customer_creation_in_progress",
+                        message = "Wait for new customer creation to finish before completing sale.",
+                    ),
+                )
+            }
+            return
+        }
         val branch = uiState.value.activeBranch
         if (branch == null) {
             mutableState.update {
@@ -372,7 +392,7 @@ class PosViewModel @Inject constructor(
         if (draft.cart.isEmpty()) return
 
         val rawDiscount = draft.invoiceDiscountText.trim()
-        val discount = if (rawDiscount.isEmpty()) {
+        val parsedDiscount = if (rawDiscount.isEmpty()) {
             BigDecimal.ZERO
         } else {
             rawDiscount.toBigDecimalOrNull()?.takeIf { it >= BigDecimal.ZERO } ?: run {
@@ -382,15 +402,16 @@ class PosViewModel @Inject constructor(
                 return
             }
         }
+        val discount = parsedDiscount.setScale(2, RoundingMode.HALF_UP)
 
         val subtotal = draft.cart.fold(BigDecimal.ZERO) { acc, line -> acc.add(line.lineTotal) }
             .setScale(2, RoundingMode.HALF_UP)
         val netEstimate = subtotal.subtract(discount).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
         val paidAmount = if (draft.paymentMode == "Credit") {
-            BigDecimal.ZERO
+            BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
         } else {
             val rawPaid = draft.amountPaidText.trim()
-            if (rawPaid.isEmpty()) {
+            val parsedPaid = if (rawPaid.isEmpty()) {
                 netEstimate
             } else {
                 rawPaid.toBigDecimalOrNull()?.takeIf { it >= BigDecimal.ZERO } ?: run {
@@ -400,6 +421,7 @@ class PosViewModel @Inject constructor(
                     return
                 }
             }
+            parsedPaid.setScale(2, RoundingMode.HALF_UP)
         }
 
         // Send only amounts actually received; unpaid balances remain due without adding a Credit payment row.
@@ -418,8 +440,8 @@ class PosViewModel @Inject constructor(
             lines = linesToSend,
             customerId = submittedCustomerId,
             walkInCustomerName = walkInCustomerName,
-            discount = discount.setScale(2, RoundingMode.HALF_UP),
-            payments = payments.map { it.paymentMode to it.amount.setScale(2, RoundingMode.HALF_UP) },
+            discount = discount,
+            payments = payments.map { it.paymentMode to it.amount },
         )
         val operationId = if (pendingCheckoutFingerprint == fingerprint) {
             pendingCheckoutOperationId

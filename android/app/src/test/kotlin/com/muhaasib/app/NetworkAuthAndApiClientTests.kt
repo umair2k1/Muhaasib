@@ -8,11 +8,16 @@ import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.core.network.DeviceIdentityProvider
 import com.muhaasib.app.core.network.MuhaasibApiProvider
 import com.muhaasib.app.core.network.MuhaasibHeadersInterceptor
+import com.muhaasib.app.core.network.NetworkMonitor
 import com.muhaasib.app.core.network.SessionEventBus
 import com.muhaasib.app.core.network.TokenAuthenticator
+import com.muhaasib.app.core.security.DatabaseKeyManager
+import com.muhaasib.app.core.security.KeyProtectionLevel
 import com.muhaasib.app.core.security.SessionVault
 import com.muhaasib.app.core.security.StoredSession
+import com.muhaasib.app.data.local.BranchEntity
 import com.muhaasib.app.data.local.MuhaasibDatabase
+import com.muhaasib.app.data.local.ProductCacheEntity
 import com.muhaasib.app.data.repository.AuthRepository
 import com.muhaasib.app.data.repository.CartItemInput
 import com.muhaasib.app.data.repository.CatalogueAndInventoryRepository
@@ -20,18 +25,24 @@ import com.muhaasib.app.data.repository.CustomerRepository
 import com.muhaasib.app.data.repository.PaymentInput
 import com.muhaasib.app.data.repository.PosAndSalesRepository
 import com.muhaasib.app.data.repository.SessionCacheCoordinator
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+import net.zetetic.database.sqlcipher.SQLiteOpenHelper
+import net.zetetic.database.sqlcipher.SupportHelper
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -227,7 +238,8 @@ class NetworkAuthAndApiClientTests {
         val customerRepo = CustomerRepository(apiProvider, db.customerDao(), db.syncMetadataDao(), clock, cacheCoordinator)
         val createRes = customerRepo.createCustomer("Meera", "9999988888", null)
         assertTrue(createRes is AppResult.Success)
-        assertEquals("cust-created-1", (createRes as AppResult.Success).value.id)
+        assertEquals("cust-created-1", (createRes as AppResult.Success).value.created.id)
+        assertNull(createRes.value.refreshError)
         assertEquals("fresh-access-2", sessionVault.getSession()?.accessToken)
         assertEquals("t1.refresh-new-2", sessionVault.getSession()?.refreshToken)
 
@@ -255,7 +267,85 @@ class NetworkAuthAndApiClientTests {
     }
 
     @Test
-    fun logout_coordinatesPostRefreshRotation_andDelayedCustomerSyncCannotRepopulateAfterLogout() = runTest {
+    fun tokenAuthenticator_pinsRefreshRequestToStoredSessionServerBaseUrl() = runBlocking {
+        val server2 = MockWebServer()
+        server2.start()
+        try {
+            val server1Url = server.url("/").toString()
+            val server2Url = server2.url("/").toString()
+            val pinnedGen = sessionVault.saveNewSession(
+                StoredSession(
+                    accessToken = "expired-s1-access",
+                    refreshToken = "t1.refresh-s1",
+                    expiresAt = "2026-12-16T08:00:00Z",
+                    userId = "u-1",
+                    displayName = "Owner",
+                    tenantId = "t-1",
+                    allBranches = true,
+                    branchIds = listOf("b-1"),
+                    permissions = listOf("pos:checkout"),
+                    isOwner = true,
+                    deviceId = sessionVault.getOrCreateDeviceId(),
+                    activeBranchId = "b-1",
+                    serverBaseUrl = server1Url,
+                ),
+            )!!
+            // Switch active global URL to server2 while server1 session is pinned:
+            // 1. HeadersInterceptor must omit Authorization & X-Branch-Id on server2 (no token leak!)
+            // 2. TokenAuthenticator must refuse cross-origin refresh against 401 from server2
+            sessionVault.setServerBaseUrl(server2Url)
+            server2.enqueue(MockResponse().setResponseCode(401))
+
+            val customerRepo = CustomerRepository(apiProvider, db.customerDao(), db.syncMetadataDao(), clock, cacheCoordinator)
+            val syncRes = customerRepo.syncCustomers()
+            assertTrue(syncRes is AppResult.Failure)
+            assertEquals(1, server2.requestCount)
+            val leakedReq = server2.takeRequest()
+            assertEquals("/api/customers", leakedReq.path?.substringBefore('?'))
+            assertNull(leakedReq.getHeader("Authorization"))
+            assertNull(leakedReq.getHeader("X-Branch-Id"))
+            assertEquals(0, server.requestCount)
+
+            // 3. Even while global URL still points to server2, refreshAndRevokeOnLogout pins BOTH
+            // /api/auth/refresh and /api/auth/logout to StoredSession.serverBaseUrl (server1), never server2!
+            server.enqueue(
+                MockResponse().setResponseCode(200).setBody(
+                    """
+                    {
+                      "accessToken": "fresh-s1-access",
+                      "refreshToken": "t1.refresh-s1-rotated",
+                      "expiresAt": "2026-12-16T12:00:00+00:00",
+                      "userId": "u-1",
+                      "displayName": "Owner",
+                      "tenantId": "t-1",
+                      "allBranches": true,
+                      "branchIds": ["b-1"],
+                      "permissions": ["pos:checkout"],
+                      "isOwner": true,
+                      "deviceId": "${sessionVault.getOrCreateDeviceId()}"
+                    }
+                    """.trimIndent(),
+                ),
+            )
+            server.enqueue(MockResponse().setResponseCode(204))
+            // Keep global serverBaseUrl = server2Url; force saveRefreshedSessionIfGeneration or switch back right before logout?
+            // Notice executeRefreshCall still targets server1 even if saveRefreshedSessionIfGeneration rejects cross-server state:
+            sessionVault.setServerBaseUrl(server1Url)
+            val snapshot = sessionVault.getSession()!!
+            sessionVault.setServerBaseUrl(server2Url)
+            apiProvider.tokenAuthenticator.refreshAndRevokeOnLogout(pinnedGen, snapshot)
+
+            assertEquals("server2 must still receive zero auth requests", 1, server2.requestCount)
+            val s1Refresh = server.takeRequest()
+            assertEquals("/api/auth/refresh", s1Refresh.path)
+            assertTrue(s1Refresh.body.readUtf8().contains("t1.refresh-s1"))
+        } finally {
+            server2.shutdown()
+        }
+    }
+
+    @Test
+    fun logout_coordinatesPostRefreshRotation_andDelayedCustomerSyncCannotRepopulateAfterLogout() = runBlocking {
         val deviceProvider = DeviceIdentityProvider(sessionVault)
         val authRepo = AuthRepository(
             apiProvider,
@@ -286,7 +376,7 @@ class NetworkAuthAndApiClientTests {
             ),
         )
 
-        // First logout hits 401 -> refresh rotates r1->r2 -> retry logout sends r1 -> follow-up logout sends r2!
+        // First logout hits 401 -> controlled logout fallback refreshes r1->r2 under lock and revokes r2
         server.enqueue(MockResponse().setResponseCode(401))
         server.enqueue(
             MockResponse().setResponseCode(200).setBody(
@@ -294,18 +384,19 @@ class NetworkAuthAndApiClientTests {
             ),
         )
         server.enqueue(MockResponse().setResponseCode(204))
-        server.enqueue(MockResponse().setResponseCode(204))
 
         authRepo.logout()
         assertNull(sessionVault.getSession())
-        val reqs = (1..4).map { server.takeRequest() }
+        val reqs = (1..3).map { server.takeRequest() }
         assertEquals("/api/auth/logout", reqs[0].path)
+        assertNull(reqs[0].getHeader("Authorization"))
         assertEquals("/api/auth/refresh", reqs[1].path)
-        assertTrue(reqs[2].body.readUtf8().contains("t1.r1"))
-        val followUpLogoutBody = reqs[3].body.readUtf8()
+        assertEquals("/api/auth/logout", reqs[2].path)
+        assertEquals("Bearer fresh-a2", reqs[2].getHeader("Authorization"))
+        val followUpLogoutBody = reqs[2].body.readUtf8()
         assertTrue("Expected follow-up logout to revoke rotated r2, got $followUpLogoutBody", followUpLogoutBody.contains("t1.r2"))
 
-        // Start session gen2 -> start syncCustomers -> clearLocalState mid-flight -> late response must not populate Room!
+        // Start session gen2 -> start syncCustomers -> await server entry -> clearLocalState mid-flight -> late response must not populate Room!
         sessionVault.saveNewSession(
             StoredSession(
                 accessToken = "a-user-a",
@@ -322,11 +413,13 @@ class NetworkAuthAndApiClientTests {
                 activeBranchId = "b-1",
             ),
         )
-        val releaseCustomersResponse = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val customerRequestEntered = CompletableDeferred<Unit>()
+        val releaseCustomersResponse = CompletableDeferred<Unit>()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 if (request.path?.startsWith("/api/customers") == true) {
-                    kotlinx.coroutines.runBlocking { releaseCustomersResponse.await() }
+                    customerRequestEntered.complete(Unit)
+                    runBlocking { releaseCustomersResponse.await() }
                     return MockResponse().setResponseCode(200).setBody(
                         """{"items":[{"id":"c-secret","name":"Private A Customer","phone":"9999000001","totalPurchases":100,"currentCreditBalance":50}],"totalCount":1,"page":1,"pageSize":100}""",
                     )
@@ -335,9 +428,12 @@ class NetworkAuthAndApiClientTests {
             }
         }
         val syncJob = launch { customerRepo.syncCustomers() }
-        delay(50)
-        authRepo.clearLocalState()
-        releaseCustomersResponse.complete(Unit)
+        try {
+            withTimeout(5_000) { customerRequestEntered.await() }
+            authRepo.clearLocalState()
+        } finally {
+            releaseCustomersResponse.complete(Unit)
+        }
         syncJob.join()
 
         val cachedAfterLogout = db.customerDao().observeCustomers("").first()
@@ -437,5 +533,242 @@ class NetworkAuthAndApiClientTests {
         assertTrue(pinnedRes is AppResult.Success)
         val checkoutReq = server.takeRequest()
         assertEquals("b-shop-1", checkoutReq.getHeader("X-Branch-Id"))
+    }
+
+    @Test
+    fun paginationTotalShift_preservesPriorCache_andScopeOrderingPreventsStaleOverwrite() = runBlocking {
+        sessionVault.saveNewSession(
+            StoredSession(
+                accessToken = "a-1",
+                refreshToken = "t1.r1",
+                expiresAt = "2026-12-16T12:00:00Z",
+                userId = "u-1",
+                displayName = "Owner",
+                tenantId = "t-1",
+                allBranches = true,
+                branchIds = listOf("b-shop-1"),
+                permissions = listOf("pos:checkout"),
+                isOwner = true,
+                deviceId = "dev-1",
+                activeBranchId = "b-shop-1",
+            ),
+        )
+        val catRepo = CatalogueAndInventoryRepository(apiProvider, db.productDao(), db.inventoryDao(), db.syncMetadataDao(), clock, cacheCoordinator)
+        db.productDao().replaceAllWithSync(
+            listOf(ProductCacheEntity("p-existing", "Existing", "Cat", BigDecimal("10"), BigDecimal("5"), BigDecimal.ZERO, false, null, null, true, 500L)),
+            500L,
+            db.syncMetadataDao(),
+        )
+
+        // Attempt 1 & Attempt 2 both see totalCount drop mid-pagination (102 -> 101) -> sync_pagination_conflict & prior cache intact!
+        val page100 = (1..100).joinToString(",") { i ->
+            """{"id":"p-$i","name":"P$i","category":"Cat","sellPrice":10,"purchasePrice":5,"gstRate":0,"isTaxable":false,"isActive":true}"""
+        }
+        repeat(2) {
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[$page100],"totalCount":102,"page":1,"pageSize":100}"""))
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[{"id":"p-102","name":"P102","category":"Cat","sellPrice":10,"purchasePrice":5,"gstRate":0,"isTaxable":false,"isActive":true}],"totalCount":101,"page":2,"pageSize":100}"""))
+        }
+        val conflictRes = catRepo.syncProducts()
+        assertTrue(conflictRes is AppResult.Failure)
+        assertEquals("sync_pagination_conflict", (conflictRes as AppResult.Failure).error.code)
+        assertEquals("p-existing", db.productDao().observeProducts("").first().single().id)
+        assertEquals(500L, db.syncMetadataDao().getScope("products")?.lastSyncedAtEpochMs)
+        repeat(4) { server.takeRequest() }
+
+        // Per-scope ordering: R1 starts (returns stock=5 slowly), R2 starts & commits stock=4 first, R1 must NOT overwrite stock=4!
+        val r1Entered = CompletableDeferred<Unit>()
+        val releaseR1 = CompletableDeferred<Unit>()
+        var invCall = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path?.startsWith("/api/inventory") == true) {
+                    val idx = ++invCall
+                    return if (idx == 1) {
+                        r1Entered.complete(Unit)
+                        runBlocking { releaseR1.await() }
+                        MockResponse().setResponseCode(200).setBody(
+                            """{"items":[{"productId":"p-1","branchId":"b-shop-1","productName":"Pan","category":"Cat","stockQty":5,"costPrice":10,"effectiveSellPrice":20,"gstRate":0,"stockStatus":"InStock"}],"totalCount":1,"page":1,"pageSize":100}""",
+                        )
+                    } else {
+                        MockResponse().setResponseCode(200).setBody(
+                            """{"items":[{"productId":"p-1","branchId":"b-shop-1","productName":"Pan","category":"Cat","stockQty":4,"costPrice":10,"effectiveSellPrice":20,"gstRate":0,"stockStatus":"InStock"}],"totalCount":1,"page":1,"pageSize":100}""",
+                        )
+                    }
+                }
+                return MockResponse().setResponseCode(404)
+            }
+        }
+        val job1 = launch { catRepo.syncBranchInventory("b-shop-1") }
+        try {
+            withTimeout(5_000) { r1Entered.await() }
+            clock.currentEpochMs = 2_000L
+            val r2Res = catRepo.syncBranchInventory("b-shop-1")
+            assertTrue(r2Res is AppResult.Success)
+        } finally {
+            releaseR1.complete(Unit)
+        }
+        job1.join()
+        val finalInv = db.inventoryDao().observeForBranch("b-shop-1", null, "").first().single()
+        assertEquals(4, finalInv.stockQty)
+        assertEquals(2_000L, db.syncMetadataDao().getScope("inventory:b-shop-1")?.lastSyncedAtEpochMs)
+    }
+
+    @Test
+    fun authLogoutBlocksConcurrentRefresh_andCancellationStillClearsLocalSession() = runBlocking {
+        val deviceProvider = DeviceIdentityProvider(sessionVault)
+        val authRepo = AuthRepository(apiProvider, sessionVault, deviceProvider, db.branchDao(), db.syncMetadataDao(), db, clock, cacheCoordinator)
+        val catRepo = CatalogueAndInventoryRepository(apiProvider, db.productDao(), db.inventoryDao(), db.syncMetadataDao(), clock, cacheCoordinator)
+
+        val gen1 = sessionVault.saveNewSession(
+            StoredSession("expired-a", "t1.r-signout", "2026-12-16T12:00:00Z", "u-1", "Owner", "t-1", true, listOf("b-1"), listOf(), true, deviceProvider.deviceId(), "b-1"),
+        )!!
+        val logoutEntered = CompletableDeferred<Unit>()
+        val releaseLogout = CompletableDeferred<Unit>()
+        val refreshCount = java.util.concurrent.atomic.AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path?.substringBefore('?')) {
+                "/api/auth/logout" -> {
+                    logoutEntered.complete(Unit)
+                    runBlocking { releaseLogout.await() }
+                    MockResponse().setResponseCode(204)
+                }
+                "/api/auth/refresh" -> {
+                    refreshCount.incrementAndGet()
+                    MockResponse().setResponseCode(401)
+                }
+                "/api/products" -> MockResponse().setResponseCode(401)
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val logoutJob = launch { authRepo.logout() }
+        try {
+            withTimeout(5_000) { logoutEntered.await() }
+            // Concurrent read hits 401 while logout is revoking token -> must NOT call /api/auth/refresh!
+            val concurrentRead = catRepo.syncProducts()
+            assertTrue(concurrentRead is AppResult.Failure)
+            assertEquals(0, refreshCount.get())
+        } finally {
+            releaseLogout.complete(Unit)
+        }
+        logoutJob.join()
+        assertNull(sessionVault.getSession())
+
+        // Cancelled logout coroutine still clears its own generation locally via NonCancellable finally, without touching replacement session
+        val gen2 = sessionVault.saveNewSession(
+            StoredSession("a2", "t1.r2", "2026-12-16T12:00:00Z", "u-2", "Worker", "t-1", true, listOf("b-1"), listOf(), false, deviceProvider.deviceId(), "b-1"),
+        )!!
+        assertTrue(gen2 > gen1)
+        val cancelLogoutEntered = CompletableDeferred<Unit>()
+        val neverFinish = CompletableDeferred<Unit>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path == "/api/auth/logout") {
+                    cancelLogoutEntered.complete(Unit)
+                    runBlocking { neverFinish.await() }
+                    return MockResponse().setResponseCode(204)
+                }
+                return MockResponse().setResponseCode(404)
+            }
+        }
+        val cancelledJob = launch { authRepo.logout() }
+        try {
+            withTimeout(5_000) { cancelLogoutEntered.await() }
+            cancelledJob.cancel()
+            cancelledJob.join()
+        } finally {
+            neverFinish.complete(Unit)
+        }
+        assertNull("Cancelled logout must still clear local session in NonCancellable finally", sessionVault.getSession())
+    }
+
+    @Test
+    fun branchSyncReplacesInactiveStoredBranch_andLoginFailsWhenBranchSyncRetiresSession() = runTest {
+        val deviceProvider = DeviceIdentityProvider(sessionVault)
+        val authRepo = AuthRepository(apiProvider, sessionVault, deviceProvider, db.branchDao(), db.syncMetadataDao(), db, clock, cacheCoordinator)
+
+        sessionVault.saveNewSession(
+            StoredSession("tok", "t1.r", "2026-12-16T12:00:00Z", "u-1", "Owner", "t-1", true, listOf("b-a", "b-b"), listOf(), true, deviceProvider.deviceId(), "b-a"),
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """
+                [
+                  {"id":"b-a","code":"A","name":"Shop A","isActive":false,"locationType":"Shop","maintainsCashBalance":true,"holdsInventory":true},
+                  {"id":"b-b","code":"B","name":"Shop B","isActive":true,"locationType":"Shop","maintainsCashBalance":true,"holdsInventory":true}
+                ]
+                """.trimIndent(),
+            ),
+        )
+        val syncRes = authRepo.syncBranches()
+        assertTrue(syncRes is AppResult.Success)
+        assertEquals("b-b", sessionVault.getSession()?.activeBranchId)
+        server.takeRequest()
+
+        // Login succeeds, then initial /api/branches returns 401 and /api/auth/refresh returns 401 -> login returns Failure!
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"accessToken":"acc-retire","refreshToken":"t1.retire","expiresAt":"2026-12-16T12:00:00+00:00","userId":"u-1","displayName":"Owner","tenantId":"t-1","allBranches":true,"branchIds":["b-b"],"permissions":[],"isOwner":true,"deviceId":"dev"}""",
+            ),
+        )
+        server.enqueue(MockResponse().setResponseCode(401))
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"code":"device_revoked","title":"Revoked"}"""))
+        val loginRes = authRepo.login("owner@apex.com", "Pass123!")
+        assertTrue(loginRes is AppResult.Failure)
+        assertNull(sessionVault.getSession())
+    }
+
+    @Test
+    fun customerCreateReportsRefreshConflict_networkMonitorReplacesDefault_andDatabaseFactoryRetainsDek() = runTest {
+        sessionVault.saveNewSession(
+            StoredSession("tok", "t1.r", "2026-12-16T12:00:00Z", "u-1", "Owner", "t-1", true, listOf("b-1"), listOf(), true, "dev", "b-1"),
+        )
+        val customerRepo = CustomerRepository(apiProvider, db.customerDao(), db.syncMetadataDao(), clock, cacheCoordinator)
+        val page100 = (1..100).joinToString(",") { i ->
+            """{"id":"c-$i","name":"Cust $i","phone":"999","totalPurchases":0,"currentCreditBalance":0}"""
+        }
+        server.enqueue(MockResponse().setResponseCode(201).setBody("""{"id":"c-created"}"""))
+        repeat(2) {
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[$page100],"totalCount":102,"page":1,"pageSize":100}"""))
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[{"id":"c-102","name":"C102","phone":"999","totalPurchases":0,"currentCreditBalance":0}],"totalCount":101,"page":2,"pageSize":100}"""))
+        }
+        val createOutcome = customerRepo.createCustomer("New Cust", "9800000000", null)
+        assertTrue(createOutcome is AppResult.Success)
+        val createdValue = (createOutcome as AppResult.Success).value
+        assertEquals("c-created", createdValue.created.id)
+        assertEquals("sync_pagination_conflict", createdValue.refreshError?.code)
+
+        // NetworkMonitor replaces previous default network without waiting for onLost(A)
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val monitor = NetworkMonitor(context)
+        val netCls = android.net.Network::class.java.getDeclaredConstructor(Int::class.javaPrimitiveType).apply { isAccessible = true }
+        val netA = netCls.newInstance(101)
+        val netB = netCls.newInstance(102)
+        monitor.networkCallback.onAvailable(netA)
+        assertTrue(monitor.isOnline.value)
+        monitor.networkCallback.onAvailable(netB)
+        assertTrue(monitor.isOnline.value)
+        monitor.networkCallback.onLost(netA)
+        assertTrue("Losing replaced network A must keep B online", monitor.isOnline.value)
+        monitor.networkCallback.onLost(netB)
+        assertFalse("Losing active default network B must transition offline", monitor.isOnline.value)
+
+        // MuhaasibDatabase.createEncrypted passes non-zero DEK copy into SupportOpenHelper/SQLiteOpenHelper after wiping local buffer
+        val vault = InMemoryKeyValueVault()
+        val keyManager = DatabaseKeyManager(vault, JceAesGcmWrappingCipher(KeyProtectionLevel.STRONGBOX))
+        val expectedDek = keyManager.getOrCreateDatabaseDek()
+        val encDb = MuhaasibDatabase.createEncrypted(context, keyManager, "disposable_unit_verify.db") {}
+        try {
+            val helper = encDb.openHelper as SupportHelper
+            val openHelperField = SupportHelper::class.java.getDeclaredField("openHelper").apply { isAccessible = true }
+            val sqliteHelper = openHelperField.get(helper) as SQLiteOpenHelper
+            val pwdField = SQLiteOpenHelper::class.java.getDeclaredField("mPassword").apply { isAccessible = true }
+            val actualPassword = pwdField.get(sqliteHelper) as ByteArray
+            assertArrayEquals(expectedDek, actualPassword)
+            assertFalse(actualPassword.all { it == 0.toByte() })
+        } finally {
+            encDb.close()
+            context.deleteDatabase("disposable_unit_verify.db")
+        }
     }
 }

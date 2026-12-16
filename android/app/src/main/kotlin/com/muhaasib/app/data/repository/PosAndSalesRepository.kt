@@ -99,6 +99,8 @@ class PosAndSalesRepository @Inject constructor(
         if (session == null) {
             return@withContext AppResult.Failure(ApiError(code = "unauthenticated", message = "Sign in before syncing sales."))
         }
+        val scopeKey = SaleDao.scopeKey(branchId)
+        val fetchSeq = cacheCoordinator.beginScopeFetch(scopeKey)
         val now = clock.nowEpochMs()
         val fetched = fetchAllDisjointPages(
             pageSize = PAGE_SIZE,
@@ -142,10 +144,15 @@ class PosAndSalesRepository @Inject constructor(
             is AppResult.Failure -> fetched
             is AppResult.Success -> {
                 val matchingBranch = fetched.value.filter { it.branchId == branchId }
-                val committed = cacheCoordinator.commitIfGenerationActive(apiProvider.sessionVault, capturedGen) {
+                val commitResult = cacheCoordinator.commitScopeIfLatest(
+                    sessionVault = apiProvider.sessionVault,
+                    capturedGeneration = capturedGen,
+                    scopeKey = scopeKey,
+                    fetchSequence = fetchSeq,
+                ) {
                     saleDao.replaceForBranchWithSync(branchId, matchingBranch, now, syncMetadataDao)
                 }
-                if (!committed) {
+                if (commitResult == ScopeCommitResult.SESSION_RETIRED) {
                     AppResult.Failure(ApiError(code = "session_retired", message = "Session changed before sales could be cached."))
                 } else {
                     AppResult.Success(matchingBranch.size)
@@ -168,13 +175,25 @@ class PosAndSalesRepository @Inject constructor(
         amount: BigDecimal,
         paymentMode: String,
         idempotencyKey: String,
+        branchId: String? = null,
     ): AppResult<RecordPaymentResult> = withContext(ioDispatcher) {
+        val body = RecordPaymentBody(amount = amount, paymentMode = paymentMode)
+        val pinnedBranchId = branchId?.takeIf { it.isNotBlank() }
         safeApiCall {
-            apiProvider.salesApi().salesRecordPayment(
-                id = saleId,
-                recordPaymentBody = RecordPaymentBody(amount = amount, paymentMode = paymentMode),
-                idempotencyKey = idempotencyKey,
-            )
+            if (pinnedBranchId != null) {
+                apiProvider.branchScopedSalesApi().salesRecordPayment(
+                    id = saleId,
+                    recordPaymentBody = body,
+                    idempotencyKey = idempotencyKey,
+                    branchId = pinnedBranchId,
+                )
+            } else {
+                apiProvider.salesApi().salesRecordPayment(
+                    id = saleId,
+                    recordPaymentBody = body,
+                    idempotencyKey = idempotencyKey,
+                )
+            }
         }
     }
 }

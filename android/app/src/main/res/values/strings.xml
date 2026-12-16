@@ -86,6 +86,11 @@
     <string name="payment_amount_label">Payment Amount (₹)</string>
     <string name="payment_retry_preserved_hint">Retrying unconfirmed ₹%1$s (%2$s) attempt with preserved key.</string>
     <string name="payment_recorded_success">Payment recorded. Remaining due: %1$s</string>
+    <string name="action_saving">Saving…</string>
+    <string name="action_retry_sync">Retry Sync</string>
+    <string name="customer_created_sync_warning">Customer created, but list refresh failed: %1$s</string>
+    <string name="payment_discard_retry_button">Discard &amp; Enter New</string>
+    <string name="payment_retry_locked_note">Amount and mode are locked to preserve the unconfirmed idempotency key.</string>
 
     <!-- Sales -->
     <string name="sales_search_hint">Search invoice # or customer…</string>

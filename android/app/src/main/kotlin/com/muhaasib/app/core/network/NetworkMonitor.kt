@@ -19,46 +19,52 @@ class NetworkMonitor @Inject constructor(
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
 
     private val lock = Any()
-    private val onlineNetworks = mutableSetOf<Network>()
+    private var currentDefaultNetwork: Network? = null
     private val _isOnline = MutableStateFlow(checkCurrentConnectivity())
     val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
 
-    init {
-        val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                synchronized(lock) {
-                    onlineNetworks.add(network)
-                    _isOnline.value = true
-                }
+    internal val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            synchronized(lock) {
+                currentDefaultNetwork = network
+                _isOnline.value = true
             }
+        }
 
-            override fun onLost(network: Network) {
-                synchronized(lock) {
-                    onlineNetworks.remove(network)
-                    _isOnline.value = onlineNetworks.isNotEmpty()
-                }
-            }
-
-            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                synchronized(lock) {
-                    if (hasInternet) {
-                        onlineNetworks.add(network)
-                    } else {
-                        onlineNetworks.remove(network)
-                    }
-                    _isOnline.value = onlineNetworks.isNotEmpty()
-                }
-            }
-
-            override fun onUnavailable() {
-                synchronized(lock) {
-                    onlineNetworks.clear()
+        override fun onLost(network: Network) {
+            synchronized(lock) {
+                if (currentDefaultNetwork == network) {
+                    currentDefaultNetwork = null
                     _isOnline.value = false
                 }
             }
         }
-        runCatching { connectivityManager?.registerDefaultNetworkCallback(callback) }
+
+        override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+            val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            synchronized(lock) {
+                if (currentDefaultNetwork == null || currentDefaultNetwork == network) {
+                    if (hasInternet) {
+                        currentDefaultNetwork = network
+                        _isOnline.value = true
+                    } else if (currentDefaultNetwork == network) {
+                        currentDefaultNetwork = null
+                        _isOnline.value = false
+                    }
+                }
+            }
+        }
+
+        override fun onUnavailable() {
+            synchronized(lock) {
+                currentDefaultNetwork = null
+                _isOnline.value = false
+            }
+        }
+    }
+
+    init {
+        runCatching { connectivityManager?.registerDefaultNetworkCallback(networkCallback) }
     }
 
     private fun checkCurrentConnectivity(): Boolean {

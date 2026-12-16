@@ -196,14 +196,16 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("logout")]
+    [AllowAnonymous]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Logout(
         [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] RefreshTokenBody? body = null,
         CancellationToken ct = default)
     {
         var bodyToken = string.IsNullOrWhiteSpace(body?.RefreshToken) ? null : body!.RefreshToken.Trim();
-        var rawToken = bodyToken
-            ?? (Request.Cookies.TryGetValue("muhaasib_refresh_token", out var cookieToken) ? cookieToken : null);
+        var hasCookie = Request.Cookies.TryGetValue("muhaasib_refresh_token", out var cookieToken)
+            && !string.IsNullOrWhiteSpace(cookieToken);
+        var rawToken = bodyToken ?? (hasCookie ? cookieToken : null);
 
         if (!string.IsNullOrEmpty(rawToken)
             && RefreshTokenFormat.TryParseTenantId(rawToken, out _))
@@ -211,7 +213,12 @@ public class AuthController : ControllerBase
             await _mediator.Send(new LogoutCommand(rawToken), ct);
         }
 
-        Response.Cookies.Delete("muhaasib_refresh_token", new CookieOptions { Path = "/api/auth" });
+        // Only clear the browser refresh cookie for cookie-backed logouts or when the body token matches it;
+        // a mixed-mode body logout must not discard an unrelated browser cookie without revoking it.
+        if (bodyToken is null || (hasCookie && string.Equals(cookieToken, bodyToken, StringComparison.Ordinal)))
+        {
+            Response.Cookies.Delete("muhaasib_refresh_token", new CookieOptions { Path = "/api/auth" });
+        }
         return NoContent();
     }
 

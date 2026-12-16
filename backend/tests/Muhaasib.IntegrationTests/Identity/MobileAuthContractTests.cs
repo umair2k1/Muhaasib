@@ -201,4 +201,47 @@ public class MobileAuthContractTests : IAsyncLifetime
         var reuseJson = await reuseResp.Content.ReadFromJsonAsync<JsonElement>();
         reuseJson.GetProperty("code").GetString().Should().Be("refresh_token_reuse_detected");
     }
+
+    [Fact]
+    public async Task MixedModeLogout_WithBodyTokenAndDifferentCookie_DoesNotDeleteUnrelatedCookie()
+    {
+        var webResp = await _client.PostAsJsonAsync(
+            "/api/auth/login",
+            new LoginCommand("mobile-cashier@test.com", Password, _tenantId));
+        webResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var cookieHeader = webResp.Headers.GetValues("Set-Cookie")
+            .First(c => c.StartsWith("muhaasib_refresh_token=", StringComparison.Ordinal));
+        var webCookieToken = cookieHeader.Split(';')[0]["muhaasib_refresh_token=".Length..];
+
+        using var mobileLoginReq = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login");
+        mobileLoginReq.Headers.Add("X-Client-Platform", "android");
+        mobileLoginReq.Content = JsonContent.Create(
+            new LoginCommand("mobile-cashier@test.com", Password, _tenantId, AndroidDeviceId, "Pixel POS", "Android"));
+        var mobileResp = await _client.SendAsync(mobileLoginReq);
+        mobileResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var mobileRefresh = (await mobileResp.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("refreshToken").GetString()!;
+
+        using var mixedLogout = new HttpRequestMessage(HttpMethod.Post, "/api/auth/logout");
+        mixedLogout.Headers.Add("Cookie", $"muhaasib_refresh_token={webCookieToken}");
+        mixedLogout.Content = JsonContent.Create(new { refreshToken = mobileRefresh });
+        var logoutResp = await _client.SendAsync(mixedLogout);
+        logoutResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var deletedCookie = logoutResp.Headers.TryGetValues("Set-Cookie", out var setCookies)
+            && setCookies.Any(c => c.StartsWith("muhaasib_refresh_token=;", StringComparison.Ordinal)
+                || c.Contains("muhaasib_refresh_token=;", StringComparison.Ordinal)
+                || c.Contains("expires=Thu, 01 Jan 1970", StringComparison.OrdinalIgnoreCase));
+        deletedCookie.Should().BeFalse();
+
+        // Mobile token was revoked, while the browser cookie session remains valid
+        using var mobileRefreshAttempt = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
+        mobileRefreshAttempt.Headers.Add("X-Client-Platform", "android");
+        mobileRefreshAttempt.Content = JsonContent.Create(new { refreshToken = mobileRefresh });
+        (await _client.SendAsync(mobileRefreshAttempt)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        using var webRefreshAttempt = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
+        webRefreshAttempt.Headers.Add("Cookie", $"muhaasib_refresh_token={webCookieToken}");
+        (await _client.SendAsync(webRefreshAttempt)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
 }

@@ -156,16 +156,23 @@ fun SettingsAndDevicesScreen(
                         if (session?.isOwner == true) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (device.status == "Pending") {
-                                    Button(onClick = { onApproveDevice(device) }) {
+                                    Button(
+                                        onClick = { onApproveDevice(device) },
+                                        enabled = !state.isLoadingDevices,
+                                    ) {
                                         Text(stringResource(R.string.device_approve))
                                     }
-                                    OutlinedButton(onClick = { onRejectDevice(device) }) {
+                                    OutlinedButton(
+                                        onClick = { onRejectDevice(device) },
+                                        enabled = !state.isLoadingDevices,
+                                    ) {
                                         Text(stringResource(R.string.device_reject))
                                     }
                                 }
                                 if (device.status == "Approved" && device.deviceId != session.deviceId) {
                                     OutlinedButton(
                                         onClick = { onRevokeDevice(device) },
+                                        enabled = !state.isLoadingDevices,
                                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                                     ) {
                                         Text(stringResource(R.string.device_revoke))

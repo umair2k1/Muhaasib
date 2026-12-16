@@ -57,10 +57,13 @@ class MuhaasibHeadersInterceptor @Inject constructor(
 
         val isAnonymousEndpoint = path.startsWith("/api/auth/login")
             || path.startsWith("/api/auth/refresh")
+            || path.startsWith("/api/auth/logout")
             || path.startsWith("/api/devices/enroll")
             || path.startsWith("/api/tenant/public-profile")
 
-        if (!isAnonymousEndpoint && session != null) {
+        val matchesPinnedOrigin = session == null || SessionVault.matchesSessionOrigin(original.url, session.serverBaseUrl)
+
+        if (!isAnonymousEndpoint && session != null && matchesPinnedOrigin) {
             if (original.tag(SessionGenerationTag::class.java) == null) {
                 builder.tag(SessionGenerationTag::class.java, SessionGenerationTag(generation))
             }
@@ -69,7 +72,7 @@ class MuhaasibHeadersInterceptor @Inject constructor(
             }
         }
 
-        if (!path.startsWith("/api/auth/") && session?.activeBranchId != null && original.header("X-Branch-Id").isNullOrBlank()) {
+        if (!path.startsWith("/api/auth/") && session?.activeBranchId != null && matchesPinnedOrigin && original.header("X-Branch-Id").isNullOrBlank()) {
             builder.header("X-Branch-Id", session.activeBranchId)
         }
 

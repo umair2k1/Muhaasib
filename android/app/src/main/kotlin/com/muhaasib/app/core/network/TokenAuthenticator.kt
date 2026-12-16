@@ -49,6 +49,7 @@ class TokenAuthenticator @Inject constructor(
 ) : Authenticator {
 
     private val lock = Any()
+    private val signingOutGenerations = mutableSetOf<Long>()
 
     private val refreshClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -60,6 +61,54 @@ class TokenAuthenticator @Inject constructor(
 
     fun <T> withRefreshLock(block: () -> T): T = synchronized(lock) { block() }
 
+    /**
+     * Marks the current active session generation as signing out under [lock] so concurrent
+     * background reads getting 401 cannot call `/api/auth/refresh` while logout revokes the token.
+     */
+    fun beginSignOut(): Pair<Long, StoredSession?> = synchronized(lock) {
+        val snapshot = sessionVault.snapshotWithGeneration()
+        if (snapshot.first > 0L && snapshot.second != null) {
+            signingOutGenerations.add(snapshot.first)
+        }
+        snapshot
+    }
+
+    fun finishSignOut(generation: Long) {
+        synchronized(lock) {
+            signingOutGenerations.remove(generation)
+        }
+    }
+
+    /**
+     * Controlled revocation fallback used only by sign-out if `/api/auth/logout` itself rejects
+     * an unauthenticated/expired-access request with 401. Executes under [lock] so no background
+     * request can race with rotation, then revokes the rotated successor token directly.
+     */
+    fun refreshAndRevokeOnLogout(expectedGeneration: Long, initial: StoredSession) {
+        synchronized(lock) {
+            val (currentGen, currentSession) = sessionVault.snapshotWithGeneration()
+            if (currentGen != expectedGeneration || currentSession == null || currentSession.refreshToken.isBlank()) {
+                return
+            }
+            val refreshed = executeRefreshCall(currentSession, expectedGeneration, notifyOnFailure = false) ?: return
+            val baseUrl = currentSession.serverBaseUrl.trim().takeIf { it.isNotEmpty() }?.trimEnd('/')
+                ?: sessionVault.getServerBaseUrl().trimEnd('/')
+            val payload = MuhaasibJson.instance.encodeToString(RefreshTokenBody(refreshToken = refreshed.refreshToken))
+            val request = Request.Builder()
+                .url("$baseUrl/api/auth/logout")
+                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .header("Authorization", "Bearer ${refreshed.accessToken}")
+                .header("X-Device-Id", deviceIdentityProvider.deviceId())
+                .header("X-Client-Platform", "android")
+                .header("X-App-Version", BuildConfig.VERSION_NAME)
+                .header("X-Correlation-ID", UUID.randomUUID().toString())
+                .build()
+            runCatching {
+                refreshClient.newCall(request).execute().close()
+            }
+        }
+    }
+
     override fun authenticate(route: Route?, response: Response): Request? {
         if (responseCount(response) >= MAX_AUTH_RETRIES) {
             return null
@@ -68,6 +117,7 @@ class TokenAuthenticator @Inject constructor(
         val path = response.request.url.encodedPath
         if (path.startsWith("/api/auth/login")
             || path.startsWith("/api/auth/refresh")
+            || path.startsWith("/api/auth/logout")
             || path.startsWith("/api/devices/enroll")
         ) {
             return null
@@ -77,12 +127,19 @@ class TokenAuthenticator @Inject constructor(
         val requestGeneration = response.request.tag(SessionGenerationTag::class.java)?.generation
 
         synchronized(lock) {
+            if (requestGeneration != null && requestGeneration in signingOutGenerations) {
+                return null
+            }
+
             val (capturedGen, currentSession) = sessionVault.snapshotWithGeneration()
-            if (currentSession == null) {
+            if (currentSession == null || capturedGen in signingOutGenerations) {
                 return null
             }
 
             if (requestGeneration != null && requestGeneration != capturedGen) {
+                return null
+            }
+            if (!SessionVault.matchesSessionOrigin(response.request.url, currentSession.serverBaseUrl)) {
                 return null
             }
 
@@ -104,7 +161,7 @@ class TokenAuthenticator @Inject constructor(
                 return null
             }
 
-            val refreshed = executeRefreshCall(currentSession, capturedGen)
+            val refreshed = executeRefreshCall(currentSession, capturedGen, notifyOnFailure = true)
             if (refreshed == null) {
                 return null
             }
@@ -115,8 +172,13 @@ class TokenAuthenticator @Inject constructor(
         }
     }
 
-    private fun executeRefreshCall(current: StoredSession, capturedGeneration: Long): StoredSession? {
-        val baseUrl = sessionVault.getServerBaseUrl().trimEnd('/')
+    private fun executeRefreshCall(
+        current: StoredSession,
+        capturedGeneration: Long,
+        notifyOnFailure: Boolean,
+    ): StoredSession? {
+        val baseUrl = current.serverBaseUrl.trim().takeIf { it.isNotEmpty() }?.trimEnd('/')
+            ?: sessionVault.getServerBaseUrl().trimEnd('/')
         val payload = MuhaasibJson.instance.encodeToString(RefreshTokenBody(refreshToken = current.refreshToken))
         val request = Request.Builder()
             .url("$baseUrl/api/auth/refresh")
@@ -131,7 +193,7 @@ class TokenAuthenticator @Inject constructor(
             refreshClient.newCall(request).execute().use { resp ->
                 if (!resp.isSuccessful) {
                     val problem = ApiProblemParser.parseHttpError(resp.code, resp.body?.string())
-                    if (resp.code == 401 || resp.code == 403) {
+                    if (notifyOnFailure && (resp.code == 401 || resp.code == 403)) {
                         if (sessionVault.clearSessionIfGeneration(capturedGeneration)) {
                             sessionEventBus.notifyExpired(problem.message, capturedGeneration)
                         }
@@ -144,7 +206,7 @@ class TokenAuthenticator @Inject constructor(
                 val nextAccess = dto.accessToken
                 val nextRefresh = dto.refreshToken
                 if (nextAccess.isNullOrBlank() || nextRefresh.isNullOrBlank()) {
-                    if (sessionVault.clearSessionIfGeneration(capturedGeneration)) {
+                    if (notifyOnFailure && sessionVault.clearSessionIfGeneration(capturedGeneration)) {
                         sessionEventBus.notifyExpired("Invalid refresh response from server.", capturedGeneration)
                     }
                     return null
@@ -162,7 +224,8 @@ class TokenAuthenticator @Inject constructor(
                     permissions = dto.permissions ?: current.permissions,
                     isOwner = dto.isOwner ?: current.isOwner,
                     deviceId = dto.deviceId ?: current.deviceId,
-                    activeBranchId = current.activeBranchId,
+                    activeBranchId = null,
+                    serverBaseUrl = current.serverBaseUrl,
                 )
                 if (!sessionVault.saveRefreshedSessionIfGeneration(capturedGeneration, updated)) {
                     return null

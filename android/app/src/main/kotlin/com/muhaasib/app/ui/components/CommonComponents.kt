@@ -114,6 +114,8 @@ fun SyncFreshnessBar(
 fun ApiErrorBanner(
     error: ApiError,
     onDismiss: (() -> Unit)? = null,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Card(
@@ -134,10 +136,17 @@ fun ApiErrorBanner(
                     style = MaterialTheme.typography.labelSmall,
                 )
             }
-            if (onDismiss != null) {
+            if (onDismiss != null || (actionLabel != null && onAction != null)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss) {
-                        Text(stringResource(R.string.action_close))
+                    if (actionLabel != null && onAction != null) {
+                        TextButton(onClick = onAction) {
+                            Text(actionLabel)
+                        }
+                    }
+                    if (onDismiss != null) {
+                        TextButton(onClick = onDismiss) {
+                            Text(stringResource(R.string.action_close))
+                        }
                     }
                 }
             }
@@ -166,11 +175,6 @@ data class BillPaymentDialogDefaults(
     val isPendingRetry: Boolean,
 )
 
-data class TrackedPaymentAttempt(
-    val draft: PendingPaymentDraft,
-    val idempotencyKey: String,
-)
-
 fun PendingPaymentDraft?.dialogDefaultsFor(saleId: String): BillPaymentDialogDefaults =
     if (this != null && this.saleId == saleId) {
         BillPaymentDialogDefaults(
@@ -186,73 +190,11 @@ fun PendingPaymentDraft?.dialogDefaultsFor(saleId: String): BillPaymentDialogDef
         )
     }
 
+fun Map<String, PendingPaymentDraft>.dialogDefaultsFor(saleId: String): BillPaymentDialogDefaults =
+    this[saleId].dialogDefaultsFor(saleId)
+
 fun parsePositivePaymentAmount(amountText: String): BigDecimal? {
-    val amount = amountText.trim().toBigDecimalOrNull() ?: return null
-    return amount.takeIf { it > BigDecimal.ZERO }
-}
-
-/**
- * Retains the idempotency key and payload draft for an identical payment attempt across
- * failed/uncertain retries, resetting only on confirmed success or when the payment target,
- * amount, or mode changes.
- */
-class PendingPaymentKeyTracker {
-    private var currentTargetId: String? = null
-    private var currentAmount: BigDecimal? = null
-    private var currentAmountText: String? = null
-    private var currentMode: String? = null
-    private var currentKey: String? = null
-
-    @Synchronized
-    fun acquireKey(
-        targetId: String,
-        amount: BigDecimal,
-        paymentMode: String,
-        amountText: String = amount.toPlainString(),
-    ): String {
-        val trimmedText = amountText.trim()
-        val sameIntent = currentKey != null
-            && currentTargetId == targetId
-            && currentAmount?.compareTo(amount) == 0
-            && currentMode == paymentMode
-        if (sameIntent) {
-            currentAmountText = trimmedText
-            return currentKey!!
-        }
-        return UUID.randomUUID().toString().also { generated ->
-            currentTargetId = targetId
-            currentAmount = amount
-            currentAmountText = trimmedText
-            currentMode = paymentMode
-            currentKey = generated
-        }
-    }
-
-    @Synchronized
-    fun acquireAttempt(
-        targetId: String,
-        amount: BigDecimal,
-        paymentMode: String,
-        amountText: String,
-    ): TrackedPaymentAttempt {
-        val trimmedText = amountText.trim()
-        val key = acquireKey(targetId, amount, paymentMode, trimmedText)
-        return TrackedPaymentAttempt(
-            draft = PendingPaymentDraft(
-                saleId = targetId,
-                amountText = trimmedText,
-                paymentMode = paymentMode,
-            ),
-            idempotencyKey = key,
-        )
-    }
-
-    @Synchronized
-    fun markSucceeded() {
-        currentTargetId = null
-        currentAmount = null
-        currentAmountText = null
-        currentMode = null
-        currentKey = null
-    }
+    val parsed = amountText.trim().toBigDecimalOrNull() ?: return null
+    val normalized = parsed.setScale(2, RoundingMode.HALF_UP)
+    return normalized.takeIf { it > BigDecimal.ZERO }
 }

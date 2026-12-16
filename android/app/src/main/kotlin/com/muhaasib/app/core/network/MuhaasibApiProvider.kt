@@ -12,6 +12,8 @@ import com.muhaasib.app.api.generated.apis.ProductsApi
 import com.muhaasib.app.api.generated.apis.SalesApi
 import com.muhaasib.app.api.generated.models.CheckoutCommand
 import com.muhaasib.app.api.generated.models.CheckoutResult
+import com.muhaasib.app.api.generated.models.RecordPaymentBody
+import com.muhaasib.app.api.generated.models.RecordPaymentResult
 import com.muhaasib.app.core.security.SessionVault
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -23,6 +25,7 @@ import retrofit2.converter.scalars.ScalarsConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.Header
 import retrofit2.http.POST
+import retrofit2.http.Path
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -34,6 +37,16 @@ interface BranchScopedPosApi {
         @Header("Idempotency-Key") idempotencyKey: String,
         @Header("X-Branch-Id") branchId: String,
     ): Response<CheckoutResult>
+}
+
+interface BranchScopedSalesApi {
+    @POST("api/sales/{id}/payments")
+    suspend fun salesRecordPayment(
+        @Path("id") id: String,
+        @Body recordPaymentBody: RecordPaymentBody,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Header("X-Branch-Id") branchId: String,
+    ): Response<RecordPaymentResult>
 }
 
 /**
@@ -98,6 +111,7 @@ class MuhaasibApiProvider @Inject constructor(
     fun posApi(): PosApi = retrofit().create(PosApi::class.java)
     fun branchScopedPosApi(): BranchScopedPosApi = retrofit().create(BranchScopedPosApi::class.java)
     fun salesApi(): SalesApi = retrofit().create(SalesApi::class.java)
+    fun branchScopedSalesApi(): BranchScopedSalesApi = retrofit().create(BranchScopedSalesApi::class.java)
     fun customersApi(): CustomersApi = retrofit().create(CustomersApi::class.java)
     fun manifestApi(): ManifestApi = retrofit().create(ManifestApi::class.java)
 }

@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -25,6 +27,7 @@ data class StoredSession(
     val isOwner: Boolean,
     val deviceId: String,
     val activeBranchId: String? = null,
+    val serverBaseUrl: String = "",
 )
 
 /**
@@ -102,7 +105,8 @@ class SessionVault @Inject constructor(
         }
         sessionGeneration += 1L
         _generationFlow.value = sessionGeneration
-        val next = reconcileSessionBranches(session, fallbackActiveBranch = null)
+        val pinnedUrl = normalizeBaseUrl(session.serverBaseUrl.ifBlank { getServerBaseUrl() })
+        val next = reconcileSessionBranches(session.copy(serverBaseUrl = pinnedUrl), fallbackActiveBranch = null)
         writeSessionLocked(next)
         return sessionGeneration
     }
@@ -114,7 +118,8 @@ class SessionVault @Inject constructor(
             sessionGeneration += 1L
             _generationFlow.value = sessionGeneration
         }
-        val next = reconcileSessionBranches(session, fallbackActiveBranch = existing?.activeBranchId)
+        val pinnedUrl = normalizeBaseUrl(session.serverBaseUrl.ifBlank { existing?.serverBaseUrl?.ifBlank { getServerBaseUrl() } ?: getServerBaseUrl() })
+        val next = reconcileSessionBranches(session.copy(serverBaseUrl = pinnedUrl), fallbackActiveBranch = existing?.activeBranchId)
         writeSessionLocked(next)
     }
 
@@ -124,7 +129,16 @@ class SessionVault @Inject constructor(
         if (sessionGeneration != expectedGeneration) {
             return false
         }
-        val next = reconcileSessionBranches(updated, fallbackActiveBranch = existing.activeBranchId)
+        val expectedUrl = existing.serverBaseUrl.takeIf { it.isNotBlank() }?.let(::normalizeBaseUrl)
+        if (expectedUrl != null && normalizeBaseUrl(getServerBaseUrl()) != expectedUrl) {
+            return false
+        }
+        // Prefer the latest stored activeBranchId so a user branch switch while refresh is in flight is preserved.
+        val candidate = updated.copy(
+            activeBranchId = existing.activeBranchId ?: updated.activeBranchId,
+            serverBaseUrl = existing.serverBaseUrl.ifBlank { updated.serverBaseUrl },
+        )
+        val next = reconcileSessionBranches(candidate, fallbackActiveBranch = existing.activeBranchId)
         writeSessionLocked(next)
         return true
     }
@@ -142,6 +156,31 @@ class SessionVault @Inject constructor(
         val next = reconcileSessionBranches(transformed, fallbackActiveBranch = existing.activeBranchId)
         writeSessionLocked(next)
         return next
+    }
+
+    @Synchronized
+    fun reconcileActiveBranchFromSync(
+        expectedGeneration: Long,
+        activeAllowedBranchIds: List<String>,
+        preferredBranchId: String?,
+    ): StoredSession? {
+        val existing = readSessionFromVault() ?: return null
+        if (sessionGeneration != expectedGeneration) {
+            return null
+        }
+        val currentActive = existing.activeBranchId?.trim()?.takeIf { it.isNotEmpty() }
+        val nextActive = if (currentActive != null && currentActive in activeAllowedBranchIds) {
+            currentActive
+        } else {
+            preferredBranchId?.takeIf { it in activeAllowedBranchIds }
+                ?: activeAllowedBranchIds.firstOrNull()
+        }
+        if (nextActive == existing.activeBranchId) {
+            return existing
+        }
+        val updated = existing.copy(activeBranchId = nextActive)
+        writeSessionLocked(updated)
+        return updated
     }
 
     @Synchronized
@@ -169,11 +208,14 @@ class SessionVault @Inject constructor(
     }
 
     @Synchronized
-    fun clearSession() {
+    fun clearSession(): Boolean {
+        if (!vault.remove(KEY_SESSION_JSON)) {
+            return false
+        }
         sessionGeneration += 1L
         _generationFlow.value = sessionGeneration
-        vault.remove(KEY_SESSION_JSON)
         _sessionFlow.value = null
+        return true
     }
 
     @Synchronized
@@ -181,9 +223,11 @@ class SessionVault @Inject constructor(
         if (sessionGeneration != expectedGeneration || readSessionFromVault() == null) {
             return false
         }
+        if (!vault.remove(KEY_SESSION_JSON)) {
+            return false
+        }
         sessionGeneration += 1L
         _generationFlow.value = sessionGeneration
-        vault.remove(KEY_SESSION_JSON)
         _sessionFlow.value = null
         return true
     }
@@ -229,6 +273,18 @@ class SessionVault @Inject constructor(
         fun normalizeBaseUrl(raw: String): String {
             val trimmed = raw.trim().trimEnd('/')
             return if (trimmed.isEmpty()) BuildConfig.DEFAULT_BASE_URL else trimmed
+        }
+
+        fun matchesSessionOrigin(requestUrl: HttpUrl, sessionBaseUrl: String): Boolean {
+            val trimmed = sessionBaseUrl.trim()
+            if (trimmed.isEmpty()) return true
+            val parsedBase = normalizeBaseUrl(trimmed).toHttpUrlOrNull() ?: return false
+            val basePrefix = parsedBase.encodedPath.trimEnd('/') + "/"
+            return requestUrl.scheme == parsedBase.scheme
+                && requestUrl.host == parsedBase.host
+                && requestUrl.port == parsedBase.port
+                && (requestUrl.encodedPath == parsedBase.encodedPath
+                    || requestUrl.encodedPath.startsWith(basePrefix))
         }
     }
 }

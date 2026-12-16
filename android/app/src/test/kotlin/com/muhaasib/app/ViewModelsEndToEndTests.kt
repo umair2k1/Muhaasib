@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.muhaasib.app.core.network.DeviceIdentityProvider
 import com.muhaasib.app.core.network.MuhaasibApiProvider
 import com.muhaasib.app.core.network.MuhaasibHeadersInterceptor
+import com.muhaasib.app.core.network.MuhaasibJson
 import com.muhaasib.app.core.network.NetworkMonitor
 import com.muhaasib.app.core.network.SessionEventBus
 import com.muhaasib.app.core.network.TokenAuthenticator
@@ -19,6 +20,7 @@ import com.muhaasib.app.data.repository.AuthRepository
 import com.muhaasib.app.data.repository.CatalogueAndInventoryRepository
 import com.muhaasib.app.data.repository.CustomerRepository
 import com.muhaasib.app.data.repository.DeviceRepository
+import com.muhaasib.app.data.repository.PendingPaymentCoordinator
 import com.muhaasib.app.data.repository.PosAndSalesRepository
 import com.muhaasib.app.data.repository.SessionCacheCoordinator
 import com.muhaasib.app.ui.components.PendingPaymentDraft
@@ -36,6 +38,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -50,6 +53,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -77,6 +83,7 @@ class ViewModelsEndToEndTests {
     private lateinit var networkMonitor: NetworkMonitor
     private lateinit var sessionEventBus: SessionEventBus
     private lateinit var cacheCoordinator: SessionCacheCoordinator
+    private lateinit var paymentCoordinator: PendingPaymentCoordinator
 
     @Before
     fun setUp() {
@@ -90,6 +97,7 @@ class ViewModelsEndToEndTests {
         val deviceProvider = DeviceIdentityProvider(sessionVault)
         sessionEventBus = SessionEventBus()
         cacheCoordinator = SessionCacheCoordinator()
+        paymentCoordinator = PendingPaymentCoordinator(sessionVault)
         apiProvider = MuhaasibApiProvider(
             sessionVault,
             MuhaasibHeadersInterceptor(sessionVault, deviceProvider),
@@ -300,7 +308,7 @@ class ViewModelsEndToEndTests {
 
         // CustomersViewModel create + sync
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}"""))
-        val custVm = CustomersViewModel(authRepo, customerRepo, salesRepo, networkMonitor)
+        val custVm = CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor)
         custVm.uiState.awaitState { it.lastSyncedMs != null && !it.isSyncing }
 
         server.enqueue(MockResponse().setResponseCode(201).setBody("""{"id":"c-new"}"""))
@@ -317,10 +325,10 @@ class ViewModelsEndToEndTests {
         // SalesViewModel sync + record payment
         server.enqueue(
             MockResponse().setResponseCode(200).setBody(
-                """{"items":[{"id":"sale-1","invoiceNumber":"S01/26-27/000005","saleDate":"2026-12-16T09:00:00+00:00","customerName":"Zayd","grandTotal":500.00,"amountPaid":200.00,"balance":300.00,"status":"Completed","invoiceType":"TaxInvoice","paymentMode":"Credit","branchId":"shop-1"}],"totalCount":1,"page":1,"pageSize":100}""",
+                """{"items":[{"id":"sale-1","invoiceNumber":"S01/26-27/000005","saleDate":"2026-12-16T09:00:00+00:00","customerName":"Zayd","grandTotal":500.00,"amountPaid":200.00,"balance":300.00,"status":"Active","invoiceType":"TaxInvoice","paymentMode":"Credit","branchId":"shop-1"}],"totalCount":1,"page":1,"pageSize":100}""",
             ),
         )
-        val salesVm = SalesViewModel(authRepo, salesRepo, networkMonitor)
+        val salesVm = SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor)
         val salesState = salesVm.uiState.awaitState { it.sales.isNotEmpty() && it.lastSyncedMs != null && !it.isSyncing }
         assertEquals(1, salesState.sales.size)
         assertEquals(clock.nowEpochMs(), salesState.lastSyncedMs)
@@ -329,11 +337,11 @@ class ViewModelsEndToEndTests {
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}"""))
         server.enqueue(
             MockResponse().setResponseCode(200).setBody(
-                """{"id":"sale-1","invoiceNumber":"S01/26-27/000005","invoiceType":"TaxInvoice","saleDate":"2026-12-16T09:00:00+00:00","customerName":"Zayd","totalTaxable":446.43,"totalCgst":26.79,"totalSgst":26.78,"grandTotal":500.00,"discount":0,"amountPaid":350.00,"balance":150.00,"status":"Completed","items":[],"payments":[{"id":"pay-1","amount":150.00,"paymentMode":"UPI","paymentDate":"2026-12-16"}],"branchId":"shop-1"}""",
+                """{"id":"sale-1","invoiceNumber":"S01/26-27/000005","invoiceType":"TaxInvoice","saleDate":"2026-12-16T09:00:00+00:00","customerName":"Zayd","totalTaxable":446.43,"totalCgst":26.79,"totalSgst":26.78,"grandTotal":500.00,"discount":0,"amountPaid":350.00,"balance":150.00,"status":"Active","items":[],"payments":[{"id":"pay-1","amount":150.00,"paymentMode":"UPI","paymentDate":"2026-12-16"}],"branchId":"shop-1"}""",
             ),
         )
         salesVm.recordPayment("sale-1", "150.00", "UPI")
-        val detailState = salesVm.uiState.awaitState { !it.isSyncing && it.selectedSale != null }
+        val detailState = salesVm.uiState.awaitState { !it.isSyncing && !it.isLoadingDetail && it.selectedSale != null }
         assertEquals(BigDecimal("150.00"), detailState.selectedSale?.balance)
     }
 
@@ -442,16 +450,21 @@ class ViewModelsEndToEndTests {
         vm.onPaymentModeSelected("Cash")
         vm.onAmountPaidChanged("200")
         vm.uiState.awaitState { it.cart.size == 1 && it.paymentMode == "Cash" && it.amountPaidText == "200" }
-        vm.submitOnlineCheckout()
-        vm.uiState.awaitState { it.isSubmittingCheckout }
-        // Attempted draft mutation while submitting must be blocked
-        vm.addCachedItemToCart(item)
-        releaseCheckout.complete(Unit)
+        try {
+            vm.submitOnlineCheckout()
+            val pendingDraft = vm.uiState.awaitState { it.isSubmittingCheckout }
+            assertEquals(1, pendingDraft.cart.single().qty)
+            // Attempted draft mutation while submitting must be blocked
+            vm.addCachedItemToCart(item)
+            assertEquals(1, vm.uiState.value.cart.single().qty)
+        } finally {
+            releaseCheckout.complete(Unit)
+        }
         val partState = vm.uiState.awaitState { !it.isSubmittingCheckout && it.receipt?.saleId == "s-part" }
         assertEquals(0, partState.cart.size)
         assertEquals(1, partCheckoutBodies.size)
         val partBody = partCheckoutBodies.single()
-        assertEquals(true, partBody.contains(""""paymentMode":"Cash","amount":200"""))
+        assertEquals(true, partBody.contains(""""paymentMode":"Cash","amount":200.00"""))
         assertEquals(false, partBody.contains("Credit"))
     }
 
@@ -481,21 +494,35 @@ class ViewModelsEndToEndTests {
 
         val paymentKeys = java.util.concurrent.CopyOnWriteArrayList<String>()
         var failNextPayment = true
+        val paymentDispatched = CompletableDeferred<Unit>()
+        var holdSecondPayment = false
+        val releaseHeldPayment = CompletableDeferred<Unit>()
+        val customersFollowUpSynced = CompletableDeferred<Unit>()
+        var countCustomerSyncAfterPayment = false
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val p = request.path?.substringBefore('?')
                 return when (p) {
-                    "/api/customers" -> MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                    "/api/customers" -> {
+                        if (countCustomerSyncAfterPayment) {
+                            customersFollowUpSynced.complete(Unit)
+                        }
+                        MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                    }
                     "/api/customers/c1" -> MockResponse().setResponseCode(200).setBody("""{"id":"c1","name":"Ali","phone":"999","creditLimit":1000,"currentCreditBalance":300,"branchBalances":[]}""")
                     "/api/customers/c1/credit-balance",
                     "/api/customers/c1/sales",
                     "/api/customers/c1/ledger" -> MockResponse().setResponseCode(500).setBody("""{"code":"err","title":"Section unavailable"}""")
                     "/api/sales" -> MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
                     "/api/sales/s-1" -> MockResponse().setResponseCode(200).setBody(
-                        """{"id":"s-1","invoiceNumber":"INV-1","invoiceType":"TaxInvoice","saleDate":"2026-12-16T09:00:00+00:00","grandTotal":300,"discount":0,"amountPaid":150,"balance":150,"status":"Completed","items":[],"payments":[],"branchId":"shop-1"}""",
+                        """{"id":"s-1","invoiceNumber":"INV-1","invoiceType":"TaxInvoice","saleDate":"2026-12-16T09:00:00+00:00","grandTotal":300,"discount":0,"amountPaid":150,"balance":150,"status":"Active","items":[],"payments":[],"branchId":"shop-1"}""",
                     )
                     "/api/sales/s-1/payments" -> {
                         request.getHeader("Idempotency-Key")?.let { paymentKeys.add(it) }
+                        if (holdSecondPayment) {
+                            paymentDispatched.complete(Unit)
+                            runBlocking { releaseHeldPayment.await() }
+                        }
                         if (failNextPayment) {
                             MockResponse().setResponseCode(500).setBody("""{"code":"err","title":"Transient timeout"}""")
                         } else {
@@ -507,7 +534,7 @@ class ViewModelsEndToEndTests {
             }
         }
 
-        val custVm = CustomersViewModel(authRepo, customerRepo, salesRepo, networkMonitor)
+        val custVm = CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor)
         custVm.uiState.awaitState { !it.isSyncing && it.lastSyncedMs != null }
 
         custVm.openCustomerAccount("c1")
@@ -516,29 +543,39 @@ class ViewModelsEndToEndTests {
         assertNotNull(custAccount.salesError)
         assertNotNull(custAccount.ledgerError)
 
-        // Retrying failed customer payment keeps identical Idempotency-Key
+        // Retrying failed customer payment keeps identical Idempotency-Key and keeps error inside paymentDialogError
         custVm.recordBillPayment("c1", "s-1", "100", "Cash")
-        custVm.uiState.awaitState { !it.isSubmittingPayment && it.error != null }
+        custVm.uiState.awaitState { !it.isSubmittingPayment && it.paymentDialogError != null }
 
         failNextPayment = false
+        holdSecondPayment = true
+        countCustomerSyncAfterPayment = true
         custVm.recordBillPayment("c1", "s-1", "100", "Cash")
-        custVm.closeCustomerAccount() // Closing before completion prevents reopening
-        custVm.uiState.awaitState { !it.isSubmittingPayment }
+        try {
+            withTimeout(5_000) { paymentDispatched.await() }
+            custVm.closeCustomerAccount() // Closing while payment is still in flight prevents reopening after settlement
+            assertNull(custVm.uiState.value.selectedAccount)
+        } finally {
+            releaseHeldPayment.complete(Unit)
+        }
+        withTimeout(5_000) { customersFollowUpSynced.await() }
+        custVm.uiState.awaitState { !it.isSubmittingPayment && !it.isLoadingAccount }
         assertEquals(2, paymentKeys.size)
         assertEquals(paymentKeys[0], paymentKeys[1])
         assertNull(custVm.uiState.value.selectedAccount)
 
         // Same retry protection on SalesViewModel
         paymentKeys.clear()
+        holdSecondPayment = false
         failNextPayment = true
-        val salesVm = SalesViewModel(authRepo, salesRepo, networkMonitor)
+        val salesVm = SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor)
         salesVm.uiState.awaitState { !it.isSyncing && it.lastSyncedMs != null }
         salesVm.recordPayment("s-1", "50", "UPI")
-        salesVm.uiState.awaitState { !it.isSubmittingPayment && it.error != null }
+        salesVm.uiState.awaitState { !it.isSubmittingPayment && it.paymentDialogError != null }
 
         failNextPayment = false
         salesVm.recordPayment("s-1", "50", "UPI")
-        val settled = salesVm.uiState.awaitState { !it.isSubmittingPayment && it.selectedSale != null }
+        val settled = salesVm.uiState.awaitState { !it.isSubmittingPayment && !it.isLoadingDetail && it.selectedSale != null }
         assertEquals(BigDecimal("150"), settled.selectedSale?.balance)
         assertEquals(2, paymentKeys.size)
         assertEquals(paymentKeys[0], paymentKeys[1])
@@ -560,12 +597,15 @@ class ViewModelsEndToEndTests {
         val loginVm = LoginViewModel(authRepo)
         loginVm.onEmailChanged("owner@apex.com")
         loginVm.onPasswordChanged("Pass123!")
-        loginVm.signIn()
-        loginVm.uiState.awaitState { it.isSubmitting }
-        loginVm.applyServerUrl()
-        val blockedState = loginVm.uiState.awaitState { it.error?.code == "request_in_progress" }
-        assertEquals("request_in_progress", blockedState.error?.code)
-        releaseLogin.complete(Unit)
+        try {
+            loginVm.signIn()
+            loginVm.uiState.awaitState { it.isSubmitting }
+            loginVm.applyServerUrl()
+            val blockedState = loginVm.uiState.awaitState { it.error?.code == "request_in_progress" }
+            assertEquals("request_in_progress", blockedState.error?.code)
+        } finally {
+            releaseLogin.complete(Unit)
+        }
         loginVm.uiState.awaitState { !it.isSubmitting }
 
         // Restored session syncs branches automatically and retains cached branches if refresh fails
@@ -605,13 +645,17 @@ class ViewModelsEndToEndTests {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                 "/api/auth/me" -> MockResponse().setResponseCode(200).setBody("""{"userId":"u-1","tenantId":"t-1","allBranches":true,"branchIds":["shop-1"],"permissions":["pos:checkout"],"isOwner":true}""")
-                "/api/branches" -> MockResponse().setResponseCode(200).setBody("""[{"id":"shop-1","code":"S01","name":"Shop 1","isActive":true,"locationType":"Shop","maintainsCashBalance":true,"holdsInventory":true}]""")
+                "/api/branches" -> MockResponse().setResponseCode(200).setBody("""[{"id":"shop-1","code":"S01","name":"Shop 1 Updated","isActive":true,"locationType":"Shop","maintainsCashBalance":true,"holdsInventory":true}]""")
                 else -> MockResponse().setResponseCode(404)
             }
         }
+        clock.currentEpochMs += 5_000L
         sessionVm.refreshProfileAndBranches()
-        val recovered = sessionVm.state.awaitState { it.branchLoadError == null && it.branches.isNotEmpty() }
+        val recovered = sessionVm.state.awaitState {
+            it.branchLoadError == null && it.branches.any { b -> b.name == "Shop 1 Updated" }
+        }
         assertNull(recovered.branchLoadError)
+        assertEquals("Shop 1 Updated", recovered.branches.single().name)
     }
 
     @Test
@@ -687,10 +731,10 @@ class ViewModelsEndToEndTests {
     fun loginViewModel_rejectsDelayedSuccessfulLoginAfterForcedServerSwitch_andLeaksNoTokensToSecondServer() = runBlocking {
         val server2 = MockWebServer()
         server2.start()
+        val profileRequestedOnServer1 = CompletableDeferred<Unit>()
+        val loginStartedOnServer1 = CompletableDeferred<Unit>()
+        val releaseLoginSuccess = CompletableDeferred<Unit>()
         try {
-            val profileRequestedOnServer1 = CompletableDeferred<Unit>()
-            val loginStartedOnServer1 = CompletableDeferred<Unit>()
-            val releaseLoginSuccess = CompletableDeferred<Unit>()
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                     "/api/tenant/public-profile" -> {
@@ -734,12 +778,407 @@ class ViewModelsEndToEndTests {
             assertNull(authRepo.session.value)
             assertEquals(0, server2.requestCount)
         } finally {
+            profileRequestedOnServer1.complete(Unit)
+            loginStartedOnServer1.complete(Unit)
+            releaseLoginSuccess.complete(Unit)
             server2.shutdown()
         }
     }
 
     @Test
-    fun customersAndSalesViewModels_preservePendingUpiDraftAndKeyAcrossUncertainResponseLoss() = runBlocking {
+    fun customersAndSalesViewModels_preservePendingUpiDraftAndKeyAcrossTabsBranchesAndDifferentScales() = runBlocking {
+        sessionVault.saveNewSession(
+            StoredSession(
+                accessToken = "tok-o",
+                refreshToken = "t1.ro",
+                expiresAt = "2026-12-16T12:00:00Z",
+                userId = "u-o",
+                displayName = "Owner",
+                tenantId = "t-1",
+                allBranches = true,
+                branchIds = listOf("shop-1", "shop-2"),
+                permissions = listOf("pos:checkout"),
+                isOwner = true,
+                deviceId = "dev-o",
+                activeBranchId = "shop-1",
+            ),
+        )
+        db.branchDao().replaceAllWithSync(
+            listOf(
+                BranchEntity("shop-1", "S01", "Shop 1", null, null, "Shop", true, true, true, clock.nowEpochMs()),
+                BranchEntity("shop-2", "S02", "Shop 2", null, null, "Shop", true, true, true, clock.nowEpochMs()),
+            ),
+            clock.nowEpochMs(),
+            db.syncMetadataDao(),
+        )
+
+        val s1Keys = java.util.Collections.synchronizedSet(linkedSetOf<String>())
+        val s1Requests = java.util.concurrent.CopyOnWriteArrayList<Triple<String?, String?, String>>()
+        val s2Keys = java.util.Collections.synchronizedSet(linkedSetOf<String>())
+        val s2Requests = java.util.concurrent.CopyOnWriteArrayList<Triple<String?, String?, String>>()
+        var dropNextS1Response = true
+        var failNextS2Response = true
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val p = request.path?.substringBefore('?')
+                return when (p) {
+                    "/api/customers" -> MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                    "/api/customers/c1" -> MockResponse().setResponseCode(200).setBody("""{"id":"c1","name":"Ali","phone":"999","creditLimit":1000,"currentCreditBalance":1000,"branchBalances":[]}""")
+                    "/api/customers/c1/credit-balance" -> MockResponse().setResponseCode(200).setBody("""{"customerId":"c1","consolidatedBalance":900,"branchBalances":[]}""")
+                    "/api/customers/c1/sales",
+                    "/api/customers/c1/ledger",
+                    "/api/sales" -> MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                    "/api/sales/s-1" -> MockResponse().setResponseCode(200).setBody(
+                        """{"id":"s-1","invoiceNumber":"INV-1","invoiceType":"TaxInvoice","saleDate":"2026-12-16T09:00:00+00:00","grandTotal":1000,"discount":0,"amountPaid":100,"balance":900,"status":"Active","items":[],"payments":[],"branchId":"shop-1"}""",
+                    )
+                    "/api/sales/s-1/payments" -> {
+                        val key = request.getHeader("Idempotency-Key")
+                        val branch = request.getHeader("X-Branch-Id")
+                        val body = request.body.readUtf8()
+                        s1Requests.add(Triple(key, branch, body))
+                        if (key != null) s1Keys.add(key)
+                        if (dropNextS1Response) {
+                            MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                        } else {
+                            MockResponse().setResponseCode(200).setBody("""{"paymentId":"p1","newAmountPaid":200.00,"newBalance":800.00}""")
+                        }
+                    }
+                    "/api/sales/s-2" -> MockResponse().setResponseCode(200).setBody(
+                        """{"id":"s-2","invoiceNumber":"INV-2","invoiceType":"TaxInvoice","saleDate":"2026-12-16T09:00:00+00:00","grandTotal":100,"discount":0,"amountPaid":50,"balance":50,"status":"Active","items":[],"payments":[],"branchId":"shop-1"}""",
+                    )
+                    "/api/sales/s-2/payments" -> {
+                        val key = request.getHeader("Idempotency-Key")
+                        val branch = request.getHeader("X-Branch-Id")
+                        val body = request.body.readUtf8()
+                        s2Requests.add(Triple(key, branch, body))
+                        if (key != null) s2Keys.add(key)
+                        if (failNextS2Response) {
+                            MockResponse().setResponseCode(500).setBody("""{"code":"err","title":"Timeout"}""")
+                        } else {
+                            MockResponse().setResponseCode(200).setBody("""{"paymentId":"p2","newAmountPaid":50.00,"newBalance":50.00}""")
+                        }
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        // 1. Submit ₹100 UPI for s-1 on SalesViewModel (shop-1) -> connection drops after server received it
+        val salesVm = SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor)
+        salesVm.uiState.awaitState { !it.isSyncing && it.lastSyncedMs != null }
+        salesVm.openSaleDetail("s-1")
+        salesVm.uiState.awaitState { !it.isLoadingDetail && it.selectedSale != null }
+
+        salesVm.recordPayment("s-1", "100", "UPI")
+        val salesFailed = salesVm.uiState.awaitState { !it.isSubmittingPayment && it.paymentDialogError != null }
+        assertEquals(PendingPaymentDraft("s-1", "100.00", "UPI"), salesFailed.pendingPayments["s-1"])
+
+        // 2. Starting an unrelated payment on s-2 keeps s-1's unresolved intent intact!
+        salesVm.recordPayment("s-2", "50", "Cash")
+        val bothPending = salesVm.uiState.awaitState { !it.isSubmittingPayment && it.pendingPayments.size == 2 }
+        assertEquals(PendingPaymentDraft("s-1", "100.00", "UPI"), bothPending.pendingPayments["s-1"])
+        assertEquals(PendingPaymentDraft("s-2", "50.00", "Cash"), bothPending.pendingPayments["s-2"])
+
+        // 3. Switch branch to shop-2 and open CustomersViewModel -> s-1 is still pending with ("100.00", "UPI")!
+        authRepo.selectBranch("shop-2")
+        val custVm = CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor)
+        custVm.uiState.awaitState { !it.isSyncing && it.lastSyncedMs != null }
+        custVm.openCustomerAccount("c1")
+        val custOpen = custVm.uiState.awaitState { !it.isLoadingAccount && it.selectedAccount != null }
+        val custDefaultsSameSale = custOpen.pendingPayments.dialogDefaultsFor("s-1")
+        assertEquals("100.00", custDefaultsSameSale.amountText)
+        assertEquals("UPI", custDefaultsSameSale.paymentMode)
+        assertEquals(true, custDefaultsSameSale.isPendingRetry)
+
+        // 4. Retry s-1 from CustomersViewModel using unscaled "100" vs "100.00" while shop-2 is active ->
+        // must send exact same Idempotency-Key, exact same JSON amount 100.00, and original X-Branch-Id shop-1!
+        dropNextS1Response = false
+        custVm.recordBillPayment("c1", "s-1", "100", custDefaultsSameSale.paymentMode)
+        val custSettled = custVm.uiState.awaitState {
+            !it.isSubmittingPayment && !it.isLoadingAccount && !it.pendingPayments.containsKey("s-1")
+        }
+        assertNull(custSettled.pendingPayments["s-1"])
+        assertEquals(PendingPaymentDraft("s-2", "50.00", "Cash"), custSettled.pendingPayments["s-2"])
+        assertEquals(1, s1Keys.size)
+        assertEquals(true, s1Requests.size >= 2)
+        val expectedS1Key = s1Keys.single()
+        assertEquals(true, s1Requests.all { it.first == expectedS1Key })
+        assertEquals(true, s1Requests.all { it.second == "shop-1" })
+        assertTrue(
+            s1Requests.all {
+                val obj = MuhaasibJson.instance.parseToJsonElement(it.third).jsonObject
+                BigDecimal(obj["amount"]!!.jsonPrimitive.content).compareTo(BigDecimal("100.00")) == 0
+                    && obj["paymentMode"]!!.jsonPrimitive.content == "UPI"
+            },
+        )
+
+        // Retry s-2 as well (in SalesViewModel while shop-2 is active) and assert original s-2 amount/mode/branch
+        failNextS2Response = false
+        val s2Defaults = salesVm.uiState.value.pendingPayments.dialogDefaultsFor("s-2")
+        salesVm.recordPayment("s-2", s2Defaults.amountText, s2Defaults.paymentMode)
+        salesVm.uiState.awaitState { !it.isSubmittingPayment && !it.pendingPayments.containsKey("s-2") }
+        val expectedS2Key = s2Keys.single()
+        assertEquals(2, s2Requests.size)
+        assertTrue(s2Requests.all { it.first == expectedS2Key && it.second == "shop-1" })
+        assertTrue(
+            s2Requests.all {
+                val obj = MuhaasibJson.instance.parseToJsonElement(it.third).jsonObject
+                BigDecimal(obj["amount"]!!.jsonPrimitive.content).compareTo(BigDecimal("50.00")) == 0
+                    && obj["paymentMode"]!!.jsonPrimitive.content == "Cash"
+            },
+        )
+
+        // 5. After s-1 settles, a genuinely new payment on s-1 gets a fresh Idempotency-Key
+        custVm.recordBillPayment("c1", "s-1", "25", "Cash")
+        custVm.uiState.awaitState { !it.isSubmittingPayment && !it.isLoadingAccount }
+        assertEquals(2, s1Keys.size)
+    }
+
+    @Test
+    fun customersAndSalesViewModels_scopeLatePaymentErrorsToSubmittingDetail_andGuardOriginalBranch() = runBlocking {
+        sessionVault.saveNewSession(
+            StoredSession(
+                accessToken = "tok-o",
+                refreshToken = "t1.ro",
+                expiresAt = "2026-12-16T12:00:00Z",
+                userId = "u-o",
+                displayName = "Owner",
+                tenantId = "t-1",
+                allBranches = true,
+                branchIds = listOf("shop-1", "shop-2"),
+                permissions = listOf("pos:checkout"),
+                isOwner = true,
+                deviceId = "dev-o",
+                activeBranchId = "shop-1",
+            ),
+        )
+        db.branchDao().replaceAllWithSync(
+            listOf(
+                BranchEntity("shop-1", "S01", "Shop 1", null, null, "Shop", true, true, true, clock.nowEpochMs()),
+                BranchEntity("shop-2", "S02", "Shop 2", null, null, "Shop", true, true, true, clock.nowEpochMs()),
+            ),
+            clock.nowEpochMs(),
+            db.syncMetadataDao(),
+        )
+
+        var paymentDispatched = CompletableDeferred<Unit>()
+        var releasePaymentFailure = CompletableDeferred<Unit>()
+        var holdNextPayment = true
+        var hitCount = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path?.substringBefore('?')) {
+                "/api/customers" -> MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                "/api/customers/c1" -> MockResponse().setResponseCode(200).setBody("""{"id":"c1","name":"Ali","phone":"999","creditLimit":1000,"currentCreditBalance":300,"branchBalances":[]}""")
+                "/api/customers/c2" -> MockResponse().setResponseCode(200).setBody("""{"id":"c2","name":"Bina","phone":"888","creditLimit":1000,"currentCreditBalance":200,"branchBalances":[]}""")
+                "/api/customers/c1/credit-balance" -> MockResponse().setResponseCode(200).setBody("""{"customerId":"c1","consolidatedBalance":300,"branchBalances":[]}""")
+                "/api/customers/c2/credit-balance" -> MockResponse().setResponseCode(200).setBody("""{"customerId":"c2","consolidatedBalance":200,"branchBalances":[]}""")
+                "/api/customers/c1/sales" -> MockResponse().setResponseCode(200).setBody(
+                    """{"items":[{"id":"s-1","invoiceNumber":"INV-A1","saleDate":"2026-12-16T09:00:00+00:00","grandTotal":300,"amountPaid":0,"balance":300,"status":"Active","invoiceType":"TaxInvoice","branchId":"shop-1"}],"totalCount":1,"page":1,"pageSize":100}""",
+                )
+                "/api/customers/c2/sales" -> MockResponse().setResponseCode(200).setBody(
+                    """{"items":[{"id":"s-2","invoiceNumber":"INV-B2","saleDate":"2026-12-16T09:00:00+00:00","grandTotal":200,"amountPaid":0,"balance":200,"status":"Active","invoiceType":"TaxInvoice","branchId":"shop-1"}],"totalCount":1,"page":1,"pageSize":100}""",
+                )
+                "/api/customers/c1/ledger", "/api/customers/c2/ledger" -> MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":50}""")
+                "/api/sales" -> MockResponse().setResponseCode(200).setBody(
+                    """{"items":[{"id":"s-1","invoiceNumber":"INV-A1","saleDate":"2026-12-16T09:00:00+00:00","grandTotal":300,"amountPaid":0,"balance":300,"status":"Active","invoiceType":"TaxInvoice","branchId":"shop-1"},{"id":"s-2","invoiceNumber":"INV-B2","saleDate":"2026-12-16T09:00:00+00:00","grandTotal":200,"amountPaid":0,"balance":200,"status":"Active","invoiceType":"TaxInvoice","branchId":"shop-1"}],"totalCount":2,"page":1,"pageSize":100}""",
+                )
+                "/api/sales/s-1" -> MockResponse().setResponseCode(200).setBody(
+                    """{"id":"s-1","invoiceNumber":"INV-A1","invoiceType":"TaxInvoice","saleDate":"2026-12-16T09:00:00+00:00","grandTotal":300,"discount":0,"amountPaid":0,"balance":300,"status":"Active","items":[],"payments":[],"branchId":"shop-1"}""",
+                )
+                "/api/sales/s-2" -> MockResponse().setResponseCode(200).setBody(
+                    """{"id":"s-2","invoiceNumber":"INV-B2","invoiceType":"TaxInvoice","saleDate":"2026-12-16T09:00:00+00:00","grandTotal":200,"discount":0,"amountPaid":0,"balance":200,"status":"Active","items":[],"payments":[],"branchId":"shop-1"}""",
+                )
+                "/api/sales/s-1/payments" -> {
+                    hitCount++
+                    if (holdNextPayment) {
+                        paymentDispatched.complete(Unit)
+                        runBlocking { releasePaymentFailure.await() }
+                    }
+                    MockResponse().setResponseCode(500).setBody("""{"code":"err","title":"Payment timed out"}""")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val custVm = CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor)
+        val custMessages = mutableListOf<String>()
+        val custMsgJob = launch { custVm.messages.collect { custMessages.add(it) } }
+        try {
+            custVm.uiState.awaitState { !it.isSyncing && it.lastSyncedMs != null }
+            custVm.openCustomerAccount("c1")
+            custVm.uiState.awaitState { !it.isLoadingAccount && it.selectedAccount?.detail?.id == "c1" }
+
+            custVm.recordBillPayment("c1", "s-1", "100", "Cash")
+            try {
+                withTimeout(5_000) { paymentDispatched.await() }
+                custVm.closeCustomerAccount()
+                custVm.openCustomerAccount("c2")
+                custVm.uiState.awaitState { !it.isLoadingAccount && it.selectedAccount?.detail?.id == "c2" }
+            } finally {
+                releasePaymentFailure.complete(Unit)
+            }
+
+            val afterCustFail = custVm.uiState.awaitState { !it.isSubmittingPayment }
+            assertEquals("c2", afterCustFail.selectedAccount?.detail?.id)
+            assertNull(afterCustFail.paymentDialogError)
+            assertTrue(custMessages.any { it.contains("INV-A1") && it.contains("timed out", ignoreCase = true) })
+            assertTrue(afterCustFail.pendingPayments.containsKey("s-1"))
+        } finally {
+            custMsgJob.cancel()
+        }
+
+        // Same late-error detail isolation check on SalesViewModel (close s-1 & open s-2 while s-1 failure is in flight)
+        paymentDispatched = CompletableDeferred()
+        releasePaymentFailure = CompletableDeferred()
+        val salesVm = SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor)
+        val salesMessages = mutableListOf<String>()
+        val salesMsgJob = launch { salesVm.messages.collect { salesMessages.add(it) } }
+        try {
+            salesVm.uiState.awaitState { !it.isSyncing && it.lastSyncedMs != null }
+            salesVm.openSaleDetail("s-1")
+            salesVm.uiState.awaitState { !it.isLoadingDetail && it.selectedSale?.id == "s-1" }
+
+            salesVm.recordPayment("s-1", "100", "Cash")
+            try {
+                withTimeout(5_000) { paymentDispatched.await() }
+                salesVm.closeSaleDetail()
+                salesVm.openSaleDetail("s-2")
+                salesVm.uiState.awaitState { !it.isLoadingDetail && it.selectedSale?.id == "s-2" }
+            } finally {
+                releasePaymentFailure.complete(Unit)
+            }
+
+            val afterSalesFail = salesVm.uiState.awaitState { !it.isSubmittingPayment }
+            assertEquals("s-2", afterSalesFail.selectedSale?.id)
+            assertNull(afterSalesFail.paymentDialogError)
+            assertTrue(salesMessages.any { it.contains("INV-A1") && it.contains("timed out", ignoreCase = true) })
+        } finally {
+            salesMsgJob.cancel()
+        }
+
+        // Branch-access restriction within the SAME session generation (e.g., refreshed token loses shop-1 access)
+        holdNextPayment = false
+        val currentGen = sessionVault.currentGeneration()
+        val updatedSameGen = sessionVault.saveRefreshedSessionIfGeneration(
+            expectedGeneration = currentGen,
+            updated = sessionVault.getSession()!!.copy(
+                allBranches = false,
+                branchIds = listOf("shop-2"),
+                activeBranchId = "shop-2",
+            ),
+        )
+        assertTrue(updatedSameGen)
+
+        custVm.openCustomerAccount("c1")
+        custVm.uiState.awaitState { !it.isLoadingAccount && it.selectedAccount?.detail?.id == "c1" }
+        val hitsBeforeRestrictedRetry = hitCount
+        custVm.recordBillPayment("c1", "s-1", "100", "Cash")
+        val restrictedState = custVm.uiState.awaitState { it.paymentDialogError?.code == "original_branch_unavailable" }
+        assertEquals("original_branch_unavailable", restrictedState.paymentDialogError?.code)
+        assertEquals(hitsBeforeRestrictedRetry, hitCount)
+
+        // Discarding stale pending retry clears pendingPayments["s-1"] and paymentDialogError
+        custVm.discardPendingRetry("s-1")
+        assertNull(custVm.uiState.value.paymentDialogError)
+        assertEquals(false, custVm.uiState.value.pendingPayments.containsKey("s-1"))
+    }
+
+    @Test
+    fun posViewModel_normalizesTransmittedAmounts_andBlocksCheckoutWhileQuickCustomerPending() = runBlocking {
+        sessionVault.saveNewSession(
+            StoredSession(
+                accessToken = "tok-qc",
+                refreshToken = "t1.rqc",
+                expiresAt = "2026-12-16T12:00:00Z",
+                userId = "u-1",
+                displayName = "Cashier",
+                tenantId = "t-1",
+                allBranches = true,
+                branchIds = listOf("shop-1"),
+                permissions = listOf("pos:checkout"),
+                isOwner = false,
+                deviceId = "dev-1",
+                activeBranchId = "shop-1",
+            ),
+        )
+        db.branchDao().replaceAllWithSync(
+            listOf(BranchEntity("shop-1", "S01", "Shop 1", null, null, "Shop", true, true, true, clock.nowEpochMs())),
+            clock.nowEpochMs(),
+            db.syncMetadataDao(),
+        )
+        val createEntered = CompletableDeferred<Unit>()
+        val releaseCreate = CompletableDeferred<Unit>()
+        val checkoutCalls = java.util.concurrent.CopyOnWriteArrayList<Pair<String?, String>>()
+        var failFirstCheckout = true
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path?.substringBefore('?')) {
+                "/api/inventory" -> MockResponse().setResponseCode(200).setBody(
+                    """{"items":[{"productId":"prod-1","branchId":"shop-1","productName":"Mixer","category":"Appliances","stockQty":5,"costPrice":400.00,"effectiveSellPrice":500.00,"gstRate":0.00,"stockStatus":"InStock"}],"totalCount":1,"page":1,"pageSize":100}""",
+                )
+                "/api/customers" -> {
+                    if (request.method == "POST") {
+                        createEntered.complete(Unit)
+                        runBlocking { releaseCreate.await() }
+                        MockResponse().setResponseCode(201).setBody("""{"id":"cust-b"}""")
+                    } else {
+                        MockResponse().setResponseCode(200).setBody(
+                            """{"items":[{"id":"cust-b","name":"Cust B","phone":"999","totalPurchases":0,"currentCreditBalance":0}],"totalCount":1,"page":1,"pageSize":100}""",
+                        )
+                    }
+                }
+                "/api/pos/checkout" -> {
+                    checkoutCalls.add(request.getHeader("Idempotency-Key") to request.body.readUtf8())
+                    if (failFirstCheckout) {
+                        MockResponse().setResponseCode(500).setBody("""{"code":"err","title":"Lost reply"}""")
+                    } else {
+                        MockResponse().setResponseCode(201).setBody("""{"saleId":"s-qc","invoiceNumber":"INV-QC","grandTotal":499.00,"amountPaid":499.00,"balance":0.00,"saleDate":"2026-12-16T10:15:00+00:00"}""")
+                    }
+                }
+                else -> MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+            }
+        }
+
+        val vm = PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor)
+        val item = vm.uiState.awaitState { it.cachedCatalogue.isNotEmpty() && !it.isSyncing }.cachedCatalogue.single()
+        vm.addCachedItemToCart(item)
+
+        // Start quick customer B while creating -> checkout must be blocked!
+        vm.createQuickCustomer("Cust B", "999")
+        try {
+            withTimeout(5_000) { createEntered.await() }
+            vm.uiState.awaitState { it.isCreatingCustomer }
+            vm.submitOnlineCheckout()
+            val blocked = vm.uiState.awaitState { it.error?.code == "customer_creation_in_progress" }
+            assertEquals(0, checkoutCalls.size)
+            assertEquals("customer_creation_in_progress", blocked.error?.code)
+        } finally {
+            releaseCreate.complete(Unit)
+        }
+        val withCustB = vm.uiState.awaitState { !it.isCreatingCustomer && it.selectedCustomer?.id == "cust-b" }
+        assertEquals("cust-b", withCustB.selectedCustomer?.id)
+
+        // Transmitted discount & payment are normalized once ("1.00" vs "1.001") and reuse identical key + JSON body!
+        vm.onDiscountChanged("1.00")
+        vm.onAmountPaidChanged("499.00")
+        vm.submitOnlineCheckout()
+        vm.uiState.awaitState { !it.isSubmittingCheckout && it.error != null }
+
+        vm.onDiscountChanged("1.001")
+        vm.onAmountPaidChanged("499.004")
+        failFirstCheckout = false
+        vm.submitOnlineCheckout()
+        vm.uiState.awaitState { !it.isSubmittingCheckout && it.receipt?.saleId == "s-qc" }
+
+        assertEquals(2, checkoutCalls.size)
+        assertEquals(checkoutCalls[0].first, checkoutCalls[1].first)
+        assertEquals(checkoutCalls[0].second, checkoutCalls[1].second)
+        assertEquals(true, checkoutCalls[0].second.contains(""""invoiceDiscount":1.00"""))
+        assertEquals(true, checkoutCalls[0].second.contains(""""amount":499.00"""))
+        assertEquals(true, checkoutCalls[0].second.contains(""""customerId":"cust-b""""))
+    }
+
+    @Test
+    fun customersAndSalesViewModels_handlePostPaymentRefreshFailures_separateDetailLoading_andGuardOlderDevices() = runBlocking {
         sessionVault.saveNewSession(
             StoredSession(
                 accessToken = "tok-o",
@@ -762,102 +1201,114 @@ class ViewModelsEndToEndTests {
             db.syncMetadataDao(),
         )
 
-        val recordedKeys = java.util.Collections.synchronizedSet(linkedSetOf<String>())
-        val paymentRequests = java.util.concurrent.CopyOnWriteArrayList<Pair<String?, String>>()
-        var dropNextResponse = true
+        var failPostPaymentDetail = true
+        var returnNullBalance = false
+        val firstDeviceLoadEntered = CompletableDeferred<Unit>()
+        val releaseFirstDeviceLoad = CompletableDeferred<Unit>()
+        var deviceGetCount = 0
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val p = request.path?.substringBefore('?')
                 return when (p) {
                     "/api/customers" -> MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
-                    "/api/customers/c1" -> MockResponse().setResponseCode(200).setBody("""{"id":"c1","name":"Ali","phone":"999","creditLimit":1000,"currentCreditBalance":1000,"branchBalances":[]}""")
-                    "/api/customers/c1/credit-balance" -> MockResponse().setResponseCode(200).setBody("""{"customerId":"c1","consolidatedBalance":900,"branchBalances":[]}""")
-                    "/api/customers/c1/sales",
-                    "/api/customers/c1/ledger",
+                    "/api/customers/c1" -> MockResponse().setResponseCode(200).setBody("""{"id":"c1","name":"Ali","phone":"999","creditLimit":1000,"currentCreditBalance":300,"branchBalances":[]}""")
+                    "/api/customers/c1/credit-balance" -> MockResponse().setResponseCode(200).setBody("""{"customerId":"c1","consolidatedBalance":300,"branchBalances":[]}""")
+                    "/api/customers/c1/sales" -> if (failPostPaymentDetail) {
+                        MockResponse().setResponseCode(500).setBody("""{"code":"err","title":"Sales refresh failed"}""")
+                    } else {
+                        MockResponse().setResponseCode(200).setBody(
+                            """{"items":[{"id":"s-1","invoiceNumber":"INV-1","saleDate":"2026-12-16T09:00:00+00:00","grandTotal":300,"amountPaid":100,"balance":200,"status":"Active","invoiceType":"TaxInvoice","branchId":"shop-1"}],"totalCount":1,"page":1,"pageSize":100}""",
+                        )
+                    }
+                    "/api/customers/c1/ledger" -> MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":50}""")
                     "/api/sales" -> MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
-                    "/api/sales/s-1" -> MockResponse().setResponseCode(200).setBody(
-                        """{"id":"s-1","invoiceNumber":"INV-1","invoiceType":"TaxInvoice","saleDate":"2026-12-16T09:00:00+00:00","grandTotal":1000,"discount":0,"amountPaid":100,"balance":900,"status":"PartiallyPaid","items":[],"payments":[],"branchId":"shop-1"}""",
-                    )
-                    "/api/sales/s-1/payments" -> {
-                        val key = request.getHeader("Idempotency-Key")
-                        val body = request.body.readUtf8()
-                        paymentRequests.add(key to body)
-                        // Server commits once per unique Idempotency-Key even if first HTTP response is lost
-                        if (key != null) {
-                            recordedKeys.add(key)
-                        }
-                        if (dropNextResponse) {
-                            MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                    "/api/sales/s-1" -> if (failPostPaymentDetail) {
+                        MockResponse().setResponseCode(500).setBody("""{"code":"err","title":"Detail refresh failed"}""")
+                    } else {
+                        MockResponse().setResponseCode(200).setBody(
+                            """{"id":"s-1","invoiceNumber":"INV-1","invoiceType":"TaxInvoice","saleDate":"2026-12-16T09:00:00+00:00","grandTotal":300,"discount":0,"amountPaid":150,"balance":150,"status":"Active","items":[],"payments":[],"branchId":"shop-1"}""",
+                        )
+                    }
+                    "/api/sales/s-1/payments" -> if (returnNullBalance) {
+                        MockResponse().setResponseCode(200).setBody("""{"paymentId":"p2"}""")
+                    } else {
+                        MockResponse().setResponseCode(200).setBody("""{"paymentId":"p1","newAmountPaid":200.00,"newBalance":100.00}""")
+                    }
+                    "/api/devices" -> {
+                        val idx = ++deviceGetCount
+                        if (idx == 1) {
+                            firstDeviceLoadEntered.complete(Unit)
+                            runBlocking { releaseFirstDeviceLoad.await() }
+                            MockResponse().setResponseCode(200).setBody("""[{"id":"d1","deviceId":"dev-1","friendlyName":"Phone","platform":"Android","status":"Pending"}]""")
                         } else {
-                            MockResponse().setResponseCode(200).setBody("""{"paymentId":"p1","newAmountPaid":100,"newBalance":900}""")
+                            MockResponse().setResponseCode(200).setBody("""[{"id":"d1","deviceId":"dev-1","friendlyName":"Phone","platform":"Android","status":"Approved"}]""")
                         }
                     }
+                    "/api/devices/d1/approve" -> MockResponse().setResponseCode(200).setBody(
+                        """{"id":"d1","deviceId":"dev-1","friendlyName":"Phone","platform":"Android","status":"Approved"}""",
+                    )
                     else -> MockResponse().setResponseCode(404)
                 }
             }
         }
 
-        // 1. CustomersViewModel: ₹100 UPI succeeds on server, response lost -> draft & key stay preserved for dialog retry
-        val custVm = CustomersViewModel(authRepo, customerRepo, salesRepo, networkMonitor)
+        // 1. CustomersViewModel keeps requiresBalanceRefresh=true when post-payment refresh fails, then clears on retry
+        failPostPaymentDetail = false
+        val custVm = CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor)
         custVm.uiState.awaitState { !it.isSyncing && it.lastSyncedMs != null }
         custVm.openCustomerAccount("c1")
         custVm.uiState.awaitState { !it.isLoadingAccount && it.selectedAccount != null }
 
-        custVm.recordBillPayment("c1", "s-1", "100", "UPI")
-        val custFailed = custVm.uiState.awaitState { !it.isSubmittingPayment && it.error != null }
-        assertEquals(PendingPaymentDraft("s-1", "100", "UPI"), custFailed.pendingPayment)
+        failPostPaymentDetail = true
+        custVm.recordBillPayment("c1", "s-1", "100", "Cash")
+        val custStale = custVm.uiState.awaitState { !it.isSubmittingPayment && it.selectedAccount?.requiresBalanceRefresh == true }
+        assertNotNull(custStale.selectedAccount?.accountRefreshError)
 
-        val custDefaultsSameSale = custFailed.pendingPayment.dialogDefaultsFor("s-1")
-        assertEquals("100", custDefaultsSameSale.amountText)
-        assertEquals("UPI", custDefaultsSameSale.paymentMode)
-        assertEquals(true, custDefaultsSameSale.isPendingRetry)
+        failPostPaymentDetail = false
+        custVm.openCustomerAccount("c1")
+        val custRefreshed = custVm.uiState.awaitState { !it.isLoadingAccount && it.selectedAccount?.requiresBalanceRefresh == false }
+        assertNull(custRefreshed.selectedAccount?.accountRefreshError)
 
-        val custDefaultsOtherSale = custFailed.pendingPayment.dialogDefaultsFor("s-2")
-        assertEquals("", custDefaultsOtherSale.amountText)
-        assertEquals("Cash", custDefaultsOtherSale.paymentMode)
-        assertEquals(false, custDefaultsOtherSale.isPendingRetry)
-
-        dropNextResponse = false
-        custVm.recordBillPayment("c1", "s-1", custDefaultsSameSale.amountText, custDefaultsSameSale.paymentMode)
-        val custSettled = custVm.uiState.awaitState { !it.isSubmittingPayment && it.pendingPayment == null && !it.isLoadingAccount }
-        assertNull(custSettled.pendingPayment)
-        assertEquals("", custSettled.pendingPayment.dialogDefaultsFor("s-1").amountText)
-        assertEquals("Cash", custSettled.pendingPayment.dialogDefaultsFor("s-1").paymentMode)
-        assertEquals(1, recordedKeys.size)
-        assertEquals(true, paymentRequests.size >= 2)
-        val expectedCustomerKey = recordedKeys.single()
-        assertEquals(true, paymentRequests.all { it.first == expectedCustomerKey })
-        assertEquals(true, paymentRequests.all { it.second.contains(""""paymentMode":"UPI"""") })
-
-        // 2. SalesViewModel: same uncertain ₹100 UPI result retains ("100", "UPI") defaults and idempotency key
-        recordedKeys.clear()
-        paymentRequests.clear()
-        dropNextResponse = true
-
-        val salesVm = SalesViewModel(authRepo, salesRepo, networkMonitor)
+        // 2. SalesViewModel updates selectedSale balance immediately from confirmed payment, separates isLoadingDetail from isSyncing, and marks stale if balance null
+        val salesVm = SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor)
         salesVm.uiState.awaitState { !it.isSyncing && it.lastSyncedMs != null }
         salesVm.openSaleDetail("s-1")
-        salesVm.uiState.awaitState { !it.isSyncing && it.selectedSale != null }
+        salesVm.uiState.awaitState { !it.isLoadingDetail && it.selectedSale != null }
 
-        salesVm.recordPayment("s-1", "100", "UPI")
-        val salesFailed = salesVm.uiState.awaitState { !it.isSubmittingPayment && it.error != null }
-        assertEquals(PendingPaymentDraft("s-1", "100", "UPI"), salesFailed.pendingPayment)
+        failPostPaymentDetail = true
+        salesVm.recordPayment("s-1", "50", "Cash")
+        val salesWithConfirmedBalance = salesVm.uiState.awaitState { !it.isSubmittingPayment && !it.isLoadingDetail && it.detailError != null }
+        assertEquals(BigDecimal("100.00"), salesWithConfirmedBalance.selectedSale?.balance)
+        assertEquals(false, salesWithConfirmedBalance.isDetailBalanceStale)
+        assertEquals(false, salesWithConfirmedBalance.isSyncing)
 
-        val salesDefaults = salesFailed.pendingPayment.dialogDefaultsFor("s-1")
-        assertEquals("100", salesDefaults.amountText)
-        assertEquals("UPI", salesDefaults.paymentMode)
-        assertEquals(true, salesDefaults.isPendingRetry)
+        returnNullBalance = true
+        salesVm.recordPayment("s-1", "25", "Cash")
+        val salesUnknownBalance = salesVm.uiState.awaitState { !it.isSubmittingPayment && !it.isLoadingDetail && it.isDetailBalanceStale }
+        assertEquals(true, salesUnknownBalance.isDetailBalanceStale)
+        salesVm.closeSaleDetail()
+        val salesClosed = salesVm.uiState.awaitState { it.selectedSale == null }
+        assertEquals(false, salesClosed.isLoadingDetail)
+        assertNull(salesClosed.detailError)
 
-        dropNextResponse = false
-        salesVm.recordPayment("s-1", salesDefaults.amountText, salesDefaults.paymentMode)
-        val salesSettled = salesVm.uiState.awaitState { !it.isSubmittingPayment && it.pendingPayment == null && !it.isSyncing }
-        assertNull(salesSettled.pendingPayment)
-        assertEquals("", salesSettled.pendingPayment.dialogDefaultsFor("s-1").amountText)
-        assertEquals("Cash", salesSettled.pendingPayment.dialogDefaultsFor("s-1").paymentMode)
-        assertEquals(1, recordedKeys.size)
-        assertEquals(true, paymentRequests.size >= 2)
-        val expectedSalesKey = recordedKeys.single()
-        assertEquals(true, paymentRequests.all { it.first == expectedSalesKey })
-        assertEquals(true, paymentRequests.all { it.second.contains(""""paymentMode":"UPI"""") })
+        // 3. SettingsViewModel ignores an older listDevices response that completes after post-approval refresh
+        val settingsVm = SettingsViewModel(authRepo, deviceRepo, databaseKeyManager)
+        try {
+            withTimeout(5_000) { firstDeviceLoadEntered.await() }
+            settingsVm.approveDevice(
+                com.muhaasib.app.api.generated.models.DeviceDto(
+                    id = "d1",
+                    deviceId = "dev-1",
+                    friendlyName = "Phone",
+                    platform = "Android",
+                    status = "Pending",
+                ),
+            )
+            settingsVm.uiState.awaitState { !it.isLoadingDevices && it.devices.singleOrNull()?.status == "Approved" }
+        } finally {
+            releaseFirstDeviceLoad.complete(Unit)
+        }
+        val finalSettings = settingsVm.uiState.awaitState { !it.isLoadingDevices }
+        assertEquals("Approved", finalSettings.devices.single().status)
     }
 }

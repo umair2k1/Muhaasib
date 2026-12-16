@@ -143,17 +143,34 @@ class CoreSecurityTests {
         sessionVault.updateActiveBranch("b-unauthorized")
         assertEquals("b-2", sessionVault.getSession()?.activeBranchId)
 
-        // Unrestricted user preserves valid selected branch even outside listed branchIds
+        // Unrestricted user preserves valid selected branch even outside listed branchIds,
+        // and refresh keeps the latest stored activeBranchId if user switched while refresh was in flight
         assertTrue(
             sessionVault.saveRefreshedSessionIfGeneration(
                 gen1,
                 updatedAllowed.copy(allBranches = true, branchIds = listOf("b-2"), activeBranchId = "b-3"),
             ),
         )
+        assertEquals("b-2", sessionVault.getSession()?.activeBranchId)
+        sessionVault.updateActiveBranch("b-3")
+        assertEquals("b-3", sessionVault.getSession()?.activeBranchId)
+        assertTrue(
+            sessionVault.saveRefreshedSessionIfGeneration(
+                gen1,
+                updatedAllowed.copy(allBranches = true, branchIds = listOf("b-2"), activeBranchId = "b-2"),
+            ),
+        )
         assertEquals("b-3", sessionVault.getSession()?.activeBranchId)
 
+        // Durable removal failure must not publish signed-out state before disk commit succeeds
+        vault.failRemoves = true
+        assertFalse(sessionVault.clearSessionIfGeneration(gen1))
+        assertFalse(sessionVault.clearSession())
+        assertEquals("b-3", sessionVault.getSession()?.activeBranchId)
+        vault.failRemoves = false
+
         // Clear retires generation 1 so late refresh from gen1 is rejected even after gen2 signs in
-        sessionVault.clearSession()
+        assertTrue(sessionVault.clearSession())
         assertFalse(sessionVault.saveRefreshedSessionIfGeneration(gen1, updatedAllowed))
         assertNull(sessionVault.getSession())
 

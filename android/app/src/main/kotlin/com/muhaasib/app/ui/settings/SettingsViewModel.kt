@@ -44,6 +44,7 @@ class SettingsViewModel @Inject constructor(
     )
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
+    private var devicesRequestGeneration: Long = 0L
 
     private data class LocalSettingsState(
         val encryptionStatus: LocalEncryptionStatus,
@@ -82,14 +83,19 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun loadDevices() {
+        val requestGen = ++devicesRequestGeneration
         viewModelScope.launch {
             localState.update { it.copy(isLoadingDevices = true, error = null) }
             when (val res = deviceRepository.listDevices()) {
-                is AppResult.Success -> localState.update {
-                    it.copy(isLoadingDevices = false, devices = res.value)
+                is AppResult.Success -> {
+                    if (requestGen == devicesRequestGeneration) {
+                        localState.update { it.copy(isLoadingDevices = false, devices = res.value) }
+                    }
                 }
-                is AppResult.Failure -> localState.update {
-                    it.copy(isLoadingDevices = false, error = res.error)
+                is AppResult.Failure -> {
+                    if (requestGen == devicesRequestGeneration) {
+                        localState.update { it.copy(isLoadingDevices = false, error = res.error) }
+                    }
                 }
             }
         }
@@ -97,6 +103,7 @@ class SettingsViewModel @Inject constructor(
 
     fun approveDevice(device: DeviceDto) {
         val id = device.id ?: return
+        val mutationGen = ++devicesRequestGeneration
         viewModelScope.launch {
             localState.update { it.copy(isLoadingDevices = true, error = null) }
             when (val res = deviceRepository.approveDevice(id, device.friendlyName, device.rowVersion)) {
@@ -104,13 +111,18 @@ class SettingsViewModel @Inject constructor(
                     _messages.trySend("Device '${res.value.friendlyName ?: res.value.deviceId}' approved.")
                     loadDevices()
                 }
-                is AppResult.Failure -> localState.update { it.copy(isLoadingDevices = false, error = res.error) }
+                is AppResult.Failure -> {
+                    if (mutationGen == devicesRequestGeneration) {
+                        localState.update { it.copy(isLoadingDevices = false, error = res.error) }
+                    }
+                }
             }
         }
     }
 
     fun rejectDevice(device: DeviceDto) {
         val id = device.id ?: return
+        val mutationGen = ++devicesRequestGeneration
         viewModelScope.launch {
             localState.update { it.copy(isLoadingDevices = true, error = null) }
             when (val res = deviceRepository.rejectDevice(id, "Rejected by owner from Android", device.rowVersion)) {
@@ -118,13 +130,18 @@ class SettingsViewModel @Inject constructor(
                     _messages.trySend("Device rejected.")
                     loadDevices()
                 }
-                is AppResult.Failure -> localState.update { it.copy(isLoadingDevices = false, error = res.error) }
+                is AppResult.Failure -> {
+                    if (mutationGen == devicesRequestGeneration) {
+                        localState.update { it.copy(isLoadingDevices = false, error = res.error) }
+                    }
+                }
             }
         }
     }
 
     fun revokeDevice(device: DeviceDto) {
         val id = device.id ?: return
+        val mutationGen = ++devicesRequestGeneration
         viewModelScope.launch {
             localState.update { it.copy(isLoadingDevices = true, error = null) }
             when (val res = deviceRepository.revokeDevice(id, "Revoked by owner from Android", device.rowVersion)) {
@@ -132,7 +149,11 @@ class SettingsViewModel @Inject constructor(
                     _messages.trySend("Device revoked immediately.")
                     loadDevices()
                 }
-                is AppResult.Failure -> localState.update { it.copy(isLoadingDevices = false, error = res.error) }
+                is AppResult.Failure -> {
+                    if (mutationGen == devicesRequestGeneration) {
+                        localState.update { it.copy(isLoadingDevices = false, error = res.error) }
+                    }
+                }
             }
         }
     }

@@ -8,13 +8,30 @@ import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
 
+enum class ScopeCommitResult {
+    COMMITTED,
+    SUPERSEDED,
+    SESSION_RETIRED,
+}
+
 /**
- * Serializes local Room cache replacements with logout / session-change cleanups
- * and fences every write by the session generation active when the sync started.
+ * Serializes local Room cache replacements with logout / session-change cleanups,
+ * fences every write by the active session generation, and orders commits per scope
+ * so delayed older fetches cannot overwrite newer committed results while still
+ * allowing an older fetch to commit if no newer refresh succeeded.
  */
 @Singleton
 class SessionCacheCoordinator @Inject constructor() {
     private val mutex = Mutex()
+    private val seqLock = Any()
+    private val scopeNextSeq = mutableMapOf<String, Long>()
+    private val scopeCommittedSeq = mutableMapOf<String, Long>()
+
+    fun beginScopeFetch(scopeKey: String): Long = synchronized(seqLock) {
+        val next = (scopeNextSeq[scopeKey] ?: 0L) + 1L
+        scopeNextSeq[scopeKey] = next
+        next
+    }
 
     suspend fun <T> withCacheLock(block: suspend () -> T): T = mutex.withLock { block() }
 
@@ -34,6 +51,29 @@ class SessionCacheCoordinator @Inject constructor() {
             }
         }
     }
+
+    suspend fun commitScopeIfLatest(
+        sessionVault: SessionVault,
+        capturedGeneration: Long,
+        scopeKey: String,
+        fetchSequence: Long,
+        block: suspend () -> Unit,
+    ): ScopeCommitResult {
+        if (capturedGeneration <= 0L) return ScopeCommitResult.SESSION_RETIRED
+        return mutex.withLock {
+            val (currentGen, currentSession) = sessionVault.snapshotWithGeneration()
+            if (currentSession == null || currentGen != capturedGeneration) {
+                return@withLock ScopeCommitResult.SESSION_RETIRED
+            }
+            val latestCommitted = scopeCommittedSeq[scopeKey] ?: 0L
+            if (fetchSequence < latestCommitted) {
+                return@withLock ScopeCommitResult.SUPERSEDED
+            }
+            block()
+            scopeCommittedSeq[scopeKey] = fetchSequence
+            ScopeCommitResult.COMMITTED
+        }
+    }
 }
 
 internal data class OffsetPage<Dto>(
@@ -42,9 +82,9 @@ internal data class OffsetPage<Dto>(
 )
 
 /**
- * Collects all offset pages while verifying identity disjointness across page boundaries.
- * If concurrent edits shift page boundaries and repeat an identity, retries once from page 1
- * before failing without mutating the local cache.
+ * Collects all offset pages while verifying identity disjointness and stable total count
+ * across page boundaries. If concurrent edits shift page boundaries (repeating an ID, changing
+ * totalCount, or ending early), retries once from page 1 before failing without mutating cache.
  */
 internal suspend fun <Dto, Key, Entity> fetchAllDisjointPages(
     pageSize: Int = 100,
@@ -56,12 +96,22 @@ internal suspend fun <Dto, Key, Entity> fetchAllDisjointPages(
         val collected = mutableListOf<Entity>()
         val seenIds = HashSet<Key>()
         var page = 1
+        var expectedTotal: Int? = null
         var conflict = false
         while (true) {
             when (val res = fetchPage(page, pageSize)) {
                 is AppResult.Failure -> return res
                 is AppResult.Success -> {
                     val paged = res.value
+                    val pageTotal = paged.totalCount
+                    if (pageTotal != null) {
+                        if (expectedTotal == null) {
+                            expectedTotal = pageTotal
+                        } else if (expectedTotal != pageTotal) {
+                            conflict = true
+                            break
+                        }
+                    }
                     val rawItems = paged.items
                     for (dto in rawItems) {
                         val id = idOf(dto) ?: continue
@@ -72,7 +122,11 @@ internal suspend fun <Dto, Key, Entity> fetchAllDisjointPages(
                         map(dto)?.let { collected.add(it) }
                     }
                     if (conflict) break
-                    val total = paged.totalCount ?: collected.size
+                    val total = expectedTotal ?: collected.size
+                    if (rawItems.isEmpty() && expectedTotal != null && collected.size < expectedTotal) {
+                        conflict = true
+                        break
+                    }
                     if (collected.size >= total || rawItems.isEmpty()) {
                         return AppResult.Success(collected)
                     }

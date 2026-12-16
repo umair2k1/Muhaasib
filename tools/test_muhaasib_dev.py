@@ -357,12 +357,30 @@ class VerifyGatingTests(unittest.TestCase):
                 self.assertEqual(env["JAVA_HOME"], str(fake_home / ".jdks" / "jdk-21.0.5"))
                 self.assertEqual(env["ANDROID_HOME"], str(sdk_path))
 
+    def test_build_env_detects_vendor_named_jdk_directories(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_home = Path(tmp)
+            temurin = fake_home / ".jdks" / "temurin-21.0.5" / "bin" / "javac"
+            corretto = fake_home / ".jdks" / "corretto-17.0.12" / "bin" / "javac"
+            temurin.parent.mkdir(parents=True)
+            corretto.parent.mkdir(parents=True)
+            temurin.write_text("", encoding="utf-8")
+            corretto.write_text("", encoding="utf-8")
+            with (
+                mock.patch.dict(os.environ, {"PATH": "/usr/bin"}, clear=True),
+                mock.patch.object(Path, "home", return_value=fake_home),
+                mock.patch.object(dev.shutil, "which", return_value="/usr/bin/docker"),
+            ):
+                env = dev.build_env()
+                self.assertEqual(env["JAVA_HOME"], str(fake_home / ".jdks" / "temurin-21.0.5"))
+
     def test_build_env_skips_unsupported_jdk_versions(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             fake_home = Path(tmp)
-            javac_11 = fake_home / ".jdks" / "jdk-11.0.2" / "bin" / "javac"
-            javac_11.parent.mkdir(parents=True)
-            javac_11.write_text("", encoding="utf-8")
+            for name in ("jdk-11.0.2", "jdk-11.0.21", "temurin-24.0.1"):
+                javac_unsupported = fake_home / ".jdks" / name / "bin" / "javac"
+                javac_unsupported.parent.mkdir(parents=True)
+                javac_unsupported.write_text("", encoding="utf-8")
             with (
                 mock.patch.dict(os.environ, {"PATH": "/usr/bin"}, clear=True),
                 mock.patch.object(Path, "home", return_value=fake_home),

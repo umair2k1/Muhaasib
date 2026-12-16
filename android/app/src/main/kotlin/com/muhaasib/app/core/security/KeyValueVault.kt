@@ -1,5 +1,6 @@
 package com.muhaasib.app.core.security
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
@@ -11,8 +12,8 @@ import javax.inject.Singleton
 interface KeyValueVault {
     fun getString(key: String): String?
     fun putString(key: String, value: String)
-    fun remove(key: String)
-    fun clear()
+    fun remove(key: String): Boolean
+    fun clear(): Boolean
 }
 
 @Singleton
@@ -40,13 +41,11 @@ class EncryptedPrefsKeyValueVault @Inject constructor(
         prefs.edit().putString(key, value).apply()
     }
 
-    override fun remove(key: String) {
-        prefs.edit().remove(key).apply()
-    }
+    @SuppressLint("ApplySharedPref")
+    override fun remove(key: String): Boolean = prefs.edit().remove(key).commit()
 
-    override fun clear() {
-        prefs.edit().clear().apply()
-    }
+    @SuppressLint("ApplySharedPref")
+    override fun clear(): Boolean = prefs.edit().clear().commit()
 
     companion object {
         private const val PREFS_FILE_NAME = "muhaasib_secure_vault_v1"

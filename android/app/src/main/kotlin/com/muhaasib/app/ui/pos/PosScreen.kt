@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -43,6 +44,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.muhaasib.app.R
 import com.muhaasib.app.data.local.CustomerCacheEntity
 import com.muhaasib.app.ui.components.ApiErrorBanner
@@ -233,13 +235,13 @@ fun PosScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(
                             onClick = { showCustomerPicker = true },
-                            enabled = !state.isSubmittingCheckout,
+                            enabled = !state.isSubmittingCheckout && !state.isCreatingCustomer,
                         ) {
                             Text(state.selectedCustomer?.name ?: stringResource(R.string.pos_customer_walkin))
                         }
                         OutlinedButton(
                             onClick = { showNewCustomerDialog = true },
-                            enabled = !state.isSubmittingCheckout,
+                            enabled = !state.isSubmittingCheckout && !state.isCreatingCustomer,
                         ) {
                             Text(stringResource(R.string.pos_new_customer))
                         }
@@ -354,7 +356,7 @@ fun PosScreen(
 
                     Button(
                         onClick = onSubmitCheckout,
-                        enabled = state.isOnline && canBillOnBranch && !state.isSubmittingCheckout,
+                        enabled = state.isOnline && canBillOnBranch && !state.isSubmittingCheckout && !state.isCreatingCustomer,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(stringResource(R.string.pos_complete_sale, Formatters.currency(state.estimatedNetTotal)))
@@ -453,6 +455,11 @@ fun NewCustomerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp)
+            .widthIn(max = 420.dp),
         title = { Text(stringResource(R.string.customers_add_button)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -461,6 +468,7 @@ fun NewCustomerDialog(
                     onValueChange = { name = it },
                     label = { Text(stringResource(R.string.customer_name_label)) },
                     singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = phone,
@@ -468,6 +476,7 @@ fun NewCustomerDialog(
                     label = { Text(stringResource(R.string.customer_phone_label)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 if (includeGstin) {
                     OutlinedTextField(
@@ -475,6 +484,7 @@ fun NewCustomerDialog(
                         onValueChange = { gstin = it },
                         label = { Text(stringResource(R.string.customer_gstin_label)) },
                         singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }

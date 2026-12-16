@@ -54,6 +54,7 @@ class CatalogueAndInventoryRepository @Inject constructor(
         if (session == null) {
             return@withContext AppResult.Failure(ApiError(code = "unauthenticated", message = "Sign in before syncing products."))
         }
+        val fetchSeq = cacheCoordinator.beginScopeFetch(ProductDao.SCOPE_PRODUCTS)
         val now = clock.nowEpochMs()
         val fetched = fetchAllDisjointPages(
             pageSize = PAGE_SIZE,
@@ -84,10 +85,15 @@ class CatalogueAndInventoryRepository @Inject constructor(
         when (fetched) {
             is AppResult.Failure -> fetched
             is AppResult.Success -> {
-                val committed = cacheCoordinator.commitIfGenerationActive(apiProvider.sessionVault, capturedGen) {
+                val commitResult = cacheCoordinator.commitScopeIfLatest(
+                    sessionVault = apiProvider.sessionVault,
+                    capturedGeneration = capturedGen,
+                    scopeKey = ProductDao.SCOPE_PRODUCTS,
+                    fetchSequence = fetchSeq,
+                ) {
                     productDao.replaceAllWithSync(fetched.value, now, syncMetadataDao)
                 }
-                if (!committed) {
+                if (commitResult == ScopeCommitResult.SESSION_RETIRED) {
                     AppResult.Failure(ApiError(code = "session_retired", message = "Session changed before products could be cached."))
                 } else {
                     AppResult.Success(fetched.value.size)
@@ -101,6 +107,8 @@ class CatalogueAndInventoryRepository @Inject constructor(
         if (session == null) {
             return@withContext AppResult.Failure(ApiError(code = "unauthenticated", message = "Sign in before syncing inventory."))
         }
+        val scopeKey = InventoryDao.scopeKey(branchId)
+        val fetchSeq = cacheCoordinator.beginScopeFetch(scopeKey)
         val now = clock.nowEpochMs()
         val fetched = fetchAllDisjointPages(
             pageSize = PAGE_SIZE,
@@ -139,10 +147,15 @@ class CatalogueAndInventoryRepository @Inject constructor(
         when (fetched) {
             is AppResult.Failure -> fetched
             is AppResult.Success -> {
-                val committed = cacheCoordinator.commitIfGenerationActive(apiProvider.sessionVault, capturedGen) {
+                val commitResult = cacheCoordinator.commitScopeIfLatest(
+                    sessionVault = apiProvider.sessionVault,
+                    capturedGeneration = capturedGen,
+                    scopeKey = scopeKey,
+                    fetchSequence = fetchSeq,
+                ) {
                     inventoryDao.replaceForBranchWithSync(branchId, fetched.value, now, syncMetadataDao)
                 }
-                if (!committed) {
+                if (commitResult == ScopeCommitResult.SESSION_RETIRED) {
                     AppResult.Failure(ApiError(code = "session_retired", message = "Session changed before inventory could be cached."))
                 } else {
                     AppResult.Success(fetched.value.size)

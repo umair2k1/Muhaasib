@@ -22,6 +22,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,11 +48,23 @@ fun SalesScreen(
     onSyncSales: () -> Unit,
     onOpenSale: (String) -> Unit,
     onRecordPayment: (saleId: String, amountText: String, paymentMode: String) -> Unit,
+    onDiscardPendingRetry: (saleId: String) -> Unit = {},
     onCloseSaleDetail: () -> Unit,
+    onDismissPaymentError: () -> Unit = {},
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showPaymentDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.selectedSale?.id) {
+        showPaymentDialog = false
+    }
+
+    LaunchedEffect(state.lastPaymentSuccessSeq) {
+        if (state.lastPaymentSuccessSeq > 0L && showPaymentDialog && state.selectedSale?.id == state.lastPaymentSuccessSaleId) {
+            showPaymentDialog = false
+        }
+    }
 
     Column(
         modifier = modifier
@@ -134,8 +147,10 @@ fun SalesScreen(
     val detail = state.selectedSale
     if (detail != null) {
         val due = detail.balance ?: BigDecimal.ZERO
-        AlertDialog(
-            onDismissRequest = onCloseSaleDetail,
+        val saleId = detail.id
+        if (!showPaymentDialog || saleId.isNullOrBlank()) {
+            AlertDialog(
+                onDismissRequest = onCloseSaleDetail,
             title = { Text(stringResource(R.string.sales_detail_title, detail.invoiceNumber.orEmpty())) },
             text = {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -144,12 +159,22 @@ fun SalesScreen(
                         Text(stringResource(R.string.pos_receipt_total, Formatters.currency(detail.grandTotal)))
                         Text(stringResource(R.string.pos_receipt_paid, Formatters.currency(detail.amountPaid)))
                         Text(stringResource(R.string.pos_receipt_balance, Formatters.currency(due)), fontWeight = FontWeight.Bold)
-                        if (state.error != null) {
+                        val detailErr = state.detailError ?: state.error
+                        if (detailErr != null) {
                             Text(
-                                text = state.error.message,
+                                text = detailErr.message,
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodySmall,
                             )
+                            val detailId = detail.id
+                            if (state.detailError != null && !detailId.isNullOrBlank()) {
+                                TextButton(
+                                    onClick = { onOpenSale(detailId) },
+                                    enabled = !state.isSubmittingPayment && !state.isLoadingDetail,
+                                ) {
+                                    Text(stringResource(R.string.action_retry))
+                                }
+                            }
                         }
                         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                         Text(stringResource(R.string.sales_items_header), fontWeight = FontWeight.SemiBold)
@@ -174,11 +199,19 @@ fun SalesScreen(
             },
             confirmButton = {
                 val saleId = detail.id
-                if (due > BigDecimal.ZERO && !saleId.isNullOrBlank()) {
-                    val hasPendingRetry = state.pendingPayment?.saleId == saleId
+                val hasPendingRetry = !saleId.isNullOrBlank() && state.pendingPayments.containsKey(saleId)
+                val canOfferNewPayment = detail.status.equals("Active", ignoreCase = true)
+                    && due > BigDecimal.ZERO
+                    && !saleId.isNullOrBlank()
+                if (hasPendingRetry || canOfferNewPayment) {
                     Button(
-                        onClick = { showPaymentDialog = true },
-                        enabled = !state.isSubmittingPayment && !state.isSyncing,
+                        onClick = {
+                            onDismissPaymentError()
+                            showPaymentDialog = true
+                        },
+                        enabled = !state.isSubmittingPayment
+                            && !state.isLoadingDetail
+                            && (!state.isDetailBalanceStale || hasPendingRetry),
                     ) {
                         Text(
                             stringResource(
@@ -194,19 +227,24 @@ fun SalesScreen(
                 }
             },
         )
-
-        val saleId = detail.id
-        if (showPaymentDialog && !saleId.isNullOrBlank()) {
-            val defaults = state.pendingPayment.dialogDefaultsFor(saleId)
+        } else {
+            val canDiscardToNew = detail.status.equals("Active", ignoreCase = true) && due > BigDecimal.ZERO
+            val defaults = state.pendingPayments.dialogDefaultsFor(saleId)
             RecordBillPaymentDialog(
                 saleId = saleId,
                 initialAmountText = defaults.amountText,
                 initialMode = defaults.paymentMode,
                 isPendingRetry = defaults.isPendingRetry,
-                onDismiss = { showPaymentDialog = false },
+                canDiscardRetry = canDiscardToNew,
+                isSubmitting = state.isSubmittingPayment,
+                error = state.paymentDialogError,
+                onDiscardRetry = { onDiscardPendingRetry(saleId) },
+                onDismiss = {
+                    onDismissPaymentError()
+                    showPaymentDialog = false
+                },
                 onSubmit = { amountText, mode ->
                     onRecordPayment(saleId, amountText, mode)
-                    showPaymentDialog = false
                 },
             )
         }

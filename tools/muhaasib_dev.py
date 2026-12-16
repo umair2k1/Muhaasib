@@ -128,9 +128,13 @@ def detect_jdk_home(home: Optional[Path] = None) -> Optional[str]:
     user_home = home or Path.home()
     jdks_dir = user_home / ".jdks"
     if jdks_dir.is_dir():
-        for pattern in ("jdk-21*", "jdk-17*"):
-            for candidate in sorted(jdks_dir.glob(pattern), reverse=True):
-                if (candidate / "bin" / "javac").is_file() or (candidate / "bin" / "javac.exe").is_file():
+        candidates = sorted((p for p in jdks_dir.iterdir() if p.is_dir()), key=lambda p: p.name, reverse=True)
+        for major in ("21", "17"):
+            pattern = re.compile(rf"^(?:[A-Za-z]+[-_])*{major}(?:[.+_-]|$)")
+            for candidate in candidates:
+                if pattern.match(candidate.name) and (
+                    (candidate / "bin" / "javac").is_file() or (candidate / "bin" / "javac.exe").is_file()
+                ):
                     return str(candidate)
     return None
 

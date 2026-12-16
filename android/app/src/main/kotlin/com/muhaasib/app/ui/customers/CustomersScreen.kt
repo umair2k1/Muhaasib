@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -27,6 +28,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,7 +38,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.muhaasib.app.R
+import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.ui.components.ApiErrorBanner
 import com.muhaasib.app.ui.components.Formatters
 import com.muhaasib.app.ui.components.SyncFreshnessBar
@@ -52,12 +56,25 @@ fun CustomersScreen(
     onCreateCustomer: (String, String?, String?) -> Unit,
     onOpenCustomer: (String) -> Unit,
     onRecordPayment: (customerId: String, saleId: String, amountText: String, mode: String) -> Unit,
+    onDiscardPendingRetry: (saleId: String) -> Unit = {},
     onCloseCustomerAccount: () -> Unit,
+    onDismissPaymentError: () -> Unit = {},
+    onDismissListRefreshError: () -> Unit = {},
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
     var paymentTargetSaleId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(state.selectedAccount?.detail?.id) {
+        paymentTargetSaleId = null
+    }
+
+    LaunchedEffect(state.lastPaymentSuccessSeq) {
+        if (state.lastPaymentSuccessSeq > 0L && paymentTargetSaleId == state.lastPaymentSuccessSaleId) {
+            paymentTargetSaleId = null
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -85,6 +102,16 @@ fun CustomersScreen(
 
             if (state.error != null) {
                 ApiErrorBanner(error = state.error, onDismiss = onDismissError)
+            }
+            if (state.listRefreshError != null) {
+                ApiErrorBanner(
+                    error = state.listRefreshError.copy(
+                        message = stringResource(R.string.customer_created_sync_warning, state.listRefreshError.message),
+                    ),
+                    onDismiss = onDismissListRefreshError,
+                    actionLabel = stringResource(R.string.action_retry_sync),
+                    onAction = onSyncCustomers,
+                )
             }
 
             OutlinedTextField(
@@ -167,8 +194,10 @@ fun CustomersScreen(
     val account = state.selectedAccount
     if (account != null) {
         val customerId = account.detail.id.orEmpty()
-        AlertDialog(
-            onDismissRequest = onCloseCustomerAccount,
+        val saleId = paymentTargetSaleId
+        if (saleId == null) {
+            AlertDialog(
+                onDismissRequest = onCloseCustomerAccount,
             title = { Text(account.detail.name ?: stringResource(R.string.customer_detail_title)) },
             text = {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -187,7 +216,10 @@ fun CustomersScreen(
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodySmall,
                             )
-                            TextButton(onClick = { onOpenCustomer(customerId) }) {
+                            TextButton(
+                                onClick = { onOpenCustomer(customerId) },
+                                enabled = !state.isSubmittingPayment && !state.isLoadingAccount,
+                            ) {
                                 Text(stringResource(R.string.action_retry))
                             }
                         }
@@ -197,12 +229,21 @@ fun CustomersScreen(
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
-                        if (state.error != null) {
+                        val dialogError = account.accountRefreshError ?: state.error
+                        if (dialogError != null) {
                             Text(
-                                text = state.error.message,
+                                text = dialogError.message,
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodySmall,
                             )
+                            if (account.accountRefreshError != null) {
+                                TextButton(
+                                    onClick = { onOpenCustomer(customerId) },
+                                    enabled = !state.isSubmittingPayment && !state.isLoadingAccount,
+                                ) {
+                                    Text(stringResource(R.string.action_retry))
+                                }
+                            }
                         }
                         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                         Text(stringResource(R.string.customer_recent_sales), fontWeight = FontWeight.SemiBold)
@@ -214,7 +255,10 @@ fun CustomersScreen(
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodySmall,
                             )
-                            TextButton(onClick = { onOpenCustomer(customerId) }) {
+                            TextButton(
+                                onClick = { onOpenCustomer(customerId) },
+                                enabled = !state.isSubmittingPayment && !state.isLoadingAccount,
+                            ) {
                                 Text(stringResource(R.string.action_retry))
                             }
                         }
@@ -244,11 +288,20 @@ fun CustomersScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                     )
                                 }
-                                if (due > BigDecimal.ZERO && !sale.id.isNullOrBlank()) {
-                                    val hasPendingRetry = state.pendingPayment?.saleId == sale.id
+                                val saleId = sale.id
+                                val hasPendingRetry = !saleId.isNullOrBlank() && state.pendingPayments.containsKey(saleId)
+                                val canOfferNewPayment = sale.status.equals("Active", ignoreCase = true)
+                                    && due > BigDecimal.ZERO
+                                    && !saleId.isNullOrBlank()
+                                if (hasPendingRetry || canOfferNewPayment) {
                                     OutlinedButton(
-                                        onClick = { paymentTargetSaleId = sale.id },
-                                        enabled = !state.isSubmittingPayment && !state.isLoadingAccount,
+                                        onClick = {
+                                            onDismissPaymentError()
+                                            paymentTargetSaleId = saleId
+                                        },
+                                        enabled = !state.isSubmittingPayment
+                                            && !state.isLoadingAccount
+                                            && (!account.requiresBalanceRefresh || hasPendingRetry),
                                     ) {
                                         Text(
                                             stringResource(
@@ -271,7 +324,10 @@ fun CustomersScreen(
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodySmall,
                             )
-                            TextButton(onClick = { onOpenCustomer(customerId) }) {
+                            TextButton(
+                                onClick = { onOpenCustomer(customerId) },
+                                enabled = !state.isSubmittingPayment && !state.isLoadingAccount,
+                            ) {
                                 Text(stringResource(R.string.action_retry))
                             }
                         }
@@ -314,19 +370,26 @@ fun CustomersScreen(
                 }
             },
         )
-
-        val saleId = paymentTargetSaleId
-        if (saleId != null) {
-            val defaults = state.pendingPayment.dialogDefaultsFor(saleId)
+        } else {
+            val targetSale = account.sales.firstOrNull { it.id == saleId }
+            val canDiscardToNew = targetSale?.status.equals("Active", ignoreCase = true)
+                && (targetSale?.balance ?: BigDecimal.ZERO) > BigDecimal.ZERO
+            val defaults = state.pendingPayments.dialogDefaultsFor(saleId)
             RecordBillPaymentDialog(
                 saleId = saleId,
                 initialAmountText = defaults.amountText,
                 initialMode = defaults.paymentMode,
                 isPendingRetry = defaults.isPendingRetry,
-                onDismiss = { paymentTargetSaleId = null },
+                canDiscardRetry = canDiscardToNew,
+                isSubmitting = state.isSubmittingPayment,
+                error = state.paymentDialogError,
+                onDiscardRetry = { onDiscardPendingRetry(saleId) },
+                onDismiss = {
+                    onDismissPaymentError()
+                    paymentTargetSaleId = null
+                },
                 onSubmit = { amountText, mode ->
                     onRecordPayment(customerId, saleId, amountText, mode)
-                    paymentTargetSaleId = null
                 },
             )
         }
@@ -339,11 +402,15 @@ fun RecordBillPaymentDialog(
     initialAmountText: String = "",
     initialMode: String = "Cash",
     isPendingRetry: Boolean = false,
+    canDiscardRetry: Boolean = false,
+    isSubmitting: Boolean = false,
+    error: ApiError? = null,
+    onDiscardRetry: () -> Unit = {},
     onDismiss: () -> Unit,
     onSubmit: (amountText: String, paymentMode: String) -> Unit,
 ) {
-    var amountText by remember(saleId, initialAmountText, initialMode) { mutableStateOf(initialAmountText) }
-    var mode by remember(saleId, initialAmountText, initialMode) { mutableStateOf(initialMode) }
+    var amountText by remember(saleId, initialAmountText, initialMode, isPendingRetry) { mutableStateOf(initialAmountText) }
+    var mode by remember(saleId, initialAmountText, initialMode, isPendingRetry) { mutableStateOf(initialMode) }
     val modes = listOf(
         "Cash" to stringResource(R.string.pos_payment_cash),
         "UPI" to stringResource(R.string.pos_payment_upi),
@@ -351,7 +418,12 @@ fun RecordBillPaymentDialog(
     )
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp)
+            .widthIn(max = 420.dp),
         title = { Text(stringResource(if (isPendingRetry) R.string.retry_payment_button else R.string.record_payment_button)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -361,35 +433,74 @@ fun RecordBillPaymentDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
+                    Text(
+                        text = stringResource(R.string.payment_retry_locked_note),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (error != null) {
+                    Text(
+                        text = error.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
                 OutlinedTextField(
-                    value = amountText,
-                    onValueChange = { amountText = it },
+                    value = if (isPendingRetry) initialAmountText else amountText,
+                    onValueChange = { if (!isPendingRetry) amountText = it },
+                    enabled = !isSubmitting && !isPendingRetry,
+                    readOnly = isPendingRetry,
                     label = { Text(stringResource(R.string.payment_amount_label)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val activeMode = if (isPendingRetry) initialMode else mode
                     modes.forEach { (value, label) ->
                         FilterChip(
-                            selected = mode == value,
-                            onClick = { mode = value },
+                            selected = activeMode == value,
+                            enabled = !isSubmitting && !isPendingRetry,
+                            onClick = { if (!isPendingRetry) mode = value },
                             label = { Text(label) },
                         )
+                    }
+                }
+                if (isPendingRetry && canDiscardRetry) {
+                    TextButton(
+                        onClick = onDiscardRetry,
+                        enabled = !isSubmitting,
+                    ) {
+                        Text(stringResource(R.string.payment_discard_retry_button))
                     }
                 }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onSubmit(amountText, mode) },
-                enabled = amountText.isNotBlank(),
+                onClick = {
+                    if (isPendingRetry) {
+                        onSubmit(initialAmountText, initialMode)
+                    } else {
+                        onSubmit(amountText, mode)
+                    }
+                },
+                enabled = !isSubmitting && (isPendingRetry || amountText.isNotBlank()),
             ) {
-                Text(stringResource(R.string.action_save))
+                Text(
+                    stringResource(
+                        when {
+                            isSubmitting -> R.string.action_saving
+                            isPendingRetry -> R.string.retry_payment_button
+                            else -> R.string.action_save
+                        },
+                    ),
+                )
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = onDismiss, enabled = !isSubmitting) {
                 Text(stringResource(R.string.action_cancel))
             }
         },

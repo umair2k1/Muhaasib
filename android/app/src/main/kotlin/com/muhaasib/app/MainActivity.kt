@@ -30,11 +30,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,12 +43,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.HasDefaultViewModelProviderFactory
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.muhaasib.app.ui.customers.CustomersScreen
 import com.muhaasib.app.ui.customers.CustomersViewModel
 import com.muhaasib.app.ui.inventory.InventoryScreen
@@ -73,6 +75,52 @@ private enum class AppTab(val labelRes: Int, val icon: ImageVector) {
     SETTINGS(R.string.nav_settings, Icons.Default.AdminPanelSettings),
 }
 
+internal class SessionScopedViewModelStoreHolder : ViewModel() {
+    private var activeGeneration: Long? = null
+    private var store: ViewModelStore? = null
+
+    fun ownerFor(sessionGeneration: Long, parentOwner: ViewModelStoreOwner?): ViewModelStoreOwner {
+        if (activeGeneration != sessionGeneration || store == null) {
+            store?.clear()
+            store = ViewModelStore()
+            activeGeneration = sessionGeneration
+        }
+        val targetStore = store!!
+        return object : ViewModelStoreOwner, HasDefaultViewModelProviderFactory {
+            override val viewModelStore: ViewModelStore = targetStore
+
+            override val defaultViewModelProviderFactory: ViewModelProvider.Factory
+                get() = (parentOwner as? HasDefaultViewModelProviderFactory)
+                    ?.defaultViewModelProviderFactory
+                    ?: ViewModelProvider.NewInstanceFactory()
+
+            override val defaultViewModelCreationExtras: CreationExtras
+                get() = (parentOwner as? HasDefaultViewModelProviderFactory)
+                    ?.defaultViewModelCreationExtras
+                    ?: CreationExtras.Empty
+        }
+    }
+
+    fun clear() {
+        store?.clear()
+        store = null
+        activeGeneration = null
+    }
+
+    override fun onCleared() {
+        clear()
+    }
+}
+
+internal data class RootScreenBindings(
+    val loginViewModel: @Composable () -> LoginViewModel = { hiltViewModel() },
+    val posViewModel: @Composable (ViewModelStoreOwner) -> PosViewModel = { hiltViewModel(viewModelStoreOwner = it) },
+    val customersViewModel: @Composable (ViewModelStoreOwner) -> CustomersViewModel = { hiltViewModel(viewModelStoreOwner = it) },
+    val salesViewModel: @Composable (ViewModelStoreOwner) -> SalesViewModel = { hiltViewModel(viewModelStoreOwner = it) },
+    val inventoryViewModel: @Composable (ViewModelStoreOwner) -> InventoryViewModel = { hiltViewModel(viewModelStoreOwner = it) },
+    val settingsViewModel: @Composable (ViewModelStoreOwner) -> SettingsViewModel = { hiltViewModel(viewModelStoreOwner = it) },
+)
+
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -87,8 +135,10 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MuhaasibRoot(
+internal fun MuhaasibRoot(
     sessionViewModel: SessionViewModel = hiltViewModel(),
+    sessionStoreHolder: SessionScopedViewModelStoreHolder = viewModel(),
+    bindings: RootScreenBindings = remember { RootScreenBindings() },
 ) {
     val shellState by sessionViewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -100,8 +150,14 @@ private fun MuhaasibRoot(
     }
 
     val session = shellState.session
+    LaunchedEffect(session == null, shellState.sessionGeneration) {
+        if (session == null) {
+            sessionStoreHolder.clear()
+        }
+    }
+
     if (session == null) {
-        val loginViewModel: LoginViewModel = hiltViewModel()
+        val loginViewModel = bindings.loginViewModel()
         val loginState by loginViewModel.uiState.collectAsStateWithLifecycle()
         Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
             LoginScreen(
@@ -118,9 +174,12 @@ private fun MuhaasibRoot(
         return
     }
 
-    var currentTab by remember(shellState.sessionGeneration) { mutableStateOf(AppTab.POS) }
+    var currentTab by rememberSaveable(shellState.sessionGeneration) { mutableStateOf(AppTab.POS) }
     var branchMenuExpanded by remember { mutableStateOf(false) }
-    val sessionStoreOwner = rememberSessionViewModelStoreOwner(shellState.sessionGeneration)
+    val parentOwner = LocalViewModelStoreOwner.current
+    val sessionStoreOwner = remember(shellState.sessionGeneration, parentOwner) {
+        sessionStoreHolder.ownerFor(shellState.sessionGeneration, parentOwner)
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -203,7 +262,7 @@ private fun MuhaasibRoot(
             }
             when (currentTab) {
                 AppTab.POS -> {
-                    val vm: PosViewModel = hiltViewModel(viewModelStoreOwner = sessionStoreOwner)
+                    val vm = bindings.posViewModel(sessionStoreOwner)
                     val posState by vm.uiState.collectAsStateWithLifecycle()
                     PosScreen(
                         state = posState,
@@ -224,7 +283,7 @@ private fun MuhaasibRoot(
                     )
                 }
                 AppTab.CUSTOMERS -> {
-                    val vm: CustomersViewModel = hiltViewModel(viewModelStoreOwner = sessionStoreOwner)
+                    val vm = bindings.customersViewModel(sessionStoreOwner)
                     val custState by vm.uiState.collectAsStateWithLifecycle()
                     LaunchedEffect(vm) {
                         vm.messages.collect { snackbarHostState.showSnackbar(it) }
@@ -236,12 +295,15 @@ private fun MuhaasibRoot(
                         onCreateCustomer = vm::createCustomer,
                         onOpenCustomer = vm::openCustomerAccount,
                         onRecordPayment = vm::recordBillPayment,
+                        onDiscardPendingRetry = vm::discardPendingRetry,
                         onCloseCustomerAccount = vm::closeCustomerAccount,
+                        onDismissPaymentError = vm::dismissPaymentDialogError,
+                        onDismissListRefreshError = vm::dismissListRefreshError,
                         onDismissError = vm::dismissError,
                     )
                 }
                 AppTab.SALES -> {
-                    val vm: SalesViewModel = hiltViewModel(viewModelStoreOwner = sessionStoreOwner)
+                    val vm = bindings.salesViewModel(sessionStoreOwner)
                     val salesState by vm.uiState.collectAsStateWithLifecycle()
                     LaunchedEffect(vm) {
                         vm.messages.collect { snackbarHostState.showSnackbar(it) }
@@ -253,12 +315,14 @@ private fun MuhaasibRoot(
                         onSyncSales = vm::syncSales,
                         onOpenSale = vm::openSaleDetail,
                         onRecordPayment = vm::recordPayment,
+                        onDiscardPendingRetry = vm::discardPendingRetry,
                         onCloseSaleDetail = vm::closeSaleDetail,
+                        onDismissPaymentError = vm::dismissPaymentDialogError,
                         onDismissError = vm::dismissError,
                     )
                 }
                 AppTab.INVENTORY -> {
-                    val vm: InventoryViewModel = hiltViewModel(viewModelStoreOwner = sessionStoreOwner)
+                    val vm = bindings.inventoryViewModel(sessionStoreOwner)
                     val invState by vm.uiState.collectAsStateWithLifecycle()
                     InventoryScreen(
                         state = invState,
@@ -269,7 +333,7 @@ private fun MuhaasibRoot(
                     )
                 }
                 AppTab.SETTINGS -> {
-                    val vm: SettingsViewModel = hiltViewModel(viewModelStoreOwner = sessionStoreOwner)
+                    val vm = bindings.settingsViewModel(sessionStoreOwner)
                     val settingsState by vm.uiState.collectAsStateWithLifecycle()
                     LaunchedEffect(vm) {
                         vm.messages.collect { snackbarHostState.showSnackbar(it) }
@@ -288,30 +352,4 @@ private fun MuhaasibRoot(
             }
         }
     }
-}
-
-@Composable
-private fun rememberSessionViewModelStoreOwner(sessionGeneration: Long): ViewModelStoreOwner {
-    val parentOwner = LocalViewModelStoreOwner.current
-    val owner = remember(sessionGeneration, parentOwner) {
-        object : ViewModelStoreOwner, HasDefaultViewModelProviderFactory {
-            override val viewModelStore = ViewModelStore()
-
-            override val defaultViewModelProviderFactory: ViewModelProvider.Factory
-                get() = (parentOwner as? HasDefaultViewModelProviderFactory)
-                    ?.defaultViewModelProviderFactory
-                    ?: ViewModelProvider.NewInstanceFactory()
-
-            override val defaultViewModelCreationExtras: CreationExtras
-                get() = (parentOwner as? HasDefaultViewModelProviderFactory)
-                    ?.defaultViewModelCreationExtras
-                    ?: CreationExtras.Empty
-        }
-    }
-    DisposableEffect(owner) {
-        onDispose {
-            owner.viewModelStore.clear()
-        }
-    }
-    return owner
 }

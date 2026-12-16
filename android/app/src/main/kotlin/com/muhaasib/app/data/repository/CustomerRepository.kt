@@ -24,6 +24,11 @@ import java.math.BigDecimal
 import javax.inject.Inject
 import javax.inject.Singleton
 
+data class CustomerCreateResult(
+    val created: CreatedIdResponse,
+    val refreshError: ApiError? = null,
+)
+
 @Singleton
 class CustomerRepository @Inject constructor(
     private val apiProvider: MuhaasibApiProvider,
@@ -44,6 +49,7 @@ class CustomerRepository @Inject constructor(
         if (session == null) {
             return@withContext AppResult.Failure(ApiError(code = "unauthenticated", message = "Sign in before syncing customers."))
         }
+        val fetchSeq = cacheCoordinator.beginScopeFetch(CustomerDao.SCOPE_CUSTOMERS)
         val now = clock.nowEpochMs()
         val fetched = fetchAllDisjointPages(
             pageSize = PAGE_SIZE,
@@ -69,10 +75,15 @@ class CustomerRepository @Inject constructor(
         when (fetched) {
             is AppResult.Failure -> fetched
             is AppResult.Success -> {
-                val committed = cacheCoordinator.commitIfGenerationActive(apiProvider.sessionVault, capturedGen) {
+                val commitResult = cacheCoordinator.commitScopeIfLatest(
+                    sessionVault = apiProvider.sessionVault,
+                    capturedGeneration = capturedGen,
+                    scopeKey = CustomerDao.SCOPE_CUSTOMERS,
+                    fetchSequence = fetchSeq,
+                ) {
                     customerDao.replaceAllWithSync(fetched.value, now, syncMetadataDao)
                 }
-                if (!committed) {
+                if (commitResult == ScopeCommitResult.SESSION_RETIRED) {
                     AppResult.Failure(ApiError(code = "session_retired", message = "Session changed before customers could be cached."))
                 } else {
                     AppResult.Success(fetched.value.size)
@@ -85,7 +96,7 @@ class CustomerRepository @Inject constructor(
         name: String,
         phone: String?,
         gstin: String?,
-    ): AppResult<CreatedIdResponse> = withContext(ioDispatcher) {
+    ): AppResult<CustomerCreateResult> = withContext(ioDispatcher) {
         val result = safeApiCall {
             apiProvider.customersApi().customersCreateCustomer(
                 CreateCustomerCommand(
@@ -95,10 +106,18 @@ class CustomerRepository @Inject constructor(
                 ),
             )
         }
-        if (result is AppResult.Success) {
-            syncCustomers()
+        when (result) {
+            is AppResult.Failure -> result
+            is AppResult.Success -> {
+                val syncRes = syncCustomers()
+                AppResult.Success(
+                    CustomerCreateResult(
+                        created = result.value,
+                        refreshError = (syncRes as? AppResult.Failure)?.error,
+                    ),
+                )
+            }
         }
-        result
     }
 
     suspend fun getCustomerDetail(id: String): AppResult<CustomerDetailDto> = withContext(ioDispatcher) {
