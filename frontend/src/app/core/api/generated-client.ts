@@ -2553,6 +2553,285 @@ export class InventoryClient implements IInventoryClient {
     }
 }
 
+export interface IKeyManagementClient {
+    list(): Observable<TenantEncryptionKeyDto[]>;
+    rotate(body?: RotateTenantKeyBody | undefined, idempotencyKey?: string | null | undefined): Observable<TenantEncryptionKeyDto>;
+    configureRecovery(body: ConfigureRecoveryKeyBody, idempotencyKey?: string | null | undefined): Observable<TenantEncryptionKeyDto>;
+    verifyRecovery(body: VerifyRecoveryPassphraseBody): Observable<RecoveryVerificationResult>;
+    revoke(version: number, body?: RevokeTenantKeyBody | undefined, idempotencyKey?: string | null | undefined): Observable<RevokeTenantKeyResult>;
+}
+
+@Injectable({
+    providedIn: 'root'
+})
+export class KeyManagementClient implements IKeyManagementClient {
+    private http: HttpClient;
+    private baseUrl: string;
+    protected jsonParseReviver: ((key: string, value: any) => any) | undefined = undefined;
+
+    constructor(@Inject(HttpClient) http: HttpClient, @Optional() @Inject(API_BASE_URL) baseUrl?: string) {
+        this.http = http;
+        this.baseUrl = baseUrl ?? "";
+    }
+
+    list(): Observable<TenantEncryptionKeyDto[]> {
+        let url_ = this.baseUrl + "/api/security/keys";
+        url_ = url_.replace(/[?&]$/, "");
+
+        let options_ : any = {
+            observe: "response",
+            responseType: "blob",
+            headers: new HttpHeaders({
+                "Accept": "application/json"
+            })
+        };
+
+        return this.http.request("get", url_, options_).pipe(_observableMergeMap((response_ : any) => {
+            return this.processList(response_);
+        })).pipe(_observableCatch((response_: any) => {
+            if (response_ instanceof HttpResponseBase) {
+                try {
+                    return this.processList(response_ as any);
+                } catch (e) {
+                    return _observableThrow(e) as any as Observable<TenantEncryptionKeyDto[]>;
+                }
+            } else
+                return _observableThrow(response_) as any as Observable<TenantEncryptionKeyDto[]>;
+        }));
+    }
+
+    protected processList(response: HttpResponseBase): Observable<TenantEncryptionKeyDto[]> {
+        const status = response.status;
+        const responseBlob =
+            response instanceof HttpResponse ? response.body :
+            (response as any).error instanceof Blob ? (response as any).error : undefined;
+
+        let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
+        if (status === 200) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            let result200: any = null;
+            result200 = _responseText === "" ? null : JSON.parse(_responseText, this.jsonParseReviver) as TenantEncryptionKeyDto[];
+            return _observableOf(result200);
+            }));
+        } else if (status !== 200 && status !== 204) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            return throwException("An unexpected server error occurred.", status, _responseText, _headers);
+            }));
+        }
+        return _observableOf(null as any);
+    }
+
+    rotate(body?: RotateTenantKeyBody | undefined, idempotencyKey?: string | null | undefined): Observable<TenantEncryptionKeyDto> {
+        let url_ = this.baseUrl + "/api/security/keys/rotate";
+        url_ = url_.replace(/[?&]$/, "");
+
+        const content_ = JSON.stringify(body);
+
+        let options_ : any = {
+            body: content_,
+            observe: "response",
+            responseType: "blob",
+            headers: new HttpHeaders({
+                "Idempotency-Key": idempotencyKey !== undefined && idempotencyKey !== null ? "" + idempotencyKey : "",
+                "Content-Type": "application/json",
+                "Accept": "application/json"
+            })
+        };
+
+        return this.http.request("post", url_, options_).pipe(_observableMergeMap((response_ : any) => {
+            return this.processRotate(response_);
+        })).pipe(_observableCatch((response_: any) => {
+            if (response_ instanceof HttpResponseBase) {
+                try {
+                    return this.processRotate(response_ as any);
+                } catch (e) {
+                    return _observableThrow(e) as any as Observable<TenantEncryptionKeyDto>;
+                }
+            } else
+                return _observableThrow(response_) as any as Observable<TenantEncryptionKeyDto>;
+        }));
+    }
+
+    protected processRotate(response: HttpResponseBase): Observable<TenantEncryptionKeyDto> {
+        const status = response.status;
+        const responseBlob =
+            response instanceof HttpResponse ? response.body :
+            (response as any).error instanceof Blob ? (response as any).error : undefined;
+
+        let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
+        if (status === 200) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            let result200: any = null;
+            result200 = _responseText === "" ? null : JSON.parse(_responseText, this.jsonParseReviver) as TenantEncryptionKeyDto;
+            return _observableOf(result200);
+            }));
+        } else if (status !== 200 && status !== 204) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            return throwException("An unexpected server error occurred.", status, _responseText, _headers);
+            }));
+        }
+        return _observableOf(null as any);
+    }
+
+    configureRecovery(body: ConfigureRecoveryKeyBody, idempotencyKey?: string | null | undefined): Observable<TenantEncryptionKeyDto> {
+        let url_ = this.baseUrl + "/api/security/keys/recovery";
+        url_ = url_.replace(/[?&]$/, "");
+
+        const content_ = JSON.stringify(body);
+
+        let options_ : any = {
+            body: content_,
+            observe: "response",
+            responseType: "blob",
+            headers: new HttpHeaders({
+                "Idempotency-Key": idempotencyKey !== undefined && idempotencyKey !== null ? "" + idempotencyKey : "",
+                "Content-Type": "application/json",
+                "Accept": "application/json"
+            })
+        };
+
+        return this.http.request("post", url_, options_).pipe(_observableMergeMap((response_ : any) => {
+            return this.processConfigureRecovery(response_);
+        })).pipe(_observableCatch((response_: any) => {
+            if (response_ instanceof HttpResponseBase) {
+                try {
+                    return this.processConfigureRecovery(response_ as any);
+                } catch (e) {
+                    return _observableThrow(e) as any as Observable<TenantEncryptionKeyDto>;
+                }
+            } else
+                return _observableThrow(response_) as any as Observable<TenantEncryptionKeyDto>;
+        }));
+    }
+
+    protected processConfigureRecovery(response: HttpResponseBase): Observable<TenantEncryptionKeyDto> {
+        const status = response.status;
+        const responseBlob =
+            response instanceof HttpResponse ? response.body :
+            (response as any).error instanceof Blob ? (response as any).error : undefined;
+
+        let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
+        if (status === 200) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            let result200: any = null;
+            result200 = _responseText === "" ? null : JSON.parse(_responseText, this.jsonParseReviver) as TenantEncryptionKeyDto;
+            return _observableOf(result200);
+            }));
+        } else if (status !== 200 && status !== 204) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            return throwException("An unexpected server error occurred.", status, _responseText, _headers);
+            }));
+        }
+        return _observableOf(null as any);
+    }
+
+    verifyRecovery(body: VerifyRecoveryPassphraseBody): Observable<RecoveryVerificationResult> {
+        let url_ = this.baseUrl + "/api/security/keys/recovery/verify";
+        url_ = url_.replace(/[?&]$/, "");
+
+        const content_ = JSON.stringify(body);
+
+        let options_ : any = {
+            body: content_,
+            observe: "response",
+            responseType: "blob",
+            headers: new HttpHeaders({
+                "Content-Type": "application/json",
+                "Accept": "application/json"
+            })
+        };
+
+        return this.http.request("post", url_, options_).pipe(_observableMergeMap((response_ : any) => {
+            return this.processVerifyRecovery(response_);
+        })).pipe(_observableCatch((response_: any) => {
+            if (response_ instanceof HttpResponseBase) {
+                try {
+                    return this.processVerifyRecovery(response_ as any);
+                } catch (e) {
+                    return _observableThrow(e) as any as Observable<RecoveryVerificationResult>;
+                }
+            } else
+                return _observableThrow(response_) as any as Observable<RecoveryVerificationResult>;
+        }));
+    }
+
+    protected processVerifyRecovery(response: HttpResponseBase): Observable<RecoveryVerificationResult> {
+        const status = response.status;
+        const responseBlob =
+            response instanceof HttpResponse ? response.body :
+            (response as any).error instanceof Blob ? (response as any).error : undefined;
+
+        let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
+        if (status === 200) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            let result200: any = null;
+            result200 = _responseText === "" ? null : JSON.parse(_responseText, this.jsonParseReviver) as RecoveryVerificationResult;
+            return _observableOf(result200);
+            }));
+        } else if (status !== 200 && status !== 204) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            return throwException("An unexpected server error occurred.", status, _responseText, _headers);
+            }));
+        }
+        return _observableOf(null as any);
+    }
+
+    revoke(version: number, body?: RevokeTenantKeyBody | undefined, idempotencyKey?: string | null | undefined): Observable<RevokeTenantKeyResult> {
+        let url_ = this.baseUrl + "/api/security/keys/{version}/revoke";
+        if (version === undefined || version === null)
+            throw new globalThis.Error("The parameter 'version' must be defined.");
+        url_ = url_.replace("{version}", encodeURIComponent("" + version));
+        url_ = url_.replace(/[?&]$/, "");
+
+        const content_ = JSON.stringify(body);
+
+        let options_ : any = {
+            body: content_,
+            observe: "response",
+            responseType: "blob",
+            headers: new HttpHeaders({
+                "Idempotency-Key": idempotencyKey !== undefined && idempotencyKey !== null ? "" + idempotencyKey : "",
+                "Content-Type": "application/json",
+                "Accept": "application/json"
+            })
+        };
+
+        return this.http.request("post", url_, options_).pipe(_observableMergeMap((response_ : any) => {
+            return this.processRevoke(response_);
+        })).pipe(_observableCatch((response_: any) => {
+            if (response_ instanceof HttpResponseBase) {
+                try {
+                    return this.processRevoke(response_ as any);
+                } catch (e) {
+                    return _observableThrow(e) as any as Observable<RevokeTenantKeyResult>;
+                }
+            } else
+                return _observableThrow(response_) as any as Observable<RevokeTenantKeyResult>;
+        }));
+    }
+
+    protected processRevoke(response: HttpResponseBase): Observable<RevokeTenantKeyResult> {
+        const status = response.status;
+        const responseBlob =
+            response instanceof HttpResponse ? response.body :
+            (response as any).error instanceof Blob ? (response as any).error : undefined;
+
+        let _headers: any = {}; if (response.headers) { for (let key of response.headers.keys()) { _headers[key] = response.headers.get(key); }}
+        if (status === 200) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            let result200: any = null;
+            result200 = _responseText === "" ? null : JSON.parse(_responseText, this.jsonParseReviver) as RevokeTenantKeyResult;
+            return _observableOf(result200);
+            }));
+        } else if (status !== 200 && status !== 204) {
+            return blobToText(responseBlob).pipe(_observableMergeMap((_responseText: string) => {
+            return throwException("An unexpected server error occurred.", status, _responseText, _headers);
+            }));
+        }
+        return _observableOf(null as any);
+    }
+}
+
 export interface ILiabilitiesClient {
     list(page?: number | undefined, pageSize?: number | undefined, requiredPermission?: string | undefined): Observable<FileResponse>;
     create(command: CreateLiabilityCommand, idempotencyKey?: string | null | undefined): Observable<FileResponse>;
@@ -6666,6 +6945,53 @@ export interface AdjustStockCommand {
     idempotencyRequired?: boolean;
 }
 
+export interface TenantEncryptionKeyDto {
+    id?: string;
+    keyVersion?: number;
+    algorithm?: string;
+    status?: string;
+    masterKeyId?: string;
+    keyFingerprint?: string;
+    hasRecoveryKey?: boolean;
+    createdByUserId?: string;
+    createdByDeviceId?: string | undefined;
+    createdAt?: Date;
+    rotatedAt?: Date | undefined;
+    revokedAt?: Date | undefined;
+    revocationReason?: string | undefined;
+    rowVersion?: number;
+}
+
+export interface RotateTenantKeyBody {
+    recoveryPassphrase?: string | undefined;
+    reason?: string | undefined;
+}
+
+export interface ConfigureRecoveryKeyBody {
+    recoveryPassphrase?: string;
+}
+
+export interface RecoveryVerificationResult {
+    verified?: boolean;
+    keyVersion?: number;
+    keyFingerprint?: string;
+}
+
+export interface VerifyRecoveryPassphraseBody {
+    recoveryPassphrase?: string;
+    keyVersion?: number | undefined;
+}
+
+export interface RevokeTenantKeyResult {
+    revokedKey?: TenantEncryptionKeyDto;
+    replacementActiveKey?: TenantEncryptionKeyDto | undefined;
+}
+
+export interface RevokeTenantKeyBody {
+    reason?: string | undefined;
+    replacementRecoveryPassphrase?: string | undefined;
+}
+
 export interface CreateLiabilityCommand {
     title?: string;
     type?: string;
@@ -6751,6 +7077,7 @@ export interface TenantBackupDto {
     devices?: any[] | undefined;
     clientDiagnosticReports?: any[] | undefined;
     idempotencyKeys?: any[] | undefined;
+    tenantEncryptionKeys?: any[] | undefined;
 }
 
 export interface PosSearchResultDto {

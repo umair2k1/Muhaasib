@@ -96,4 +96,36 @@ public class LogRedactorTests
     {
         LogRedactor.RedactJson("{broken json").Should().BeNull();
     }
+
+    [Fact]
+    public void RedactText_And_RedactJson_ScrubEncryptionKeysRecoveryPassphrasesPemAndDbUriPasswords()
+    {
+        const string pem = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQ==\n-----END PRIVATE KEY-----";
+        var rawText =
+            $"masterKey=mk-secret-32byte recoveryPassphrase=\"OwnerRecovery#2026!\" " +
+            $"postgres://storeos:pg_super_secret@db.internal:5432/muhaasib " +
+            $"accessKey=minio_secret_access {pem}";
+
+        var redactedText = LogRedactor.RedactText(rawText);
+
+        redactedText.Should().NotContain("mk-secret-32byte");
+        redactedText.Should().NotContain("OwnerRecovery#2026!");
+        redactedText.Should().NotContain("pg_super_secret");
+        redactedText.Should().NotContain("minio_secret_access");
+        redactedText.Should().NotContain("MIIEvQIBADAN");
+        redactedText.Should().Contain("postgres://storeos:[REDACTED]@db.internal:5432/muhaasib");
+
+        const string rawJson =
+            "{\"keyVersion\":1,\"dek\":\"raw-dek-bytes\",\"kek\":\"raw-kek-bytes\"," +
+            "\"recoveryCode\":\"ABCD-EFGH-1234\",\"wrappedKey\":\"ciphertext\",\"fingerprint\":\"A1B2C3D4\"}";
+        var redactedJson = LogRedactor.RedactJson(rawJson);
+
+        redactedJson.Should().NotBeNull();
+        redactedJson.Should().Contain("\"keyVersion\":1");
+        redactedJson.Should().Contain("\"fingerprint\":\"A1B2C3D4\"");
+        redactedJson.Should().NotContain("raw-dek-bytes");
+        redactedJson.Should().NotContain("raw-kek-bytes");
+        redactedJson.Should().NotContain("ABCD-EFGH-1234");
+        redactedJson.Should().NotContain("ciphertext");
+    }
 }

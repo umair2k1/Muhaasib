@@ -16,6 +16,7 @@ using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Platform;
 using Muhaasib.Domain.Purchasing;
 using Muhaasib.Domain.Sales;
+using Muhaasib.Domain.Security;
 using Muhaasib.Domain.Suppliers;
 using Muhaasib.Domain.Tenancy;
 
@@ -99,6 +100,28 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             {
                 return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
             }
+        }
+
+        var encryptionKeyDtos = DeserializeTable<BackupTenantEncryptionKeyDto>(request.Backup.TenantEncryptionKeys);
+        var encryptionKeyEntities = new List<TenantEncryptionKey>(encryptionKeyDtos.Count);
+        foreach (var ek in encryptionKeyDtos)
+        {
+            try
+            {
+                encryptionKeyEntities.Add(TenantEncryptionKey.Rehydrate(
+                    ek.Id, ek.TenantId, ek.KeyVersion, ek.Algorithm, ek.Status, ek.MasterKeyId,
+                    ek.KeyFingerprint, ek.ServerWrappedKey, ek.RecoveryWrappedKey, ek.RecoveryKdfSalt, ek.RecoveryKdfParams,
+                    ek.CreatedByUserId, ek.CreatedByDeviceId, ek.CreatedAt,
+                    ek.RotatedByUserId, ek.RotatedAt, ek.RevokedByUserId, ek.RevokedAt, ek.RevocationReason));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+        if (encryptionKeyEntities.Count(k => k.Status == EncryptionKeyStatus.Active) > 1)
+        {
+            return new ImportResultDto(false, new(), "invalid_encryption_key_record: Backup cannot contain more than one Active encryption key.");
         }
 
         var diagDtos = DeserializeTable<BackupClientDiagnosticReportDto>(request.Backup.ClientDiagnosticReports);
@@ -217,6 +240,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             || HasForeignTenant(liabilityPaymentDtos, x => x.TenantId)
             || HasForeignTenant(approvalDtos, x => x.TenantId)
             || HasForeignTenant(deviceDtos, x => x.TenantId)
+            || HasForeignTenant(encryptionKeyDtos, x => x.TenantId)
             || HasForeignTenant(diagDtos, x => x.TenantId)
             || HasForeignTenant(idempotencyKeyDtos, x => x.TenantId)
             || HasForeignTenant(sequenceDtos, x => x.TenantId))
@@ -279,6 +303,9 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             || deviceDtos.Any(d => !importedUserIds.Contains(d.RequestedByUserId)
                                 || (d.ApprovedByUserId.HasValue && !importedUserIds.Contains(d.ApprovedByUserId.Value))
                                 || (d.RevokedByUserId.HasValue && !importedUserIds.Contains(d.RevokedByUserId.Value)))
+            || encryptionKeyDtos.Any(k => !importedUserIds.Contains(k.CreatedByUserId)
+                                || (k.RotatedByUserId.HasValue && !importedUserIds.Contains(k.RotatedByUserId.Value))
+                                || (k.RevokedByUserId.HasValue && !importedUserIds.Contains(k.RevokedByUserId.Value)))
             || diagDtos.Any(dr => (dr.BranchId.HasValue && !importedBranchIds.Contains(dr.BranchId.Value))
                                || (dr.UserId.HasValue && !importedUserIds.Contains(dr.UserId.Value)))
             || idempotencyKeyDtos.Any(ik => !importedUserIds.Contains(ik.UserId)))
@@ -739,6 +766,13 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             await _db.Set<Device>().AddRangeAsync(deviceEntities, ct);
             counts["devices"] = deviceEntities.Count;
+        }
+
+        // TenantEncryptionKeys (already validated pre-delete)
+        if (encryptionKeyEntities.Count > 0)
+        {
+            await _db.Set<TenantEncryptionKey>().AddRangeAsync(encryptionKeyEntities, ct);
+            counts["tenant_encryption_keys"] = encryptionKeyEntities.Count;
         }
 
         if (_cache is not null)

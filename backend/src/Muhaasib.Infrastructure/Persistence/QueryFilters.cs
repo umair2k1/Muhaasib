@@ -4,6 +4,7 @@ using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Approvals;
 using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Platform;
+using Muhaasib.Domain.Security;
 using Muhaasib.Domain.Suppliers;
 using Muhaasib.Domain.Purchasing;
 using Muhaasib.Domain.Tenancy;
@@ -47,6 +48,7 @@ public static class QueryFilters
         ApplyFilter<Setting>(modelBuilder, scopeAccess, (s, scope) => s.TenantId == scope.TenantId);
         ApplyFilter<ApprovalRequest>(modelBuilder, scopeAccess, (ar, s) => ar.TenantId == s.TenantId && (ar.BranchId == null || s.AllBranches || s.BranchIds.Contains(ar.BranchId.Value)));
         ApplyFilter<Device>(modelBuilder, scopeAccess, (d, s) => d.TenantId == s.TenantId);
+        ApplyFilter<TenantEncryptionKey>(modelBuilder, scopeAccess, (k, s) => k.TenantId == s.TenantId);
         ApplyFilter<AuditLogEntry>(modelBuilder, scopeAccess, (a, s) => a.TenantId == s.TenantId && (a.BranchId == null || s.AllBranches || s.BranchIds.Contains(a.BranchId.Value)));
         ApplyFilter<ClientDiagnosticReport>(modelBuilder, scopeAccess, (r, s) => r.TenantId == s.TenantId && (r.BranchId == null || s.AllBranches || s.BranchIds.Contains(r.BranchId.Value)));
         ApplyFilter<IdempotencyRecord>(modelBuilder, scopeAccess, (i, s) => i.TenantId == s.TenantId);

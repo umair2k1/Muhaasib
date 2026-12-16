@@ -12,6 +12,7 @@ using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Platform;
 using Muhaasib.Domain.Purchasing;
 using Muhaasib.Domain.Sales;
+using Muhaasib.Domain.Security;
 using Muhaasib.Domain.Suppliers;
 using Muhaasib.Domain.Tenancy;
 
@@ -360,6 +361,18 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             ))
             .ToArrayAsync(ct);
 
+        var encryptionKeys = await _db.Set<TenantEncryptionKey>().IgnoreQueryFilters()
+            .Where(k => k.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(k => k.KeyVersion)
+            .Select(k => new BackupTenantEncryptionKeyDto(
+                k.Id, k.TenantId, k.KeyVersion, k.Algorithm, k.Status, k.MasterKeyId,
+                k.KeyFingerprint, k.ServerWrappedKey, k.RecoveryWrappedKey, k.RecoveryKdfSalt, k.RecoveryKdfParams,
+                k.CreatedByUserId, k.CreatedByDeviceId, k.CreatedAt,
+                k.RotatedByUserId, k.RotatedAt, k.RevokedByUserId, k.RevokedAt, k.RevocationReason
+            ))
+            .ToArrayAsync(ct);
+
         var exportedAt = _clock.UtcNow;
         var dto = new TenantBackupDto(
             "2.0",
@@ -398,7 +411,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             importBatches.Cast<object>().ToArray(),
             devices.Cast<object>().ToArray(),
             clientDiagnosticReports.Cast<object>().ToArray(),
-            idempotencyKeys.Cast<object>().ToArray()
+            idempotencyKeys.Cast<object>().ToArray(),
+            encryptionKeys.Cast<object>().ToArray()
         );
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions

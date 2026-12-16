@@ -167,6 +167,7 @@ builder.Services.AddAuthorization(options =>
 });
 builder.Services.AddSingleton<Muhaasib.Application.Identity.IPermissionChecker, Muhaasib.Infrastructure.Identity.PermissionChecker>();
 builder.Services.AddSingleton<Muhaasib.Application.Identity.IPasswordHasher, Muhaasib.Infrastructure.Identity.Argon2PasswordHasher>();
+builder.Services.AddSingleton<Muhaasib.Application.Abstractions.IHybridEncryptionService, Muhaasib.Infrastructure.Security.HybridEncryptionService>();
 builder.Services.AddSingleton<Muhaasib.Application.Abstractions.IJwtTokenService, Muhaasib.Infrastructure.Identity.JwtTokenService>();
 builder.Services.AddSingleton<Muhaasib.Infrastructure.Identity.JwtTokenService>(sp => (Muhaasib.Infrastructure.Identity.JwtTokenService)sp.GetRequiredService<Muhaasib.Application.Abstractions.IJwtTokenService>());
 builder.Services.AddScoped<Muhaasib.Application.Abstractions.IRefreshTokenService, Muhaasib.Infrastructure.Identity.RefreshTokenService>();

@@ -1902,6 +1902,141 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.ToTable("sale_items", "public");
                 });
 
+            modelBuilder.Entity("Muhaasib.Domain.Security.TenantEncryptionKey", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Algorithm")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("AES-256-GCM")
+                        .HasColumnName("algorithm");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("CreatedByDeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("created_by_device_id");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<string>("KeyFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("key_fingerprint");
+
+                    b.Property<int>("KeyVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("key_version");
+
+                    b.Property<string>("MasterKeyId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("master_key_id");
+
+                    b.Property<string>("RecoveryKdfParams")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("recovery_kdf_params");
+
+                    b.Property<string>("RecoveryKdfSalt")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("recovery_kdf_salt");
+
+                    b.Property<string>("RecoveryWrappedKey")
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)")
+                        .HasColumnName("recovery_wrapped_key");
+
+                    b.Property<string>("RevocationReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("revocation_reason");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<Guid?>("RevokedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("revoked_by_user_id");
+
+                    b.Property<DateTimeOffset?>("RotatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("rotated_at");
+
+                    b.Property<Guid?>("RotatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rotated_by_user_id");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<string>("ServerWrappedKey")
+                        .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)")
+                        .HasColumnName("server_wrapped_key");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("Active")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("RevokedByUserId");
+
+                    b.HasIndex("RotatedByUserId");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_tenant_encryption_keys_one_active")
+                        .HasFilter("status = 'Active'");
+
+                    b.HasIndex("TenantId", "KeyVersion")
+                        .IsUnique()
+                        .HasDatabaseName("ux_tenant_encryption_keys_tenant_version");
+
+                    b.ToTable("tenant_encryption_keys", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_tenant_encryption_keys_evidence", "(status = 'Active' AND rotated_by_user_id IS NULL AND rotated_at IS NULL AND revoked_by_user_id IS NULL AND revoked_at IS NULL) OR (status = 'Rotated' AND rotated_by_user_id IS NOT NULL AND rotated_at IS NOT NULL AND revoked_by_user_id IS NULL AND revoked_at IS NULL) OR (status = 'Revoked' AND revoked_by_user_id IS NOT NULL AND revoked_at IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_tenant_encryption_keys_recovery_tuple", "(recovery_wrapped_key IS NULL AND recovery_kdf_salt IS NULL AND recovery_kdf_params IS NULL) OR (recovery_wrapped_key IS NOT NULL AND recovery_kdf_salt IS NOT NULL AND recovery_kdf_params IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_tenant_encryption_keys_status", "status IN ('Active','Rotated','Revoked')");
+
+                            t.HasCheckConstraint("ck_tenant_encryption_keys_version", "key_version >= 1");
+                        });
+                });
+
             modelBuilder.Entity("Muhaasib.Domain.Suppliers.Supplier", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2783,6 +2918,31 @@ namespace Muhaasib.Infrastructure.Migrations
                         .WithMany("Items")
                         .HasForeignKey("SaleId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Security.TenantEncryptionKey", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("RevokedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("RotatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
