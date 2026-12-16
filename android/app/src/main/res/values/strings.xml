@@ -126,4 +126,8 @@
     <string name="devices_owner_only_hint">Only Owner accounts can list, approve, reject, or revoke devices.</string>
     <string name="ledger_debit_suffix">Dr</string>
     <string name="ledger_credit_suffix">Cr</string>
+    <string name="session_branches_load_error">Could not load shops. Check network connection and retry.</string>
+    <string name="customer_section_load_error">Could not load section: %1$s</string>
+    <string name="customer_no_recent_sales">No sales recorded for this customer yet.</string>
+    <string name="customer_no_ledger_entries">No ledger entries recorded yet.</string>
 </resources>

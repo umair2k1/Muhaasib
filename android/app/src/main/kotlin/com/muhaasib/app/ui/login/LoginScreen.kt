@@ -66,12 +66,14 @@ fun LoginScreen(
             OutlinedTextField(
                 value = state.serverUrl,
                 onValueChange = onServerUrlChanged,
+                enabled = !state.isSubmitting,
                 label = { Text(stringResource(R.string.server_url_label)) },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
             )
             OutlinedButton(
                 onClick = onApplyServerUrl,
+                enabled = !state.isSubmitting,
                 modifier = Modifier.padding(top = 8.dp),
             ) {
                 Text(stringResource(R.string.server_url_apply))

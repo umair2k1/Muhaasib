@@ -13,6 +13,7 @@ import com.muhaasib.app.data.local.CustomerCacheEntity
 import com.muhaasib.app.data.repository.AuthRepository
 import com.muhaasib.app.data.repository.CustomerRepository
 import com.muhaasib.app.data.repository.PosAndSalesRepository
+import com.muhaasib.app.ui.components.PendingPaymentKeyTracker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -26,7 +27,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
-import java.util.UUID
 import javax.inject.Inject
 
 data class CustomerAccountView(
@@ -34,6 +34,9 @@ data class CustomerAccountView(
     val creditBalance: CreditBalanceDto?,
     val sales: List<SaleSummaryDto>,
     val ledger: List<CustomerLedgerEntryDto>,
+    val balanceError: ApiError? = null,
+    val salesError: ApiError? = null,
+    val ledgerError: ApiError? = null,
 )
 
 data class CustomersUiState(
@@ -44,6 +47,7 @@ data class CustomersUiState(
     val lastSyncedMs: Long? = null,
     val selectedAccount: CustomerAccountView? = null,
     val isLoadingAccount: Boolean = false,
+    val isSubmittingPayment: Boolean = false,
     val error: ApiError? = null,
 )
 
@@ -60,10 +64,13 @@ class CustomersViewModel @Inject constructor(
     private val localState = MutableStateFlow(LocalCustomerUiState())
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
+    private val paymentKeyTracker = PendingPaymentKeyTracker()
+    private var accountRequestGeneration: Long = 0L
 
     private data class LocalCustomerUiState(
         val isSyncing: Boolean = false,
         val isLoadingAccount: Boolean = false,
+        val isSubmittingPayment: Boolean = false,
         val selectedAccount: CustomerAccountView? = null,
         val error: ApiError? = null,
     )
@@ -87,6 +94,7 @@ class CustomersViewModel @Inject constructor(
             lastSyncedMs = syncMeta?.lastSyncedAtEpochMs,
             selectedAccount = local.selectedAccount,
             isLoadingAccount = local.isLoadingAccount,
+            isSubmittingPayment = local.isSubmittingPayment,
             error = local.error,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CustomersUiState())
@@ -129,15 +137,23 @@ class CustomersViewModel @Inject constructor(
     }
 
     fun openCustomerAccount(customerId: String) {
+        val requestGen = ++accountRequestGeneration
         viewModelScope.launch {
             localState.update { it.copy(isLoadingAccount = true, error = null) }
             when (val detailRes = customerRepository.getCustomerDetail(customerId)) {
-                is AppResult.Failure -> localState.update { it.copy(isLoadingAccount = false, error = detailRes.error) }
+                is AppResult.Failure -> {
+                    if (requestGen == accountRequestGeneration) {
+                        localState.update { it.copy(isLoadingAccount = false, error = detailRes.error) }
+                    }
+                }
                 is AppResult.Success -> {
                     val balanceRes = customerRepository.getCreditBalance(customerId)
                     val salesRes = customerRepository.getCustomerSales(customerId)
                     val activeBranchId = authRepository.session.value?.activeBranchId
                     val ledgerRes = customerRepository.getCustomerLedger(customerId, activeBranchId)
+                    if (requestGen != accountRequestGeneration) {
+                        return@launch
+                    }
                     localState.update {
                         it.copy(
                             isLoadingAccount = false,
@@ -146,6 +162,9 @@ class CustomersViewModel @Inject constructor(
                                 creditBalance = (balanceRes as? AppResult.Success)?.value,
                                 sales = (salesRes as? AppResult.Success)?.value.orEmpty(),
                                 ledger = (ledgerRes as? AppResult.Success)?.value.orEmpty(),
+                                balanceError = (balanceRes as? AppResult.Failure)?.error,
+                                salesError = (salesRes as? AppResult.Failure)?.error,
+                                ledgerError = (ledgerRes as? AppResult.Failure)?.error,
                             ),
                         )
                     }
@@ -155,6 +174,7 @@ class CustomersViewModel @Inject constructor(
     }
 
     fun recordBillPayment(customerId: String, saleId: String, amountText: String, paymentMode: String) {
+        if (localState.value.isSubmittingPayment) return
         val amount = amountText.trim().toBigDecimalOrNull()
         if (amount == null || amount <= BigDecimal.ZERO) {
             localState.update {
@@ -162,27 +182,38 @@ class CustomersViewModel @Inject constructor(
             }
             return
         }
+        val idempotencyKey = paymentKeyTracker.acquireKey(saleId, amount, paymentMode)
+        val openGen = accountRequestGeneration
         viewModelScope.launch {
-            localState.update { it.copy(isLoadingAccount = true, error = null) }
+            localState.update { it.copy(isSubmittingPayment = true, isLoadingAccount = true, error = null) }
             val res = posAndSalesRepository.recordBillPayment(
                 saleId = saleId,
                 amount = amount,
                 paymentMode = paymentMode,
-                idempotencyKey = UUID.randomUUID().toString(),
+                idempotencyKey = idempotencyKey,
             )
             when (res) {
                 is AppResult.Success -> {
+                    paymentKeyTracker.markSucceeded()
+                    localState.update { it.copy(isSubmittingPayment = false, isLoadingAccount = false) }
                     _messages.trySend("Payment recorded. Remaining due: ₹${res.value.newBalance?.toPlainString() ?: "0.00"}")
                     customerRepository.syncCustomers()
-                    openCustomerAccount(customerId)
+                    if (openGen == accountRequestGeneration && localState.value.selectedAccount?.detail?.id == customerId) {
+                        openCustomerAccount(customerId)
+                    }
                 }
-                is AppResult.Failure -> localState.update { it.copy(isLoadingAccount = false, error = res.error) }
+                is AppResult.Failure -> {
+                    localState.update {
+                        it.copy(isSubmittingPayment = false, isLoadingAccount = false, error = res.error)
+                    }
+                }
             }
         }
     }
 
     fun closeCustomerAccount() {
-        localState.update { it.copy(selectedAccount = null) }
+        accountRequestGeneration++
+        localState.update { it.copy(selectedAccount = null, isLoadingAccount = false) }
     }
 
     fun dismissError() {

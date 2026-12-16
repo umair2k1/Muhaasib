@@ -166,7 +166,10 @@ fun SalesScreen(
             },
             confirmButton = {
                 if (due > BigDecimal.ZERO && !detail.id.isNullOrBlank()) {
-                    Button(onClick = { showPaymentDialog = true }) {
+                    Button(
+                        onClick = { showPaymentDialog = true },
+                        enabled = !state.isSubmittingPayment && !state.isSyncing,
+                    ) {
                         Text(stringResource(R.string.record_payment_button))
                     }
                 }

@@ -6,6 +6,7 @@ import com.muhaasib.app.api.generated.models.CreditBalanceDto
 import com.muhaasib.app.api.generated.models.CustomerDetailDto
 import com.muhaasib.app.api.generated.models.CustomerLedgerEntryDto
 import com.muhaasib.app.api.generated.models.SaleSummaryDto
+import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.core.network.ClockProvider
 import com.muhaasib.app.core.network.MuhaasibApiProvider
@@ -29,6 +30,7 @@ class CustomerRepository @Inject constructor(
     private val customerDao: CustomerDao,
     private val syncMetadataDao: SyncMetadataDao,
     private val clock: ClockProvider,
+    private val cacheCoordinator: SessionCacheCoordinator,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     fun observeCustomers(query: String): Flow<List<CustomerCacheEntity>> =
@@ -38,34 +40,45 @@ class CustomerRepository @Inject constructor(
         syncMetadataDao.observeScope(CustomerDao.SCOPE_CUSTOMERS)
 
     suspend fun syncCustomers(): AppResult<Int> = withContext(ioDispatcher) {
-        val all = mutableListOf<CustomerCacheEntity>()
+        val (capturedGen, session) = apiProvider.sessionVault.snapshotWithGeneration()
+        if (session == null) {
+            return@withContext AppResult.Failure(ApiError(code = "unauthenticated", message = "Sign in before syncing customers."))
+        }
         val now = clock.nowEpochMs()
-        var page = 1
-        while (true) {
-            when (val res = safeApiCall { apiProvider.customersApi().customersGetCustomers(page = page, pageSize = PAGE_SIZE) }) {
-                is AppResult.Failure -> return@withContext res
-                is AppResult.Success -> {
-                    val paged = res.value
-                    val pageItems = paged.items.orEmpty().mapNotNull { dto ->
-                        val id = dto.id ?: return@mapNotNull null
-                        CustomerCacheEntity(
-                            id = id,
-                            name = dto.name.orEmpty(),
-                            phone = dto.phone,
-                            totalPurchases = dto.totalPurchases ?: BigDecimal.ZERO,
-                            currentCreditBalance = dto.currentCreditBalance ?: BigDecimal.ZERO,
-                            lastSyncedAtEpochMs = now,
-                        )
-                    }
-                    all.addAll(pageItems)
-                    val total = paged.totalCount ?: all.size
-                    if (all.size >= total || pageItems.isEmpty()) break
-                    page++
+        val fetched = fetchAllDisjointPages(
+            pageSize = PAGE_SIZE,
+            fetchPage = { page, pageSize ->
+                when (val res = safeApiCall { apiProvider.customersApi().customersGetCustomers(page = page, pageSize = pageSize) }) {
+                    is AppResult.Failure -> res
+                    is AppResult.Success -> AppResult.Success(OffsetPage(res.value.items.orEmpty(), res.value.totalCount))
+                }
+            },
+            idOf = { it.id },
+            map = { dto ->
+                val id = dto.id ?: return@fetchAllDisjointPages null
+                CustomerCacheEntity(
+                    id = id,
+                    name = dto.name.orEmpty(),
+                    phone = dto.phone,
+                    totalPurchases = dto.totalPurchases ?: BigDecimal.ZERO,
+                    currentCreditBalance = dto.currentCreditBalance ?: BigDecimal.ZERO,
+                    lastSyncedAtEpochMs = now,
+                )
+            },
+        )
+        when (fetched) {
+            is AppResult.Failure -> fetched
+            is AppResult.Success -> {
+                val committed = cacheCoordinator.commitIfGenerationActive(apiProvider.sessionVault, capturedGen) {
+                    customerDao.replaceAllWithSync(fetched.value, now, syncMetadataDao)
+                }
+                if (!committed) {
+                    AppResult.Failure(ApiError(code = "session_retired", message = "Session changed before customers could be cached."))
+                } else {
+                    AppResult.Success(fetched.value.size)
                 }
             }
         }
-        customerDao.replaceAllWithSync(all, now, syncMetadataDao)
-        AppResult.Success(all.size)
     }
 
     suspend fun createCustomer(

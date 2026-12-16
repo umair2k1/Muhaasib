@@ -3507,6 +3507,16 @@
               "format": "int32"
             },
             "x-position": 16
+          },
+          {
+            "name": "BranchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 17
           }
         ],
         "responses": {
@@ -5500,6 +5510,10 @@
           "paymentMode": {
             "type": "string",
             "nullable": true
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid"
           }
         }
       },

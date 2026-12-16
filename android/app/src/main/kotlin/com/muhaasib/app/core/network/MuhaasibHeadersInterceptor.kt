@@ -25,6 +25,8 @@ class DeviceIdentityProvider @Inject constructor(
     fun platform(): String = "Android"
 }
 
+data class SessionGenerationTag(val generation: Long)
+
 /**
  * Attaches required correlation, device, client-platform, operation-id, branch, and bearer headers.
  */
@@ -37,7 +39,7 @@ class MuhaasibHeadersInterceptor @Inject constructor(
     override fun intercept(chain: Interceptor.Chain): Response {
         val original = chain.request()
         val path = original.url.encodedPath
-        val session = sessionVault.getSession()
+        val (generation, session) = sessionVault.snapshotWithGeneration()
 
         val builder = original.newBuilder()
             .header("X-Device-Id", deviceIdentityProvider.deviceId())
@@ -58,8 +60,13 @@ class MuhaasibHeadersInterceptor @Inject constructor(
             || path.startsWith("/api/devices/enroll")
             || path.startsWith("/api/tenant/public-profile")
 
-        if (!isAnonymousEndpoint && session != null && original.header("Authorization").isNullOrBlank()) {
-            builder.header("Authorization", "Bearer ${session.accessToken}")
+        if (!isAnonymousEndpoint && session != null) {
+            if (original.tag(SessionGenerationTag::class.java) == null) {
+                builder.tag(SessionGenerationTag::class.java, SessionGenerationTag(generation))
+            }
+            if (original.header("Authorization").isNullOrBlank()) {
+                builder.header("Authorization", "Bearer ${session.accessToken}")
+            }
         }
 
         if (!path.startsWith("/api/auth/") && session?.activeBranchId != null && original.header("X-Branch-Id").isNullOrBlank()) {

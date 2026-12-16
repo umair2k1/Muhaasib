@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -152,7 +153,7 @@ fun PosScreen(
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onAddLiveItem(item) },
+                            .clickable(enabled = !state.isSubmittingCheckout) { onAddLiveItem(item) },
                     ) {
                         Row(
                             modifier = Modifier
@@ -187,7 +188,7 @@ fun PosScreen(
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onAddCachedItem(item) },
+                            .clickable(enabled = !state.isSubmittingCheckout) { onAddCachedItem(item) },
                     ) {
                         Row(
                             modifier = Modifier
@@ -230,10 +231,16 @@ fun PosScreen(
                         fontWeight = FontWeight.Bold,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(onClick = { showCustomerPicker = true }) {
+                        OutlinedButton(
+                            onClick = { showCustomerPicker = true },
+                            enabled = !state.isSubmittingCheckout,
+                        ) {
                             Text(state.selectedCustomer?.name ?: stringResource(R.string.pos_customer_walkin))
                         }
-                        OutlinedButton(onClick = { showNewCustomerDialog = true }) {
+                        OutlinedButton(
+                            onClick = { showNewCustomerDialog = true },
+                            enabled = !state.isSubmittingCheckout,
+                        ) {
                             Text(stringResource(R.string.pos_new_customer))
                         }
                     }
@@ -246,26 +253,39 @@ fun PosScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    state.cart.forEach { line ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(line.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                Text(
-                                    text = "${Formatters.currency(line.unitPrice)} × ${line.qty} = ${Formatters.currency(line.lineTotal)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { onUpdateQty(line.productId, -1) }) {
-                                    Icon(Icons.Default.Remove, contentDescription = null)
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 160.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        items(state.cart, key = { it.productId }) { line ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(line.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        text = "${Formatters.currency(line.unitPrice)} × ${line.qty} = ${Formatters.currency(line.lineTotal)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
                                 }
-                                Text("${line.qty}", fontWeight = FontWeight.SemiBold)
-                                IconButton(onClick = { onUpdateQty(line.productId, 1) }) {
-                                    Icon(Icons.Default.Add, contentDescription = null)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { onUpdateQty(line.productId, -1) },
+                                        enabled = !state.isSubmittingCheckout,
+                                    ) {
+                                        Icon(Icons.Default.Remove, contentDescription = null)
+                                    }
+                                    Text("${line.qty}", fontWeight = FontWeight.SemiBold)
+                                    IconButton(
+                                        onClick = { onUpdateQty(line.productId, 1) },
+                                        enabled = !state.isSubmittingCheckout,
+                                    ) {
+                                        Icon(Icons.Default.Add, contentDescription = null)
+                                    }
                                 }
                             }
                         }
@@ -277,6 +297,7 @@ fun PosScreen(
                         OutlinedTextField(
                             value = state.invoiceDiscountText,
                             onValueChange = onDiscountChanged,
+                            enabled = !state.isSubmittingCheckout,
                             label = { Text(stringResource(R.string.pos_discount_label)) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
@@ -286,6 +307,7 @@ fun PosScreen(
                             OutlinedTextField(
                                 value = state.amountPaidText,
                                 onValueChange = onAmountPaidChanged,
+                                enabled = !state.isSubmittingCheckout,
                                 label = { Text(stringResource(R.string.pos_amount_paid_label)) },
                                 placeholder = { Text(state.estimatedNetTotal.toPlainString()) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -299,6 +321,7 @@ fun PosScreen(
                         items(paymentModes) { (mode, label) ->
                             FilterChip(
                                 selected = state.paymentMode == mode,
+                                enabled = !state.isSubmittingCheckout,
                                 onClick = { onPaymentModeSelected(mode) },
                                 label = { Text(label) },
                             )

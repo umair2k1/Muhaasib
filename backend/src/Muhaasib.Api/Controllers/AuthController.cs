@@ -80,16 +80,19 @@ public class AuthController : ControllerBase
                 EnrollmentStatus: result.DeviceStatus));
         }
 
-        Response.Cookies.Append("muhaasib_refresh_token", result.RawRefreshToken, new CookieOptions
-        {
-            HttpOnly = true,
-            Secure = true,
-            SameSite = SameSiteMode.Strict,
-            Path = "/api/auth",
-            Expires = _clock.UtcNow.AddDays(30)
-        });
-
         var includeBodyRefreshToken = IsMobileTokenClient(Request);
+        if (!includeBodyRefreshToken)
+        {
+            Response.Cookies.Append("muhaasib_refresh_token", result.RawRefreshToken, new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = true,
+                SameSite = SameSiteMode.Strict,
+                Path = "/api/auth",
+                Expires = _clock.UtcNow.AddDays(30)
+            });
+        }
+
         return Ok(new LoginResponse(
             AccessToken: result.AccessToken,
             ExpiresAt: result.ExpiresAt,
@@ -165,16 +168,19 @@ public class AuthController : ControllerBase
                 "This refresh token has already been used. All sessions have been revoked for security. Please log in again."));
         }
 
-        Response.Cookies.Append("muhaasib_refresh_token", result.NewRawRefreshToken, new CookieOptions
+        var isBodyTokenGrant = bodyToken is not null;
+        if (!isBodyTokenGrant)
         {
-            HttpOnly = true,
-            Secure = true,
-            SameSite = SameSiteMode.Strict,
-            Path = "/api/auth",
-            Expires = _clock.UtcNow.AddDays(30)
-        });
+            Response.Cookies.Append("muhaasib_refresh_token", result.NewRawRefreshToken, new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = true,
+                SameSite = SameSiteMode.Strict,
+                Path = "/api/auth",
+                Expires = _clock.UtcNow.AddDays(30)
+            });
+        }
 
-        var includeBodyRefreshToken = IsMobileTokenClient(Request) || bodyToken is not null;
         return Ok(new RefreshResponse(
             AccessToken: result.AccessToken,
             ExpiresAt: result.ExpiresAt,
@@ -186,7 +192,7 @@ public class AuthController : ControllerBase
             Permissions: result.Permissions,
             IsOwner: result.IsOwner,
             DeviceId: result.DeviceId,
-            RefreshToken: includeBodyRefreshToken ? result.NewRawRefreshToken : null));
+            RefreshToken: isBodyTokenGrant ? result.NewRawRefreshToken : null));
     }
 
     [HttpPost("logout")]

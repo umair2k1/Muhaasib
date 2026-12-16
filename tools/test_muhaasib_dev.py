@@ -357,6 +357,20 @@ class VerifyGatingTests(unittest.TestCase):
                 self.assertEqual(env["JAVA_HOME"], str(fake_home / ".jdks" / "jdk-21.0.5"))
                 self.assertEqual(env["ANDROID_HOME"], str(sdk_path))
 
+    def test_build_env_skips_unsupported_jdk_versions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_home = Path(tmp)
+            javac_11 = fake_home / ".jdks" / "jdk-11.0.2" / "bin" / "javac"
+            javac_11.parent.mkdir(parents=True)
+            javac_11.write_text("", encoding="utf-8")
+            with (
+                mock.patch.dict(os.environ, {"PATH": "/usr/bin"}, clear=True),
+                mock.patch.object(Path, "home", return_value=fake_home),
+                mock.patch.object(dev.shutil, "which", return_value="/usr/bin/docker"),
+            ):
+                env = dev.build_env()
+                self.assertNotIn("JAVA_HOME", env)
+
 
 if __name__ == "__main__":
     unittest.main()

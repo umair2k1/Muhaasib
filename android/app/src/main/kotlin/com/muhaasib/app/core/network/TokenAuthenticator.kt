@@ -21,12 +21,18 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
+data class SessionExpiredEvent(val generation: Long, val reason: String)
+
 @Singleton
 class SessionEventBus @Inject constructor() {
     private val _sessionExpired = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val sessionExpired: SharedFlow<String> = _sessionExpired.asSharedFlow()
 
-    fun notifyExpired(reason: String) {
+    private val _sessionExpiredEvents = MutableSharedFlow<SessionExpiredEvent>(extraBufferCapacity = 4)
+    val sessionExpiredEvents: SharedFlow<SessionExpiredEvent> = _sessionExpiredEvents.asSharedFlow()
+
+    fun notifyExpired(reason: String, generation: Long = 0L) {
+        _sessionExpiredEvents.tryEmit(SessionExpiredEvent(generation = generation, reason = reason))
         _sessionExpired.tryEmit(reason)
     }
 }
@@ -52,6 +58,8 @@ class TokenAuthenticator @Inject constructor(
             .build()
     }
 
+    fun <T> withRefreshLock(block: () -> T): T = synchronized(lock) { block() }
+
     override fun authenticate(route: Route?, response: Response): Request? {
         if (responseCount(response) >= MAX_AUTH_RETRIES) {
             return null
@@ -66,24 +74,37 @@ class TokenAuthenticator @Inject constructor(
         }
 
         val requestAuthHeader = response.request.header("Authorization")
+        val requestGeneration = response.request.tag(SessionGenerationTag::class.java)?.generation
 
         synchronized(lock) {
-            val currentSession = sessionVault.getSession() ?: return null
-
-            // Another concurrent request already rotated the token while waiting for the lock.
-            if (requestAuthHeader != null && requestAuthHeader != "Bearer ${currentSession.accessToken}") {
-                return response.request.newBuilder()
-                    .header("Authorization", "Bearer ${currentSession.accessToken}")
-                    .build()
-            }
-
-            if (currentSession.refreshToken.isBlank()) {
-                sessionVault.clearSession()
-                sessionEventBus.notifyExpired("Session expired. Please sign in again.")
+            val (capturedGen, currentSession) = sessionVault.snapshotWithGeneration()
+            if (currentSession == null) {
                 return null
             }
 
-            val refreshed = executeRefreshCall(currentSession)
+            if (requestGeneration != null && requestGeneration != capturedGen) {
+                return null
+            }
+
+            // Another concurrent request in the SAME session generation already rotated the token while waiting for the lock.
+            if (requestAuthHeader != null && requestAuthHeader != "Bearer ${currentSession.accessToken}") {
+                return if (requestGeneration == null) {
+                    null
+                } else {
+                    response.request.newBuilder()
+                        .header("Authorization", "Bearer ${currentSession.accessToken}")
+                        .build()
+                }
+            }
+
+            if (currentSession.refreshToken.isBlank()) {
+                if (sessionVault.clearSessionIfGeneration(capturedGen)) {
+                    sessionEventBus.notifyExpired("Session expired. Please sign in again.", capturedGen)
+                }
+                return null
+            }
+
+            val refreshed = executeRefreshCall(currentSession, capturedGen)
             if (refreshed == null) {
                 return null
             }
@@ -94,7 +115,7 @@ class TokenAuthenticator @Inject constructor(
         }
     }
 
-    private fun executeRefreshCall(current: StoredSession): StoredSession? {
+    private fun executeRefreshCall(current: StoredSession, capturedGeneration: Long): StoredSession? {
         val baseUrl = sessionVault.getServerBaseUrl().trimEnd('/')
         val payload = MuhaasibJson.instance.encodeToString(RefreshTokenBody(refreshToken = current.refreshToken))
         val request = Request.Builder()
@@ -111,8 +132,9 @@ class TokenAuthenticator @Inject constructor(
                 if (!resp.isSuccessful) {
                     val problem = ApiProblemParser.parseHttpError(resp.code, resp.body?.string())
                     if (resp.code == 401 || resp.code == 403) {
-                        sessionVault.clearSession()
-                        sessionEventBus.notifyExpired(problem.message)
+                        if (sessionVault.clearSessionIfGeneration(capturedGeneration)) {
+                            sessionEventBus.notifyExpired(problem.message, capturedGeneration)
+                        }
                     }
                     return null
                 }
@@ -122,8 +144,9 @@ class TokenAuthenticator @Inject constructor(
                 val nextAccess = dto.accessToken
                 val nextRefresh = dto.refreshToken
                 if (nextAccess.isNullOrBlank() || nextRefresh.isNullOrBlank()) {
-                    sessionVault.clearSession()
-                    sessionEventBus.notifyExpired("Invalid refresh response from server.")
+                    if (sessionVault.clearSessionIfGeneration(capturedGeneration)) {
+                        sessionEventBus.notifyExpired("Invalid refresh response from server.", capturedGeneration)
+                    }
                     return null
                 }
 
@@ -141,7 +164,9 @@ class TokenAuthenticator @Inject constructor(
                     deviceId = dto.deviceId ?: current.deviceId,
                     activeBranchId = current.activeBranchId,
                 )
-                sessionVault.saveSession(updated)
+                if (!sessionVault.saveRefreshedSessionIfGeneration(capturedGeneration, updated)) {
+                    return null
+                }
                 updated
             }
         } catch (_: Exception) {

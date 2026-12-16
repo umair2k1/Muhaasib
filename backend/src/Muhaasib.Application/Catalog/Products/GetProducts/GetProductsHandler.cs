@@ -41,6 +41,7 @@ public class GetProductsHandler : IRequestHandler<GetProductsQuery, PagedResult<
 
         var items = await query
             .OrderBy(p => p.Name)
+            .ThenBy(p => p.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(p => new ProductDto(

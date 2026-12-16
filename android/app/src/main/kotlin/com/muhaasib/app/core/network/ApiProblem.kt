@@ -1,11 +1,11 @@
 package com.muhaasib.app.core.network
 
 import com.muhaasib.app.core.security.LogSanitizer
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import retrofit2.Response
 import java.io.IOException
 
@@ -87,15 +87,14 @@ object ApiProblemParser {
     private fun extractValidationSummary(obj: JsonObject): String? {
         val errorsObj = obj["errors"] as? JsonObject ?: return null
         val messages = errorsObj.entries.flatMap { (field, value) ->
-            val items = runCatching { value.jsonArray.mapNotNull { it.jsonPrimitive.contentOrNull } }
-                .getOrDefault(emptyList())
+            val items = (value as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
             if (items.isEmpty()) emptyList() else listOf("$field: ${items.joinToString(", ")}")
         }
         return messages.takeIf { it.isNotEmpty() }?.joinToString("; ")
     }
 
     private fun JsonObject.stringOrNull(key: String): String? =
-        this[key]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
 
     private fun defaultCodeForStatus(status: Int): String = when (status) {
         400 -> "bad_request"

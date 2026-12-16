@@ -5,6 +5,7 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.withTransaction
 import com.muhaasib.app.core.security.DatabaseKeyManager
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import java.util.Arrays
@@ -31,12 +32,14 @@ abstract class MuhaasibDatabase : RoomDatabase() {
     abstract fun syncMetadataDao(): SyncMetadataDao
 
     suspend fun clearAllCachedData() {
-        branchDao().deleteAll()
-        productDao().deleteAll()
-        inventoryDao().deleteAll()
-        customerDao().deleteAll()
-        saleDao().deleteAll()
-        syncMetadataDao().clearAll()
+        withTransaction {
+            branchDao().deleteAll()
+            productDao().deleteAll()
+            inventoryDao().deleteAll()
+            customerDao().deleteAll()
+            saleDao().deleteAll()
+            syncMetadataDao().clearAll()
+        }
     }
 
     companion object {
@@ -49,7 +52,7 @@ abstract class MuhaasibDatabase : RoomDatabase() {
             System.loadLibrary("sqlcipher")
             val dek = databaseKeyManager.getOrCreateDatabaseDek()
             try {
-                val factory = SupportOpenHelperFactory(dek)
+                val factory = createSqlCipherFactory(dek)
                 return Room.databaseBuilder(context, MuhaasibDatabase::class.java, DB_NAME)
                     .openHelperFactory(factory)
                     .fallbackToDestructiveMigration()
@@ -58,5 +61,8 @@ abstract class MuhaasibDatabase : RoomDatabase() {
                 Arrays.fill(dek, 0.toByte())
             }
         }
+
+        internal fun createSqlCipherFactory(dek: ByteArray): SupportOpenHelperFactory =
+            SupportOpenHelperFactory(dek.copyOf())
     }
 }

@@ -7,6 +7,7 @@ import com.muhaasib.app.api.generated.models.CheckoutResult
 import com.muhaasib.app.api.generated.models.RecordPaymentBody
 import com.muhaasib.app.api.generated.models.RecordPaymentResult
 import com.muhaasib.app.api.generated.models.SaleDetailDto
+import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.core.network.ClockProvider
 import com.muhaasib.app.core.network.MuhaasibApiProvider
@@ -43,6 +44,7 @@ class PosAndSalesRepository @Inject constructor(
     private val saleDao: SaleDao,
     private val syncMetadataDao: SyncMetadataDao,
     private val clock: ClockProvider,
+    private val cacheCoordinator: SessionCacheCoordinator,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     fun observeSales(branchId: String, dueOnly: Boolean, query: String): Flow<List<SaleCacheEntity>> =
@@ -59,6 +61,7 @@ class PosAndSalesRepository @Inject constructor(
         invoiceDiscount: BigDecimal,
         payments: List<PaymentInput>,
         description: String?,
+        branchId: String? = null,
     ): AppResult<CheckoutResult> = withContext(ioDispatcher) {
         val command = CheckoutCommand(
             lines = lines.map {
@@ -77,37 +80,83 @@ class PosAndSalesRepository @Inject constructor(
             payments = payments.map { CheckoutPayment(paymentMode = it.paymentMode, amount = it.amount) },
             description = description?.takeIf { it.isNotBlank() },
         )
-        safeApiCall { apiProvider.posApi().posCheckout(command, idempotencyKey = idempotencyKey) }
+        val pinnedBranchId = branchId?.takeIf { it.isNotBlank() }
+        safeApiCall {
+            if (pinnedBranchId != null) {
+                apiProvider.branchScopedPosApi().posCheckout(
+                    checkoutCommand = command,
+                    idempotencyKey = idempotencyKey,
+                    branchId = pinnedBranchId,
+                )
+            } else {
+                apiProvider.posApi().posCheckout(command, idempotencyKey = idempotencyKey)
+            }
+        }
     }
 
     suspend fun syncSalesForBranch(branchId: String): AppResult<Int> = withContext(ioDispatcher) {
-        when (val res = safeApiCall { apiProvider.salesApi().salesGetSales(page = 1, pageSize = 100) }) {
-            is AppResult.Failure -> res
-            is AppResult.Success -> {
-                val now = clock.nowEpochMs()
-                val items = res.value.items.orEmpty().mapNotNull { dto ->
-                    val id = dto.id ?: return@mapNotNull null
-                    val balance = dto.balance ?: BigDecimal.ZERO
-                    SaleCacheEntity(
-                        id = id,
-                        branchId = branchId,
-                        invoiceNumber = dto.invoiceNumber.orEmpty(),
-                        saleDateIso = dto.saleDate?.toString().orEmpty(),
-                        customerName = dto.customerName.orEmpty(),
-                        grandTotal = dto.grandTotal ?: BigDecimal.ZERO,
-                        amountPaid = dto.amountPaid ?: BigDecimal.ZERO,
-                        balance = balance,
-                        hasDue = balance > BigDecimal.ZERO,
-                        status = dto.status.orEmpty(),
-                        invoiceType = dto.invoiceType.orEmpty(),
-                        paymentMode = dto.paymentMode,
-                        lastSyncedAtEpochMs = now,
-                    )
+        val (capturedGen, session) = apiProvider.sessionVault.snapshotWithGeneration()
+        if (session == null) {
+            return@withContext AppResult.Failure(ApiError(code = "unauthenticated", message = "Sign in before syncing sales."))
+        }
+        val now = clock.nowEpochMs()
+        val fetched = fetchAllDisjointPages(
+            pageSize = PAGE_SIZE,
+            fetchPage = { page, pageSize ->
+                when (
+                    val res = safeApiCall {
+                        apiProvider.salesApi().salesGetSales(
+                            branchId = branchId,
+                            page = page,
+                            pageSize = pageSize,
+                        )
+                    }
+                ) {
+                    is AppResult.Failure -> res
+                    is AppResult.Success -> AppResult.Success(OffsetPage(res.value.items.orEmpty(), res.value.totalCount))
                 }
-                saleDao.replaceForBranchWithSync(branchId, items, now, syncMetadataDao)
-                AppResult.Success(items.size)
+            },
+            idOf = { it.id },
+            map = { dto ->
+                val id = dto.id ?: return@fetchAllDisjointPages null
+                val actualBranchId = dto.branchId?.takeIf { it.isNotBlank() && it != ZERO_UUID } ?: branchId
+                val balance = dto.balance ?: BigDecimal.ZERO
+                SaleCacheEntity(
+                    id = id,
+                    branchId = actualBranchId,
+                    invoiceNumber = dto.invoiceNumber.orEmpty(),
+                    saleDateIso = dto.saleDate?.toString().orEmpty(),
+                    customerName = dto.customerName.orEmpty(),
+                    grandTotal = dto.grandTotal ?: BigDecimal.ZERO,
+                    amountPaid = dto.amountPaid ?: BigDecimal.ZERO,
+                    balance = balance,
+                    hasDue = balance > BigDecimal.ZERO,
+                    status = dto.status.orEmpty(),
+                    invoiceType = dto.invoiceType.orEmpty(),
+                    paymentMode = dto.paymentMode,
+                    lastSyncedAtEpochMs = now,
+                )
+            },
+        )
+        when (fetched) {
+            is AppResult.Failure -> fetched
+            is AppResult.Success -> {
+                val matchingBranch = fetched.value.filter { it.branchId == branchId }
+                val committed = cacheCoordinator.commitIfGenerationActive(apiProvider.sessionVault, capturedGen) {
+                    saleDao.replaceForBranchWithSync(branchId, matchingBranch, now, syncMetadataDao)
+                }
+                if (!committed) {
+                    AppResult.Failure(ApiError(code = "session_retired", message = "Session changed before sales could be cached."))
+                } else {
+                    AppResult.Success(matchingBranch.size)
+                }
             }
         }
+    }
+
+    companion object {
+        private const val PAGE_SIZE = 100
+        private const val ZERO_UUID = "00000000-0000-0000-0000-000000000000"
     }
 
     suspend fun getSaleDetail(saleId: String): AppResult<SaleDetailDto> = withContext(ioDispatcher) {

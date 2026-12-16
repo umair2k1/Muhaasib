@@ -246,8 +246,10 @@ class PosViewModel @Inject constructor(
         gstRate: BigDecimal,
         stockQty: Int,
     ) {
+        if (mutableState.value.isSubmittingCheckout) return
         pendingCheckoutOperationId = UUID.randomUUID().toString()
         mutableState.update { current ->
+            if (current.isSubmittingCheckout) return@update current
             val existing = current.cart.firstOrNull { it.productId == productId }
             val nextCart = if (existing != null) {
                 current.cart.map { line ->
@@ -268,24 +270,31 @@ class PosViewModel @Inject constructor(
     }
 
     fun updateLineQty(productId: String, delta: Int) {
+        val current = mutableState.value
+        if (current.isSubmittingCheckout) return
+        if (current.cart.none { it.productId == productId } || delta == 0) return
         pendingCheckoutOperationId = UUID.randomUUID().toString()
-        mutableState.update { current ->
-            val nextCart = current.cart.mapNotNull { line ->
+        mutableState.update { state ->
+            if (state.isSubmittingCheckout) return@update state
+            val nextCart = state.cart.mapNotNull { line ->
                 if (line.productId != productId) return@mapNotNull line
                 val nextQty = line.qty + delta
                 if (nextQty <= 0) null else line.copy(qty = nextQty)
             }
-            current.copy(cart = nextCart)
+            state.copy(cart = nextCart)
         }
     }
 
     fun selectCustomer(customer: CustomerCacheEntity?) {
+        val current = mutableState.value
+        if (current.isSubmittingCheckout) return
+        if (current.selectedCustomer?.id == customer?.id) return
         pendingCheckoutOperationId = UUID.randomUUID().toString()
         mutableState.update { it.copy(selectedCustomer = customer) }
     }
 
     fun createQuickCustomer(name: String, phone: String?) {
-        if (name.isBlank()) return
+        if (name.isBlank() || mutableState.value.isSubmittingCheckout) return
         viewModelScope.launch {
             mutableState.update { it.copy(isSyncing = true, error = null) }
             when (val res = customerRepository.createCustomer(name, phone, gstin = null)) {
@@ -300,8 +309,15 @@ class PosViewModel @Inject constructor(
                             currentCreditBalance = BigDecimal.ZERO,
                             lastSyncedAtEpochMs = clock.nowEpochMs(),
                         )
-                    mutableState.update {
-                        it.copy(isSyncing = false, selectedCustomer = matched)
+                    mutableState.update { current ->
+                        if (current.isSubmittingCheckout) {
+                            current.copy(isSyncing = false)
+                        } else {
+                            if (current.selectedCustomer?.id != matched.id) {
+                                pendingCheckoutOperationId = UUID.randomUUID().toString()
+                            }
+                            current.copy(isSyncing = false, selectedCustomer = matched)
+                        }
                     }
                 }
                 is AppResult.Failure -> {
@@ -312,22 +328,29 @@ class PosViewModel @Inject constructor(
     }
 
     fun onDiscountChanged(value: String) {
+        val current = mutableState.value
+        if (current.isSubmittingCheckout || current.invoiceDiscountText == value) return
         pendingCheckoutOperationId = UUID.randomUUID().toString()
-        mutableState.update { it.copy(invoiceDiscountText = value) }
+        mutableState.update { it.copy(invoiceDiscountText = value, error = null) }
     }
 
     fun onPaymentModeSelected(mode: String) {
+        val current = mutableState.value
+        if (current.isSubmittingCheckout || current.paymentMode == mode) return
         pendingCheckoutOperationId = UUID.randomUUID().toString()
-        mutableState.update { it.copy(paymentMode = mode) }
+        mutableState.update { it.copy(paymentMode = mode, error = null) }
     }
 
     fun onAmountPaidChanged(value: String) {
+        val current = mutableState.value
+        if (current.isSubmittingCheckout || current.amountPaidText == value) return
         pendingCheckoutOperationId = UUID.randomUUID().toString()
-        mutableState.update { it.copy(amountPaidText = value) }
+        mutableState.update { it.copy(amountPaidText = value, error = null) }
     }
 
     fun submitOnlineCheckout() {
         val snapshot = uiState.value
+        if (snapshot.isSubmittingCheckout) return
         val branch = snapshot.activeBranch
         if (branch == null) {
             mutableState.update {
@@ -348,31 +371,49 @@ class PosViewModel @Inject constructor(
         }
         if (snapshot.cart.isEmpty()) return
 
-        val discount = snapshot.discount
-        val netEstimate = snapshot.estimatedNetTotal
+        val rawDiscount = snapshot.invoiceDiscountText.trim()
+        val discount = if (rawDiscount.isEmpty()) {
+            BigDecimal.ZERO
+        } else {
+            rawDiscount.toBigDecimalOrNull()?.takeIf { it >= BigDecimal.ZERO } ?: run {
+                mutableState.update {
+                    it.copy(error = ApiError(code = "validation_error", message = "Enter a valid non-negative invoice discount."))
+                }
+                return
+            }
+        }
+
+        val netEstimate = snapshot.subtotal.subtract(discount).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
         val paidAmount = if (snapshot.paymentMode == "Credit") {
             BigDecimal.ZERO
         } else {
-            snapshot.amountPaidText.trim().takeIf { it.isNotEmpty() }?.toBigDecimalOrNull() ?: netEstimate
-        }
-
-        val payments = buildList {
-            if (paidAmount > BigDecimal.ZERO && snapshot.paymentMode != "Credit") {
-                add(PaymentInput(paymentMode = snapshot.paymentMode, amount = paidAmount))
-            }
-            val remaining = netEstimate.subtract(paidAmount)
-            if (snapshot.paymentMode == "Credit" || remaining > BigDecimal.ZERO) {
-                val creditAmount = if (snapshot.paymentMode == "Credit") netEstimate else remaining
-                if (creditAmount > BigDecimal.ZERO) {
-                    add(PaymentInput(paymentMode = "Credit", amount = creditAmount))
+            val rawPaid = snapshot.amountPaidText.trim()
+            if (rawPaid.isEmpty()) {
+                netEstimate
+            } else {
+                rawPaid.toBigDecimalOrNull()?.takeIf { it >= BigDecimal.ZERO } ?: run {
+                    mutableState.update {
+                        it.copy(error = ApiError(code = "validation_error", message = "Enter a valid non-negative payment amount."))
+                    }
+                    return
                 }
             }
         }
 
+        // Send only amounts actually received; unpaid balances remain due without adding a Credit payment row.
+        val payments = if (snapshot.paymentMode != "Credit" && paidAmount > BigDecimal.ZERO) {
+            listOf(PaymentInput(paymentMode = snapshot.paymentMode, amount = paidAmount))
+        } else {
+            emptyList()
+        }
+
+        val submittedBranchId = branch.id
+        val operationId = pendingCheckoutOperationId
+
         viewModelScope.launch {
             mutableState.update { it.copy(isSubmittingCheckout = true, error = null) }
             val result = posAndSalesRepository.checkoutOnline(
-                idempotencyKey = pendingCheckoutOperationId,
+                idempotencyKey = operationId,
                 lines = snapshot.cart.map {
                     CartItemInput(productId = it.productId, qty = it.qty)
                 },
@@ -381,6 +422,7 @@ class PosViewModel @Inject constructor(
                 invoiceDiscount = discount,
                 payments = payments,
                 description = null,
+                branchId = submittedBranchId,
             )
             when (result) {
                 is AppResult.Success -> {
@@ -395,8 +437,8 @@ class PosViewModel @Inject constructor(
                             error = null,
                         )
                     }
-                    catalogueRepository.syncBranchInventory(branch.id)
-                    posAndSalesRepository.syncSalesForBranch(branch.id)
+                    catalogueRepository.syncBranchInventory(submittedBranchId)
+                    posAndSalesRepository.syncSalesForBranch(submittedBranchId)
                     if (snapshot.selectedCustomer != null) {
                         customerRepository.syncCustomers()
                     }

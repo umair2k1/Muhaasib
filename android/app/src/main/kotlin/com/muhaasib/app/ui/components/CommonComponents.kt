@@ -34,6 +34,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.UUID
 
 object Formatters {
     private val inrLocale = Locale("en", "IN")
@@ -151,4 +152,40 @@ fun StatusChip(text: String, modifier: Modifier = Modifier) {
         label = { Text(text, style = MaterialTheme.typography.labelSmall) },
         modifier = modifier,
     )
+}
+
+/**
+ * Retains the idempotency key for an identical payment attempt across failed/uncertain retries,
+ * resetting only on confirmed success or when the payment target, amount, or mode changes.
+ */
+class PendingPaymentKeyTracker {
+    private var currentTargetId: String? = null
+    private var currentAmount: BigDecimal? = null
+    private var currentMode: String? = null
+    private var currentKey: String? = null
+
+    @Synchronized
+    fun acquireKey(targetId: String, amount: BigDecimal, paymentMode: String): String {
+        val sameIntent = currentKey != null
+            && currentTargetId == targetId
+            && currentAmount?.compareTo(amount) == 0
+            && currentMode == paymentMode
+        if (sameIntent) {
+            return currentKey!!
+        }
+        return UUID.randomUUID().toString().also { generated ->
+            currentTargetId = targetId
+            currentAmount = amount
+            currentMode = paymentMode
+            currentKey = generated
+        }
+    }
+
+    @Synchronized
+    fun markSucceeded() {
+        currentTargetId = null
+        currentAmount = null
+        currentMode = null
+        currentKey = null
+    }
 }

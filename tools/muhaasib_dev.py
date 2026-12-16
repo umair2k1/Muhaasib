@@ -128,7 +128,7 @@ def detect_jdk_home(home: Optional[Path] = None) -> Optional[str]:
     user_home = home or Path.home()
     jdks_dir = user_home / ".jdks"
     if jdks_dir.is_dir():
-        for pattern in ("jdk-21*", "jdk-17*", "jdk-*"):
+        for pattern in ("jdk-21*", "jdk-17*"):
             for candidate in sorted(jdks_dir.glob(pattern), reverse=True):
                 if (candidate / "bin" / "javac").is_file() or (candidate / "bin" / "javac.exe").is_file():
                     return str(candidate)

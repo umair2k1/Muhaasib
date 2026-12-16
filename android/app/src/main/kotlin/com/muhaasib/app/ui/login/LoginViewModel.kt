@@ -44,10 +44,22 @@ class LoginViewModel @Inject constructor(
     }
 
     fun onServerUrlChanged(value: String) {
+        if (_uiState.value.isSubmitting) return
         _uiState.update { it.copy(serverUrl = value, error = null) }
     }
 
     fun applyServerUrl() {
+        if (_uiState.value.isSubmitting) {
+            _uiState.update {
+                it.copy(
+                    error = ApiError(
+                        code = "request_in_progress",
+                        message = "Wait for the active request to finish before changing server URL.",
+                    ),
+                )
+            }
+            return
+        }
         val current = _uiState.value.serverUrl
         val res = authRepository.updateServerUrl(current)
         if (res.isFailure) {
@@ -74,10 +86,13 @@ class LoginViewModel @Inject constructor(
     }
 
     fun fetchBusinessProfile() {
+        val targetUrl = authRepository.currentServerUrl()
         viewModelScope.launch {
             when (val res = authRepository.fetchPublicProfile()) {
                 is AppResult.Success -> {
-                    _uiState.update { it.copy(businessName = res.value.name) }
+                    if (authRepository.currentServerUrl() == targetUrl) {
+                        _uiState.update { it.copy(businessName = res.value.name) }
+                    }
                 }
                 is AppResult.Failure -> Unit
             }
@@ -86,6 +101,7 @@ class LoginViewModel @Inject constructor(
 
     fun signIn() {
         val state = _uiState.value
+        if (state.isSubmitting) return
         val urlResult = authRepository.updateServerUrl(state.serverUrl)
         if (urlResult.isFailure) {
             _uiState.update {
@@ -98,6 +114,7 @@ class LoginViewModel @Inject constructor(
             }
             return
         }
+        val targetServerUrl = urlResult.getOrThrow()
         if (state.email.isBlank() || state.password.isBlank()) {
             _uiState.update {
                 it.copy(error = ApiError(code = "validation_error", message = "Email and password are required."))
@@ -106,8 +123,15 @@ class LoginViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isSubmitting = true, error = null, deviceStatusBanner = null) }
-            when (val res = authRepository.login(state.email, state.password)) {
+            _uiState.update {
+                it.copy(serverUrl = targetServerUrl, isSubmitting = true, error = null, deviceStatusBanner = null)
+            }
+            val res = authRepository.login(state.email, state.password)
+            if (authRepository.currentServerUrl() != targetServerUrl) {
+                _uiState.update { it.copy(isSubmitting = false) }
+                return@launch
+            }
+            when (res) {
                 is AppResult.Success -> {
                     _uiState.update { it.copy(isSubmitting = false, password = "", error = null) }
                 }
@@ -127,6 +151,20 @@ class LoginViewModel @Inject constructor(
 
     fun requestEnrollment() {
         val state = _uiState.value
+        if (state.isSubmitting) return
+        val urlResult = authRepository.updateServerUrl(state.serverUrl)
+        if (urlResult.isFailure) {
+            _uiState.update {
+                it.copy(
+                    error = ApiError(
+                        code = "invalid_server_url",
+                        message = urlResult.exceptionOrNull()?.message ?: "Invalid server URL.",
+                    ),
+                )
+            }
+            return
+        }
+        val targetServerUrl = urlResult.getOrThrow()
         if (state.email.isBlank() || state.password.isBlank()) {
             _uiState.update {
                 it.copy(error = ApiError(code = "validation_error", message = "Enter your credentials to request device enrollment."))
@@ -135,8 +173,13 @@ class LoginViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isSubmitting = true, error = null) }
-            when (val res = authRepository.enrollDevice(state.email, state.password)) {
+            _uiState.update { it.copy(serverUrl = targetServerUrl, isSubmitting = true, error = null) }
+            val res = authRepository.enrollDevice(state.email, state.password)
+            if (authRepository.currentServerUrl() != targetServerUrl) {
+                _uiState.update { it.copy(isSubmitting = false) }
+                return@launch
+            }
+            when (res) {
                 is AppResult.Success -> {
                     _uiState.update {
                         it.copy(

@@ -155,12 +155,10 @@ fun SettingsAndDevicesScreen(
                         }
                         if (session?.isOwner == true) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (device.status == "Pending" || device.status == "Rejected") {
+                                if (device.status == "Pending") {
                                     Button(onClick = { onApproveDevice(device) }) {
                                         Text(stringResource(R.string.device_approve))
                                     }
-                                }
-                                if (device.status == "Pending") {
                                     OutlinedButton(onClick = { onRejectDevice(device) }) {
                                         Text(stringResource(R.string.device_reject))
                                     }

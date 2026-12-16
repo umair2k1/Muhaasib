@@ -2,6 +2,8 @@ package com.muhaasib.app.ui.session
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.muhaasib.app.core.network.ApiError
+import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.core.network.NetworkMonitor
 import com.muhaasib.app.core.network.SessionEventBus
 import com.muhaasib.app.core.security.StoredSession
@@ -9,6 +11,7 @@ import com.muhaasib.app.data.local.BranchEntity
 import com.muhaasib.app.data.repository.AuthRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -19,9 +22,11 @@ import javax.inject.Inject
 
 data class AppShellState(
     val session: StoredSession? = null,
+    val sessionGeneration: Long = 0L,
     val branches: List<BranchEntity> = emptyList(),
     val activeBranch: BranchEntity? = null,
     val isOnline: Boolean = true,
+    val branchLoadError: ApiError? = null,
 )
 
 @HiltViewModel
@@ -33,28 +38,41 @@ class SessionViewModel @Inject constructor(
 
     private val _effects = Channel<String>(Channel.BUFFERED)
     val snackbarMessages = _effects.receiveAsFlow()
+    private val _branchLoadError = MutableStateFlow<ApiError?>(null)
 
     val state: StateFlow<AppShellState> = combine(
         authRepository.session,
+        authRepository.sessionGeneration,
         authRepository.observeBranches(),
         networkMonitor.isOnline,
-    ) { session, branches, isOnline ->
+        _branchLoadError,
+    ) { session, sessionGen, branches, isOnline, branchError ->
         val activeBranch = branches.firstOrNull { it.id == session?.activeBranchId }
             ?: branches.firstOrNull { it.maintainsCashBalance && it.isActive }
             ?: branches.firstOrNull()
         AppShellState(
             session = session,
+            sessionGeneration = sessionGen,
             branches = branches,
             activeBranch = activeBranch,
             isOnline = isOnline,
+            branchLoadError = branchError,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppShellState())
 
     init {
         viewModelScope.launch {
-            sessionEventBus.sessionExpired.collect { reason ->
-                authRepository.clearLocalState()
-                _effects.trySend(reason)
+            if (authRepository.session.value == null) {
+                authRepository.purgeCacheIfSignedOut()
+            } else {
+                refreshProfileAndBranchesInternal()
+            }
+        }
+        viewModelScope.launch {
+            sessionEventBus.sessionExpiredEvents.collect { event ->
+                authRepository.clearLocalState(expectedGeneration = event.generation.takeIf { it > 0L })
+                _branchLoadError.value = null
+                _effects.trySend(event.reason)
             }
         }
     }
@@ -65,13 +83,22 @@ class SessionViewModel @Inject constructor(
 
     fun refreshProfileAndBranches() {
         viewModelScope.launch {
-            authRepository.refreshSessionFromServer()
-            authRepository.syncBranches()
+            refreshProfileAndBranchesInternal()
+        }
+    }
+
+    private suspend fun refreshProfileAndBranchesInternal() {
+        _branchLoadError.value = null
+        authRepository.refreshSessionFromServer()
+        when (val res = authRepository.syncBranches()) {
+            is AppResult.Success -> _branchLoadError.value = null
+            is AppResult.Failure -> _branchLoadError.value = res.error
         }
     }
 
     fun signOut() {
         viewModelScope.launch {
+            _branchLoadError.value = null
             authRepository.logout()
         }
     }

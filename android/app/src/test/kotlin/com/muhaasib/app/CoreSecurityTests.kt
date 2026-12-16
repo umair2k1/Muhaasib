@@ -5,6 +5,8 @@ import com.muhaasib.app.core.security.KeyProtectionLevel
 import com.muhaasib.app.core.security.LogSanitizer
 import com.muhaasib.app.core.security.SessionVault
 import com.muhaasib.app.core.security.StoredSession
+import com.muhaasib.app.data.local.MuhaasibDatabase
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,6 +14,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Arrays
 import java.util.Base64
 
 class CoreSecurityTests {
@@ -93,5 +96,87 @@ class CoreSecurityTests {
         assertFalse(cleaned.contains("eyJhbGciOiJIUzI1NiJ9"))
         assertTrue(cleaned.contains("ok=yes"))
         assertNotEquals(raw, cleaned)
+    }
+
+    @Test
+    fun sessionVault_reconcilesActiveBranchOnAccessChange_andFencesGenerations() {
+        val vault = InMemoryKeyValueVault()
+        val sessionVault = SessionVault(vault)
+
+        val gen1 = sessionVault.saveNewSession(
+            StoredSession(
+                accessToken = "a1",
+                refreshToken = "t1.r1",
+                expiresAt = "2026-12-16T12:00:00Z",
+                userId = "u-1",
+                displayName = "Worker",
+                tenantId = "t-1",
+                allBranches = false,
+                branchIds = listOf("b-1", "b-2"),
+                permissions = listOf("pos:checkout"),
+                isOwner = false,
+                deviceId = "dev-1",
+                activeBranchId = "b-1",
+            ),
+        )!!
+        assertEquals("b-1", sessionVault.getSession()?.activeBranchId)
+
+        // Restricted user loses access to b-1 -> reconciles to b-2
+        val updatedAllowed = StoredSession(
+            accessToken = "a2",
+            refreshToken = "t1.r2",
+            expiresAt = "2026-12-16T13:00:00Z",
+            userId = "u-1",
+            displayName = "Worker",
+            tenantId = "t-1",
+            allBranches = false,
+            branchIds = listOf("b-2"),
+            permissions = listOf("pos:checkout"),
+            isOwner = false,
+            deviceId = "dev-1",
+            activeBranchId = null,
+        )
+        assertTrue(sessionVault.saveRefreshedSessionIfGeneration(gen1, updatedAllowed))
+        assertEquals("b-2", sessionVault.getSession()?.activeBranchId)
+
+        // Restricted user updateActiveBranch ignores unauthorized branch
+        sessionVault.updateActiveBranch("b-unauthorized")
+        assertEquals("b-2", sessionVault.getSession()?.activeBranchId)
+
+        // Unrestricted user preserves valid selected branch even outside listed branchIds
+        assertTrue(
+            sessionVault.saveRefreshedSessionIfGeneration(
+                gen1,
+                updatedAllowed.copy(allBranches = true, branchIds = listOf("b-2"), activeBranchId = "b-3"),
+            ),
+        )
+        assertEquals("b-3", sessionVault.getSession()?.activeBranchId)
+
+        // Clear retires generation 1 so late refresh from gen1 is rejected even after gen2 signs in
+        sessionVault.clearSession()
+        assertFalse(sessionVault.saveRefreshedSessionIfGeneration(gen1, updatedAllowed))
+        assertNull(sessionVault.getSession())
+
+        val gen2 = sessionVault.saveNewSession(updatedAllowed.copy(userId = "u-2", accessToken = "b-user"))!!
+        assertNotEquals(gen1, gen2)
+        assertFalse(sessionVault.saveRefreshedSessionIfGeneration(gen1, updatedAllowed))
+        assertFalse(sessionVault.clearSessionIfGeneration(gen1))
+        assertEquals("u-2", sessionVault.getSession()?.userId)
+    }
+
+    @Test
+    fun sqlCipherFactory_retainsCopyOfDekAfterTemporaryDekIsWiped() {
+        val originalDek = ByteArray(32) { idx -> (idx + 7).toByte() }
+        val expectedCopy = originalDek.copyOf()
+
+        val factory = MuhaasibDatabase.createSqlCipherFactory(originalDek)
+        Arrays.fill(originalDek, 0.toByte())
+
+        val field = SupportOpenHelperFactory::class.java.getDeclaredField("password")
+        field.isAccessible = true
+        val storedPassword = field.get(factory) as ByteArray
+
+        assertArrayEquals(expectedCopy, storedPassword)
+        assertFalse(storedPassword.all { it == 0.toByte() })
     }
 }

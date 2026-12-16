@@ -1,6 +1,9 @@
 package com.muhaasib.app.core.security
 
 import com.muhaasib.app.BuildConfig
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -27,12 +30,31 @@ data class StoredSession(
 /**
  * Encrypted token and session metadata storage backed by EncryptedSharedPreferences / Keystore.
  * Never logs or exposes plaintext tokens outside authorized HTTP interceptors.
+ *
+ * Tracks a monotonic session generation that increments on every new login and every sign-out
+ * so delayed token refreshes, HTTP retries, or background sync commits from a retired login
+ * cannot overwrite or repopulate state for a signed-out or replacement session.
  */
 @Singleton
 class SessionVault @Inject constructor(
     private val vault: KeyValueVault,
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private var sessionGeneration: Long = 0L
+    private val _sessionFlow = MutableStateFlow<StoredSession?>(null)
+    val sessionFlow: StateFlow<StoredSession?> = _sessionFlow.asStateFlow()
+    private val _generationFlow = MutableStateFlow(0L)
+    val generationFlow: StateFlow<Long> = _generationFlow.asStateFlow()
+
+    init {
+        val existing = readSessionFromVault()
+        if (existing != null) {
+            sessionGeneration = 1L
+            val reconciled = reconcileSessionBranches(existing, fallbackActiveBranch = existing.activeBranchId)
+            _sessionFlow.value = reconciled
+        }
+        _generationFlow.value = sessionGeneration
+    }
 
     @Synchronized
     fun getOrCreateDeviceId(): String {
@@ -54,34 +76,149 @@ class SessionVault @Inject constructor(
     }
 
     @Synchronized
-    fun getSession(): StoredSession? {
-        val raw = vault.getString(KEY_SESSION_JSON) ?: return null
-        return runCatching { json.decodeFromString<StoredSession>(raw) }.getOrNull()
+    fun currentGeneration(): Long = sessionGeneration
+
+    @Synchronized
+    fun snapshotWithGeneration(): Pair<Long, StoredSession?> = sessionGeneration to readSessionFromVault()
+
+    @Synchronized
+    fun getSession(): StoredSession? = readSessionFromVault()
+
+    @Synchronized
+    fun reloadFromVault(): StoredSession? {
+        val loaded = readSessionFromVault()
+        _sessionFlow.value = loaded
+        return loaded
+    }
+
+    /**
+     * Persists a newly authenticated login session, advancing the session generation.
+     * Returns null if [expectedServerUrl] no longer matches the configured server base URL.
+     */
+    @Synchronized
+    fun saveNewSession(session: StoredSession, expectedServerUrl: String? = null): Long? {
+        if (expectedServerUrl != null && getServerBaseUrl() != normalizeBaseUrl(expectedServerUrl)) {
+            return null
+        }
+        sessionGeneration += 1L
+        _generationFlow.value = sessionGeneration
+        val next = reconcileSessionBranches(session, fallbackActiveBranch = null)
+        writeSessionLocked(next)
+        return sessionGeneration
     }
 
     @Synchronized
     fun saveSession(session: StoredSession) {
-        val currentActiveBranch = session.activeBranchId ?: getSession()?.activeBranchId
-        val next = session.copy(
-            activeBranchId = resolveValidActiveBranch(currentActiveBranch, session.branchIds),
-        )
-        vault.putString(KEY_SESSION_JSON, json.encodeToString(next))
+        val existing = readSessionFromVault()
+        if (existing == null || existing.userId != session.userId || existing.tenantId != session.tenantId) {
+            sessionGeneration += 1L
+            _generationFlow.value = sessionGeneration
+        }
+        val next = reconcileSessionBranches(session, fallbackActiveBranch = existing?.activeBranchId)
+        writeSessionLocked(next)
+    }
+
+    @Synchronized
+    fun saveRefreshedSessionIfGeneration(expectedGeneration: Long, updated: StoredSession): Boolean {
+        val existing = readSessionFromVault() ?: return false
+        if (sessionGeneration != expectedGeneration) {
+            return false
+        }
+        val next = reconcileSessionBranches(updated, fallbackActiveBranch = existing.activeBranchId)
+        writeSessionLocked(next)
+        return true
+    }
+
+    @Synchronized
+    fun updateSessionMetadataIfGeneration(
+        expectedGeneration: Long,
+        transform: (StoredSession) -> StoredSession,
+    ): StoredSession? {
+        val existing = readSessionFromVault() ?: return null
+        if (sessionGeneration != expectedGeneration) {
+            return null
+        }
+        val transformed = transform(existing)
+        val next = reconcileSessionBranches(transformed, fallbackActiveBranch = existing.activeBranchId)
+        writeSessionLocked(next)
+        return next
     }
 
     @Synchronized
     fun updateActiveBranch(branchId: String) {
-        val current = getSession() ?: return
-        vault.putString(KEY_SESSION_JSON, json.encodeToString(current.copy(activeBranchId = branchId)))
+        val current = readSessionFromVault() ?: return
+        val requested = branchId.trim().takeIf { it.isNotEmpty() }
+        val candidate = if (current.allBranches) {
+            requested
+        } else {
+            if (requested != null && requested in current.branchIds) requested else current.activeBranchId
+        }
+        val valid = resolveValidActiveBranch(candidate, current.allBranches, current.branchIds)
+        writeSessionLocked(current.copy(activeBranchId = valid))
+    }
+
+    /**
+     * Retires an active session generation immediately before clearing persisted state/caches.
+     */
+    @Synchronized
+    fun retireSessionGenerationIfMatches(expectedGeneration: Long) {
+        if (sessionGeneration == expectedGeneration) {
+            sessionGeneration += 1L
+            _generationFlow.value = sessionGeneration
+        }
     }
 
     @Synchronized
     fun clearSession() {
+        sessionGeneration += 1L
+        _generationFlow.value = sessionGeneration
         vault.remove(KEY_SESSION_JSON)
+        _sessionFlow.value = null
     }
 
-    private fun resolveValidActiveBranch(candidate: String?, allowedBranches: List<String>): String? {
-        if (!candidate.isNullOrBlank()) return candidate
-        return allowedBranches.firstOrNull()
+    @Synchronized
+    fun clearSessionIfGeneration(expectedGeneration: Long): Boolean {
+        if (sessionGeneration != expectedGeneration || readSessionFromVault() == null) {
+            return false
+        }
+        sessionGeneration += 1L
+        _generationFlow.value = sessionGeneration
+        vault.remove(KEY_SESSION_JSON)
+        _sessionFlow.value = null
+        return true
+    }
+
+    private fun readSessionFromVault(): StoredSession? {
+        val raw = vault.getString(KEY_SESSION_JSON) ?: return null
+        return runCatching { json.decodeFromString<StoredSession>(raw) }.getOrNull()
+    }
+
+    private fun writeSessionLocked(session: StoredSession) {
+        vault.putString(KEY_SESSION_JSON, json.encodeToString(session))
+        _sessionFlow.value = session
+    }
+
+    private fun reconcileSessionBranches(
+        session: StoredSession,
+        fallbackActiveBranch: String?,
+    ): StoredSession {
+        val candidate = session.activeBranchId ?: fallbackActiveBranch
+        return session.copy(
+            activeBranchId = resolveValidActiveBranch(candidate, session.allBranches, session.branchIds),
+        )
+    }
+
+    private fun resolveValidActiveBranch(
+        candidate: String?,
+        allBranches: Boolean,
+        allowedBranches: List<String>,
+    ): String? {
+        val trimmed = candidate?.trim()?.takeIf { it.isNotEmpty() }
+        return if (allBranches) {
+            trimmed ?: allowedBranches.firstOrNull()
+        } else {
+            trimmed?.takeIf { it in allowedBranches } ?: allowedBranches.firstOrNull()
+        }
     }
 
     companion object {

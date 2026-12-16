@@ -78,4 +78,13 @@ class MuhaasibJsonAndProblemTests {
         assertEquals("android-999", pending.deviceId)
         assertEquals("hdr-corr", pending.correlationId)
     }
+
+    @Test
+    fun apiProblemParser_handlesNonPrimitiveFieldsSafelyWithoutThrowing() {
+        val malformed = """{"title":{},"code":{"nested":1},"detail":[],"errors":{"amount":[{}]}}"""
+        val parsed = ApiProblemParser.parseHttpError(401, malformed)
+        assertEquals("unauthenticated", parsed.code)
+        assertEquals(401, parsed.httpStatus)
+        assertTrue(parsed.message.isNotBlank())
+    }
 }

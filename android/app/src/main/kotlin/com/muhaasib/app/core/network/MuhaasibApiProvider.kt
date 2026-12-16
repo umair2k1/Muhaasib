@@ -10,16 +10,31 @@ import com.muhaasib.app.api.generated.apis.ManifestApi
 import com.muhaasib.app.api.generated.apis.PosApi
 import com.muhaasib.app.api.generated.apis.ProductsApi
 import com.muhaasib.app.api.generated.apis.SalesApi
+import com.muhaasib.app.api.generated.models.CheckoutCommand
+import com.muhaasib.app.api.generated.models.CheckoutResult
 import com.muhaasib.app.core.security.SessionVault
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.converter.scalars.ScalarsConverterFactory
+import retrofit2.http.Body
+import retrofit2.http.Header
+import retrofit2.http.POST
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+
+interface BranchScopedPosApi {
+    @POST("api/pos/checkout")
+    suspend fun posCheckout(
+        @Body checkoutCommand: CheckoutCommand,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Header("X-Branch-Id") branchId: String,
+    ): Response<CheckoutResult>
+}
 
 /**
  * Provides Retrofit service proxies backed by the generated OpenAPI contract.
@@ -27,9 +42,9 @@ import javax.inject.Singleton
  */
 @Singleton
 class MuhaasibApiProvider @Inject constructor(
-    private val sessionVault: SessionVault,
+    val sessionVault: SessionVault,
     headersInterceptor: MuhaasibHeadersInterceptor,
-    tokenAuthenticator: TokenAuthenticator,
+    val tokenAuthenticator: TokenAuthenticator,
 ) {
     val okHttpClient: OkHttpClient = OkHttpClient.Builder()
         .addInterceptor(headersInterceptor)
@@ -81,6 +96,7 @@ class MuhaasibApiProvider @Inject constructor(
     fun productsApi(): ProductsApi = retrofit().create(ProductsApi::class.java)
     fun inventoryApi(): InventoryApi = retrofit().create(InventoryApi::class.java)
     fun posApi(): PosApi = retrofit().create(PosApi::class.java)
+    fun branchScopedPosApi(): BranchScopedPosApi = retrofit().create(BranchScopedPosApi::class.java)
     fun salesApi(): SalesApi = retrofit().create(SalesApi::class.java)
     fun customersApi(): CustomersApi = retrofit().create(CustomersApi::class.java)
     fun manifestApi(): ManifestApi = retrofit().create(ManifestApi::class.java)

@@ -112,7 +112,7 @@ public class MobileAuthContractTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task WebLogin_WithoutMobileHeader_OmitsRefreshTokenFromJsonBody()
+    public async Task WebLogin_And_CookieRefresh_NeverExposeRefreshTokenInJsonBody_EvenWithSpoofedMobileHeader()
     {
         var resp = await _client.PostAsJsonAsync(
             "/api/auth/login",
@@ -122,6 +122,22 @@ public class MobileAuthContractTests : IAsyncLifetime
         var json = await resp.Content.ReadFromJsonAsync<JsonElement>();
         json.TryGetProperty("refreshToken", out _).Should().BeFalse();
         json.GetProperty("deviceId").GetString().Should().Be(AndroidDeviceId);
+
+        resp.Headers.TryGetValues("Set-Cookie", out var setCookies).Should().BeTrue();
+        var refreshCookie = setCookies!.First(c => c.StartsWith("muhaasib_refresh_token=", StringComparison.Ordinal))
+            .Split(';')[0]["muhaasib_refresh_token=".Length..];
+
+        using var spoofedCookieRefresh = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
+        spoofedCookieRefresh.Headers.Add("X-Client-Platform", "android");
+        spoofedCookieRefresh.Headers.Add("Cookie", $"muhaasib_refresh_token={refreshCookie}");
+
+        var refreshResp = await _client.SendAsync(spoofedCookieRefresh);
+        refreshResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var refreshJson = await refreshResp.Content.ReadFromJsonAsync<JsonElement>();
+        refreshJson.TryGetProperty("refreshToken", out _).Should().BeFalse();
+        refreshResp.Headers.TryGetValues("Set-Cookie", out var rotatedCookies).Should().BeTrue();
+        rotatedCookies!.Should().Contain(c => c.StartsWith("muhaasib_refresh_token=", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -134,6 +150,7 @@ public class MobileAuthContractTests : IAsyncLifetime
 
         var loginResp = await _client.SendAsync(loginReq);
         loginResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        loginResp.Headers.TryGetValues("Set-Cookie", out _).Should().BeFalse();
 
         var loginJson = await loginResp.Content.ReadFromJsonAsync<JsonElement>();
         var accessToken1 = loginJson.GetProperty("accessToken").GetString();
@@ -149,6 +166,7 @@ public class MobileAuthContractTests : IAsyncLifetime
 
         var refreshResp = await _client.SendAsync(refreshReq);
         refreshResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        refreshResp.Headers.TryGetValues("Set-Cookie", out _).Should().BeFalse();
 
         var refreshJson = await refreshResp.Content.ReadFromJsonAsync<JsonElement>();
         var refreshToken2 = refreshJson.GetProperty("refreshToken").GetString();

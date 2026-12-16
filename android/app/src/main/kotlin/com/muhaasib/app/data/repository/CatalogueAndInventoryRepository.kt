@@ -2,6 +2,7 @@ package com.muhaasib.app.data.repository
 
 import com.muhaasib.app.api.generated.models.PosProductDetailDto
 import com.muhaasib.app.api.generated.models.PosSearchResultDto
+import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.core.network.ClockProvider
 import com.muhaasib.app.core.network.MuhaasibApiProvider
@@ -28,6 +29,7 @@ class CatalogueAndInventoryRepository @Inject constructor(
     private val inventoryDao: InventoryDao,
     private val syncMetadataDao: SyncMetadataDao,
     private val clock: ClockProvider,
+    private val cacheCoordinator: SessionCacheCoordinator,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     fun observeProducts(query: String): Flow<List<ProductCacheEntity>> = productDao.observeProducts(query)
@@ -48,83 +50,105 @@ class CatalogueAndInventoryRepository @Inject constructor(
         syncMetadataDao.observeScope(InventoryDao.scopeKey(branchId))
 
     suspend fun syncProducts(): AppResult<Int> = withContext(ioDispatcher) {
-        val all = mutableListOf<ProductCacheEntity>()
+        val (capturedGen, session) = apiProvider.sessionVault.snapshotWithGeneration()
+        if (session == null) {
+            return@withContext AppResult.Failure(ApiError(code = "unauthenticated", message = "Sign in before syncing products."))
+        }
         val now = clock.nowEpochMs()
-        var page = 1
-        while (true) {
-            when (val res = safeApiCall { apiProvider.productsApi().productsList(isActive = true, page = page, pageSize = PAGE_SIZE) }) {
-                is AppResult.Failure -> return@withContext res
-                is AppResult.Success -> {
-                    val paged = res.value
-                    val pageItems = paged.items.orEmpty().mapNotNull { dto ->
-                        val id = dto.id ?: return@mapNotNull null
-                        ProductCacheEntity(
-                            id = id,
-                            name = dto.name.orEmpty(),
-                            category = dto.category.orEmpty(),
-                            sellPrice = dto.sellPrice ?: BigDecimal.ZERO,
-                            purchasePrice = dto.purchasePrice ?: BigDecimal.ZERO,
-                            gstRate = dto.gstRate ?: BigDecimal.ZERO,
-                            isTaxable = dto.isTaxable ?: true,
-                            hsnCode = dto.hsnCode,
-                            description = dto.description,
-                            isActive = dto.isActive ?: true,
-                            lastSyncedAtEpochMs = now,
-                        )
-                    }
-                    all.addAll(pageItems)
-                    val total = paged.totalCount ?: all.size
-                    if (all.size >= total || pageItems.isEmpty()) break
-                    page++
+        val fetched = fetchAllDisjointPages(
+            pageSize = PAGE_SIZE,
+            fetchPage = { page, pageSize ->
+                when (val res = safeApiCall { apiProvider.productsApi().productsList(isActive = true, page = page, pageSize = pageSize) }) {
+                    is AppResult.Failure -> res
+                    is AppResult.Success -> AppResult.Success(OffsetPage(res.value.items.orEmpty(), res.value.totalCount))
+                }
+            },
+            idOf = { it.id },
+            map = { dto ->
+                val id = dto.id ?: return@fetchAllDisjointPages null
+                ProductCacheEntity(
+                    id = id,
+                    name = dto.name.orEmpty(),
+                    category = dto.category.orEmpty(),
+                    sellPrice = dto.sellPrice ?: BigDecimal.ZERO,
+                    purchasePrice = dto.purchasePrice ?: BigDecimal.ZERO,
+                    gstRate = dto.gstRate ?: BigDecimal.ZERO,
+                    isTaxable = dto.isTaxable ?: true,
+                    hsnCode = dto.hsnCode,
+                    description = dto.description,
+                    isActive = dto.isActive ?: true,
+                    lastSyncedAtEpochMs = now,
+                )
+            },
+        )
+        when (fetched) {
+            is AppResult.Failure -> fetched
+            is AppResult.Success -> {
+                val committed = cacheCoordinator.commitIfGenerationActive(apiProvider.sessionVault, capturedGen) {
+                    productDao.replaceAllWithSync(fetched.value, now, syncMetadataDao)
+                }
+                if (!committed) {
+                    AppResult.Failure(ApiError(code = "session_retired", message = "Session changed before products could be cached."))
+                } else {
+                    AppResult.Success(fetched.value.size)
                 }
             }
         }
-        productDao.replaceAllWithSync(all, now, syncMetadataDao)
-        AppResult.Success(all.size)
     }
 
     suspend fun syncBranchInventory(branchId: String): AppResult<Int> = withContext(ioDispatcher) {
-        val all = mutableListOf<InventoryCacheEntity>()
+        val (capturedGen, session) = apiProvider.sessionVault.snapshotWithGeneration()
+        if (session == null) {
+            return@withContext AppResult.Failure(ApiError(code = "unauthenticated", message = "Sign in before syncing inventory."))
+        }
         val now = clock.nowEpochMs()
-        var page = 1
-        while (true) {
-            when (
-                val res = safeApiCall {
-                    apiProvider.inventoryApi().inventoryList(
-                        branchIds = listOf(branchId),
-                        page = page,
-                        pageSize = PAGE_SIZE,
-                    )
-                }
-            ) {
-                is AppResult.Failure -> return@withContext res
-                is AppResult.Success -> {
-                    val paged = res.value
-                    val pageItems = paged.items.orEmpty().mapNotNull { dto ->
-                        val productId = dto.productId ?: return@mapNotNull null
-                        InventoryCacheEntity(
-                            productId = productId,
-                            branchId = dto.branchId ?: branchId,
-                            productName = dto.productName.orEmpty(),
-                            category = dto.category.orEmpty(),
-                            stockQty = dto.stockQty ?: 0,
-                            costPrice = dto.costPrice ?: BigDecimal.ZERO,
-                            effectiveSellPrice = dto.effectiveSellPrice ?: BigDecimal.ZERO,
-                            gstRate = dto.gstRate ?: BigDecimal.ZERO,
-                            hsnCode = dto.hsnCode,
-                            stockStatus = dto.stockStatus ?: "OutOfStock",
-                            lastSyncedAtEpochMs = now,
+        val fetched = fetchAllDisjointPages(
+            pageSize = PAGE_SIZE,
+            fetchPage = { page, pageSize ->
+                when (
+                    val res = safeApiCall {
+                        apiProvider.inventoryApi().inventoryList(
+                            branchIds = listOf(branchId),
+                            page = page,
+                            pageSize = pageSize,
                         )
                     }
-                    all.addAll(pageItems)
-                    val total = paged.totalCount ?: all.size
-                    if (all.size >= total || pageItems.isEmpty()) break
-                    page++
+                ) {
+                    is AppResult.Failure -> res
+                    is AppResult.Success -> AppResult.Success(OffsetPage(res.value.items.orEmpty(), res.value.totalCount))
+                }
+            },
+            idOf = { dto -> dto.productId?.let { pid -> pid to (dto.branchId ?: branchId) } },
+            map = { dto ->
+                val productId = dto.productId ?: return@fetchAllDisjointPages null
+                InventoryCacheEntity(
+                    productId = productId,
+                    branchId = dto.branchId ?: branchId,
+                    productName = dto.productName.orEmpty(),
+                    category = dto.category.orEmpty(),
+                    stockQty = dto.stockQty ?: 0,
+                    costPrice = dto.costPrice ?: BigDecimal.ZERO,
+                    effectiveSellPrice = dto.effectiveSellPrice ?: BigDecimal.ZERO,
+                    gstRate = dto.gstRate ?: BigDecimal.ZERO,
+                    hsnCode = dto.hsnCode,
+                    stockStatus = dto.stockStatus ?: "OutOfStock",
+                    lastSyncedAtEpochMs = now,
+                )
+            },
+        )
+        when (fetched) {
+            is AppResult.Failure -> fetched
+            is AppResult.Success -> {
+                val committed = cacheCoordinator.commitIfGenerationActive(apiProvider.sessionVault, capturedGen) {
+                    inventoryDao.replaceForBranchWithSync(branchId, fetched.value, now, syncMetadataDao)
+                }
+                if (!committed) {
+                    AppResult.Failure(ApiError(code = "session_retired", message = "Session changed before inventory could be cached."))
+                } else {
+                    AppResult.Success(fetched.value.size)
                 }
             }
         }
-        inventoryDao.replaceForBranchWithSync(branchId, all, now, syncMetadataDao)
-        AppResult.Success(all.size)
     }
 
     suspend fun searchLivePos(query: String): AppResult<List<PosSearchResultDto>> = withContext(ioDispatcher) {

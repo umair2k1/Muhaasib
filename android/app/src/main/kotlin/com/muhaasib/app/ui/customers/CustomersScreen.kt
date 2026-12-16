@@ -180,6 +180,16 @@ fun CustomersScreen(
                             ),
                             fontWeight = FontWeight.Bold,
                         )
+                        if (account.balanceError != null) {
+                            Text(
+                                text = stringResource(R.string.customer_section_load_error, account.balanceError.message),
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            TextButton(onClick = { onOpenCustomer(customerId) }) {
+                                Text(stringResource(R.string.action_retry))
+                            }
+                        }
                         account.detail.creditLimit?.let {
                             Text(
                                 text = stringResource(R.string.customer_credit_limit, Formatters.currency(it)),
@@ -189,26 +199,50 @@ fun CustomersScreen(
                         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                         Text(stringResource(R.string.customer_recent_sales), fontWeight = FontWeight.SemiBold)
                     }
-                    items(account.sales.take(10), key = { it.id ?: it.invoiceNumber.orEmpty() }) { sale ->
-                        val due = sale.balance ?: BigDecimal.ZERO
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(sale.invoiceNumber.orEmpty(), fontWeight = FontWeight.Medium)
-                                Text(
-                                    text = stringResource(
-                                        R.string.sales_status_balance,
-                                        sale.status.orEmpty(),
-                                        Formatters.currency(due),
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
+                    if (account.salesError != null) {
+                        item {
+                            Text(
+                                text = stringResource(R.string.customer_section_load_error, account.salesError.message),
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            TextButton(onClick = { onOpenCustomer(customerId) }) {
+                                Text(stringResource(R.string.action_retry))
                             }
-                            if (due > BigDecimal.ZERO && !sale.id.isNullOrBlank()) {
-                                OutlinedButton(onClick = { paymentTargetSaleId = sale.id }) {
-                                    Text(stringResource(R.string.record_payment_button))
+                        }
+                    } else if (account.sales.isEmpty()) {
+                        item {
+                            Text(
+                                text = stringResource(R.string.customer_no_recent_sales),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        items(account.sales.take(10), key = { it.id ?: it.invoiceNumber.orEmpty() }) { sale ->
+                            val due = sale.balance ?: BigDecimal.ZERO
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(sale.invoiceNumber.orEmpty(), fontWeight = FontWeight.Medium)
+                                    Text(
+                                        text = stringResource(
+                                            R.string.sales_status_balance,
+                                            sale.status.orEmpty(),
+                                            Formatters.currency(due),
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
+                                if (due > BigDecimal.ZERO && !sale.id.isNullOrBlank()) {
+                                    OutlinedButton(
+                                        onClick = { paymentTargetSaleId = sale.id },
+                                        enabled = !state.isSubmittingPayment && !state.isLoadingAccount,
+                                    ) {
+                                        Text(stringResource(R.string.record_payment_button))
+                                    }
                                 }
                             }
                         }
@@ -217,25 +251,46 @@ fun CustomersScreen(
                         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                         Text(stringResource(R.string.customer_recent_ledger), fontWeight = FontWeight.SemiBold)
                     }
-                    items(account.ledger.take(10), key = { it.id ?: "${it.entryType}_${it.entryDate}" }) { entry ->
-                        val debit = entry.debit ?: BigDecimal.ZERO
-                        val credit = entry.credit ?: BigDecimal.ZERO
-                        val isDebit = debit > BigDecimal.ZERO
-                        val amountText = if (isDebit) {
-                            "${Formatters.currency(debit)} ${stringResource(R.string.ledger_debit_suffix)}"
-                        } else {
-                            "${Formatters.currency(credit)} ${stringResource(R.string.ledger_credit_suffix)}"
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
+                    if (account.ledgerError != null) {
+                        item {
                             Text(
-                                text = "${entry.entryType.orEmpty()} (${entry.branchName ?: entry.entryDate.orEmpty()})",
-                                modifier = Modifier.weight(1f),
+                                text = stringResource(R.string.customer_section_load_error, account.ledgerError.message),
+                                color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodySmall,
                             )
-                            Text(amountText, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                            TextButton(onClick = { onOpenCustomer(customerId) }) {
+                                Text(stringResource(R.string.action_retry))
+                            }
+                        }
+                    } else if (account.ledger.isEmpty()) {
+                        item {
+                            Text(
+                                text = stringResource(R.string.customer_no_ledger_entries),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        items(account.ledger.take(10), key = { it.id ?: "${it.entryType}_${it.entryDate}" }) { entry ->
+                            val debit = entry.debit ?: BigDecimal.ZERO
+                            val credit = entry.credit ?: BigDecimal.ZERO
+                            val isDebit = debit > BigDecimal.ZERO
+                            val amountText = if (isDebit) {
+                                "${Formatters.currency(debit)} ${stringResource(R.string.ledger_debit_suffix)}"
+                            } else {
+                                "${Formatters.currency(credit)} ${stringResource(R.string.ledger_credit_suffix)}"
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "${entry.entryType.orEmpty()} (${entry.branchName ?: entry.entryDate.orEmpty()})",
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                Text(amountText, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                            }
                         }
                     }
                 }

@@ -4,7 +4,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
@@ -12,10 +14,13 @@ import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PointOfSale
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -25,16 +30,25 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.HasDefaultViewModelProviderFactory
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.muhaasib.app.ui.customers.CustomersScreen
 import com.muhaasib.app.ui.customers.CustomersViewModel
 import com.muhaasib.app.ui.inventory.InventoryScreen
@@ -104,8 +118,9 @@ private fun MuhaasibRoot(
         return
     }
 
-    var currentTab by remember { mutableStateOf(AppTab.POS) }
+    var currentTab by remember(shellState.sessionGeneration) { mutableStateOf(AppTab.POS) }
     var branchMenuExpanded by remember { mutableStateOf(false) }
+    val sessionStoreOwner = rememberSessionViewModelStoreOwner(shellState.sessionGeneration)
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -159,10 +174,36 @@ private fun MuhaasibRoot(
             }
         },
     ) { padding ->
-        Row(modifier = Modifier.padding(padding)) {
+        Column(modifier = Modifier.padding(padding)) {
+            if (shellState.branchLoadError != null || shellState.branches.isEmpty()) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = shellState.branchLoadError?.message
+                                ?: stringResource(R.string.session_branches_load_error),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = sessionViewModel::refreshProfileAndBranches) {
+                            Text(stringResource(R.string.action_retry))
+                        }
+                    }
+                }
+            }
             when (currentTab) {
                 AppTab.POS -> {
-                    val vm: PosViewModel = hiltViewModel()
+                    val vm: PosViewModel = hiltViewModel(viewModelStoreOwner = sessionStoreOwner)
                     val posState by vm.uiState.collectAsStateWithLifecycle()
                     PosScreen(
                         state = posState,
@@ -183,7 +224,7 @@ private fun MuhaasibRoot(
                     )
                 }
                 AppTab.CUSTOMERS -> {
-                    val vm: CustomersViewModel = hiltViewModel()
+                    val vm: CustomersViewModel = hiltViewModel(viewModelStoreOwner = sessionStoreOwner)
                     val custState by vm.uiState.collectAsStateWithLifecycle()
                     LaunchedEffect(vm) {
                         vm.messages.collect { snackbarHostState.showSnackbar(it) }
@@ -200,7 +241,7 @@ private fun MuhaasibRoot(
                     )
                 }
                 AppTab.SALES -> {
-                    val vm: SalesViewModel = hiltViewModel()
+                    val vm: SalesViewModel = hiltViewModel(viewModelStoreOwner = sessionStoreOwner)
                     val salesState by vm.uiState.collectAsStateWithLifecycle()
                     LaunchedEffect(vm) {
                         vm.messages.collect { snackbarHostState.showSnackbar(it) }
@@ -217,7 +258,7 @@ private fun MuhaasibRoot(
                     )
                 }
                 AppTab.INVENTORY -> {
-                    val vm: InventoryViewModel = hiltViewModel()
+                    val vm: InventoryViewModel = hiltViewModel(viewModelStoreOwner = sessionStoreOwner)
                     val invState by vm.uiState.collectAsStateWithLifecycle()
                     InventoryScreen(
                         state = invState,
@@ -228,7 +269,7 @@ private fun MuhaasibRoot(
                     )
                 }
                 AppTab.SETTINGS -> {
-                    val vm: SettingsViewModel = hiltViewModel()
+                    val vm: SettingsViewModel = hiltViewModel(viewModelStoreOwner = sessionStoreOwner)
                     val settingsState by vm.uiState.collectAsStateWithLifecycle()
                     LaunchedEffect(vm) {
                         vm.messages.collect { snackbarHostState.showSnackbar(it) }
@@ -247,4 +288,30 @@ private fun MuhaasibRoot(
             }
         }
     }
+}
+
+@Composable
+private fun rememberSessionViewModelStoreOwner(sessionGeneration: Long): ViewModelStoreOwner {
+    val parentOwner = LocalViewModelStoreOwner.current
+    val owner = remember(sessionGeneration, parentOwner) {
+        object : ViewModelStoreOwner, HasDefaultViewModelProviderFactory {
+            override val viewModelStore = ViewModelStore()
+
+            override val defaultViewModelProviderFactory: ViewModelProvider.Factory
+                get() = (parentOwner as? HasDefaultViewModelProviderFactory)
+                    ?.defaultViewModelProviderFactory
+                    ?: ViewModelProvider.NewInstanceFactory()
+
+            override val defaultViewModelCreationExtras: CreationExtras
+                get() = (parentOwner as? HasDefaultViewModelProviderFactory)
+                    ?.defaultViewModelCreationExtras
+                    ?: CreationExtras.Empty
+        }
+    }
+    DisposableEffect(owner) {
+        onDispose {
+            owner.viewModelStore.clear()
+        }
+    }
+    return owner
 }
