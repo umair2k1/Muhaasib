@@ -154,12 +154,16 @@ public class LogRedactorTests
         const string spaceBeforeQuote = "recoveryPassphrase= \"Quoted Secret!\" safeTail=ok";
         const string adjacentJson = "recoveryPassphrase=alpha {\"password\":\"SecretValue123!\"}";
         const string adjacentParen = "recoveryPassphrase=alpha (password=\"Paren Secret innocent=1\")";
+        const string innerCloseParen = "recoveryPassphrase=CorrectHorse)BatteryStaple2026 (password=\"Secret2\")";
+        const string wrappedParen = "(recoveryPassphrase=one two)";
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var pemOut = LogRedactor.RedactText(repeatedHeaders);
         var wsOut = LogRedactor.RedactText(longWhitespace);
         var quotedOut = LogRedactor.RedactText(spaceBeforeQuote);
         var adjOut = LogRedactor.RedactText(adjacentJson);
         var parenOut = LogRedactor.RedactText(adjacentParen);
+        var innerParenOut = LogRedactor.RedactText(innerCloseParen);
+        var wrappedParenOut = LogRedactor.RedactText(wrappedParen);
         sw.Stop();
 
         pemOut.Should().Contain("-----BEGIN PRIVATE KEY-----");
@@ -168,6 +172,8 @@ public class LogRedactorTests
         quotedOut.Should().Contain("safeTail=ok");
         adjOut.Should().Be("recoveryPassphrase=[REDACTED] {\"password\":\"[REDACTED]\"}");
         parenOut.Should().Be("recoveryPassphrase=[REDACTED] (password=[REDACTED])");
+        innerParenOut.Should().Be("recoveryPassphrase=[REDACTED] (password=[REDACTED])");
+        wrappedParenOut.Should().Be("(recoveryPassphrase=[REDACTED])");
         sw.ElapsedMilliseconds.Should().BeLessThan(1000);
     }
 }
