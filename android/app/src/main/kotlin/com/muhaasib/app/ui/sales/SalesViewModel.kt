@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 
@@ -74,6 +75,7 @@ class SalesViewModel @Inject constructor(
     val messages = _messages.receiveAsFlow()
     private var detailRequestGeneration: Long = 0L
     private var listSyncSequence: Long = 0L
+    private val activeListSyncCount = AtomicInteger(0)
 
     private data class LocalSalesUiState(
         val isSyncing: Boolean = false,
@@ -180,46 +182,48 @@ class SalesViewModel @Inject constructor(
     private suspend fun syncSales(branchId: String) {
         val seq = ++listSyncSequence
         localState.update { it.copy(isSyncing = true, error = null, listRefreshError = null) }
-        try {
-            when (val res = syncSalesSafely(branchId, seq = seq, updateListWarningOnFailure = false)) {
-                is AppResult.Success -> if (seq == listSyncSequence) {
-                    localState.update { it.copy(isSyncing = false, listRefreshError = null) }
-                }
-                is AppResult.Failure -> if (seq == listSyncSequence) {
-                    localState.update { it.copy(isSyncing = false, error = res.error) }
-                }
-            }
-        } finally {
-            if (seq == listSyncSequence) {
-                localState.update { it.copy(isSyncing = false) }
-            }
-        }
+        syncSalesSafely(branchId, seq = seq, updateListWarningOnFailure = false, reportErrorOnFailure = true)
     }
 
     private suspend fun syncSalesSafely(
         branchId: String,
         seq: Long = ++listSyncSequence,
         updateListWarningOnFailure: Boolean = true,
+        reportErrorOnFailure: Boolean = false,
     ): AppResult<Int> {
-        val result = try {
-            posAndSalesRepository.syncSalesForBranch(branchId)
-        } catch (c: CancellationException) {
-            throw c
-        } catch (e: Exception) {
-            AppResult.Failure(
-                ApiError(
-                    code = "cache_write_failed",
-                    message = e.message ?: "Saved payment, but sales cache refresh failed.",
-                ),
-            )
-        }
-        if (seq == listSyncSequence) {
-            val refreshErr = (result as? AppResult.Failure)?.error
-            if (refreshErr == null || updateListWarningOnFailure) {
-                localState.update { it.copy(listRefreshError = refreshErr) }
+        activeListSyncCount.incrementAndGet()
+        localState.update { it.copy(isSyncing = true) }
+        try {
+            val result = try {
+                posAndSalesRepository.syncSalesForBranch(branchId)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                AppResult.Failure(
+                    ApiError(
+                        code = "cache_write_failed",
+                        message = e.message ?: "Saved payment, but sales cache refresh failed.",
+                    ),
+                )
             }
+            if (seq == listSyncSequence) {
+                when (result) {
+                    is AppResult.Success -> localState.update { it.copy(listRefreshError = null) }
+                    is AppResult.Failure -> {
+                        if (updateListWarningOnFailure) {
+                            localState.update { it.copy(listRefreshError = result.error) }
+                        }
+                        if (reportErrorOnFailure) {
+                            localState.update { it.copy(error = result.error) }
+                        }
+                    }
+                }
+            }
+            return result
+        } finally {
+            val remaining = activeListSyncCount.decrementAndGet().coerceAtLeast(0)
+            localState.update { it.copy(isSyncing = remaining > 0) }
         }
-        return result
     }
 
     fun openSaleDetail(saleId: String) {
@@ -273,6 +277,7 @@ class SalesViewModel @Inject constructor(
             }
             return
         }
+        val launchGeneration = authRepository.sessionGeneration.value
         val submitDetailGen = detailRequestGeneration
         val wasOpenForSameSale = localState.value.selectedSale?.id == saleId
         val invoiceLabel = localState.value.selectedSale
@@ -284,7 +289,7 @@ class SalesViewModel @Inject constructor(
         launchGuardedPaymentOperation(clearListError = true) { scope, registerRelease, markSettled ->
             scope.ensureActive()
             val attempt = withContext(NonCancellable) {
-                when (val acq = paymentCoordinator.acquireAttemptOffMain(saleId, amount, paymentMode)) {
+                when (val acq = paymentCoordinator.acquireAttemptOffMain(launchGeneration, saleId, amount, paymentMode)) {
                     is AttemptAcquisition.Acquired -> {
                         val a = acq.attempt
                         registerRelease {
@@ -399,6 +404,7 @@ class SalesViewModel @Inject constructor(
 
     fun reconcilePendingPayment(saleId: String) {
         if (localState.value.isSubmittingPayment) return
+        val launchGeneration = authRepository.sessionGeneration.value
         val submitDetailGen = detailRequestGeneration
         val wasOpenForSameSale = localState.value.selectedSale?.id == saleId
         val invoiceLabel = localState.value.selectedSale
@@ -410,7 +416,7 @@ class SalesViewModel @Inject constructor(
         launchGuardedPaymentOperation(clearListError = false) { scope, registerRelease, markSettled ->
             scope.ensureActive()
             val target = withContext(NonCancellable) {
-                when (val start = paymentCoordinator.beginReconciliation(saleId)) {
+                when (val start = paymentCoordinator.beginReconciliation(launchGeneration, saleId)) {
                     is ReconciliationStartResult.Ready -> {
                         val t = start.target
                         registerRelease {

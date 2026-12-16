@@ -53,8 +53,15 @@ public class CustomerPaymentConfiguration : IEntityTypeConfiguration<CustomerPay
             .HasColumnName("operation_id")
             .HasMaxLength(128);
 
+        builder.Property(p => p.IdempotencyKey)
+            .HasColumnName("idempotency_key")
+            .HasMaxLength(128);
+
         builder.HasIndex(p => new { p.TenantId, p.SaleId })
             .HasDatabaseName("ix_custpay_sale");
+
+        builder.HasIndex(p => new { p.TenantId, p.SaleId, p.ReceivedBy, p.IdempotencyKey })
+            .HasDatabaseName("ix_custpay_sale_idem");
 
         builder.HasOne<Sale>()
             .WithMany()

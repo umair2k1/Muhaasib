@@ -725,7 +725,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             var custPaymentEntities = custPaymentDtos.Select(cp => CustomerPayment.Rehydrate(
                 cp.Id, cp.TenantId, cp.SaleId, cp.Amount, cp.PaymentMode, cp.PaymentDate, cp.ReceivedBy, cp.CreatedAt,
-                cp.DeviceId, cp.OperationId
+                cp.DeviceId, cp.OperationId, cp.IdempotencyKey
             )).ToList();
             await _db.Set<CustomerPayment>().AddRangeAsync(custPaymentEntities, ct);
             counts["customer_payments"] = custPaymentEntities.Count;

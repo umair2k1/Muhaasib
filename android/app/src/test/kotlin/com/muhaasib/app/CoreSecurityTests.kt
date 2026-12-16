@@ -255,6 +255,47 @@ class CoreSecurityTests {
         }
         assertTrue(restartedVault.retryPendingDurableClear())
         assertNull(vault.snapshot()["session_v1"])
+
+        // Canonical endpoint key folds default port / trailing slash / host case while preserving scheme, port, and path
+        assertEquals(
+            SessionVault.canonicalEndpointKey("https://shop.example/"),
+            SessionVault.canonicalEndpointKey("HTTPS://SHOP.EXAMPLE:443"),
+        )
+        assertNotEquals(
+            SessionVault.canonicalEndpointKey("https://shop.example/"),
+            SessionVault.canonicalEndpointKey("https://shop.example:8443/"),
+        )
+        assertNotEquals(
+            SessionVault.canonicalEndpointKey("https://shop.example/store-a/"),
+            SessionVault.canonicalEndpointKey("https://shop.example/store-b/"),
+        )
+
+        // saveRefreshedSessionWithOutcomeIfGeneration writes synchronously via putStringSync, and if write fails,
+        // clears/fences the session rather than keeping a rotated old refresh token alive across restarts.
+        val gen4 = restartedVault.saveNewSession(updatedAllowed.copy(userId = "u-4", accessToken = "d-user", refreshToken = "t1.r-old"))!!
+        val syncWritesBeforeRefresh = vault.syncWriteCount
+        assertEquals(
+            SessionVault.RefreshSaveOutcome.SAVED,
+            restartedVault.saveRefreshedSessionWithOutcomeIfGeneration(gen4, updatedAllowed.copy(userId = "u-4", accessToken = "d-user-2", refreshToken = "t1.r-new")),
+        )
+        assertTrue("Refresh save must persist synchronously via putStringSync", vault.syncWriteCount > syncWritesBeforeRefresh)
+        assertEquals("t1.r-new", SessionVault(vault).getSession()?.refreshToken)
+
+        vault.mutateMemoryBeforeFailedRemove = false
+        vault.failWrites = true
+        vault.failRemoves = true
+        try {
+            assertEquals(
+                SessionVault.RefreshSaveOutcome.PERSISTENCE_FAILED,
+                restartedVault.saveRefreshedSessionWithOutcomeIfGeneration(gen4, updatedAllowed.copy(userId = "u-4", accessToken = "d-user-3", refreshToken = "t1.r-lost")),
+            )
+            assertNull(restartedVault.getSession())
+            assertTrue(restartedVault.currentGeneration() > gen4)
+        } finally {
+            vault.failWrites = false
+            vault.failRemoves = false
+            vault.mutateMemoryBeforeFailedRemove = true
+        }
     }
 
     @Test

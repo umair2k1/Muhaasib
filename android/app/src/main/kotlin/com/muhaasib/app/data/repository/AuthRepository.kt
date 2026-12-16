@@ -109,16 +109,27 @@ class AuthRepository @Inject constructor(
 
                 val savedGeneration = cacheCoordinator.withCacheLock {
                     if (currentServerUrl() != SessionVault.normalizeBaseUrl(requestServerUrl)) {
-                        return@withCacheLock null
+                        return@withCacheLock -1L
                     }
                     database.clearAllCachedData()
-                    sessionVault.saveNewSession(stored, expectedServerUrl = requestServerUrl)
-                } ?: return@withContext AppResult.Failure(
-                    ApiError(
-                        code = "server_url_changed",
-                        message = "Server URL changed while sign-in was in progress.",
-                    ),
-                )
+                    sessionVault.saveNewSession(stored, expectedServerUrl = requestServerUrl) ?: -2L
+                }
+                if (savedGeneration == -1L) {
+                    return@withContext AppResult.Failure(
+                        ApiError(
+                            code = "server_url_changed",
+                            message = "Server URL changed while sign-in was in progress.",
+                        ),
+                    )
+                }
+                if (savedGeneration < 0L) {
+                    return@withContext AppResult.Failure(
+                        ApiError(
+                            code = "local_credential_save_failed",
+                            message = "Could not securely store sign-in credentials on this device.",
+                        ),
+                    )
+                }
 
                 syncBranchesInternal(expectedGeneration = savedGeneration)
                 val (postGen, postSession) = sessionVault.snapshotWithGeneration()
@@ -293,34 +304,48 @@ class AuthRepository @Inject constructor(
         clearLocalStateInternal(expectedGeneration)
     }
 
-    private suspend fun clearLocalStateInternal(expectedGeneration: Long?): AppResult<Unit> {
-        val cleared = if (expectedGeneration != null) {
-            sessionVault.clearSessionIfGeneration(expectedGeneration) || sessionVault.getSession() == null
-        } else {
-            sessionVault.clearSession() || sessionVault.getSession() == null
+    private suspend fun clearLocalStateInternal(expectedGeneration: Long?): AppResult<Unit> =
+        cacheCoordinator.withCacheLock {
+            val outcome = if (expectedGeneration != null) {
+                sessionVault.clearSessionWithOutcomeIfGeneration(expectedGeneration)
+            } else {
+                sessionVault.clearSessionWithOutcome()
+            }
+            when (outcome) {
+                SessionVault.ClearSessionOutcome.PERSISTENCE_FAILED -> {
+                    val err = ApiError(
+                        code = "local_signout_failed",
+                        message = "Could not securely clear saved device credentials. Please try signing out again.",
+                    )
+                    _pendingCleanupError.value = err
+                    AppResult.Failure(err)
+                }
+                SessionVault.ClearSessionOutcome.GENERATION_MISMATCH -> {
+                    // A replacement session has taken over; do not publish a sign-out error or wipe its cache.
+                    if (sessionVault.getSession() != null) {
+                        AppResult.Success(Unit)
+                    } else {
+                        finalizeSignedOutCleanupLocked()
+                    }
+                }
+                SessionVault.ClearSessionOutcome.CLEARED,
+                SessionVault.ClearSessionOutcome.ALREADY_SIGNED_OUT -> finalizeSignedOutCleanupLocked()
+            }
         }
-        if (!cleared) {
-            val err = ApiError(
-                code = "local_signout_failed",
-                message = "Could not securely clear saved device credentials. Please try signing out again.",
-            )
-            _pendingCleanupError.value = err
-            return AppResult.Failure(err)
-        }
-        return finalizeSignedOutCleanup()
-    }
 
     suspend fun purgeCacheIfSignedOut(): AppResult<Unit> = withContext(ioDispatcher) {
-        if (sessionVault.getSession() != null) {
-            _pendingCleanupError.value = null
-            return@withContext AppResult.Success(Unit)
+        cacheCoordinator.withCacheLock {
+            if (sessionVault.getSession() != null) {
+                _pendingCleanupError.value = null
+                return@withCacheLock AppResult.Success(Unit)
+            }
+            finalizeSignedOutCleanupLocked()
         }
-        finalizeSignedOutCleanup()
     }
 
-    private suspend fun finalizeSignedOutCleanup(): AppResult<Unit> {
+    private suspend fun finalizeSignedOutCleanupLocked(): AppResult<Unit> {
         val credentialsCleared = sessionVault.retryPendingDurableClear()
-        val cacheResult = purgeCacheSafelyLocked()
+        val cacheResult = purgeCacheUnsafeLocked()
         if (sessionVault.getSession() != null) {
             _pendingCleanupError.value = null
             return AppResult.Success(Unit)
@@ -337,12 +362,12 @@ class AuthRepository @Inject constructor(
         return if (err == null) AppResult.Success(Unit) else AppResult.Failure(err)
     }
 
-    private suspend fun purgeCacheSafelyLocked(): AppResult<Unit> = cacheCoordinator.withCacheLock {
+    private suspend fun purgeCacheUnsafeLocked(): AppResult<Unit> {
         if (sessionVault.getSession() != null) {
-            return@withCacheLock AppResult.Success(Unit)
+            return AppResult.Success(Unit)
         }
         sessionVault.setPendingCachePurge(true)
-        try {
+        return try {
             database.clearAllCachedData()
             sessionVault.setPendingCachePurge(false)
             AppResult.Success(Unit)

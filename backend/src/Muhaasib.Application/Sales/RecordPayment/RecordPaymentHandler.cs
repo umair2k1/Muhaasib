@@ -63,13 +63,16 @@ public class RecordPaymentHandler : IRequestHandler<RecordPaymentCommand, Record
 
         var paymentDate = _clock.BusinessDate;
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
+        var idempotencyKey = RequestAttribution.Normalize(request.IdempotencyKey);
         var operationId = RequestAttribution.Normalize(
             RequestAttribution.ResolveOperationId(_operationContext, _clientContext) ?? request.IdempotencyKey);
-        if (operationId is not null)
+        if (operationId is not null || idempotencyKey is not null)
         {
             var alreadyRecorded = await _db.Set<CustomerPayment>()
                 .AsNoTracking()
-                .AnyAsync(p => p.SaleId == sale.Id && p.OperationId == operationId, ct);
+                .AnyAsync(p => p.SaleId == sale.Id && (
+                    (operationId != null && p.OperationId == operationId) ||
+                    (idempotencyKey != null && p.ReceivedBy == _scope.UserId && p.IdempotencyKey == idempotencyKey)), ct);
             if (alreadyRecorded)
             {
                 throw new DomainValidationException(
@@ -86,7 +89,8 @@ public class RecordPaymentHandler : IRequestHandler<RecordPaymentCommand, Record
             _scope.UserId,
             _clock.UtcNow,
             deviceId,
-            operationId);
+            operationId,
+            idempotencyKey);
 
         await _db.Set<CustomerPayment>().AddAsync(payment, ct);
 

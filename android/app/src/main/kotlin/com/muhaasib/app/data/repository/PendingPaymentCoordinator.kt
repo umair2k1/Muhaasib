@@ -40,6 +40,7 @@ sealed interface AttemptAcquisition {
     data class OriginalBranchUnavailable(val branchId: String) : AttemptAcquisition
     data object PersistenceFailed : AttemptAcquisition
     data object BranchRequired : AttemptAcquisition
+    data object SessionRetired : AttemptAcquisition
 
     fun toBlockingApiError(): ApiError? = when (this) {
         is Acquired -> null
@@ -66,6 +67,10 @@ sealed interface AttemptAcquisition {
         BranchRequired -> ApiError(
             code = "branch_context_required",
             message = "Select an active branch before recording a payment.",
+        )
+        SessionRetired -> ApiError(
+            code = "session_retired",
+            message = "Session changed while preparing payment. Please try again.",
         )
     }
 }
@@ -127,6 +132,16 @@ private data class PersistedPendingPaymentRecord(
     val submissionRevision: Long = 1L,
 )
 
+@Serializable
+private data class PersistedSettledPaymentTombstone(
+    val serverBaseUrl: String,
+    val tenantId: String,
+    val userId: String,
+    val saleId: String,
+    val idempotencyKey: String,
+    val submissionRevision: Long = 1L,
+)
+
 private data class PendingPaymentSlot(
     val serverBaseUrl: String,
     val tenantId: String,
@@ -173,6 +188,15 @@ private data class PendingPaymentSlot(
         idempotencyKey = idempotencyKey,
         createdAtEpochMs = createdAtEpochMs,
         createdAtElapsedMs = createdAtElapsedMs,
+        submissionRevision = submissionRevision,
+    )
+
+    fun toTombstone(): PersistedSettledPaymentTombstone = PersistedSettledPaymentTombstone(
+        serverBaseUrl = serverBaseUrl,
+        tenantId = tenantId,
+        userId = userId,
+        saleId = saleId,
+        idempotencyKey = idempotencyKey,
         submissionRevision = submissionRevision,
     )
 }
@@ -234,14 +258,16 @@ class PendingPaymentCoordinator @Inject constructor(
     }
 
     suspend fun acquireAttemptOffMain(
+        expectedGeneration: Long,
         saleId: String,
         canonicalAmount: BigDecimal,
         paymentMode: String,
     ): AttemptAcquisition = withContext(ioDispatcher) {
-        acquireAttempt(saleId, canonicalAmount, paymentMode)
+        acquireAttempt(expectedGeneration, saleId, canonicalAmount, paymentMode)
     }
 
     fun acquireAttempt(
+        expectedGeneration: Long,
         saleId: String,
         canonicalAmount: BigDecimal,
         paymentMode: String,
@@ -251,6 +277,10 @@ class PendingPaymentCoordinator @Inject constructor(
         val canonicalText = canonicalAmount.toPlainString()
         synchronized(lock) {
             val (gen, session) = syncSessionStateLocked(nowEpoch, nowElapsed)
+            if (expectedGeneration <= 0L || gen != expectedGeneration || session == null) {
+                publishLocked(nowEpoch, nowElapsed)
+                return AttemptAcquisition.SessionRetired
+            }
             flushSettledPendingSlotsLocked(session)
             val existing = slots[saleId]
             if (existing != null) {
@@ -271,7 +301,7 @@ class PendingPaymentCoordinator @Inject constructor(
                     publishLocked(nowEpoch, nowElapsed)
                     return AttemptAcquisition.UnreconciledAttemptExists(existing.toDraft(nowEpoch, nowElapsed))
                 }
-                if (session == null || (!session.allBranches && existing.branchId !in session.branchIds)) {
+                if (!session.allBranches && existing.branchId !in session.branchIds) {
                     publishLocked(nowEpoch, nowElapsed)
                     return AttemptAcquisition.OriginalBranchUnavailable(existing.branchId)
                 }
@@ -301,10 +331,6 @@ class PendingPaymentCoordinator @Inject constructor(
                 )
             }
 
-            if (session == null) {
-                publishLocked(nowEpoch, nowElapsed)
-                return AttemptAcquisition.BranchRequired
-            }
             val activeBranch = session.activeBranchId?.trim()?.takeIf { it.isNotEmpty() }
             if (activeBranch == null) {
                 publishLocked(nowEpoch, nowElapsed)
@@ -351,11 +377,15 @@ class PendingPaymentCoordinator @Inject constructor(
         }
     }
 
-    fun beginReconciliation(saleId: String): ReconciliationStartResult {
+    fun beginReconciliation(expectedGeneration: Long, saleId: String): ReconciliationStartResult {
         val nowEpoch = clock.nowEpochMs()
         val nowElapsed = clock.elapsedRealtimeMs()
         synchronized(lock) {
-            val (gen, _) = syncSessionStateLocked(nowEpoch, nowElapsed)
+            val (gen, session) = syncSessionStateLocked(nowEpoch, nowElapsed)
+            if (expectedGeneration <= 0L || gen != expectedGeneration || session == null) {
+                return ReconciliationStartResult.NotFound
+            }
+            flushSettledPendingSlotsLocked(session)
             val slot = slots[saleId]?.takeUnless { it.isSettledPendingFlush } ?: return ReconciliationStartResult.NotFound
             if (slot.inFlight) {
                 publishLocked(nowEpoch, nowElapsed)
@@ -525,20 +555,38 @@ class PendingPaymentCoordinator @Inject constructor(
             initializedForSession = session
             if (session != null) {
                 val targetServer = normalizedSessionServer(session)
+                val settledTombstones = readPersistedTombstonesLocked()
+                    .filter { rec ->
+                        matchesAccount(
+                            rec.serverBaseUrl,
+                            rec.tenantId,
+                            rec.userId,
+                            targetServer,
+                            session.tenantId,
+                            session.userId,
+                        )
+                    }
+                    .associateBy { it.saleId to it.idempotencyKey }
                 readPersistedRecordsLocked()
                     .filter { rec ->
-                        rec.serverBaseUrl == targetServer &&
-                            rec.tenantId == session.tenantId &&
-                            rec.userId == session.userId
+                        matchesAccount(
+                            rec.serverBaseUrl,
+                            rec.tenantId,
+                            rec.userId,
+                            targetServer,
+                            session.tenantId,
+                            session.userId,
+                        )
                     }
                     .forEach { rec ->
                         val parsedAmount = runCatching { BigDecimal(rec.amountText) }.getOrNull()
                         if (parsedAmount != null && parsedAmount > BigDecimal.ZERO) {
+                            val isSettled = settledTombstones.containsKey(rec.saleId to rec.idempotencyKey)
                             // Keep monotonic elapsed origin across same-boot process restarts; if device rebooted
                             // (nowElapsedMs < savedElapsed), fall back cleanly to wall-clock createdAtEpochMs.
                             val restoredElapsedMs = rec.createdAtElapsedMs?.takeIf { nowElapsedMs >= it }
                             slots[rec.saleId] = PendingPaymentSlot(
-                                serverBaseUrl = rec.serverBaseUrl,
+                                serverBaseUrl = targetServer,
                                 tenantId = rec.tenantId,
                                 userId = rec.userId,
                                 saleId = rec.saleId,
@@ -551,7 +599,8 @@ class PendingPaymentCoordinator @Inject constructor(
                                 createdAtElapsedMs = restoredElapsedMs,
                                 submissionRevision = rec.submissionRevision.coerceAtLeast(1L),
                                 activeSubmissionToken = null,
-                                wasUncertain = true,
+                                wasUncertain = !isSettled,
+                                isSettledPendingFlush = isSettled,
                             )
                         }
                     }
@@ -567,13 +616,25 @@ class PendingPaymentCoordinator @Inject constructor(
             .getOrDefault(emptyList())
     }
 
+    private fun readPersistedTombstonesLocked(): List<PersistedSettledPaymentTombstone> {
+        val raw = vault.getString(KEY_SETTLED_PAYMENT_TOMBSTONES) ?: return emptyList()
+        return runCatching { json.decodeFromString<List<PersistedSettledPaymentTombstone>>(raw) }
+            .getOrDefault(emptyList())
+    }
+
     private fun flushSettledPendingSlotsLocked(session: StoredSession?): Boolean {
-        val hasSettled = slots.values.any { it.isSettledPendingFlush }
-        if (!hasSettled) return true
+        val settledSlots = slots.values.filter { it.isSettledPendingFlush }
+        val target = session ?: initializedForSession
+        if (settledSlots.isEmpty()) {
+            clearSettledTombstonesForAccountLocked(target)
+            return true
+        }
         return if (persistSlotsForSessionLocked(session)) {
+            clearSettledTombstonesForAccountLocked(target)
             slots.entries.removeAll { it.value.isSettledPendingFlush }
             true
         } else {
+            persistSettledTombstonesLocked(target, settledSlots)
             false
         }
     }
@@ -582,9 +643,7 @@ class PendingPaymentCoordinator @Inject constructor(
         val target = session ?: initializedForSession ?: return false
         val targetServer = normalizedSessionServer(target)
         val preservedOthers = readPersistedRecordsLocked().filterNot { rec ->
-            rec.serverBaseUrl == targetServer &&
-                rec.tenantId == target.tenantId &&
-                rec.userId == target.userId
+            matchesAccount(rec.serverBaseUrl, rec.tenantId, rec.userId, targetServer, target.tenantId, target.userId)
         }
         val activeRecords = slots.values
             .filterNot { it.isSettledPendingFlush }
@@ -597,8 +656,51 @@ class PendingPaymentCoordinator @Inject constructor(
         }
     }
 
+    private fun persistSettledTombstonesLocked(
+        target: StoredSession?,
+        settledSlots: List<PendingPaymentSlot>,
+    ): Boolean {
+        if (target == null) return false
+        val targetServer = normalizedSessionServer(target)
+        val preservedOthers = readPersistedTombstonesLocked().filterNot { rec ->
+            matchesAccount(rec.serverBaseUrl, rec.tenantId, rec.userId, targetServer, target.tenantId, target.userId)
+        }
+        val combined = preservedOthers + settledSlots.map { it.toTombstone() }
+        return vault.putStringSync(KEY_SETTLED_PAYMENT_TOMBSTONES, json.encodeToString(combined))
+    }
+
+    private fun clearSettledTombstonesForAccountLocked(target: StoredSession?) {
+        if (target == null) return
+        val raw = vault.getString(KEY_SETTLED_PAYMENT_TOMBSTONES) ?: return
+        val existing = runCatching { json.decodeFromString<List<PersistedSettledPaymentTombstone>>(raw) }
+            .getOrDefault(emptyList())
+        val targetServer = normalizedSessionServer(target)
+        val remaining = existing.filterNot { rec ->
+            matchesAccount(rec.serverBaseUrl, rec.tenantId, rec.userId, targetServer, target.tenantId, target.userId)
+        }
+        if (existing.isNotEmpty() && remaining.size == existing.size) return
+        if (remaining.isEmpty()) {
+            vault.remove(KEY_SETTLED_PAYMENT_TOMBSTONES) ||
+                vault.putStringSync(KEY_SETTLED_PAYMENT_TOMBSTONES, "[]")
+        } else {
+            vault.putStringSync(KEY_SETTLED_PAYMENT_TOMBSTONES, json.encodeToString(remaining))
+        }
+    }
+
+    private fun matchesAccount(
+        recordServer: String,
+        recordTenantId: String,
+        recordUserId: String,
+        targetCanonicalServer: String,
+        targetTenantId: String,
+        targetUserId: String,
+    ): Boolean =
+        recordTenantId == targetTenantId &&
+            recordUserId == targetUserId &&
+            SessionVault.canonicalEndpointKey(recordServer) == targetCanonicalServer
+
     private fun normalizedSessionServer(session: StoredSession): String =
-        SessionVault.normalizeBaseUrl(session.serverBaseUrl.ifBlank { sessionVault.getServerBaseUrl() })
+        SessionVault.canonicalEndpointKey(session.serverBaseUrl.ifBlank { sessionVault.getServerBaseUrl() })
 
     private fun publishLocked(
         nowEpochMs: Long = clock.nowEpochMs(),
@@ -610,6 +712,7 @@ class PendingPaymentCoordinator @Inject constructor(
 
     companion object {
         private const val KEY_PENDING_PAYMENTS = "pending_payments_v1"
+        private const val KEY_SETTLED_PAYMENT_TOMBSTONES = "pending_settled_payment_tombstones_v1"
 
         /**
          * Strictly shorter than backend IdempotencyKeyPurgeJob's 7-day retention window so Android

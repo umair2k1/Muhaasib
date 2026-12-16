@@ -188,12 +188,16 @@ public class IdempotencyStore : IIdempotencyStore
         ", ct);
     }
 
-    public async Task<PaymentReconcileFenceResult> ReconcileOrAbortPaymentAsync(Guid saleId, string key, CancellationToken ct)
+    public async Task<PaymentReconcileFenceResult> ReconcileOrAbortPaymentAsync(
+        Guid saleId,
+        string key,
+        CancellationToken ct,
+        string? operationId = null)
     {
         var tenantId = _scope.TenantId;
         var userId = _scope.UserId;
         var scope = $"sales.payment:{saleId}";
-        var normalizedOperationId = RequestAttribution.Normalize(key);
+        var normalizedOperationId = RequestAttribution.Normalize(operationId ?? key);
 
         var rows = await _db.Database.ExecuteSqlInterpolatedAsync($@"
             INSERT INTO idempotency_keys (tenant_id, user_id, key, endpoint, request_hash, response_status, response_body, operation_id)
@@ -217,14 +221,14 @@ public class IdempotencyStore : IIdempotencyStore
 
         if (string.Equals(existing.RequestHash, AbortedMarkerHash, StringComparison.Ordinal))
         {
-            return new PaymentReconcileFenceResult(PaymentReconcileFenceOutcome.AbortedNotRecorded, null);
+            return new PaymentReconcileFenceResult(PaymentReconcileFenceOutcome.AbortedNotRecorded, null, existing.OperationId);
         }
 
         if (existing.ResponseBodyJson is null)
         {
-            return new PaymentReconcileFenceResult(PaymentReconcileFenceOutcome.InProgress, null);
+            return new PaymentReconcileFenceResult(PaymentReconcileFenceOutcome.InProgress, null, existing.OperationId);
         }
 
-        return new PaymentReconcileFenceResult(PaymentReconcileFenceOutcome.AlreadyCommitted, existing.ResponseBodyJson);
+        return new PaymentReconcileFenceResult(PaymentReconcileFenceOutcome.AlreadyCommitted, existing.ResponseBodyJson, existing.OperationId);
     }
 }

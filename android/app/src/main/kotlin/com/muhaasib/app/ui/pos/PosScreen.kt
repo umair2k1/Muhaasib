@@ -84,20 +84,22 @@ fun PosScreen(
     )
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val isCompactHeight = maxHeight < 560.dp
-        val containerModifier = if (isCompactHeight) {
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(12.dp)
+        val catalogueMaxHeight = if (maxHeight < 560.dp) {
+            180.dp
         } else {
-            Modifier
-                .fillMaxSize()
-                .padding(12.dp)
+            (maxHeight * 0.42f).coerceIn(180.dp, 360.dp)
+        }
+        val catalogueMinHeight = if (state.cachedCatalogue.isNotEmpty() || state.liveSearchResults.isNotEmpty()) {
+            120.dp
+        } else {
+            0.dp
         }
 
         Column(
-            modifier = containerModifier,
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             SyncFreshnessBar(
@@ -154,13 +156,9 @@ fun PosScreen(
             }
 
             LazyColumn(
-                modifier = if (isCompactHeight) {
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 180.dp)
-                } else {
-                    Modifier.weight(1f)
-                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = catalogueMinHeight, max = catalogueMaxHeight),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
             if (state.liveSearchResults.isNotEmpty()) {

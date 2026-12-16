@@ -43,7 +43,10 @@ public enum PaymentReconcileFenceOutcome
     InProgress
 }
 
-public sealed record PaymentReconcileFenceResult(PaymentReconcileFenceOutcome Outcome, string? ResponseJson);
+public sealed record PaymentReconcileFenceResult(
+    PaymentReconcileFenceOutcome Outcome,
+    string? ResponseJson,
+    string? OperationId = null);
 
 public interface IIdempotencyStore
 {
@@ -57,5 +60,9 @@ public interface IIdempotencyStore
         string? operationId = null,
         IReadOnlyList<string>? alternateRequestHashes = null);
     Task CompleteAsync(string key, string scope, string responseJson, CancellationToken ct);
-    Task<PaymentReconcileFenceResult> ReconcileOrAbortPaymentAsync(Guid saleId, string key, CancellationToken ct);
+    Task<PaymentReconcileFenceResult> ReconcileOrAbortPaymentAsync(
+        Guid saleId,
+        string key,
+        CancellationToken ct,
+        string? operationId = null);
 }

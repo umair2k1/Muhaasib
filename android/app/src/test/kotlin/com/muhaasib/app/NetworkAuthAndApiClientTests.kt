@@ -843,6 +843,26 @@ class NetworkAuthAndApiClientTests {
             val expGen = sessionVault.saveNewSession(
                 StoredSession("a-exp", "t1.rexp", "2026-12-16T12:00:00Z", "u-1", "Owner", "t-1", true, listOf("b-1"), listOf(), true, "dev", "b-1"),
             )!!
+            db.productDao().replaceAllWithSync(
+                listOf(
+                    ProductCacheEntity(
+                        id = "p-exp-cleanup",
+                        name = "Expiry Cleanup Item",
+                        category = "Cat",
+                        sellPrice = BigDecimal("100.00"),
+                        purchasePrice = BigDecimal("50.00"),
+                        gstRate = BigDecimal.ZERO,
+                        isTaxable = false,
+                        hsnCode = null,
+                        description = null,
+                        isActive = true,
+                        lastSyncedAtEpochMs = clock.nowEpochMs(),
+                    ),
+                ),
+                clock.nowEpochMs(),
+                db.syncMetadataDao(),
+            )
+            assertEquals(1, db.productDao().observeProducts("").first().size)
             vault.failRemoves = true
             server.enqueue(MockResponse().setResponseCode(401))
             server.enqueue(MockResponse().setResponseCode(401).setBody("""{"code":"device_revoked","title":"Device revoked"}"""))
@@ -862,6 +882,7 @@ class NetworkAuthAndApiClientTests {
             assertTrue(credPending is AppResult.Failure)
             assertEquals("local_credential_clear_failed", (credPending as AppResult.Failure).error.code)
             assertEquals("local_credential_clear_failed", authRepoForLogoutFailure.pendingCleanupError.value?.code)
+            assertTrue("Room cache must still be purged even when credential removal fails", db.productDao().observeProducts("").first().isEmpty())
 
             vault.failRemoves = false
             assertTrue(authRepoForLogoutFailure.purgeCacheIfSignedOut() is AppResult.Success)
@@ -902,6 +923,7 @@ class NetworkAuthAndApiClientTests {
 
         // 4. Cache-purge failure after successful credential removal returns local_cache_purge_failed without crashing
         // and leaves pending_cache_purge retryable via purgeCacheIfSignedOut().
+        var failSimulatedClear = true
         val throwingClearDb = object : MuhaasibDatabase() {
             override fun branchDao(): BranchDao = db.branchDao()
             override fun productDao() = db.productDao()
@@ -913,7 +935,10 @@ class NetworkAuthAndApiClientTests {
             override fun createInvalidationTracker() = db.invalidationTracker
             override fun clearAllTables() = db.clearAllTables()
             override suspend fun clearAllCachedData() {
-                throw java.io.IOException("Simulated cache delete failure")
+                if (failSimulatedClear) {
+                    throw java.io.IOException("Simulated cache delete failure")
+                }
+                db.clearAllCachedData()
             }
         }
         val cacheBrokenAuthRepo = AuthRepository(
@@ -958,10 +983,133 @@ class NetworkAuthAndApiClientTests {
         assertTrue(sessionVault.hasPendingCachePurge())
         assertEquals("Seeded row must survive failed cache purge", 1, db.productDao().observeProducts("").first().size)
         takeRequestOrFail(server, "logout with cache purge error")
-        assertTrue(authRepoForLogoutFailure.purgeCacheIfSignedOut() is AppResult.Success)
-        assertNull(authRepoForLogoutFailure.pendingCleanupError.value)
+        failSimulatedClear = false
+        assertTrue(cacheBrokenAuthRepo.purgeCacheIfSignedOut() is AppResult.Success)
+        assertNull(cacheBrokenAuthRepo.pendingCleanupError.value)
         assertFalse(sessionVault.hasPendingCachePurge())
         assertTrue("Retried cache purge must delete seeded Room data", db.productDao().observeProducts("").first().isEmpty())
+
+        // 5. Replacement session saved before logout reaches clearLocalStateInternal must NOT be wiped or trigger local_signout_failed
+        withContext(Dispatchers.Default) {
+        sessionVault.saveNewSession(
+            StoredSession("a-old", "t1.rold", "2026-12-16T12:00:00Z", "u-old", "OldUser", "t-1", true, listOf("b-1"), listOf(), true, "dev", "b-1"),
+        )!!
+        val pauseLogoutEntered = CompletableDeferred<Unit>()
+        val resumePausedLogout = CompletableDeferred<Unit>()
+        authRepoForLogoutFailure.beforeLocalClearInSignOut = {
+            pauseLogoutEntered.complete(Unit)
+            runBlocking { resumePausedLogout.await() }
+        }
+        server.enqueue(MockResponse().setResponseCode(204))
+        val replacementLogoutJob = async { authRepoForLogoutFailure.logout() }
+        try {
+            withTimeout(5_000) { pauseLogoutEntered.await() }
+            sessionVault.saveNewSession(
+                StoredSession("a-new", "t1.rnew", "2026-12-16T12:00:00Z", "u-new", "NewUser", "t-1", true, listOf("b-1"), listOf(), true, "dev", "b-1"),
+            )!!
+            db.productDao().replaceAllWithSync(
+                listOf(
+                    ProductCacheEntity(
+                        id = "p-replacement",
+                        name = "Replacement Session Item",
+                        category = "Cat",
+                        sellPrice = BigDecimal("100.00"),
+                        purchasePrice = BigDecimal("50.00"),
+                        gstRate = BigDecimal.ZERO,
+                        isTaxable = false,
+                        hsnCode = null,
+                        description = null,
+                        isActive = true,
+                        lastSyncedAtEpochMs = clock.nowEpochMs(),
+                    ),
+                ),
+                clock.nowEpochMs(),
+                db.syncMetadataDao(),
+            )
+        } finally {
+            authRepoForLogoutFailure.beforeLocalClearInSignOut = null
+            resumePausedLogout.complete(Unit)
+        }
+        val replacementLogoutRes = withTimeout(5_000) { replacementLogoutJob.await() }
+        assertTrue(replacementLogoutRes is AppResult.Success)
+        assertNull(authRepoForLogoutFailure.pendingCleanupError.value)
+        assertEquals("u-new", sessionVault.getSession()?.userId)
+        assertEquals(1, db.productDao().observeProducts("").first().size)
+        takeRequestOrFail(server, "logout superseded by replacement session")
+        sessionVault.clearSession()
+        db.clearAllCachedData()
+
+        // 6. Overlapping Retry Cleanup calls serialize status publication so an earlier failure cannot overwrite a newer success
+        val firstClearEntered = CompletableDeferred<Unit>()
+        val releaseFirstClear = CompletableDeferred<Unit>()
+        var failNextClearAttempt = true
+        val serializedClearDb = object : MuhaasibDatabase() {
+            override fun branchDao(): BranchDao = db.branchDao()
+            override fun productDao() = db.productDao()
+            override fun inventoryDao() = db.inventoryDao()
+            override fun customerDao(): CustomerDao = db.customerDao()
+            override fun saleDao() = db.saleDao()
+            override fun syncMetadataDao(): SyncMetadataDao = db.syncMetadataDao()
+            override fun createOpenHelper(config: androidx.room.DatabaseConfiguration) = db.openHelper
+            override fun createInvalidationTracker() = db.invalidationTracker
+            override fun clearAllTables() = db.clearAllTables()
+            override suspend fun clearAllCachedData() {
+                if (failNextClearAttempt) {
+                    firstClearEntered.complete(Unit)
+                    releaseFirstClear.await()
+                    throw java.io.IOException("First retry failed")
+                }
+                db.clearAllCachedData()
+            }
+        }
+        val overlapAuthRepo = AuthRepository(
+            apiProvider,
+            sessionVault,
+            DeviceIdentityProvider(sessionVault),
+            db.branchDao(),
+            db.syncMetadataDao(),
+            serializedClearDb,
+            clock,
+            cacheCoordinator,
+        )
+        val firstRetry = async { overlapAuthRepo.purgeCacheIfSignedOut() }
+        withTimeout(5_000) { firstClearEntered.await() }
+        failNextClearAttempt = false
+        val secondRetry = async { overlapAuthRepo.purgeCacheIfSignedOut() }
+        releaseFirstClear.complete(Unit)
+        assertTrue(firstRetry.await() is AppResult.Failure)
+        assertTrue(secondRetry.await() is AppResult.Success)
+        assertNull("Newer succeeding cleanup must remain final pendingCleanupError", overlapAuthRepo.pendingCleanupError.value)
+
+        // 7. Failed durable write on 401 token refresh fences & clears session instead of leaving rotated old token active
+        val refreshFailEvents = MutableStateFlow<List<SessionExpiredEvent>>(emptyList())
+        val refreshFailJob = launch { sessionEventBus.sessionExpiredEvents.collect { ev -> refreshFailEvents.value = refreshFailEvents.value + ev } }
+        try {
+            val genPersistFail = sessionVault.saveNewSession(
+                StoredSession("a-rfail", "t1.r-rotated-old", "2026-12-16T12:00:00Z", "u-1", "Owner", "t-1", true, listOf("b-1"), listOf(), true, "dev", "b-1"),
+            )!!
+            server.enqueue(MockResponse().setResponseCode(401))
+            server.enqueue(
+                MockResponse().setResponseCode(200).setBody(
+                    """{"accessToken":"a-new","refreshToken":"t1.r-new","expiresAt":"2026-12-16T13:00:00Z","userId":"u-1","displayName":"Owner","tenantId":"t-1","allBranches":true,"branchIds":["b-1"],"permissions":[],"isOwner":true,"deviceId":"dev"}""",
+                ),
+            )
+            vault.failWrites = true
+            val res = CatalogueAndInventoryRepository(apiProvider, db.productDao(), db.inventoryDao(), db.syncMetadataDao(), clock, cacheCoordinator)
+                .syncProducts()
+            assertTrue(res is AppResult.Failure)
+            assertNull("Session must clear immediately when refreshed credential cannot persist", sessionVault.getSession())
+            val expired = withTimeout(5_000) { refreshFailEvents.first { it.any { ev -> ev.generation == genPersistFail } } }
+            assertTrue(expired.any { it.generation == genPersistFail })
+            assertTrue(takeRequestOrFail(server, "401 triggering unpersistable refresh").path!!.startsWith("/api/products"))
+            assertEquals("/api/auth/refresh", takeRequestOrFail(server, "refresh rotation before persistence failure").path)
+        } finally {
+            vault.failWrites = false
+            vault.failRemoves = false
+            sessionVault.clearSession()
+            refreshFailJob.cancel()
+        }
+        }
 
         // Generation-bound dispatch rejects stale expectedGeneration BEFORE attaching successor credentials
         val genUser1 = sessionVault.saveNewSession(

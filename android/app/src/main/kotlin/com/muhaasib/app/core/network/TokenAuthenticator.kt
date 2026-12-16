@@ -239,8 +239,18 @@ class TokenAuthenticator @Inject constructor(
                     activeBranchId = null,
                     serverBaseUrl = current.serverBaseUrl,
                 )
-                if (persistSession && !sessionVault.saveRefreshedSessionIfGeneration(capturedGeneration, updated)) {
-                    return null
+                if (persistSession) {
+                    when (sessionVault.saveRefreshedSessionWithOutcomeIfGeneration(capturedGeneration, updated)) {
+                        SessionVault.RefreshSaveOutcome.SAVED -> Unit
+                        SessionVault.RefreshSaveOutcome.STALE_OR_MISMATCH -> return null
+                        SessionVault.RefreshSaveOutcome.PERSISTENCE_FAILED -> {
+                            sessionEventBus.notifyExpired(
+                                reason = "Could not securely store refreshed credentials. Please sign in again.",
+                                generation = capturedGeneration,
+                            )
+                            return null
+                        }
+                    }
                 }
                 updated
             }

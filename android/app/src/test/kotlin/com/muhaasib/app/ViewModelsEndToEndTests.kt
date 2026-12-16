@@ -1425,7 +1425,28 @@ class ViewModelsEndToEndTests {
             }
 
             // Cache-purge error on signed-out transition surfaces via SessionViewModel.signedOutCleanupError
-            // even after Settings ViewModel is disposed, and retryPendingCleanup() clears it when DB recovers.
+            // even after Settings ViewModel is disposed, and retryPendingCleanup() clears it when DB recovers
+            // while removing seeded Room rows.
+            db.productDao().replaceAllWithSync(
+                listOf(
+                    com.muhaasib.app.data.local.ProductCacheEntity(
+                        id = "p-vm-purge",
+                        name = "VM Cleanup Item",
+                        category = "Cat",
+                        sellPrice = BigDecimal("50.00"),
+                        purchasePrice = BigDecimal("25.00"),
+                        gstRate = BigDecimal.ZERO,
+                        isTaxable = false,
+                        hsnCode = null,
+                        description = null,
+                        isActive = true,
+                        lastSyncedAtEpochMs = clock.nowEpochMs(),
+                    ),
+                ),
+                clock.nowEpochMs(),
+                db.syncMetadataDao(),
+            )
+            assertEquals(1, db.productDao().observeProducts("").first().size)
             var failDbCacheClear = true
             val clearRetryDb = object : MuhaasibDatabase() {
                 override fun branchDao() = db.branchDao()
@@ -1456,10 +1477,12 @@ class ViewModelsEndToEndTests {
             cleanupSessionVm.signOut()
             val withCleanupErr = cleanupSessionVm.state.awaitState { it.session == null && it.signedOutCleanupError?.code == "local_cache_purge_failed" }
             assertEquals("local_cache_purge_failed", withCleanupErr.signedOutCleanupError?.code)
+            assertEquals("Seeded row must remain while purge fails", 1, db.productDao().observeProducts("").first().size)
             failDbCacheClear = false
             cleanupSessionVm.retryPendingCleanup()
             val afterCleanupRetry = cleanupSessionVm.state.awaitState { it.signedOutCleanupError == null }
             assertNull(afterCleanupRetry.signedOutCleanupError)
+            assertTrue("retryPendingCleanup must remove seeded Room rows", db.productDao().observeProducts("").first().isEmpty())
         } finally {
             Dispatchers.setMain(mainDispatcher)
             singleThreadMain.close()
@@ -1498,7 +1521,7 @@ class ViewModelsEndToEndTests {
         var detailGetEntered = CompletableDeferred<Unit>()
         var releaseDetailGet = CompletableDeferred<Unit>()
         val totalPaymentPosts = AtomicInteger(0)
-        val reconciledOpIds = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val reconciledCaptures = java.util.concurrent.CopyOnWriteArrayList<Pair<String?, String?>>()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path?.substringBefore('?')) {
                 "/api/customers" -> if (failNextCustomerSync) {
@@ -1525,9 +1548,9 @@ class ViewModelsEndToEndTests {
                 "/api/sales/s-1/payments/reconcile" -> {
                     val bodyText = request.body.readUtf8()
                     val obj = MuhaasibJson.instance.parseToJsonElement(bodyText) as kotlinx.serialization.json.JsonObject
-                    (obj["operationId"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.let {
-                        reconciledOpIds.add(it)
-                    }
+                    val reqOpId = (obj["operationId"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                    val reqIdemKey = (obj["idempotencyKey"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                    reconciledCaptures.add(reqOpId to reqIdemKey)
                     MockResponse().setResponseCode(200).setBody(
                         """{"status":"$reconcileStatus","sale":{"id":"s-1","invoiceNumber":"INV-S1","invoiceType":"TaxInvoice","saleDate":"2026-12-16T09:00:00+00:00","grandTotal":1000.00,"discount":0.00,"amountPaid":${BigDecimal("1000.00").subtract(saleDetailBalance)},"balance":$saleDetailBalance,"status":"Active","items":[],"payments":$salePaymentsJson,"branchId":"shop-1"}}""",
                     )
@@ -1664,7 +1687,7 @@ class ViewModelsEndToEndTests {
         assertEquals(false, ioConfirmedState.selectedAccount?.requiresBalanceRefresh)
 
         // Non-cancellation IOException inside SaleDao during confirmed Sales payment keeps payment confirmed,
-        // sets listRefreshError (cache_write_failed), clears isSyncing, and reloads sale detail!
+        // sets listRefreshError (cache_write_failed), clears isSyncing, and reloads sale detail (reflecting server GET balance 650.00 != POST 700.00)!
         val failingSaleDao = object : SaleDao by db.saleDao() {
             override suspend fun replaceForBranchWithSync(
                 branchId: String,
@@ -1680,13 +1703,16 @@ class ViewModelsEndToEndTests {
         ioSalesVm.uiState.awaitState { !it.isSyncing && it.error != null }
         ioSalesVm.openSaleDetail("s-1")
         ioSalesVm.uiState.awaitState { !it.isLoadingDetail && it.selectedSale?.id == "s-1" }
+        saleDetailBalance = BigDecimal("650.00")
         ioSalesVm.recordPayment("s-1", "50", "Cash")
         val ioSalesConfirmed = ioSalesVm.uiState.awaitState {
-            !it.isSubmittingPayment && !it.isSyncing && it.listRefreshError != null && it.lastPaymentSuccessSaleId == "s-1"
+            !it.isSubmittingPayment && !it.isSyncing && !it.isLoadingDetail && it.listRefreshError != null && it.lastPaymentSuccessSaleId == "s-1"
         }
         assertEquals("cache_write_failed", ioSalesConfirmed.listRefreshError?.code)
         assertFalse(ioSalesConfirmed.isSyncing)
         assertFalse(ioSalesConfirmed.isDetailBalanceStale)
+        assertEquals(BigDecimal("650.00"), ioSalesConfirmed.selectedSale?.balance)
+        saleDetailBalance = BigDecimal("700.00")
 
         // 4. Persistence across cold restart, ViewModel cancellation recovery, monotonic elapsed-time expiry,
         // stale Verify rejection, and authoritative Verify on Server reconciliation:
@@ -1751,26 +1777,38 @@ class ViewModelsEndToEndTests {
         assertEquals(false, salesVm.uiState.awaitState { it.pendingPayments["s-1"]?.isInFlight == false }.pendingPayments["s-1"]?.isInFlight)
 
         // Queued-before-dispatch cancellation (launch queued on StandardTestDispatcher, cancelled before scheduler runs)
-        val pausedDispatcher = kotlinx.coroutines.test.StandardTestDispatcher()
-        Dispatchers.setMain(pausedDispatcher)
+        val strictPausedDispatcher = kotlinx.coroutines.test.StandardTestDispatcher()
+        val reconcilesBeforeQueued = reconciledCaptures.size
+        Dispatchers.setMain(strictPausedDispatcher)
         try {
-            val queuedCustVm = CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor)
-            val queuedSalesVm = SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor)
-            queuedCustVm.recordBillPayment("c1", "s-1", "25", "Cash")
-            queuedCustVm.viewModelScope.cancel()
-            queuedSalesVm.recordPayment("s-1", "25", "Cash")
-            queuedSalesVm.viewModelScope.cancel()
-            pausedDispatcher.scheduler.advanceUntilIdle()
-            assertFalse(queuedCustVm.uiState.value.isSubmittingPayment)
-            assertFalse(queuedSalesVm.uiState.value.isSubmittingPayment)
-            assertEquals(postsBeforePreCancel, totalPaymentPosts.get())
+            val strictQueuedCustVm = CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor)
+            val strictQueuedSalesVm = SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor)
+            val cJob = launch { strictQueuedCustVm.uiState.collect {} }
+            val sJob = launch { strictQueuedSalesVm.uiState.collect {} }
+            try {
+                strictPausedDispatcher.scheduler.advanceUntilIdle()
+                strictQueuedCustVm.recordBillPayment("c1", "s-1", "99", "Cash")
+                strictQueuedCustVm.viewModelScope.cancel()
+                strictQueuedSalesVm.recordPayment("s-1", "99", "Cash")
+                strictQueuedSalesVm.viewModelScope.cancel()
+                strictPausedDispatcher.scheduler.advanceUntilIdle()
+                assertFalse(strictQueuedCustVm.uiState.value.isSubmittingPayment)
+                assertFalse(strictQueuedSalesVm.uiState.value.isSubmittingPayment)
+                assertEquals(postsBeforePreCancel, totalPaymentPosts.get())
+                assertEquals(reconcilesBeforeQueued, reconciledCaptures.size)
+                assertEquals("25.00", paymentCoordinator.observePendingDrafts().first()["s-1"]?.amountText)
+            } finally {
+                cJob.cancel()
+                sJob.cancel()
+            }
         } finally {
             Dispatchers.setMain(mainDispatcher)
         }
         assertEquals(false, salesVm.uiState.awaitState { it.pendingPayments["s-1"]?.isInFlight == false }.pendingPayments["s-1"]?.isInFlight)
 
         // Bump submissionRevision to 2L via an explicit retry abandonment so cold-restart test verifies non-default revision=2L persists
-        val rev2Attempt = (paymentCoordinator.acquireAttempt("s-1", BigDecimal("25"), "Cash") as com.muhaasib.app.data.repository.AttemptAcquisition.Acquired).attempt
+        val activeGen = sessionVault.currentGeneration()
+        val rev2Attempt = (paymentCoordinator.acquireAttempt(activeGen, "s-1", BigDecimal("25"), "Cash") as com.muhaasib.app.data.repository.AttemptAcquisition.Acquired).attempt
         assertEquals(2L, rev2Attempt.submissionRevision)
         paymentCoordinator.releaseAbandonedInFlight(rev2Attempt.sessionGeneration, "s-1", rev2Attempt.idempotencyKey, rev2Attempt.submissionToken)
 
@@ -1780,7 +1818,7 @@ class ViewModelsEndToEndTests {
         assertEquals("25.00", restoredDraft.amountText)
         assertEquals("Cash", restoredDraft.paymentMode)
         assertFalse(restoredDraft.isInFlight)
-        val restartedTarget = (restartedCoordinator.beginReconciliation("s-1") as com.muhaasib.app.data.repository.ReconciliationStartResult.Ready).target
+        val restartedTarget = (restartedCoordinator.beginReconciliation(activeGen, "s-1") as com.muhaasib.app.data.repository.ReconciliationStartResult.Ready).target
         assertEquals(opKey, restartedTarget.idempotencyKey)
         assertEquals(2L, restartedTarget.submissionRevision)
         restartedCoordinator.releaseAbandonedInFlight(
@@ -1789,7 +1827,35 @@ class ViewModelsEndToEndTests {
             idempotencyKey = restartedTarget.idempotencyKey,
             submissionToken = restartedTarget.submissionToken,
         )
-        assertTrue(vault.snapshot()["pending_payments_v1"]?.contains("shop-1") == true)
+        val restartedAttempt = (restartedCoordinator.acquireAttempt(activeGen, "s-1", BigDecimal("25"), "Cash") as com.muhaasib.app.data.repository.AttemptAcquisition.Acquired).attempt
+        assertEquals("shop-1", restartedAttempt.branchId)
+        restartedCoordinator.releaseAbandonedInFlight(
+            expectedGeneration = restartedAttempt.sessionGeneration,
+            saleId = "s-1",
+            idempotencyKey = restartedAttempt.idempotencyKey,
+            submissionToken = restartedAttempt.submissionToken,
+        )
+
+        // Equivalent canonical server URL edits (e.g. adding :443 or trailing slash or host casing) MUST still restore pending payment intent
+        val equivalentUrlVault = InMemoryKeyValueVault().apply {
+            vault.snapshot().forEach { (k, v) -> if (k != "session_v1") putString(k, v) }
+        }
+        val origUrl = sessionVault.getServerBaseUrl()
+        val parsedOrig = okhttp3.HttpUrl.Companion.let {
+            with(it) { origUrl.toHttpUrl() }
+        }
+        val equivalentUrl = "${parsedOrig.scheme}://${parsedOrig.host.uppercase()}:${parsedOrig.port}/"
+        val equivalentSessionVault = SessionVault(equivalentUrlVault).apply {
+            setServerBaseUrl(equivalentUrl)
+            saveNewSession(
+                StoredSession("tok-eq", "t1.req", "2026-12-16T12:00:00Z", "u-s", "Cashier", "t-1", true, listOf("shop-1"), listOf("pos:checkout"), true, "dev-s", "shop-1"),
+                expectedServerUrl = equivalentUrl,
+            )
+        }
+        val equivalentCoordinator = PendingPaymentCoordinator(equivalentSessionVault, clock, equivalentUrlVault)
+        val eqDraft = equivalentCoordinator.observePendingDrafts().first()["s-1"]
+        assertNotNull("Equivalent server URL spelling must restore pending draft", eqDraft)
+        assertEquals("25.00", eqDraft?.amountText)
 
         // Different account OR different server URL (same user/tenant) must NOT restore pending payment intent
         val otherAccountVault = InMemoryKeyValueVault().apply {
@@ -1833,7 +1899,7 @@ class ViewModelsEndToEndTests {
         assertEquals(postsBeforeExpiredRetry, totalPaymentPosts.get())
 
         // Stale Verify revision cannot clear or mutate a current slot (draft remains intact afterward)
-        val currentTarget = (restartedCoordinator.beginReconciliation("s-1") as com.muhaasib.app.data.repository.ReconciliationStartResult.Ready).target
+        val currentTarget = (restartedCoordinator.beginReconciliation(activeGen, "s-1") as com.muhaasib.app.data.repository.ReconciliationStartResult.Ready).target
         assertEquals(
             com.muhaasib.app.data.repository.ReconciliationOutcome.STALE,
             restartedCoordinator.applyReconciliationResult(
@@ -1845,29 +1911,52 @@ class ViewModelsEndToEndTests {
                 committedOnServer = false,
             ),
         )
-        assertEquals(opKey, ((restartedCoordinator.beginReconciliation("s-1") as? com.muhaasib.app.data.repository.ReconciliationStartResult.InFlightElsewhere)?.let { opKey }))
+        assertEquals(
+            com.muhaasib.app.data.repository.ReconciliationStartResult.InFlightElsewhere,
+            restartedCoordinator.beginReconciliation(activeGen, "s-1"),
+        )
         restartedCoordinator.releaseAbandonedInFlight(
             expectedGeneration = currentTarget.sessionGeneration,
             saleId = "s-1",
             idempotencyKey = currentTarget.idempotencyKey,
             submissionToken = currentTarget.submissionToken,
         )
+        val reacquiredTarget = (restartedCoordinator.beginReconciliation(activeGen, "s-1") as com.muhaasib.app.data.repository.ReconciliationStartResult.Ready).target
+        assertEquals(opKey, reacquiredTarget.idempotencyKey)
+        restartedCoordinator.releaseAbandonedInFlight(
+            expectedGeneration = reacquiredTarget.sessionGeneration,
+            saleId = "s-1",
+            idempotencyKey = reacquiredTarget.idempotencyKey,
+            submissionToken = reacquiredTarget.submissionToken,
+        )
         assertTrue(restartedCoordinator.observePendingDrafts().first().containsKey("s-1"))
 
         // Authoritative Verify on Server (Committed) via restarted coordinator resolves & clears pending slot
-        // with exact captured opKey and zero extra POST /payments
+        // with exact captured opKey in BOTH operationId and idempotencyKey, and zero extra POST /payments
         reconcileStatus = "Committed"
         salePaymentsJson = """[{"id":"p-rec","amount":25.00,"paymentMode":"Cash","paymentDate":"2026-12-16","operationId":"$opKey"}]"""
         val restartedSalesVm = SalesViewModel(authRepo, salesRepo, restartedCoordinator, networkMonitor)
         restartedSalesVm.uiState.awaitState { it.pendingPayments.containsKey("s-1") && !it.isSyncing }
+        reconciledCaptures.clear()
         restartedSalesVm.reconcilePendingPayment("s-1")
         val reconciledState = restartedSalesVm.uiState.awaitState {
             it.lastPaymentSuccessSeq > 0L && !it.isSubmittingPayment && !it.pendingPayments.containsKey("s-1")
         }
         assertNull(reconciledState.paymentDialogError)
         assertEquals(postsBeforeExpiredRetry, totalPaymentPosts.get())
-        assertEquals(listOf(opKey), reconciledOpIds.toList())
+        assertEquals(listOf(opKey to opKey), reconciledCaptures.toList())
         paymentCoordinator.clearAll()
+
+        // Launch-time session generation mismatch rejects acquireAttemptOffMain without persisting under replacement session
+        val oldLaunchGen = sessionVault.currentGeneration()
+        val replacementGen = sessionVault.saveNewSession(
+            StoredSession("tok-rep", "t1.rrep", "2026-12-16T12:00:00Z", "u-s", "Cashier", "t-1", true, listOf("shop-1"), listOf("pos:checkout"), true, "dev-s", "shop-1"),
+        )!!
+        assertEquals(
+            com.muhaasib.app.data.repository.AttemptAcquisition.SessionRetired,
+            paymentCoordinator.acquireAttemptOffMain(oldLaunchGen, "s-retired", BigDecimal("15"), "Cash"),
+        )
+        assertFalse(paymentCoordinator.observePendingDrafts().first().containsKey("s-retired"))
 
         // If synchronous disk persistence fails (failWrites = true), payment submission is blocked with zero POST /payments
         val postsBeforePersistFail = totalPaymentPosts.get()
@@ -1886,11 +1975,12 @@ class ViewModelsEndToEndTests {
             vault.failWrites = false
         }
 
-        // Settled slot whose disk remove/write fails stays hidden from UI without re-offering recovery, blocks conflicting
-        // new attempts on that sale until flushed, and deletes cleanly from disk on retryPendingDiskFlush()
-        val settledSlot = (paymentCoordinator.acquireAttempt("s-settled", BigDecimal("10"), "Cash") as com.muhaasib.app.data.repository.AttemptAcquisition.Acquired).attempt
+        // Settled slot whose pending_payments_v1 flush fails writes a settled tombstone so even a coordinator
+        // recreated BEFORE retryPendingDiskFlush() does not resurrect it as an uncertain draft.
+        val settledSlot = (paymentCoordinator.acquireAttempt(replacementGen, "s-settled", BigDecimal("10"), "Cash") as com.muhaasib.app.data.repository.AttemptAcquisition.Acquired).attempt
+        vault.mutateMemoryBeforeFailedRemove = false
         vault.failRemoves = true
-        vault.failWrites = true
+        vault.failKeyWrites = setOf("pending_payments_v1")
         try {
             paymentCoordinator.markSucceeded(
                 expectedGeneration = settledSlot.sessionGeneration,
@@ -1898,19 +1988,125 @@ class ViewModelsEndToEndTests {
                 idempotencyKey = settledSlot.idempotencyKey,
                 submissionToken = settledSlot.submissionToken,
             )
+            assertNotNull("Stale pending record must remain on disk while pending_payments_v1 flush failed", vault.snapshot()["pending_payments_v1"])
             assertFalse(paymentCoordinator.observePendingDrafts().first().containsKey("s-settled"))
             assertEquals(
                 com.muhaasib.app.data.repository.AttemptAcquisition.PersistenceFailed,
-                paymentCoordinator.acquireAttempt("s-settled", BigDecimal("10"), "Cash"),
+                paymentCoordinator.acquireAttempt(replacementGen, "s-settled", BigDecimal("10"), "Cash"),
             )
-        } finally {
+
+            // Recreate coordinator before flush succeeds -> settled slot stays suppressed from drafts and blocked
+            val restartedBeforeFlush = PendingPaymentCoordinator(sessionVault, clock, vault)
+            assertFalse(
+                "Recreated coordinator must not resurface settled-pending-flush slot as uncertain draft",
+                restartedBeforeFlush.observePendingDrafts().first().containsKey("s-settled"),
+            )
+            assertEquals(
+                com.muhaasib.app.data.repository.ReconciliationStartResult.NotFound,
+                restartedBeforeFlush.beginReconciliation(replacementGen, "s-settled"),
+            )
+            assertEquals(
+                com.muhaasib.app.data.repository.AttemptAcquisition.PersistenceFailed,
+                restartedBeforeFlush.acquireAttempt(replacementGen, "s-settled", BigDecimal("10"), "Cash"),
+            )
+
             vault.failRemoves = false
+            vault.failKeyWrites = emptySet()
+            assertTrue(restartedBeforeFlush.retryPendingDiskFlush())
+            assertNull(vault.snapshot()["pending_payments_v1"])
+            assertNull(vault.snapshot()["pending_settled_payment_tombstones_v1"])
+            assertTrue(restartedBeforeFlush.acquireAttempt(replacementGen, "s-settled", BigDecimal("10"), "Cash") is com.muhaasib.app.data.repository.AttemptAcquisition.Acquired)
+        } finally {
+            vault.mutateMemoryBeforeFailedRemove = true
+            vault.failRemoves = false
+            vault.failKeyWrites = emptySet()
             vault.failWrites = false
         }
-        assertTrue(paymentCoordinator.retryPendingDiskFlush())
-        assertNull(vault.snapshot()["pending_payments_v1"])
-        assertTrue(paymentCoordinator.acquireAttempt("s-settled", BigDecimal("10"), "Cash") is com.muhaasib.app.data.repository.AttemptAcquisition.Acquired)
         paymentCoordinator.clearAll()
+
+        // Overlapping manual sync + payment follow-up clears isSyncing in BOTH CustomersViewModel and SalesViewModel,
+        // and rejected createCustomer surfaces error even when a later refresh advances listSyncSequence.
+        val slowCustListEntered = CompletableDeferred<Unit>()
+        val releaseSlowCustList = CompletableDeferred<Unit>()
+        val slowSalesListEntered = CompletableDeferred<Unit>()
+        val releaseSlowSalesList = CompletableDeferred<Unit>()
+        var failNextCustomerCreate = false
+        var holdNextCustomerListSync = false
+        var holdNextSalesListSync = false
+        val overlapDispatcher = server.dispatcher
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path?.substringBefore('?')) {
+                "/api/customers" -> {
+                    if (holdNextCustomerListSync) {
+                        holdNextCustomerListSync = false
+                        slowCustListEntered.complete(Unit)
+                        runBlocking { releaseSlowCustList.await() }
+                    }
+                    if (request.method == "POST") {
+                        if (failNextCustomerCreate) {
+                            MockResponse().setResponseCode(422).setBody("""{"code":"duplicate_phone","title":"Phone already used"}""")
+                        } else {
+                            MockResponse().setResponseCode(201).setBody("""{"id":"c-created-2"}""")
+                        }
+                    } else {
+                        MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                    }
+                }
+                "/api/sales" -> {
+                    if (holdNextSalesListSync) {
+                        holdNextSalesListSync = false
+                        slowSalesListEntered.complete(Unit)
+                        runBlocking { releaseSlowSalesList.await() }
+                    }
+                    MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                }
+                else -> overlapDispatcher.dispatch(request)
+            }
+        }
+        val overlapCustVm = CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor)
+        val overlapSalesVm = SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor)
+        overlapCustVm.uiState.awaitState { !it.isSyncing }
+        overlapSalesVm.uiState.awaitState { !it.isSyncing && it.activeBranch?.id == "shop-1" }
+
+        holdNextCustomerListSync = true
+        overlapCustVm.syncCustomers()
+        withTimeout(5_000) { slowCustListEntered.await() }
+        // Payment follow-up advances listSyncSequence while manual syncCustomers() is still pending
+        overlapCustVm.recordBillPayment("c1", "s-1", "10", "Cash")
+        releaseSlowCustList.complete(Unit)
+        val overlapCustDone = overlapCustVm.uiState.awaitState { !it.isSubmittingPayment && !it.isSyncing }
+        assertFalse("Customers isSyncing must clear after overlapping payment follow-up", overlapCustDone.isSyncing)
+
+        // Rejected customer create 1 still reports error even after a later refresh advances listSyncSequence
+        val slowCreateEntered = CompletableDeferred<Unit>()
+        val releaseSlowCreate = CompletableDeferred<Unit>()
+        val createOverlapDispatcher = server.dispatcher
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.path?.substringBefore('?') == "/api/customers" && request.method == "POST") {
+                    slowCreateEntered.complete(Unit)
+                    runBlocking { releaseSlowCreate.await() }
+                    MockResponse().setResponseCode(422).setBody("""{"code":"duplicate_phone","title":"Phone already used"}""")
+                } else {
+                    createOverlapDispatcher.dispatch(request)
+                }
+        }
+        failNextCustomerCreate = true
+        overlapCustVm.createCustomer("Dup Customer", "999", null)
+        withTimeout(5_000) { slowCreateEntered.await() }
+        overlapCustVm.syncCustomers() // advances listSyncSequence while createCustomer is in flight
+        releaseSlowCreate.complete(Unit)
+        val rejectedCreateState = overlapCustVm.uiState.awaitState { !it.isSyncing && it.error?.code == "duplicate_phone" }
+        assertEquals("duplicate_phone", rejectedCreateState.error?.code)
+
+        holdNextSalesListSync = true
+        overlapSalesVm.syncSales()
+        withTimeout(5_000) { slowSalesListEntered.await() }
+        overlapSalesVm.recordPayment("s-1", "10", "Cash")
+        releaseSlowSalesList.complete(Unit)
+        val overlapSalesDone = overlapSalesVm.uiState.awaitState { !it.isSubmittingPayment && !it.isSyncing }
+        assertFalse("Sales isSyncing must clear after overlapping payment follow-up", overlapSalesDone.isSyncing)
+        server.dispatcher = prevDispatcher
 
         // 5. PosViewModel preview discount matches checkout rounding (0.005 -> 0.01) and bounded money rounding stays valid
         val posVm = PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor)

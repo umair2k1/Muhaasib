@@ -9,6 +9,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -76,7 +77,9 @@ class SessionVault @Inject constructor(
         val existing = vault.getString(KEY_DEVICE_ID)?.trim()
         if (!existing.isNullOrEmpty()) return existing
         val generated = "android-${UUID.randomUUID()}"
-        vault.putString(KEY_DEVICE_ID, generated)
+        if (!vault.putStringSync(KEY_DEVICE_ID, generated)) {
+            vault.putString(KEY_DEVICE_ID, generated)
+        }
         return generated
     }
 
@@ -87,7 +90,9 @@ class SessionVault @Inject constructor(
     @Synchronized
     fun setServerBaseUrl(url: String) {
         val normalized = normalizeBaseUrl(url)
-        vault.putString(KEY_SERVER_URL, normalized)
+        if (!vault.putStringSync(KEY_SERVER_URL, normalized)) {
+            vault.putString(KEY_SERVER_URL, normalized)
+        }
     }
 
     @Synchronized
@@ -112,42 +117,60 @@ class SessionVault @Inject constructor(
 
     /**
      * Persists a newly authenticated login session, advancing the session generation.
-     * Returns null if [expectedServerUrl] no longer matches the configured server base URL.
+     * Returns null if [expectedServerUrl] no longer matches the configured server base URL
+     * or if durable persistence fails.
      */
     @Synchronized
     fun saveNewSession(session: StoredSession, expectedServerUrl: String? = null): Long? {
         if (expectedServerUrl != null && getServerBaseUrl() != normalizeBaseUrl(expectedServerUrl)) {
             return null
         }
-        sessionGeneration += 1L
-        _generationFlow.value = sessionGeneration
         val pinnedUrl = normalizeBaseUrl(session.serverBaseUrl.ifBlank { getServerBaseUrl() })
         val next = reconcileSessionBranches(session.copy(serverBaseUrl = pinnedUrl), fallbackActiveBranch = null)
-        writeSessionLocked(next)
+        if (!writeSessionLocked(next)) {
+            return null
+        }
+        sessionGeneration += 1L
+        _generationFlow.value = sessionGeneration
         return sessionGeneration
     }
 
     @Synchronized
     fun saveSession(session: StoredSession) {
         val existing = cachedSession
+        val pinnedUrl = normalizeBaseUrl(session.serverBaseUrl.ifBlank { existing?.serverBaseUrl?.ifBlank { getServerBaseUrl() } ?: getServerBaseUrl() })
+        val next = reconcileSessionBranches(session.copy(serverBaseUrl = pinnedUrl), fallbackActiveBranch = existing?.activeBranchId)
+        if (!writeSessionLocked(next)) {
+            return
+        }
         if (existing == null || existing.userId != session.userId || existing.tenantId != session.tenantId) {
             sessionGeneration += 1L
             _generationFlow.value = sessionGeneration
         }
-        val pinnedUrl = normalizeBaseUrl(session.serverBaseUrl.ifBlank { existing?.serverBaseUrl?.ifBlank { getServerBaseUrl() } ?: getServerBaseUrl() })
-        val next = reconcileSessionBranches(session.copy(serverBaseUrl = pinnedUrl), fallbackActiveBranch = existing?.activeBranchId)
-        writeSessionLocked(next)
+    }
+
+    enum class RefreshSaveOutcome {
+        SAVED,
+        STALE_OR_MISMATCH,
+        PERSISTENCE_FAILED,
     }
 
     @Synchronized
-    fun saveRefreshedSessionIfGeneration(expectedGeneration: Long, updated: StoredSession): Boolean {
-        val existing = cachedSession ?: return false
+    fun saveRefreshedSessionIfGeneration(expectedGeneration: Long, updated: StoredSession): Boolean =
+        saveRefreshedSessionWithOutcomeIfGeneration(expectedGeneration, updated) == RefreshSaveOutcome.SAVED
+
+    @Synchronized
+    fun saveRefreshedSessionWithOutcomeIfGeneration(
+        expectedGeneration: Long,
+        updated: StoredSession,
+    ): RefreshSaveOutcome {
+        val existing = cachedSession ?: return RefreshSaveOutcome.STALE_OR_MISMATCH
         if (sessionGeneration != expectedGeneration) {
-            return false
+            return RefreshSaveOutcome.STALE_OR_MISMATCH
         }
         val expectedUrl = existing.serverBaseUrl.takeIf { it.isNotBlank() }?.let(::normalizeBaseUrl)
         if (expectedUrl != null && normalizeBaseUrl(getServerBaseUrl()) != expectedUrl) {
-            return false
+            return RefreshSaveOutcome.STALE_OR_MISMATCH
         }
         // Prefer the latest stored activeBranchId so a user branch switch while refresh is in flight is preserved.
         val candidate = updated.copy(
@@ -155,8 +178,23 @@ class SessionVault @Inject constructor(
             serverBaseUrl = existing.serverBaseUrl.ifBlank { updated.serverBaseUrl },
         )
         val next = reconcileSessionBranches(candidate, fallbackActiveBranch = existing.activeBranchId)
-        writeSessionLocked(next)
-        return true
+        if (writeSessionLocked(next)) {
+            return RefreshSaveOutcome.SAVED
+        }
+        // Server already rotated existing.refreshToken; fence local state so the stale token cannot trigger reuse detection.
+        val removed = vault.remove(KEY_SESSION_JSON)
+        if (removed) {
+            pendingDurableClear = false
+            vault.remove(KEY_PENDING_DURABLE_CLEAR)
+        } else {
+            pendingDurableClear = true
+            vault.putStringSync(KEY_PENDING_DURABLE_CLEAR, "1")
+        }
+        cachedSession = null
+        sessionGeneration += 1L
+        _generationFlow.value = sessionGeneration
+        _sessionFlow.value = null
+        return RefreshSaveOutcome.PERSISTENCE_FAILED
     }
 
     @Synchronized
@@ -170,8 +208,7 @@ class SessionVault @Inject constructor(
         }
         val transformed = transform(existing)
         val next = reconcileSessionBranches(transformed, fallbackActiveBranch = existing.activeBranchId)
-        writeSessionLocked(next)
-        return next
+        return if (writeSessionLocked(next)) next else null
     }
 
     @Synchronized
@@ -200,8 +237,7 @@ class SessionVault @Inject constructor(
             return existing
         }
         val updated = existing.copy(activeBranchId = nextActive)
-        writeSessionLocked(updated)
-        return updated
+        return if (writeSessionLocked(updated)) updated else null
     }
 
     @Synchronized
@@ -228,34 +264,25 @@ class SessionVault @Inject constructor(
         }
     }
 
-    @Synchronized
-    fun clearSession(): Boolean {
-        if (cachedSession == null && !pendingDurableClear && vault.getString(KEY_PENDING_DURABLE_CLEAR) != "1") {
-            return false
-        }
-        if (!vault.remove(KEY_SESSION_JSON)) {
-            pendingDurableClear = true
-            vault.putStringSync(KEY_PENDING_DURABLE_CLEAR, "1")
-            return false
-        }
-        pendingDurableClear = false
-        vault.remove(KEY_PENDING_DURABLE_CLEAR)
-        cachedSession = null
-        sessionGeneration += 1L
-        _generationFlow.value = sessionGeneration
-        _sessionFlow.value = null
-        return true
+    enum class ClearSessionOutcome {
+        CLEARED,
+        ALREADY_SIGNED_OUT,
+        GENERATION_MISMATCH,
+        PERSISTENCE_FAILED,
     }
 
     @Synchronized
-    fun clearSessionIfGeneration(expectedGeneration: Long): Boolean {
-        if (sessionGeneration != expectedGeneration || (cachedSession == null && !pendingDurableClear)) {
-            return false
+    fun clearSession(): Boolean = clearSessionWithOutcome() == ClearSessionOutcome.CLEARED
+
+    @Synchronized
+    fun clearSessionWithOutcome(): ClearSessionOutcome {
+        if (cachedSession == null && !pendingDurableClear && vault.getString(KEY_PENDING_DURABLE_CLEAR) != "1") {
+            return ClearSessionOutcome.ALREADY_SIGNED_OUT
         }
         if (!vault.remove(KEY_SESSION_JSON)) {
             pendingDurableClear = true
             vault.putStringSync(KEY_PENDING_DURABLE_CLEAR, "1")
-            return false
+            return ClearSessionOutcome.PERSISTENCE_FAILED
         }
         pendingDurableClear = false
         vault.remove(KEY_PENDING_DURABLE_CLEAR)
@@ -263,7 +290,33 @@ class SessionVault @Inject constructor(
         sessionGeneration += 1L
         _generationFlow.value = sessionGeneration
         _sessionFlow.value = null
-        return true
+        return ClearSessionOutcome.CLEARED
+    }
+
+    @Synchronized
+    fun clearSessionIfGeneration(expectedGeneration: Long): Boolean =
+        clearSessionWithOutcomeIfGeneration(expectedGeneration) == ClearSessionOutcome.CLEARED
+
+    @Synchronized
+    fun clearSessionWithOutcomeIfGeneration(expectedGeneration: Long): ClearSessionOutcome {
+        if (sessionGeneration != expectedGeneration) {
+            return ClearSessionOutcome.GENERATION_MISMATCH
+        }
+        if (cachedSession == null && !pendingDurableClear) {
+            return ClearSessionOutcome.ALREADY_SIGNED_OUT
+        }
+        if (!vault.remove(KEY_SESSION_JSON)) {
+            pendingDurableClear = true
+            vault.putStringSync(KEY_PENDING_DURABLE_CLEAR, "1")
+            return ClearSessionOutcome.PERSISTENCE_FAILED
+        }
+        pendingDurableClear = false
+        vault.remove(KEY_PENDING_DURABLE_CLEAR)
+        cachedSession = null
+        sessionGeneration += 1L
+        _generationFlow.value = sessionGeneration
+        _sessionFlow.value = null
+        return ClearSessionOutcome.CLEARED
     }
 
     data class SessionExpiryResult(
@@ -340,12 +393,15 @@ class SessionVault @Inject constructor(
         return runCatching { json.decodeFromString<StoredSession>(raw) }.getOrNull()
     }
 
-    private fun writeSessionLocked(session: StoredSession) {
+    private fun writeSessionLocked(session: StoredSession): Boolean {
+        if (!vault.putStringSync(KEY_SESSION_JSON, json.encodeToString(session))) {
+            return false
+        }
         pendingDurableClear = false
         vault.remove(KEY_PENDING_DURABLE_CLEAR)
         cachedSession = session
-        vault.putString(KEY_SESSION_JSON, json.encodeToString(session))
         _sessionFlow.value = session
+        return true
     }
 
     private fun reconcileSessionBranches(
@@ -381,6 +437,13 @@ class SessionVault @Inject constructor(
         fun normalizeBaseUrl(raw: String): String {
             val trimmed = raw.trim().trimEnd('/')
             return if (trimmed.isEmpty()) BuildConfig.DEFAULT_BASE_URL else trimmed
+        }
+
+        fun canonicalEndpointKey(raw: String): String {
+            val normalized = normalizeBaseUrl(raw)
+            val parsed = normalized.toHttpUrlOrNull() ?: return normalized.lowercase(Locale.ROOT)
+            val trimmedPath = parsed.encodedPath.trimEnd('/')
+            return "${parsed.scheme}://${parsed.host}:${parsed.port}$trimmedPath"
         }
 
         fun matchesSessionOrigin(requestUrl: HttpUrl, sessionBaseUrl: String): Boolean {

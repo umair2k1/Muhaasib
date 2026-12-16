@@ -108,8 +108,8 @@ public class RecordPaymentTests : IAsyncLifetime
             "DELETE FROM sales WHERE tenant_id = @t; " +
             "DELETE FROM customers WHERE tenant_id = @t; " +
             "DELETE FROM idempotency_keys WHERE tenant_id = @t; " +
-            "DELETE FROM user_role_assignments WHERE user_id = @u; " +
-            "DELETE FROM user_branches WHERE user_id = @u; " +
+            "DELETE FROM user_role_assignments WHERE user_id IN (SELECT id FROM users WHERE tenant_id = @t); " +
+            "DELETE FROM user_branches WHERE user_id IN (SELECT id FROM users WHERE tenant_id = @t); " +
             "DELETE FROM devices WHERE tenant_id = @t; " +
             "DELETE FROM users WHERE tenant_id = @t; " +
             "DELETE FROM role_permissions WHERE role_id = @r; " +
@@ -555,6 +555,72 @@ public class RecordPaymentTests : IAsyncLifetime
                 var reconJson = await reconRes.Content.ReadFromJsonAsync<JsonElement>();
                 reconJson.GetProperty("status").GetString().Should().Be(ReconcilePaymentStatuses.Committed);
                 reconJson.GetProperty("newBalance").GetDecimal().Should().Be(3500m);
+            }
+
+            // Key-only reconcile ({ idempotencyKey: distinctIdemKey }) after idempotency_keys purge resolves via durable IdempotencyKey binding without inferring OperationId
+            using (var keyOnlyRecon = new HttpRequestMessage(HttpMethod.Post, $"/api/sales/{saleId}/payments/reconcile"))
+            {
+                keyOnlyRecon.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+                keyOnlyRecon.Content = JsonContent.Create(new { idempotencyKey = distinctIdemKey });
+                var reconRes = await _client.SendAsync(keyOnlyRecon);
+                reconRes.StatusCode.Should().Be(HttpStatusCode.OK);
+                var reconJson = await reconRes.Content.ReadFromJsonAsync<JsonElement>();
+                reconJson.GetProperty("status").GetString().Should().Be(ReconcilePaymentStatuses.Committed);
+                reconJson.GetProperty("newBalance").GetDecimal().Should().Be(3500m);
+            }
+
+            // Contradictory (IdempotencyKey=distinctIdemKey, OperationId=wrong) must reject instead of claiming wrong OperationId committed
+            using (var mismatchedPairRecon = new HttpRequestMessage(HttpMethod.Post, $"/api/sales/{saleId}/payments/reconcile"))
+            {
+                mismatchedPairRecon.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+                mismatchedPairRecon.Content = JsonContent.Create(new { operationId = "wrong-op-id", idempotencyKey = distinctIdemKey });
+                var mismatchRes = await _client.SendAsync(mismatchedPairRecon);
+                mismatchRes.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+                (await mismatchRes.Content.ReadFromJsonAsync<JsonElement>())
+                    .GetProperty("code").GetString().Should().Be("reconcile_identifier_mismatch");
+            }
+
+            // Uncommitted IdempotencyKey paired with an existing OperationId from another attempt must NOT claim the other payment as committed
+            var uncommittedKey = Guid.NewGuid().ToString();
+            using (var unownedAttemptRecon = new HttpRequestMessage(HttpMethod.Post, $"/api/sales/{saleId}/payments/reconcile"))
+            {
+                unownedAttemptRecon.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+                unownedAttemptRecon.Content = JsonContent.Create(new { operationId = distinctOpId, idempotencyKey = uncommittedKey });
+                var reconRes = await _client.SendAsync(unownedAttemptRecon);
+                reconRes.StatusCode.Should().Be(HttpStatusCode.OK);
+                (await reconRes.Content.ReadFromJsonAsync<JsonElement>())
+                    .GetProperty("status").GetString().Should().Be(ReconcilePaymentStatuses.AbortedNotRecorded);
+            }
+
+            // Second operator on the same tenant/sale must NOT claim the first operator's payment during reconciliation
+            var otherUserId = Guid.NewGuid();
+            await using (var dbOther = new MuhaasibDbContext(
+                new DbContextOptionsBuilder<MuhaasibDbContext>().UseNpgsql(_fixture.OwnerConnectionString).Options,
+                new NullAccessScope()))
+            {
+                var otherUser = User.Create(_tenantId, $"cashier2-{otherUserId:N}@pay.test", _hasher.Hash("Password123!"), "Second Cashier");
+                typeof(User).GetProperty(nameof(User.Id))!.SetValue(otherUser, otherUserId);
+                dbOther.Users.Add(otherUser);
+                dbOther.UserBranches.Add(UserBranch.Create(otherUserId, _branchId, isDefault: true));
+                dbOther.UserRoleAssignments.Add(UserRoleAssignment.Create(otherUserId, _roleId, _branchId));
+                await dbOther.SaveChangesAsync();
+            }
+            string otherToken;
+            using (var tokenScope = _factory.Services.CreateScope())
+            {
+                var jwt = tokenScope.ServiceProvider.GetRequiredService<IJwtTokenService>();
+                otherToken = jwt.IssueAccessToken(
+                    otherUserId, _tenantId, allBranches: false, new[] { _branchId }, new[] { "pos:checkout" }, tokenVersion: 1, deviceId: "test-device").token;
+            }
+            using (var otherOpRecon = new HttpRequestMessage(HttpMethod.Post, $"/api/sales/{saleId}/payments/reconcile"))
+            {
+                otherOpRecon.Headers.Authorization = new AuthenticationHeaderValue("Bearer", otherToken);
+                otherOpRecon.Headers.Add("X-Branch-Id", _branchId.ToString());
+                otherOpRecon.Content = JsonContent.Create(new { operationId = distinctOpId, idempotencyKey = distinctIdemKey });
+                var otherRes = await _client.SendAsync(otherOpRecon);
+                otherRes.StatusCode.Should().Be(HttpStatusCode.OK);
+                (await otherRes.Content.ReadFromJsonAsync<JsonElement>())
+                    .GetProperty("status").GetString().Should().Be(ReconcilePaymentStatuses.AbortedNotRecorded);
             }
 
             // Explicit unauthorized X-Branch-Id on reconcile is still rejected with 403 forbidden

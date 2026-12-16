@@ -1589,6 +1589,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("character varying(128)")
                         .HasColumnName("device_id");
 
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("idempotency_key");
+
                     b.Property<string>("OperationId")
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)")
@@ -1621,6 +1626,9 @@ namespace Muhaasib.Infrastructure.Migrations
 
                     b.HasIndex("TenantId", "SaleId")
                         .HasDatabaseName("ix_custpay_sale");
+
+                    b.HasIndex("TenantId", "SaleId", "ReceivedBy", "IdempotencyKey")
+                        .HasDatabaseName("ix_custpay_sale_idem");
 
                     b.ToTable("customer_payments", "public");
                 });

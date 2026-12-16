@@ -16,19 +16,23 @@ class InMemoryKeyValueVault : KeyValueVault {
     private val map = linkedMapOf<String, String>()
     var failWrites: Boolean = false
     var failRemoves: Boolean = false
+    var failKeyWrites: Set<String> = emptySet()
     var mutateMemoryBeforeFailedRemove: Boolean = true
+    var syncWriteCount: Int = 0
+        private set
 
     override fun getString(key: String): String? = map[key]
     override fun putString(key: String, value: String) {
-        if (!failWrites) {
+        if (!failWrites && key !in failKeyWrites) {
             map[key] = value
         }
     }
 
     override fun putStringSync(key: String, value: String): Boolean {
-        if (failWrites) {
+        if (failWrites || key in failKeyWrites) {
             return false
         }
+        syncWriteCount += 1
         map[key] = value
         return true
     }

@@ -3,9 +3,13 @@ package com.muhaasib.app
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -19,8 +23,11 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -617,6 +624,70 @@ class MainActivitySessionIsolationTests {
         composeRule.onNodeWithText("Verify on Server").assertIsEnabled().performClick()
         composeRule.waitForIdle()
         assertEquals(listOf("customers:sale-settled", "sales:sale-active-2"), reconciledCalls)
+    }
+
+    @Test
+    fun posScreen_largeFontAndFullCartAboveCompactHeight_scrollsSoCatalogueAndCompleteSaleRemainReachable() {
+        val branch = BranchEntity("b-1", "S1", "Main Shop", null, null, "Shop", true, true, true, 1L)
+        val catalogue = (1..8).map { idx ->
+            com.muhaasib.app.data.local.InventoryCacheEntity(
+                branchId = "b-1",
+                productId = "p-$idx",
+                productName = "Phone Model $idx",
+                category = "Phones",
+                stockQty = 5,
+                costPrice = BigDecimal("400.00"),
+                effectiveSellPrice = BigDecimal("500.00"),
+                gstRate = BigDecimal.ZERO,
+                hsnCode = null,
+                stockStatus = "InStock",
+                lastSyncedAtEpochMs = 1L,
+            )
+        }
+        val cart = (1..4).map { idx ->
+            com.muhaasib.app.ui.pos.PosCartLine(
+                productId = "c-$idx",
+                name = "Cart Line $idx",
+                unitPrice = BigDecimal("500.00"),
+                gstRate = BigDecimal.ZERO,
+                qty = 1,
+                cachedStockQty = 5,
+            )
+        }
+        composeRule.setContent {
+            MuhaasibTheme {
+                CompositionLocalProvider(LocalDensity provides Density(density = 1f, fontScale = 2.0f)) {
+                    Box(modifier = androidx.compose.ui.Modifier.height(600.dp)) {
+                        com.muhaasib.app.ui.pos.PosScreen(
+                            state = com.muhaasib.app.ui.pos.PosUiState(
+                                activeBranch = branch,
+                                isOnline = true,
+                                cachedCatalogue = catalogue,
+                                cart = cart,
+                                error = ApiError(code = "checkout_failed", message = "Previous checkout failed cleanly; adjust cart and retry."),
+                            ),
+                            onSearchQueryChanged = {},
+                            onSyncCatalogue = {},
+                            onLiveSearch = {},
+                            onAddCachedItem = {},
+                            onAddLiveItem = {},
+                            onUpdateQty = { _, _ -> },
+                            onSelectCustomer = {},
+                            onCreateQuickCustomer = { _, _ -> },
+                            onDiscountChanged = {},
+                            onPaymentModeSelected = {},
+                            onAmountPaidChanged = {},
+                            onSubmitCheckout = {},
+                            onDismissReceipt = {},
+                            onDismissError = {},
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Phone Model 1").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Complete Sale", substring = true).performScrollTo().assertIsDisplayed()
     }
 
     private fun isNodeDisplayed(text: String): Boolean = try {

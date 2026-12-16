@@ -217,7 +217,8 @@ public record BackupCustomerPaymentDto(
     Guid ReceivedBy,
     DateTimeOffset CreatedAt,
     string? DeviceId = null,
-    string? OperationId = null
+    string? OperationId = null,
+    string? IdempotencyKey = null
 );
 
 public record BackupCustomerDto(
