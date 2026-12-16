@@ -152,16 +152,19 @@ public class LogRedactorTests
         var repeatedHeaders = string.Concat(Enumerable.Repeat("-----BEGIN PRIVATE KEY-----\nabc\n", 2000));
         var longWhitespace = "recoveryPassphrase=alpha" + new string(' ', 20000) + "bravo, safeKey=kept";
         const string spaceBeforeQuote = "recoveryPassphrase= \"Quoted Secret!\" safeTail=ok";
+        const string adjacentJson = "recoveryPassphrase=alpha {\"password\":\"SecretValue123!\"}";
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var pemOut = LogRedactor.RedactText(repeatedHeaders);
         var wsOut = LogRedactor.RedactText(longWhitespace);
         var quotedOut = LogRedactor.RedactText(spaceBeforeQuote);
+        var adjOut = LogRedactor.RedactText(adjacentJson);
         sw.Stop();
 
         pemOut.Should().Contain("-----BEGIN PRIVATE KEY-----");
         wsOut.Should().Be("recoveryPassphrase=[REDACTED], safeKey=kept");
         quotedOut.Should().NotContain("Quoted Secret!");
         quotedOut.Should().Contain("safeTail=ok");
+        adjOut.Should().Be("recoveryPassphrase=[REDACTED] {\"password\":\"[REDACTED]\"}");
         sw.ElapsedMilliseconds.Should().BeLessThan(1000);
     }
 }

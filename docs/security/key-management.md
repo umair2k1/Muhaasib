@@ -83,7 +83,7 @@ Use this procedure when an owner loses all enrolled devices, replaces a server, 
     STOREOS_MIGRATIONS_CONNECTION="<owner-connection-string>" \
       dotnet run --project backend/src/Muhaasib.Api -- --rewrap-master-key-and-exit
     ```
-  - Verify `GET /api/security/keys` shows every non-revoked key version updated to the new `masterKeyId` before removing the retired key from `Encryption:PreviousMasterKeys`.
+  - Verify `GET /api/security/keys` shows every non-revoked key version updated to the new `masterKeyId` before removing the retired key from `Encryption:PreviousMasterKeys` (and retain the retired entry until any in-flight `Idempotency-Key` retention window has elapsed).
 - **JWT Signing Key (`Jwt:SigningKey`):**
   - Recommended cadence: every **90–180 days**. Rotate during a maintenance window or bump `users.token_version` + revoke active refresh tokens so clients re-authenticate cleanly.
 - **Android Local Keys (`#16`):**

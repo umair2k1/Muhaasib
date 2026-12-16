@@ -353,7 +353,10 @@ public class KeyManagementAndRecoveryTests : IAsyncLifetime
             var tenantKey = crypto.UnwrapWithServerMasterKey(_tenantId, keyRow.KeyVersion, keyRow.MasterKeyId, keyRow.ServerWrappedKey);
             try
             {
-                var backupBytes = JsonSerializer.SerializeToUtf8Bytes(exportedBackup);
+                var backupBytes = JsonSerializer.SerializeToUtf8Bytes(exportedBackup, new JsonSerializerOptions
+                {
+                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+                });
                 var recoveryBundle = new RecoveryWrappingBundle(
                     keyRow.RecoveryWrappedKey!,
                     keyRow.RecoveryKdfSalt!,
@@ -443,9 +446,11 @@ public class KeyManagementAndRecoveryTests : IAsyncLifetime
         {
             var resp = await _client.SendAsync(emptyKeysImportReq);
             resp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-            (await resp.Content.ReadAsStringAsync()).Should().Contain("encryption_key_revocation_rollback_not_allowed");
+            (await resp.Content.ReadAsStringAsync()).Should().Contain("encryption_keys_missing_from_backup");
         }
 
+        // Verify omitted-IdempotencyKeys restore discards live security.keys.recovery.configure receipts
+        // while explicit partial IdempotencyKeys: [] still preserves live security.keys.rotate receipts for restored keys
         var postRevokeKeyIdemp = Guid.NewGuid().ToString("D");
         TenantEncryptionKeyDto rotatedAfterRevoke;
         using (var rotateBeforeExport = NewAuthedRequest(HttpMethod.Post, "/api/security/keys/rotate", ownerToken, OwnerDeviceId,
@@ -457,6 +462,13 @@ public class KeyManagementAndRecoveryTests : IAsyncLifetime
             rotatedAfterRevoke.KeyVersion.Should().Be(3);
         }
 
+        var recoveryConfigKeyIdemp = Guid.NewGuid().ToString("D");
+        using (var recConfigBeforeExport = NewAuthedRequest(HttpMethod.Post, "/api/security/keys/recovery", ownerToken, OwnerDeviceId,
+            new ConfigureRecoveryKeyBody(OwnerRecoveryPassphrase), recoveryConfigKeyIdemp))
+        {
+            (await _client.SendAsync(recConfigBeforeExport)).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
         TenantBackupDto postRevocationBackup;
         using (var exportAfterRevoke = NewAuthedRequest(HttpMethod.Post, "/api/tenant/export", ownerToken, OwnerDeviceId, new { }))
         {
@@ -466,10 +478,28 @@ public class KeyManagementAndRecoveryTests : IAsyncLifetime
             postRevocationBackup.TenantEncryptionKeys!.Length.Should().Be(3);
         }
 
-        using (var postRevokeImportReq = NewAuthedRequest(HttpMethod.Post, "/api/tenant/import", ownerToken, OwnerDeviceId,
-            postRevocationBackup, Guid.NewGuid().ToString("D")))
+        // First test omitted IdempotencyKeys: recovery.configure receipt is dropped while rotate receipt stays
+        var omittedIdempBackup = postRevocationBackup with { IdempotencyKeys = null };
+        using (var omittedIdempImport = NewAuthedRequest(HttpMethod.Post, "/api/tenant/import", ownerToken, OwnerDeviceId,
+            omittedIdempBackup, Guid.NewGuid().ToString("D")))
         {
-            var resp = await _client.SendAsync(postRevokeImportReq);
+            (await _client.SendAsync(omittedIdempImport)).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        using (var retryRecoveryAfterOmitted = NewAuthedRequest(HttpMethod.Post, "/api/security/keys/recovery", ownerToken, OwnerDeviceId,
+            new ConfigureRecoveryKeyBody(OwnerRecoveryPassphrase), recoveryConfigKeyIdemp))
+        {
+            var resp = await _client.SendAsync(retryRecoveryAfterOmitted);
+            resp.StatusCode.Should().Be(HttpStatusCode.OK);
+            resp.Headers.Contains("Idempotent-Replayed").Should().BeFalse();
+        }
+
+        // Now test explicit empty IdempotencyKeys: [] still preserves live rotate receipt for restored key v3
+        var explicitEmptyIdempBackup = postRevocationBackup with { IdempotencyKeys = Array.Empty<object>() };
+        using (var explicitEmptyImport = NewAuthedRequest(HttpMethod.Post, "/api/tenant/import", ownerToken, OwnerDeviceId,
+            explicitEmptyIdempBackup, Guid.NewGuid().ToString("D")))
+        {
+            var resp = await _client.SendAsync(explicitEmptyImport);
             resp.StatusCode.Should().Be(HttpStatusCode.OK);
             var res = await resp.Content.ReadFromJsonAsync<ImportResultDto>();
             res!.Success.Should().BeTrue();
@@ -504,7 +534,9 @@ public class KeyManagementAndRecoveryTests : IAsyncLifetime
             cliExit.Should().Be(0);
 
             var recoveredJson = await File.ReadAllTextAsync(tempRecoveredPath);
-            recoveredBackup = JsonSerializer.Deserialize<TenantBackupDto>(recoveredJson)!;
+            recoveredBackup = JsonSerializer.Deserialize<TenantBackupDto>(
+                recoveredJson,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
             recoveredBackup.Should().NotBeNull();
             recoveredBackup.TenantId.Should().Be(_tenantId);
         }
@@ -515,7 +547,8 @@ public class KeyManagementAndRecoveryTests : IAsyncLifetime
             if (File.Exists(tempRecoveredPath)) File.Delete(tempRecoveredPath);
         }
 
-        // 8. Wipe live tenant (simulating fresh recovery host) and restore from the CLI-decrypted backup
+        // 8. Wipe live tenant (simulating fresh recovery host) and restore via --import-backup-and-exit CLI
+        //    (validates camelCase JSON envelope -> CLI restore handoff end-to-end)
         await using (var cleanConn = new NpgsqlConnection(_fixture.OwnerConnectionString))
         {
             await cleanConn.OpenAsync();
@@ -524,18 +557,21 @@ public class KeyManagementAndRecoveryTests : IAsyncLifetime
             await cleanCmd.ExecuteNonQueryAsync();
         }
 
-        var accessScope = new TestDrillScope(_tenantId);
-        var restoreOpts = new DbContextOptionsBuilder<MuhaasibDbContext>()
-            .UseNpgsql(_fixture.OwnerConnectionString)
-            .Options;
-        await using (var restoreDb = new MuhaasibDbContext(restoreOpts, accessScope))
+        var tempCamelImportPath = Path.Combine(Path.GetTempPath(), $"muhaasib-cli-import-{Guid.NewGuid():N}.json");
+        try
         {
-            await using var restoreTx = await restoreDb.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
-            var importHandler = new ImportTenantDataHandler(restoreDb, accessScope);
-            var importResult = await importHandler.Handle(new ImportTenantDataCommand(recoveredBackup), CancellationToken.None);
-            importResult.Success.Should().BeTrue(because: importResult.ErrorMessage);
-            importResult.RecordCounts["tenant_encryption_keys"].Should().Be(1);
-            await restoreTx.CommitAsync();
+            await File.WriteAllTextAsync(tempCamelImportPath, JsonSerializer.Serialize(recoveredBackup, new JsonSerializerOptions
+            {
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+            }));
+            var cliImportExit = await Program.ExecuteCliModeAsync(
+                new[] { "--import-backup-and-exit", "--backup-path", tempCamelImportPath, "--connection", _fixture.OwnerConnectionString },
+                _factory.Services);
+            cliImportExit.Should().Be(0);
+        }
+        finally
+        {
+            if (File.Exists(tempCamelImportPath)) File.Delete(tempCamelImportPath);
         }
 
         // Verify restored state matches backup snapshot (v1 key restored cleanly)
@@ -560,8 +596,13 @@ public class KeyManagementAndRecoveryTests : IAsyncLifetime
             builder.UseSetting("Encryption:MasterKey", "TestOnlyMasterKeyVersionTwoAtLeast32BytesLong!!");
             builder.UseSetting($"Encryption:PreviousMasterKeys:{TestMasterKeyId}", TestMasterKeySecret);
         });
+        var missingConnExit = await Program.ExecuteCliModeAsync(
+            new[] { "--rewrap-master-key-and-exit", "--tenant-id", _tenantId.ToString() },
+            rewrapFactory.Services);
+        missingConnExit.Should().Be(1);
+
         var badTenantExit = await Program.ExecuteCliModeAsync(
-            new[] { "--rewrap-master-key-and-exit", "--tenant-id", "not-a-guid" },
+            new[] { "--rewrap-master-key-and-exit", "--tenant-id", "not-a-guid", "--connection", _fixture.OwnerConnectionString },
             rewrapFactory.Services);
         badTenantExit.Should().Be(1);
 
@@ -657,24 +698,6 @@ public class KeyManagementAndRecoveryTests : IAsyncLifetime
         var postRotationCommitments = v2Service.ComputeIdempotencyCommitments(payloadBytes);
         postRotationCommitments.Count.Should().BeGreaterThan(1);
         postRotationCommitments.Should().Contain(preRotationCommitments[0]);
-    }
-
-    private sealed class TestDrillScope : IAccessScope
-    {
-        public TestDrillScope(Guid tenantId) => TenantId = tenantId;
-        public Guid TenantId { get; }
-        public bool HasTenantContext => true;
-        public Guid UserId { get; } = Guid.NewGuid();
-        public IReadOnlySet<Guid> BranchIds { get; } = new HashSet<Guid>();
-        public bool AllBranches => true;
-        public IReadOnlySet<string> Permissions { get; } = new HashSet<string> { "settings:manage" };
-        public int TokenVersion => 1;
-        public bool IsOwner => true;
-        public bool IsAuthenticated => true;
-        public bool HasBranchAccess(Guid branchId) => true;
-        public bool HasPermission(string permissionCode) => true;
-        public void UseAnonymousTenant(Guid tenantId) { }
-        public void UseSystemContext(Guid tenantId) { }
     }
 
     private async Task<string> LoginAsync(string email, string password, string deviceId)

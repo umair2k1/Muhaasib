@@ -394,6 +394,12 @@ public partial class Program
         {
             if (args.Contains("--rewrap-master-key-and-exit"))
             {
+                if (string.IsNullOrWhiteSpace(cs))
+                {
+                    Console.Error.WriteLine("--rewrap-master-key-and-exit requires --connection or STOREOS_MIGRATIONS_CONNECTION.");
+                    return 1;
+                }
+
                 var crypto = scope.ServiceProvider.GetRequiredService<IHybridEncryptionService>();
                 var clock = scope.ServiceProvider.GetRequiredService<IBusinessClock>();
 
@@ -501,7 +507,9 @@ public partial class Program
                 }
 
                 var json = await File.ReadAllTextAsync(backupPath);
-                var backup = JsonSerializer.Deserialize<TenantBackupDto>(json);
+                var backup = JsonSerializer.Deserialize<TenantBackupDto>(
+                    json,
+                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
                 if (backup == null)
                 {
                     Console.Error.WriteLine("Failed to deserialize backup file.");

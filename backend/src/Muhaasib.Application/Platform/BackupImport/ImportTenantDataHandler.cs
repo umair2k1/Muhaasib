@@ -107,10 +107,14 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         var encryptionKeyEntities = new List<TenantEncryptionKey>(encryptionKeyDtos.Count);
         foreach (var ek in encryptionKeyDtos)
         {
+            if (ek.TenantId != tenantId)
+            {
+                return new ImportResultDto(false, new(), "cross_tenant_restore_not_allowed: Backup contains rows belonging to a different tenant.");
+            }
             try
             {
                 var entity = TenantEncryptionKey.Rehydrate(
-                    ek.Id, ek.TenantId, ek.KeyVersion, ek.Algorithm, ek.Status, ek.MasterKeyId,
+                    ek.Id, tenantId, ek.KeyVersion, ek.Algorithm, ek.Status, ek.MasterKeyId,
                     ek.KeyFingerprint, ek.ServerWrappedKey, ek.RecoveryWrappedKey, ek.RecoveryKdfSalt, ek.RecoveryKdfParams,
                     ek.CreatedByUserId, ek.CreatedByDeviceId, ek.CreatedAt,
                     ek.RotatedByUserId, ek.RotatedAt, ek.RevokedByUserId, ek.RevokedAt, ek.RevocationReason);
@@ -328,19 +332,18 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         // 2. Lift RLS branch restriction for this transaction while keeping tenant_id strictly pinned
         await _db.ExecuteRawSqlAsync("SET LOCAL app.all_branches = 'true'", Array.Empty<object>(), ct);
 
-        var hasExplicitEncryptionKeys = request.Backup.TenantEncryptionKeys is not null;
         var liveEncryptionKeyStates = await _db.Set<TenantEncryptionKey>().IgnoreQueryFilters()
             .AsNoTracking()
             .Where(k => k.TenantId == tenantId)
             .Select(k => new { k.KeyVersion, k.Status })
             .ToListAsync(ct);
 
-        if (!hasExplicitEncryptionKeys && liveEncryptionKeyStates.Count > 0)
+        if (encryptionKeyEntities.Count == 0 && liveEncryptionKeyStates.Count > 0)
         {
             return new ImportResultDto(
                 false,
                 new(),
-                "encryption_keys_missing_from_backup: Backup omits tenant encryption keys while the target business has existing keys.");
+                "encryption_keys_missing_from_backup: Backup cannot clear existing tenant encryption keys without replacement key records.");
         }
 
         var liveRevokedVersions = liveEncryptionKeyStates
@@ -367,24 +370,46 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             .ToListAsync(ct);
 
         // Pre-upgrade v2 backups omit IdempotencyKeys (`null`), whereas newer backups can send `[]` explicitly.
-        // For omitted collections, preserve only live replay keys whose operations exist in the restored snapshot.
+        // For omitted collections, preserve only live replay keys whose operations exist in the restored snapshot
+        // (excluding recovery.configure receipts whose passphrase may differ from the restored key's wrapping).
+        // Even when an explicit collection is supplied, preserve live key-lifecycle receipts (rotate/revoke)
+        // whose restored key records remain present so retries never duplicate rotations or revocations.
+        var liveKeys = await _db.Set<IdempotencyRecord>()
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(ik => ik.TenantId == tenantId
+                && ik.Endpoint != "tenant.import"
+                && ik.ResponseBodyJson != null)
+            .ToListAsync(ct);
+
         if (!hasExplicitIdempotencyKeys)
         {
-            var liveKeys = await _db.Set<IdempotencyRecord>()
-                .IgnoreQueryFilters()
-                .AsNoTracking()
-                .Where(ik => ik.TenantId == tenantId
-                    && ik.Endpoint != "tenant.import"
-                    && ik.ResponseBodyJson != null)
-                .ToListAsync(ct);
-
             idempotencyEntities = liveKeys
-                .Where(ik => importedUserIds.Contains(ik.UserId) && ReferencesRestoredSnapshot(ik, snapshotIds))
+                .Where(ik => ik.Endpoint != "security.keys.recovery.configure"
+                    && importedUserIds.Contains(ik.UserId)
+                    && ReferencesRestoredSnapshot(ik, snapshotIds))
                 .DistinctBy(ik => (ik.TenantId, ik.UserId, ik.Endpoint, ik.Key))
                 .Select(ik => IdempotencyRecord.Rehydrate(
                     tenantId, ik.UserId, ik.Key, ik.Endpoint, ik.RequestHash,
                     ik.ResponseStatus, ik.ResponseBodyJson!, ik.CreatedAt, ik.OperationId, ik.EffectRef))
                 .ToList();
+        }
+        else if (encryptionKeyEntities.Count > 0)
+        {
+            var existingTupleSet = idempotencyEntities
+                .Select(ik => (ik.TenantId, ik.UserId, ik.Endpoint, ik.Key))
+                .ToHashSet();
+
+            var preservedLiveKeyReceipts = liveKeys
+                .Where(ik => (ik.Endpoint == "security.keys.rotate" || ik.Endpoint.StartsWith("security.keys.revoke:", StringComparison.Ordinal))
+                    && importedUserIds.Contains(ik.UserId)
+                    && !existingTupleSet.Contains((tenantId, ik.UserId, ik.Endpoint, ik.Key))
+                    && ReferencesRestoredSnapshot(ik, snapshotIds))
+                .Select(ik => IdempotencyRecord.Rehydrate(
+                    tenantId, ik.UserId, ik.Key, ik.Endpoint, ik.RequestHash,
+                    ik.ResponseStatus, ik.ResponseBodyJson!, ik.CreatedAt, ik.OperationId, ik.EffectRef));
+
+            idempotencyEntities.AddRange(preservedLiveKeyReceipts);
         }
 
         // 3. Reverse dependency deletion via sanctioned SECURITY DEFINER function
