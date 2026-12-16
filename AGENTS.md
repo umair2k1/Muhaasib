@@ -14,12 +14,13 @@ If a requirement is ambiguous, check `requirements.md` first. Never invent accou
 - `backend/src/Muhaasib.Domain` — Pure C# domain models, value objects (`Money`), and invariants. Zero external/EF dependencies.
 - `backend/src/Muhaasib.Application` — CQRS vertical slices (Commands, Queries, FluentValidation validators, MediatR handlers) and pipeline behaviors (`IdempotencyBehavior`, `LiveDbPermissionBehavior`, `AuthorizationBehavior`, `TokenVersionBehavior`, `ValidationBehavior`). Never references `Muhaasib.Infrastructure`.
 - `backend/src/Muhaasib.Infrastructure` — EF Core `MuhaasibDbContext`, PostgreSQL configurations/migrations, Hangfire jobs, backups, PDF rendering, and object storage.
-- `backend/src/Muhaasib.Api` — Thin ASP.NET Core controllers, `CorrelationIdMiddleware`, `ExceptionHandlingMiddleware`, `BranchContextMiddleware`, `ErrorCatalog`, and OpenAPI generation (`generate-client.sh`).
-- `frontend/` — Angular web client.
-- `android/` — Kotlin + Jetpack Compose + Room + WorkManager cloud-first client (planned) with durable transactional outbox and offline Bluetooth/Wi-Fi printing.
+- `backend/src/Muhaasib.Api` — Thin ASP.NET Core controllers, `CorrelationIdMiddleware`, `ExceptionHandlingMiddleware`, `BranchContextMiddleware`, `ErrorCatalog`, and OpenAPI spec export (`generate-client.sh`).
+- `frontend/` — Angular web client (**dormant until Phase 7** per `requirements.md` §1, §25; do not edit, build, test, or review during Phases 1–6).
+- `android/` — Kotlin + Jetpack Compose + Room + WorkManager cloud-first client (Phases 1–6 primary client) with durable transactional outbox and offline Bluetooth/Wi-Fi printing.
 
 ## 3. Hard Guardrails (Never Violate)
 - **No `Repairs` or public SaaS code:** This is a private single-business system. Do not reintroduce repair-shop modules or multi-tenant SaaS signup/subscription flows.
+- **No `frontend/` work during Phases 1–6:** Per `requirements.md` §1 and §25, Android is the primary client for Phases 1–6 and the Angular `frontend/` client is deferred to Phase 7. Do **not** implement Angular UI features, edit `frontend/`, run Vitest/Playwright, or regenerate `frontend/src/app/core/api/generated-client.ts` on Phase 1–6 issues/PRs (only export the backend `openapi.json` snapshot when API contracts change).
 - **No direct DB access from clients:** Android and web clients communicate exclusively through the versioned REST API.
 - **No `float` or `double` for money/cost/tax:** Always use `decimal` / `Money` (`numeric(18,2)` in PostgreSQL) and `BigDecimal`/paise on Android.
 - **No mutating or deleting posted financial/ledger rows:** Corrections must be append-only linked reversals, credit/debit notes, or adjustments.
@@ -43,9 +44,9 @@ If a requirement is ambiguous, check `requirements.md` first. Never invent accou
 ## 5. Verification Commands
 - Backend build: `dotnet build Muhaasib.sln`
 - Backend tests: `dotnet test Muhaasib.sln` (fast unit tests: `dotnet test backend/tests/Muhaasib.Domain.Tests`)
-- Frontend build & tests: `npm run build --prefix frontend -- --configuration production` and `npm test --prefix frontend -- --watch=false`
+- Frontend build & tests *(Phase 7 / `--with-frontend` only — do not run on Phases 1–6)*: `npm run build --prefix frontend -- --configuration production` and `npm test --prefix frontend -- --watch=false`
 - Android unit tests (once initialized): `./gradlew testDebugUnitTest`
-- OpenAPI client regeneration (when API contracts change): `backend/src/Muhaasib.Api/generate-client.sh`
+- OpenAPI spec export (when API contracts change): `backend/src/Muhaasib.Api/generate-client.sh` (exports `frontend/src/app/core/api/openapi.json`; pass `--with-frontend` only in Phase 7 to regenerate `generated-client.ts`)
 
 ## 6. Autonomous Issue-Driven Workflow
 - All feature and bugfix work is tracked via GitHub issues (`#1`–`#42`) and ordered by `tools/issue_graph.json`.
@@ -53,5 +54,5 @@ If a requirement is ambiguous, check `requirements.md` first. Never invent accou
   - `python3 tools/muhaasib_dev.py status` / `next` — inspect queue and pick next unblocked issue (`#7` and `#18` remain paused on `O-01`/`O-02` until CA sign-off; `#35` is deferred `later-phase`).
   - `python3 tools/muhaasib_dev.py start <N>` — branch from up-to-date `main` (`feat/issue-<N>-<slug>`) and mark `#N` `in-progress`.
   - If any conflict, ambiguity, or logic gap appears between `#N`, `requirements.md`, and code, **stop and ask the user** (or pause via `python3 tools/muhaasib_dev.py block <N> "<reason>"`) and update issue documentation before coding.
-  - `python3 tools/muhaasib_dev.py verify <N>` — run guardrails, migration immutability, Solution build, Domain/Integration/Concurrency/Tooling tests, OpenAPI drift check, Frontend build/Vitest, and Playwright E2E, saving commit-bound proof.
+  - `python3 tools/muhaasib_dev.py verify <N>` — run guardrails, migration immutability, Solution build, Domain/Integration/Concurrency/Tooling tests, and decoupled `openapi.json` spec drift check, saving commit-bound proof (Frontend build/Vitest/Playwright E2E/`generated-client.ts` are skipped by default during Phases 1–6; pass `--with-frontend` only in Phase 7).
   - `python3 tools/muhaasib_dev.py prove-and-pr <N> --merge` — post SHA-bound verification proof to `#N`, open PR (`Closes #<N>`), verify CI green, merge, and update tracker `#1`.

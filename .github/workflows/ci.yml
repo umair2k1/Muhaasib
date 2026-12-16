@@ -5,6 +5,7 @@ on:
     branches: ["main"]
   pull_request:
     branches: ["**"]
+  workflow_dispatch: {}
 
 jobs:
   backend-build-test:
@@ -28,8 +29,15 @@ jobs:
         with:
           name: domain-test-results
           path: "**/domain-tests.trx"
+      - name: Check OpenAPI spec drift
+        run: |
+          git ls-files --error-unmatch frontend/src/app/core/api/openapi.json
+          bash backend/src/Muhaasib.Api/generate-client.sh --no-build --configuration Release
+          git diff --exit-code frontend/src/app/core/api/openapi.json
 
+  # Deferred to Phase 7 (requirements.md §1, §25); run manually via workflow_dispatch when needed.
   frontend-build:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,13 +48,14 @@ jobs:
         with:
           node-version: "24"
       - name: Build backend for client generation
-        run: dotnet build backend/src/Muhaasib.Api/Muhaasib.Api.csproj
+        run: dotnet build backend/src/Muhaasib.Api/Muhaasib.Api.csproj -c Release
       - name: Install frontend dependencies
         run: npm ci --prefix frontend
       - name: Check API client drift
         run: |
-          npm run --prefix frontend generate-client
-          git diff --exit-code frontend/src/app/core/api/generated-client.ts
+          git ls-files --error-unmatch frontend/src/app/core/api/openapi.json frontend/src/app/core/api/generated-client.ts
+          bash backend/src/Muhaasib.Api/generate-client.sh --no-build --configuration Release --with-frontend
+          git diff --exit-code frontend/src/app/core/api/openapi.json frontend/src/app/core/api/generated-client.ts
       - name: Unit tests (Frontend Vitest)
         run: npm test --prefix frontend -- --watch=false
       - name: Build frontend
@@ -84,7 +93,9 @@ jobs:
           name: integration-test-results
           path: "**/*-tests.trx"
 
+  # Deferred to Phase 7 (requirements.md §1, §25); run manually via workflow_dispatch when needed.
   e2e-tests:
+    if: ${{ success() && github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     needs: [backend-integration-tests, frontend-build]
     steps:

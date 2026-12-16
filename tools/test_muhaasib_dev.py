@@ -28,6 +28,18 @@ class IssueGraphTests(unittest.TestCase):
         self.assertTrue(nodes[18].blocked_by_human)
         self.assertTrue(nodes[35].later_phase)
 
+    def test_phase_1_to_6_issues_exclude_frontend_profile(self) -> None:
+        _, nodes = dev.load_issue_graph()
+        for node in nodes.values():
+            if 1 <= node.phase <= 6:
+                self.assertNotIn(
+                    "frontend",
+                    node.profiles,
+                    f"Phase {node.phase} issue #{node.number} must not include 'frontend' until Phase 7",
+                )
+        for p7_num in (14, 29, 33):
+            self.assertIn("frontend", nodes[p7_num].profiles)
+
     def test_validate_issue_graph_rejects_cycles(self) -> None:
         cyclic = {
             10: dev.IssueNode(10, 1, 1, "a", (11,), (), False, ("backend",)),
@@ -219,6 +231,112 @@ class PodmanRuntimeHelpersTests(unittest.TestCase):
                 dev.vitest_extra_env(),
                 {"NODE_OPTIONS": "--max-old-space-size=4096 --no-experimental-webstorage"},
             )
+
+
+class VerifyGatingTests(unittest.TestCase):
+    """Test Phase 1-6 frontend gating and --with-frontend opt-in."""
+
+    def test_determine_profiles_excludes_frontend_by_default(self) -> None:
+        p1_node = dev.IssueNode(36, 1, 4, "locs", (), (), False, ("backend",))
+        p7_node = dev.IssueNode(14, 7, 36, "i18n", (), (), False, ("frontend", "android"))
+        changed = [
+            ("M", "backend/src/Muhaasib.Api/Program.cs"),
+            ("M", "frontend/src/app/core/api/openapi.json"),
+            ("M", "frontend/src/app/app.ts"),
+        ]
+        with mock.patch.object(dev, "changed_files_against", return_value=changed):
+            self.assertEqual(dev.determine_profiles(p1_node, with_frontend=False), {"backend"})
+            self.assertEqual(dev.determine_profiles(p7_node, with_frontend=False), {"backend", "android"})
+            self.assertEqual(dev.determine_profiles(p1_node, with_frontend=True), {"backend", "frontend"})
+            self.assertEqual(dev.determine_profiles(p7_node, with_frontend=True), {"backend", "frontend", "android"})
+
+    def test_determine_profiles_ignores_openapi_json_even_with_frontend(self) -> None:
+        p1_node = dev.IssueNode(36, 1, 4, "locs", (), (), False, ("backend",))
+        changed = [("M", "frontend/src/app/core/api/openapi.json")]
+        with mock.patch.object(dev, "changed_files_against", return_value=changed):
+            self.assertEqual(dev.determine_profiles(p1_node, with_frontend=False), {"backend"})
+
+    def test_cmd_verify_skips_frontend_by_default_and_checks_openapi_spec(self) -> None:
+        nodes = {36: dev.IssueNode(36, 1, 4, "locs", (), (), False, ("backend",))}
+        gh = {36: {"title": "Test issue"}}
+        changed = [("M", "backend/src/Muhaasib.Api/Controllers/SalesController.cs")]
+        recorded: list[tuple[str, list[str]]] = []
+
+        def fake_timed(name, cmd, cwd=None, parser=None, extra_check=None, env=None):
+            recorded.append((name, list(cmd)))
+            return dev.CheckResult(name, " ".join(cmd), True, 0.1, "ok")
+
+        with (
+            mock.patch.object(dev, "load_issue_graph", return_value=(1, nodes)),
+            mock.patch.object(dev, "fetch_github_issues", return_value=gh),
+            mock.patch.object(dev, "git_info", return_value={"branch": "feat/test", "head": "abc", "is_clean": True}),
+            mock.patch.object(dev, "changed_files_against", return_value=changed),
+            mock.patch.object(dev, "scan_forbidden_patterns", return_value=dev.CheckResult("Guardrails", "scan", True, 0.1, "ok")),
+            mock.patch.object(dev, "check_migration_immutability", return_value=dev.CheckResult("Mig", "diff", True, 0.1, "ok")),
+            mock.patch.object(dev, "check_application_layering", return_value=dev.CheckResult("Layer", "csproj", True, 0.1, "ok")),
+            mock.patch.object(dev, "ensure_local_backing_services", return_value=dev.CheckResult("Preflight", "tcp", True, 0.1, "ok")),
+            mock.patch.object(dev, "run_timed_check", side_effect=fake_timed),
+            mock.patch.object(dev, "run_local_e2e", return_value=dev.CheckResult("Playwright E2E Smoke", "pw", True, 0.1, "ok")) as mock_e2e,
+            mock.patch.object(dev, "save_proof", return_value=dev.ROOT / ".muhaasib/proofs/issue-36.md"),
+        ):
+            rc = dev.cmd_verify(36, with_frontend=False)
+            self.assertEqual(rc, 0)
+            recorded_map_no_fe = dict(recorded)
+            self.assertIn("OpenAPI Spec Drift Check", recorded_map_no_fe)
+            self.assertEqual(
+                recorded_map_no_fe["OpenAPI Spec Drift Check"],
+                [
+                    "bash",
+                    "backend/src/Muhaasib.Api/generate-client.sh",
+                    "--no-build",
+                    "--configuration",
+                    "Release",
+                ],
+            )
+            self.assertNotIn("Frontend Production Build", recorded_map_no_fe)
+            self.assertNotIn("Frontend Unit Tests (Vitest)", recorded_map_no_fe)
+            self.assertNotIn("OpenAPI TypeScript Client Drift Check", recorded_map_no_fe)
+            mock_e2e.assert_not_called()
+
+            recorded.clear()
+            rc_fe = dev.cmd_verify(36, with_frontend=True)
+            self.assertEqual(rc_fe, 0)
+            recorded_map = dict(recorded)
+            self.assertIn("OpenAPI Spec Drift Check", recorded_map)
+            self.assertIn("OpenAPI TypeScript Client Drift Check", recorded_map)
+            self.assertEqual(
+                recorded_map["OpenAPI TypeScript Client Drift Check"],
+                [
+                    "bash",
+                    "backend/src/Muhaasib.Api/generate-client.sh",
+                    "--no-build",
+                    "--configuration",
+                    "Release",
+                    "--with-frontend",
+                ],
+            )
+            self.assertIn("Frontend Production Build", recorded_map)
+            self.assertIn("Frontend Unit Tests (Vitest)", recorded_map)
+            mock_e2e.assert_called_once()
+
+    def test_load_verified_proof_requires_frontend_for_phase_7_frontend_issues(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            orig_dir = dev.PROOFS_DIR
+            try:
+                dev.PROOFS_DIR = Path(tmp)
+                results = [dev.CheckResult("Build", "dotnet build", True, 1.2, "exit 0")]
+                md = dev.format_proof_markdown(14, "Localization", "feat/issue-14", "abc123", results)
+                dev.save_proof(14, "feat/issue-14", "abc123", results, md, with_frontend=False)
+
+                ok_no_fe, msg, _ = dev.load_verified_proof(14, "abc123", require_frontend=True)
+                self.assertFalse(ok_no_fe)
+                self.assertIn("--with-frontend", msg)
+
+                dev.save_proof(14, "feat/issue-14", "abc123", results, md, with_frontend=True)
+                ok_fe, _, _ = dev.load_verified_proof(14, "abc123", require_frontend=True)
+                self.assertTrue(ok_fe)
+            finally:
+                dev.PROOFS_DIR = orig_dir
 
 
 if __name__ == "__main__":

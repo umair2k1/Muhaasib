@@ -894,18 +894,26 @@ def run_local_e2e(root: Path = ROOT) -> CheckResult:
             api_log_file.close()
 
 
-def determine_profiles(node: IssueNode, root: Path = ROOT) -> set[str]:
-    """Combine configured issue profiles with any stacks touched in git diff."""
+def determine_profiles(node: IssueNode, root: Path = ROOT, with_frontend: bool = False) -> set[str]:
+    """Combine configured issue profiles with any stacks touched in git diff.
+
+    Frontend checks are disabled by default during Phases 1-6 unless with_frontend=True.
+    """
     profiles = set(node.profiles)
     for _, rel_path in changed_files_against("origin/main", root=root):
         if rel_path.startswith("backend/"):
             profiles.add("backend")
-        elif rel_path.startswith("frontend/"):
-            profiles.add("frontend")
+        elif rel_path.startswith("frontend/") and rel_path != "frontend/src/app/core/api/openapi.json":
+            if with_frontend:
+                profiles.add("frontend")
         elif rel_path.startswith("tools/"):
             profiles.add("tools")
         elif rel_path.startswith("android/"):
             profiles.add("android")
+    if with_frontend:
+        profiles.add("frontend")
+    else:
+        profiles.discard("frontend")
     return profiles
 
 
@@ -947,7 +955,14 @@ def format_proof_markdown(
     return "\n".join(lines) + "\n"
 
 
-def save_proof(issue_num: int, branch: str, commit_sha: str, results: Sequence[CheckResult], md: str) -> Path:
+def save_proof(
+    issue_num: int,
+    branch: str,
+    commit_sha: str,
+    results: Sequence[CheckResult],
+    md: str,
+    with_frontend: bool = False,
+) -> Path:
     """Persist structured JSON proof and Markdown proof under .muhaasib/proofs/."""
     PROOFS_DIR.mkdir(parents=True, exist_ok=True)
     payload = {
@@ -955,6 +970,7 @@ def save_proof(issue_num: int, branch: str, commit_sha: str, results: Sequence[C
         "branch": branch,
         "commit_sha": commit_sha,
         "passed": all(r.passed for r in results),
+        "with_frontend": with_frontend,
         "timestamp_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
         "results": [dataclasses.asdict(r) for r in results],
     }
@@ -965,7 +981,11 @@ def save_proof(issue_num: int, branch: str, commit_sha: str, results: Sequence[C
     return md_path
 
 
-def load_verified_proof(issue_num: int, expected_sha: str) -> Tuple[bool, str, Optional[Path]]:
+def load_verified_proof(
+    issue_num: int,
+    expected_sha: str,
+    require_frontend: bool = False,
+) -> Tuple[bool, str, Optional[Path]]:
     """Verify a passing proof exists for issue_num matching expected_sha."""
     json_path = PROOFS_DIR / f"issue-{issue_num}.json"
     md_path = PROOFS_DIR / f"issue-{issue_num}.md"
@@ -978,6 +998,12 @@ def load_verified_proof(issue_num: int, expected_sha: str) -> Tuple[bool, str, O
         return (
             False,
             f"Proof commit SHA ({data.get('commit_sha')}) does not match HEAD ({expected_sha}). Re-run verify.",
+            None,
+        )
+    if require_frontend and not data.get("with_frontend"):
+        return (
+            False,
+            f"Phase 7 frontend issue #{issue_num} requires frontend verification. Re-run: python3 tools/muhaasib_dev.py verify {issue_num} --with-frontend",
             None,
         )
     return True, "OK", md_path
@@ -999,8 +1025,8 @@ def cmd_doctor() -> int:
     pw_cache = (Path.home() / ".cache" / "ms-playwright").is_dir()
     print(f"  postgres    : {'UP (127.0.0.1:5432)' if pg else 'DOWN (127.0.0.1:5432)'}")
     print(f"  minio       : {'UP (127.0.0.1:9000)' if minio else 'DOWN (127.0.0.1:9000)'}")
-    print(f"  node_modules: {'PRESENT' if node_mods else 'MISSING (run npm ci --prefix frontend)'}")
-    print(f"  playwright  : {'PRESENT' if pw_cache else 'MISSING (run npx --prefix frontend playwright install chromium)'}")
+    print(f"  node_modules: {'PRESENT' if node_mods else 'MISSING (Phase 7 / --with-frontend only: npm ci --prefix frontend)'}")
+    print(f"  playwright  : {'PRESENT' if pw_cache else 'MISSING (Phase 7 / --with-frontend only: npx --prefix frontend playwright install chromium)'}")
     return 0
 
 
@@ -1139,7 +1165,12 @@ def cmd_unblock(issue_num: int, note: str = "") -> int:
     return 0
 
 
-def cmd_verify(issue_num: int, skip_e2e: bool = False, notes: str = "") -> int:
+def cmd_verify(
+    issue_num: int,
+    skip_e2e: bool = False,
+    with_frontend: bool = False,
+    notes: str = "",
+) -> int:
     """Run deterministic verification gates for issue_num and record commit-bound proof."""
     _, nodes = load_issue_graph()
     if issue_num not in nodes:
@@ -1155,7 +1186,12 @@ def cmd_verify(issue_num: int, skip_e2e: bool = False, notes: str = "") -> int:
             "[VERIFY WARNING] Working tree has uncommitted changes; commit changes before 'prove-and-pr'.\n"
         )
 
-    profiles = determine_profiles(node)
+    profiles = determine_profiles(node, with_frontend=with_frontend)
+    changed = [p for _, p in changed_files_against("origin/main")]
+    api_or_app_changed = any(
+        p.startswith("backend/src/Muhaasib.Api") or p.startswith("backend/src/Muhaasib.Application")
+        for p in changed
+    )
     results: List[CheckResult] = [
         scan_forbidden_patterns(ROOT, check_repairs=True),
         check_migration_immutability(ROOT),
@@ -1208,16 +1244,56 @@ def cmd_verify(issue_num: int, skip_e2e: bool = False, notes: str = "") -> int:
                 )
             )
 
-        changed = [p for _, p in changed_files_against("origin/main")]
-        if any(p.startswith("backend/src/Muhaasib.Api") or p.startswith("backend/src/Muhaasib.Application") for p in changed):
+        if api_or_app_changed:
+            def check_openapi_spec_clean() -> Tuple[bool, str]:
+                tracked = run_cmd(
+                    ["git", "ls-files", "--error-unmatch", "frontend/src/app/core/api/openapi.json"]
+                )
+                if tracked.returncode != 0:
+                    return False, "frontend/src/app/core/api/openapi.json is not tracked in git"
+                diff = run_cmd(
+                    [
+                        "git",
+                        "diff",
+                        "--exit-code",
+                        "frontend/src/app/core/api/openapi.json",
+                    ]
+                )
+                return (
+                    diff.returncode == 0,
+                    "OpenAPI spec (openapi.json) up to date"
+                    if diff.returncode == 0
+                    else "openapi.json has uncommitted drift (run ./backend/src/Muhaasib.Api/generate-client.sh)",
+                )
+
             results.append(
                 run_timed_check(
-                    "Backend Debug Build (for NSwag)",
-                    ["dotnet", "build", "backend/src/Muhaasib.Api/Muhaasib.Api.csproj"],
+                    "OpenAPI Spec Drift Check",
+                    [
+                        "bash",
+                        "backend/src/Muhaasib.Api/generate-client.sh",
+                        "--no-build",
+                        "--configuration",
+                        "Release",
+                    ],
+                    extra_check=check_openapi_spec_clean,
                 )
             )
 
-            def check_client_clean() -> Tuple[bool, str]:
+    if "frontend" in profiles:
+        if api_or_app_changed:
+            def check_ts_client_clean() -> Tuple[bool, str]:
+                tracked = run_cmd(
+                    [
+                        "git",
+                        "ls-files",
+                        "--error-unmatch",
+                        "frontend/src/app/core/api/generated-client.ts",
+                        "frontend/src/app/core/api/openapi.json",
+                    ]
+                )
+                if tracked.returncode != 0:
+                    return False, "generated-client.ts or openapi.json is not tracked in git"
                 diff = run_cmd(
                     [
                         "git",
@@ -1229,20 +1305,26 @@ def cmd_verify(issue_num: int, skip_e2e: bool = False, notes: str = "") -> int:
                 )
                 return (
                     diff.returncode == 0,
-                    "NSwag client & OpenAPI spec up to date"
+                    "NSwag TypeScript client & OpenAPI spec up to date"
                     if diff.returncode == 0
                     else "generated-client.ts or openapi.json has uncommitted drift",
                 )
 
             results.append(
                 run_timed_check(
-                    "OpenAPI Client Drift Check",
-                    ["npm", "run", "--prefix", "frontend", "generate-client"],
-                    extra_check=check_client_clean,
+                    "OpenAPI TypeScript Client Drift Check",
+                    [
+                        "bash",
+                        "backend/src/Muhaasib.Api/generate-client.sh",
+                        "--no-build",
+                        "--configuration",
+                        "Release",
+                        "--with-frontend",
+                    ],
+                    extra_check=check_ts_client_clean,
                 )
             )
 
-    if "frontend" in profiles:
         results.append(
             run_timed_check(
                 "Frontend Production Build",
@@ -1263,6 +1345,11 @@ def cmd_verify(issue_num: int, skip_e2e: bool = False, notes: str = "") -> int:
                 results.append(preflight)
             if preflight.passed:
                 results.append(run_local_e2e(ROOT))
+    else:
+        print(
+            "[INFO] Frontend gates skipped (Angular build, Vitest, Playwright E2E, and generated-client.ts "
+            "are deferred to Phase 7; pass --with-frontend to include them)."
+        )
 
     if "android" in profiles and (ROOT / "android" / "gradlew").exists():
         results.append(
@@ -1274,7 +1361,7 @@ def cmd_verify(issue_num: int, skip_e2e: bool = False, notes: str = "") -> int:
         )
 
     md = format_proof_markdown(issue_num, gh["title"], g["branch"], g["head"], results, notes=notes)
-    md_path = save_proof(issue_num, g["branch"], g["head"], results, md)
+    md_path = save_proof(issue_num, g["branch"], g["head"], results, md, with_frontend=with_frontend)
     print(md)
     print(f"Saved proof to: {md_path.relative_to(ROOT)}")
     return 0 if all(r.passed for r in results) else 1
@@ -1305,7 +1392,9 @@ def cmd_prove_and_pr(issue_num: int, merge: bool = False, skip_ci_watch: bool = 
         sys.stderr.write("[REJECTED] Cannot open PR from 'main'. Use a feature branch (`start <N>`).\n")
         return 1
 
-    ok, msg, md_path = load_verified_proof(issue_num, g["head"])
+    node = nodes[issue_num]
+    require_frontend = node.phase >= 7 and "frontend" in node.profiles
+    ok, msg, md_path = load_verified_proof(issue_num, g["head"], require_frontend=require_frontend)
     if not ok or md_path is None:
         sys.stderr.write(f"[REJECTED] {msg}\n")
         return 1
@@ -1398,6 +1487,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     ver_p = sub.add_parser("verify", help="Run verification gates and save SHA-bound proof")
     ver_p.add_argument("issue", type=int, help="GitHub issue number")
+    ver_p.add_argument(
+        "--with-frontend",
+        action="store_true",
+        help="Include dormant Phase 7 frontend build, Vitest, Playwright E2E, and TS client drift checks",
+    )
     ver_p.add_argument("--skip-e2e", action="store_true", help="Skip Playwright E2E step")
     ver_p.add_argument("--notes", default="", help="Optional review/implementation notes for proof")
 
@@ -1427,7 +1521,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.command == "unblock":
         return cmd_unblock(args.issue, note=args.note)
     if args.command == "verify":
-        return cmd_verify(args.issue, skip_e2e=args.skip_e2e, notes=args.notes)
+        return cmd_verify(
+            args.issue,
+            skip_e2e=args.skip_e2e,
+            with_frontend=args.with_frontend,
+            notes=args.notes,
+        )
     if args.command == "prove-and-pr":
         return cmd_prove_and_pr(args.issue, merge=args.merge, skip_ci_watch=args.skip_ci_watch)
 

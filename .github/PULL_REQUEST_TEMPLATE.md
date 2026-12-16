@@ -11,5 +11,5 @@ Closes #<issue-number>
 - [ ] `Muhaasib.Application` has zero references to `Muhaasib.Infrastructure` or `Muhaasib.Api`
 - [ ] Money/cost/tax uses `decimal` / `Money` (`numeric(18,2)`); time uses `TimeProvider` / `IBusinessClock`
 - [ ] No existing applied EF Core migrations were modified; RLS coverage (`RlsCoverageTests`) passes
-- [ ] OpenAPI & TypeScript client regenerated cleanly (`generate-client.sh`) if API contracts changed
+- [ ] OpenAPI spec (`openapi.json`) exported cleanly (`backend/src/Muhaasib.Api/generate-client.sh`) if API contracts changed (TypeScript client & `frontend/` deferred to Phase 7)
 - [ ] Verification proof posted as a comment on the linked GitHub issue bound to the current `HEAD` commit SHA
