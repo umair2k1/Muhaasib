@@ -135,9 +135,12 @@ class ViewModelsEndToEndTests {
 
     @After
     fun tearDown() {
-        db.close()
-        server.shutdown()
-        Dispatchers.resetMain()
+        try {
+            db.close()
+            server.shutdown()
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 
     private suspend fun <T> StateFlow<T>.awaitState(predicate: (T) -> Boolean): T =
@@ -2056,6 +2059,7 @@ class ViewModelsEndToEndTests {
         }
         // Cold restart from last durable state after storage recovers -> restores uncertain draft with original key K -> Verify reconciles cleanly
         val postsBeforeRecoveredReconcile = totalPaymentPosts.get()
+        val reconCountBeforeBothFail = reconciledCaptures.size
         val restartedBothFail = PendingPaymentCoordinator(sessionVault, clock, vault)
         val recoveredDraft = restartedBothFail.observePendingDrafts().first()["s-1"]!!
         assertEquals("15.00", recoveredDraft.amountText)
@@ -2069,20 +2073,32 @@ class ViewModelsEndToEndTests {
             submissionToken = reconcileTargetBothFail.submissionToken,
         )
         reconcileStatus = "Committed"
+        salePaymentsJson = """[{"id":"p-15","amount":15.00,"paymentMode":"Cash","paymentDate":"2026-12-16","operationId":"${bothFailSlot.idempotencyKey}"}]"""
         val bothFailVerifyVm = SalesViewModel(authRepo, salesRepo, restartedBothFail, networkMonitor)
-        bothFailVerifyVm.uiState.awaitState { !it.isSyncing }
-        bothFailVerifyVm.reconcilePendingPayment("s-1")
-        bothFailVerifyVm.uiState.awaitState { !it.isSubmittingPayment && !it.pendingPayments.containsKey("s-1") && it.lastPaymentSuccessSaleId == "s-1" }
-        assertEquals(postsBeforeRecoveredReconcile, totalPaymentPosts.get())
-        assertEquals(bothFailSlot.idempotencyKey, reconciledCaptures.last().first)
-        assertEquals(bothFailSlot.idempotencyKey, reconciledCaptures.last().second)
-        assertNull(vault.snapshot()["pending_payments_v1"])
-        reconcileStatus = "AbortedNotRecorded"
-        bothFailVerifyVm.viewModelScope.cancel()
+        val bothFailMessages = mutableListOf<String>()
+        val msgJob = launch { bothFailVerifyVm.messages.collect { bothFailMessages.add(it) } }
+        try {
+            bothFailVerifyVm.uiState.awaitState { !it.isSyncing }
+            bothFailVerifyVm.reconcilePendingPayment("s-1")
+            bothFailVerifyVm.uiState.awaitState { !it.isSubmittingPayment && !it.pendingPayments.containsKey("s-1") && it.lastPaymentSuccessSaleId == "s-1" }
+            assertEquals(postsBeforeRecoveredReconcile, totalPaymentPosts.get())
+            assertEquals(reconCountBeforeBothFail + 1, reconciledCaptures.size)
+            assertEquals(bothFailSlot.idempotencyKey to bothFailSlot.idempotencyKey, reconciledCaptures.last())
+            assertTrue(
+                "Expected Committed confirmation message, got $bothFailMessages",
+                bothFailMessages.any { it.startsWith("Confirmed: original payment") },
+            )
+            assertNull(vault.snapshot()["pending_payments_v1"])
+        } finally {
+            msgJob.cancel()
+            salePaymentsJson = "[]"
+            reconcileStatus = "AbortedNotRecorded"
+            bothFailVerifyVm.viewModelScope.cancel()
+        }
         paymentCoordinator.clearAll()
 
         // Overlapping manual sync + payment follow-up clears isSyncing in BOTH CustomersViewModel and SalesViewModel,
-        // and rejected createCustomer keeps createError distinct from list sync errors even when refreshes overlap.
+        // and rejected createCustomer keeps createError distinct from overlapping create/list refreshes.
         val slowCustListEntered = CompletableDeferred<Unit>()
         val releaseSlowCustList = CompletableDeferred<Unit>()
         val followUpCustGetEntered = CompletableDeferred<Unit>()
@@ -2111,12 +2127,12 @@ class ViewModelsEndToEndTests {
                         holdNextCustomerListSync = false
                         slowCustListEntered.complete(Unit)
                         runBlocking { releaseSlowCustList.await() }
-                        MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                        MockResponse().setResponseCode(200).setBody("""{"items":[{"id":"c-manual-sync","name":"Manual Synced","phone":"777","totalPurchases":0,"currentCreditBalance":0}],"totalCount":1,"page":1,"pageSize":100}""")
                     } else if (holdFollowUpCustomerListSync) {
                         holdFollowUpCustomerListSync = false
                         followUpCustGetEntered.complete(Unit)
                         runBlocking { releaseFollowUpCustGet.await() }
-                        MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                        MockResponse().setResponseCode(200).setBody("""{"items":[{"id":"c-manual-sync","name":"Manual Synced","phone":"777","totalPurchases":0,"currentCreditBalance":0}],"totalCount":1,"page":1,"pageSize":100}""")
                     } else if (failNextCustomerListGet) {
                         failNextCustomerListGet = false
                         MockResponse().setResponseCode(500).setBody("""{"code":"list_sync_failed","title":"List failed"}""")
@@ -2129,12 +2145,12 @@ class ViewModelsEndToEndTests {
                         holdNextSalesListSync = false
                         slowSalesListEntered.complete(Unit)
                         runBlocking { releaseSlowSalesList.await() }
-                        MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                        MockResponse().setResponseCode(200).setBody("""{"items":[{"id":"s-manual-sync","invoiceNumber":"INV-M1","saleDate":"2026-12-16T09:00:00+00:00","grandTotal":100,"amountPaid":0,"balance":100,"status":"Active","invoiceType":"TaxInvoice","branchId":"shop-1"}],"totalCount":1,"page":1,"pageSize":100}""")
                     } else if (holdFollowUpSalesListSync) {
                         holdFollowUpSalesListSync = false
                         followUpSalesGetEntered.complete(Unit)
                         runBlocking { releaseFollowUpSalesGet.await() }
-                        MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                        MockResponse().setResponseCode(200).setBody("""{"items":[{"id":"s-manual-sync","invoiceNumber":"INV-M1","saleDate":"2026-12-16T09:00:00+00:00","grandTotal":100,"amountPaid":0,"balance":100,"status":"Active","invoiceType":"TaxInvoice","branchId":"shop-1"}],"totalCount":1,"page":1,"pageSize":100}""")
                     } else {
                         MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
                     }
@@ -2142,64 +2158,128 @@ class ViewModelsEndToEndTests {
                 else -> overlapDispatcher.dispatch(request)
             }
         }
+        clock.currentEpochMs += 1_000L
+        val startupSyncEpoch = clock.nowEpochMs()
         val overlapCustVm = CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor)
         val overlapSalesVm = SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor)
-        overlapCustVm.uiState.awaitState { !it.isSyncing }
-        overlapSalesVm.uiState.awaitState { !it.isSyncing && it.activeBranch?.id == "shop-1" }
+        overlapCustVm.uiState.awaitState { it.lastSyncedMs == startupSyncEpoch && !it.isSyncing }
+        overlapSalesVm.uiState.awaitState { it.lastSyncedMs == startupSyncEpoch && !it.isSyncing && it.activeBranch?.id == "shop-1" }
 
         val custSuccessSeqBeforeOverlap = overlapCustVm.uiState.value.lastPaymentSuccessSeq
-        holdNextCustomerListSync = true
-        overlapCustVm.syncCustomers()
-        withTimeout(5_000) { slowCustListEntered.await() }
-        // Keep manual GET blocked until server observes payment follow-up GET, then release manual GET first!
-        holdFollowUpCustomerListSync = true
-        overlapCustVm.recordBillPayment("c1", "s-1", "10", "Cash")
-        withTimeout(5_000) { followUpCustGetEntered.await() }
-        assertTrue("Customers isSyncing must stay true while manual GET and follow-up GET overlap", overlapCustVm.uiState.value.isSyncing)
-        releaseSlowCustList.complete(Unit)
-        withContext(Dispatchers.Default) { kotlinx.coroutines.delay(25) }
-        assertTrue("Customers isSyncing must remain true while payment follow-up GET is still active", overlapCustVm.uiState.value.isSyncing)
-        releaseFollowUpCustGet.complete(Unit)
-        val overlapCustDone = overlapCustVm.uiState.awaitState { !it.isSubmittingPayment && !it.isSyncing }
-        assertFalse("Customers isSyncing must clear after both refreshes complete", overlapCustDone.isSyncing)
-        assertTrue("Overlapping Customers payment must confirm success", overlapCustDone.lastPaymentSuccessSeq > custSuccessSeqBeforeOverlap)
-        assertEquals("s-1", overlapCustDone.lastPaymentSuccessSaleId)
+        try {
+            holdNextCustomerListSync = true
+            overlapCustVm.syncCustomers()
+            withTimeout(5_000) { slowCustListEntered.await() }
+            // Keep manual GET blocked until server observes payment follow-up GET, then release manual GET and wait for it at VM boundary!
+            holdFollowUpCustomerListSync = true
+            overlapCustVm.recordBillPayment("c1", "s-1", "10", "Cash")
+            withTimeout(5_000) { followUpCustGetEntered.await() }
+            assertTrue("Customers isSyncing must stay true while manual GET and follow-up GET overlap", overlapCustVm.uiState.value.isSyncing)
+            releaseSlowCustList.complete(Unit)
+            val afterManualCust = overlapCustVm.uiState.awaitState { it.customers.any { c -> c.id == "c-manual-sync" } }
+            assertTrue("Customers isSyncing must remain true after manual GET finishes while follow-up GET is still open", afterManualCust.isSyncing)
+            releaseFollowUpCustGet.complete(Unit)
+            val overlapCustDone = overlapCustVm.uiState.awaitState { !it.isSubmittingPayment && !it.isSyncing }
+            assertFalse("Customers isSyncing must clear after both refreshes complete", overlapCustDone.isSyncing)
+            assertTrue("Overlapping Customers payment must confirm success", overlapCustDone.lastPaymentSuccessSeq > custSuccessSeqBeforeOverlap)
+            assertEquals("s-1", overlapCustDone.lastPaymentSuccessSaleId)
+        } finally {
+            releaseSlowCustList.complete(Unit)
+            releaseFollowUpCustGet.complete(Unit)
+        }
 
-        // Rejected customer create preserves createError even when an overlapping list refresh fails afterwards!
+        // Rejected customer create A preserves createError even when an overlapping list refresh fails AND overlapping create B succeeds!
         val slowCreateEntered = CompletableDeferred<Unit>()
         val releaseSlowCreate = CompletableDeferred<Unit>()
         val slowFailListEntered = CompletableDeferred<Unit>()
         val releaseSlowFailList = CompletableDeferred<Unit>()
         val createOverlapDispatcher = server.dispatcher
+        var createCallIdx = 0
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
                 if (request.path?.substringBefore('?') == "/api/customers" && request.method == "POST") {
-                    slowCreateEntered.complete(Unit)
-                    runBlocking { releaseSlowCreate.await() }
-                    MockResponse().setResponseCode(422).setBody("""{"code":"duplicate_phone","title":"Phone already used"}""")
+                    createCallIdx += 1
+                    if (createCallIdx == 1) {
+                        slowCreateEntered.complete(Unit)
+                        runBlocking { releaseSlowCreate.await() }
+                        MockResponse().setResponseCode(422).setBody("""{"code":"duplicate_phone","title":"Phone already used"}""")
+                    } else {
+                        MockResponse().setResponseCode(201).setBody("""{"id":"c-create-b"}""")
+                    }
                 } else if (request.path?.substringBefore('?') == "/api/customers" && request.method == "GET") {
-                    slowFailListEntered.complete(Unit)
-                    runBlocking { releaseSlowFailList.await() }
-                    MockResponse().setResponseCode(500).setBody("""{"code":"list_sync_failed","title":"List failed"}""")
+                    if (failNextCustomerListGet) {
+                        failNextCustomerListGet = false
+                        slowFailListEntered.complete(Unit)
+                        runBlocking { releaseSlowFailList.await() }
+                        MockResponse().setResponseCode(500).setBody("""{"code":"list_sync_failed","title":"List failed"}""")
+                    } else {
+                        MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                    }
                 } else {
                     createOverlapDispatcher.dispatch(request)
                 }
         }
-        failNextCustomerCreate = true
-        failNextCustomerListGet = true
-        overlapCustVm.createCustomer("Dup Customer", "999", null)
-        withTimeout(5_000) { slowCreateEntered.await() }
-        overlapCustVm.syncCustomers()
-        withTimeout(5_000) { slowFailListEntered.await() }
-        releaseSlowCreate.complete(Unit)
-        overlapCustVm.uiState.awaitState { it.createError?.code == "duplicate_phone" }
-        releaseSlowFailList.complete(Unit)
-        val rejectedCreateState = overlapCustVm.uiState.awaitState { !it.isSyncing && it.error?.code == "list_sync_failed" }
-        assertEquals("duplicate_phone", rejectedCreateState.createError?.code)
-        assertEquals("list_sync_failed", rejectedCreateState.error?.code)
-        overlapCustVm.dismissCreateError()
-        overlapCustVm.dismissError()
-        overlapCustVm.uiState.awaitState { it.createError == null && it.error == null }
+        try {
+            failNextCustomerCreate = true
+            failNextCustomerListGet = true
+            overlapCustVm.createCustomer("Dup Customer", "999", null)
+            withTimeout(5_000) { slowCreateEntered.await() }
+            overlapCustVm.syncCustomers()
+            withTimeout(5_000) { slowFailListEntered.await() }
+            releaseSlowCreate.complete(Unit)
+            overlapCustVm.uiState.awaitState { it.createError?.code == "duplicate_phone" }
+            releaseSlowFailList.complete(Unit)
+            val rejectedCreateState = overlapCustVm.uiState.awaitState { !it.isSyncing && it.error?.code == "list_sync_failed" }
+            assertEquals("duplicate_phone", rejectedCreateState.createError?.code)
+            assertEquals("list_sync_failed", rejectedCreateState.error?.code)
+            overlapCustVm.dismissCreateError()
+            overlapCustVm.dismissError()
+            overlapCustVm.uiState.awaitState { it.createError == null && it.error == null }
+
+            // Overlapping create A (fails after B starts) + create B (succeeds) keeps A's createError visible
+            val slowCreateAEntered = CompletableDeferred<Unit>()
+            val releaseSlowCreateA = CompletableDeferred<Unit>()
+            val fastCreateBEntered = CompletableDeferred<Unit>()
+            val releaseFastCreateB = CompletableDeferred<Unit>()
+            var postPhase = 0
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    if (request.path?.substringBefore('?') == "/api/customers" && request.method == "POST") {
+                        postPhase += 1
+                        if (postPhase == 1) {
+                            slowCreateAEntered.complete(Unit)
+                            runBlocking { releaseSlowCreateA.await() }
+                            MockResponse().setResponseCode(422).setBody("""{"code":"duplicate_phone","title":"A failed"}""")
+                        } else {
+                            fastCreateBEntered.complete(Unit)
+                            runBlocking { releaseFastCreateB.await() }
+                            MockResponse().setResponseCode(201).setBody("""{"id":"c-b-ok"}""")
+                        }
+                    } else if (request.path?.substringBefore('?') == "/api/customers" && request.method == "GET") {
+                        MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                    } else {
+                        createOverlapDispatcher.dispatch(request)
+                    }
+            }
+            try {
+                overlapCustVm.createCustomer("Customer A", "111", null)
+                withTimeout(5_000) { slowCreateAEntered.await() }
+                overlapCustVm.createCustomer("Customer B", "222", null)
+                withTimeout(5_000) { fastCreateBEntered.await() }
+                releaseSlowCreateA.complete(Unit)
+                overlapCustVm.uiState.awaitState { it.createError?.code == "duplicate_phone" }
+                releaseFastCreateB.complete(Unit)
+                val afterBSucceeds = overlapCustVm.uiState.awaitState { !it.isSyncing }
+                assertEquals("duplicate_phone", afterBSucceeds.createError?.code)
+                overlapCustVm.dismissCreateError()
+            } finally {
+                releaseSlowCreateA.complete(Unit)
+                releaseFastCreateB.complete(Unit)
+            }
+        } finally {
+            releaseSlowCreate.complete(Unit)
+            releaseSlowFailList.complete(Unit)
+        }
 
         server.dispatcher = overlapDispatcher.let { base ->
             object : Dispatcher() {
@@ -2209,12 +2289,12 @@ class ViewModelsEndToEndTests {
                             holdNextSalesListSync = false
                             slowSalesListEntered.complete(Unit)
                             runBlocking { releaseSlowSalesList.await() }
-                            MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                            MockResponse().setResponseCode(200).setBody("""{"items":[{"id":"s-manual-sync","invoiceNumber":"INV-M1","saleDate":"2026-12-16T09:00:00+00:00","grandTotal":100,"amountPaid":0,"balance":100,"status":"Active","invoiceType":"TaxInvoice","branchId":"shop-1"}],"totalCount":1,"page":1,"pageSize":100}""")
                         } else if (holdFollowUpSalesListSync) {
                             holdFollowUpSalesListSync = false
                             followUpSalesGetEntered.complete(Unit)
                             runBlocking { releaseFollowUpSalesGet.await() }
-                            MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                            MockResponse().setResponseCode(200).setBody("""{"items":[{"id":"s-manual-sync","invoiceNumber":"INV-M1","saleDate":"2026-12-16T09:00:00+00:00","grandTotal":100,"amountPaid":0,"balance":100,"status":"Active","invoiceType":"TaxInvoice","branchId":"shop-1"}],"totalCount":1,"page":1,"pageSize":100}""")
                         } else {
                             MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
                         }
@@ -2224,21 +2304,26 @@ class ViewModelsEndToEndTests {
             }
         }
         val salesSuccessSeqBeforeOverlap = overlapSalesVm.uiState.value.lastPaymentSuccessSeq
-        holdNextSalesListSync = true
-        overlapSalesVm.syncSales()
-        withTimeout(5_000) { slowSalesListEntered.await() }
-        holdFollowUpSalesListSync = true
-        overlapSalesVm.recordPayment("s-1", "10", "Cash")
-        withTimeout(5_000) { followUpSalesGetEntered.await() }
-        assertTrue("Sales isSyncing must stay true while manual GET and follow-up GET overlap", overlapSalesVm.uiState.value.isSyncing)
-        releaseSlowSalesList.complete(Unit)
-        withContext(Dispatchers.Default) { kotlinx.coroutines.delay(25) }
-        assertTrue("Sales isSyncing must remain true while payment follow-up GET is still active", overlapSalesVm.uiState.value.isSyncing)
-        releaseFollowUpSalesGet.complete(Unit)
-        val overlapSalesDone = overlapSalesVm.uiState.awaitState { !it.isSubmittingPayment && !it.isSyncing }
-        assertFalse("Sales isSyncing must clear after both refreshes complete", overlapSalesDone.isSyncing)
-        assertTrue("Overlapping Sales payment must confirm success", overlapSalesDone.lastPaymentSuccessSeq > salesSuccessSeqBeforeOverlap)
-        assertEquals("s-1", overlapSalesDone.lastPaymentSuccessSaleId)
+        try {
+            holdNextSalesListSync = true
+            overlapSalesVm.syncSales()
+            withTimeout(5_000) { slowSalesListEntered.await() }
+            holdFollowUpSalesListSync = true
+            overlapSalesVm.recordPayment("s-1", "10", "Cash")
+            withTimeout(5_000) { followUpSalesGetEntered.await() }
+            assertTrue("Sales isSyncing must stay true while manual GET and follow-up GET overlap", overlapSalesVm.uiState.value.isSyncing)
+            releaseSlowSalesList.complete(Unit)
+            val afterManualSales = overlapSalesVm.uiState.awaitState { it.sales.any { s -> s.id == "s-manual-sync" } }
+            assertTrue("Sales isSyncing must remain true after manual GET finishes while follow-up GET is still open", afterManualSales.isSyncing)
+            releaseFollowUpSalesGet.complete(Unit)
+            val overlapSalesDone = overlapSalesVm.uiState.awaitState { !it.isSubmittingPayment && !it.isSyncing }
+            assertFalse("Sales isSyncing must clear after both refreshes complete", overlapSalesDone.isSyncing)
+            assertTrue("Overlapping Sales payment must confirm success", overlapSalesDone.lastPaymentSuccessSeq > salesSuccessSeqBeforeOverlap)
+            assertEquals("s-1", overlapSalesDone.lastPaymentSuccessSaleId)
+        } finally {
+            releaseSlowSalesList.complete(Unit)
+            releaseFollowUpSalesGet.complete(Unit)
+        }
         server.dispatcher = prevDispatcher
 
         // 5. SessionViewModel ignores stale retired-session expiry events after replacement user signs in,
@@ -2284,8 +2369,13 @@ class ViewModelsEndToEndTests {
             sessionVm.refreshProfileAndBranches()
             sessionVm.state.awaitState { it.branchLoadError?.code == "new_branch_fail" }
 
+            val staleEventHandled = CompletableDeferred<Unit>()
+            sessionVm.onExpiredEventHandledForTest = {
+                sessionVm.onExpiredEventHandledForTest = null
+                staleEventHandled.complete(Unit)
+            }
             sessionEventBus.notifyExpired("Please sign in again.", generation = staleGen)
-            withContext(Dispatchers.Default) { kotlinx.coroutines.delay(40) }
+            withTimeout(5_000) { staleEventHandled.await() }
             assertEquals("u-new", sessionVm.state.value.session?.userId)
             assertEquals("new_branch_fail", sessionVm.state.value.branchLoadError?.code)
             assertFalse("Stale expired event must not notify replacement session", effectsList.any { it == "Please sign in again." })

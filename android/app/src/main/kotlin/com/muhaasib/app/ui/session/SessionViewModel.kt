@@ -41,6 +41,9 @@ class SessionViewModel @Inject constructor(
     val snackbarMessages = _effects.receiveAsFlow()
     private val _branchLoadError = MutableStateFlow<ApiError?>(null)
 
+    @androidx.annotation.VisibleForTesting
+    internal var onExpiredEventHandledForTest: (() -> Unit)? = null
+
     val state: StateFlow<AppShellState> = combine(
         authRepository.session,
         authRepository.sessionGeneration,
@@ -91,19 +94,23 @@ class SessionViewModel @Inject constructor(
         }
         viewModelScope.launch {
             sessionEventBus.sessionExpiredEvents.collect { event ->
-                val expectedGen = event.generation.takeIf { it > 0L }
-                val cleanup = authRepository.clearLocalState(expectedGeneration = expectedGen)
-                val (currentGen, currentSession) = authRepository.sessionSnapshotWithGeneration()
-                val staleAfterReplacement =
-                    (currentSession != null && (expectedGen == null || currentGen != expectedGen)) ||
-                        (expectedGen != null && currentGen > expectedGen + 1L)
-                if (staleAfterReplacement) {
-                    return@collect
-                }
-                _branchLoadError.value = null
-                _effects.trySend(event.reason)
-                if (cleanup is AppResult.Failure) {
-                    _effects.trySend(cleanup.error.message)
+                try {
+                    val expectedGen = event.generation.takeIf { it > 0L }
+                    val cleanup = authRepository.clearLocalState(expectedGeneration = expectedGen)
+                    val (currentGen, currentSession) = authRepository.sessionSnapshotWithGeneration()
+                    val staleAfterReplacement =
+                        (currentSession != null && (expectedGen == null || currentGen != expectedGen)) ||
+                            (expectedGen != null && currentGen > expectedGen + 1L)
+                    if (staleAfterReplacement) {
+                        return@collect
+                    }
+                    _branchLoadError.value = null
+                    _effects.trySend(event.reason)
+                    if (cleanup is AppResult.Failure) {
+                        _effects.trySend(cleanup.error.message)
+                    }
+                } finally {
+                    onExpiredEventHandledForTest?.invoke()
                 }
             }
         }

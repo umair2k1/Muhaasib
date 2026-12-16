@@ -174,7 +174,7 @@ class CustomersViewModel @Inject constructor(
                     is AppResult.Success -> {
                         _messages.trySend("Customer created.")
                         if (seq == listSyncSequence) {
-                            localState.update { it.copy(createError = null, listRefreshError = res.value.refreshError) }
+                            localState.update { it.copy(listRefreshError = res.value.refreshError) }
                         }
                     }
                     is AppResult.Failure -> {

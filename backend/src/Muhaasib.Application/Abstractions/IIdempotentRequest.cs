@@ -60,6 +60,7 @@ public interface IIdempotencyStore
         string? operationId = null,
         IReadOnlyList<string>? alternateRequestHashes = null);
     Task CompleteAsync(string key, string scope, string responseJson, CancellationToken ct);
+    Task AcquireSalePaymentLockAsync(Guid saleId, CancellationToken ct);
     Task<PaymentReconcileFenceResult> ReconcileOrAbortPaymentAsync(
         Guid saleId,
         string key,

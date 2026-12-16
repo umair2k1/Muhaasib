@@ -364,6 +364,9 @@ class CoreSecurityTests {
         assertFalse(expiry.durableRemoved)
         assertTrue(expiry.isDurablyFenced)
         assertNull("Replacement write must fail atomically when predecessor marker removal fails", vault.saveNewSession(replacementB))
+        vault.setServerBaseUrl("https://other.example")
+        assertNull("Disk must not flush replacement B after failed replacement rollback", staging.diskSnapshot().getString("session_v1"))
+        assertTrue("Disk must still hold predecessor A clear marker after unrelated pref write", staging.diskSnapshot().getString("pending_durable_clear_v1")?.startsWith("v2:") == true)
         assertNull("Restart must stay signed out while A clear marker stands and removal failed", SessionVault(staging.diskSnapshot()).getSession())
 
         staging.failRemoves = false
@@ -396,6 +399,7 @@ class CoreSecurityTests {
         )
         assertTrue(failOutcome is SessionVault.BranchReconcileOutcome.PersistenceFailed)
         assertEquals("b-1", restartedWithOldMarker.getSession()?.activeBranchId)
+        assertEquals("b-1", SessionVault(memVault).getSession()?.activeBranchId)
         memVault.failWrites = false
         val okOutcome = restartedWithOldMarker.reconcileActiveBranchFromSyncWithOutcome(
             expectedGeneration = restartedWithOldMarker.currentGeneration(),
@@ -404,6 +408,7 @@ class CoreSecurityTests {
         )
         assertTrue(okOutcome is SessionVault.BranchReconcileOutcome.Reconciled)
         assertEquals("b-2", (okOutcome as SessionVault.BranchReconcileOutcome.Reconciled).session.activeBranchId)
+        assertEquals("b-2", SessionVault(memVault).getSession()?.activeBranchId)
     }
 
     private class StagingKeyValueVault : KeyValueVault {

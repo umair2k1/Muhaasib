@@ -738,9 +738,11 @@ class NetworkAuthAndApiClientTests {
         assertTrue(failedBranchSync is AppResult.Failure)
         assertEquals("branch_reconciliation_failed", (failedBranchSync as AppResult.Failure).error.code)
         assertEquals("b-b", sessionVault.getSession()?.activeBranchId)
+        val cachedAfterFail = db.branchDao().observeActiveBranches().first()
+        assertTrue("b-c must be cached as active even when session branch save fails", cachedAfterFail.any { it.id == "b-c" && it.isActive })
         assertNull(
             "Displayed active branch must be null rather than falling back to b-c while session still pins inactive b-b",
-            AuthRepository.resolveDisplayedActiveBranch(sessionVault.getSession(), db.branchDao().observeActiveBranches().first()),
+            AuthRepository.resolveDisplayedActiveBranch(sessionVault.getSession(), cachedAfterFail),
         )
         takeRequestOrFail(server, "syncBranches with failed session write")
 
@@ -754,6 +756,19 @@ class NetworkAuthAndApiClientTests {
             AuthRepository.resolveDisplayedActiveBranch(sessionVault.getSession(), db.branchDao().observeActiveBranches().first())?.id,
         )
         takeRequestOrFail(server, "recovered syncBranches")
+
+        // Subsequent request after recovery carries X-Branch-Id: b-c
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}"""))
+        val postRecoverySync = CatalogueAndInventoryRepository(
+            apiProvider,
+            db.productDao(),
+            db.inventoryDao(),
+            db.syncMetadataDao(),
+            clock,
+            cacheCoordinator,
+        ).syncProducts()
+        assertTrue(postRecoverySync is AppResult.Success)
+        assertEquals("b-c", takeRequestOrFail(server, "post-recovery request").getHeader("X-Branch-Id"))
 
         // Login succeeds, then initial /api/branches returns 401 and /api/auth/refresh returns 401 -> login returns Failure!
         server.enqueue(

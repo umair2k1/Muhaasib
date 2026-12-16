@@ -38,6 +38,13 @@ public class ReconcilePaymentHandler : IRequestHandler<ReconcilePaymentCommand, 
                 $"OperationId must not exceed {RequestAttribution.MaxAttributionLength} characters.");
         }
 
+        if (rawOpId is not null && rawOpId.Contains('\0'))
+        {
+            throw new DomainValidationException(
+                "invalid_operation_id",
+                "OperationId must not contain NUL characters.");
+        }
+
         var rawIdemKey = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey.Trim();
         if (rawIdemKey is not null && !Guid.TryParse(rawIdemKey, out _))
         {
@@ -57,6 +64,8 @@ public class ReconcilePaymentHandler : IRequestHandler<ReconcilePaymentCommand, 
         {
             throw new DomainValidationException("sale_not_found", $"Sale with id '{request.SaleId}' was not found.");
         }
+
+        await _idempotencyStore.AcquireSalePaymentLockAsync(request.SaleId, ct);
 
         var normalizedOpId = RequestAttribution.Normalize(rawOpId);
         var effectiveFenceKey = primaryInput;

@@ -219,6 +219,7 @@ class AuthRepository @Inject constructor(
                     )
                 }
                 var branchPersistFailed = false
+                var branchGenMismatch = false
                 val commitResult = cacheCoordinator.commitScopeIfLatest(
                     sessionVault = sessionVault,
                     capturedGeneration = capturedGen,
@@ -233,18 +234,25 @@ class AuthRepository @Inject constructor(
                         }
                         val preferred = allowedActive.firstOrNull { it.maintainsCashBalance }
                             ?: allowedActive.firstOrNull()
-                        val reconcileOutcome = sessionVault.reconcileActiveBranchFromSyncWithOutcome(
-                            expectedGeneration = capturedGen,
-                            activeAllowedBranchIds = allowedActive.map { it.id },
-                            preferredBranchId = preferred?.id,
-                        )
-                        if (reconcileOutcome is SessionVault.BranchReconcileOutcome.PersistenceFailed) {
-                            branchPersistFailed = true
+                        when (
+                            sessionVault.reconcileActiveBranchFromSyncWithOutcome(
+                                expectedGeneration = capturedGen,
+                                activeAllowedBranchIds = allowedActive.map { it.id },
+                                preferredBranchId = preferred?.id,
+                            )
+                        ) {
+                            is SessionVault.BranchReconcileOutcome.PersistenceFailed -> branchPersistFailed = true
+                            is SessionVault.BranchReconcileOutcome.GenerationMismatch -> branchGenMismatch = true
+                            is SessionVault.BranchReconcileOutcome.Reconciled -> Unit
                         }
                     }
                 }
+                val (postGen, postSession) = sessionVault.snapshotWithGeneration()
                 when {
-                    commitResult == ScopeCommitResult.SESSION_RETIRED ->
+                    commitResult == ScopeCommitResult.SESSION_RETIRED ||
+                        branchGenMismatch ||
+                        postGen != capturedGen ||
+                        postSession == null ->
                         AppResult.Failure(ApiError(code = "session_retired", message = "Session changed while syncing branches."))
                     branchPersistFailed ->
                         AppResult.Failure(

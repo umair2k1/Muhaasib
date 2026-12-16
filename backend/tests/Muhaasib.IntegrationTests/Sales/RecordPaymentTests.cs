@@ -697,6 +697,17 @@ public class RecordPaymentTests : IAsyncLifetime
                 var lateRes = await _client.SendAsync(lateDistinctPost);
                 lateRes.StatusCode.Should().Be(HttpStatusCode.Conflict);
             }
+
+            // Operation-only reconciliation with NUL byte returns 422 invalid_operation_id before touching PostgreSQL
+            using (var nulReconReq = new HttpRequestMessage(HttpMethod.Post, $"/api/sales/{saleId}/payments/reconcile"))
+            {
+                nulReconReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+                nulReconReq.Content = JsonContent.Create(new { operationId = "abc\0def" });
+                var nulReconRes = await _client.SendAsync(nulReconReq);
+                nulReconRes.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+                var nulBody = await nulReconRes.Content.ReadFromJsonAsync<JsonElement>();
+                nulBody.GetProperty("code").GetString().Should().Be("invalid_operation_id");
+            }
         }
         finally
         {
