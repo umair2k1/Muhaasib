@@ -287,7 +287,7 @@ if (args.Contains("--export-backup-and-exit")
     || args.Contains("--decrypt-envelope-and-exit")
     || args.Contains("--rewrap-master-key-and-exit"))
 {
-    var exitCode = await Program.ExecuteCliModeAsync(args, app.Services);
+    Environment.ExitCode = await Program.ExecuteCliModeAsync(args, app.Services);
     return;
 }
 
@@ -314,8 +314,16 @@ public partial class Program
                 outputPath = args[++i];
             else if (args[i] is "--connection" or "-c" && i + 1 < args.Length)
                 connectionString = args[++i];
-            else if (args[i] == "--tenant-id" && i + 1 < args.Length && Guid.TryParse(args[i + 1], out var parsedId))
+            else if (args[i] == "--tenant-id")
+            {
+                if (i + 1 >= args.Length || !Guid.TryParse(args[i + 1], out var parsedId) || parsedId == Guid.Empty)
+                {
+                    Console.Error.WriteLine("--tenant-id requires a valid non-empty UUID.");
+                    return 1;
+                }
                 targetTenantId = parsedId;
+                i++;
+            }
             else if (args[i] == "--subdomain" && i + 1 < args.Length)
                 targetSubdomain = args[++i];
         }

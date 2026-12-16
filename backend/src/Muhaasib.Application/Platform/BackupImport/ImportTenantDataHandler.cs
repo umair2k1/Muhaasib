@@ -130,6 +130,10 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             return new ImportResultDto(false, new(), "invalid_encryption_key_record: Backup cannot contain more than one Active encryption key.");
         }
+        if (encryptionKeyEntities.GroupBy(k => k.KeyVersion).Any(g => g.Count() > 1))
+        {
+            return new ImportResultDto(false, new(), "invalid_encryption_key_record: Backup cannot contain duplicate encryption key versions.");
+        }
 
         var diagDtos = DeserializeTable<BackupClientDiagnosticReportDto>(request.Backup.ClientDiagnosticReports);
         var diagEntities = new List<ClientDiagnosticReport>(diagDtos.Count);
@@ -283,7 +287,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             Expenses: expenseDtos.Select(e => e.Id).ToHashSet(),
             Liabilities: liabilityDtos.Select(l => l.Id).ToHashSet(),
             LiabilityPayments: liabilityPaymentDtos.Select(lp => lp.Id).ToHashSet(),
-            DiagnosticReports: diagEntities.Select(dr => dr.Id).ToHashSet());
+            DiagnosticReports: diagEntities.Select(dr => dr.Id).ToHashSet(),
+            EncryptionKeysById: encryptionKeyEntities.ToDictionary(k => k.Id));
 
         var idempotencyEntities = hasExplicitIdempotencyKeys
             ? rawIdempotencyEntities
@@ -343,13 +348,15 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             .Select(k => k.KeyVersion)
             .ToHashSet();
 
-        if (liveRevokedVersions.Count > 0
-            && encryptionKeyEntities.Any(k => liveRevokedVersions.Contains(k.KeyVersion) && k.Status != EncryptionKeyStatus.Revoked))
+        var snapshotKeyByVersion = encryptionKeyEntities.ToDictionary(k => k.KeyVersion);
+        if (liveRevokedVersions.Any(v =>
+                !snapshotKeyByVersion.TryGetValue(v, out var restoredKey)
+                || restoredKey.Status != EncryptionKeyStatus.Revoked))
         {
             return new ImportResultDto(
                 false,
                 new(),
-                "encryption_key_revocation_rollback_not_allowed: Backup snapshot would reactivate an encryption key version already revoked on this business.");
+                "encryption_key_revocation_rollback_not_allowed: Backup snapshot must preserve every encryption key version already revoked on this business.");
         }
 
         // Capture existing device identifiers before delete_tenant_data_for_restore removes them so
@@ -923,7 +930,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         HashSet<Guid> Expenses,
         HashSet<Guid> Liabilities,
         HashSet<Guid> LiabilityPayments,
-        HashSet<Guid> DiagnosticReports);
+        HashSet<Guid> DiagnosticReports,
+        Dictionary<Guid, TenantEncryptionKey> EncryptionKeysById);
 
     private static bool TryParseMovementEffectIds(string? effectRef, out List<long> movementIds)
     {
@@ -1021,6 +1029,35 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                     if (!TryReadGuidValue(item, out var reportId) || !ids.DiagnosticReports.Contains(reportId))
                         return false;
                 }
+                return true;
+            }
+
+            if (endpoint == "security.keys.rotate")
+                return TryReadGuidProperty(root, "id", out var rotKeyId) && ids.EncryptionKeysById.ContainsKey(rotKeyId);
+
+            if (endpoint == "security.keys.recovery.configure")
+                return TryReadGuidProperty(root, "id", out var recKeyId)
+                    && ids.EncryptionKeysById.TryGetValue(recKeyId, out var recKey)
+                    && recKey.HasRecoveryWrapping;
+
+            if (endpoint.StartsWith("security.keys.revoke:", StringComparison.Ordinal))
+            {
+                if (!TryReadPropertyIgnoreCase(root, "revokedKey", out var revEl)
+                    || revEl.ValueKind != JsonValueKind.Object
+                    || !TryReadGuidProperty(revEl, "id", out var revKeyId)
+                    || !ids.EncryptionKeysById.TryGetValue(revKeyId, out var revKey)
+                    || revKey.Status != EncryptionKeyStatus.Revoked)
+                {
+                    return false;
+                }
+
+                if (TryReadPropertyIgnoreCase(root, "replacementActiveKey", out var repEl)
+                    && repEl.ValueKind == JsonValueKind.Object)
+                {
+                    return TryReadGuidProperty(repEl, "id", out var repKeyId)
+                        && ids.EncryptionKeysById.ContainsKey(repKeyId);
+                }
+
                 return true;
             }
 

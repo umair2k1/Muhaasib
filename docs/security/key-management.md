@@ -69,7 +69,7 @@ Use this procedure when an owner loses all enrolled devices, replaces a server, 
 5. **Post-recovery hardening:**
    - Enroll and approve the replacement device (`#13`).
    - Review `/admin/devices` and `/admin/users`; revoke any lost device and change passwords of affected accounts.
-   - Rotate the tenant encryption key (`POST /api/security/keys/rotate` with `recoveryPassphrase`) and revoke the prior key version if compromise was suspected (`POST /api/security/keys/{version}/revoke` with `replacementRecoveryPassphrase`), then verify via `POST /api/security/keys/recovery/verify`.
+   - Rotate the tenant encryption key (`POST /api/security/keys/rotate` with `recoveryPassphrase`) and revoke the prior key version if compromise was suspected (`POST /api/security/keys/{version}/revoke` with `replacementRecoveryPassphrase`), then verify via `POST /api/security/keys/recovery/verify`. If the original `Encryption:MasterKey` was permanently lost, restored historical key rows retain their prior `masterKeyId` and cannot be unwrapped by the new server key; rotating immediately establishes forward server-wrapping under the replacement server's `Encryption:MasterKey`.
 
 ### 3.5 Rotation
 - **Tenant Encryption Key (`TenantEncryptionKey`):**

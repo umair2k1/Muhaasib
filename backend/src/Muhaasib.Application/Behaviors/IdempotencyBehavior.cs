@@ -61,13 +61,19 @@ public sealed class IdempotencyBehavior<TRequest, TResponse> : IPipelineBehavior
 
         string scopedHash;
         string? legacyHash;
+        IReadOnlyList<string>? alternateHashes = null;
         if (request is ISecretBearingIdempotentRequest)
         {
             if (_crypto is null)
             {
                 throw new DomainException("encryption_master_key_not_configured", "Keyed commitment service is required for secret-bearing idempotent requests.");
             }
-            scopedHash = _crypto.ComputeIdempotencyCommitment(scopedPayload);
+            var commitments = _crypto.ComputeIdempotencyCommitments(scopedPayload);
+            scopedHash = commitments[0];
+            if (commitments.Count > 1)
+            {
+                alternateHashes = commitments.Skip(1).ToArray();
+            }
             legacyHash = null;
         }
         else
@@ -83,7 +89,8 @@ public sealed class IdempotencyBehavior<TRequest, TResponse> : IPipelineBehavior
             ct,
             legacyHash,
             currentBranchId,
-            operationId);
+            operationId,
+            alternateHashes);
 
         switch (begin.Outcome)
         {

@@ -50,10 +50,32 @@ public sealed class HybridEncryptionService : IHybridEncryptionService
         return Convert.ToHexString(tag.AsSpan(0, 8));
     }
 
-    public string ComputeIdempotencyCommitment(byte[] payload)
+    public IReadOnlyList<string> ComputeIdempotencyCommitments(byte[] payload)
     {
         ArgumentNullException.ThrowIfNull(payload);
-        var (_, masterKeyBytes) = ResolveActiveMasterKey();
+        var commitments = new List<string>();
+        var (_, activeKeyBytes) = ResolveActiveMasterKey();
+        commitments.Add(ComputeSingleCommitment(activeKeyBytes, payload));
+
+        var prevSection = _config.GetSection("Encryption:PreviousMasterKeys");
+        foreach (var child in prevSection.GetChildren())
+        {
+            if (string.IsNullOrWhiteSpace(child.Value))
+                continue;
+
+            var prevKeyBytes = DecodeMasterKey(child.Value);
+            var candidate = ComputeSingleCommitment(prevKeyBytes, payload);
+            if (!commitments.Contains(candidate, StringComparer.Ordinal))
+            {
+                commitments.Add(candidate);
+            }
+        }
+
+        return commitments;
+    }
+
+    private static string ComputeSingleCommitment(byte[] masterKeyBytes, byte[] payload)
+    {
         var commitmentKey = HKDF.DeriveKey(
             HashAlgorithmName.SHA256,
             masterKeyBytes,

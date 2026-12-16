@@ -25,7 +25,8 @@ public class IdempotencyStore : IIdempotencyStore
         CancellationToken ct,
         string? legacyRequestHash = null,
         Guid? currentBranchId = null,
-        string? operationId = null)
+        string? operationId = null,
+        IReadOnlyList<string>? alternateRequestHashes = null)
     {
         var tenantId = _scope.TenantId;
         var userId = _scope.UserId;
@@ -51,7 +52,10 @@ public class IdempotencyStore : IIdempotencyStore
             return new IdempotencyBegin(IdempotencyOutcome.InProgress, null);
         }
 
-        if (!string.Equals(existing.RequestHash, requestHash, StringComparison.Ordinal))
+        var matchesAlternate = alternateRequestHashes is not null
+            && alternateRequestHashes.Any(h => string.Equals(existing.RequestHash, h, StringComparison.Ordinal));
+
+        if (!string.Equals(existing.RequestHash, requestHash, StringComparison.Ordinal) && !matchesAlternate)
         {
             if (legacyRequestHash is null
                 || !string.Equals(existing.RequestHash, legacyRequestHash, StringComparison.Ordinal))

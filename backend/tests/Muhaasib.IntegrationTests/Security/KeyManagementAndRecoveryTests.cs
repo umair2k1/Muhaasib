@@ -418,7 +418,8 @@ public class KeyManagementAndRecoveryTests : IAsyncLifetime
         // 6. Live restore protections:
         //    (a) Pre-feature backup omitting TenantEncryptionKeys cannot wipe live keys
         //    (b) Pre-revocation snapshot cannot un-revoke v1 on a live DB where v1 is already Revoked
-        //    (c) Post-revocation backup (v1 Revoked with recovery wrapping + v2 Active) restores cleanly
+        //    (c) Snapshot omitting live revoked v1 (e.g. empty array []) is rejected
+        //    (d) Post-revocation backup (v1 Revoked with recovery wrapping + v2 Active) restores cleanly and preserves key idempotency receipts
         var omittedKeysBackup = exportedBackup with { TenantEncryptionKeys = null };
         using (var omittedImportReq = NewAuthedRequest(HttpMethod.Post, "/api/tenant/import", ownerToken, OwnerDeviceId,
             omittedKeysBackup, Guid.NewGuid().ToString("D")))
@@ -436,13 +437,33 @@ public class KeyManagementAndRecoveryTests : IAsyncLifetime
             (await resp.Content.ReadAsStringAsync()).Should().Contain("encryption_key_revocation_rollback_not_allowed");
         }
 
+        var emptyKeysBackup = exportedBackup with { TenantEncryptionKeys = Array.Empty<object>() };
+        using (var emptyKeysImportReq = NewAuthedRequest(HttpMethod.Post, "/api/tenant/import", ownerToken, OwnerDeviceId,
+            emptyKeysBackup, Guid.NewGuid().ToString("D")))
+        {
+            var resp = await _client.SendAsync(emptyKeysImportReq);
+            resp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await resp.Content.ReadAsStringAsync()).Should().Contain("encryption_key_revocation_rollback_not_allowed");
+        }
+
+        var postRevokeKeyIdemp = Guid.NewGuid().ToString("D");
+        TenantEncryptionKeyDto rotatedAfterRevoke;
+        using (var rotateBeforeExport = NewAuthedRequest(HttpMethod.Post, "/api/security/keys/rotate", ownerToken, OwnerDeviceId,
+            new RotateTenantKeyBody(OwnerRecoveryPassphrase, "Pre-export rotation"), postRevokeKeyIdemp))
+        {
+            var resp = await _client.SendAsync(rotateBeforeExport);
+            resp.StatusCode.Should().Be(HttpStatusCode.OK);
+            rotatedAfterRevoke = (await resp.Content.ReadFromJsonAsync<TenantEncryptionKeyDto>())!;
+            rotatedAfterRevoke.KeyVersion.Should().Be(3);
+        }
+
         TenantBackupDto postRevocationBackup;
         using (var exportAfterRevoke = NewAuthedRequest(HttpMethod.Post, "/api/tenant/export", ownerToken, OwnerDeviceId, new { }))
         {
             var resp = await _client.SendAsync(exportAfterRevoke);
             resp.StatusCode.Should().Be(HttpStatusCode.OK);
             postRevocationBackup = (await resp.Content.ReadFromJsonAsync<TenantBackupDto>())!;
-            postRevocationBackup.TenantEncryptionKeys!.Length.Should().Be(2);
+            postRevocationBackup.TenantEncryptionKeys!.Length.Should().Be(3);
         }
 
         using (var postRevokeImportReq = NewAuthedRequest(HttpMethod.Post, "/api/tenant/import", ownerToken, OwnerDeviceId,
@@ -452,7 +473,18 @@ public class KeyManagementAndRecoveryTests : IAsyncLifetime
             resp.StatusCode.Should().Be(HttpStatusCode.OK);
             var res = await resp.Content.ReadFromJsonAsync<ImportResultDto>();
             res!.Success.Should().BeTrue();
-            res.RecordCounts["tenant_encryption_keys"].Should().Be(2);
+            res.RecordCounts["tenant_encryption_keys"].Should().Be(3);
+        }
+
+        using (var retryRotateAfterRestore = NewAuthedRequest(HttpMethod.Post, "/api/security/keys/rotate", ownerToken, OwnerDeviceId,
+            new RotateTenantKeyBody(OwnerRecoveryPassphrase, "Pre-export rotation"), postRevokeKeyIdemp))
+        {
+            var resp = await _client.SendAsync(retryRotateAfterRestore);
+            resp.StatusCode.Should().Be(HttpStatusCode.OK);
+            resp.Headers.Contains("Idempotent-Replayed").Should().BeTrue();
+            var replayed = await resp.Content.ReadFromJsonAsync<TenantEncryptionKeyDto>();
+            replayed!.Id.Should().Be(rotatedAfterRevoke.Id);
+            replayed.KeyVersion.Should().Be(3);
         }
 
         // 7. Simulate total server/MasterKey loss via the executable CLI (--decrypt-envelope-and-exit)
@@ -528,6 +560,11 @@ public class KeyManagementAndRecoveryTests : IAsyncLifetime
             builder.UseSetting("Encryption:MasterKey", "TestOnlyMasterKeyVersionTwoAtLeast32BytesLong!!");
             builder.UseSetting($"Encryption:PreviousMasterKeys:{TestMasterKeyId}", TestMasterKeySecret);
         });
+        var badTenantExit = await Program.ExecuteCliModeAsync(
+            new[] { "--rewrap-master-key-and-exit", "--tenant-id", "not-a-guid" },
+            rewrapFactory.Services);
+        badTenantExit.Should().Be(1);
+
         var rewrapExit = await Program.ExecuteCliModeAsync(
             new[] { "--rewrap-master-key-and-exit", "--tenant-id", _tenantId.ToString(), "--connection", _fixture.OwnerConnectionString },
             rewrapFactory.Services);
@@ -613,6 +650,13 @@ public class KeyManagementAndRecoveryTests : IAsyncLifetime
             "{\"Alg\":\"argon2id\",\"MemoryKb\":99999999,\"Iterations\":99,\"Parallelism\":4}",
             OwnerRecoveryPassphrase);
         unboundedKdf.Should().Throw<DomainException>().Where(e => e.Code == "encrypted_envelope_invalid");
+
+        // Idempotency commitments remain verifiable across MasterKey rotation while old secret is in PreviousMasterKeys
+        var payloadBytes = "{\"recoveryPassphrase\":\"demo\"}"u8.ToArray();
+        var preRotationCommitments = v1Service.ComputeIdempotencyCommitments(payloadBytes);
+        var postRotationCommitments = v2Service.ComputeIdempotencyCommitments(payloadBytes);
+        postRotationCommitments.Count.Should().BeGreaterThan(1);
+        postRotationCommitments.Should().Contain(preRotationCommitments[0]);
     }
 
     private sealed class TestDrillScope : IAccessScope
