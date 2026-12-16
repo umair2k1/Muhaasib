@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.room.Room
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -77,6 +78,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -313,7 +315,7 @@ class MainActivitySessionIsolationTests {
         )!!
         val vmFactory = testVmFactory()
         val bindings = RootScreenBindings(
-            loginViewModel = { ViewModelProvider(composeRule.activity, vmFactory)[LoginViewModel::class.java] },
+            loginViewModel = { ViewModelProvider(LocalViewModelStoreOwner.current!!, vmFactory)[LoginViewModel::class.java] },
             posViewModel = { owner -> ViewModelProvider(owner, vmFactory)[PosViewModel::class.java] },
             customersViewModel = { owner -> ViewModelProvider(owner, vmFactory)[CustomersViewModel::class.java] },
             salesViewModel = { owner -> ViewModelProvider(owner, vmFactory)[SalesViewModel::class.java] },
@@ -324,9 +326,12 @@ class MainActivitySessionIsolationTests {
         val scenario = ActivityScenario.launch(ComponentActivity::class.java)
         try {
             var firstStoreOwnerVm: PosViewModel? = null
+            var holderBeforeRotation: SessionScopedViewModelStoreHolder? = null
             scenario.onActivity { activity ->
                 val sessionVm = ViewModelProvider(activity, vmFactory)[SessionViewModel::class.java]
+                assertNotNull("SessionViewModel initial state must reflect persisted session immediately", sessionVm.state.value.session)
                 val holder = ViewModelProvider(activity)[SessionScopedViewModelStoreHolder::class.java]
+                holderBeforeRotation = holder
                 activity.setContent {
                     MuhaasibTheme {
                         MuhaasibRoot(sessionViewModel = sessionVm, sessionStoreHolder = holder, bindings = bindings)
@@ -336,6 +341,7 @@ class MainActivitySessionIsolationTests {
                 firstStoreOwnerVm = ViewModelProvider(owner, vmFactory)[PosViewModel::class.java]
                 firstStoreOwnerVm!!.onDiscountChanged("25")
             }
+            composeRule.waitForIdle()
 
             // Simulate configuration change (Activity recreation while same sessionGeneration=gen1)
             scenario.recreate()
@@ -343,6 +349,7 @@ class MainActivitySessionIsolationTests {
             scenario.onActivity { activity ->
                 val sessionVm = ViewModelProvider(activity, vmFactory)[SessionViewModel::class.java]
                 val holder = ViewModelProvider(activity)[SessionScopedViewModelStoreHolder::class.java]
+                assertSame("SessionScopedViewModelStoreHolder must survive Activity recreation", holderBeforeRotation, holder)
                 activity.setContent {
                     MuhaasibTheme {
                         MuhaasibRoot(sessionViewModel = sessionVm, sessionStoreHolder = holder, bindings = bindings)

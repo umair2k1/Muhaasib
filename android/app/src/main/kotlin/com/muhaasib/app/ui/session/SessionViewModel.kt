@@ -58,7 +58,15 @@ class SessionViewModel @Inject constructor(
             isOnline = isOnline,
             branchLoadError = branchError,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppShellState())
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = AppShellState(
+            session = authRepository.session.value,
+            sessionGeneration = authRepository.sessionGeneration.value,
+            isOnline = networkMonitor.isOnline.value,
+        ),
+    )
 
     init {
         viewModelScope.launch {
