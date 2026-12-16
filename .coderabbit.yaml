@@ -1,0 +1,46 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+
+language: "en-US"
+
+reviews:
+  profile: "chill"
+  request_changes_workflow: false
+  high_level_summary: true
+  collapse_walkthrough: true
+  sequence_diagrams: false
+  poem: false
+  review_status: true
+  abort_on_close: true
+
+  path_filters:
+    - "!**/*.Designer.cs"
+    - "!**/Migrations/*ModelSnapshot.cs"
+    - "!frontend/src/app/core/api/generated-client.ts"
+    - "!frontend/src/app/core/api/openapi.json"
+    - "!**/*.lock"
+    - "!**/package-lock.json"
+    - "!.muhaasib/**"
+
+  path_instructions:
+    - path: "backend/**"
+      instructions: |
+        Focus on real correctness, concurrency, PostgreSQL RLS isolation (`storeos_app` without bypass),
+        append-only ledger immutability, non-negative stock, `decimal` monetary math, `TimeProvider`/`IBusinessClock`
+        usage, idempotency/operation attribution, and input/NUL validation in code changed by this PR.
+        Do not raise hypothetical deployment-skew or binary-rollback findings (e.g., running an older binary
+        against newer migrations or additive `SchemaVersion: "2.0"` backup fields), and do not request changes
+        for pre-existing callers outside the PR scope unless directly regressed.
+    - path: "frontend/**"
+      instructions: |
+        Focus on Angular standalone component correctness, reactive state, retry-safe `Idempotency-Key`
+        handling on mutated endpoints, and real defects introduced in this PR. Ignore generated API files.
+
+  auto_review:
+    enabled: true
+    auto_incremental_review: true
+    drafts: false
+    base_branches:
+      - "^main$"
+    ignore_title_keywords:
+      - "WIP"
+      - "DO NOT MERGE"

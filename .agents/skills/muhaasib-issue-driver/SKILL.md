@@ -64,10 +64,14 @@ If ANY gap or conflict is found:
 
 ## Stage 5 — Mandatory Diff Self-Review
 
-Inspect `git diff origin/main...HEAD` against [the Best-Practices Checklist](./references/best-practices-checklist.md):
-- Zero duplicated logic, shallow nesting, early returns, explicit error codes in `ErrorCatalog`.
-- No `float`/`double` for money, no `DateTime.Now`/`UtcNow`, no mutating/deleting posted ledger rows, no negative stock, no secrets in logs, no edits to existing applied EF migrations.
-- Fix all review findings before running verification.
+- Inspect `git diff origin/main...HEAD` against [the Best-Practices Checklist](./references/best-practices-checklist.md):
+  - Zero duplicated logic, shallow nesting, early returns, explicit error codes in `ErrorCatalog`.
+  - No `float`/`double` for money, no `DateTime.Now`/`UtcNow`, no mutating/deleting posted ledger rows, no negative stock, no secrets in logs, no edits to existing applied EF migrations.
+- Before running the full verification suite, run fast pre-flight checks (~60s total) so trivial failures never burn a full ~7.5m run:
+  1. `python3 -c 'import tools.muhaasib_dev as m; r = m.scan_forbidden_patterns(); assert r.passed, r.output_excerpt'`
+  2. Regenerate OpenAPI client (`npm run --prefix frontend generate-client`) if any controller, endpoint, or DTO changed.
+  3. Targeted domain/integration/Vitest specs covering the modified slice.
+- Fix all self-review findings before running verification.
 
 ## Stage 6 — Verify & Publish Proof
 
@@ -76,8 +80,9 @@ Inspect `git diff origin/main...HEAD` against [the Best-Practices Checklist](./r
    python3 tools/muhaasib_dev.py verify <N>
    ```
 2. Do **not** alter code after `verify` passes (proof is strictly bound to `HEAD` SHA). If any gate fails, fix and re-run `verify <N>`.
-3. Check off verified acceptance-criteria boxes in `#N`'s body (`gh issue edit <N>`), following [the Proof Template](./references/proof-template.md) for per-AC file/test mapping.
-4. Post proof, open PR, watch CI, merge, and update tracker `#1`:
+3. When addressing PR / CodeRabbit review findings, handle the **entire class of edge cases** in one thorough pass (e.g., validate all sibling inputs/fallbacks together, cover omitted `null` vs empty `[]` vs malformed shapes, check both success and rollback/retry paths), test targeted specs first, and re-run `verify <N>` once per cohesive fix batch so PR review finishes in 1–2 rounds. Evaluate `Architecture Findings` strictly against PR scope and real code defects; skip hypothetical binary-rollback / deployment-skew speculation with a concise explanation instead of pushing speculative extra commits.
+4. Check off verified acceptance-criteria boxes in `#N`'s body (`gh issue edit <N>`), following [the Proof Template](./references/proof-template.md) for per-AC file/test mapping.
+5. Post proof, open PR, watch CI, merge, and update tracker `#1`:
    ```bash
    python3 tools/muhaasib_dev.py prove-and-pr <N> --merge
    ```
