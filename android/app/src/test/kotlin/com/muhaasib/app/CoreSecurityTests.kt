@@ -409,6 +409,17 @@ class CoreSecurityTests {
         assertTrue(okOutcome is SessionVault.BranchReconcileOutcome.Reconciled)
         assertEquals("b-2", (okOutcome as SessionVault.BranchReconcileOutcome.Reconciled).session.activeBranchId)
         assertEquals("b-2", SessionVault(memVault).getSession()?.activeBranchId)
+
+        // Ordered active candidates (cash shops P, B before warehouse W) pick permitted cash shop B when A is inactive and P is revoked under lock.
+        val restrictedSession = baseSession.copy(allBranches = false, branchIds = listOf("a-1", "w-1", "b-2"), activeBranchId = "a-1")
+        val restrictedGen = restartedWithOldMarker.saveNewSession(restrictedSession)!!
+        val cashFallbackOutcome = restartedWithOldMarker.reconcileActiveBranchFromSyncWithOutcome(
+            expectedGeneration = restrictedGen,
+            activeAllowedBranchIds = listOf("p-1", "b-2", "w-1"),
+            preferredBranchId = null,
+        )
+        assertTrue(cashFallbackOutcome is SessionVault.BranchReconcileOutcome.Reconciled)
+        assertEquals("b-2", (cashFallbackOutcome as SessionVault.BranchReconcileOutcome.Reconciled).session.activeBranchId)
     }
 
     private class StagingKeyValueVault : KeyValueVault {

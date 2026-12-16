@@ -229,16 +229,17 @@ class AuthRepository @Inject constructor(
                     branchDao.replaceAllWithSync(entities, now, syncMetadataDao)
                     val current = sessionVault.getSession()
                     if (current != null) {
-                        val allowedActive = entities.filter {
-                            it.isActive && (current.allBranches || it.id in current.branchIds)
-                        }
-                        val preferred = allowedActive.firstOrNull { it.maintainsCashBalance }
-                            ?: allowedActive.firstOrNull()
+                        // Pass all active branches ordered cash-handling first so SessionVault selects
+                        // the first currently permitted shop under its synchronized grant check.
+                        val orderedActiveIds = entities
+                            .filter { it.isActive }
+                            .sortedByDescending { it.maintainsCashBalance }
+                            .map { it.id }
                         when (
                             sessionVault.reconcileActiveBranchFromSyncWithOutcome(
                                 expectedGeneration = capturedGen,
-                                activeAllowedBranchIds = allowedActive.map { it.id },
-                                preferredBranchId = preferred?.id,
+                                activeAllowedBranchIds = orderedActiveIds,
+                                preferredBranchId = null,
                             )
                         ) {
                             is SessionVault.BranchReconcileOutcome.PersistenceFailed -> branchPersistFailed = true
