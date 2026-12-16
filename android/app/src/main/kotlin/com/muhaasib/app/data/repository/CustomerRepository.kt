@@ -1,0 +1,117 @@
+package com.muhaasib.app.data.repository
+
+import com.muhaasib.app.api.generated.models.CreateCustomerCommand
+import com.muhaasib.app.api.generated.models.CreatedIdResponse
+import com.muhaasib.app.api.generated.models.CreditBalanceDto
+import com.muhaasib.app.api.generated.models.CustomerDetailDto
+import com.muhaasib.app.api.generated.models.CustomerLedgerEntryDto
+import com.muhaasib.app.api.generated.models.SaleSummaryDto
+import com.muhaasib.app.core.network.AppResult
+import com.muhaasib.app.core.network.ClockProvider
+import com.muhaasib.app.core.network.MuhaasibApiProvider
+import com.muhaasib.app.core.network.safeApiCall
+import com.muhaasib.app.data.local.CustomerCacheEntity
+import com.muhaasib.app.data.local.CustomerDao
+import com.muhaasib.app.data.local.SyncMetadataDao
+import com.muhaasib.app.data.local.SyncMetadataEntity
+import com.muhaasib.app.di.IoDispatcher
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
+import java.math.BigDecimal
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class CustomerRepository @Inject constructor(
+    private val apiProvider: MuhaasibApiProvider,
+    private val customerDao: CustomerDao,
+    private val syncMetadataDao: SyncMetadataDao,
+    private val clock: ClockProvider,
+    @IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) {
+    fun observeCustomers(query: String): Flow<List<CustomerCacheEntity>> =
+        customerDao.observeCustomers(query)
+
+    fun observeCustomersSync(): Flow<SyncMetadataEntity?> =
+        syncMetadataDao.observeScope(CustomerDao.SCOPE_CUSTOMERS)
+
+    suspend fun syncCustomers(): AppResult<Int> = withContext(ioDispatcher) {
+        val all = mutableListOf<CustomerCacheEntity>()
+        val now = clock.nowEpochMs()
+        var page = 1
+        while (true) {
+            when (val res = safeApiCall { apiProvider.customersApi().customersGetCustomers(page = page, pageSize = PAGE_SIZE) }) {
+                is AppResult.Failure -> return@withContext res
+                is AppResult.Success -> {
+                    val paged = res.value
+                    val pageItems = paged.items.orEmpty().mapNotNull { dto ->
+                        val id = dto.id ?: return@mapNotNull null
+                        CustomerCacheEntity(
+                            id = id,
+                            name = dto.name.orEmpty(),
+                            phone = dto.phone,
+                            totalPurchases = dto.totalPurchases ?: BigDecimal.ZERO,
+                            currentCreditBalance = dto.currentCreditBalance ?: BigDecimal.ZERO,
+                            lastSyncedAtEpochMs = now,
+                        )
+                    }
+                    all.addAll(pageItems)
+                    val total = paged.totalCount ?: all.size
+                    if (all.size >= total || pageItems.isEmpty()) break
+                    page++
+                }
+            }
+        }
+        customerDao.replaceAllWithSync(all, now, syncMetadataDao)
+        AppResult.Success(all.size)
+    }
+
+    suspend fun createCustomer(
+        name: String,
+        phone: String?,
+        gstin: String?,
+    ): AppResult<CreatedIdResponse> = withContext(ioDispatcher) {
+        val result = safeApiCall {
+            apiProvider.customersApi().customersCreateCustomer(
+                CreateCustomerCommand(
+                    name = name.trim(),
+                    phone = phone?.trim()?.takeIf { it.isNotEmpty() },
+                    gstin = gstin?.trim()?.takeIf { it.isNotEmpty() },
+                ),
+            )
+        }
+        if (result is AppResult.Success) {
+            syncCustomers()
+        }
+        result
+    }
+
+    suspend fun getCustomerDetail(id: String): AppResult<CustomerDetailDto> = withContext(ioDispatcher) {
+        safeApiCall { apiProvider.customersApi().customersGetCustomerById(id) }
+    }
+
+    suspend fun getCreditBalance(id: String): AppResult<CreditBalanceDto> = withContext(ioDispatcher) {
+        safeApiCall { apiProvider.customersApi().customersGetCreditBalance(id) }
+    }
+
+    suspend fun getCustomerLedger(id: String, branchId: String?): AppResult<List<CustomerLedgerEntryDto>> =
+        withContext(ioDispatcher) {
+            when (val res = safeApiCall { apiProvider.customersApi().customersGetCustomerLedger(id = id, page = 1, pageSize = 50, branchId = branchId) }) {
+                is AppResult.Failure -> res
+                is AppResult.Success -> AppResult.Success(res.value.items.orEmpty())
+            }
+        }
+
+    suspend fun getCustomerSales(id: String): AppResult<List<SaleSummaryDto>> = withContext(ioDispatcher) {
+        when (val res = safeApiCall { apiProvider.customersApi().customersGetCustomerSales(id = id, page = 1, pageSize = 50) }) {
+            is AppResult.Failure -> res
+            is AppResult.Success -> AppResult.Success(res.value.items.orEmpty())
+        }
+    }
+
+    companion object {
+        private const val PAGE_SIZE = 100
+    }
+}

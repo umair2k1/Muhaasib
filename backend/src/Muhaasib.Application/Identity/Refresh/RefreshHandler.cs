@@ -147,6 +147,7 @@ public class RefreshHandler : IRequestHandler<RefreshCommand, RefreshResult>
             access.BranchIds,
             access.Permissions,
             ReuseDetected: false,
-            IsOwner: access.IsOwner);
+            IsOwner: access.IsOwner,
+            DeviceId: token.DeviceId);
     }
 }

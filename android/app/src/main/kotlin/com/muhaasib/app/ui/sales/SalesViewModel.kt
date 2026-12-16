@@ -1,0 +1,191 @@
+package com.muhaasib.app.ui.sales
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.muhaasib.app.api.generated.models.SaleDetailDto
+import com.muhaasib.app.core.network.ApiError
+import com.muhaasib.app.core.network.AppResult
+import com.muhaasib.app.core.network.NetworkMonitor
+import com.muhaasib.app.data.local.BranchEntity
+import com.muhaasib.app.data.local.SaleCacheEntity
+import com.muhaasib.app.data.repository.AuthRepository
+import com.muhaasib.app.data.repository.PosAndSalesRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.math.BigDecimal
+import java.util.UUID
+import javax.inject.Inject
+
+data class SalesUiState(
+    val activeBranch: BranchEntity? = null,
+    val isOnline: Boolean = true,
+    val isSyncing: Boolean = false,
+    val dueOnly: Boolean = false,
+    val searchQuery: String = "",
+    val sales: List<SaleCacheEntity> = emptyList(),
+    val lastSyncedMs: Long? = null,
+    val selectedSale: SaleDetailDto? = null,
+    val error: ApiError? = null,
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class SalesViewModel @Inject constructor(
+    private val authRepository: AuthRepository,
+    private val posAndSalesRepository: PosAndSalesRepository,
+    networkMonitor: NetworkMonitor,
+) : ViewModel() {
+
+    private val searchQuery = MutableStateFlow("")
+    private val dueOnly = MutableStateFlow(false)
+    private val localState = MutableStateFlow(LocalSalesUiState())
+    private val _messages = Channel<String>(Channel.BUFFERED)
+    val messages = _messages.receiveAsFlow()
+
+    private data class LocalSalesUiState(
+        val isSyncing: Boolean = false,
+        val selectedSale: SaleDetailDto? = null,
+        val error: ApiError? = null,
+    )
+
+    private val activeBranchFlow = combine(
+        authRepository.session,
+        authRepository.observeBranches(),
+    ) { session, branches ->
+        branches.firstOrNull { it.id == session?.activeBranchId }
+            ?: branches.firstOrNull { it.maintainsCashBalance && it.isActive }
+            ?: branches.firstOrNull()
+    }
+
+    private val salesFlow = combine(activeBranchFlow, dueOnly, searchQuery) { branch, due, q ->
+        Triple(branch, due, q)
+    }.flatMapLatest { (branch, due, q) ->
+        if (branch == null) flowOf(emptyList())
+        else posAndSalesRepository.observeSales(branch.id, due, q)
+    }
+
+    private val syncMetaFlow = activeBranchFlow.flatMapLatest { branch ->
+        if (branch == null) flowOf(null)
+        else posAndSalesRepository.observeSalesSync(branch.id)
+    }
+
+    val uiState: StateFlow<SalesUiState> = combine(
+        activeBranchFlow,
+        networkMonitor.isOnline,
+        dueOnly,
+        searchQuery,
+        salesFlow,
+        syncMetaFlow,
+        localState,
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val branch = values[0] as BranchEntity?
+        val isOnline = values[1] as Boolean
+        val due = values[2] as Boolean
+        val query = values[3] as String
+        @Suppress("UNCHECKED_CAST")
+        val sales = values[4] as List<SaleCacheEntity>
+        val syncMeta = values[5] as com.muhaasib.app.data.local.SyncMetadataEntity?
+        val local = values[6] as LocalSalesUiState
+
+        SalesUiState(
+            activeBranch = branch,
+            isOnline = isOnline,
+            isSyncing = local.isSyncing,
+            dueOnly = due,
+            searchQuery = query,
+            sales = sales,
+            lastSyncedMs = syncMeta?.lastSyncedAtEpochMs,
+            selectedSale = local.selectedSale,
+            error = local.error,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SalesUiState())
+
+    init {
+        viewModelScope.launch {
+            activeBranchFlow.collect { branch ->
+                if (branch != null) {
+                    syncSales(branch.id)
+                }
+            }
+        }
+    }
+
+    fun onSearchQueryChanged(query: String) {
+        searchQuery.value = query
+    }
+
+    fun onDueOnlyChanged(value: Boolean) {
+        dueOnly.value = value
+    }
+
+    fun syncSales() {
+        val branchId = uiState.value.activeBranch?.id ?: return
+        viewModelScope.launch { syncSales(branchId) }
+    }
+
+    private suspend fun syncSales(branchId: String) {
+        localState.update { it.copy(isSyncing = true, error = null) }
+        when (val res = posAndSalesRepository.syncSalesForBranch(branchId)) {
+            is AppResult.Success -> localState.update { it.copy(isSyncing = false) }
+            is AppResult.Failure -> localState.update { it.copy(isSyncing = false, error = res.error) }
+        }
+    }
+
+    fun openSaleDetail(saleId: String) {
+        viewModelScope.launch {
+            localState.update { it.copy(isSyncing = true, error = null) }
+            when (val res = posAndSalesRepository.getSaleDetail(saleId)) {
+                is AppResult.Success -> localState.update { it.copy(isSyncing = false, selectedSale = res.value) }
+                is AppResult.Failure -> localState.update { it.copy(isSyncing = false, error = res.error) }
+            }
+        }
+    }
+
+    fun recordPayment(saleId: String, amountText: String, paymentMode: String) {
+        val amount = amountText.trim().toBigDecimalOrNull()
+        if (amount == null || amount <= BigDecimal.ZERO) {
+            localState.update {
+                it.copy(error = ApiError(code = "validation_error", message = "Enter a valid positive payment amount."))
+            }
+            return
+        }
+        viewModelScope.launch {
+            localState.update { it.copy(isSyncing = true, error = null) }
+            when (
+                val res = posAndSalesRepository.recordBillPayment(
+                    saleId = saleId,
+                    amount = amount,
+                    paymentMode = paymentMode,
+                    idempotencyKey = UUID.randomUUID().toString(),
+                )
+            ) {
+                is AppResult.Success -> {
+                    _messages.trySend("Payment recorded. Remaining due: ₹${res.value.newBalance?.toPlainString() ?: "0.00"}")
+                    uiState.value.activeBranch?.id?.let { syncSales(it) }
+                    openSaleDetail(saleId)
+                }
+                is AppResult.Failure -> localState.update { it.copy(isSyncing = false, error = res.error) }
+            }
+        }
+    }
+
+    fun closeSaleDetail() {
+        localState.update { it.copy(selectedSale = null) }
+    }
+
+    fun dismissError() {
+        localState.update { it.copy(error = null) }
+    }
+}

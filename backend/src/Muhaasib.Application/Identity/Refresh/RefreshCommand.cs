@@ -20,4 +20,5 @@ public record RefreshResult(
     IReadOnlyList<Guid> BranchIds,
     IReadOnlyList<string> Permissions,
     bool ReuseDetected = false,
-    bool IsOwner = false);
+    bool IsOwner = false,
+    string? DeviceId = null);

@@ -1,5 +1,6 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using Muhaasib.Application.Tenancy.Branches;
 using Muhaasib.Application.Tenancy.Branches.CreateBranch;
 using Muhaasib.Application.Tenancy.Branches.GetBranchById;
 using Muhaasib.Application.Tenancy.Branches.GetBranches;
@@ -15,21 +16,25 @@ public class BranchesController : ControllerBase
     public BranchesController(IMediator mediator) => _mediator = mediator;
 
     [HttpGet]
-    public async Task<IActionResult> List(CancellationToken ct) =>
+    [ProducesResponseType(typeof(IReadOnlyList<BranchDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<BranchDto>>> List(CancellationToken ct) =>
         Ok(await _mediator.Send(new GetBranchesQuery(), ct));
 
     [HttpPost]
-    public async Task<IActionResult> Create([FromBody] CreateBranchCommand command, CancellationToken ct)
+    [ProducesResponseType(typeof(CreatedIdResponse), StatusCodes.Status201Created)]
+    public async Task<ActionResult<CreatedIdResponse>> Create([FromBody] CreateBranchCommand command, CancellationToken ct)
     {
         var id = await _mediator.Send(command, ct);
-        return CreatedAtAction(nameof(GetById), new { id }, new { id });
+        return CreatedAtAction(nameof(GetById), new { id }, new CreatedIdResponse(id));
     }
 
     [HttpGet("{id:guid}")]
-    public async Task<IActionResult> GetById(Guid id, CancellationToken ct) =>
+    [ProducesResponseType(typeof(BranchDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<BranchDto>> GetById(Guid id, CancellationToken ct) =>
         Ok(await _mediator.Send(new GetBranchByIdQuery(id), ct));
 
     [HttpPatch("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Update(Guid id, [FromBody] UpdateBranchBody body, CancellationToken ct)
     {
         await _mediator.Send(new UpdateBranchCommand(id, body.Name, body.Address, body.Phone,

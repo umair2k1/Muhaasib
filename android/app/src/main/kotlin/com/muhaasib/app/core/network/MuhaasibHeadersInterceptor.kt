@@ -1,0 +1,71 @@
+package com.muhaasib.app.core.network
+
+import android.os.Build
+import com.muhaasib.app.BuildConfig
+import com.muhaasib.app.core.security.SessionVault
+import okhttp3.Interceptor
+import okhttp3.Response
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class DeviceIdentityProvider @Inject constructor(
+    private val sessionVault: SessionVault,
+) {
+    fun deviceId(): String = sessionVault.getOrCreateDeviceId()
+
+    fun friendlyName(): String {
+        val manufacturer = Build.MANUFACTURER?.trim().orEmpty()
+        val model = Build.MODEL?.trim().orEmpty()
+        val combined = listOf(manufacturer, model).filter { it.isNotEmpty() }.joinToString(" ")
+        return combined.ifEmpty { "Android POS Device" }.take(64)
+    }
+
+    fun platform(): String = "Android"
+}
+
+/**
+ * Attaches required correlation, device, client-platform, operation-id, branch, and bearer headers.
+ */
+@Singleton
+class MuhaasibHeadersInterceptor @Inject constructor(
+    private val sessionVault: SessionVault,
+    private val deviceIdentityProvider: DeviceIdentityProvider,
+) : Interceptor {
+
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val original = chain.request()
+        val path = original.url.encodedPath
+        val session = sessionVault.getSession()
+
+        val builder = original.newBuilder()
+            .header("X-Device-Id", deviceIdentityProvider.deviceId())
+            .header("X-Client-Platform", "android")
+            .header("X-App-Version", BuildConfig.VERSION_NAME)
+
+        if (original.header("X-Correlation-ID").isNullOrBlank()) {
+            builder.header("X-Correlation-ID", UUID.randomUUID().toString())
+        }
+
+        val idempotencyKey = original.header("Idempotency-Key")
+        if (!idempotencyKey.isNullOrBlank() && original.header("X-Operation-Id").isNullOrBlank()) {
+            builder.header("X-Operation-Id", idempotencyKey)
+        }
+
+        val isAnonymousEndpoint = path.startsWith("/api/auth/login")
+            || path.startsWith("/api/auth/refresh")
+            || path.startsWith("/api/devices/enroll")
+            || path.startsWith("/api/tenant/public-profile")
+
+        if (!isAnonymousEndpoint && session != null && original.header("Authorization").isNullOrBlank()) {
+            builder.header("Authorization", "Bearer ${session.accessToken}")
+        }
+
+        if (!path.startsWith("/api/auth/") && session?.activeBranchId != null && original.header("X-Branch-Id").isNullOrBlank()) {
+            builder.header("X-Branch-Id", session.activeBranchId)
+        }
+
+        return chain.proceed(builder.build())
+    }
+}

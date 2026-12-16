@@ -1,0 +1,154 @@
+package com.muhaasib.app.ui.components
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.muhaasib.app.R
+import com.muhaasib.app.core.network.ApiError
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.text.NumberFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+object Formatters {
+    private val inrLocale = Locale("en", "IN")
+    private val timeFormatter = DateTimeFormatter.ofPattern("dd MMM, HH:mm:ss")
+
+    fun currency(amount: BigDecimal?): String {
+        val value = (amount ?: BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
+        val nf = NumberFormat.getCurrencyInstance(inrLocale)
+        nf.minimumFractionDigits = 2
+        nf.maximumFractionDigits = 2
+        return nf.format(value)
+    }
+
+    fun syncTimestamp(epochMs: Long?): String? {
+        if (epochMs == null || epochMs <= 0L) return null
+        return Instant.ofEpochMilli(epochMs)
+            .atZone(ZoneId.systemDefault())
+            .format(timeFormatter)
+    }
+}
+
+@Composable
+fun SyncFreshnessBar(
+    isOnline: Boolean,
+    isSyncing: Boolean,
+    lastSyncedEpochMs: Long?,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val formattedTime = Formatters.syncTimestamp(lastSyncedEpochMs)
+        ?: stringResource(R.string.last_synced_never)
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isOnline) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.errorContainer,
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                Icon(
+                    imageVector = if (isOnline) Icons.Default.CloudDone else Icons.Default.CloudOff,
+                    contentDescription = null,
+                    tint = if (isOnline) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                )
+                Spacer(Modifier.width(8.dp))
+                Column {
+                    Text(
+                        text = when {
+                            isSyncing -> stringResource(R.string.status_syncing)
+                            isOnline -> stringResource(R.string.status_online)
+                            else -> stringResource(R.string.status_offline)
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = stringResource(R.string.last_synced_format, formattedTime),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+            IconButton(onClick = onRefresh, enabled = isOnline && !isSyncing) {
+                Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.action_refresh))
+            }
+        }
+    }
+}
+
+@Composable
+fun ApiErrorBanner(
+    error: ApiError,
+    onDismiss: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                text = error.message,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+            )
+            if (!error.correlationId.isNullOrBlank()) {
+                Text(
+                    text = stringResource(R.string.error_correlation_id, error.correlationId),
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+            if (onDismiss != null) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.action_close))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun StatusChip(text: String, modifier: Modifier = Modifier) {
+    AssistChip(
+        onClick = {},
+        label = { Text(text, style = MaterialTheme.typography.labelSmall) },
+        modifier = modifier,
+    )
+}

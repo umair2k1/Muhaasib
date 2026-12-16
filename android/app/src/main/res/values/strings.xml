@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Muhaasib</string>
+
+    <!-- Navigation & Shell -->
+    <string name="nav_pos">POS</string>
+    <string name="nav_customers">Customers</string>
+    <string name="nav_sales">Sales</string>
+    <string name="nav_inventory">Inventory</string>
+    <string name="nav_settings">Admin</string>
+    <string name="status_online">Online</string>
+    <string name="status_offline">Offline</string>
+    <string name="status_syncing">Syncing…</string>
+    <string name="active_shop_label">Shop: %1$s (%2$s)</string>
+    <string name="select_shop_prompt">Select Shop</string>
+    <string name="role_owner">Owner</string>
+    <string name="role_worker">Worker</string>
+    <string name="last_synced_format">Last synced: %1$s</string>
+    <string name="last_synced_never">Not synced yet</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_close">Close</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="error_correlation_id">Correlation ID: %1$s</string>
+
+    <!-- Login & Device Enrollment -->
+    <string name="login_title">Muhaasib POS</string>
+    <string name="login_subtitle">Cloud-first shop billing &amp; ledger</string>
+    <string name="server_url_label">Server URL</string>
+    <string name="server_url_apply">Connect</string>
+    <string name="email_label">Email</string>
+    <string name="password_label">Password</string>
+    <string name="sign_in_button">Sign In</string>
+    <string name="device_id_label">Device ID: %1$s</string>
+    <string name="device_name_label">Device: %1$s</string>
+    <string name="device_pending_title">Device Awaiting Owner Approval</string>
+    <string name="device_rejected_title">Device Enrollment Rejected</string>
+    <string name="device_revoked_title">Device Revoked</string>
+    <string name="request_enrollment_button">Request / Refresh Enrollment</string>
+    <string name="retry_sign_in_button">Retry Sign In</string>
+    <string name="enrollment_status_banner">Enrollment status: %1$s</string>
+
+    <!-- POS Billing -->
+    <string name="pos_search_hint">Search cached catalogue or scan/type name…</string>
+    <string name="pos_live_search">Live Search</string>
+    <string name="pos_sync_catalogue">Sync Catalogue</string>
+    <string name="pos_cached_catalogue_badge">Browsing local cached catalogue — sales post online to central server</string>
+    <string name="pos_non_shop_warning">Location %1$s (%2$s) does not support cash POS billing. Switch to a Shop location.</string>
+    <string name="pos_offline_checkout_blocked">Internet connection required for online checkout in this phase.</string>
+    <string name="pos_cart_title">Current Bill (%1$d items)</string>
+    <string name="pos_cart_empty">Tap products above to add to bill.</string>
+    <string name="pos_customer_walkin">Walk-in Customer</string>
+    <string name="pos_select_customer">Select Customer</string>
+    <string name="pos_new_customer">New</string>
+    <string name="pos_discount_label">Invoice Discount (₹)</string>
+    <string name="pos_payment_mode_label">Payment Mode</string>
+    <string name="pos_payment_cash">Cash</string>
+    <string name="pos_payment_upi">UPI</string>
+    <string name="pos_payment_card">Card</string>
+    <string name="pos_payment_credit">Credit</string>
+    <string name="pos_amount_paid_label">Amount Paid Now (₹)</string>
+    <string name="pos_complete_sale">Complete Sale (%1$s)</string>
+    <string name="pos_receipt_title">Sale Posted</string>
+    <string name="pos_receipt_invoice">Invoice: %1$s</string>
+    <string name="pos_receipt_total">Grand Total: %1$s</string>
+    <string name="pos_receipt_paid">Paid: %1$s</string>
+    <string name="pos_receipt_balance">Due Balance: %1$s</string>
+    <string name="pos_stock_badge">Stock: %1$d</string>
+
+    <!-- Customers -->
+    <string name="customers_search_hint">Search customer name or phone…</string>
+    <string name="customers_add_button">Add Customer</string>
+    <string name="customer_name_label">Customer Name *</string>
+    <string name="customer_phone_label">Phone</string>
+    <string name="customer_gstin_label">GSTIN (optional)</string>
+    <string name="customer_due_label">Due: %1$s</string>
+    <string name="customer_purchases_label">Purchases: %1$s</string>
+    <string name="customer_detail_title">Customer Account</string>
+    <string name="customer_credit_limit">Credit Limit: %1$s</string>
+    <string name="customer_consolidated_due">Consolidated Due: %1$s</string>
+    <string name="customer_recent_sales">Sales &amp; Bills</string>
+    <string name="customer_recent_ledger">Ledger Entries</string>
+    <string name="record_payment_button">Record Payment</string>
+    <string name="payment_amount_label">Payment Amount (₹)</string>
+    <string name="payment_recorded_success">Payment recorded. Remaining due: %1$s</string>
+
+    <!-- Sales -->
+    <string name="sales_search_hint">Search invoice # or customer…</string>
+    <string name="sales_due_only">Due Only</string>
+    <string name="sales_detail_title">Sale %1$s</string>
+    <string name="sales_status_balance">%1$s • Due: %2$s</string>
+
+    <!-- Inventory -->
+    <string name="inventory_search_hint">Search product or HSN…</string>
+    <string name="inventory_all_categories">All</string>
+    <string name="inventory_provisional_warning">Cached inventory snapshot (multi-device awareness: refresh online for latest central stock).</string>
+    <string name="inventory_qty_price">Qty: %1$d • Price: %2$s • GST: %3$s%%</string>
+
+    <!-- Settings & Admin Devices -->
+    <string name="settings_account_section">Signed-In Account</string>
+    <string name="settings_switch_location">Switch Location (X-Branch-Id)</string>
+    <string name="settings_security_section">Local Encryption (Keystore &amp; SQLCipher)</string>
+    <string name="settings_key_protection">Hardware Protection: %1$s</string>
+    <string name="settings_dek_status">SQLCipher DEK Wrapped: %1$s • Backup DEK: %2$s</string>
+    <string name="settings_devices_section">Device Management</string>
+    <string name="settings_devices_retention_caveat">Note (§18.2): Revoking a device blocks future API access and sync immediately, but cannot delete cached data already copied to that device.</string>
+    <string name="settings_devices_load">Load Devices</string>
+    <string name="device_approve">Approve</string>
+    <string name="device_reject">Reject</string>
+    <string name="device_revoke">Revoke</string>
+    <string name="sign_out_button">Sign Out</string>
+    <string name="yes_label">Yes</string>
+    <string name="no_label">No</string>
+    <string name="pos_live_results_title">Live Server Matches</string>
+    <string name="pos_cart_subtotal">Subtotal: %1$s</string>
+    <string name="pos_cart_net_total">Net Total: %1$s</string>
+    <string name="pos_customer_picker_title">Choose Customer</string>
+    <string name="pos_no_items_found">No products in cache for this branch. Tap Sync.</string>
+    <string name="customers_none_found">No customers found.</string>
+    <string name="sales_none_found">No sales found for this branch.</string>
+    <string name="sales_items_header">Items</string>
+    <string name="sales_payments_header">Payments</string>
+    <string name="inventory_none_found">No inventory items cached for this location.</string>
+    <string name="devices_none_found">No devices loaded yet.</string>
+    <string name="devices_owner_only_hint">Only Owner accounts can list, approve, reject, or revoke devices.</string>
+    <string name="ledger_debit_suffix">Dr</string>
+    <string name="ledger_credit_suffix">Cr</string>
+</resources>

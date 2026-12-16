@@ -1,0 +1,356 @@
+package com.muhaasib.app
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.muhaasib.app.core.network.DeviceIdentityProvider
+import com.muhaasib.app.core.network.MuhaasibApiProvider
+import com.muhaasib.app.core.network.MuhaasibHeadersInterceptor
+import com.muhaasib.app.core.network.NetworkMonitor
+import com.muhaasib.app.core.network.SessionEventBus
+import com.muhaasib.app.core.network.TokenAuthenticator
+import com.muhaasib.app.core.security.DatabaseKeyManager
+import com.muhaasib.app.core.security.SessionVault
+import com.muhaasib.app.core.security.StoredSession
+import com.muhaasib.app.data.local.BranchEntity
+import com.muhaasib.app.data.local.MuhaasibDatabase
+import com.muhaasib.app.data.repository.AuthRepository
+import com.muhaasib.app.data.repository.CatalogueAndInventoryRepository
+import com.muhaasib.app.data.repository.CustomerRepository
+import com.muhaasib.app.data.repository.DeviceRepository
+import com.muhaasib.app.data.repository.PosAndSalesRepository
+import com.muhaasib.app.ui.customers.CustomersViewModel
+import com.muhaasib.app.ui.inventory.InventoryViewModel
+import com.muhaasib.app.ui.login.LoginViewModel
+import com.muhaasib.app.ui.pos.PosViewModel
+import com.muhaasib.app.ui.sales.SalesViewModel
+import com.muhaasib.app.ui.settings.SettingsViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import java.math.BigDecimal
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [34])
+class ViewModelsEndToEndTests {
+
+    private val mainDispatcher = UnconfinedTestDispatcher()
+    private lateinit var server: MockWebServer
+    private lateinit var context: Context
+    private lateinit var db: MuhaasibDatabase
+    private lateinit var sessionVault: SessionVault
+    private lateinit var apiProvider: MuhaasibApiProvider
+    private lateinit var clock: FakeClockProvider
+    private lateinit var authRepo: AuthRepository
+    private lateinit var catalogueRepo: CatalogueAndInventoryRepository
+    private lateinit var customerRepo: CustomerRepository
+    private lateinit var salesRepo: PosAndSalesRepository
+    private lateinit var deviceRepo: DeviceRepository
+    private lateinit var databaseKeyManager: DatabaseKeyManager
+    private lateinit var networkMonitor: NetworkMonitor
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(mainDispatcher)
+        server = MockWebServer()
+        server.start()
+        context = ApplicationProvider.getApplicationContext()
+        val vault = InMemoryKeyValueVault()
+        sessionVault = SessionVault(vault)
+        sessionVault.setServerBaseUrl(server.url("/").toString())
+        val deviceProvider = DeviceIdentityProvider(sessionVault)
+        apiProvider = MuhaasibApiProvider(
+            sessionVault,
+            MuhaasibHeadersInterceptor(sessionVault, deviceProvider),
+            TokenAuthenticator(sessionVault, deviceProvider, SessionEventBus()),
+        )
+        db = Room.inMemoryDatabaseBuilder(context, MuhaasibDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        clock = FakeClockProvider()
+        databaseKeyManager = DatabaseKeyManager(vault, JceAesGcmWrappingCipher())
+        networkMonitor = NetworkMonitor(context)
+        authRepo = AuthRepository(apiProvider, sessionVault, deviceProvider, db.branchDao(), db.syncMetadataDao(), db, clock)
+        catalogueRepo = CatalogueAndInventoryRepository(apiProvider, db.productDao(), db.inventoryDao(), db.syncMetadataDao(), clock)
+        customerRepo = CustomerRepository(apiProvider, db.customerDao(), db.syncMetadataDao(), clock)
+        salesRepo = PosAndSalesRepository(apiProvider, db.saleDao(), db.syncMetadataDao(), clock)
+        deviceRepo = DeviceRepository(apiProvider)
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+        server.shutdown()
+        Dispatchers.resetMain()
+    }
+
+    private suspend fun <T> StateFlow<T>.awaitState(predicate: (T) -> Boolean): T =
+        withTimeout(5_000) { first(predicate) }
+
+    @Test
+    fun loginViewModel_handlesPendingApproval_andEnrollmentFlow() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/tenant/public-profile" -> MockResponse().setResponseCode(404)
+                "/api/auth/login" -> MockResponse().setResponseCode(403).setBody(
+                    """
+                    {
+                      "status": 403,
+                      "code": "device_pending_approval",
+                      "title": "This device is awaiting owner approval before it can sign in.",
+                      "deviceId": "dev-1",
+                      "enrollmentStatus": "Pending"
+                    }
+                    """.trimIndent(),
+                )
+                "/api/devices/enroll" -> MockResponse().setResponseCode(200).setBody(
+                    """
+                    {
+                      "id": "d-row-1",
+                      "deviceId": "dev-1",
+                      "friendlyName": "Shop Phone",
+                      "platform": "Android",
+                      "status": "Pending",
+                      "enrolledAt": "2026-12-16T09:00:00+00:00"
+                    }
+                    """.trimIndent(),
+                )
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val vm = LoginViewModel(authRepo)
+        vm.onEmailChanged("worker@apex.com")
+        vm.onPasswordChanged("Pass123!")
+        vm.signIn()
+
+        val pendingState = vm.uiState.awaitState { !it.isSubmitting && it.error != null }
+        assertEquals("Pending", pendingState.deviceStatusBanner)
+        assertEquals("device_pending_approval", pendingState.error?.code)
+
+        vm.requestEnrollment()
+        val enrolledState = vm.uiState.awaitState { !it.isSubmitting && it.error == null && it.deviceStatusBanner == "Pending" }
+        assertEquals("Pending", enrolledState.deviceStatusBanner)
+        assertNull(enrolledState.error)
+    }
+
+    @Test
+    fun posViewModel_billsFromCachedCatalogue_preservesIdempotencyOnRetry_andBlocksNonShop() = runBlocking {
+        sessionVault.saveSession(
+            StoredSession(
+                accessToken = "tok-1",
+                refreshToken = "t1.ref-1",
+                expiresAt = "2026-12-16T12:00:00Z",
+                userId = "u-1",
+                displayName = "Cashier",
+                tenantId = "t-1",
+                allBranches = true,
+                branchIds = listOf("shop-1", "godown-1"),
+                permissions = listOf("pos:checkout"),
+                isOwner = false,
+                deviceId = "dev-1",
+                activeBranchId = "shop-1",
+            ),
+        )
+        authRepo.reloadSessionState()
+        db.branchDao().replaceAllWithSync(
+            listOf(
+                BranchEntity("shop-1", "S01", "Shop 1", null, null, "Shop", true, true, true, clock.nowEpochMs()),
+                BranchEntity("godown-1", "G01", "Godown 1", null, null, "Godown", false, true, true, clock.nowEpochMs()),
+            ),
+            clock.nowEpochMs(),
+            db.syncMetadataDao(),
+        )
+
+        val cachedInvJson = """
+            {
+              "items": [
+                {
+                  "productId": "prod-1",
+                  "branchId": "shop-1",
+                  "productName": "Hawkins Pan",
+                  "category": "Cookware",
+                  "stockQty": 8,
+                  "costPrice": 700.00,
+                  "effectiveSellPrice": 950.00,
+                  "gstRate": 12.00,
+                  "hsnCode": "7615",
+                  "stockStatus": "InStock"
+                }
+              ],
+              "totalCount": 1,
+              "page": 1,
+              "pageSize": 100
+            }
+        """.trimIndent()
+        server.enqueue(MockResponse().setResponseCode(200).setBody(cachedInvJson))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}"""))
+
+        val vm = PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor)
+        val loadedState = vm.uiState.awaitState { it.cachedCatalogue.isNotEmpty() && !it.isSyncing }
+        val cachedItem = loadedState.cachedCatalogue.single()
+        vm.addCachedItemToCart(cachedItem)
+        vm.uiState.awaitState { it.cart.size == 1 }
+
+        // First checkout attempt fails -> keeps same Idempotency-Key on retry
+        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"code":"internal_error","title":"Transient failure"}"""))
+        vm.submitOnlineCheckout()
+        val failedState = vm.uiState.awaitState { !it.isSubmittingCheckout && it.error != null }
+        assertNotNull(failedState.error)
+
+        // Retry succeeds -> same Idempotency-Key sent!
+        server.enqueue(
+            MockResponse().setResponseCode(201).setBody(
+                """{"saleId":"s-1","invoiceNumber":"S01/26-27/000010","grandTotal":950.00,"amountPaid":950.00,"balance":0.00,"saleDate":"2026-12-16T10:00:00+00:00"}""",
+            ),
+        )
+        server.enqueue(MockResponse().setResponseCode(200).setBody(cachedInvJson))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}"""))
+
+        vm.submitOnlineCheckout()
+        val successState = vm.uiState.awaitState { !it.isSubmittingCheckout && it.receipt != null }
+        assertEquals("S01/26-27/000010", successState.receipt?.invoiceNumber)
+
+        val recordedRequests = (1..server.requestCount).map { server.takeRequest() }
+        val checkoutReqs = recordedRequests.filter { it.path == "/api/pos/checkout" }
+        assertEquals(2, checkoutReqs.size)
+        assertEquals(checkoutReqs[0].getHeader("Idempotency-Key"), checkoutReqs[1].getHeader("Idempotency-Key"))
+        assertEquals("shop-1", checkoutReqs[1].getHeader("X-Branch-Id"))
+
+        // Switching to non-shop Godown blocks checkout client-side too
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}"""))
+        authRepo.selectBranch("godown-1")
+        vm.uiState.awaitState { it.activeBranch?.id == "godown-1" }
+        vm.addCachedItemToCart(cachedItem)
+        vm.uiState.awaitState { it.cart.size == 1 }
+        vm.submitOnlineCheckout()
+        val blockedState = vm.uiState.awaitState { it.error?.code == "non_shop_location_not_allowed" }
+        assertEquals("non_shop_location_not_allowed", blockedState.error?.code)
+    }
+
+    @Test
+    fun customersSalesAndInventoryViewModels_syncAndRecordPaymentsWithFreshness() = runBlocking {
+        sessionVault.saveSession(
+            StoredSession(
+                accessToken = "tok-owner",
+                refreshToken = "t1.ref-o",
+                expiresAt = "2026-12-16T12:00:00Z",
+                userId = "u-o",
+                displayName = "Owner",
+                tenantId = "t-1",
+                allBranches = true,
+                branchIds = listOf("shop-1"),
+                permissions = listOf("pos:checkout"),
+                isOwner = true,
+                deviceId = "dev-o",
+                activeBranchId = "shop-1",
+            ),
+        )
+        authRepo.reloadSessionState()
+        db.branchDao().replaceAllWithSync(
+            listOf(BranchEntity("shop-1", "S01", "Shop 1", null, null, "Shop", true, true, true, clock.nowEpochMs())),
+            clock.nowEpochMs(),
+            db.syncMetadataDao(),
+        )
+
+        // InventoryViewModel test
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"items":[{"productId":"p1","branchId":"shop-1","productName":"Steel Pot","category":"Cookware","stockQty":4,"costPrice":100,"effectiveSellPrice":150,"gstRate":12,"stockStatus":"LowStock"}],"totalCount":1,"page":1,"pageSize":100}""",
+            ),
+        )
+        val invVm = InventoryViewModel(authRepo, catalogueRepo, networkMonitor)
+        val invState = invVm.uiState.awaitState { it.items.isNotEmpty() && !it.isSyncing }
+        assertEquals(1, invState.items.size)
+        assertEquals(clock.nowEpochMs(), invState.lastSyncedMs)
+
+        // CustomersViewModel create + sync
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}"""))
+        val custVm = CustomersViewModel(authRepo, customerRepo, salesRepo, networkMonitor)
+        custVm.uiState.awaitState { it.lastSyncedMs != null && !it.isSyncing }
+
+        server.enqueue(MockResponse().setResponseCode(201).setBody("""{"id":"c-new"}"""))
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"items":[{"id":"c-new","name":"Zayd","phone":"9811122233","totalPurchases":0,"currentCreditBalance":0}],"totalCount":1,"page":1,"pageSize":100}""",
+            ),
+        )
+        custVm.createCustomer("Zayd", "9811122233", null)
+        val custState = custVm.uiState.awaitState { it.customers.isNotEmpty() && !it.isSyncing }
+        assertEquals(1, custState.customers.size)
+        assertEquals(clock.nowEpochMs(), custState.lastSyncedMs)
+
+        // SalesViewModel sync + record payment
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"items":[{"id":"sale-1","invoiceNumber":"S01/26-27/000005","saleDate":"2026-12-16T09:00:00+00:00","customerName":"Zayd","grandTotal":500.00,"amountPaid":200.00,"balance":300.00,"status":"Completed","invoiceType":"TaxInvoice","paymentMode":"Credit"}],"totalCount":1,"page":1,"pageSize":100}""",
+            ),
+        )
+        val salesVm = SalesViewModel(authRepo, salesRepo, networkMonitor)
+        val salesState = salesVm.uiState.awaitState { it.sales.isNotEmpty() && !it.isSyncing }
+        assertEquals(1, salesState.sales.size)
+        assertEquals(clock.nowEpochMs(), salesState.lastSyncedMs)
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"paymentId":"pay-1","newAmountPaid":350.00,"newBalance":150.00}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}"""))
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"id":"sale-1","invoiceNumber":"S01/26-27/000005","invoiceType":"TaxInvoice","saleDate":"2026-12-16T09:00:00+00:00","customerName":"Zayd","totalTaxable":446.43,"totalCgst":26.79,"totalSgst":26.78,"grandTotal":500.00,"discount":0,"amountPaid":350.00,"balance":150.00,"status":"Completed","items":[],"payments":[{"id":"pay-1","amount":150.00,"paymentMode":"UPI","paymentDate":"2026-12-16"}],"branchId":"shop-1"}""",
+            ),
+        )
+        salesVm.recordPayment("sale-1", "150.00", "UPI")
+        val detailState = salesVm.uiState.awaitState { !it.isSyncing && it.selectedSale != null }
+        assertEquals(BigDecimal("150.00"), detailState.selectedSale?.balance)
+    }
+
+    @Test
+    fun settingsViewModel_rejectsUnauthorizedWorkerActionFromServer() = runBlocking {
+        sessionVault.saveSession(
+            StoredSession(
+                accessToken = "tok-worker",
+                refreshToken = "t1.ref-w",
+                expiresAt = "2026-12-16T12:00:00Z",
+                userId = "u-w",
+                displayName = "Worker",
+                tenantId = "t-1",
+                allBranches = true,
+                branchIds = listOf("shop-1"),
+                permissions = listOf("pos:checkout"),
+                isOwner = false,
+                deviceId = "dev-w",
+            ),
+        )
+        authRepo.reloadSessionState()
+        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"code":"forbidden","title":"Owner role required."}"""))
+
+        val vm = SettingsViewModel(authRepo, deviceRepo, databaseKeyManager)
+        vm.loadDevices()
+        val state = vm.uiState.awaitState { !it.isLoadingDevices && it.error != null }
+        assertEquals("forbidden", state.error?.code)
+        assertNotEquals("", state.encryptionStatus?.protectionLevel?.name)
+    }
+}

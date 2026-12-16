@@ -165,6 +165,8 @@ class GuardrailTests(unittest.TestCase):
         self.assertEqual(dev.parse_vitest_summary(vitest_out), "197 passed (197)")
         pw_out = "  14 passed (28.4s)"
         self.assertEqual(dev.parse_playwright_summary(pw_out), "14 passed (28.4s)")
+        gradle_out = "Gradle Test Summary: passed=14, failed=0, skipped=0, total=14"
+        self.assertEqual(dev.parse_gradle_summary(gradle_out), "passed=14, failed=0, skipped=0, total=14")
 
 
 class PodmanRuntimeHelpersTests(unittest.TestCase):
@@ -337,6 +339,23 @@ class VerifyGatingTests(unittest.TestCase):
                 self.assertTrue(ok_fe)
             finally:
                 dev.PROOFS_DIR = orig_dir
+
+    def test_build_env_detects_jdk_and_android_sdk_when_unset(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_home = Path(tmp)
+            javac_path = fake_home / ".jdks" / "jdk-21.0.5" / "bin" / "javac"
+            javac_path.parent.mkdir(parents=True)
+            javac_path.write_text("", encoding="utf-8")
+            sdk_path = fake_home / "Android" / "Sdk"
+            sdk_path.mkdir(parents=True)
+            with (
+                mock.patch.dict(os.environ, {"PATH": "/usr/bin"}, clear=True),
+                mock.patch.object(Path, "home", return_value=fake_home),
+                mock.patch.object(dev.shutil, "which", return_value="/usr/bin/docker"),
+            ):
+                env = dev.build_env()
+                self.assertEqual(env["JAVA_HOME"], str(fake_home / ".jdks" / "jdk-21.0.5"))
+                self.assertEqual(env["ANDROID_HOME"], str(sdk_path))
 
 
 if __name__ == "__main__":

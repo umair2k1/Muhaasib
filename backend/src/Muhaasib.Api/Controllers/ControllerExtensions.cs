@@ -13,3 +13,5 @@ internal static class ControllerExtensions
         }
     }
 }
+
+public record CreatedIdResponse(Guid Id);

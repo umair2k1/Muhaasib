@@ -1,5 +1,7 @@
+using System.Text.Json.Serialization;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
 using Muhaasib.Application.Abstractions;
@@ -18,6 +20,8 @@ namespace Muhaasib.Api.Controllers;
 [Route("api/auth")]
 public class AuthController : ControllerBase
 {
+    public const string ClientPlatformHeader = "X-Client-Platform";
+
     private readonly IMediator _mediator;
     private readonly ITenantResolver _tenantResolver;
     private readonly IBusinessClock _clock;
@@ -29,9 +33,24 @@ public class AuthController : ControllerBase
         _clock = clock;
     }
 
+    private static bool IsMobileTokenClient(HttpRequest request)
+    {
+        if (!request.Headers.TryGetValue(ClientPlatformHeader, out var raw))
+        {
+            return false;
+        }
+
+        var value = raw.ToString().Trim();
+        return string.Equals(value, "android", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(value, "ios", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(value, "mobile", StringComparison.OrdinalIgnoreCase);
+    }
+
     [HttpPost("login")]
     [AllowAnonymous]
     [EnableRateLimiting("login")]
+    [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(DeviceDeniedResponse), StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> Login([FromBody] LoginCommand command, CancellationToken ct)
     {
         if (command.TenantId == Guid.Empty)
@@ -53,14 +72,12 @@ public class AuthController : ControllerBase
 
         if (!string.IsNullOrEmpty(result.DenialCode))
         {
-            return StatusCode(StatusCodes.Status403Forbidden, new
-            {
-                status = 403,
-                code = result.DenialCode,
-                title = result.DenialMessage,
-                deviceId = result.DeviceId,
-                enrollmentStatus = result.DeviceStatus
-            });
+            return StatusCode(StatusCodes.Status403Forbidden, new DeviceDeniedResponse(
+                Status: 403,
+                Code: result.DenialCode,
+                Title: result.DenialMessage ?? "Device enrollment denied.",
+                DeviceId: result.DeviceId,
+                EnrollmentStatus: result.DeviceStatus));
         }
 
         Response.Cookies.Append("muhaasib_refresh_token", result.RawRefreshToken, new CookieOptions
@@ -72,19 +89,19 @@ public class AuthController : ControllerBase
             Expires = _clock.UtcNow.AddDays(30)
         });
 
-        return Ok(new
-        {
-            accessToken = result.AccessToken,
-            expiresAt = result.ExpiresAt,
-            userId = result.UserId,
-            displayName = result.DisplayName,
-            tenantId = result.TenantId,
-            allBranches = result.AllBranches,
-            branchIds = result.BranchIds,
-            permissions = result.Permissions,
-            isOwner = result.IsOwner,
-            deviceId = result.DeviceId
-        });
+        var includeBodyRefreshToken = IsMobileTokenClient(Request);
+        return Ok(new LoginResponse(
+            AccessToken: result.AccessToken,
+            ExpiresAt: result.ExpiresAt,
+            UserId: result.UserId,
+            DisplayName: result.DisplayName,
+            TenantId: result.TenantId,
+            AllBranches: result.AllBranches,
+            BranchIds: result.BranchIds,
+            Permissions: result.Permissions,
+            IsOwner: result.IsOwner,
+            DeviceId: result.DeviceId,
+            RefreshToken: includeBodyRefreshToken ? result.RawRefreshToken : null));
     }
 
     /// <summary>
@@ -92,6 +109,7 @@ public class AuthController : ControllerBase
     /// </summary>
     [HttpPost("dev-token")]
     [AllowAnonymous]
+    [ProducesResponseType(typeof(DevTokenResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> GenerateDevToken(
         [FromServices] IHostEnvironment env,
         [FromQuery] Guid? tenantId = null,
@@ -110,35 +128,41 @@ public class AuthController : ControllerBase
 
         var result = await _mediator.Send(new IssueDevTokenCommand(tId, uId, bId, deviceId), ct);
 
-        return Ok(new
-        {
-            accessToken = result.AccessToken,
-            expiresAt = result.ExpiresAt,
-            tenantId = result.TenantId,
-            userId = result.UserId,
-            branchId = result.BranchId,
-            deviceId = result.DeviceId,
-            note = "Copy accessToken and click 'Authorize' in Swagger UI. Enter: Bearer <accessToken>"
-        });
+        return Ok(new DevTokenResponse(
+            AccessToken: result.AccessToken,
+            ExpiresAt: result.ExpiresAt,
+            TenantId: result.TenantId,
+            UserId: result.UserId,
+            BranchId: result.BranchId,
+            DeviceId: result.DeviceId,
+            Note: "Copy accessToken and click 'Authorize' in Swagger UI. Enter: Bearer <accessToken>"));
     }
 
     [HttpPost("refresh")]
     [AllowAnonymous]
-    public async Task<IActionResult> Refresh(CancellationToken ct)
+    [ProducesResponseType(typeof(RefreshResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(AuthErrorResponse), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> Refresh(
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] RefreshTokenBody? body = null,
+        CancellationToken ct = default)
     {
-        if (!Request.Cookies.TryGetValue("muhaasib_refresh_token", out var rawToken) || string.IsNullOrEmpty(rawToken))
-            return Unauthorized(new { code = "missing_refresh_token", message = "No refresh token cookie present." });
+        var bodyToken = string.IsNullOrWhiteSpace(body?.RefreshToken) ? null : body!.RefreshToken.Trim();
+        var rawToken = bodyToken
+            ?? (Request.Cookies.TryGetValue("muhaasib_refresh_token", out var cookieToken) ? cookieToken : null);
+
+        if (string.IsNullOrEmpty(rawToken))
+        {
+            return Unauthorized(new AuthErrorResponse("missing_refresh_token", "No refresh token cookie or payload present."));
+        }
 
         var result = await _mediator.Send(new RefreshCommand(rawToken), ct);
 
         if (result.ReuseDetected)
         {
             Response.Cookies.Delete("muhaasib_refresh_token", new CookieOptions { Path = "/api/auth" });
-            return Unauthorized(new
-            {
-                code = "refresh_token_reuse_detected",
-                message = "This refresh token has already been used. All sessions have been revoked for security. Please log in again."
-            });
+            return Unauthorized(new AuthErrorResponse(
+                "refresh_token_reuse_detected",
+                "This refresh token has already been used. All sessions have been revoked for security. Please log in again."));
         }
 
         Response.Cookies.Append("muhaasib_refresh_token", result.NewRawRefreshToken, new CookieOptions
@@ -150,25 +174,32 @@ public class AuthController : ControllerBase
             Expires = _clock.UtcNow.AddDays(30)
         });
 
-        return Ok(new
-        {
-            accessToken = result.AccessToken,
-            expiresAt = result.ExpiresAt,
-            userId = result.UserId,
-            displayName = result.DisplayName,
-            tenantId = result.TenantId,
-            allBranches = result.AllBranches,
-            branchIds = result.BranchIds,
-            permissions = result.Permissions,
-            isOwner = result.IsOwner
-        });
+        var includeBodyRefreshToken = IsMobileTokenClient(Request) || bodyToken is not null;
+        return Ok(new RefreshResponse(
+            AccessToken: result.AccessToken,
+            ExpiresAt: result.ExpiresAt,
+            UserId: result.UserId,
+            DisplayName: result.DisplayName,
+            TenantId: result.TenantId,
+            AllBranches: result.AllBranches,
+            BranchIds: result.BranchIds,
+            Permissions: result.Permissions,
+            IsOwner: result.IsOwner,
+            DeviceId: result.DeviceId,
+            RefreshToken: includeBodyRefreshToken ? result.NewRawRefreshToken : null));
     }
 
     [HttpPost("logout")]
-    public async Task<IActionResult> Logout(CancellationToken ct)
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> Logout(
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] RefreshTokenBody? body = null,
+        CancellationToken ct = default)
     {
-        if (Request.Cookies.TryGetValue("muhaasib_refresh_token", out var rawToken)
-            && !string.IsNullOrEmpty(rawToken)
+        var bodyToken = string.IsNullOrWhiteSpace(body?.RefreshToken) ? null : body!.RefreshToken.Trim();
+        var rawToken = bodyToken
+            ?? (Request.Cookies.TryGetValue("muhaasib_refresh_token", out var cookieToken) ? cookieToken : null);
+
+        if (!string.IsNullOrEmpty(rawToken)
             && RefreshTokenFormat.TryParseTenantId(rawToken, out _))
         {
             await _mediator.Send(new LogoutCommand(rawToken), ct);
@@ -179,26 +210,18 @@ public class AuthController : ControllerBase
     }
 
     [HttpGet("me")]
+    [ProducesResponseType(typeof(MeResult), StatusCodes.Status200OK)]
     public async Task<IActionResult> Me([FromServices] IAccessScope scope, CancellationToken ct)
     {
         if (!scope.IsAuthenticated) return Unauthorized();
         var result = await _mediator.Send(new GetMeQuery(), ct);
-        return Ok(new
-        {
-            userId = result.UserId,
-            tenantId = result.TenantId,
-            allBranches = result.AllBranches,
-            branchIds = result.BranchIds,
-            permissions = result.Permissions,
-            tokenVersion = result.TokenVersion,
-            isOwner = result.IsOwner,
-            deviceId = result.DeviceId
-        });
+        return Ok(result);
     }
 
     [HttpPost("change-password")]
     [Authorize]
     [EnableRateLimiting("login")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordCommand command, CancellationToken ct)
     {
         await _mediator.Send(command, ct);
@@ -206,3 +229,49 @@ public class AuthController : ControllerBase
         return NoContent();
     }
 }
+
+public record RefreshTokenBody(string? RefreshToken = null);
+
+public record LoginResponse(
+    string AccessToken,
+    DateTimeOffset ExpiresAt,
+    Guid UserId,
+    string DisplayName,
+    Guid TenantId,
+    bool AllBranches,
+    IReadOnlyList<Guid> BranchIds,
+    IReadOnlyList<string> Permissions,
+    bool IsOwner,
+    string? DeviceId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RefreshToken = null);
+
+public record RefreshResponse(
+    string AccessToken,
+    DateTimeOffset ExpiresAt,
+    Guid UserId,
+    string DisplayName,
+    Guid TenantId,
+    bool AllBranches,
+    IReadOnlyList<Guid> BranchIds,
+    IReadOnlyList<string> Permissions,
+    bool IsOwner,
+    string? DeviceId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RefreshToken = null);
+
+public record DeviceDeniedResponse(
+    int Status,
+    string Code,
+    string Title,
+    string? DeviceId,
+    string? EnrollmentStatus);
+
+public record AuthErrorResponse(string Code, string Message);
+
+public record DevTokenResponse(
+    string AccessToken,
+    DateTimeOffset ExpiresAt,
+    Guid TenantId,
+    Guid UserId,
+    Guid BranchId,
+    string? DeviceId,
+    string Note);
