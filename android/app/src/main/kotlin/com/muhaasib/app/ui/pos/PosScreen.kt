@@ -311,7 +311,7 @@ fun PosScreen(
                                 onValueChange = onAmountPaidChanged,
                                 enabled = !state.isSubmittingCheckout,
                                 label = { Text(stringResource(R.string.pos_amount_paid_label)) },
-                                placeholder = { Text(state.estimatedNetTotal.toPlainString()) },
+                                placeholder = { Text("0.00") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),

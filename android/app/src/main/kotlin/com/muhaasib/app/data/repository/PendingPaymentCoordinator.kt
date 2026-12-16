@@ -3,11 +3,16 @@ package com.muhaasib.app.data.repository
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.ClockProvider
 import com.muhaasib.app.core.network.SystemClockProvider
+import com.muhaasib.app.core.security.KeyValueVault
 import com.muhaasib.app.core.security.SessionVault
+import com.muhaasib.app.core.security.StoredSession
 import com.muhaasib.app.ui.components.PendingPaymentDraft
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.math.BigDecimal
 import java.util.UUID
 import javax.inject.Inject
@@ -18,6 +23,8 @@ data class TrackedSalePaymentAttempt(
     val branchId: String,
     val idempotencyKey: String,
     val sessionGeneration: Long,
+    val submissionToken: Long,
+    val submissionRevision: Long,
     val wasPreviouslyUncertain: Boolean,
 )
 
@@ -37,7 +44,7 @@ sealed interface AttemptAcquisition {
         )
         is ExpiredForReconciliation -> ApiError(
             code = "payment_retry_expired",
-            message = "This pending retry has passed the safe replay window. Tap Verify on Server to confirm whether it posted.",
+            message = "This pending retry has passed the safe replay window. Tap Verify on Server to confirm or release it.",
         )
         is UnreconciledAttemptExists -> ApiError(
             code = "payment_reconciliation_required",
@@ -58,6 +65,8 @@ data class ReconciliationTarget(
     val saleId: String,
     val idempotencyKey: String,
     val sessionGeneration: Long,
+    val submissionToken: Long,
+    val submissionRevision: Long,
     val isExpired: Boolean,
 )
 
@@ -69,7 +78,7 @@ sealed interface ReconciliationStartResult {
 
 enum class ReconciliationOutcome {
     CONFIRMED_ON_SERVER,
-    RECONCILED_NOT_RECORDED,
+    ABORTED_AND_CLEARED,
     EXPIRED_AND_CLEARED,
     STALE,
 }
@@ -89,12 +98,28 @@ enum class DiscardPendingOutcome {
         )
         UNRECONCILED -> ApiError(
             code = "payment_reconciliation_required",
-            message = "Verify on server before discarding an unconfirmed payment attempt.",
+            message = "Tap Verify on Server to resolve the unconfirmed payment attempt.",
         )
     }
 }
 
+@Serializable
+private data class PersistedPendingPaymentRecord(
+    val serverBaseUrl: String,
+    val tenantId: String,
+    val userId: String,
+    val saleId: String,
+    val amountText: String,
+    val paymentMode: String,
+    val branchId: String,
+    val idempotencyKey: String,
+    val createdAtEpochMs: Long,
+)
+
 private data class PendingPaymentSlot(
+    val serverBaseUrl: String,
+    val tenantId: String,
+    val userId: String,
     val saleId: String,
     val amount: BigDecimal,
     val amountText: String,
@@ -102,38 +127,68 @@ private data class PendingPaymentSlot(
     val branchId: String,
     val idempotencyKey: String,
     val createdAtEpochMs: Long,
-    var inFlight: Boolean = false,
+    val createdAtElapsedMs: Long?,
+    var submissionRevision: Long = 1L,
+    var activeSubmissionToken: Long? = null,
     var wasUncertain: Boolean = false,
-    var reconciledNotRecorded: Boolean = false,
 ) {
-    fun isExpired(nowEpochMs: Long): Boolean =
-        nowEpochMs - createdAtEpochMs >= PendingPaymentCoordinator.SAFE_IDEMPOTENCY_WINDOW_MS
+    val inFlight: Boolean
+        get() = activeSubmissionToken != null
 
-    fun toDraft(nowEpochMs: Long): PendingPaymentDraft = PendingPaymentDraft(
+    fun isExpired(nowEpochMs: Long, nowElapsedMs: Long): Boolean {
+        val elapsedExpired = createdAtElapsedMs != null &&
+            (nowElapsedMs - createdAtElapsedMs >= PendingPaymentCoordinator.SAFE_IDEMPOTENCY_WINDOW_MS)
+        val wallExpired = nowEpochMs - createdAtEpochMs >= PendingPaymentCoordinator.SAFE_IDEMPOTENCY_WINDOW_MS
+        return elapsedExpired || wallExpired
+    }
+
+    fun toDraft(nowEpochMs: Long, nowElapsedMs: Long): PendingPaymentDraft = PendingPaymentDraft(
         saleId = saleId,
         amountText = amountText,
         paymentMode = paymentMode,
         isInFlight = inFlight,
-        isExpired = isExpired(nowEpochMs),
-        isReconciledAbsent = reconciledNotRecorded,
+        isExpired = isExpired(nowEpochMs, nowElapsedMs),
+    )
+
+    fun toPersistedRecord(): PersistedPendingPaymentRecord = PersistedPendingPaymentRecord(
+        serverBaseUrl = serverBaseUrl,
+        tenantId = tenantId,
+        userId = userId,
+        saleId = saleId,
+        amountText = amountText,
+        paymentMode = paymentMode,
+        branchId = branchId,
+        idempotencyKey = idempotencyKey,
+        createdAtEpochMs = createdAtEpochMs,
     )
 }
 
 /**
- * Session-scoped coordinator shared across Customers and Sales tabs so unresolved bill payment
- * intents (keyed per saleId) preserve their Idempotency-Key, canonical amount, mode, and original
- * explicit request branch across uncertain failures, protect in-flight keys across tabs, enforce
- * server reconciliation before discarding, and stop exact retries before the server's 7-day purge window.
+ * Session-scoped and disk-backed coordinator shared across Customers and Sales tabs so unresolved
+ * bill payment intents persist across process restarts (restoring as uncertain, not in-flight),
+ * preserve their Idempotency-Key, canonical amount, mode, and original explicit branch, guard
+ * active requests with token ownership + cancellation recovery, enforce server-fenced Verify
+ * reconciliation before clearing, and use monotonic + wall-clock expiry before 7-day key purge.
  */
 @Singleton
 class PendingPaymentCoordinator @Inject constructor(
     private val sessionVault: SessionVault,
     private val clock: ClockProvider = SystemClockProvider(),
+    private val vault: KeyValueVault,
 ) {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val lock = Any()
-    private var trackedGeneration: Long = sessionVault.currentGeneration()
+    private var trackedGeneration: Long = -1L
+    private var initializedForSession: StoredSession? = null
+    private var nextTokenCounter: Long = 1L
     private val slots = linkedMapOf<String, PendingPaymentSlot>()
     private val draftsState = MutableStateFlow<Map<String, PendingPaymentDraft>>(emptyMap())
+
+    init {
+        synchronized(lock) {
+            syncSessionStateLocked()
+        }
+    }
 
     fun observePendingDrafts(): Flow<Map<String, PendingPaymentDraft>> =
         combine(draftsState, sessionVault.generationFlow) { map, gen ->
@@ -143,13 +198,11 @@ class PendingPaymentCoordinator @Inject constructor(
         }
 
     fun refreshExpiry() {
-        val (gen, _) = sessionVault.snapshotWithGeneration()
+        val nowEpoch = clock.nowEpochMs()
+        val nowElapsed = clock.elapsedRealtimeMs()
         synchronized(lock) {
-            if (gen != trackedGeneration) {
-                slots.clear()
-                trackedGeneration = gen
-            }
-            publishLocked()
+            syncSessionStateLocked(nowEpoch, nowElapsed)
+            publishLocked(nowEpoch, nowElapsed)
         }
     }
 
@@ -158,114 +211,89 @@ class PendingPaymentCoordinator @Inject constructor(
         canonicalAmount: BigDecimal,
         paymentMode: String,
     ): AttemptAcquisition {
-        val (gen, session) = sessionVault.snapshotWithGeneration()
-        val now = clock.nowEpochMs()
+        val nowEpoch = clock.nowEpochMs()
+        val nowElapsed = clock.elapsedRealtimeMs()
         val canonicalText = canonicalAmount.toPlainString()
         synchronized(lock) {
-            if (gen != trackedGeneration) {
-                slots.clear()
-                trackedGeneration = gen
-            }
-
+            val (gen, session) = syncSessionStateLocked(nowEpoch, nowElapsed)
             val existing = slots[saleId]
             if (existing != null) {
                 if (existing.inFlight) {
-                    publishLocked(now)
-                    return AttemptAcquisition.InFlightElsewhere(existing.toDraft(now))
+                    publishLocked(nowEpoch, nowElapsed)
+                    return AttemptAcquisition.InFlightElsewhere(existing.toDraft(nowEpoch, nowElapsed))
                 }
-                if (existing.isExpired(now)) {
-                    publishLocked(now)
-                    return AttemptAcquisition.ExpiredForReconciliation(existing.toDraft(now))
+                if (existing.isExpired(nowEpoch, nowElapsed)) {
+                    publishLocked(nowEpoch, nowElapsed)
+                    return AttemptAcquisition.ExpiredForReconciliation(existing.toDraft(nowEpoch, nowElapsed))
                 }
                 val samePayload = existing.amount.compareTo(canonicalAmount) == 0 && existing.paymentMode == paymentMode
                 if (!samePayload) {
-                    if (!existing.reconciledNotRecorded) {
-                        publishLocked(now)
-                        return AttemptAcquisition.UnreconciledAttemptExists(existing.toDraft(now))
-                    }
-                    val activeBranch = session?.activeBranchId?.trim()?.takeIf { it.isNotEmpty() }
-                    if (activeBranch == null) {
-                        publishLocked(now)
-                        return AttemptAcquisition.BranchRequired
-                    }
-                    val replacement = PendingPaymentSlot(
-                        saleId = saleId,
-                        amount = canonicalAmount,
-                        amountText = canonicalText,
-                        paymentMode = paymentMode,
-                        branchId = activeBranch,
-                        idempotencyKey = UUID.randomUUID().toString(),
-                        createdAtEpochMs = now,
-                        inFlight = true,
-                        wasUncertain = false,
-                        reconciledNotRecorded = false,
-                    )
-                    slots[saleId] = replacement
-                    publishLocked(now)
-                    return AttemptAcquisition.Acquired(
-                        TrackedSalePaymentAttempt(
-                            draft = replacement.toDraft(now),
-                            branchId = replacement.branchId,
-                            idempotencyKey = replacement.idempotencyKey,
-                            sessionGeneration = gen,
-                            wasPreviouslyUncertain = false,
-                        ),
-                    )
+                    publishLocked(nowEpoch, nowElapsed)
+                    return AttemptAcquisition.UnreconciledAttemptExists(existing.toDraft(nowEpoch, nowElapsed))
                 }
-
-                val branchUnavailable = session != null
-                    && !session.allBranches
-                    && existing.branchId !in session.branchIds
-                if (branchUnavailable) {
-                    publishLocked(now)
+                if (session == null || (!session.allBranches && existing.branchId !in session.branchIds)) {
+                    publishLocked(nowEpoch, nowElapsed)
                     return AttemptAcquisition.OriginalBranchUnavailable(existing.branchId)
                 }
-
-                existing.inFlight = true
-                publishLocked(now)
+                val token = nextTokenCounter++
+                existing.submissionRevision += 1L
+                existing.activeSubmissionToken = token
+                persistSlotsForSessionLocked(session)
+                val draft = existing.toDraft(nowEpoch, nowElapsed)
+                publishLocked(nowEpoch, nowElapsed)
                 return AttemptAcquisition.Acquired(
                     TrackedSalePaymentAttempt(
-                        draft = existing.toDraft(now),
+                        draft = draft,
                         branchId = existing.branchId,
                         idempotencyKey = existing.idempotencyKey,
                         sessionGeneration = gen,
+                        submissionToken = token,
+                        submissionRevision = existing.submissionRevision,
                         wasPreviouslyUncertain = existing.wasUncertain,
                     ),
                 )
             }
 
-            val activeBranch = session?.activeBranchId?.trim()?.takeIf { it.isNotEmpty() }
+            if (session == null) {
+                publishLocked(nowEpoch, nowElapsed)
+                return AttemptAcquisition.BranchRequired
+            }
+            val activeBranch = session.activeBranchId?.trim()?.takeIf { it.isNotEmpty() }
             if (activeBranch == null) {
-                publishLocked(now)
+                publishLocked(nowEpoch, nowElapsed)
                 return AttemptAcquisition.BranchRequired
             }
 
-            val branchUnavailable = !session.allBranches && activeBranch !in session.branchIds
-            if (branchUnavailable) {
-                publishLocked(now)
-                return AttemptAcquisition.OriginalBranchUnavailable(activeBranch)
-            }
-
-            val created = PendingPaymentSlot(
+            val token = nextTokenCounter++
+            val slot = PendingPaymentSlot(
+                serverBaseUrl = normalizedSessionServer(session),
+                tenantId = session.tenantId,
+                userId = session.userId,
                 saleId = saleId,
                 amount = canonicalAmount,
                 amountText = canonicalText,
                 paymentMode = paymentMode,
                 branchId = activeBranch,
                 idempotencyKey = UUID.randomUUID().toString(),
-                createdAtEpochMs = now,
-                inFlight = true,
+                createdAtEpochMs = nowEpoch,
+                createdAtElapsedMs = nowElapsed,
+                submissionRevision = 1L,
+                activeSubmissionToken = token,
                 wasUncertain = false,
-                reconciledNotRecorded = false,
             )
-            slots[saleId] = created
-            publishLocked(now)
+            slots[saleId] = slot
+            // Persist unresolved attempt to EncryptedSharedPreferences BEFORE first HTTP POST fires.
+            persistSlotsForSessionLocked(session)
+            val draft = slot.toDraft(nowEpoch, nowElapsed)
+            publishLocked(nowEpoch, nowElapsed)
             return AttemptAcquisition.Acquired(
                 TrackedSalePaymentAttempt(
-                    draft = created.toDraft(now),
-                    branchId = created.branchId,
-                    idempotencyKey = created.idempotencyKey,
+                    draft = draft,
+                    branchId = slot.branchId,
+                    idempotencyKey = slot.idempotencyKey,
                     sessionGeneration = gen,
+                    submissionToken = token,
+                    submissionRevision = slot.submissionRevision,
                     wasPreviouslyUncertain = false,
                 ),
             )
@@ -273,23 +301,26 @@ class PendingPaymentCoordinator @Inject constructor(
     }
 
     fun beginReconciliation(saleId: String): ReconciliationStartResult {
-        val (gen, _) = sessionVault.snapshotWithGeneration()
-        val now = clock.nowEpochMs()
+        val nowEpoch = clock.nowEpochMs()
+        val nowElapsed = clock.elapsedRealtimeMs()
         synchronized(lock) {
-            if (gen != trackedGeneration) {
-                slots.clear()
-                trackedGeneration = gen
-                publishLocked(now)
-                return ReconciliationStartResult.NotFound
-            }
+            val (gen, _) = syncSessionStateLocked(nowEpoch, nowElapsed)
             val slot = slots[saleId] ?: return ReconciliationStartResult.NotFound
-            if (slot.inFlight) return ReconciliationStartResult.InFlightElsewhere
+            if (slot.inFlight) {
+                publishLocked(nowEpoch, nowElapsed)
+                return ReconciliationStartResult.InFlightElsewhere
+            }
+            val token = nextTokenCounter++
+            slot.activeSubmissionToken = token
+            publishLocked(nowEpoch, nowElapsed)
             return ReconciliationStartResult.Ready(
                 ReconciliationTarget(
-                    saleId = slot.saleId,
+                    saleId = saleId,
                     idempotencyKey = slot.idempotencyKey,
                     sessionGeneration = gen,
-                    isExpired = slot.isExpired(now),
+                    submissionToken = token,
+                    submissionRevision = slot.submissionRevision,
+                    isExpired = slot.isExpired(nowEpoch, nowElapsed),
                 ),
             )
         }
@@ -299,49 +330,86 @@ class PendingPaymentCoordinator @Inject constructor(
         expectedGeneration: Long,
         saleId: String,
         idempotencyKey: String,
-        foundOnServer: Boolean,
+        expectedToken: Long,
+        expectedRevision: Long,
+        committedOnServer: Boolean?,
     ): ReconciliationOutcome {
-        val now = clock.nowEpochMs()
+        val nowEpoch = clock.nowEpochMs()
+        val nowElapsed = clock.elapsedRealtimeMs()
         synchronized(lock) {
+            val (_, session) = syncSessionStateLocked(nowEpoch, nowElapsed)
             if (trackedGeneration != expectedGeneration) return ReconciliationOutcome.STALE
             val slot = slots[saleId] ?: return ReconciliationOutcome.STALE
-            if (slot.idempotencyKey != idempotencyKey || slot.inFlight) return ReconciliationOutcome.STALE
-            return if (foundOnServer) {
-                slots.remove(saleId)
-                publishLocked(now)
-                ReconciliationOutcome.CONFIRMED_ON_SERVER
-            } else if (slot.isExpired(now)) {
-                slots.remove(saleId)
-                publishLocked(now)
-                ReconciliationOutcome.EXPIRED_AND_CLEARED
-            } else {
-                slot.reconciledNotRecorded = true
-                publishLocked(now)
-                ReconciliationOutcome.RECONCILED_NOT_RECORDED
+            if (slot.idempotencyKey != idempotencyKey || slot.submissionRevision != expectedRevision) {
+                return ReconciliationOutcome.STALE
+            }
+            if (slot.activeSubmissionToken != expectedToken) {
+                return ReconciliationOutcome.STALE
+            }
+            if (committedOnServer == null) {
+                slot.activeSubmissionToken = null
+                slot.wasUncertain = true
+                publishLocked(nowEpoch, nowElapsed)
+                return ReconciliationOutcome.STALE
+            }
+            val wasExpired = slot.isExpired(nowEpoch, nowElapsed)
+            slots.remove(saleId)
+            persistSlotsForSessionLocked(session)
+            publishLocked(nowEpoch, nowElapsed)
+            return when {
+                committedOnServer -> ReconciliationOutcome.CONFIRMED_ON_SERVER
+                wasExpired -> ReconciliationOutcome.EXPIRED_AND_CLEARED
+                else -> ReconciliationOutcome.ABORTED_AND_CLEARED
             }
         }
     }
 
-    fun discardRetry(saleId: String): DiscardPendingOutcome {
-        val now = clock.nowEpochMs()
+    fun releaseAbandonedInFlight(
+        expectedGeneration: Long,
+        saleId: String,
+        idempotencyKey: String,
+        submissionToken: Long,
+    ) {
+        val nowEpoch = clock.nowEpochMs()
+        val nowElapsed = clock.elapsedRealtimeMs()
         synchronized(lock) {
-            val slot = slots[saleId] ?: return DiscardPendingOutcome.NOT_FOUND
-            if (slot.inFlight) return DiscardPendingOutcome.IN_FLIGHT
-            if (!slot.reconciledNotRecorded) return DiscardPendingOutcome.UNRECONCILED
-            slots.remove(saleId)
-            publishLocked(now)
-            return DiscardPendingOutcome.DISCARDED
+            val (_, session) = syncSessionStateLocked(nowEpoch, nowElapsed)
+            if (trackedGeneration != expectedGeneration) return
+            val slot = slots[saleId] ?: return
+            if (slot.idempotencyKey != idempotencyKey || slot.activeSubmissionToken != submissionToken) return
+            slot.activeSubmissionToken = null
+            slot.wasUncertain = true
+            persistSlotsForSessionLocked(session)
+            publishLocked(nowEpoch, nowElapsed)
         }
     }
 
-    fun markSucceeded(expectedGeneration: Long, saleId: String, idempotencyKey: String) {
-        val now = clock.nowEpochMs()
+    fun discardRetry(saleId: String): DiscardPendingOutcome {
+        val nowEpoch = clock.nowEpochMs()
+        val nowElapsed = clock.elapsedRealtimeMs()
         synchronized(lock) {
+            syncSessionStateLocked(nowEpoch, nowElapsed)
+            val slot = slots[saleId] ?: return DiscardPendingOutcome.NOT_FOUND
+            return if (slot.inFlight) DiscardPendingOutcome.IN_FLIGHT else DiscardPendingOutcome.UNRECONCILED
+        }
+    }
+
+    fun markSucceeded(
+        expectedGeneration: Long,
+        saleId: String,
+        idempotencyKey: String,
+        submissionToken: Long,
+    ) {
+        val nowEpoch = clock.nowEpochMs()
+        val nowElapsed = clock.elapsedRealtimeMs()
+        synchronized(lock) {
+            val (_, session) = syncSessionStateLocked(nowEpoch, nowElapsed)
             if (trackedGeneration != expectedGeneration) return
             val slot = slots[saleId] ?: return
-            if (slot.idempotencyKey != idempotencyKey) return
+            if (slot.idempotencyKey != idempotencyKey || slot.activeSubmissionToken != submissionToken) return
             slots.remove(saleId)
-            publishLocked(now)
+            persistSlotsForSessionLocked(session)
+            publishLocked(nowEpoch, nowElapsed)
         }
     }
 
@@ -349,39 +417,124 @@ class PendingPaymentCoordinator @Inject constructor(
         expectedGeneration: Long,
         saleId: String,
         idempotencyKey: String,
+        submissionToken: Long,
         isDefinitivePreCommitRejection: Boolean,
     ) {
-        val now = clock.nowEpochMs()
+        val nowEpoch = clock.nowEpochMs()
+        val nowElapsed = clock.elapsedRealtimeMs()
         synchronized(lock) {
+            val (_, session) = syncSessionStateLocked(nowEpoch, nowElapsed)
             if (trackedGeneration != expectedGeneration) return
             val slot = slots[saleId] ?: return
-            if (slot.idempotencyKey != idempotencyKey) return
+            if (slot.idempotencyKey != idempotencyKey || slot.activeSubmissionToken != submissionToken) return
             if (isDefinitivePreCommitRejection && !slot.wasUncertain) {
                 slots.remove(saleId)
             } else {
-                slot.inFlight = false
+                slot.activeSubmissionToken = null
                 slot.wasUncertain = true
-                slot.reconciledNotRecorded = false
             }
-            publishLocked(now)
+            persistSlotsForSessionLocked(session)
+            publishLocked(nowEpoch, nowElapsed)
         }
     }
 
     fun clearAll() {
-        val now = clock.nowEpochMs()
+        val nowEpoch = clock.nowEpochMs()
+        val nowElapsed = clock.elapsedRealtimeMs()
         synchronized(lock) {
+            val (_, session) = syncSessionStateLocked(nowEpoch, nowElapsed)
             if (slots.isNotEmpty()) {
                 slots.clear()
-                publishLocked(now)
+                persistSlotsForSessionLocked(session)
+                publishLocked(nowEpoch, nowElapsed)
             }
         }
     }
 
-    private fun publishLocked(nowEpochMs: Long = clock.nowEpochMs()) {
-        draftsState.value = slots.mapValues { (_, slot) -> slot.toDraft(nowEpochMs) }
+    private fun syncSessionStateLocked(
+        nowEpochMs: Long = clock.nowEpochMs(),
+        nowElapsedMs: Long = clock.elapsedRealtimeMs(),
+    ): Pair<Long, StoredSession?> {
+        val (gen, session) = sessionVault.snapshotWithGeneration()
+        val accountChanged = session != null && initializedForSession?.let {
+            normalizedSessionServer(it) != normalizedSessionServer(session) ||
+                it.tenantId != session.tenantId ||
+                it.userId != session.userId
+        } == true
+        if (gen != trackedGeneration || accountChanged) {
+            slots.clear()
+            trackedGeneration = gen
+            initializedForSession = session
+            if (session != null) {
+                val targetServer = normalizedSessionServer(session)
+                readPersistedRecordsLocked()
+                    .filter { rec ->
+                        rec.serverBaseUrl == targetServer &&
+                            rec.tenantId == session.tenantId &&
+                            rec.userId == session.userId
+                    }
+                    .forEach { rec ->
+                        val parsedAmount = runCatching { BigDecimal(rec.amountText) }.getOrNull()
+                        if (parsedAmount != null && parsedAmount > BigDecimal.ZERO) {
+                            slots[rec.saleId] = PendingPaymentSlot(
+                                serverBaseUrl = rec.serverBaseUrl,
+                                tenantId = rec.tenantId,
+                                userId = rec.userId,
+                                saleId = rec.saleId,
+                                amount = parsedAmount,
+                                amountText = rec.amountText,
+                                paymentMode = rec.paymentMode,
+                                branchId = rec.branchId,
+                                idempotencyKey = rec.idempotencyKey,
+                                createdAtEpochMs = rec.createdAtEpochMs,
+                                createdAtElapsedMs = null,
+                                submissionRevision = 1L,
+                                activeSubmissionToken = null,
+                                wasUncertain = true,
+                            )
+                        }
+                    }
+            }
+            publishLocked(nowEpochMs, nowElapsedMs)
+        }
+        return gen to session
+    }
+
+    private fun readPersistedRecordsLocked(): List<PersistedPendingPaymentRecord> {
+        val raw = vault.getString(KEY_PENDING_PAYMENTS) ?: return emptyList()
+        return runCatching { json.decodeFromString<List<PersistedPendingPaymentRecord>>(raw) }
+            .getOrDefault(emptyList())
+    }
+
+    private fun persistSlotsForSessionLocked(session: StoredSession?) {
+        val target = session ?: initializedForSession ?: return
+        val targetServer = normalizedSessionServer(target)
+        val preservedOthers = readPersistedRecordsLocked().filterNot { rec ->
+            rec.serverBaseUrl == targetServer &&
+                rec.tenantId == target.tenantId &&
+                rec.userId == target.userId
+        }
+        val combined = preservedOthers + slots.values.map { it.toPersistedRecord() }
+        if (combined.isEmpty()) {
+            vault.remove(KEY_PENDING_PAYMENTS)
+        } else {
+            vault.putString(KEY_PENDING_PAYMENTS, json.encodeToString(combined))
+        }
+    }
+
+    private fun normalizedSessionServer(session: StoredSession): String =
+        SessionVault.normalizeBaseUrl(session.serverBaseUrl.ifBlank { sessionVault.getServerBaseUrl() })
+
+    private fun publishLocked(
+        nowEpochMs: Long = clock.nowEpochMs(),
+        nowElapsedMs: Long = clock.elapsedRealtimeMs(),
+    ) {
+        draftsState.value = slots.mapValues { (_, slot) -> slot.toDraft(nowEpochMs, nowElapsedMs) }
     }
 
     companion object {
+        private const val KEY_PENDING_PAYMENTS = "pending_payments_v1"
+
         /**
          * Strictly shorter than backend IdempotencyKeyPurgeJob's 7-day retention window so Android
          * stops offering exact retries before the server can purge the replay key.

@@ -4,6 +4,8 @@ import com.muhaasib.app.api.generated.models.CheckoutCartLine
 import com.muhaasib.app.api.generated.models.CheckoutCommand
 import com.muhaasib.app.api.generated.models.CheckoutPayment
 import com.muhaasib.app.api.generated.models.CheckoutResult
+import com.muhaasib.app.api.generated.models.ReconcilePaymentBody
+import com.muhaasib.app.api.generated.models.ReconcilePaymentResult
 import com.muhaasib.app.api.generated.models.RecordPaymentBody
 import com.muhaasib.app.api.generated.models.RecordPaymentResult
 import com.muhaasib.app.api.generated.models.SaleDetailDto
@@ -176,6 +178,16 @@ class PosAndSalesRepository @Inject constructor(
     suspend fun getSaleDetail(saleId: String): AppResult<SaleDetailDto> = withContext(ioDispatcher) {
         safeApiCall { apiProvider.salesApi().salesGetSaleById(saleId) }
     }
+
+    suspend fun reconcileBillPayment(saleId: String, operationId: String): AppResult<ReconcilePaymentResult> =
+        withContext(ioDispatcher) {
+            safeApiCall {
+                apiProvider.salesApi().salesReconcilePayment(
+                    id = saleId,
+                    reconcilePaymentBody = ReconcilePaymentBody(operationId = operationId),
+                )
+            }
+        }
 
     suspend fun recordBillPayment(
         saleId: String,

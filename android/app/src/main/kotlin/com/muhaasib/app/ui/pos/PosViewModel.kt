@@ -412,7 +412,15 @@ class PosViewModel @Inject constructor(
         } else {
             val rawPaid = draft.amountPaidText.trim()
             if (rawPaid.isEmpty()) {
-                netEstimate
+                mutableState.update {
+                    it.copy(
+                        error = ApiError(
+                            code = "validation_error",
+                            message = "Enter the received payment amount, or select Credit.",
+                        ),
+                    )
+                }
+                return
             } else {
                 parseBoundedNonNegativeMoney(rawPaid) ?: run {
                     mutableState.update {

@@ -57,7 +57,6 @@ fun CustomersScreen(
     onOpenCustomer: (String) -> Unit,
     onRecordPayment: (customerId: String, saleId: String, amountText: String, mode: String) -> Unit,
     onReconcilePendingRetry: (customerId: String, saleId: String) -> Unit = { _, _ -> },
-    onDiscardPendingRetry: (saleId: String) -> Unit = {},
     onCloseCustomerAccount: () -> Unit,
     onDismissPaymentError: () -> Unit = {},
     onDismissListRefreshError: () -> Unit = {},
@@ -375,14 +374,7 @@ fun CustomersScreen(
             },
         )
         } else {
-            val targetSale = account.sales.firstOrNull { it.id == saleId }
             val defaults = state.pendingPayments.dialogDefaultsFor(saleId)
-            val canDiscardToNew = defaults.isPendingRetry
-                && defaults.isReconciledAbsent
-                && !defaults.isInFlight
-                && !account.requiresBalanceRefresh
-                && targetSale?.status.equals("Active", ignoreCase = true)
-                && (targetSale?.balance ?: BigDecimal.ZERO) > BigDecimal.ZERO
             RecordBillPaymentDialog(
                 saleId = saleId,
                 initialAmountText = defaults.amountText,
@@ -390,12 +382,9 @@ fun CustomersScreen(
                 isPendingRetry = defaults.isPendingRetry,
                 isPendingInFlight = defaults.isInFlight,
                 isPendingExpired = defaults.isExpired,
-                isReconciledAbsent = defaults.isReconciledAbsent,
-                canDiscardRetry = canDiscardToNew,
                 isSubmitting = state.isSubmittingPayment,
                 error = state.paymentDialogError,
                 onReconcileRetry = { onReconcilePendingRetry(customerId, saleId) },
-                onDiscardRetry = { onDiscardPendingRetry(saleId) },
                 onDismiss = {
                     onDismissPaymentError()
                     paymentTargetSaleId = null
@@ -416,12 +405,9 @@ fun RecordBillPaymentDialog(
     isPendingRetry: Boolean = false,
     isPendingInFlight: Boolean = false,
     isPendingExpired: Boolean = false,
-    isReconciledAbsent: Boolean = false,
-    canDiscardRetry: Boolean = false,
     isSubmitting: Boolean = false,
     error: ApiError? = null,
     onReconcileRetry: () -> Unit = {},
-    onDiscardRetry: () -> Unit = {},
     onDismiss: () -> Unit,
     onSubmit: (amountText: String, paymentMode: String) -> Unit,
 ) {
@@ -455,7 +441,6 @@ fun RecordBillPaymentDialog(
                             when {
                                 isPendingInFlight -> R.string.payment_in_flight_hint
                                 isPendingExpired -> R.string.payment_expired_hint
-                                isReconciledAbsent -> R.string.payment_reconciled_absent_hint
                                 else -> R.string.payment_retry_locked_note
                             },
                         ),
@@ -492,25 +477,15 @@ fun RecordBillPaymentDialog(
                     }
                 }
                 if (isPendingRetry) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(
-                            onClick = onReconcileRetry,
-                            enabled = !busy,
-                        ) {
-                            Text(
-                                stringResource(
-                                    if (busy) R.string.action_verifying else R.string.payment_reconcile_button,
-                                ),
-                            )
-                        }
-                        if (canDiscardRetry) {
-                            TextButton(
-                                onClick = onDiscardRetry,
-                                enabled = !busy,
-                            ) {
-                                Text(stringResource(R.string.payment_discard_retry_button))
-                            }
-                        }
+                    TextButton(
+                        onClick = onReconcileRetry,
+                        enabled = !busy,
+                    ) {
+                        Text(
+                            stringResource(
+                                if (busy) R.string.action_verifying else R.string.payment_reconcile_button,
+                            ),
+                        )
                     }
                 }
             }

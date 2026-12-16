@@ -36,6 +36,15 @@ public enum IdempotencyOutcome
 
 public sealed record IdempotencyBegin(IdempotencyOutcome Outcome, string? ResponseJson);
 
+public enum PaymentReconcileFenceOutcome
+{
+    AbortedNotRecorded,
+    AlreadyCommitted,
+    InProgress
+}
+
+public sealed record PaymentReconcileFenceResult(PaymentReconcileFenceOutcome Outcome, string? ResponseJson);
+
 public interface IIdempotencyStore
 {
     Task<IdempotencyBegin> BeginAsync(
@@ -48,4 +57,5 @@ public interface IIdempotencyStore
         string? operationId = null,
         IReadOnlyList<string>? alternateRequestHashes = null);
     Task CompleteAsync(string key, string scope, string responseJson, CancellationToken ct);
+    Task<PaymentReconcileFenceResult> ReconcileOrAbortPaymentAsync(Guid saleId, string key, CancellationToken ct);
 }

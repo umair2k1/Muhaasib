@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Sales.ReconcilePayment;
 using Muhaasib.Application.Sales.RecordPayment;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.Devices;
@@ -398,6 +399,126 @@ public class RecordPaymentTests : IAsyncLifetime
         {
             var payments = await db.CustomerPayments.IgnoreQueryFilters().Where(p => p.SaleId == saleId).ToListAsync();
             payments.Should().HaveCount(1);
+        }
+    }
+
+    [Fact]
+    public async Task ReconcilePayment_FencesLateSubmissions_WaitsForInFlightTx_AndRejectsOversizedOperationIds()
+    {
+        var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+
+        Guid saleId;
+        await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
+        {
+            var sale = Sale.CreateTaxInvoice(
+                _tenantId, _branchId, "INV-PAY-RECON", DateTimeOffset.UtcNow,
+                _customerId, "Credit Customer", null,
+                5000m, 0m, 0m, 5000m, 0m, 0m,
+                PaymentMode.Credit, null, "Reconcile Sale", _userId);
+            db.Sales.Add(sale);
+            await db.SaveChangesAsync();
+            saleId = sale.Id;
+        }
+
+        // 1. Reconcile absent key -> writes __ABORTED__ tombstone and blocks any late POST with that same key
+        var abortedKey = Guid.NewGuid().ToString();
+        using (var reconReq = new HttpRequestMessage(HttpMethod.Post, $"/api/sales/{saleId}/payments/reconcile"))
+        {
+            reconReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+            reconReq.Headers.Add("X-Branch-Id", _branchId.ToString());
+            reconReq.Content = JsonContent.Create(new { operationId = abortedKey });
+            var reconRes = await _client.SendAsync(reconReq);
+            reconRes.StatusCode.Should().Be(HttpStatusCode.OK);
+            var payload = await reconRes.Content.ReadFromJsonAsync<JsonElement>();
+            payload.GetProperty("status").GetString().Should().Be(ReconcilePaymentStatuses.AbortedNotRecorded);
+            payload.GetProperty("sale").GetProperty("balance").GetDecimal().Should().Be(5000m);
+        }
+
+        using (var latePost = CreatePaymentRequest(saleId, 1000m, PaymentMode.Cash, abortedKey))
+        {
+            var lateRes = await _client.SendAsync(latePost);
+            lateRes.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            var errJson = await lateRes.Content.ReadFromJsonAsync<JsonElement>();
+            errJson.GetProperty("code").GetString().Should().Be("idempotency_key_reuse");
+        }
+
+        // 2. Concurrent uncommitted payment tx holding idempotency_keys lock -> Reconcile waits until rollback -> AbortedNotRecorded
+        var rolledBackKey = Guid.NewGuid().ToString();
+        await using (var conn = new NpgsqlConnection(_fixture.OwnerConnectionString))
+        {
+            await conn.OpenAsync();
+            await using var tx = await conn.BeginTransactionAsync();
+            await using (var ins = new NpgsqlCommand(
+                "INSERT INTO idempotency_keys (tenant_id, user_id, key, endpoint, request_hash, operation_id) VALUES (@t, @u, @k, @e, 'HASH1', @k);",
+                conn, tx))
+            {
+                ins.Parameters.AddWithValue("t", _tenantId);
+                ins.Parameters.AddWithValue("u", _userId);
+                ins.Parameters.AddWithValue("k", rolledBackKey);
+                ins.Parameters.AddWithValue("e", $"sales.payment:{saleId}");
+                await ins.ExecuteNonQueryAsync();
+            }
+
+            var reconTask = Task.Run(async () =>
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Post, $"/api/sales/{saleId}/payments/reconcile");
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+                req.Headers.Add("X-Branch-Id", _branchId.ToString());
+                req.Content = JsonContent.Create(new { operationId = rolledBackKey });
+                return await _client.SendAsync(req);
+            });
+
+            // Reconcile is blocked waiting for tx lock while tx is open
+            await Task.Delay(250);
+            reconTask.IsCompleted.Should().BeFalse();
+
+            await tx.RollbackAsync();
+            var completedRes = await reconTask;
+            completedRes.StatusCode.Should().Be(HttpStatusCode.OK);
+            var completedJson = await completedRes.Content.ReadFromJsonAsync<JsonElement>();
+            completedJson.GetProperty("status").GetString().Should().Be(ReconcilePaymentStatuses.AbortedNotRecorded);
+        }
+
+        // 3. Committed payment (before and after idempotency_keys purge) -> Reconcile returns Committed + consistent balance
+        var paidKey = Guid.NewGuid().ToString();
+        using (var payReq = CreatePaymentRequest(saleId, 1000m, PaymentMode.Cash, paidKey))
+        {
+            var payRes = await _client.SendAsync(payReq);
+            payRes.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+        await using (var conn = new NpgsqlConnection(_fixture.OwnerConnectionString))
+        {
+            await conn.OpenAsync();
+            await using var del = new NpgsqlCommand("DELETE FROM idempotency_keys WHERE tenant_id = @t AND key = @k;", conn);
+            del.Parameters.AddWithValue("t", _tenantId);
+            del.Parameters.AddWithValue("k", paidKey);
+            await del.ExecuteNonQueryAsync();
+        }
+        using (var reconPaidReq = new HttpRequestMessage(HttpMethod.Post, $"/api/sales/{saleId}/payments/reconcile"))
+        {
+            reconPaidReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+            reconPaidReq.Headers.Add("X-Branch-Id", _branchId.ToString());
+            reconPaidReq.Content = JsonContent.Create(new { operationId = paidKey });
+            var reconPaidRes = await _client.SendAsync(reconPaidReq);
+            reconPaidRes.StatusCode.Should().Be(HttpStatusCode.OK);
+            var paidJson = await reconPaidRes.Content.ReadFromJsonAsync<JsonElement>();
+            paidJson.GetProperty("status").GetString().Should().Be(ReconcilePaymentStatuses.Committed);
+            paidJson.GetProperty("newBalance").GetDecimal().Should().Be(4000m);
+            paidJson.GetProperty("sale").GetProperty("balance").GetDecimal().Should().Be(4000m);
+        }
+
+        // 4. Two distinct oversized X-Operation-Id headers sharing a 128-char prefix must not collide on duplicate_payment_operation
+        var longPrefix = new string('a', 128);
+        foreach (var suffix in new[] { "1", "2" })
+        {
+            using var req = CreatePaymentRequest(saleId, 1000m, PaymentMode.Cash, Guid.NewGuid().ToString());
+            req.Headers.Add("X-Operation-Id", longPrefix + suffix);
+            var res = await _client.SendAsync(req);
+            res.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+            var errJson = await res.Content.ReadFromJsonAsync<JsonElement>();
+            errJson.GetProperty("code").GetString().Should().Be("invalid_operation_id");
         }
     }
 }

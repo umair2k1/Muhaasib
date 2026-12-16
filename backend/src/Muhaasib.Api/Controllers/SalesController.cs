@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Sales.Search;
 using Muhaasib.Application.Sales.GetSaleById;
+using Muhaasib.Application.Sales.ReconcilePayment;
 using Muhaasib.Application.Sales.VoidSale;
 using Muhaasib.Application.Sales.RefundSale;
 using Muhaasib.Application.Behaviors;
@@ -127,6 +128,18 @@ public class SalesController : ControllerBase
             Response.Headers["Idempotent-Replayed"] = "true";
         }
 
+        return Ok(result);
+    }
+
+    public record ReconcilePaymentBody(string OperationId);
+
+    [HttpPost("{id:guid}/payments/reconcile")]
+    public async Task<ActionResult<ReconcilePaymentResult>> ReconcilePayment(
+        Guid id,
+        [FromBody] ReconcilePaymentBody body,
+        CancellationToken ct)
+    {
+        var result = await _mediator.Send(new ReconcilePaymentCommand(id, body.OperationId), ct);
         return Ok(result);
     }
 

@@ -91,10 +91,8 @@
     <string name="action_retry_sync">Retry Sync</string>
     <string name="customers_list_refresh_warning">Customer list may be out of date: %1$s</string>
     <string name="payment_reconcile_button">Verify on Server</string>
-    <string name="payment_discard_retry_button">Discard &amp; Enter New</string>
     <string name="payment_retry_locked_note">Amount and mode are locked to preserve the unconfirmed idempotency key.</string>
-    <string name="payment_expired_hint">Pending retry expired before the server purge window. Verify on server before entering a new payment.</string>
-    <string name="payment_reconciled_absent_hint">Server check found no recorded payment for this key. Retry with the same key or discard to enter a new payment.</string>
+    <string name="payment_expired_hint">Pending retry expired before the server purge window. Tap Verify on Server to confirm or release it.</string>
     <string name="payment_in_flight_hint">A payment attempt for this bill is currently in progress.</string>
 
     <!-- Sales -->

@@ -49,7 +49,6 @@ fun SalesScreen(
     onOpenSale: (String) -> Unit,
     onRecordPayment: (saleId: String, amountText: String, paymentMode: String) -> Unit,
     onReconcilePendingRetry: (saleId: String) -> Unit = {},
-    onDiscardPendingRetry: (saleId: String) -> Unit = {},
     onCloseSaleDetail: () -> Unit,
     onDismissPaymentError: () -> Unit = {},
     onDismissError: () -> Unit,
@@ -233,12 +232,6 @@ fun SalesScreen(
         )
         } else {
             val defaults = state.pendingPayments.dialogDefaultsFor(saleId)
-            val canDiscardToNew = defaults.isPendingRetry
-                && defaults.isReconciledAbsent
-                && !defaults.isInFlight
-                && !state.isDetailBalanceStale
-                && detail.status.equals("Active", ignoreCase = true)
-                && due > BigDecimal.ZERO
             RecordBillPaymentDialog(
                 saleId = saleId,
                 initialAmountText = defaults.amountText,
@@ -246,12 +239,9 @@ fun SalesScreen(
                 isPendingRetry = defaults.isPendingRetry,
                 isPendingInFlight = defaults.isInFlight,
                 isPendingExpired = defaults.isExpired,
-                isReconciledAbsent = defaults.isReconciledAbsent,
-                canDiscardRetry = canDiscardToNew,
                 isSubmitting = state.isSubmittingPayment,
                 error = state.paymentDialogError,
                 onReconcileRetry = { onReconcilePendingRetry(saleId) },
-                onDiscardRetry = { onDiscardPendingRetry(saleId) },
                 onDismiss = {
                     onDismissPaymentError()
                     showPaymentDialog = false

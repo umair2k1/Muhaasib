@@ -9,9 +9,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.filter
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -101,6 +104,7 @@ class MainActivitySessionIsolationTests {
     private lateinit var server: MockWebServer
     private lateinit var context: Context
     private lateinit var db: MuhaasibDatabase
+    private lateinit var vault: InMemoryKeyValueVault
     private lateinit var sessionVault: SessionVault
     private lateinit var apiProvider: MuhaasibApiProvider
     private lateinit var clock: FakeClockProvider
@@ -121,14 +125,14 @@ class MainActivitySessionIsolationTests {
         server = MockWebServer()
         server.start()
         context = ApplicationProvider.getApplicationContext()
-        val vault = InMemoryKeyValueVault()
+        vault = InMemoryKeyValueVault()
         sessionVault = SessionVault(vault)
         sessionVault.setServerBaseUrl(server.url("/").toString())
         val deviceProvider = DeviceIdentityProvider(sessionVault)
         sessionEventBus = SessionEventBus()
         cacheCoordinator = SessionCacheCoordinator()
         clock = FakeClockProvider()
-        paymentCoordinator = PendingPaymentCoordinator(sessionVault, clock)
+        paymentCoordinator = PendingPaymentCoordinator(sessionVault, clock, vault)
         apiProvider = MuhaasibApiProvider(
             sessionVault,
             MuhaasibHeadersInterceptor(sessionVault, deviceProvider),
@@ -314,9 +318,10 @@ class MainActivitySessionIsolationTests {
             ),
         )!!
         val vmFactory = testVmFactory()
+        var renderedPosVm: PosViewModel? = null
         val bindings = RootScreenBindings(
             loginViewModel = { ViewModelProvider(LocalViewModelStoreOwner.current!!, vmFactory)[LoginViewModel::class.java] },
-            posViewModel = { owner -> ViewModelProvider(owner, vmFactory)[PosViewModel::class.java] },
+            posViewModel = { owner -> ViewModelProvider(owner, vmFactory)[PosViewModel::class.java].also { renderedPosVm = it } },
             customersViewModel = { owner -> ViewModelProvider(owner, vmFactory)[CustomersViewModel::class.java] },
             salesViewModel = { owner -> ViewModelProvider(owner, vmFactory)[SalesViewModel::class.java] },
             inventoryViewModel = { owner -> ViewModelProvider(owner, vmFactory)[InventoryViewModel::class.java] },
@@ -337,11 +342,21 @@ class MainActivitySessionIsolationTests {
                         MuhaasibRoot(sessionViewModel = sessionVm, sessionStoreHolder = holder, bindings = bindings)
                     }
                 }
-                val owner = holder.ownerFor(gen1, activity)
-                firstStoreOwnerVm = ViewModelProvider(owner, vmFactory)[PosViewModel::class.java]
-                firstStoreOwnerVm!!.onDiscountChanged("25")
             }
             composeRule.waitForIdle()
+            firstStoreOwnerVm = renderedPosVm!!
+            firstStoreOwnerVm!!.addLiveItemToCart(
+                com.muhaasib.app.api.generated.models.PosSearchResultDto(
+                    productId = "p-1",
+                    name = "Phone",
+                    sellPrice = BigDecimal("500.00"),
+                    gstRate = BigDecimal.ZERO,
+                    stockQty = 5,
+                ),
+            )
+            firstStoreOwnerVm!!.onDiscountChanged("25")
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("25").assertIsDisplayed()
 
             // Simulate configuration change (Activity recreation while same sessionGeneration=gen1)
             scenario.recreate()
@@ -355,51 +370,43 @@ class MainActivitySessionIsolationTests {
                         MuhaasibRoot(sessionViewModel = sessionVm, sessionStoreHolder = holder, bindings = bindings)
                     }
                 }
-                val ownerAfterRotation = holder.ownerFor(gen1, activity)
-                vmAfterRotation = ViewModelProvider(ownerAfterRotation, vmFactory)[PosViewModel::class.java]
-                assertSame("Session ViewModel must survive Activity configuration change", firstStoreOwnerVm, vmAfterRotation)
-                assertTrue(vmAfterRotation!!.viewModelScope.isActive)
-                val restoredDiscount = runBlocking {
-                    withTimeout(5_000) { vmAfterRotation!!.uiState.first { it.invoiceDiscountText == "25" } }
-                }.invoiceDiscountText
-                assertEquals("25", restoredDiscount)
             }
+            composeRule.waitForIdle()
+            vmAfterRotation = renderedPosVm!!
+            assertSame("Session ViewModel must survive Activity configuration change", firstStoreOwnerVm, vmAfterRotation)
+            assertTrue(vmAfterRotation.viewModelScope.isActive)
+            composeRule.onNodeWithText("25").assertIsDisplayed()
 
-            // Drive sign-out through MuhaasibRoot (authRepo.logout()) and assert existing ViewModel is cleared
+            // Drive sign-out through MuhaasibRoot (authRepo.logout()) and assert rendered ViewModel is cleared
             // IMMEDIATELY before selecting the next session generation or signing in again!
             runBlocking { authRepo.logout() }
             composeRule.waitForIdle()
-            scenario.onActivity { activity ->
-                assertFalse(
-                    "Sign-out through MuhaasibRoot must immediately clear existing PosViewModel before next login",
-                    vmAfterRotation!!.viewModelScope.isActive,
-                )
-                val holder = ViewModelProvider(activity)[SessionScopedViewModelStoreHolder::class.java]
-                val gen2 = sessionVault.saveNewSession(
-                    StoredSession(
-                        accessToken = "tok-2",
-                        refreshToken = "t1.r2",
-                        expiresAt = "2026-12-16T12:00:00Z",
-                        userId = "u-2",
-                        displayName = "Worker",
-                        tenantId = "t-1",
-                        allBranches = true,
-                        branchIds = listOf("shop-1"),
-                        permissions = listOf("pos:checkout"),
-                        isOwner = false,
-                        deviceId = "dev-2",
-                        activeBranchId = "shop-1",
-                    ),
-                )!!
-                val nextSessionOwner = holder.ownerFor(gen2, activity)
-                val nextSessionVm = ViewModelProvider(nextSessionOwner, vmFactory)[PosViewModel::class.java]
-                assertNotSame("Sign-out must clear ViewModelStore for next session", vmAfterRotation, nextSessionVm)
-                assertTrue(nextSessionVm.viewModelScope.isActive)
-                val freshDiscount = runBlocking {
-                    withTimeout(5_000) { nextSessionVm.uiState.first() }
-                }.invoiceDiscountText
-                assertEquals("0", freshDiscount)
-            }
+            assertFalse(
+                "Sign-out through MuhaasibRoot must immediately clear existing PosViewModel before next login",
+                vmAfterRotation.viewModelScope.isActive,
+            )
+            val gen2 = sessionVault.saveNewSession(
+                StoredSession(
+                    accessToken = "tok-2",
+                    refreshToken = "t1.r2",
+                    expiresAt = "2026-12-16T12:00:00Z",
+                    userId = "u-2",
+                    displayName = "Worker",
+                    tenantId = "t-1",
+                    allBranches = true,
+                    branchIds = listOf("shop-1"),
+                    permissions = listOf("pos:checkout"),
+                    isOwner = false,
+                    deviceId = "dev-2",
+                    activeBranchId = "shop-1",
+                ),
+            )!!
+            composeRule.waitForIdle()
+            val nextSessionVm = renderedPosVm!!
+            assertNotSame("Sign-out must clear rendered ViewModel for next session $gen2", vmAfterRotation, nextSessionVm)
+            assertTrue(nextSessionVm.viewModelScope.isActive)
+            assertEquals("0", nextSessionVm.uiState.value.invoiceDiscountText)
+            assertTrue(composeRule.onAllNodesWithText("25").fetchSemanticsNodes().isEmpty())
         } finally {
             scenario.close()
         }
@@ -449,7 +456,6 @@ class MainActivitySessionIsolationTests {
         )
         var salesState by mutableStateOf(SalesUiState(selectedSale = voidedDetail))
         var showSalesScreen by mutableStateOf(false)
-        val discardedSaleIds = mutableListOf<String>()
         val reconciledCalls = mutableListOf<String>()
         val submittedPayments = mutableListOf<Triple<String, String, String>>()
         composeRule.activity.runOnUiThread {
@@ -472,16 +478,11 @@ class MainActivitySessionIsolationTests {
                             },
                             onReconcilePendingRetry = { _, saleId ->
                                 reconciledCalls.add("customers:$saleId")
-                                val existing = custState.pendingPayments[saleId]
-                                if (existing != null) {
-                                    custState = custState.copy(
-                                        pendingPayments = custState.pendingPayments + (saleId to existing.copy(isReconciledAbsent = true)),
-                                    )
-                                }
-                            },
-                            onDiscardPendingRetry = { saleId ->
-                                discardedSaleIds.add(saleId)
-                                custState = custState.copy(pendingPayments = custState.pendingPayments - saleId)
+                                custState = custState.copy(
+                                    pendingPayments = custState.pendingPayments - saleId,
+                                    lastPaymentSuccessSeq = custState.lastPaymentSuccessSeq + 1L,
+                                    lastPaymentSuccessSaleId = saleId,
+                                )
                             },
                             onCloseCustomerAccount = {},
                             onDismissError = {},
@@ -523,7 +524,7 @@ class MainActivitySessionIsolationTests {
         composeRule.onNodeWithText("Cancel").performClick()
 
         // Zero-balance sale with an unreconciled pending retry STILL shows Retry Payment (even when requiresBalanceRefresh=true),
-        // opens with locked amount/mode, shows Verify on Server, and omits Discard & Enter New
+        // opens with locked amount AND locked mode chips, shows Verify on Server, and closes back cleanly once verified
         val settledPendingSale = activeSale.copy(
             id = "sale-settled",
             invoiceNumber = "INV-PAID",
@@ -544,77 +545,70 @@ class MainActivitySessionIsolationTests {
         composeRule.onNodeWithText("Retry Payment").assertIsEnabled().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Payment Amount (₹)").assertIsNotEnabled()
-        composeRule.onNodeWithText("Verify on Server").assertIsEnabled()
-        assertEquals(0, composeRule.onAllNodesWithText("Discard & Enter New").fetchSemanticsNodes().size)
-        composeRule.onNodeWithText("Cancel").performClick()
-
-        // Unreconciled pending retry on active due > 0 MUST NOT show Discard & Enter New until reconciled on server
-        custState = custState.copy(
-            pendingPayments = mapOf(
-                "sale-active" to PendingPaymentDraft("sale-active", "75.00", "UPI", isReconciledAbsent = false),
-            ),
-            selectedAccount = custState.selectedAccount!!.copy(
-                requiresBalanceRefresh = false,
-                sales = listOf(activeSale),
-            ),
-        )
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("Retry Payment").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("Payment Amount (₹)").assertIsNotEnabled()
-        assertEquals(0, composeRule.onAllNodesWithText("Discard & Enter New").fetchSemanticsNodes().size)
+        composeRule.onNodeWithText("Cash").assertIsNotEnabled()
+        composeRule.onNodeWithText("UPI").assertIsNotEnabled()
+        composeRule.onNodeWithText("Card").assertIsNotEnabled()
         composeRule.onNodeWithText("Verify on Server").assertIsEnabled().performClick()
         composeRule.waitForIdle()
-        assertEquals(listOf("customers:sale-active"), reconciledCalls)
-        composeRule.onNodeWithText("Discard & Enter New").assertIsEnabled().performClick()
-        composeRule.waitForIdle()
-        assertEquals(listOf("sale-active"), discardedSaleIds)
-        composeRule.onNodeWithText("Payment Amount (₹)").assertIsEnabled()
-        composeRule.onNodeWithText("Cancel").performClick()
+        assertEquals(listOf("customers:sale-settled"), reconciledCalls)
+        assertEquals(0, composeRule.onAllNodes(isDialog()).fetchSemanticsNodes().count {
+            it.children.isNotEmpty()
+        }.let { _ -> composeRule.onAllNodesWithText("Verify on Server").fetchSemanticsNodes().size })
 
-        // Even when reconciled absent, Discard & Enter New stays hidden while requiresBalanceRefresh=true
+        // Active positive-due sale still keeps Record Payment disabled while requiresBalanceRefresh=true
         custState = custState.copy(
-            pendingPayments = mapOf(
-                "sale-active" to PendingPaymentDraft("sale-active", "75.00", "UPI", isReconciledAbsent = true),
-            ),
+            pendingPayments = emptyMap(),
             selectedAccount = custState.selectedAccount!!.copy(
                 requiresBalanceRefresh = true,
                 sales = listOf(activeSale),
             ),
         )
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Retry Payment").performClick()
-        composeRule.waitForIdle()
-        assertEquals(0, composeRule.onAllNodesWithText("Discard & Enter New").fetchSemanticsNodes().size)
-        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.onNodeWithText("Record Payment").assertIsNotEnabled()
 
-        // SalesScreen hides Record Payment on Voided sale, keeps Retry Payment when Active due == 0 has pending retry,
-        // and blocks Discard & Enter New while isDetailBalanceStale=true or isExpired=true
+        // SalesScreen:
+        // 1) Hides Record Payment on Voided sale
+        // 2) For an Active positive-due sale, varies ONLY isDetailBalanceStale -> disabled when stale, enabled when fresh
+        // 3) For an Active sale with expired pending retry -> clicking Verify on Server invokes sales:<id> and
+        //    Retry Payment button inside the payment dialog is absent (scoped to isDialog())!
         showSalesScreen = true
         composeRule.waitForIdle()
         assertEquals(0, composeRule.onAllNodesWithText("Record Payment").fetchSemanticsNodes().size)
 
+        val activeSaleDetail = voidedDetail.copy(
+            id = "sale-active-2",
+            invoiceNumber = "INV-ACT2",
+            status = "Active",
+            amountPaid = BigDecimal("100.00"),
+            balance = BigDecimal("200.00"),
+        )
+        salesState = SalesUiState(selectedSale = activeSaleDetail, isDetailBalanceStale = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Record Payment").assertIsNotEnabled()
+
+        salesState = SalesUiState(selectedSale = activeSaleDetail, isDetailBalanceStale = false)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Record Payment").assertIsEnabled()
+
         salesState = SalesUiState(
-            selectedSale = voidedDetail.copy(
-                id = "sale-settled",
-                invoiceNumber = "INV-PAID",
-                status = "Active",
-                amountPaid = BigDecimal("300.00"),
-                balance = BigDecimal.ZERO,
-            ),
-            isDetailBalanceStale = true,
+            selectedSale = activeSaleDetail,
+            isDetailBalanceStale = false,
             pendingPayments = mapOf(
-                "sale-settled" to PendingPaymentDraft("sale-settled", "50.00", "UPI", isExpired = true, isReconciledAbsent = true),
+                "sale-active-2" to PendingPaymentDraft("sale-active-2", "50.00", "UPI", isExpired = true),
             ),
         )
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Retry Payment").assertIsEnabled().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Verify on Server").assertIsEnabled()
-        assertEquals(0, composeRule.onAllNodesWithText("Discard & Enter New").fetchSemanticsNodes().size)
         assertEquals(
             0,
-            composeRule.onAllNodes(hasText("Retry Payment") and hasClickAction()).fetchSemanticsNodes().size,
+            composeRule.onAllNodes(hasText("Retry Payment") and hasClickAction())
+                .filter(hasAnyAncestor(isDialog()))
+                .fetchSemanticsNodes()
+                .size,
         )
+        composeRule.onNodeWithText("Verify on Server").assertIsEnabled().performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf("customers:sale-settled", "sales:sale-active-2"), reconciledCalls)
     }
 }

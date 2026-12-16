@@ -7,6 +7,8 @@ namespace Muhaasib.Infrastructure.Persistence;
 
 public class IdempotencyStore : IIdempotencyStore
 {
+    private const string AbortedMarkerHash = "__ABORTED__";
+    private const string AbortedMarkerResponseJson = """{"aborted":true}""";
     private readonly MuhaasibDbContext _db;
     private readonly IAccessScope _scope;
     private readonly IOperationContext? _operationContext;
@@ -184,5 +186,45 @@ public class IdempotencyStore : IIdempotencyStore
             SET response_status = 200, response_body = {responseJson}::jsonb, effect_ref = {effectRef}
             WHERE tenant_id = {tenantId} AND user_id = {userId} AND endpoint = {scope} AND key = {key};
         ", ct);
+    }
+
+    public async Task<PaymentReconcileFenceResult> ReconcileOrAbortPaymentAsync(Guid saleId, string key, CancellationToken ct)
+    {
+        var tenantId = _scope.TenantId;
+        var userId = _scope.UserId;
+        var scope = $"sales.payment:{saleId}";
+        var normalizedOperationId = RequestAttribution.Normalize(key);
+
+        var rows = await _db.Database.ExecuteSqlInterpolatedAsync($@"
+            INSERT INTO idempotency_keys (tenant_id, user_id, key, endpoint, request_hash, response_status, response_body, operation_id)
+            VALUES ({tenantId}, {userId}, {key}, {scope}, {AbortedMarkerHash}, 409, {AbortedMarkerResponseJson}::jsonb, {normalizedOperationId})
+            ON CONFLICT (tenant_id, user_id, endpoint, key) DO NOTHING;
+        ", ct);
+
+        if (rows > 0)
+        {
+            return new PaymentReconcileFenceResult(PaymentReconcileFenceOutcome.AbortedNotRecorded, null);
+        }
+
+        var existing = await _db.IdempotencyRecords
+            .AsNoTracking()
+            .FirstOrDefaultAsync(r => r.TenantId == tenantId && r.UserId == userId && r.Endpoint == scope && r.Key == key, ct);
+
+        if (existing is null)
+        {
+            return new PaymentReconcileFenceResult(PaymentReconcileFenceOutcome.InProgress, null);
+        }
+
+        if (string.Equals(existing.RequestHash, AbortedMarkerHash, StringComparison.Ordinal))
+        {
+            return new PaymentReconcileFenceResult(PaymentReconcileFenceOutcome.AbortedNotRecorded, null);
+        }
+
+        if (existing.ResponseBodyJson is null)
+        {
+            return new PaymentReconcileFenceResult(PaymentReconcileFenceOutcome.InProgress, null);
+        }
+
+        return new PaymentReconcileFenceResult(PaymentReconcileFenceOutcome.AlreadyCommitted, existing.ResponseBodyJson);
     }
 }

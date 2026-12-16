@@ -6,7 +6,7 @@ using Muhaasib.Domain.Sales;
 
 namespace Muhaasib.Application.Sales.GetSaleById;
 
-public record GetSaleByIdQuery(Guid Id) : IRequest<SaleDetailDto>, IReadOnlyRequest;
+public record GetSaleByIdQuery(Guid Id) : IRequest<SaleDetailDto>, IRepeatableReadRequest;
 
 public record SaleLineDto(
     Guid Id,
@@ -62,63 +62,85 @@ public class GetSaleByIdHandler : IRequestHandler<GetSaleByIdQuery, SaleDetailDt
         _db = db;
     }
 
-    public async Task<SaleDetailDto> Handle(GetSaleByIdQuery request, CancellationToken ct)
-    {
-        var sale = await _db.Set<Sale>()
-            .Include(s => s.Items)
-            .AsNoTracking()
-            .FirstOrDefaultAsync(s => s.Id == request.Id, ct);
+    public async Task<SaleDetailDto> Handle(GetSaleByIdQuery request, CancellationToken ct) =>
+        await ReadDetailAsync(_db, request.Id, ct);
 
-        if (sale is null)
+    public static async Task<SaleDetailDto> ReadDetailAsync(IAppDbContext db, Guid saleId, CancellationToken ct)
+    {
+        var row = await db.Set<Sale>()
+            .AsNoTracking()
+            .Where(s => s.Id == saleId)
+            .Select(s => new
+            {
+                s.Id,
+                s.InvoiceNumber,
+                s.InvoiceType,
+                s.SaleDate,
+                s.CustomerId,
+                CustomerName = s.CustomerName ?? "",
+                s.CustomerGstin,
+                s.TotalTaxable,
+                s.TotalCgst,
+                s.TotalSgst,
+                s.GrandTotal,
+                s.Discount,
+                s.AmountPaid,
+                s.Status,
+                s.PaymentMode,
+                s.GiftDetailsJson,
+                s.Description,
+                s.ConvertedFromEstimateId,
+                s.LinkedTaxInvoiceId,
+                s.BranchId,
+                Items = s.Items.Select(i => new SaleLineDto(
+                    i.Id,
+                    i.ItemName,
+                    i.Category,
+                    i.Qty,
+                    i.PricePerUnit,
+                    i.Taxable,
+                    i.Cgst,
+                    i.Sgst,
+                    i.IsGift,
+                    i.Imei,
+                    i.HsnSnapshot)).ToList(),
+                Payments = db.Set<CustomerPayment>()
+                    .Where(p => p.SaleId == s.Id)
+                    .OrderBy(p => p.CreatedAt)
+                    .Select(p => new PaymentRecordDto(p.Id, p.Amount, p.PaymentMode, p.PaymentDate, p.OperationId))
+                    .ToList()
+            })
+            .FirstOrDefaultAsync(ct);
+
+        if (row is null)
         {
-            throw new DomainValidationException("sale_not_found", $"Sale with id '{request.Id}' was not found.");
+            throw new DomainValidationException("sale_not_found", $"Sale with id '{saleId}' was not found.");
         }
 
-        var payments = await _db.Set<CustomerPayment>()
-            .AsNoTracking()
-            .Where(p => p.SaleId == request.Id)
-            .OrderBy(p => p.CreatedAt)
-            .Select(p => new PaymentRecordDto(p.Id, p.Amount, p.PaymentMode, p.PaymentDate, p.OperationId))
-            .ToListAsync(ct);
-
-        var items = sale.Items.Select(i => new SaleLineDto(
-            i.Id,
-            i.ItemName,
-            i.Category,
-            i.Qty,
-            i.PricePerUnit,
-            i.Taxable,
-            i.Cgst,
-            i.Sgst,
-            i.IsGift,
-            i.Imei,
-            i.HsnSnapshot
-        )).ToList();
-
         return new SaleDetailDto(
-            sale.Id,
-            sale.InvoiceNumber,
-            sale.InvoiceType,
-            sale.SaleDate,
-            sale.CustomerId,
-            sale.CustomerName ?? "",
-            sale.CustomerGstin,
-            sale.TotalTaxable,
-            sale.TotalCgst,
-            sale.TotalSgst,
-            sale.GrandTotal,
-            sale.Discount,
-            sale.AmountPaid,
-            sale.GrandTotal - sale.AmountPaid,
-            sale.Status,
-            sale.PaymentMode,
-            sale.GiftDetailsJson,
-            sale.Description,
-            sale.ConvertedFromEstimateId,
-            sale.LinkedTaxInvoiceId,
-            items,
-            payments,
-            sale.BranchId
+            row.Id,
+            row.InvoiceNumber,
+            row.InvoiceType,
+            row.SaleDate,
+            row.CustomerId,
+            row.CustomerName,
+            row.CustomerGstin,
+            row.TotalTaxable,
+            row.TotalCgst,
+            row.TotalSgst,
+            row.GrandTotal,
+            row.Discount,
+            row.AmountPaid,
+            row.GrandTotal - row.AmountPaid,
+            row.Status,
+            row.PaymentMode,
+            row.GiftDetailsJson,
+            row.Description,
+            row.ConvertedFromEstimateId,
+            row.LinkedTaxInvoiceId,
+            row.Items,
+            row.Payments,
+            row.BranchId
         );
     }
 }

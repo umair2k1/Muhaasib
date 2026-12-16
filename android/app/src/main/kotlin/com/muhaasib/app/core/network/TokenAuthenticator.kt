@@ -170,9 +170,7 @@ class TokenAuthenticator @Inject constructor(
             }
 
             if (currentSession.refreshToken.isBlank()) {
-                if (sessionVault.clearSessionIfGeneration(capturedGen)) {
-                    sessionEventBus.notifyExpired("Session expired. Please sign in again.", capturedGen)
-                }
+                expireAndNotify(capturedGen, "Session expired. Please sign in again.")
                 return null
             }
 
@@ -210,9 +208,7 @@ class TokenAuthenticator @Inject constructor(
                 if (!resp.isSuccessful) {
                     val problem = ApiProblemParser.parseHttpError(resp.code, resp.body?.string())
                     if (notifyOnFailure && (resp.code == 401 || resp.code == 403)) {
-                        if (sessionVault.clearSessionIfGeneration(capturedGeneration)) {
-                            sessionEventBus.notifyExpired(problem.message, capturedGeneration)
-                        }
+                        expireAndNotify(capturedGeneration, problem.message)
                     }
                     return null
                 }
@@ -222,8 +218,8 @@ class TokenAuthenticator @Inject constructor(
                 val nextAccess = dto.accessToken
                 val nextRefresh = dto.refreshToken
                 if (nextAccess.isNullOrBlank() || nextRefresh.isNullOrBlank()) {
-                    if (notifyOnFailure && sessionVault.clearSessionIfGeneration(capturedGeneration)) {
-                        sessionEventBus.notifyExpired("Invalid refresh response from server.", capturedGeneration)
+                    if (notifyOnFailure) {
+                        expireAndNotify(capturedGeneration, "Invalid refresh response from server.")
                     }
                     return null
                 }
@@ -250,6 +246,18 @@ class TokenAuthenticator @Inject constructor(
             }
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun expireAndNotify(generation: Long, baseReason: String) {
+        val result = sessionVault.expireSessionIfGeneration(generation)
+        if (result.generationMatched) {
+            val reason = if (result.durableRemoved) {
+                baseReason
+            } else {
+                "$baseReason Saved device credentials still require cleanup."
+            }
+            sessionEventBus.notifyExpired(reason, generation)
         }
     }
 

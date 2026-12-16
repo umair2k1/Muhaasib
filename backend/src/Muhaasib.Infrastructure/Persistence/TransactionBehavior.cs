@@ -80,7 +80,9 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
         var (isolation, readOnly) = request switch
         {
             IReportingRequest => (IsolationLevel.RepeatableRead, true),
+            IRepeatableReadRequest => (IsolationLevel.RepeatableRead, true),
             ISerializableRequest => (IsolationLevel.Serializable, false),
+            IReadCommittedWriteRequest => (IsolationLevel.ReadCommitted, false),
             IReadOnlyRequest => (IsolationLevel.ReadCommitted, true),
             _ => (IsolationLevel.RepeatableRead, false)
         };

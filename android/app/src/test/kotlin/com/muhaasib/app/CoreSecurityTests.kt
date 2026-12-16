@@ -212,6 +212,25 @@ class CoreSecurityTests {
         assertFalse(sessionVault.saveRefreshedSessionIfGeneration(gen1Again, updatedAllowed))
         assertFalse(sessionVault.clearSessionIfGeneration(gen1Again))
         assertEquals("u-2", sessionVault.getSession()?.userId)
+
+        // expireSessionIfGeneration clears in-memory session immediately and prevents stale restore across restart
+        // even when durable removal fails, leaving pending cleanup retryable once disk recovers.
+        vault.failRemoves = true
+        val expiryResult = sessionVault.expireSessionIfGeneration(gen2)
+        assertTrue(expiryResult.generationMatched)
+        assertFalse(expiryResult.durableRemoved)
+        assertNull(sessionVault.getSession())
+        assertNull(sessionVault.sessionFlow.value)
+        assertTrue(sessionVault.currentGeneration() > gen2)
+        assertEquals("1", vault.snapshot()["pending_durable_clear_v1"])
+
+        val restartedVault = SessionVault(vault)
+        assertNull("Pending durable clear flag must keep restarted SessionVault signed out", restartedVault.getSession())
+
+        vault.failRemoves = false
+        assertTrue(restartedVault.retryPendingDurableClear())
+        assertNull(vault.snapshot()["session_v1"])
+        assertNull(vault.snapshot()["pending_durable_clear_v1"])
     }
 
     @Test

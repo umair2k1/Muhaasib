@@ -38,6 +38,13 @@ public class RecordPaymentHandler : IRequestHandler<RecordPaymentCommand, Record
 
     public async Task<RecordPaymentResult> Handle(RecordPaymentCommand request, CancellationToken ct)
     {
+        if (_clientContext?.HasOversizedOperationId == true)
+        {
+            throw new DomainValidationException(
+                "invalid_operation_id",
+                $"X-Operation-Id must not exceed {RequestAttribution.MaxAttributionLength} characters.");
+        }
+
         var sale = await _db.Set<Sale>().FirstOrDefaultAsync(s => s.Id == request.SaleId, ct)
             ?? throw new DomainValidationException("sale_not_found", "Sale not found.");
 

@@ -15,6 +15,7 @@ import com.muhaasib.app.core.security.DatabaseKeyManager
 import com.muhaasib.app.core.security.KeyProtectionLevel
 import com.muhaasib.app.core.security.SessionVault
 import com.muhaasib.app.core.security.StoredSession
+import com.muhaasib.app.data.local.BranchDao
 import com.muhaasib.app.data.local.BranchEntity
 import com.muhaasib.app.data.local.CustomerCacheEntity
 import com.muhaasib.app.data.local.CustomerDao
@@ -32,6 +33,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -781,40 +783,79 @@ class NetworkAuthAndApiClientTests {
             cacheCoordinator,
         )
 
-        // Post-HTTP logout interval: after /api/auth/logout returns 204 and before finishSignOut runs
-        // (while cacheCoordinator.withCacheLock delays clearAllCachedData), concurrent 401 triggers zero refresh calls.
+        // 1. Sign-out guard before revocation or session clear:
+        // Return 500 on /api/auth/logout (so revokedRefreshGenerations stays empty) and pause right
+        // before clearLocalStateInternal while sessionVault.getSession() is STILL live and non-null.
+        // An authenticated 401 request during this pause triggers zero /api/auth/refresh calls!
         withContext(Dispatchers.Default) {
             sessionVault.saveNewSession(
-                StoredSession("a-interval", "t1.rint", "2026-12-16T12:00:00Z", "u-1", "Owner", "t-1", true, listOf("b-1"), listOf(), true, "dev", "b-1"),
+                StoredSession("a-guard", "t1.rguard", "2026-12-16T12:00:00Z", "u-1", "Owner", "t-1", true, listOf("b-1"), listOf(), true, "dev", "b-1"),
             )!!
-            val lockAcquired = CompletableDeferred<Unit>()
-            val releaseLock = CompletableDeferred<Unit>()
-            val cacheLockHolder = async {
-                cacheCoordinator.withCacheLock {
-                    lockAcquired.complete(Unit)
-                    releaseLock.await()
-                }
+            val beforeClearEntered = CompletableDeferred<Unit>()
+            val releaseClear = CompletableDeferred<Unit>()
+            authRepoForLogoutFailure.beforeLocalClearInSignOut = {
+                beforeClearEntered.complete(Unit)
+                runBlocking { releaseClear.await() }
             }
-            withTimeout(5_000) { lockAcquired.await() }
-            server.enqueue(MockResponse().setResponseCode(204))
-            val logoutIntervalJob = launch { authRepoForLogoutFailure.logout() }
+            server.enqueue(MockResponse().setResponseCode(500).setBody("""{"code":"err","title":"Server error"}"""))
+            val logoutGuardJob = launch { authRepoForLogoutFailure.logout() }
             try {
-                withTimeout(5_000) { sessionVault.sessionFlow.first { it == null } }
-                assertTrue("Logout should remain paused at cache lock before finishSignOut", logoutIntervalJob.isActive)
+                withTimeout(5_000) { beforeClearEntered.await() }
+                assertNotNull("Live session must still be present before clearLocalStateInternal runs", sessionVault.getSession())
+                assertTrue(logoutGuardJob.isActive)
                 server.enqueue(MockResponse().setResponseCode(401))
-                val reqBeforeInterval401 = server.requestCount
-                assertEquals(401, apiProvider.productsApi().productsList(isActive = true, page = 1, pageSize = 1).code())
-                assertEquals(reqBeforeInterval401 + 1, server.requestCount)
-                assertEquals("/api/auth/logout", takeRequestOrFail(server, "interval logout").path)
-                assertTrue(takeRequestOrFail(server, "interval 401 products").path!!.startsWith("/api/products"))
+                val reqCountBefore = server.requestCount
+                val catRepoDuringGuard = CatalogueAndInventoryRepository(
+                    apiProvider,
+                    db.productDao(),
+                    db.inventoryDao(),
+                    db.syncMetadataDao(),
+                    clock,
+                    cacheCoordinator,
+                )
+                assertTrue(catRepoDuringGuard.syncProducts() is AppResult.Failure)
+                assertEquals(reqCountBefore + 1, server.requestCount)
+                val req1 = takeRequestOrFail(server, "guard failed logout")
+                val req2 = takeRequestOrFail(server, "guard interval 401 products")
+                assertEquals("/api/auth/logout", req1.path)
+                assertTrue(req2.path!!.startsWith("/api/products"))
+                assertEquals("Bearer a-guard", req2.getHeader("Authorization"))
             } finally {
-                releaseLock.complete(Unit)
-                withTimeout(5_000) { cacheLockHolder.await() }
-                withTimeout(5_000) { logoutIntervalJob.join() }
+                authRepoForLogoutFailure.beforeLocalClearInSignOut = null
+                releaseClear.complete(Unit)
+                withTimeout(5_000) { logoutGuardJob.join() }
             }
+            assertNull(sessionVault.getSession())
         }
 
-        // When durable vault removal fails on logout, AuthRepository returns Failure, keeps session consistent,
+        // 2. When 401/403 refresh expiry happens while vault.failRemoves=true, TokenAuthenticator still
+        // emits SessionEventBus expiration immediately and keeps durable cleanup pending retry.
+        val expEvents = MutableStateFlow<List<String>>(emptyList())
+        val expJob = launch { sessionEventBus.sessionExpiredEvents.collect { ev -> expEvents.value = expEvents.value + ev.reason } }
+        try {
+            sessionVault.saveNewSession(
+                StoredSession("a-exp", "t1.rexp", "2026-12-16T12:00:00Z", "u-1", "Owner", "t-1", true, listOf("b-1"), listOf(), true, "dev", "b-1"),
+            )!!
+            vault.failRemoves = true
+            server.enqueue(MockResponse().setResponseCode(401))
+            server.enqueue(MockResponse().setResponseCode(401).setBody("""{"code":"device_revoked","title":"Device revoked"}"""))
+            assertTrue(
+                CatalogueAndInventoryRepository(apiProvider, db.productDao(), db.inventoryDao(), db.syncMetadataDao(), clock, cacheCoordinator)
+                    .syncProducts() is AppResult.Failure,
+            )
+            assertNull(sessionVault.getSession())
+            val emitted = withTimeout(5_000) { expEvents.first { it.isNotEmpty() } }
+            assertTrue(emitted.any { it.contains("Device revoked") && it.contains("cleanup", ignoreCase = true) })
+            assertTrue(takeRequestOrFail(server, "401 triggering refresh").path!!.startsWith("/api/products"))
+            assertEquals("/api/auth/refresh", takeRequestOrFail(server, "401 refresh revoked").path)
+            vault.failRemoves = false
+            assertTrue(sessionVault.retryPendingDurableClear())
+        } finally {
+            vault.failRemoves = false
+            expJob.cancel()
+        }
+
+        // 3. When durable vault removal fails on logout, AuthRepository returns Failure, keeps session consistent,
         // still blocks refresh of the revoked token, and succeeds once vault removal recovers.
         val genFail = sessionVault.saveNewSession(
             StoredSession("a-fail", "t1.rfail", "2026-12-16T12:00:00Z", "u-1", "Owner", "t-1", true, listOf("b-1"), listOf(), true, "dev", "b-1"),
@@ -842,6 +883,45 @@ class NetworkAuthAndApiClientTests {
         assertNull(sessionVault.getSession())
         assertTrue(sessionVault.currentGeneration() > genFail)
         assertEquals("/api/auth/logout", takeRequestOrFail(server, "recovered logout").path)
+
+        // 4. Cache-purge failure after successful credential removal returns local_cache_purge_failed without crashing
+        // and leaves pending_cache_purge retryable via purgeCacheIfSignedOut().
+        val throwingClearDb = object : MuhaasibDatabase() {
+            override fun branchDao(): BranchDao = db.branchDao()
+            override fun productDao() = db.productDao()
+            override fun inventoryDao() = db.inventoryDao()
+            override fun customerDao(): CustomerDao = db.customerDao()
+            override fun saleDao() = db.saleDao()
+            override fun syncMetadataDao(): SyncMetadataDao = db.syncMetadataDao()
+            override fun createOpenHelper(config: androidx.room.DatabaseConfiguration) = db.openHelper
+            override fun createInvalidationTracker() = db.invalidationTracker
+            override fun clearAllTables() = db.clearAllTables()
+            override suspend fun clearAllCachedData() {
+                throw java.io.IOException("Simulated cache delete failure")
+            }
+        }
+        val cacheBrokenAuthRepo = AuthRepository(
+            apiProvider,
+            sessionVault,
+            DeviceIdentityProvider(sessionVault),
+            db.branchDao(),
+            db.syncMetadataDao(),
+            throwingClearDb,
+            clock,
+            cacheCoordinator,
+        )
+        sessionVault.saveNewSession(
+            StoredSession("a-cache", "t1.rcache", "2026-12-16T12:00:00Z", "u-1", "Owner", "t-1", true, listOf("b-1"), listOf(), true, "dev", "b-1"),
+        )!!
+        server.enqueue(MockResponse().setResponseCode(204))
+        val cacheFailLogout = cacheBrokenAuthRepo.logout()
+        assertTrue(cacheFailLogout is AppResult.Failure)
+        assertEquals("local_cache_purge_failed", (cacheFailLogout as AppResult.Failure).error.code)
+        assertNull(sessionVault.getSession())
+        assertTrue(sessionVault.hasPendingCachePurge())
+        takeRequestOrFail(server, "logout with cache purge error")
+        assertTrue(authRepoForLogoutFailure.purgeCacheIfSignedOut() is AppResult.Success)
+        assertFalse(sessionVault.hasPendingCachePurge())
 
         // CustomerRepository.createCustomer catches non-cancellation DB errors during syncCustomers()
         val failingCustomerDao = object : CustomerDao by db.customerDao() {

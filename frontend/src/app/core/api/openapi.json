@@ -3652,6 +3652,50 @@
         }
       }
     },
+    "/api/sales/{id}/payments/reconcile": {
+      "post": {
+        "tags": [
+          "Sales"
+        ],
+        "operationId": "Sales_ReconcilePayment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReconcilePaymentBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReconcilePaymentResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/sales/{id}/void": {
       "post": {
         "tags": [
@@ -7167,6 +7211,42 @@
             "format": "decimal"
           },
           "paymentMode": {
+            "type": "string"
+          }
+        }
+      },
+      "ReconcilePaymentResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "sale": {
+            "$ref": "#/components/schemas/SaleDetailDto"
+          },
+          "paymentId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "newAmountPaid": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "newBalance": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          }
+        }
+      },
+      "ReconcilePaymentBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "operationId": {
             "type": "string"
           }
         }

@@ -71,16 +71,22 @@ class SessionViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             if (authRepository.session.value == null) {
-                authRepository.purgeCacheIfSignedOut()
+                when (val purge = authRepository.purgeCacheIfSignedOut()) {
+                    is AppResult.Success -> Unit
+                    is AppResult.Failure -> _effects.trySend(purge.error.message)
+                }
             } else {
                 refreshProfileAndBranchesInternal()
             }
         }
         viewModelScope.launch {
             sessionEventBus.sessionExpiredEvents.collect { event ->
-                authRepository.clearLocalState(expectedGeneration = event.generation.takeIf { it > 0L })
+                val cleanup = authRepository.clearLocalState(expectedGeneration = event.generation.takeIf { it > 0L })
                 _branchLoadError.value = null
                 _effects.trySend(event.reason)
+                if (cleanup is AppResult.Failure) {
+                    _effects.trySend(cleanup.error.message)
+                }
             }
         }
     }

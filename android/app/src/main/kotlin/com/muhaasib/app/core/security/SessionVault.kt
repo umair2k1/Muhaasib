@@ -52,12 +52,21 @@ class SessionVault @Inject constructor(
     val generationFlow: StateFlow<Long> = _generationFlow.asStateFlow()
 
     init {
-        val existing = readSessionFromVault()
-        if (existing != null) {
-            sessionGeneration = 1L
-            val reconciled = reconcileSessionBranches(existing, fallbackActiveBranch = existing.activeBranchId)
-            cachedSession = reconciled
-            _sessionFlow.value = reconciled
+        if (vault.getString(KEY_PENDING_DURABLE_CLEAR) == "1") {
+            if (vault.remove(KEY_SESSION_JSON)) {
+                vault.remove(KEY_PENDING_DURABLE_CLEAR)
+                pendingDurableClear = false
+            } else {
+                pendingDurableClear = true
+            }
+        } else {
+            val existing = readSessionFromVault()
+            if (existing != null) {
+                sessionGeneration = 1L
+                val reconciled = reconcileSessionBranches(existing, fallbackActiveBranch = existing.activeBranchId)
+                cachedSession = reconciled
+                _sessionFlow.value = reconciled
+            }
         }
         _generationFlow.value = sessionGeneration
     }
@@ -92,7 +101,7 @@ class SessionVault @Inject constructor(
 
     @Synchronized
     fun reloadFromVault(): StoredSession? {
-        if (pendingDurableClear) {
+        if (pendingDurableClear || vault.getString(KEY_PENDING_DURABLE_CLEAR) == "1") {
             return cachedSession
         }
         val loaded = readSessionFromVault()
@@ -221,14 +230,16 @@ class SessionVault @Inject constructor(
 
     @Synchronized
     fun clearSession(): Boolean {
-        if (cachedSession == null && !pendingDurableClear) {
+        if (cachedSession == null && !pendingDurableClear && vault.getString(KEY_PENDING_DURABLE_CLEAR) != "1") {
             return false
         }
         if (!vault.remove(KEY_SESSION_JSON)) {
             pendingDurableClear = true
+            vault.putString(KEY_PENDING_DURABLE_CLEAR, "1")
             return false
         }
         pendingDurableClear = false
+        vault.remove(KEY_PENDING_DURABLE_CLEAR)
         cachedSession = null
         sessionGeneration += 1L
         _generationFlow.value = sessionGeneration
@@ -243,15 +254,76 @@ class SessionVault @Inject constructor(
         }
         if (!vault.remove(KEY_SESSION_JSON)) {
             pendingDurableClear = true
+            vault.putString(KEY_PENDING_DURABLE_CLEAR, "1")
             return false
         }
         pendingDurableClear = false
+        vault.remove(KEY_PENDING_DURABLE_CLEAR)
         cachedSession = null
         sessionGeneration += 1L
         _generationFlow.value = sessionGeneration
         _sessionFlow.value = null
         return true
     }
+
+    data class SessionExpiryResult(
+        val generationMatched: Boolean,
+        val durableRemoved: Boolean,
+    )
+
+    /**
+     * Marks an expired/rejected session invalidated in memory immediately so the UI signs out and
+     * notifies listeners even when durable credential removal fails and remains pending retry.
+     */
+    @Synchronized
+    fun expireSessionIfGeneration(expectedGeneration: Long): SessionExpiryResult {
+        if (sessionGeneration != expectedGeneration || (cachedSession == null && !pendingDurableClear)) {
+            return SessionExpiryResult(generationMatched = false, durableRemoved = true)
+        }
+        val removed = vault.remove(KEY_SESSION_JSON)
+        if (removed) {
+            pendingDurableClear = false
+            vault.remove(KEY_PENDING_DURABLE_CLEAR)
+        } else {
+            pendingDurableClear = true
+            vault.putString(KEY_PENDING_DURABLE_CLEAR, "1")
+        }
+        cachedSession = null
+        sessionGeneration += 1L
+        _generationFlow.value = sessionGeneration
+        _sessionFlow.value = null
+        return SessionExpiryResult(generationMatched = true, durableRemoved = removed)
+    }
+
+    @Synchronized
+    fun retryPendingDurableClear(): Boolean {
+        if (!pendingDurableClear && vault.getString(KEY_PENDING_DURABLE_CLEAR) != "1") {
+            return true
+        }
+        if (cachedSession != null) {
+            return false
+        }
+        return if (vault.remove(KEY_SESSION_JSON)) {
+            pendingDurableClear = false
+            vault.remove(KEY_PENDING_DURABLE_CLEAR)
+            true
+        } else {
+            pendingDurableClear = true
+            false
+        }
+    }
+
+    @Synchronized
+    fun setPendingCachePurge(pending: Boolean) {
+        if (pending) {
+            vault.putString(KEY_PENDING_CACHE_PURGE, "1")
+        } else {
+            vault.remove(KEY_PENDING_CACHE_PURGE)
+        }
+    }
+
+    @Synchronized
+    fun hasPendingCachePurge(): Boolean = vault.getString(KEY_PENDING_CACHE_PURGE) == "1"
 
     private fun readSessionFromVault(): StoredSession? {
         val raw = vault.getString(KEY_SESSION_JSON) ?: return null
@@ -260,6 +332,7 @@ class SessionVault @Inject constructor(
 
     private fun writeSessionLocked(session: StoredSession) {
         pendingDurableClear = false
+        vault.remove(KEY_PENDING_DURABLE_CLEAR)
         cachedSession = session
         vault.putString(KEY_SESSION_JSON, json.encodeToString(session))
         _sessionFlow.value = session
@@ -292,6 +365,8 @@ class SessionVault @Inject constructor(
         private const val KEY_SESSION_JSON = "session_v1"
         private const val KEY_DEVICE_ID = "device_id_v1"
         private const val KEY_SERVER_URL = "server_base_url_v1"
+        private const val KEY_PENDING_DURABLE_CLEAR = "pending_durable_clear_v1"
+        private const val KEY_PENDING_CACHE_PURGE = "pending_cache_purge_v1"
 
         fun normalizeBaseUrl(raw: String): String {
             val trimmed = raw.trim().trimEnd('/')

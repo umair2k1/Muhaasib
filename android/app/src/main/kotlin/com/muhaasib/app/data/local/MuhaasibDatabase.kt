@@ -31,7 +31,7 @@ abstract class MuhaasibDatabase : RoomDatabase() {
     abstract fun saleDao(): SaleDao
     abstract fun syncMetadataDao(): SyncMetadataDao
 
-    suspend fun clearAllCachedData() {
+    open suspend fun clearAllCachedData() {
         withTransaction {
             branchDao().deleteAll()
             productDao().deleteAll()

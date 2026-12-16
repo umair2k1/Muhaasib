@@ -45,6 +45,9 @@ class AuthRepository @Inject constructor(
     val session: StateFlow<StoredSession?> = sessionVault.sessionFlow
     val sessionGeneration: StateFlow<Long> = sessionVault.generationFlow
 
+    @androidx.annotation.VisibleForTesting
+    internal var beforeLocalClearInSignOut: (() -> Unit)? = null
+
     fun currentServerUrl(): String = sessionVault.getServerBaseUrl()
 
     fun updateServerUrl(rawUrl: String): Result<String> {
@@ -235,6 +238,7 @@ class AuthRepository @Inject constructor(
     suspend fun logout(): AppResult<Unit> = withContext(ioDispatcher) {
         val (capturedGen, initial) = apiProvider.tokenAuthenticator.beginSignOut()
         var refreshRevoked = false
+        var cleanupFailure: ApiError? = null
         try {
             if (initial != null && initial.refreshToken.isNotBlank()) {
                 val logoutResp = try {
@@ -256,51 +260,78 @@ class AuthRepository @Inject constructor(
                     apiProvider.tokenAuthenticator.markRefreshRevoked(capturedGen)
                 }
                 try {
-                    clearLocalStateInternal(expectedGeneration = capturedGen)
+                    beforeLocalClearInSignOut?.invoke()
+                    when (val cleanup = clearLocalStateInternal(expectedGeneration = capturedGen)) {
+                        is AppResult.Success -> Unit
+                        is AppResult.Failure -> cleanupFailure = cleanup.error
+                    }
                 } finally {
                     apiProvider.tokenAuthenticator.finishSignOut(capturedGen)
                 }
             }
         }
         val (postGen, postSession) = sessionVault.snapshotWithGeneration()
-        if (postSession != null && postGen == capturedGen) {
-            AppResult.Failure(
+        val cleanupErr = cleanupFailure
+        when {
+            postSession != null && postGen == capturedGen -> AppResult.Failure(
                 ApiError(
                     code = "local_signout_failed",
                     message = "Could not securely clear saved device credentials. Please try signing out again.",
                 ),
             )
-        } else {
-            AppResult.Success(Unit)
+            cleanupErr != null -> AppResult.Failure(cleanupErr)
+            else -> AppResult.Success(Unit)
         }
     }
 
-    suspend fun clearLocalState(expectedGeneration: Long? = null): Boolean = withContext(ioDispatcher) {
+    suspend fun clearLocalState(expectedGeneration: Long? = null): AppResult<Unit> = withContext(ioDispatcher) {
         clearLocalStateInternal(expectedGeneration)
     }
 
-    private suspend fun clearLocalStateInternal(expectedGeneration: Long?): Boolean {
+    private suspend fun clearLocalStateInternal(expectedGeneration: Long?): AppResult<Unit> {
         val cleared = if (expectedGeneration != null) {
-            sessionVault.clearSessionIfGeneration(expectedGeneration)
+            sessionVault.clearSessionIfGeneration(expectedGeneration) || sessionVault.getSession() == null
         } else {
-            sessionVault.clearSession()
+            sessionVault.clearSession() || sessionVault.getSession() == null
         }
-        if (cleared || sessionVault.getSession() == null) {
-            cacheCoordinator.withCacheLock {
-                if (sessionVault.getSession() == null) {
-                    database.clearAllCachedData()
-                }
-            }
-            return true
+        if (!cleared) {
+            return AppResult.Failure(
+                ApiError(
+                    code = "local_signout_failed",
+                    message = "Could not securely clear saved device credentials. Please try signing out again.",
+                ),
+            )
         }
-        return false
+        sessionVault.retryPendingDurableClear()
+        return purgeCacheSafelyLocked()
     }
 
-    suspend fun purgeCacheIfSignedOut() = withContext(ioDispatcher) {
-        cacheCoordinator.withCacheLock {
-            if (sessionVault.getSession() == null) {
-                database.clearAllCachedData()
-            }
+    suspend fun purgeCacheIfSignedOut(): AppResult<Unit> = withContext(ioDispatcher) {
+        if (sessionVault.getSession() != null) {
+            return@withContext AppResult.Success(Unit)
+        }
+        sessionVault.retryPendingDurableClear()
+        purgeCacheSafelyLocked()
+    }
+
+    private suspend fun purgeCacheSafelyLocked(): AppResult<Unit> = cacheCoordinator.withCacheLock {
+        if (sessionVault.getSession() != null) {
+            return@withCacheLock AppResult.Success(Unit)
+        }
+        sessionVault.setPendingCachePurge(true)
+        try {
+            database.clearAllCachedData()
+            sessionVault.setPendingCachePurge(false)
+            AppResult.Success(Unit)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            AppResult.Failure(
+                ApiError(
+                    code = "local_cache_purge_failed",
+                    message = "Signed out, but cached shop data could not be cleared cleanly and will retry automatically.",
+                ),
+            )
         }
     }
 }

@@ -77,6 +77,10 @@ class JceAesGcmWrappingCipher(
     override fun protectionLevel(): KeyProtectionLevel = level
 }
 
-class FakeClockProvider(var currentEpochMs: Long = 1_765_872_000_000L) : ClockProvider {
+class FakeClockProvider(
+    var currentEpochMs: Long = 1_765_872_000_000L,
+    var currentElapsedMs: Long? = null,
+) : ClockProvider {
     override fun nowEpochMs(): Long = currentEpochMs
+    override fun elapsedRealtimeMs(): Long = currentElapsedMs ?: currentEpochMs
 }

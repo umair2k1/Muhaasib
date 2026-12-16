@@ -169,7 +169,6 @@ data class PendingPaymentDraft(
     val paymentMode: String,
     val isInFlight: Boolean = false,
     val isExpired: Boolean = false,
-    val isReconciledAbsent: Boolean = false,
 )
 
 data class BillPaymentDialogDefaults(
@@ -178,7 +177,6 @@ data class BillPaymentDialogDefaults(
     val isPendingRetry: Boolean,
     val isInFlight: Boolean = false,
     val isExpired: Boolean = false,
-    val isReconciledAbsent: Boolean = false,
 )
 
 fun PendingPaymentDraft?.dialogDefaultsFor(saleId: String): BillPaymentDialogDefaults =
@@ -189,7 +187,6 @@ fun PendingPaymentDraft?.dialogDefaultsFor(saleId: String): BillPaymentDialogDef
             isPendingRetry = true,
             isInFlight = isInFlight,
             isExpired = isExpired,
-            isReconciledAbsent = isReconciledAbsent,
         )
     } else {
         BillPaymentDialogDefaults(
@@ -203,10 +200,12 @@ fun Map<String, PendingPaymentDraft>.dialogDefaultsFor(saleId: String): BillPaym
     this[saleId].dialogDefaultsFor(saleId)
 
 private val PLAIN_DECIMAL_REGEX = Regex("""^(?:\d{1,12}(?:\.\d{0,6})?|\.\d{1,6})$""")
+private val MAX_BOUNDED_MONEY = BigDecimal("999999999999.99")
 
 /**
  * Parses a plain non-negative monetary amount up to 12 whole digits and 6 fractional digits
- * before applying HALF_UP 2-decimal rounding, preventing BigDecimal.setScale overflow on pasted exponents.
+ * before applying HALF_UP 2-decimal rounding, rejecting values whose rounded output exceeds
+ * [MAX_BOUNDED_MONEY] so every accepted value remains valid on retry.
  */
 fun parseBoundedNonNegativeMoney(rawText: String): BigDecimal? {
     val trimmed = rawText.trim()
@@ -215,7 +214,9 @@ fun parseBoundedNonNegativeMoney(rawText: String): BigDecimal? {
     }
     val parsed = trimmed.toBigDecimalOrNull() ?: return null
     if (parsed < BigDecimal.ZERO) return null
-    return parsed.setScale(2, RoundingMode.HALF_UP)
+    val rounded = parsed.setScale(2, RoundingMode.HALF_UP)
+    if (rounded > MAX_BOUNDED_MONEY) return null
+    return rounded
 }
 
 fun parsePositivePaymentAmount(amountText: String): BigDecimal? {
