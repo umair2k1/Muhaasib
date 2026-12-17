@@ -238,7 +238,8 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
                 // Decrement stock for sold items
                 await _stockService.ReserveAndDecrementStockAsync(
                     branchId, line.ProductId, line.Qty,
-                    Muhaasib.Domain.Inventory.MovementType.Sale, "Sale", sale.Id.ToString(), ct);
+                    Muhaasib.Domain.Inventory.MovementType.Sale, "Sale", sale.Id.ToString(), ct,
+                    line.ProductVariantId);
 
                 // If serialized, thread real item.Id into SellImeiAsync instead of Guid.Empty
                 if (line.ImeiRowId is not null)

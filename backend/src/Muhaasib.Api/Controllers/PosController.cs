@@ -24,6 +24,16 @@ public class PosController : ControllerBase
         return Ok(result);
     }
 
+    [HttpGet("barcode")]
+    [ProducesResponseType(typeof(IReadOnlyList<PosBarcodeLookupDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<PosBarcodeLookupDto>>> ResolveBarcodeByQuery(
+        [FromQuery] string? code,
+        CancellationToken ct)
+    {
+        var result = await _mediator.Send(new ResolveBarcodeQuery(code ?? string.Empty), ct);
+        return Ok(result);
+    }
+
     [HttpGet("barcode/{code}")]
     [ProducesResponseType(typeof(IReadOnlyList<PosBarcodeLookupDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<PosBarcodeLookupDto>>> ResolveBarcode(string code, CancellationToken ct)

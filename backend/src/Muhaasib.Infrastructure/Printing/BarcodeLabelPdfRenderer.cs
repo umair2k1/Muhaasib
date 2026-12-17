@@ -50,7 +50,7 @@ public class BarcodeLabelPdfRenderer : IBarcodeLabelPdfRenderer
                             .FontSize(6f)
                             .ClampLines(1);
 
-                        col.Item().Height(22).Svg(barcodeSvg);
+                        col.Item().Height(22).Svg(barcodeSvg).FitArea();
 
                         col.Item().AlignCenter().Text(dto.Barcode)
                             .FontSize(6.5f)

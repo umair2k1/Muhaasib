@@ -45,11 +45,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -177,19 +172,7 @@ fun PosScreen(
                             }
                         },
                     ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .onPreviewKeyEvent { keyEvent ->
-                            if (keyEvent.type == KeyEventType.KeyUp &&
-                                (keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter) &&
-                                state.searchQuery.isNotBlank()
-                            ) {
-                                onBarcodeScanned(state.searchQuery)
-                                true
-                            } else {
-                                false
-                            }
-                        },
+                    modifier = Modifier.weight(1f),
                 )
                 IconButton(
                     onClick = { showScannerDialog = true },
@@ -485,8 +468,9 @@ fun PosScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
                                 )
+                                val stockLabel = stringResource(R.string.pos_stock_badge, match.stockQty ?: 0)
                                 Text(
-                                    text = "${Formatters.currency(match.sellPrice ?: java.math.BigDecimal.ZERO)} • Stock: ${match.stockQty ?: 0}",
+                                    text = "${Formatters.currency(match.sellPrice ?: java.math.BigDecimal.ZERO)} • $stockLabel",
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                             }

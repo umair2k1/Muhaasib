@@ -135,6 +135,7 @@ class PosViewModel @Inject constructor(
     private val mutableState = MutableStateFlow(MutablePosData())
     private var pendingCheckoutOperationId: String = UUID.randomUUID().toString()
     private var pendingCheckoutFingerprint: CheckoutPayloadFingerprint? = null
+    private var cartSessionEpoch: Long = 0L
 
     private data class CheckoutPayloadFingerprint(
         val branchId: String,
@@ -276,10 +277,15 @@ class PosViewModel @Inject constructor(
         val code = rawCode.trim()
         if (code.isEmpty()) return
         val branchId = uiState.value.activeBranch?.id
+        val capturedEpoch = cartSessionEpoch
         viewModelScope.launch {
             when (val res = barcodeRepository.resolveBarcode(code, branchId, networkMonitor.isOnline.value)) {
-                is AppResult.Failure -> mutableState.update { it.copy(error = res.error) }
+                is AppResult.Failure -> {
+                    if (cartSessionEpoch != capturedEpoch) return@launch
+                    mutableState.update { it.copy(error = res.error) }
+                }
                 is AppResult.Success -> {
+                    if (cartSessionEpoch != capturedEpoch) return@launch
                     val matches = res.value
                     when {
                         matches.isEmpty() -> {
@@ -691,6 +697,7 @@ class PosViewModel @Inject constructor(
                     )
                 ) {
                     is OfflineEnqueueOutcome.Enqueued -> {
+                        cartSessionEpoch += 1L
                         offlineSyncScheduler.scheduleImmediateSync()
                         mutableState.update {
                             it.copy(
@@ -746,6 +753,7 @@ class PosViewModel @Inject constructor(
             )
             when (result) {
                 is AppResult.Success -> {
+                    cartSessionEpoch += 1L
                     pendingCheckoutFingerprint = null
                     pendingCheckoutOperationId = UUID.randomUUID().toString()
                     mutableState.update {

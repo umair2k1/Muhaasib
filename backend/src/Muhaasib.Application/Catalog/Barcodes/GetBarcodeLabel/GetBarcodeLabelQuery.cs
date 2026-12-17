@@ -78,7 +78,8 @@ public class GetBarcodeLabelHandler : IRequestHandler<GetBarcodeLabelQuery, byte
             try
             {
                 using var doc = JsonDocument.Parse(profileJson);
-                if (doc.RootElement.TryGetProperty("shopName", out var prop) &&
+                if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                    doc.RootElement.TryGetProperty("shopName", out var prop) &&
                     prop.ValueKind == JsonValueKind.String &&
                     !string.IsNullOrWhiteSpace(prop.GetString()))
                 {

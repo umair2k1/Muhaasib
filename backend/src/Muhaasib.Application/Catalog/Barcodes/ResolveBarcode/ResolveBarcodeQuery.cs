@@ -76,7 +76,8 @@ public class ResolveBarcodeHandler : IRequestHandler<ResolveBarcodeQuery, IReadO
                 g => new
                 {
                     StockQty = g.Sum(x => x.StockQty),
-                    LowStockThreshold = g.Max(x => x.LowStockThreshold)
+                    LowStockThreshold = g.Max(x => x.LowStockThreshold),
+                    SellPriceOverride = g.Select(x => x.SellPriceOverride).FirstOrDefault(p => p.HasValue)
                 });
 
         var results = new List<PosBarcodeLookupDto>(matches.Count);
@@ -84,9 +85,12 @@ public class ResolveBarcodeHandler : IRequestHandler<ResolveBarcodeQuery, IReadO
         {
             var stockQty = 0;
             var stockStatus = "OutOfStock";
+            var effectiveSellPrice = m.SellPrice;
             if (invByVariant.TryGetValue(m.VariantId, out var inv))
             {
                 stockQty = inv.StockQty;
+                if (inv.SellPriceOverride.HasValue)
+                    effectiveSellPrice = inv.SellPriceOverride.Value;
                 stockStatus = stockQty <= 0
                     ? "OutOfStock"
                     : stockQty <= inv.LowStockThreshold
@@ -101,7 +105,7 @@ public class ResolveBarcodeHandler : IRequestHandler<ResolveBarcodeQuery, IReadO
                 m.VariantName,
                 m.Sku,
                 m.Category,
-                m.SellPrice,
+                effectiveSellPrice,
                 m.WholesalePrice,
                 m.MinimumSellingPrice,
                 m.GstRate,

@@ -154,6 +154,13 @@ abstract class MuhaasibDatabase : RoomDatabase() {
                         `format` TEXT NOT NULL,
                         `isPrimary` INTEGER NOT NULL,
                         `lastSyncedAtEpochMs` INTEGER NOT NULL,
+                        `productName` TEXT,
+                        `variantName` TEXT,
+                        `sku` TEXT,
+                        `category` TEXT,
+                        `sellPrice` TEXT,
+                        `gstRate` TEXT,
+                        `hsnCode` TEXT,
                         PRIMARY KEY(`id`)
                     )
                     """.trimIndent(),

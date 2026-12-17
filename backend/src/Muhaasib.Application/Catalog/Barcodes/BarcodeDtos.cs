@@ -14,7 +14,14 @@ public record ProductBarcodeDto(
     string BarcodeType,
     string Format,
     bool IsPrimary,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    string? ProductName = null,
+    string? VariantName = null,
+    string? Sku = null,
+    string? Category = null,
+    decimal? SellPrice = null,
+    decimal? GstRate = null,
+    string? HsnCode = null);
 
 public record PosBarcodeLookupDto(
     Guid ProductId,

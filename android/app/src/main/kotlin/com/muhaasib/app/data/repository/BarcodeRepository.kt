@@ -60,6 +60,13 @@ class BarcodeRepository @Inject constructor(
                         format = dto.format ?: "CODE128",
                         isPrimary = dto.isPrimary ?: false,
                         lastSyncedAtEpochMs = now,
+                        productName = dto.productName,
+                        variantName = dto.variantName,
+                        sku = dto.sku,
+                        category = dto.category,
+                        sellPrice = dto.sellPrice,
+                        gstRate = dto.gstRate,
+                        hsnCode = dto.hsnCode,
                     )
                 }
                 val commit = cacheCoordinator.commitScopeIfLatest(
@@ -90,7 +97,7 @@ class BarcodeRepository @Inject constructor(
         }
 
         if (isOnline) {
-            when (val res = safeApiCall { apiProvider.posApi().posResolveBarcode(trimmed) }) {
+            when (val res = safeApiCall { apiProvider.posApi().posResolveBarcodeByQuery(trimmed) }) {
                 is AppResult.Success -> return@withContext AppResult.Success(res.value)
                 is AppResult.Failure -> {
                     // Fall back to local cache when network/server is unreachable
@@ -121,20 +128,22 @@ class BarcodeRepository @Inject constructor(
                 null
             }
             val prod = if (inv == null) productDao.getById(bc.productId) else null
-            if (inv == null && prod == null) return@mapNotNull null
+            // Require variant-specific sellPrice in cached barcode so parent product price is never misapplied
+            val variantPrice = bc.sellPrice ?: return@mapNotNull null
+            val productName = bc.productName ?: inv?.productName ?: prod?.name ?: return@mapNotNull null
 
             PosBarcodeLookupDto(
                 productId = bc.productId,
                 productVariantId = bc.productVariantId,
-                productName = inv?.productName ?: prod?.name.orEmpty(),
-                variantName = "Default",
-                sku = "",
-                category = inv?.category ?: prod?.category.orEmpty(),
-                sellPrice = inv?.effectiveSellPrice ?: prod?.sellPrice ?: BigDecimal.ZERO,
+                productName = productName,
+                variantName = bc.variantName ?: "Default",
+                sku = bc.sku.orEmpty(),
+                category = bc.category ?: inv?.category ?: prod?.category.orEmpty(),
+                sellPrice = variantPrice,
                 wholesalePrice = null,
                 minimumSellingPrice = null,
-                gstRate = inv?.gstRate ?: prod?.gstRate ?: BigDecimal.ZERO,
-                hsnCode = inv?.hsnCode ?: prod?.hsnCode,
+                gstRate = bc.gstRate ?: inv?.gstRate ?: prod?.gstRate ?: BigDecimal.ZERO,
+                hsnCode = bc.hsnCode ?: inv?.hsnCode ?: prod?.hsnCode,
                 stockQty = inv?.stockQty ?: 0,
                 stockStatus = inv?.stockStatus ?: "OutOfStock",
                 matchedBarcode = bc.barcode,

@@ -201,5 +201,12 @@ data class BarcodeCacheEntity(
     val format: String,
     val isPrimary: Boolean,
     val lastSyncedAtEpochMs: Long,
+    val productName: String? = null,
+    val variantName: String? = null,
+    val sku: String? = null,
+    val category: String? = null,
+    val sellPrice: BigDecimal? = null,
+    val gstRate: BigDecimal? = null,
+    val hsnCode: String? = null,
 )
 

@@ -42,7 +42,14 @@ public class GetVariantBarcodesHandler : IRequestHandler<GetVariantBarcodesQuery
                 b.BarcodeType,
                 b.Format,
                 b.IsPrimary,
-                b.CreatedAt))
+                b.CreatedAt,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null))
             .ToListAsync(ct);
     }
 }

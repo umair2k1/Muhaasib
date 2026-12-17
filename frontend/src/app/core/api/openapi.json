@@ -2856,6 +2856,40 @@
         }
       }
     },
+    "/api/pos/barcode": {
+      "get": {
+        "tags": [
+          "Pos"
+        ],
+        "operationId": "Pos_ResolveBarcodeByQuery",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PosBarcodeLookupDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/pos/barcode/{code}": {
       "get": {
         "tags": [
@@ -3645,6 +3679,16 @@
               "format": "guid"
             },
             "x-position": 2
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 4
           }
         ],
         "requestBody": {
@@ -8571,6 +8615,36 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "productName": {
+            "type": "string",
+            "nullable": true
+          },
+          "variantName": {
+            "type": "string",
+            "nullable": true
+          },
+          "sku": {
+            "type": "string",
+            "nullable": true
+          },
+          "category": {
+            "type": "string",
+            "nullable": true
+          },
+          "sellPrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "gstRate": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "hsnCode": {
+            "type": "string",
+            "nullable": true
           }
         }
       },

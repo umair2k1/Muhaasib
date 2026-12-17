@@ -195,7 +195,19 @@ public class ProductBarcodesIntegrationTests : IAsyncLifetime
         var searchResults = await _client.GetFromJsonAsync<List<PosSearchResultDto>>($"/api/pos/search?q={Uri.EscapeDataString(internalDto.Barcode)}");
         searchResults.Should().ContainSingle(r => r.ProductId == productId);
 
-        // Label PDF renders cleanly
+        // Barcode containing '/' resolves cleanly via query-parameter endpoint
+        const string slashCode = "MHB/2026/001";
+        var addSlashResp = await _client.PostAsJsonAsync(
+            $"/api/products/{productId}/variants/{variantId}/barcodes",
+            new AddProductBarcodeBody(slashCode, BarcodeTypes.Internal, BarcodeFormats.Code128));
+        addSlashResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var slashLookup = await _client.GetFromJsonAsync<List<PosBarcodeLookupDto>>($"/api/pos/barcode?code={Uri.EscapeDataString(slashCode)}");
+        slashLookup.Should().ContainSingle(r => r.ProductVariantId == variantId);
+
+        // Label PDF renders cleanly even when shop_profile is a non-object JSON array ([])
+        var badProfileResp = await _client.PatchAsJsonAsync("/api/settings/shop_profile", Array.Empty<string>());
+        badProfileResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
         var pdfResp = await _client.GetAsync($"/api/products/{productId}/variants/{variantId}/barcodes/{internalDto.Id}/label?quantity=2");
         pdfResp.StatusCode.Should().Be(HttpStatusCode.OK);
         pdfResp.Content.Headers.ContentType!.MediaType.Should().Be("application/pdf");

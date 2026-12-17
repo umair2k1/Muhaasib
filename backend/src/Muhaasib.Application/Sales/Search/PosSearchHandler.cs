@@ -49,18 +49,24 @@ public class PosSearchHandler : IRequestHandler<PosSearchQuery, IReadOnlyList<Po
 
         // 2. Exact barcode or SKU match
         var normalizedBarcode = ProductBarcode.Normalize(rawQuery);
-        var barcodeProductIds = await _db.Set<ProductBarcode>().AsNoTracking()
+        var barcodeMatches = await _db.Set<ProductBarcode>().AsNoTracking()
             .Where(b => b.NormalizedBarcode == normalizedBarcode)
-            .Select(b => b.ProductId)
-            .Distinct()
+            .Select(b => new { b.ProductId, b.ProductVariantId })
             .ToListAsync(ct);
+        var barcodeProductIds = barcodeMatches.Select(b => b.ProductId).Distinct().ToList();
 
         var lowerQuery = rawQuery.ToLowerInvariant();
-        var skuProductIds = await _db.Set<ProductVariant>().AsNoTracking()
+        var skuMatches = await _db.Set<ProductVariant>().AsNoTracking()
             .Where(v => v.IsActive && v.Sku.ToLower() == lowerQuery)
-            .Select(v => v.ProductId)
-            .Distinct()
+            .Select(v => new { v.ProductId, ProductVariantId = v.Id })
             .ToListAsync(ct);
+        var skuProductIds = skuMatches.Select(v => v.ProductId).Distinct().ToList();
+
+        var matchedVariantIdByProduct = new Dictionary<Guid, Guid>();
+        foreach (var m in barcodeMatches.Concat(skuMatches))
+        {
+            matchedVariantIdByProduct.TryAdd(m.ProductId, m.ProductVariantId);
+        }
 
         // 3. Name search matching products case-insensitively
         var searchPattern = $"%{lowerQuery}%";
@@ -89,13 +95,14 @@ public class PosSearchHandler : IRequestHandler<PosSearchQuery, IReadOnlyList<Po
 
         var inventoryRows = await inventoryQuery.ToListAsync(ct);
 
-        var defaultVariants = await _db.Set<ProductVariant>().AsNoTracking()
+        var activeVariants = await _db.Set<ProductVariant>().AsNoTracking()
             .Where(v => matchedProductIds.Contains(v.ProductId) && v.IsActive)
             .OrderByDescending(v => v.IsDefault)
             .ToListAsync(ct);
-        var defaultVariantByProduct = defaultVariants
+        var defaultVariantByProduct = activeVariants
             .GroupBy(v => v.ProductId)
             .ToDictionary(g => g.Key, g => g.First());
+        var variantById = activeVariants.ToDictionary(v => v.Id);
 
         // Group inventory by ProductId
         var inventoryByProduct = inventoryRows
@@ -137,18 +144,24 @@ public class PosSearchHandler : IRequestHandler<PosSearchQuery, IReadOnlyList<Po
                 stockStatus = "OutOfStock";
             }
 
-            defaultVariantByProduct.TryGetValue(product.Id, out var defaultVariant);
+            ProductVariant? selectedVariant = null;
+            if (matchedVariantIdByProduct.TryGetValue(product.Id, out var matchedVarId))
+            {
+                variantById.TryGetValue(matchedVarId, out selectedVariant);
+            }
+            selectedVariant ??= defaultVariantByProduct.GetValueOrDefault(product.Id);
+
             results.Add(new PosSearchResultDto(
                 product.Id,
                 product.Name,
                 product.Category,
-                defaultVariant?.SellPrice ?? product.SellPrice,
+                selectedVariant?.SellPrice ?? product.SellPrice,
                 product.GstRate,
                 product.HsnCode,
                 stockQty,
                 stockStatus,
-                defaultVariant?.WholesalePrice ?? product.WholesalePrice,
-                defaultVariant?.MinimumSellingPrice ?? product.MinimumSellingPrice));
+                selectedVariant?.WholesalePrice ?? product.WholesalePrice,
+                selectedVariant?.MinimumSellingPrice ?? product.MinimumSellingPrice));
         }
 
         // Order results so exact barcode / IMEI / SKU matches appear first, followed by name ordering

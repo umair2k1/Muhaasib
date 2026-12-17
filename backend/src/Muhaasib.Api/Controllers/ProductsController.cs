@@ -188,13 +188,17 @@ public class ProductsController : ControllerBase
         Guid id,
         Guid variantId,
         [FromBody] GenerateInternalBarcodeBody? body,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
         CancellationToken ct)
     {
         var dto = await _mediator.Send(new GenerateInternalBarcodeCommand(
             id,
             variantId,
             body?.Format,
-            body?.IsPrimary ?? false), ct);
+            body?.IsPrimary ?? false)
+        {
+            IdempotencyKey = idempotencyKey
+        }, ct);
         return CreatedAtAction(nameof(ListVariantBarcodes), new { id, variantId }, dto);
     }
 

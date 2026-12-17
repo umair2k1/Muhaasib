@@ -80,6 +80,8 @@ class InventoryViewModel @Inject constructor(
     private val actionError = MutableStateFlow<ApiError?>(null)
     private val barcodeManager = MutableStateFlow<BarcodeManagerState?>(null)
     private val error = MutableStateFlow<ApiError?>(null)
+    private var managerGeneration = 0L
+    private var variantLoadGeneration = 0L
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
@@ -402,15 +404,19 @@ class InventoryViewModel @Inject constructor(
     }
 
     fun openBarcodeManager(product: ProductCacheEntity) {
+        val gen = ++managerGeneration
+        val loadGen = ++variantLoadGeneration
         viewModelScope.launch {
             actionError.value = null
             barcodeManager.value = BarcodeManagerState(product = product, isLoading = true)
             when (val variantsRes = barcodeRepository.listProductVariants(product.id)) {
                 is AppResult.Failure -> {
+                    if (managerGeneration != gen) return@launch
                     barcodeManager.value = BarcodeManagerState(product = product, isLoading = false)
                     actionError.value = variantsRes.error
                 }
                 is AppResult.Success -> {
+                    if (managerGeneration != gen) return@launch
                     val variants = variantsRes.value
                     val selected = variants.firstOrNull { it.isDefault == true }?.id ?: variants.firstOrNull()?.id
                     barcodeManager.value = BarcodeManagerState(
@@ -420,7 +426,7 @@ class InventoryViewModel @Inject constructor(
                         isLoading = selected != null,
                     )
                     if (selected != null) {
-                        loadBarcodesForVariant(product.id, selected)
+                        loadBarcodesForVariant(product.id, selected, gen, loadGen)
                     }
                 }
             }
@@ -429,19 +435,28 @@ class InventoryViewModel @Inject constructor(
 
     fun selectBarcodeVariant(variantId: String) {
         val current = barcodeManager.value ?: return
+        val gen = managerGeneration
+        val loadGen = ++variantLoadGeneration
         barcodeManager.value = current.copy(selectedVariantId = variantId, isLoading = true)
         viewModelScope.launch {
-            loadBarcodesForVariant(current.product.id, variantId)
+            loadBarcodesForVariant(current.product.id, variantId, gen, loadGen)
         }
     }
 
-    private suspend fun loadBarcodesForVariant(productId: String, variantId: String) {
+    private suspend fun loadBarcodesForVariant(
+        productId: String,
+        variantId: String,
+        gen: Long = managerGeneration,
+        loadGen: Long = variantLoadGeneration,
+    ) {
         when (val res = barcodeRepository.listVariantBarcodes(productId, variantId)) {
             is AppResult.Failure -> {
+                if (managerGeneration != gen || variantLoadGeneration != loadGen) return
                 barcodeManager.value = barcodeManager.value?.copy(isLoading = false)
                 actionError.value = res.error
             }
             is AppResult.Success -> {
+                if (managerGeneration != gen || variantLoadGeneration != loadGen) return
                 barcodeManager.value = barcodeManager.value?.copy(barcodes = res.value, isLoading = false)
             }
         }
@@ -521,6 +536,8 @@ class InventoryViewModel @Inject constructor(
     }
 
     fun closeBarcodeManager() {
+        managerGeneration += 1L
+        variantLoadGeneration += 1L
         barcodeManager.value = null
         actionError.value = null
     }

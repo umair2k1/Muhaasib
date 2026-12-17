@@ -29,8 +29,10 @@ public class PricingResolver
             throw new DomainValidationException("product_inactive", $"Product '{product.Name}' is not active.");
 
         var branchInv = await _db.Set<BranchInventory>()
-            .FirstOrDefaultAsync(bi => bi.TenantId == _scope.TenantId && bi.BranchId == branchId
-                && bi.ProductId == product.Id, ct);
+            .Where(bi => bi.TenantId == _scope.TenantId && bi.BranchId == branchId && bi.ProductId == product.Id
+                && (bi.ProductVariantId == line.ProductVariantId || bi.ProductVariantId == null))
+            .OrderByDescending(bi => bi.ProductVariantId == line.ProductVariantId)
+            .FirstOrDefaultAsync(ct);
 
         ProductVariant? variant;
         if (line.ProductVariantId.HasValue)

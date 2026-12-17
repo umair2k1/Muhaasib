@@ -204,9 +204,21 @@ fun BarcodeScannerDialog(
                 if (hasCameraPermission) {
                     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
                     val scanner = remember { BarcodeScanning.getClient() }
+                    var disposed by remember { mutableStateOf(false) }
+                    var boundProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+                    var boundPreview by remember { mutableStateOf<Preview?>(null) }
+                    var boundAnalysis by remember { mutableStateOf<ImageAnalysis?>(null) }
 
                     DisposableEffect(Unit) {
                         onDispose {
+                            disposed = true
+                            val preview = boundPreview
+                            val analysis = boundAnalysis
+                            if (preview != null && analysis != null) {
+                                runCatching { boundProvider?.unbind(preview, analysis) }
+                            } else {
+                                runCatching { boundProvider?.unbindAll() }
+                            }
                             scanner.close()
                             analysisExecutor.shutdown()
                         }
@@ -224,7 +236,9 @@ fun BarcodeScannerDialog(
                                 val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
                                 cameraProviderFuture.addListener(
                                     {
+                                        if (disposed) return@addListener
                                         val cameraProvider = cameraProviderFuture.get()
+                                        boundProvider = cameraProvider
                                         val preview = Preview.Builder().build().also {
                                             it.setSurfaceProvider(previewView.surfaceProvider)
                                         }
@@ -235,7 +249,7 @@ fun BarcodeScannerDialog(
                                             .also { imageAnalysis ->
                                                 imageAnalysis.setAnalyzer(analysisExecutor) { imageProxy ->
                                                     val mediaImage = imageProxy.image
-                                                    if (mediaImage != null && !handledScan) {
+                                                    if (mediaImage != null && !handledScan && !disposed) {
                                                         val inputImage = InputImage.fromMediaImage(
                                                             mediaImage,
                                                             imageProxy.imageInfo.rotationDegrees,
@@ -243,7 +257,7 @@ fun BarcodeScannerDialog(
                                                         scanner.process(inputImage)
                                                             .addOnSuccessListener { barcodes ->
                                                                 val value = barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue?.trim()
-                                                                if (!value.isNullOrEmpty() && !handledScan) {
+                                                                if (!value.isNullOrEmpty() && !handledScan && !disposed) {
                                                                     handledScan = true
                                                                     onBarcodeDetected(value)
                                                                 }
@@ -256,14 +270,18 @@ fun BarcodeScannerDialog(
                                                     }
                                                 }
                                             }
+                                        boundPreview = preview
+                                        boundAnalysis = analysis
                                         runCatching {
-                                            cameraProvider.unbindAll()
-                                            boundCamera = cameraProvider.bindToLifecycle(
-                                                lifecycleOwner,
-                                                CameraSelector.DEFAULT_BACK_CAMERA,
-                                                preview,
-                                                analysis,
-                                            )
+                                            if (!disposed) {
+                                                cameraProvider.unbindAll()
+                                                boundCamera = cameraProvider.bindToLifecycle(
+                                                    lifecycleOwner,
+                                                    CameraSelector.DEFAULT_BACK_CAMERA,
+                                                    preview,
+                                                    analysis,
+                                                )
+                                            }
                                         }
                                     },
                                     ContextCompat.getMainExecutor(ctx),

@@ -8,7 +8,10 @@ public record GenerateInternalBarcodeCommand(
     Guid ProductId,
     Guid VariantId,
     string? Format = null,
-    bool IsPrimary = false) : IRequest<ProductBarcodeDto>, IRequiresPermission, ISerializableRequest
+    bool IsPrimary = false) : IRequest<ProductBarcodeDto>, IRequiresPermission, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => PermissionCatalog.InventoryManage;
+    public string? IdempotencyKey { get; init; }
+    public string IdempotencyScope => "catalog.barcodes.generate";
+    public bool IdempotencyRequired => false;
 }

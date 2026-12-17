@@ -39,6 +39,12 @@ public class GenerateInternalBarcodeHandler : IRequestHandler<GenerateInternalBa
 
         var settings = await BarcodeSettingsHelper.LoadAsync(_db, _scope.TenantId, ct);
         var format = BarcodeFormats.Normalize(request.Format, settings.InternalBarcodeFormat);
+        if (format != BarcodeFormats.Code128 && format != BarcodeFormats.Ean13)
+        {
+            throw new DomainValidationException(
+                "invalid_barcode_format",
+                $"Internal barcode generation supports only '{BarcodeFormats.Code128}' and '{BarcodeFormats.Ean13}'.");
+        }
 
         string generatedCode = string.Empty;
         for (var attempt = 0; attempt < 10; attempt++)

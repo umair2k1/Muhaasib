@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 3,
-    "identityHash": "1d063c075f30af06ae6a1557ab983328",
+    "identityHash": "ff4261ef2f9bf5b4ac8f23755c3cd1c6",
     "entities": [
       {
         "tableName": "branches",
@@ -838,7 +838,7 @@
       },
       {
         "tableName": "cached_barcodes",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `productId` TEXT NOT NULL, `productVariantId` TEXT NOT NULL, `barcode` TEXT NOT NULL, `normalizedBarcode` TEXT NOT NULL, `barcodeType` TEXT NOT NULL, `format` TEXT NOT NULL, `isPrimary` INTEGER NOT NULL, `lastSyncedAtEpochMs` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `productId` TEXT NOT NULL, `productVariantId` TEXT NOT NULL, `barcode` TEXT NOT NULL, `normalizedBarcode` TEXT NOT NULL, `barcodeType` TEXT NOT NULL, `format` TEXT NOT NULL, `isPrimary` INTEGER NOT NULL, `lastSyncedAtEpochMs` INTEGER NOT NULL, `productName` TEXT, `variantName` TEXT, `sku` TEXT, `category` TEXT, `sellPrice` TEXT, `gstRate` TEXT, `hsnCode` TEXT, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -893,6 +893,48 @@
             "columnName": "lastSyncedAtEpochMs",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "productName",
+            "columnName": "productName",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "variantName",
+            "columnName": "variantName",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "sku",
+            "columnName": "sku",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "category",
+            "columnName": "category",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "sellPrice",
+            "columnName": "sellPrice",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "gstRate",
+            "columnName": "gstRate",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "hsnCode",
+            "columnName": "hsnCode",
+            "affinity": "TEXT",
+            "notNull": false
           }
         ],
         "primaryKey": {
@@ -927,7 +969,7 @@
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '1d063c075f30af06ae6a1557ab983328')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'ff4261ef2f9bf5b4ac8f23755c3cd1c6')"
     ]
   }
 }
