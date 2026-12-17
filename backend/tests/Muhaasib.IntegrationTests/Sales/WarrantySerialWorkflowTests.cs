@@ -253,7 +253,7 @@ public class WarrantySerialWorkflowTests : IAsyncLifetime
             Description: "Duplicate serial sale attempt");
 
         var dupResp = await _client.SendAsync(AuthedPost("/api/pos/checkout", _cashierToken, "cashier-dev-1", duplicateCheckout, Guid.NewGuid().ToString()));
-        dupResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        dupResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
 
         // Also test attaching a non-prescanned serial on a second deferred sale, then blocking reuse
         var sale2Resp = await _client.SendAsync(AuthedPost("/api/pos/checkout", _cashierToken, "cashier-dev-1", checkoutCmd, Guid.NewGuid().ToString()));
@@ -271,7 +271,7 @@ public class WarrantySerialWorkflowTests : IAsyncLifetime
             "manager-dev-1",
             new { SerialNumber = "AC-PRESCANNED-001", ActivateWarranty = true },
             Guid.NewGuid().ToString()));
-        dupAttachResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        dupAttachResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
 
         // Attaching a fresh serial not previously in inventory_imeis succeeds & records Sold IMEI
         var freshAttachResp = await _client.SendAsync(AuthedPost(

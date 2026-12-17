@@ -118,7 +118,6 @@ public static class ErrorCatalog
         ["sale_item_not_found"] = HttpStatusCode.NotFound,
         ["serial_already_registered"] = HttpStatusCode.Conflict,
         ["warranty_already_active"] = HttpStatusCode.Conflict,
-        ["imei_not_available"] = HttpStatusCode.Conflict,
         ["serial_required_for_warranty"] = HttpStatusCode.UnprocessableEntity,
         ["warranty_registration_voided"] = HttpStatusCode.UnprocessableEntity,
         ["warranty_duration_required"] = HttpStatusCode.UnprocessableEntity,
