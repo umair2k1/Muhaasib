@@ -10,6 +10,8 @@ public class Product
     public Guid? CategoryId { get; private set; }
     public string Category { get; private set; } = default!;
     public decimal SellPrice { get; private set; }
+    public decimal? WholesalePrice { get; private set; }
+    public decimal? MinimumSellingPrice { get; private set; }
     public decimal PurchasePrice { get; private set; }
     public decimal GstRate { get; private set; } = 18m;
     public bool IsTaxable { get; private set; } = true;
@@ -27,7 +29,8 @@ public class Product
 
     public static Product Create(Guid tenantId, string name, string category, decimal sellPrice,
         decimal purchasePrice, decimal gstRate, string? hsnCode, DateTimeOffset? createdAt = null,
-        Guid? categoryId = null, IReadOnlyDictionary<string, string>? attributeValues = null)
+        Guid? categoryId = null, IReadOnlyDictionary<string, string>? attributeValues = null,
+        decimal? wholesalePrice = null, decimal? minimumSellingPrice = null)
     {
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Product name is required.", nameof(name));
         var trimmedCategory = category?.Trim() ?? string.Empty;
@@ -35,6 +38,8 @@ public class Product
             throw new DomainValidationException("invalid_product_category",
                 "Product category is required and must be 100 characters or fewer.");
         if (sellPrice < 0) throw new DomainValidationException("invalid_sell_price", "Sell price cannot be negative.");
+        if (wholesalePrice is < 0) throw new DomainValidationException("invalid_wholesale_price", "Wholesale price cannot be negative.");
+        if (minimumSellingPrice is < 0) throw new DomainValidationException("invalid_minimum_selling_price", "Minimum selling price cannot be negative.");
         if (purchasePrice < 0) throw new DomainValidationException("invalid_purchase_price", "Purchase price cannot be negative.");
         if (gstRate < 0) throw new DomainValidationException("invalid_gst_rate", "GST rate cannot be negative.");
 
@@ -46,6 +51,8 @@ public class Product
             CategoryId = categoryId,
             Category = trimmedCategory,
             SellPrice = sellPrice,
+            WholesalePrice = wholesalePrice,
+            MinimumSellingPrice = minimumSellingPrice,
             PurchasePrice = purchasePrice,
             GstRate = gstRate,
             HsnCode = hsnCode,
@@ -57,7 +64,8 @@ public class Product
     public static Product Rehydrate(
         Guid id, Guid tenantId, string name, string category, decimal sellPrice,
         decimal purchasePrice, decimal gstRate, bool isTaxable,
-        string? hsnCode, string? description, bool isActive, DateTimeOffset createdAt)
+        string? hsnCode, string? description, bool isActive, DateTimeOffset createdAt,
+        decimal? wholesalePrice = null, decimal? minimumSellingPrice = null)
     {
         return new Product
         {
@@ -66,6 +74,8 @@ public class Product
             Name = name,
             Category = category,
             SellPrice = sellPrice,
+            WholesalePrice = wholesalePrice,
+            MinimumSellingPrice = minimumSellingPrice,
             PurchasePrice = purchasePrice,
             GstRate = gstRate,
             IsTaxable = isTaxable,
@@ -81,6 +91,22 @@ public class Product
         if (sellPrice < 0 || purchasePrice < 0 || gstRate < 0)
             throw new DomainValidationException("invalid_pricing", "Prices and GST rate cannot be negative.");
         SellPrice = sellPrice; PurchasePrice = purchasePrice; GstRate = gstRate;
+    }
+
+    public void UpdatePricingTiers(decimal sellPrice, decimal? wholesalePrice, decimal? minimumSellingPrice, decimal purchasePrice, decimal gstRate)
+    {
+        if (sellPrice < 0 || purchasePrice < 0 || gstRate < 0)
+            throw new DomainValidationException("invalid_pricing", "Prices and GST rate cannot be negative.");
+        if (wholesalePrice is < 0)
+            throw new DomainValidationException("invalid_wholesale_price", "Wholesale price cannot be negative.");
+        if (minimumSellingPrice is < 0)
+            throw new DomainValidationException("invalid_minimum_selling_price", "Minimum selling price cannot be negative.");
+
+        SellPrice = sellPrice;
+        WholesalePrice = wholesalePrice;
+        MinimumSellingPrice = minimumSellingPrice;
+        PurchasePrice = purchasePrice;
+        GstRate = gstRate;
     }
 
     public void UpdateDescription(string? description)

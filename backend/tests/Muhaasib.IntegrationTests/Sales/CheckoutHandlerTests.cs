@@ -137,7 +137,7 @@ public class CheckoutHandlerTests : IAsyncLifetime
     private async Task<(MuhaasibDbContext db, CheckoutHandler handler)> CreateHandlerAsync(
         bool hasCreditOverride = false)
     {
-        var permissions = new HashSet<string> { "pos:checkout", "inventory:manage" };
+        var permissions = new HashSet<string> { "pos:checkout", "inventory:manage", "sales:discount:apply" };
         if (hasCreditOverride) permissions.Add("sales:credit:override");
 
         var scope = new TestAccessScope

@@ -14,4 +14,8 @@ public record ResolvedCartLine(
     Guid? ImeiRowId,
     decimal LineTaxable,
     decimal LineCgst,
-    decimal LineSgst);
+    decimal LineSgst,
+    Guid? ProductVariantId = null,
+    string PriceTier = "Retail",
+    decimal StandardPricePerUnit = 0m,
+    decimal? MinimumSellingPrice = null);

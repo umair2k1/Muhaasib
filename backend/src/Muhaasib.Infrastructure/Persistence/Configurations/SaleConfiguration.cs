@@ -127,6 +127,12 @@ public class SaleConfiguration : IEntityTypeConfiguration<Sale>
             .HasColumnName("operation_id")
             .HasMaxLength(128);
 
+        builder.Property(s => s.BelowMspApprovalRequestId)
+            .HasColumnName("below_msp_approval_request_id");
+
+        builder.Property(s => s.ExcessDiscountApprovalRequestId)
+            .HasColumnName("excess_discount_approval_request_id");
+
         builder.HasOne<Sale>()
             .WithMany()
             .HasForeignKey(s => s.ConvertedFromEstimateId)

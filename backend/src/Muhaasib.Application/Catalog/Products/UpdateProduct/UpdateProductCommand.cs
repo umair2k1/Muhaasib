@@ -15,7 +15,11 @@ public record UpdateProductCommand(
     string? HsnCode = null,
     bool? IsTaxable = null,
     Guid? CategoryId = null,
-    IReadOnlyDictionary<string, string?>? AttributeValues = null) : IRequest, IRequiresPermission
+    IReadOnlyDictionary<string, string?>? AttributeValues = null,
+    decimal? WholesalePrice = null,
+    decimal? MinimumSellingPrice = null,
+    bool ClearWholesalePrice = false,
+    bool ClearMinimumSellingPrice = false) : IRequest, IRequiresPermission
 {
     public string RequiredPermission => "inventory:manage";
 }

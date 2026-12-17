@@ -32,8 +32,46 @@ public class PricingResolver
             .FirstOrDefaultAsync(bi => bi.TenantId == _scope.TenantId && bi.BranchId == branchId
                 && bi.ProductId == product.Id, ct);
 
-        decimal basePrice = branchInv?.ResolveSellPrice(product.SellPrice) ?? product.SellPrice;
-        decimal pricePerUnit = line.OverridePricePerUnit ?? basePrice;
+        ProductVariant? variant;
+        if (line.ProductVariantId.HasValue)
+        {
+            variant = await _db.Set<ProductVariant>()
+                .AsNoTracking()
+                .FirstOrDefaultAsync(v => v.Id == line.ProductVariantId.Value && v.ProductId == product.Id && v.TenantId == _scope.TenantId, ct)
+                ?? throw new DomainValidationException("variant_not_found", $"Variant '{line.ProductVariantId.Value}' not found for product '{product.Name}'.");
+            if (!variant.IsActive)
+                throw new DomainValidationException("variant_inactive", $"Variant '{variant.Name}' is not active.");
+        }
+        else
+        {
+            variant = await _db.Set<ProductVariant>()
+                .AsNoTracking()
+                .Where(v => v.ProductId == product.Id && v.TenantId == _scope.TenantId && v.IsActive)
+                .OrderByDescending(v => v.IsDefault)
+                .FirstOrDefaultAsync(ct);
+        }
+
+        var priceTier = PriceTier.Normalize(line.PriceTier);
+        decimal standardPrice;
+        if (priceTier == PriceTier.Wholesale)
+        {
+            var wholesalePrice = variant?.WholesalePrice ?? product.WholesalePrice;
+            if (!wholesalePrice.HasValue)
+            {
+                throw new DomainValidationException(
+                    "wholesale_price_not_configured",
+                    $"Wholesale price is not configured for '{product.Name}'.");
+            }
+            standardPrice = wholesalePrice.Value;
+        }
+        else
+        {
+            var retailPrice = variant?.SellPrice ?? product.SellPrice;
+            standardPrice = branchInv?.ResolveSellPrice(retailPrice) ?? retailPrice;
+        }
+
+        var minimumSellingPrice = variant?.MinimumSellingPrice ?? product.MinimumSellingPrice;
+        decimal pricePerUnit = line.OverridePricePerUnit ?? standardPrice;
 
         Guid? imeiRowId = null;
         decimal? costBasis = null;
@@ -64,6 +102,10 @@ public class PricingResolver
             imeiRowId,
             tax.Taxable,
             tax.Cgst,
-            tax.Sgst);
+            tax.Sgst,
+            variant?.Id,
+            priceTier,
+            standardPrice,
+            minimumSellingPrice);
     }
 }

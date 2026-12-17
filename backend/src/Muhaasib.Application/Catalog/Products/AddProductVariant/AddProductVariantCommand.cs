@@ -10,7 +10,9 @@ public record AddProductVariantCommand(
     decimal SellPrice,
     decimal PurchasePrice,
     IReadOnlyDictionary<string, string?>? AttributeValues = null,
-    bool IsDefault = false) : IRequest<Guid>, IRequiresPermission
+    bool IsDefault = false,
+    decimal? WholesalePrice = null,
+    decimal? MinimumSellingPrice = null) : IRequest<Guid>, IRequiresPermission
 {
     public string RequiredPermission => "inventory:manage";
 }

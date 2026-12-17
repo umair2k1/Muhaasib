@@ -36,6 +36,14 @@ public class ProductConfiguration : IEntityTypeConfiguration<Product>
             .HasPrecision(18, 2)
             .IsRequired();
 
+        builder.Property(p => p.WholesalePrice)
+            .HasColumnName("wholesale_price")
+            .HasPrecision(18, 2);
+
+        builder.Property(p => p.MinimumSellingPrice)
+            .HasColumnName("minimum_selling_price")
+            .HasPrecision(18, 2);
+
         builder.Property(p => p.PurchasePrice)
             .HasColumnName("purchase_price")
             .HasPrecision(18, 2)

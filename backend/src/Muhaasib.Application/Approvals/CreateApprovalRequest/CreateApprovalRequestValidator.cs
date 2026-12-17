@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FluentValidation;
+using Muhaasib.Domain.Approvals;
 using Muhaasib.Domain.Common;
 
 namespace Muhaasib.Application.Approvals.CreateApprovalRequest;
@@ -16,6 +17,15 @@ public class CreateApprovalRequestValidator : AbstractValidator<CreateApprovalRe
         RuleFor(x => x.RequestedValue)
             .Must(BeWithinNumeric18Scale2)
             .WithMessage("RequestedValue exceeds the supported numeric(18,2) range.");
+        RuleFor(x => x.RequestedValue)
+            .NotNull()
+            .GreaterThanOrEqualTo(0m)
+            .When(x =>
+            {
+                var op = x.OperationType?.Trim();
+                return op == ApprovalOperationTypes.BelowMspSale || op == ApprovalOperationTypes.ExcessDiscount;
+            })
+            .WithMessage("RequestedValue is required and must be non-negative for BelowMspSale and ExcessDiscount approvals.");
         RuleFor(x => x.BaselineValue)
             .Must(BeWithinNumeric18Scale2)
             .WithMessage("BaselineValue exceeds the supported numeric(18,2) range.");

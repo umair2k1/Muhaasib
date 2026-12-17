@@ -302,7 +302,8 @@ public class ApprovalsControllerTests : IAsyncLifetime
         {
             operationType = ApprovalOperationTypes.ExcessDiscount,
             entityType = "Sale",
-            entityId = "INV-1"
+            entityId = "INV-1",
+            requestedValue = 100m
         });
         var noDevResp = await _client.SendAsync(noDevCreate);
         noDevResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
@@ -339,6 +340,7 @@ public class ApprovalsControllerTests : IAsyncLifetime
                 operationType = ApprovalOperationTypes.ExcessDiscount,
                 entityType = "Sale",
                 entityId = "INV-ESCAPED",
+                requestedValue = 100m,
                 metadataJson = validMetadata
             });
             var validMetaResp = await _client.SendAsync(validMetaReq);
@@ -408,7 +410,8 @@ public class ApprovalsControllerTests : IAsyncLifetime
         {
             operationType = ApprovalOperationTypes.ExcessDiscount,
             entityType = "Sale",
-            entityId = "INV-CANCEL-CONC"
+            entityId = "INV-CANCEL-CONC",
+            requestedValue = 100m
         });
         var cancelTargetResp = await _client.SendAsync(createCancelTargetReq);
         cancelTargetResp.StatusCode.Should().Be(HttpStatusCode.Created);

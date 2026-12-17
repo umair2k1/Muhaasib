@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Identity;
 using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Exceptions;
 
@@ -38,10 +39,34 @@ public class UpdateProductVariantHandler : IRequestHandler<UpdateProductVariantC
             variant.Rename(request.Name);
         }
 
-        if (request.SellPrice.HasValue || request.PurchasePrice.HasValue)
+        if (request.SellPrice.HasValue || request.PurchasePrice.HasValue
+            || request.WholesalePrice.HasValue || request.MinimumSellingPrice.HasValue
+            || request.ClearWholesalePrice || request.ClearMinimumSellingPrice)
         {
-            variant.UpdatePricing(
+            var isPriceChange = request.SellPrice.HasValue
+                || request.WholesalePrice.HasValue
+                || request.MinimumSellingPrice.HasValue
+                || request.ClearWholesalePrice
+                || request.ClearMinimumSellingPrice;
+
+            if (isPriceChange && !await UserAccessLoader.IsLiveOwnerAsync(_db, _scope.TenantId, _scope.UserId, ct))
+            {
+                throw new DomainException(
+                    "forbidden",
+                    "Only owners can directly modify variant catalogue prices. Submit a price suggestion for owner approval.");
+            }
+
+            var newWholesale = request.ClearWholesalePrice
+                ? (decimal?)null
+                : (request.WholesalePrice ?? variant.WholesalePrice);
+            var newMsp = request.ClearMinimumSellingPrice
+                ? (decimal?)null
+                : (request.MinimumSellingPrice ?? variant.MinimumSellingPrice);
+
+            variant.UpdatePricingTiers(
                 request.SellPrice ?? variant.SellPrice,
+                newWholesale,
+                newMsp,
                 request.PurchasePrice ?? variant.PurchasePrice);
         }
 

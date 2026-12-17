@@ -4,6 +4,7 @@ public static class PermissionCatalog
 {
     public const string PosCheckout = "pos:checkout";
     public const string SalesDiscountApply = "sales:discount:apply";
+    public const string SalesWholesaleApply = "sales:wholesale:apply";
     public const string SalesVoid = "sales:void";
     public const string SalesRefund = "sales:refund";
     public const string SalesCreditOverride = "sales:credit:override";
@@ -21,7 +22,7 @@ public static class PermissionCatalog
 
     public static readonly IReadOnlyList<string> All = new[]
     {
-        PosCheckout, SalesDiscountApply, SalesVoid, SalesRefund, SalesCreditOverride,
+        PosCheckout, SalesDiscountApply, SalesWholesaleApply, SalesVoid, SalesRefund, SalesCreditOverride,
         SalesReadAnyBranch, InventoryCostView, ReportsProfitView, InventoryManage,
         PurchasesManage, InventoryAdjustments, ExpensesManage, LiabilitiesManage,
         SettingsManage, UsersManage, BranchesManage

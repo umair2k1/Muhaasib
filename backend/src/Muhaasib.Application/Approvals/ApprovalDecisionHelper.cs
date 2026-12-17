@@ -1,7 +1,10 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Catalog.Products.SuggestVariantPrice;
 using Muhaasib.Application.Platform;
 using Muhaasib.Domain.Approvals;
+using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Exceptions;
 
 namespace Muhaasib.Application.Approvals;
@@ -49,7 +52,13 @@ internal static class ApprovalDecisionHelper
 
         var decidedAt = clock.UtcNow;
         if (approve)
+        {
             entity.Approve(scope.UserId, clientContext.DeviceId, decidedAt, comment);
+            if (entity.OperationType == ApprovalOperationTypes.PriceSuggestion)
+            {
+                await ApplyApprovedPriceSuggestionAsync(db, scope.TenantId, entity, audit, ct);
+            }
+        }
         else
             entity.Reject(scope.UserId, clientContext.DeviceId, decidedAt, comment);
 
@@ -87,5 +96,69 @@ internal static class ApprovalDecisionHelper
         }
 
         return await ApprovalQueryHelper.MapOneAsync(db, entity, ct);
+    }
+
+    private static async Task ApplyApprovedPriceSuggestionAsync(
+        IAppDbContext db,
+        Guid tenantId,
+        ApprovalRequest approval,
+        IAuditWriter audit,
+        CancellationToken ct)
+    {
+        if (!Guid.TryParse(approval.EntityId, out var variantId))
+        {
+            throw new DomainValidationException(
+                "invalid_approval_record",
+                "Price suggestion approval must reference a valid ProductVariant ID.");
+        }
+
+        var variant = await db.Set<ProductVariant>()
+            .FirstOrDefaultAsync(v => v.Id == variantId && v.TenantId == tenantId, ct);
+        if (variant is null)
+        {
+            throw new DomainException("variant_not_found", $"Variant '{variantId}' was not found.");
+        }
+
+        PriceSuggestionPayload? payload = null;
+        if (!string.IsNullOrWhiteSpace(approval.MetadataJson))
+        {
+            try
+            {
+                payload = JsonSerializer.Deserialize<PriceSuggestionPayload>(approval.MetadataJson);
+            }
+            catch (JsonException)
+            {
+                throw new DomainValidationException("invalid_approval_record", "Price suggestion metadata JSON is malformed.");
+            }
+        }
+
+        var newSellPrice = payload != null
+            ? (payload.SellPrice ?? variant.SellPrice)
+            : (approval.RequestedValue ?? variant.SellPrice);
+        var newWholesalePrice = payload?.WholesalePrice ?? variant.WholesalePrice;
+        var newMsp = payload?.MinimumSellingPrice ?? variant.MinimumSellingPrice;
+
+        variant.UpdatePricingTiers(newSellPrice, newWholesalePrice, newMsp, variant.PurchasePrice);
+
+        if (variant.IsDefault)
+        {
+            var product = await db.Set<Product>()
+                .FirstOrDefaultAsync(p => p.Id == variant.ProductId && p.TenantId == tenantId, ct);
+            product?.UpdatePricingTiers(newSellPrice, newWholesalePrice, newMsp, product.PurchasePrice, product.GstRate);
+        }
+
+        await audit.WriteAsync(
+            branchId: approval.BranchId,
+            action: "price_suggestion_applied",
+            entityType: "ProductVariant",
+            entityId: variant.Id.ToString(),
+            changes: new
+            {
+                ApprovalRequestId = approval.Id,
+                NewSellPrice = newSellPrice,
+                NewWholesalePrice = newWholesalePrice,
+                NewMinimumSellingPrice = newMsp
+            },
+            ct: ct);
     }
 }

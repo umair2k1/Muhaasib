@@ -70,6 +70,14 @@ public class PosSearchHandler : IRequestHandler<PosSearchQuery, IReadOnlyList<Po
 
         var inventoryRows = await inventoryQuery.ToListAsync(ct);
 
+        var defaultVariants = await _db.Set<ProductVariant>().AsNoTracking()
+            .Where(v => matchedProductIds.Contains(v.ProductId) && v.IsActive)
+            .OrderByDescending(v => v.IsDefault)
+            .ToListAsync(ct);
+        var defaultVariantByProduct = defaultVariants
+            .GroupBy(v => v.ProductId)
+            .ToDictionary(g => g.Key, g => g.First());
+
         // Group inventory by ProductId
         var inventoryByProduct = inventoryRows
             .GroupBy(bi => bi.ProductId)
@@ -110,15 +118,18 @@ public class PosSearchHandler : IRequestHandler<PosSearchQuery, IReadOnlyList<Po
                 stockStatus = "OutOfStock";
             }
 
+            defaultVariantByProduct.TryGetValue(product.Id, out var defaultVariant);
             results.Add(new PosSearchResultDto(
                 product.Id,
                 product.Name,
                 product.Category,
-                product.SellPrice,
+                defaultVariant?.SellPrice ?? product.SellPrice,
                 product.GstRate,
                 product.HsnCode,
                 stockQty,
-                stockStatus));
+                stockStatus,
+                defaultVariant?.WholesalePrice ?? product.WholesalePrice,
+                defaultVariant?.MinimumSellingPrice ?? product.MinimumSellingPrice));
         }
 
         // Order results so exact IMEI matches appear first, followed by name ordering

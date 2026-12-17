@@ -6,9 +6,9 @@ namespace Muhaasib.Domain.Tests.Identity;
 public class PermissionCatalogTests
 {
     [Fact]
-    public void All_Contains_Exactly_16_Permissions()
+    public void All_Contains_Exactly_17_Permissions()
     {
-        PermissionCatalog.All.Should().HaveCount(16);
+        PermissionCatalog.All.Should().HaveCount(17);
     }
 
     [Fact]
@@ -18,6 +18,7 @@ public class PermissionCatalogTests
         {
             "pos:checkout",
             "sales:discount:apply",
+            "sales:wholesale:apply",
             "sales:void",
             "sales:refund",
             "sales:credit:override",
@@ -38,6 +39,7 @@ public class PermissionCatalogTests
 
         PermissionCatalog.PosCheckout.Should().Be("pos:checkout");
         PermissionCatalog.SalesDiscountApply.Should().Be("sales:discount:apply");
+        PermissionCatalog.SalesWholesaleApply.Should().Be("sales:wholesale:apply");
         PermissionCatalog.SalesVoid.Should().Be("sales:void");
         PermissionCatalog.SalesRefund.Should().Be("sales:refund");
         PermissionCatalog.SalesCreditOverride.Should().Be("sales:credit:override");

@@ -14,7 +14,9 @@ public record CreateProductCommand(
     bool? IsTaxable = null,
     Guid? CategoryId = null,
     IReadOnlyDictionary<string, string?>? AttributeValues = null,
-    IReadOnlyList<ProductVariantInput>? Variants = null) : IRequest<Guid>, IRequiresPermission
+    IReadOnlyList<ProductVariantInput>? Variants = null,
+    decimal? WholesalePrice = null,
+    decimal? MinimumSellingPrice = null) : IRequest<Guid>, IRequiresPermission
 {
     public string RequiredPermission => "inventory:manage";
 }

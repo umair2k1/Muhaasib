@@ -13,4 +13,6 @@ public record PosSearchResultDto(
     decimal GstRate,
     string? HsnCode,
     int StockQty,
-    string StockStatus);
+    string StockStatus,
+    decimal? WholesalePrice = null,
+    decimal? MinimumSellingPrice = null);

@@ -8,7 +8,9 @@ public record CheckoutCartLine(
     int Qty,
     string? Imei,
     bool IsGift,
-    decimal? OverridePricePerUnit);
+    decimal? OverridePricePerUnit,
+    Guid? ProductVariantId = null,
+    string? PriceTier = null);
 
 public record CheckoutPayment(
     string PaymentMode,
@@ -21,7 +23,9 @@ public record CheckoutCommand(
     decimal InvoiceDiscount,
     string InvoiceType,
     IReadOnlyList<CheckoutPayment> Payments,
-    string? Description
+    string? Description,
+    Guid? BelowMspApprovalRequestId = null,
+    Guid? ExcessDiscountApprovalRequestId = null
 ) : IRequest<CheckoutResult>, IRequiresPermission, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => "pos:checkout";

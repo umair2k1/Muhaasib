@@ -39,6 +39,14 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
             .HasDefaultValue(true)
             .IsRequired();
 
+        builder.Property(u => u.MaxDiscountPercent)
+            .HasColumnName("max_discount_percent")
+            .HasPrecision(5, 2);
+
+        builder.Property(u => u.MaxDiscountAmount)
+            .HasColumnName("max_discount_amount")
+            .HasPrecision(18, 2);
+
         builder.Property(u => u.CreatedAt)
             .HasColumnName("created_at")
             .HasDefaultValueSql("now()")

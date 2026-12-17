@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Identity;
 using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Exceptions;
 
@@ -71,12 +72,54 @@ public class UpdateProductHandler : IRequestHandler<UpdateProductCommand>
             product.SetTaxable(request.IsTaxable.Value);
         }
 
-        if (request.SellPrice.HasValue || request.PurchasePrice.HasValue || request.GstRate.HasValue)
+        if (request.SellPrice.HasValue || request.PurchasePrice.HasValue || request.GstRate.HasValue
+            || request.WholesalePrice.HasValue || request.MinimumSellingPrice.HasValue
+            || request.ClearWholesalePrice || request.ClearMinimumSellingPrice)
         {
-            product.UpdatePricing(
+            var isPriceChange = request.SellPrice.HasValue
+                || request.WholesalePrice.HasValue
+                || request.MinimumSellingPrice.HasValue
+                || request.ClearWholesalePrice
+                || request.ClearMinimumSellingPrice;
+
+            if (isPriceChange && !await UserAccessLoader.IsLiveOwnerAsync(_db, _scope.TenantId, _scope.UserId, ct))
+            {
+                throw new DomainException(
+                    "forbidden",
+                    "Only owners can directly modify catalogue prices. Submit a price suggestion for owner approval.");
+            }
+
+            var newWholesale = request.ClearWholesalePrice
+                ? (decimal?)null
+                : (request.WholesalePrice ?? product.WholesalePrice);
+            var newMsp = request.ClearMinimumSellingPrice
+                ? (decimal?)null
+                : (request.MinimumSellingPrice ?? product.MinimumSellingPrice);
+
+            product.UpdatePricingTiers(
                 request.SellPrice ?? product.SellPrice,
+                newWholesale,
+                newMsp,
                 request.PurchasePrice ?? product.PurchasePrice,
                 request.GstRate ?? product.GstRate);
+
+            var defaultVariant = await _db.Set<ProductVariant>()
+                .FirstOrDefaultAsync(v => v.ProductId == product.Id && v.TenantId == _scope.TenantId && v.IsDefault, ct);
+            if (defaultVariant is not null)
+            {
+                var variantWholesale = request.ClearWholesalePrice
+                    ? (decimal?)null
+                    : (request.WholesalePrice ?? defaultVariant.WholesalePrice);
+                var variantMsp = request.ClearMinimumSellingPrice
+                    ? (decimal?)null
+                    : (request.MinimumSellingPrice ?? defaultVariant.MinimumSellingPrice);
+
+                defaultVariant.UpdatePricingTiers(
+                    request.SellPrice ?? defaultVariant.SellPrice,
+                    variantWholesale,
+                    variantMsp,
+                    request.PurchasePrice ?? defaultVariant.PurchasePrice);
+            }
         }
 
         if (request.Description != null)

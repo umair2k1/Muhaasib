@@ -9,7 +9,9 @@ public record ProductVariantDto(
     decimal PurchasePrice,
     IReadOnlyDictionary<string, string> AttributeValues,
     bool IsDefault,
-    bool IsActive);
+    bool IsActive,
+    decimal? WholesalePrice = null,
+    decimal? MinimumSellingPrice = null);
 
 public record ProductVariantInput(
     string Sku,
@@ -17,7 +19,9 @@ public record ProductVariantInput(
     decimal SellPrice,
     decimal PurchasePrice,
     IReadOnlyDictionary<string, string?>? AttributeValues = null,
-    bool IsDefault = false);
+    bool IsDefault = false,
+    decimal? WholesalePrice = null,
+    decimal? MinimumSellingPrice = null);
 
 public record ProductDto(
     Guid Id,
@@ -32,4 +36,6 @@ public record ProductDto(
     bool IsActive,
     Guid? CategoryId = null,
     IReadOnlyDictionary<string, string>? AttributeValues = null,
-    IReadOnlyList<ProductVariantDto>? Variants = null);
+    IReadOnlyList<ProductVariantDto>? Variants = null,
+    decimal? WholesalePrice = null,
+    decimal? MinimumSellingPrice = null);
