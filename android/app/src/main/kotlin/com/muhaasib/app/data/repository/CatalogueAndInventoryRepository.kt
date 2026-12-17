@@ -1,7 +1,12 @@
 package com.muhaasib.app.data.repository
 
+import com.muhaasib.app.api.generated.models.CreateProductCommand
 import com.muhaasib.app.api.generated.models.PosProductDetailDto
 import com.muhaasib.app.api.generated.models.PosSearchResultDto
+import com.muhaasib.app.api.generated.models.SetBranchPriceBody
+import com.muhaasib.app.api.generated.models.StockInCommand
+import com.muhaasib.app.api.generated.models.StockInResult
+import com.muhaasib.app.api.generated.models.UpdateProductBody
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.core.network.ClockProvider
@@ -19,6 +24,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import java.math.BigDecimal
+import java.time.Instant
+import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -170,6 +177,157 @@ class CatalogueAndInventoryRepository @Inject constructor(
 
     suspend fun getLivePosProduct(productId: String): AppResult<PosProductDetailDto> = withContext(ioDispatcher) {
         safeApiCall { apiProvider.posApi().posGetProduct(productId) }
+    }
+
+    suspend fun createProduct(
+        name: String,
+        category: String,
+        sellPrice: BigDecimal,
+        purchasePrice: BigDecimal,
+        gstRate: BigDecimal,
+        isTaxable: Boolean,
+        hsnCode: String?,
+        description: String?,
+        branchIdForOverride: String?,
+        branchSellPriceOverride: BigDecimal?,
+    ): AppResult<String> = withContext(ioDispatcher) {
+        val created = safeApiCall {
+            apiProvider.productsApi().productsCreate(
+                CreateProductCommand(
+                    name = name.trim(),
+                    category = category.trim(),
+                    sellPrice = sellPrice,
+                    purchasePrice = purchasePrice,
+                    gstRate = gstRate,
+                    hsnCode = hsnCode?.trim()?.ifEmpty { null },
+                    description = description?.trim()?.ifEmpty { null },
+                    isTaxable = isTaxable,
+                ),
+            )
+        }
+        val productId = when (created) {
+            is AppResult.Failure -> return@withContext created
+            is AppResult.Success -> created.value.id
+                ?: return@withContext AppResult.Failure(
+                    ApiError(code = "invalid_response", message = "Server did not return created product ID."),
+                )
+        }
+
+        if (branchIdForOverride != null && branchSellPriceOverride != null) {
+            val overrideRes = safeApiCall {
+                apiProvider.productsApi().productsSetBranchPrice(
+                    id = productId,
+                    setBranchPriceBody = SetBranchPriceBody(
+                        branchId = branchIdForOverride,
+                        sellPriceOverride = branchSellPriceOverride,
+                    ),
+                )
+            }
+            if (overrideRes is AppResult.Failure) {
+                syncProducts()
+                return@withContext overrideRes
+            }
+        }
+
+        syncProducts()
+        if (branchIdForOverride != null) {
+            syncBranchInventory(branchIdForOverride)
+        }
+        AppResult.Success(productId)
+    }
+
+    suspend fun updateProduct(
+        productId: String,
+        name: String,
+        category: String,
+        sellPrice: BigDecimal,
+        purchasePrice: BigDecimal,
+        gstRate: BigDecimal,
+        isTaxable: Boolean,
+        hsnCode: String?,
+        description: String?,
+        isActive: Boolean = true,
+        branchIdForOverride: String?,
+        branchSellPriceOverride: BigDecimal?,
+        applyBranchOverride: Boolean = false,
+    ): AppResult<Unit> = withContext(ioDispatcher) {
+        val updated = safeApiCall {
+            apiProvider.productsApi().productsUpdate(
+                id = productId,
+                updateProductBody = UpdateProductBody(
+                    name = name.trim(),
+                    category = category.trim(),
+                    sellPrice = sellPrice,
+                    purchasePrice = purchasePrice,
+                    gstRate = gstRate,
+                    hsnCode = hsnCode?.trim().orEmpty(),
+                    description = description?.trim().orEmpty(),
+                    isTaxable = isTaxable,
+                    isActive = isActive,
+                ),
+            )
+        }
+        if (updated is AppResult.Failure) {
+            return@withContext updated
+        }
+
+        if (applyBranchOverride && branchIdForOverride != null) {
+            val overrideRes = safeApiCall {
+                apiProvider.productsApi().productsSetBranchPrice(
+                    id = productId,
+                    setBranchPriceBody = SetBranchPriceBody(
+                        branchId = branchIdForOverride,
+                        sellPriceOverride = branchSellPriceOverride,
+                    ),
+                )
+            }
+            if (overrideRes is AppResult.Failure) {
+                syncProducts()
+                return@withContext overrideRes
+            }
+        }
+
+        syncProducts()
+        if (branchIdForOverride != null) {
+            syncBranchInventory(branchIdForOverride)
+        }
+        AppResult.Success(Unit)
+    }
+
+    suspend fun stockIn(
+        branchId: String,
+        productId: String,
+        qty: Int,
+        purchaseRate: BigDecimal,
+        supplierName: String?,
+        supplierPhone: String?,
+        supplierInvoiceNo: String?,
+        idempotencyKey: String,
+    ): AppResult<StockInResult> = withContext(ioDispatcher) {
+        val purchaseDate = Instant.ofEpochMilli(clock.nowEpochMs())
+            .atZone(ZoneId.systemDefault())
+            .toLocalDate()
+            .toString()
+        val result = safeApiCall {
+            apiProvider.branchScopedPurchasesApi().stockIn(
+                stockInCommand = StockInCommand(
+                    productId = productId,
+                    qty = qty,
+                    purchaseRate = purchaseRate,
+                    supplierName = supplierName?.trim()?.ifEmpty { null },
+                    supplierPhone = supplierPhone?.trim()?.ifEmpty { null },
+                    purchaseDate = purchaseDate,
+                    supplierInvoiceNo = supplierInvoiceNo?.trim()?.ifEmpty { null },
+                    idempotencyKey = idempotencyKey,
+                ),
+                idempotencyKey = idempotencyKey,
+                branchId = branchId,
+            )
+        }
+        if (result is AppResult.Success) {
+            syncBranchInventory(branchId)
+        }
+        result
     }
 
     companion object {

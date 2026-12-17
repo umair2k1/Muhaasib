@@ -31,6 +31,11 @@ public class CreateProductHandler : IRequestHandler<CreateProductCommand, Guid>
             product.UpdateDescription(request.Description);
         }
 
+        if (request.IsTaxable.HasValue)
+        {
+            product.SetTaxable(request.IsTaxable.Value);
+        }
+
         await _db.Set<Product>().AddAsync(product, ct);
         await _db.SaveChangesAsync(ct);
         return product.Id;

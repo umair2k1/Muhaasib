@@ -3073,6 +3073,43 @@
         }
       }
     },
+    "/api/products/{id}/branch-price": {
+      "patch": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "Products_SetBranchPrice",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetBranchPriceBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        }
+      }
+    },
     "/api/purchases": {
       "post": {
         "tags": [
@@ -3107,10 +3144,9 @@
           "200": {
             "description": "",
             "content": {
-              "application/octet-stream": {
+              "application/json": {
                 "schema": {
-                  "type": "string",
-                  "format": "binary"
+                  "$ref": "#/components/schemas/StockInResult"
                 }
               }
             }
@@ -7165,6 +7201,10 @@
             "type": "string",
             "nullable": true
           },
+          "isTaxable": {
+            "type": "boolean",
+            "nullable": true
+          },
           "requiredPermission": {
             "type": "string"
           }
@@ -7200,6 +7240,54 @@
           "isActive": {
             "type": "boolean",
             "nullable": true
+          },
+          "category": {
+            "type": "string",
+            "nullable": true
+          },
+          "hsnCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "isTaxable": {
+            "type": "boolean",
+            "nullable": true
+          }
+        }
+      },
+      "SetBranchPriceBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "sellPriceOverride": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          }
+        }
+      },
+      "StockInResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "purchaseId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "newStockQty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "createdImeiIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "guid"
+            }
           }
         }
       },

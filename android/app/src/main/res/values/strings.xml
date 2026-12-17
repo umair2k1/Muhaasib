@@ -107,6 +107,31 @@
     <string name="inventory_all_categories">All</string>
     <string name="inventory_provisional_warning">Cached inventory snapshot (multi-device awareness: refresh online for latest central stock).</string>
     <string name="inventory_qty_price">Qty: %1$d • Price: %2$s • GST: %3$s%%</string>
+    <string name="inventory_add_product">Add Product</string>
+    <string name="inventory_edit_product">Edit Product</string>
+    <string name="inventory_stock_in">Stock In</string>
+    <string name="inventory_stock_in_short">+ Stock</string>
+    <string name="inventory_tab_stock">Stock (%1$d)</string>
+    <string name="inventory_tab_catalogue">Catalogue (%1$d)</string>
+    <string name="inventory_no_products">No products in catalogue yet. Tap Add Product.</string>
+    <string name="inventory_product_prices">Sell: %1$s • Cost: %2$s • GST: %3$s</string>
+    <string name="inventory_field_name">Product Name *</string>
+    <string name="inventory_field_category">Category *</string>
+    <string name="inventory_field_hsn">HSN Code (optional)</string>
+    <string name="inventory_field_taxable">Taxable (GST applies)</string>
+    <string name="inventory_field_gst">GST Rate (%)</string>
+    <string name="inventory_field_purchase_price">Purchase Price *</string>
+    <string name="inventory_field_sell_price">Base Sell Price *</string>
+    <string name="inventory_field_branch_override">Branch Price Override (%1$s, optional)</string>
+    <string name="inventory_field_description">Description (optional)</string>
+    <string name="inventory_stock_in_branch">Branch / Godown *</string>
+    <string name="inventory_stock_in_product">Product *</string>
+    <string name="inventory_stock_in_qty">Quantity *</string>
+    <string name="inventory_stock_in_unit_cost">Unit Cost (Purchase Rate) *</string>
+    <string name="inventory_stock_in_supplier">Supplier Name (optional)</string>
+    <string name="inventory_stock_in_supplier_phone">Supplier Phone (optional)</string>
+    <string name="inventory_stock_in_invoice">Invoice / Reference No. (optional)</string>
+    <string name="inventory_stock_in_submit">Record Stock-In</string>
 
     <!-- Settings & Admin Devices -->
     <string name="settings_account_section">Signed-In Account</string>

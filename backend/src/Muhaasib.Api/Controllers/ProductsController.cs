@@ -5,6 +5,7 @@ using Muhaasib.Application.Catalog.Products;
 using Muhaasib.Application.Catalog.Products.CreateProduct;
 using Muhaasib.Application.Catalog.Products.GetProductById;
 using Muhaasib.Application.Catalog.Products.GetProducts;
+using Muhaasib.Application.Catalog.Products.SetBranchSellPrice;
 using Muhaasib.Application.Catalog.Products.UpdateProduct;
 
 namespace Muhaasib.Api.Controllers;
@@ -46,7 +47,18 @@ public class ProductsController : ControllerBase
             body.PurchasePrice,
             body.GstRate,
             body.Description,
-            body.IsActive), ct);
+            body.IsActive,
+            body.Category,
+            body.HsnCode,
+            body.IsTaxable), ct);
+        return NoContent();
+    }
+
+    [HttpPatch("{id:guid}/branch-price")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> SetBranchPrice(Guid id, [FromBody] SetBranchPriceBody body, CancellationToken ct)
+    {
+        await _mediator.Send(new SetBranchSellPriceCommand(id, body.BranchId, body.SellPriceOverride), ct);
         return NoContent();
     }
 }
@@ -57,4 +69,9 @@ public record UpdateProductBody(
     decimal? PurchasePrice = null,
     decimal? GstRate = null,
     string? Description = null,
-    bool? IsActive = null);
+    bool? IsActive = null,
+    string? Category = null,
+    string? HsnCode = null,
+    bool? IsTaxable = null);
+
+public record SetBranchPriceBody(Guid BranchId, decimal? SellPriceOverride = null);

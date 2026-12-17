@@ -15,6 +15,14 @@ public class UpdateProductValidator : AbstractValidator<UpdateProductCommand>
                 .NotEmpty().WithMessage("Product name cannot be empty.");
         });
 
+        When(x => x.Category != null, () =>
+        {
+            RuleFor(x => x.Category)
+                .Must(c => !string.IsNullOrWhiteSpace(c) && c.Trim().Length <= 100)
+                .WithErrorCode("invalid_product_category")
+                .WithMessage("Product category is required and must be 100 characters or fewer.");
+        });
+
         When(x => x.SellPrice.HasValue, () =>
         {
             RuleFor(x => x.SellPrice!.Value)
