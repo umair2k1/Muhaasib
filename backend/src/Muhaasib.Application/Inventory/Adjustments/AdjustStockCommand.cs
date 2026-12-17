@@ -3,7 +3,7 @@ using Muhaasib.Application.Abstractions;
 
 namespace Muhaasib.Application.Inventory.Adjustments;
 
-public record AdjustStockCommand(Guid ProductId, int QtyDelta, string Reason)
+public record AdjustStockCommand(Guid ProductId, int QtyDelta, string Reason, Guid? ProductVariantId = null)
     : IRequest<AdjustStockResult>, IHighImpactOperation, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => "inventory:adjustments";

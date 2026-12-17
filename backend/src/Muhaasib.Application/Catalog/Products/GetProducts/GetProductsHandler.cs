@@ -23,6 +23,11 @@ public class GetProductsHandler : IRequestHandler<GetProductsQuery, PagedResult<
             query = query.Where(p => p.Category == request.Category);
         }
 
+        if (request.CategoryId.HasValue)
+        {
+            query = query.Where(p => p.CategoryId == request.CategoryId.Value);
+        }
+
         if (request.IsActive.HasValue)
         {
             query = query.Where(p => p.IsActive == request.IsActive.Value);
@@ -30,8 +35,15 @@ public class GetProductsHandler : IRequestHandler<GetProductsQuery, PagedResult<
 
         if (!string.IsNullOrWhiteSpace(request.Search))
         {
-            var search = $"%{request.Search.Trim()}%";
-            query = query.Where(p => EF.Functions.Like(p.Name.ToLower(), search.ToLower()));
+            var search = $"%{request.Search.Trim().ToLowerInvariant()}%";
+            query = query.Where(p =>
+                EF.Functions.Like(p.Name.ToLower(), search)
+                || p.Variants.Any(v => v.IsActive && (EF.Functions.Like(v.Sku.ToLower(), search) || EF.Functions.Like(v.Name.ToLower(), search))));
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.AttributeKey))
+        {
+            query = _db.FilterProductsByAttribute(query, request.AttributeKey, request.AttributeValue);
         }
 
         var totalCount = await query.CountAsync(ct);
@@ -54,7 +66,23 @@ public class GetProductsHandler : IRequestHandler<GetProductsQuery, PagedResult<
                 p.IsTaxable,
                 p.HsnCode,
                 p.Description,
-                p.IsActive))
+                p.IsActive,
+                p.CategoryId,
+                p.AttributeValues,
+                p.Variants
+                    .OrderByDescending(v => v.IsDefault)
+                    .ThenBy(v => v.Name)
+                    .Select(v => new ProductVariantDto(
+                        v.Id,
+                        v.ProductId,
+                        v.Sku,
+                        v.Name,
+                        v.SellPrice,
+                        v.PurchasePrice,
+                        v.AttributeValues,
+                        v.IsDefault,
+                        v.IsActive))
+                    .ToList()))
             .ToListAsync(ct);
 
         return new PagedResult<ProductDto>(items, totalCount, page, pageSize);

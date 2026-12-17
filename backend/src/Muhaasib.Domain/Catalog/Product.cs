@@ -7,6 +7,7 @@ public class Product
     public Guid Id { get; private set; }
     public Guid TenantId { get; private set; }
     public string Name { get; private set; } = default!;
+    public Guid? CategoryId { get; private set; }
     public string Category { get; private set; } = default!;
     public decimal SellPrice { get; private set; }
     public decimal PurchasePrice { get; private set; }
@@ -14,13 +15,19 @@ public class Product
     public bool IsTaxable { get; private set; } = true;
     public string? HsnCode { get; private set; }
     public string? Description { get; private set; }
+    public Dictionary<string, string> AttributeValues { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
     public bool IsActive { get; private set; } = true;
     public DateTimeOffset CreatedAt { get; private set; }
+    public uint RowVersion { get; private set; }
+
+    private readonly List<ProductVariant> _variants = new();
+    public IReadOnlyCollection<ProductVariant> Variants => _variants.AsReadOnly();
 
     private Product() { }
 
     public static Product Create(Guid tenantId, string name, string category, decimal sellPrice,
-        decimal purchasePrice, decimal gstRate, string? hsnCode, DateTimeOffset? createdAt = null)
+        decimal purchasePrice, decimal gstRate, string? hsnCode, DateTimeOffset? createdAt = null,
+        Guid? categoryId = null, IReadOnlyDictionary<string, string>? attributeValues = null)
     {
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Product name is required.", nameof(name));
         var trimmedCategory = category?.Trim() ?? string.Empty;
@@ -36,11 +43,13 @@ public class Product
             Id = Guid.NewGuid(),
             TenantId = tenantId,
             Name = name.Trim(),
+            CategoryId = categoryId,
             Category = trimmedCategory,
             SellPrice = sellPrice,
             PurchasePrice = purchasePrice,
             GstRate = gstRate,
             HsnCode = hsnCode,
+            AttributeValues = CloneAttributes(attributeValues),
             CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow()
         };
     }
@@ -85,13 +94,31 @@ public class Product
         Name = name.Trim();
     }
 
-    public void SetCategory(string category)
+    public void SetCategory(string category, Guid? categoryId = null)
     {
         var trimmedCategory = category?.Trim() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(trimmedCategory) || trimmedCategory.Length > 100)
             throw new DomainValidationException("invalid_product_category",
                 "Product category is required and must be 100 characters or fewer.");
         Category = trimmedCategory;
+        CategoryId = categoryId;
+    }
+
+    public void SetAttributeValues(IReadOnlyDictionary<string, string>? attributeValues)
+        => AttributeValues = CloneAttributes(attributeValues);
+
+    private static Dictionary<string, string> CloneAttributes(IReadOnlyDictionary<string, string>? values)
+    {
+        var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (values == null) return dict;
+        foreach (var (k, v) in values)
+        {
+            if (!string.IsNullOrWhiteSpace(k) && !string.IsNullOrWhiteSpace(v))
+            {
+                dict[k.Trim().ToLowerInvariant()] = v.Trim();
+            }
+        }
+        return dict;
     }
 
     public void SetTaxable(bool isTaxable) => IsTaxable = isTaxable;

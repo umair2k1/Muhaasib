@@ -11,7 +11,10 @@ public record CreateProductCommand(
     decimal GstRate,
     string? HsnCode,
     string? Description = null,
-    bool? IsTaxable = null) : IRequest<Guid>, IRequiresPermission
+    bool? IsTaxable = null,
+    Guid? CategoryId = null,
+    IReadOnlyDictionary<string, string?>? AttributeValues = null,
+    IReadOnlyList<ProductVariantInput>? Variants = null) : IRequest<Guid>, IRequiresPermission
 {
     public string RequiredPermission => "inventory:manage";
 }

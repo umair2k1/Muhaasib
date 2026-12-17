@@ -5,7 +5,8 @@ namespace Muhaasib.Application.Purchasing.StockIn;
 
 public record StockInCommand(Guid ProductId, int Qty, decimal PurchaseRate,
     Guid? SupplierId, string? SupplierName, string? SupplierPhone, string? SupplierAddress,
-    DateOnly PurchaseDate, string? SupplierInvoiceNo, IReadOnlyList<string>? Imeis)
+    DateOnly PurchaseDate, string? SupplierInvoiceNo, IReadOnlyList<string>? Imeis,
+    Guid? ProductVariantId = null)
     : IRequest<StockInResult>, IRequiresPermission, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => "purchases:manage";

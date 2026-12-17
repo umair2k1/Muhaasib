@@ -1,6 +1,7 @@
 using MediatR;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Exceptions;
 
 namespace Muhaasib.Application.Catalog.Products.CreateProduct;
 
@@ -8,23 +9,44 @@ public class CreateProductHandler : IRequestHandler<CreateProductCommand, Guid>
 {
     private readonly IAppDbContext _db;
     private readonly IAccessScope _scope;
+    private readonly TimeProvider _clock;
 
-    public CreateProductHandler(IAppDbContext db, IAccessScope scope)
+    public CreateProductHandler(IAppDbContext db, IAccessScope scope, TimeProvider clock)
     {
         _db = db;
         _scope = scope;
+        _clock = clock;
     }
 
     public async Task<Guid> Handle(CreateProductCommand request, CancellationToken ct)
     {
+        var category = await CatalogAttributeHelper.ResolveCategoryAsync(
+            _db, _scope.TenantId, request.CategoryId, request.Category, ct);
+
+        var effectiveCategoryName = category?.Name ?? request.Category;
+        var now = _clock.GetUtcNow();
+
+        Dictionary<string, string> productAttrs;
+        if (request.Variants is { Count: > 0 })
+        {
+            productAttrs = CatalogAttributeHelper.ValidateAttributes(null, request.AttributeValues);
+        }
+        else
+        {
+            productAttrs = CatalogAttributeHelper.ValidateAttributes(category, request.AttributeValues);
+        }
+
         var product = Product.Create(
             _scope.TenantId,
             request.Name,
-            request.Category,
+            effectiveCategoryName,
             request.SellPrice,
             request.PurchasePrice,
             request.GstRate,
-            request.HsnCode);
+            request.HsnCode,
+            now,
+            category?.Id,
+            productAttrs);
 
         if (request.Description != null)
         {
@@ -37,6 +59,56 @@ public class CreateProductHandler : IRequestHandler<CreateProductCommand, Guid>
         }
 
         await _db.Set<Product>().AddAsync(product, ct);
+
+        var variantsToCreate = new List<ProductVariant>();
+        if (request.Variants is { Count: > 0 })
+        {
+            var seenSkus = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var hasDefault = request.Variants.Any(v => v.IsDefault);
+
+            for (var i = 0; i < request.Variants.Count; i++)
+            {
+                var v = request.Variants[i];
+                var trimmedSku = v.Sku.Trim();
+                if (!seenSkus.Add(trimmedSku))
+                {
+                    throw new DomainException("variant_sku_taken", $"Duplicate SKU '{trimmedSku}' in request.");
+                }
+
+                await CatalogAttributeHelper.EnsureSkuUniqueAsync(_db, _scope.TenantId, trimmedSku, null, ct);
+                var validatedVariantAttrs = CatalogAttributeHelper.ValidateAttributes(
+                    category, v.AttributeValues, productAttrs);
+
+                var variant = ProductVariant.Create(
+                    _scope.TenantId,
+                    product.Id,
+                    trimmedSku,
+                    v.Name,
+                    v.SellPrice,
+                    v.PurchasePrice,
+                    validatedVariantAttrs,
+                    isDefault: v.IsDefault || (!hasDefault && i == 0),
+                    createdAt: now);
+
+                variantsToCreate.Add(variant);
+            }
+        }
+        else
+        {
+            var defaultSku = $"SKU-{product.Id.ToString("N")[..8].ToUpperInvariant()}";
+            variantsToCreate.Add(ProductVariant.Create(
+                _scope.TenantId,
+                product.Id,
+                defaultSku,
+                "Default",
+                product.SellPrice,
+                product.PurchasePrice,
+                productAttrs,
+                isDefault: true,
+                createdAt: now));
+        }
+
+        await _db.Set<ProductVariant>().AddRangeAsync(variantsToCreate, ct);
         await _db.SaveChangesAsync(ct);
         return product.Id;
     }

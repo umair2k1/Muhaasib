@@ -17,25 +17,43 @@ public class GetProductByIdHandler : IRequestHandler<GetProductByIdQuery, Produc
 
     public async Task<ProductDto> Handle(GetProductByIdQuery request, CancellationToken ct)
     {
-        var product = await _db.Set<Product>()
+        var dto = await _db.Set<Product>()
             .AsNoTracking()
-            .FirstOrDefaultAsync(p => p.Id == request.Id, ct);
+            .Where(p => p.Id == request.Id)
+            .Select(p => new ProductDto(
+                p.Id,
+                p.Name,
+                p.Category,
+                p.SellPrice,
+                p.PurchasePrice,
+                p.GstRate,
+                p.IsTaxable,
+                p.HsnCode,
+                p.Description,
+                p.IsActive,
+                p.CategoryId,
+                p.AttributeValues,
+                p.Variants
+                    .OrderByDescending(v => v.IsDefault)
+                    .ThenBy(v => v.Name)
+                    .Select(v => new ProductVariantDto(
+                        v.Id,
+                        v.ProductId,
+                        v.Sku,
+                        v.Name,
+                        v.SellPrice,
+                        v.PurchasePrice,
+                        v.AttributeValues,
+                        v.IsDefault,
+                        v.IsActive))
+                    .ToList()))
+            .FirstOrDefaultAsync(ct);
 
-        if (product == null)
+        if (dto == null)
         {
             throw new DomainException("product_not_found", $"Product '{request.Id}' was not found.");
         }
 
-        return new ProductDto(
-            product.Id,
-            product.Name,
-            product.Category,
-            product.SellPrice,
-            product.PurchasePrice,
-            product.GstRate,
-            product.IsTaxable,
-            product.HsnCode,
-            product.Description,
-            product.IsActive);
+        return dto;
     }
 }

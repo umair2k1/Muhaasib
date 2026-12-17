@@ -8,4 +8,7 @@ public record GetProductsQuery(
     bool? IsActive = null,
     string? Search = null,
     int Page = 1,
-    int PageSize = 50) : IRequest<PagedResult<ProductDto>>, IReadOnlyRequest;
+    int PageSize = 50,
+    Guid? CategoryId = null,
+    string? AttributeKey = null,
+    string? AttributeValue = null) : IRequest<PagedResult<ProductDto>>, IReadOnlyRequest;

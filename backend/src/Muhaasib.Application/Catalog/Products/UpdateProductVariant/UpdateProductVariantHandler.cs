@@ -1,0 +1,83 @@
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Muhaasib.Application.Abstractions;
+using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Exceptions;
+
+namespace Muhaasib.Application.Catalog.Products.UpdateProductVariant;
+
+public class UpdateProductVariantHandler : IRequestHandler<UpdateProductVariantCommand>
+{
+    private readonly IAppDbContext _db;
+    private readonly IAccessScope _scope;
+
+    public UpdateProductVariantHandler(IAppDbContext db, IAccessScope scope)
+    {
+        _db = db;
+        _scope = scope;
+    }
+
+    public async Task Handle(UpdateProductVariantCommand request, CancellationToken ct)
+    {
+        var variant = await _db.Set<ProductVariant>()
+            .FirstOrDefaultAsync(v => v.Id == request.VariantId && v.ProductId == request.ProductId && v.TenantId == _scope.TenantId, ct);
+
+        if (variant == null)
+        {
+            throw new DomainException("variant_not_found", $"Variant '{request.VariantId}' was not found.");
+        }
+
+        if (request.Sku != null)
+        {
+            await CatalogAttributeHelper.EnsureSkuUniqueAsync(_db, _scope.TenantId, request.Sku, variant.Id, ct);
+            variant.SetSku(request.Sku);
+        }
+
+        if (request.Name != null)
+        {
+            variant.Rename(request.Name);
+        }
+
+        if (request.SellPrice.HasValue || request.PurchasePrice.HasValue)
+        {
+            variant.UpdatePricing(
+                request.SellPrice ?? variant.SellPrice,
+                request.PurchasePrice ?? variant.PurchasePrice);
+        }
+
+        if (request.AttributeValues != null)
+        {
+            var product = await _db.Set<Product>()
+                .AsNoTracking()
+                .FirstAsync(p => p.Id == request.ProductId, ct);
+            var category = await CatalogAttributeHelper.ResolveCategoryAsync(
+                _db, _scope.TenantId, product.CategoryId, product.Category, ct);
+            var validated = CatalogAttributeHelper.ValidateAttributes(
+                category, request.AttributeValues, product.AttributeValues);
+            variant.SetAttributeValues(validated);
+        }
+
+        if (request.IsDefault.HasValue)
+        {
+            if (request.IsDefault.Value)
+            {
+                var others = await _db.Set<ProductVariant>()
+                    .Where(v => v.ProductId == request.ProductId && v.Id != variant.Id && v.IsDefault)
+                    .ToListAsync(ct);
+                foreach (var other in others)
+                {
+                    other.SetDefault(false);
+                }
+            }
+            variant.SetDefault(request.IsDefault.Value);
+        }
+
+        if (request.IsActive.HasValue)
+        {
+            if (request.IsActive.Value) variant.Activate();
+            else variant.Deactivate();
+        }
+
+        await _db.SaveChangesAsync(ct);
+    }
+}

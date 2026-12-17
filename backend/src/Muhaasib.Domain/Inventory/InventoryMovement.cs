@@ -8,6 +8,7 @@ public class InventoryMovement
     public Guid TenantId { get; private set; }
     public Guid BranchId { get; private set; }
     public Guid ProductId { get; private set; }
+    public Guid? ProductVariantId { get; private set; }
     public Guid? ImeiId { get; private set; }
     public string MovementType { get; private set; } = default!;
     public int QtyDelta { get; private set; }
@@ -23,7 +24,7 @@ public class InventoryMovement
 
     public static InventoryMovement Create(Guid tenantId, Guid branchId, Guid productId, Guid? imeiId,
         string movementType, int qtyDelta, decimal unitCost, string refType, string refId, Guid? createdBy,
-        DateTimeOffset? createdAt = null, string? deviceId = null, string? operationId = null)
+        DateTimeOffset? createdAt = null, string? deviceId = null, string? operationId = null, Guid? productVariantId = null)
     {
         if (!Muhaasib.Domain.Inventory.MovementType.All.Contains(movementType))
             throw new DomainValidationException("invalid_movement_type", $"Unknown movement type '{movementType}'.");
@@ -36,6 +37,7 @@ public class InventoryMovement
             TenantId = tenantId,
             BranchId = branchId,
             ProductId = productId,
+            ProductVariantId = productVariantId,
             ImeiId = imeiId,
             MovementType = movementType,
             QtyDelta = qtyDelta,

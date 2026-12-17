@@ -9,10 +9,12 @@ namespace Muhaasib.Application.Catalog.Products.UpdateProduct;
 public class UpdateProductHandler : IRequestHandler<UpdateProductCommand>
 {
     private readonly IAppDbContext _db;
+    private readonly IAccessScope _scope;
 
-    public UpdateProductHandler(IAppDbContext db)
+    public UpdateProductHandler(IAppDbContext db, IAccessScope scope)
     {
         _db = db;
+        _scope = scope;
     }
 
     public async Task Handle(UpdateProductCommand request, CancellationToken ct)
@@ -28,9 +30,35 @@ public class UpdateProductHandler : IRequestHandler<UpdateProductCommand>
             product.Rename(request.Name);
         }
 
-        if (request.Category != null)
+        ProductCategory? resolvedCategory = null;
+        if (request.CategoryId.HasValue || request.Category != null)
         {
-            product.SetCategory(request.Category);
+            resolvedCategory = await CatalogAttributeHelper.ResolveCategoryAsync(
+                _db, _scope.TenantId, request.CategoryId, request.Category ?? product.Category, ct);
+            var effectiveCategory = resolvedCategory?.Name ?? request.Category ?? product.Category;
+            product.SetCategory(effectiveCategory, resolvedCategory?.Id ?? request.CategoryId);
+        }
+        else if (product.CategoryId.HasValue)
+        {
+            resolvedCategory = await CatalogAttributeHelper.ResolveCategoryAsync(
+                _db, _scope.TenantId, product.CategoryId, null, ct);
+        }
+
+        if (request.AttributeValues != null)
+        {
+            var validated = CatalogAttributeHelper.ValidateAttributes(resolvedCategory, request.AttributeValues);
+            product.SetAttributeValues(validated);
+        }
+        else if (request.CategoryId.HasValue && resolvedCategory != null)
+        {
+            var hasVariants = await _db.Set<ProductVariant>().AnyAsync(v => v.ProductId == product.Id, ct);
+            if (!hasVariants)
+            {
+                var revalidated = CatalogAttributeHelper.ValidateAttributes(
+                    resolvedCategory,
+                    product.AttributeValues.ToDictionary(kv => kv.Key, kv => (string?)kv.Value));
+                product.SetAttributeValues(revalidated);
+            }
         }
 
         if (request.HsnCode != null)

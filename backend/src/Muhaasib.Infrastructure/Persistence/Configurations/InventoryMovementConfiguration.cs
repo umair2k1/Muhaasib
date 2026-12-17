@@ -30,6 +30,9 @@ public class InventoryMovementConfiguration : IEntityTypeConfiguration<Inventory
             .HasColumnName("product_id")
             .IsRequired();
 
+        builder.Property(im => im.ProductVariantId)
+            .HasColumnName("product_variant_id");
+
         builder.Property(im => im.ImeiId)
             .HasColumnName("imei_id");
 

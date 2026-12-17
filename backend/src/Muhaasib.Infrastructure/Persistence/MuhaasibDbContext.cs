@@ -37,7 +37,10 @@ public class MuhaasibDbContext : DbContext, Muhaasib.Application.Abstractions.IA
     public DbSet<AuditLogEntry> AuditLogEntries => Set<AuditLogEntry>();
     public DbSet<ClientDiagnosticReport> ClientDiagnosticReports => Set<ClientDiagnosticReport>();
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
+    public DbSet<ProductCategory> ProductCategories => Set<ProductCategory>();
+    public DbSet<CategoryAttribute> CategoryAttributes => Set<CategoryAttribute>();
     public DbSet<Product> Products => Set<Product>();
+    public DbSet<ProductVariant> ProductVariants => Set<ProductVariant>();
     public DbSet<BranchInventory> BranchInventories => Set<BranchInventory>();
     public DbSet<InventoryImei> InventoryImeis => Set<InventoryImei>();
     public DbSet<InventoryMovement> InventoryMovements => Set<InventoryMovement>();
@@ -60,6 +63,25 @@ public class MuhaasibDbContext : DbContext, Muhaasib.Application.Abstractions.IA
     public DbSet<Muhaasib.Domain.FinanceOps.LiabilityPayment> LiabilityPayments => Set<Muhaasib.Domain.FinanceOps.LiabilityPayment>();
     public Task<int> ExecuteRawSqlAsync(string sql, object[] parameters, CancellationToken ct = default)
         => Database.ExecuteSqlRawAsync(sql, parameters, ct);
+
+    public IQueryable<Product> FilterProductsByAttribute(IQueryable<Product> query, string key, string? value)
+    {
+        var normalizedKey = key.Trim().ToLowerInvariant();
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            var filterJson = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string>
+            {
+                [normalizedKey] = value.Trim()
+            });
+            return query.Where(p =>
+                EF.Functions.JsonContains(p.AttributeValues, filterJson)
+                || p.Variants.Any(v => v.IsActive && EF.Functions.JsonContains(v.AttributeValues, filterJson)));
+        }
+
+        return query.Where(p =>
+            EF.Functions.JsonExists(p.AttributeValues, normalizedKey)
+            || p.Variants.Any(v => v.IsActive && EF.Functions.JsonExists(v.AttributeValues, normalizedKey)));
+    }
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

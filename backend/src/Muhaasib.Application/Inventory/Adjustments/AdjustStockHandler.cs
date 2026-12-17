@@ -41,21 +41,22 @@ public class AdjustStockHandler : IRequestHandler<AdjustStockCommand, AdjustStoc
         if (request.QtyDelta > 0)
         {
             await _stockService.IncreaseStockAsync(branchId, request.ProductId, request.QtyDelta,
-                null, MovementType.Adjustment, "Adjustment", refId, ct);
+                null, MovementType.Adjustment, "Adjustment", refId, ct, request.ProductVariantId);
         }
         else
         {
             await _stockService.ReserveAndDecrementStockAsync(branchId, request.ProductId,
-                -request.QtyDelta, MovementType.Adjustment, "Adjustment", refId, ct);
+                -request.QtyDelta, MovementType.Adjustment, "Adjustment", refId, ct, request.ProductVariantId);
         }
 
         await _audit.WriteAsync(branchId, "inventory.adjusted", "Product", request.ProductId.ToString(),
-            new { request.QtyDelta, request.Reason }, ct);
+            new { request.QtyDelta, request.Reason, request.ProductVariantId }, ct);
 
         await _db.SaveChangesAsync(ct);
 
         var newQty = await _db.Set<BranchInventory>()
-            .Where(bi => bi.TenantId == _scope.TenantId && bi.BranchId == branchId && bi.ProductId == request.ProductId)
+            .Where(bi => bi.TenantId == _scope.TenantId && bi.BranchId == branchId
+                && bi.ProductId == request.ProductId && bi.ProductVariantId == request.ProductVariantId)
             .Select(bi => bi.StockQty)
             .FirstAsync(ct);
 
