@@ -8049,6 +8049,11 @@
             "type": "array",
             "nullable": true,
             "items": {}
+          },
+          "warrantyRegistrations": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
           }
         }
       },
