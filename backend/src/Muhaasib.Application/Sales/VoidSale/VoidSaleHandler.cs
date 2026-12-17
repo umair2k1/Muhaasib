@@ -71,7 +71,7 @@ public class VoidSaleHandler : IRequestHandler<VoidSaleCommand>
         }
 
         var warrantyRegistrations = await _db.Set<WarrantyRegistration>()
-            .Where(w => w.SaleId == sale.Id)
+            .Where(w => w.SaleId == sale.Id && w.WarrantyStatus != WarrantyStatus.Voided)
             .ToListAsync(ct);
         var voidActorId = _scope is { IsAuthenticated: true } ? _scope.UserId : (Guid?)null;
         foreach (var wr in warrantyRegistrations)
