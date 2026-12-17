@@ -49,6 +49,13 @@ interface BranchScopedPosApi {
     ): Response<CheckoutResult>
 }
 
+interface BranchScopedProductsApi {
+    @retrofit2.http.GET("api/products/barcodes")
+    suspend fun productsListAllBarcodes(
+        @Header("X-Branch-Id") branchId: String,
+    ): Response<List<com.muhaasib.app.api.generated.models.ProductBarcodeDto>>
+}
+
 interface BranchScopedSalesApi {
     @POST("api/sales/{id}/payments")
     suspend fun salesRecordPayment(
@@ -204,6 +211,7 @@ class MuhaasibApiProvider @Inject constructor(
     fun devicesApi(): DevicesApi = retrofit().create(DevicesApi::class.java)
     fun branchesApi(): BranchesApi = retrofit().create(BranchesApi::class.java)
     fun productsApi(): ProductsApi = retrofit().create(ProductsApi::class.java)
+    fun branchScopedProductsApi(): BranchScopedProductsApi = retrofit().create(BranchScopedProductsApi::class.java)
     fun inventoryApi(): InventoryApi = retrofit().create(InventoryApi::class.java)
     fun posApi(expectedGeneration: Long? = null): PosApi =
         retrofitForGeneration(expectedGeneration).create(PosApi::class.java)

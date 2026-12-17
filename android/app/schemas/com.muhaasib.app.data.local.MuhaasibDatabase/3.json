@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 3,
-    "identityHash": "ff4261ef2f9bf5b4ac8f23755c3cd1c6",
+    "identityHash": "7afe7f0610a3379f7d8f7406b0ac967e",
     "entities": [
       {
         "tableName": "branches",
@@ -838,7 +838,7 @@
       },
       {
         "tableName": "cached_barcodes",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `productId` TEXT NOT NULL, `productVariantId` TEXT NOT NULL, `barcode` TEXT NOT NULL, `normalizedBarcode` TEXT NOT NULL, `barcodeType` TEXT NOT NULL, `format` TEXT NOT NULL, `isPrimary` INTEGER NOT NULL, `lastSyncedAtEpochMs` INTEGER NOT NULL, `productName` TEXT, `variantName` TEXT, `sku` TEXT, `category` TEXT, `sellPrice` TEXT, `gstRate` TEXT, `hsnCode` TEXT, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `productId` TEXT NOT NULL, `productVariantId` TEXT NOT NULL, `barcode` TEXT NOT NULL, `normalizedBarcode` TEXT NOT NULL, `barcodeType` TEXT NOT NULL, `format` TEXT NOT NULL, `isPrimary` INTEGER NOT NULL, `lastSyncedAtEpochMs` INTEGER NOT NULL, `productName` TEXT, `variantName` TEXT, `sku` TEXT, `category` TEXT, `sellPrice` TEXT, `gstRate` TEXT, `hsnCode` TEXT, `syncedBranchId` TEXT, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -935,6 +935,12 @@
             "columnName": "hsnCode",
             "affinity": "TEXT",
             "notNull": false
+          },
+          {
+            "fieldPath": "syncedBranchId",
+            "columnName": "syncedBranchId",
+            "affinity": "TEXT",
+            "notNull": false
           }
         ],
         "primaryKey": {
@@ -969,7 +975,7 @@
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'ff4261ef2f9bf5b4ac8f23755c3cd1c6')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '7afe7f0610a3379f7d8f7406b0ac967e')"
     ]
   }
 }

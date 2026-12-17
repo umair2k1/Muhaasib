@@ -61,23 +61,7 @@ internal static class SaleReturnStockHelper
             imeiRow.RestoreToStock(stockReturnBranchId);
         }
 
-        decimal? seedCostPrice = null;
         var productId = item.ProductId!.Value;
-        if (initializedProductIds.Add(productId))
-        {
-            var existingDestCost = await db.Set<BranchInventory>().AsNoTracking()
-                .Where(bi => bi.TenantId == sale.TenantId
-                          && bi.BranchId == stockReturnBranchId
-                          && bi.ProductId == productId)
-                .Select(bi => (decimal?)bi.CostPrice)
-                .FirstOrDefaultAsync(ct);
-
-            if (!existingDestCost.HasValue || existingDestCost.Value <= 0m)
-            {
-                seedCostPrice = await ResolveReturnedUnitCostAsync(db, sale, item, imeiPurchasePrice, ct);
-            }
-        }
-
         var restoreVariantId = item.ProductVariantId;
         if (restoreVariantId.HasValue)
         {
@@ -95,6 +79,25 @@ internal static class SaleReturnStockHelper
                                  && bi.ProductVariantId == null, ct);
                 if (hasProductLevelRow)
                     restoreVariantId = null;
+            }
+        }
+
+        decimal? seedCostPrice = null;
+        var shouldCheckSeedCost = restoreVariantId.HasValue
+            || initializedProductIds.Add(productId);
+        if (shouldCheckSeedCost)
+        {
+            var existingDestCost = await db.Set<BranchInventory>().AsNoTracking()
+                .Where(bi => bi.TenantId == sale.TenantId
+                          && bi.BranchId == stockReturnBranchId
+                          && bi.ProductId == productId
+                          && bi.ProductVariantId == restoreVariantId)
+                .Select(bi => (decimal?)bi.CostPrice)
+                .FirstOrDefaultAsync(ct);
+
+            if (!existingDestCost.HasValue || existingDestCost.Value <= 0m)
+            {
+                seedCostPrice = await ResolveReturnedUnitCostAsync(db, sale, item, imeiPurchasePrice, ct);
             }
         }
 
