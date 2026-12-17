@@ -31,6 +31,8 @@ public class SuggestVariantPriceValidator : AbstractValidator<SuggestVariantPric
 
         RuleFor(x => x.Reason)
             .MaximumLength(500)
+            .Must(r => !r.Contains('\0'))
+            .WithMessage("Reason cannot contain NUL characters.")
             .When(x => x.Reason != null);
 
         RuleFor(x => x)

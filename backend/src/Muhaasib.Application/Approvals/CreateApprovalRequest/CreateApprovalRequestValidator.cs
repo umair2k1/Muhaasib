@@ -20,7 +20,11 @@ public class CreateApprovalRequestValidator : AbstractValidator<CreateApprovalRe
         RuleFor(x => x.RequestedValue)
             .NotNull()
             .GreaterThanOrEqualTo(0m)
-            .When(x => x.OperationType == ApprovalOperationTypes.BelowMspSale || x.OperationType == ApprovalOperationTypes.ExcessDiscount)
+            .When(x =>
+            {
+                var op = x.OperationType?.Trim();
+                return op == ApprovalOperationTypes.BelowMspSale || op == ApprovalOperationTypes.ExcessDiscount;
+            })
             .WithMessage("RequestedValue is required and must be non-negative for BelowMspSale and ExcessDiscount approvals.");
         RuleFor(x => x.BaselineValue)
             .Must(BeWithinNumeric18Scale2)

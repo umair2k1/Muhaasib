@@ -75,7 +75,9 @@ public class GetPosProductHandler : IRequestHandler<GetPosProductQuery, PosProdu
             .OrderByDescending(v => v.IsDefault)
             .FirstOrDefaultAsync(ct);
 
-        var sellPrice = defaultVariant?.SellPrice ?? product.SellPrice;
+        var baseSellPrice = defaultVariant?.SellPrice ?? product.SellPrice;
+        var branchInv = currentBranchId.HasValue ? inventoryRows.FirstOrDefault(x => x.BranchId == currentBranchId.Value) : null;
+        var sellPrice = branchInv?.ResolveSellPrice(baseSellPrice) ?? baseSellPrice;
         var wholesalePrice = defaultVariant?.WholesalePrice ?? product.WholesalePrice;
         var minimumSellingPrice = defaultVariant?.MinimumSellingPrice ?? product.MinimumSellingPrice;
 

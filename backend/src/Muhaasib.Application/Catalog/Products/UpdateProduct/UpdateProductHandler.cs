@@ -105,11 +105,21 @@ public class UpdateProductHandler : IRequestHandler<UpdateProductCommand>
 
             var defaultVariant = await _db.Set<ProductVariant>()
                 .FirstOrDefaultAsync(v => v.ProductId == product.Id && v.TenantId == _scope.TenantId && v.IsDefault, ct);
-            defaultVariant?.UpdatePricingTiers(
-                request.SellPrice ?? defaultVariant.SellPrice,
-                newWholesale,
-                newMsp,
-                request.PurchasePrice ?? defaultVariant.PurchasePrice);
+            if (defaultVariant is not null)
+            {
+                var variantWholesale = request.ClearWholesalePrice
+                    ? (decimal?)null
+                    : (request.WholesalePrice ?? defaultVariant.WholesalePrice);
+                var variantMsp = request.ClearMinimumSellingPrice
+                    ? (decimal?)null
+                    : (request.MinimumSellingPrice ?? defaultVariant.MinimumSellingPrice);
+
+                defaultVariant.UpdatePricingTiers(
+                    request.SellPrice ?? defaultVariant.SellPrice,
+                    variantWholesale,
+                    variantMsp,
+                    request.PurchasePrice ?? defaultVariant.PurchasePrice);
+            }
         }
 
         if (request.Description != null)

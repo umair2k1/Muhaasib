@@ -342,15 +342,20 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         Guid? belowMspApprovalId = null;
         var belowMspLines = new List<ResolvedCartLine>();
         var lowestBelowMspUnitPrice = decimal.MaxValue;
-        var discountFactor = request.InvoiceDiscount > 0m && subtotal > 0m
-            ? 1m - request.InvoiceDiscount / subtotal
-            : 1m;
+        var hasInvoiceDiscount = request.InvoiceDiscount > 0m && subtotal > 0m;
 
         foreach (var line in mspLines)
         {
-            var effectiveUnitPrice = line.PricePerUnit * discountFactor;
+            var msp = line.MinimumSellingPrice!.Value;
+            var effectiveUnitPrice = hasInvoiceDiscount
+                ? (line.PricePerUnit * (subtotal - request.InvoiceDiscount)) / subtotal
+                : line.PricePerUnit;
 
-            if (line.PricePerUnit < line.MinimumSellingPrice!.Value || effectiveUnitPrice < line.MinimumSellingPrice.Value)
+            var belowBeforeDiscount = line.PricePerUnit < msp;
+            var belowAfterDiscount = hasInvoiceDiscount
+                && (line.PricePerUnit * line.Qty * (subtotal - request.InvoiceDiscount)) < (msp * line.Qty * subtotal);
+
+            if (belowBeforeDiscount || belowAfterDiscount)
             {
                 belowMspLines.Add(line);
                 var minUnit = Math.Min(line.PricePerUnit, effectiveUnitPrice);
