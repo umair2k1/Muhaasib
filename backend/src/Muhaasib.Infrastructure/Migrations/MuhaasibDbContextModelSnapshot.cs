@@ -2371,8 +2371,7 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnName("sale_item_id");
 
                     b.Property<string>("SerialNumber")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)")
+                        .HasColumnType("text")
                         .HasColumnName("serial_number");
 
                     b.Property<DateTimeOffset?>("SerialRegisteredAt")

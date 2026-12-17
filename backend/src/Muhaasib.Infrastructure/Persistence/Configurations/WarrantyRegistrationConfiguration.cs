@@ -56,8 +56,7 @@ public class WarrantyRegistrationConfiguration : IEntityTypeConfiguration<Warran
             .HasColumnName("inventory_imei_id");
 
         builder.Property(w => w.SerialNumber)
-            .HasColumnName("serial_number")
-            .HasMaxLength(100);
+            .HasColumnName("serial_number");
 
         builder.Property(w => w.SerialStatus)
             .HasColumnName("serial_status")

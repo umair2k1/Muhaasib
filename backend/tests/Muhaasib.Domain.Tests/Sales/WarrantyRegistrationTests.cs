@@ -140,4 +140,42 @@ public class WarrantyRegistrationTests
         sold.SaleId.Should().Be(SaleId);
         sold.SaleItemId.Should().Be(SaleItemId);
     }
+
+    [Fact]
+    public void SerialNumber_WithNulCharacter_IsRejected()
+    {
+        var reg = WarrantyRegistration.Create(
+            TenantId, BranchId, SaleId, SaleItemId, 1,
+            ProductId, null, CustomerId, "Ali",
+            isSerialized: true, warrantyMonths: 12, requiresSerialForWarranty: true,
+            serialNumber: null, inventoryImeiId: null,
+            actorUserId: UserId, businessDate: Today, now: Now);
+
+        var attachAct = () => reg.AttachSerial("SN\0BAD", Guid.NewGuid(), UserId, Now, Today);
+        attachAct.Should().Throw<DomainValidationException>()
+            .Where(e => e.Code == "invalid_serial_number");
+
+        var imeiAct = () => InventoryImei.CreateSold(TenantId, BranchId, ProductId, SaleId, SaleItemId, "SN\0BAD", Today, 28000m, Now);
+        imeiAct.Should().Throw<DomainValidationException>()
+            .Where(e => e.Code == "invalid_serial_number");
+    }
+
+    [Fact]
+    public void WarrantyMonths_ExceedingMax_IsRejected()
+    {
+        var product = Product.Create(TenantId, "Split AC", "Appliances", 35000m, 28000m, 18m, "8415");
+        var act = () => product.ConfigureSerializationAndWarranty(true, Product.MaxWarrantyMonths + 1, true);
+        act.Should().Throw<DomainValidationException>()
+            .Where(e => e.Code == "invalid_warranty_months");
+
+        var reg = WarrantyRegistration.Create(
+            TenantId, BranchId, SaleId, SaleItemId, 1,
+            ProductId, null, CustomerId, "Ali",
+            isSerialized: true, warrantyMonths: null, requiresSerialForWarranty: true,
+            serialNumber: "SN-1", inventoryImeiId: Guid.NewGuid(),
+            actorUserId: UserId, businessDate: Today, now: Now);
+        var act2 = () => reg.ActivateWarranty(UserId, Now, Today, WarrantyRegistration.MaxWarrantyMonths + 1);
+        act2.Should().Throw<DomainValidationException>()
+            .Where(e => e.Code == "warranty_duration_required");
+    }
 }

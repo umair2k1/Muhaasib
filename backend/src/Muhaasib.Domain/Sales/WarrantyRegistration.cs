@@ -43,6 +43,8 @@ public static class WarrantyStatus
 /// </summary>
 public class WarrantyRegistration
 {
+    public const int MaxWarrantyMonths = 1200;
+
     public Guid Id { get; private set; }
     public Guid TenantId { get; private set; }
     public Guid BranchId { get; private set; }
@@ -93,8 +95,10 @@ public class WarrantyRegistration
     {
         if (unitIndex <= 0)
             throw new DomainValidationException("invalid_unit_index", "Unit index must be positive.");
-        if (warrantyMonths is < 0)
-            throw new DomainValidationException("invalid_warranty_months", "Warranty months cannot be negative.");
+        if (warrantyMonths is < 0 or > MaxWarrantyMonths)
+            throw new DomainValidationException("invalid_warranty_months", $"Warranty months must be between 0 and {MaxWarrantyMonths}.");
+        if (serialNumber is not null && serialNumber.Contains('\0'))
+            throw new DomainValidationException("invalid_serial_number", "Serial number cannot contain NUL characters.");
 
         var normalizedSerial = string.IsNullOrWhiteSpace(serialNumber) ? null : serialNumber.Trim();
         var hasSerial = normalizedSerial is not null;
@@ -183,6 +187,8 @@ public class WarrantyRegistration
 
         if (string.IsNullOrWhiteSpace(serialNumber))
             throw new DomainValidationException("serial_number_required", "Serial number is required.");
+        if (serialNumber.Contains('\0'))
+            throw new DomainValidationException("invalid_serial_number", "Serial number cannot contain NUL characters.");
 
         if (SerialStatus == SerialRegistrationStatus.Registered)
             throw new DomainValidationException("serial_already_registered",
@@ -232,9 +238,9 @@ public class WarrantyRegistration
                 "Warranty registration is already active.");
 
         var effectiveMonths = warrantyMonthsOverride ?? WarrantyMonths;
-        if (effectiveMonths is null or <= 0)
+        if (effectiveMonths is null or <= 0 or > MaxWarrantyMonths)
             throw new DomainValidationException("warranty_duration_required",
-                "A positive warranty duration (months) is required to activate warranty.");
+                $"A warranty duration between 1 and {MaxWarrantyMonths} months is required to activate warranty.");
 
         WarrantyMonths = effectiveMonths;
         ActivateWarrantyInternal(actorUserId, now, businessDate, effectiveMonths.Value);
@@ -248,8 +254,68 @@ public class WarrantyRegistration
         LastUpdatedAt = now;
     }
 
+    public static WarrantyRegistration Rehydrate(
+        Guid id,
+        Guid tenantId,
+        Guid branchId,
+        Guid saleId,
+        Guid saleItemId,
+        int unitIndex,
+        Guid productId,
+        Guid? productVariantId,
+        Guid? customerId,
+        string? customerNameSnapshot,
+        Guid? inventoryImeiId,
+        string? serialNumber,
+        string serialStatus,
+        string warrantyStatus,
+        int? warrantyMonths,
+        bool requiresSerialForWarranty,
+        DateOnly? warrantyStartDate,
+        DateOnly? warrantyEndDate,
+        Guid? serialRegisteredByUserId,
+        DateTimeOffset? serialRegisteredAt,
+        Guid? warrantyActivatedByUserId,
+        DateTimeOffset? warrantyActivatedAt,
+        Guid? lastUpdatedByUserId,
+        DateTimeOffset lastUpdatedAt,
+        DateTimeOffset createdAt)
+    {
+        return new WarrantyRegistration
+        {
+            Id = id,
+            TenantId = tenantId,
+            BranchId = branchId,
+            SaleId = saleId,
+            SaleItemId = saleItemId,
+            UnitIndex = unitIndex,
+            ProductId = productId,
+            ProductVariantId = productVariantId,
+            CustomerId = customerId,
+            CustomerNameSnapshot = customerNameSnapshot,
+            InventoryImeiId = inventoryImeiId,
+            SerialNumber = serialNumber,
+            SerialStatus = serialStatus,
+            WarrantyStatus = warrantyStatus,
+            WarrantyMonths = warrantyMonths,
+            RequiresSerialForWarranty = requiresSerialForWarranty,
+            WarrantyStartDate = warrantyStartDate,
+            WarrantyEndDate = warrantyEndDate,
+            SerialRegisteredByUserId = serialRegisteredByUserId,
+            SerialRegisteredAt = serialRegisteredAt,
+            WarrantyActivatedByUserId = warrantyActivatedByUserId,
+            WarrantyActivatedAt = warrantyActivatedAt,
+            LastUpdatedByUserId = lastUpdatedByUserId,
+            LastUpdatedAt = lastUpdatedAt,
+            CreatedAt = createdAt
+        };
+    }
+
     private void ActivateWarrantyInternal(Guid? actorUserId, DateTimeOffset now, DateOnly businessDate, int months)
     {
+        if (months is <= 0 or > MaxWarrantyMonths)
+            throw new DomainValidationException("invalid_warranty_months",
+                $"Warranty months must be between 1 and {MaxWarrantyMonths}.");
         WarrantyStatus = Sales.WarrantyStatus.Active;
         WarrantyStartDate = businessDate;
         WarrantyEndDate = businessDate.AddMonths(months);

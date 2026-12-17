@@ -59,7 +59,7 @@ namespace Muhaasib.Infrastructure.Migrations
                     customer_id = table.Column<Guid>(type: "uuid", nullable: true),
                     customer_name_snapshot = table.Column<string>(type: "text", nullable: true),
                     inventory_imei_id = table.Column<Guid>(type: "uuid", nullable: true),
-                    serial_number = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: true),
+                    serial_number = table.Column<string>(type: "text", nullable: true),
                     serial_status = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: false),
                     warranty_status = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: false),
                     warranty_months = table.Column<int>(type: "integer", nullable: true),

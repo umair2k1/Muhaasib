@@ -26,7 +26,11 @@ public class GetWarrantyRegistrationsHandler
 
         if (request.MissingSerialsOnly)
         {
-            query = query.Where(x => x.w.SerialStatus == SerialRegistrationStatus.AwaitingRegistration);
+            query = query.Where(x =>
+                x.w.SerialStatus == SerialRegistrationStatus.AwaitingRegistration ||
+                (x.w.SerialStatus != SerialRegistrationStatus.Voided
+                    && x.w.WarrantyStatus == WarrantyStatus.PendingSerial
+                    && string.IsNullOrEmpty(x.w.SerialNumber)));
         }
         else if (!string.IsNullOrWhiteSpace(request.SerialStatus))
         {
@@ -67,6 +71,7 @@ public class GetWarrantyRegistrationsHandler
         var items = await query
             .OrderByDescending(x => x.s.SaleDate)
             .ThenBy(x => x.w.UnitIndex)
+            .ThenBy(x => x.w.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .Select(x => new WarrantyRegistrationDto(

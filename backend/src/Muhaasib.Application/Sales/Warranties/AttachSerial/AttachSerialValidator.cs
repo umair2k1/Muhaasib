@@ -9,6 +9,6 @@ public class AttachSerialValidator : AbstractValidator<AttachSerialCommand>
         RuleFor(x => x.RegistrationId).NotEmpty();
         RuleFor(x => x.SerialNumber)
             .NotEmpty().WithMessage("Serial number is required.")
-            .MaximumLength(100).WithMessage("Serial number must be 100 characters or fewer.");
+            .Must(s => s is null || !s.Contains('\0')).WithMessage("Serial number cannot contain NUL characters.");
     }
 }

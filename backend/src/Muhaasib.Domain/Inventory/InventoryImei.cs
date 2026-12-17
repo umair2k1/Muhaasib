@@ -24,6 +24,7 @@ public class InventoryImei
         string imei, DateOnly purchaseDate, decimal purchasePrice, DateTimeOffset? createdAt = null)
     {
         if (string.IsNullOrWhiteSpace(imei)) throw new DomainValidationException("imei_required", "IMEI is required.");
+        if (imei.Contains('\0')) throw new DomainValidationException("invalid_serial_number", "Serial / IMEI cannot contain NUL characters.");
         if (purchasePrice <= 0) throw new DomainValidationException("imei_invalid_purchase_price",
             "IMEI purchase price must be a positive value at stock-in time.");
         return new InventoryImei
@@ -46,6 +47,7 @@ public class InventoryImei
         decimal? purchasePrice = null, DateTimeOffset? createdAt = null)
     {
         if (string.IsNullOrWhiteSpace(imei)) throw new DomainValidationException("imei_required", "Serial / IMEI is required.");
+        if (imei.Contains('\0')) throw new DomainValidationException("invalid_serial_number", "Serial / IMEI cannot contain NUL characters.");
         if (purchasePrice is < 0) throw new DomainValidationException("imei_invalid_purchase_price",
             "Purchase price cannot be negative.");
         return new InventoryImei

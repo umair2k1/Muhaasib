@@ -273,6 +273,15 @@ public class WarrantySerialWorkflowTests : IAsyncLifetime
             Guid.NewGuid().ToString()));
         dupAttachResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
 
+        // Attaching a serial with NUL byte is rejected cleanly with 400 BadRequest
+        var nulAttachResp = await _client.SendAsync(AuthedPost(
+            $"/api/warranties/{reg2.Id}/attach-serial",
+            _managerToken,
+            "manager-dev-1",
+            new { SerialNumber = "AC\0BAD", ActivateWarranty = true },
+            Guid.NewGuid().ToString()));
+        nulAttachResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
         // Attaching a fresh serial not previously in inventory_imeis succeeds & records Sold IMEI
         var freshAttachResp = await _client.SendAsync(AuthedPost(
             $"/api/warranties/{reg2.Id}/attach-serial",

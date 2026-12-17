@@ -17,19 +17,22 @@ public class VoidSaleHandler : IRequestHandler<VoidSaleCommand>
     private readonly ICustomerLedgerService _ledgerService;
     private readonly IAuditWriter _audit;
     private readonly IBusinessClock _clock;
+    private readonly IAccessScope? _scope;
 
     public VoidSaleHandler(
         IAppDbContext db,
         IInventoryStockService stockService,
         ICustomerLedgerService ledgerService,
         IAuditWriter audit,
-        IBusinessClock clock)
+        IBusinessClock clock,
+        IAccessScope? scope = null)
     {
         _db = db;
         _stockService = stockService;
         _ledgerService = ledgerService;
         _audit = audit;
         _clock = clock;
+        _scope = scope;
     }
 
     public async Task Handle(VoidSaleCommand request, CancellationToken ct)
@@ -68,9 +71,10 @@ public class VoidSaleHandler : IRequestHandler<VoidSaleCommand>
         var warrantyRegistrations = await _db.Set<WarrantyRegistration>()
             .Where(w => w.SaleId == sale.Id)
             .ToListAsync(ct);
+        var voidActorId = _scope is { IsAuthenticated: true } ? _scope.UserId : (Guid?)null;
         foreach (var wr in warrantyRegistrations)
         {
-            wr.Void(null, now);
+            wr.Void(voidActorId, now);
         }
 
         if (sale.CustomerId is not null &&

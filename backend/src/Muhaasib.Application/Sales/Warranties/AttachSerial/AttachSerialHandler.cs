@@ -97,7 +97,9 @@ public class AttachSerialHandler : IRequestHandler<AttachSerialCommand, Warranty
         var otherPendingCount = await _db.Set<WarrantyRegistration>()
             .CountAsync(w => w.SaleItemId == registration.SaleItemId
                 && w.Id != registration.Id
-                && w.SerialStatus == SerialRegistrationStatus.AwaitingRegistration, ct);
+                && w.SerialStatus != SerialRegistrationStatus.Voided
+                && (w.SerialStatus == SerialRegistrationStatus.AwaitingRegistration
+                    || (w.RequiresSerialForWarranty && string.IsNullOrEmpty(w.SerialNumber))), ct);
 
         saleItem.AttachSerial(normalizedSerial, allUnitsRegistered: otherPendingCount == 0);
 

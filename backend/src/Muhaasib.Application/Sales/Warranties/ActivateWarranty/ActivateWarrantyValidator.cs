@@ -9,7 +9,8 @@ public class ActivateWarrantyValidator : AbstractValidator<ActivateWarrantyComma
         RuleFor(x => x.RegistrationId).NotEmpty();
         RuleFor(x => x.WarrantyMonthsOverride)
             .GreaterThan(0)
+            .LessThanOrEqualTo(Muhaasib.Domain.Sales.WarrantyRegistration.MaxWarrantyMonths)
             .When(x => x.WarrantyMonthsOverride.HasValue)
-            .WithMessage("Warranty months override must be positive.");
+            .WithMessage($"Warranty months override must be between 1 and {Muhaasib.Domain.Sales.WarrantyRegistration.MaxWarrantyMonths}.");
     }
 }

@@ -211,6 +211,34 @@ public record BackupSaleItemDto(
     string SerialStatus = "NotRequired"
 );
 
+public record BackupWarrantyRegistrationDto(
+    Guid Id,
+    Guid TenantId,
+    Guid BranchId,
+    Guid SaleId,
+    Guid SaleItemId,
+    int UnitIndex,
+    Guid ProductId,
+    Guid? ProductVariantId,
+    Guid? CustomerId,
+    string? CustomerNameSnapshot,
+    Guid? InventoryImeiId,
+    string? SerialNumber,
+    string SerialStatus,
+    string WarrantyStatus,
+    int? WarrantyMonths,
+    bool RequiresSerialForWarranty,
+    DateOnly? WarrantyStartDate,
+    DateOnly? WarrantyEndDate,
+    Guid? SerialRegisteredByUserId,
+    DateTimeOffset? SerialRegisteredAt,
+    Guid? WarrantyActivatedByUserId,
+    DateTimeOffset? WarrantyActivatedAt,
+    Guid? LastUpdatedByUserId,
+    DateTimeOffset LastUpdatedAt,
+    DateTimeOffset CreatedAt
+);
+
 public record BackupCustomerPaymentDto(
     Guid Id,
     Guid TenantId,

@@ -77,7 +77,7 @@ public class PricingResolver
         decimal pricePerUnit = line.OverridePricePerUnit ?? standardPrice;
 
         Guid? imeiRowId = null;
-        decimal? costBasis = null;
+        var resolvedCosts = new List<decimal>();
         var serialUnits = new List<ResolvedSerialUnit>();
 
         var requestedSerials = new List<string>();
@@ -99,6 +99,9 @@ public class PricingResolver
         var seenSerials = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var serial in requestedSerials)
         {
+            if (serial.Contains('\0'))
+                throw new DomainValidationException("invalid_serial_number", "Serial number cannot contain NUL characters.");
+
             if (!seenSerials.Add(serial))
                 throw new DomainValidationException("duplicate_serial_in_line",
                     $"Duplicate serial number '{serial}' on the same cart line.");
@@ -110,8 +113,13 @@ public class PricingResolver
 
             serialUnits.Add(new ResolvedSerialUnit(serial, imeiSnapshot.Id));
             imeiRowId ??= imeiSnapshot.Id;
-            costBasis ??= imeiSnapshot.PurchasePrice;
+            if (imeiSnapshot.PurchasePrice.HasValue)
+                resolvedCosts.Add(imeiSnapshot.PurchasePrice.Value);
         }
+
+        decimal? costBasis = resolvedCosts.Count > 0
+            ? Math.Round(resolvedCosts.Average(), 2, MidpointRounding.AwayFromZero)
+            : null;
 
         var tax = line.IsGift ? LineTax.Zero : TaxEngine.StandardGst(pricePerUnit * line.Qty, product.GstRate);
         var effectiveImeiDisplay = serialUnits.Count > 0

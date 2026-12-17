@@ -4,6 +4,8 @@ namespace Muhaasib.Domain.Catalog;
 
 public class Product
 {
+    public const int MaxWarrantyMonths = 1200;
+
     public Guid Id { get; private set; }
     public Guid TenantId { get; private set; }
     public string Name { get; private set; } = default!;
@@ -46,7 +48,7 @@ public class Product
         if (minimumSellingPrice is < 0) throw new DomainValidationException("invalid_minimum_selling_price", "Minimum selling price cannot be negative.");
         if (purchasePrice < 0) throw new DomainValidationException("invalid_purchase_price", "Purchase price cannot be negative.");
         if (gstRate < 0) throw new DomainValidationException("invalid_gst_rate", "GST rate cannot be negative.");
-        if (warrantyMonths is < 0) throw new DomainValidationException("invalid_warranty_months", "Warranty months cannot be negative.");
+        if (warrantyMonths is < 0 or > MaxWarrantyMonths) throw new DomainValidationException("invalid_warranty_months", $"Warranty months must be between 0 and {MaxWarrantyMonths}.");
 
         return new Product
         {
@@ -165,8 +167,8 @@ public class Product
 
     public void ConfigureSerializationAndWarranty(bool isSerialized, int? warrantyMonths, bool requiresSerialForWarranty)
     {
-        if (warrantyMonths is < 0)
-            throw new DomainValidationException("invalid_warranty_months", "Warranty months cannot be negative.");
+        if (warrantyMonths is < 0 or > MaxWarrantyMonths)
+            throw new DomainValidationException("invalid_warranty_months", $"Warranty months must be between 0 and {MaxWarrantyMonths}.");
         IsSerialized = isSerialized;
         WarrantyMonths = warrantyMonths;
         RequiresSerialForWarranty = requiresSerialForWarranty;

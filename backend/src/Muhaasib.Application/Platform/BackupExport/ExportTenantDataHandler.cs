@@ -192,6 +192,19 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             ))
             .ToArrayAsync(ct);
 
+        var warrantyRegistrations = await _db.Set<WarrantyRegistration>().IgnoreQueryFilters()
+            .Where(w => w.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(w => new BackupWarrantyRegistrationDto(
+                w.Id, w.TenantId, w.BranchId, w.SaleId, w.SaleItemId, w.UnitIndex,
+                w.ProductId, w.ProductVariantId, w.CustomerId, w.CustomerNameSnapshot,
+                w.InventoryImeiId, w.SerialNumber, w.SerialStatus, w.WarrantyStatus,
+                w.WarrantyMonths, w.RequiresSerialForWarranty, w.WarrantyStartDate, w.WarrantyEndDate,
+                w.SerialRegisteredByUserId, w.SerialRegisteredAt, w.WarrantyActivatedByUserId, w.WarrantyActivatedAt,
+                w.LastUpdatedByUserId, w.LastUpdatedAt, w.CreatedAt
+            ))
+            .ToArrayAsync(ct);
+
         var customerPayments = await _db.Set<CustomerPayment>().IgnoreQueryFilters()
             .Where(cp => cp.TenantId == tenantId)
             .AsNoTracking()
@@ -413,7 +426,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             devices.Cast<object>().ToArray(),
             clientDiagnosticReports.Cast<object>().ToArray(),
             idempotencyKeys.Cast<object>().ToArray(),
-            encryptionKeys.Cast<object>().ToArray()
+            encryptionKeys.Cast<object>().ToArray(),
+            warrantyRegistrations.Cast<object>().ToArray()
         );
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions
