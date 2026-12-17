@@ -47,10 +47,29 @@ public class PosSearchHandler : IRequestHandler<PosSearchQuery, IReadOnlyList<Po
                 .ToListAsync(ct);
         }
 
-        // 2. Name search matching products case-insensitively
-        var searchPattern = $"%{rawQuery.ToLowerInvariant()}%";
+        // 2. Exact barcode or SKU match
+        var normalizedBarcode = ProductBarcode.Normalize(rawQuery);
+        var barcodeProductIds = await _db.Set<ProductBarcode>().AsNoTracking()
+            .Where(b => b.NormalizedBarcode == normalizedBarcode)
+            .Select(b => b.ProductId)
+            .Distinct()
+            .ToListAsync(ct);
+
+        var lowerQuery = rawQuery.ToLowerInvariant();
+        var skuProductIds = await _db.Set<ProductVariant>().AsNoTracking()
+            .Where(v => v.IsActive && v.Sku.ToLower() == lowerQuery)
+            .Select(v => v.ProductId)
+            .Distinct()
+            .ToListAsync(ct);
+
+        // 3. Name search matching products case-insensitively
+        var searchPattern = $"%{lowerQuery}%";
         var productsQuery = _db.Set<Product>().AsNoTracking()
-            .Where(p => p.IsActive && (EF.Functions.Like(p.Name.ToLower(), searchPattern) || imeiProductIds.Contains(p.Id)));
+            .Where(p => p.IsActive && (
+                EF.Functions.Like(p.Name.ToLower(), searchPattern) ||
+                imeiProductIds.Contains(p.Id) ||
+                barcodeProductIds.Contains(p.Id) ||
+                skuProductIds.Contains(p.Id)));
         var matchedProducts = await productsQuery.ToListAsync(ct);
         if (matchedProducts.Count == 0)
         {
@@ -132,11 +151,12 @@ public class PosSearchHandler : IRequestHandler<PosSearchQuery, IReadOnlyList<Po
                 defaultVariant?.MinimumSellingPrice ?? product.MinimumSellingPrice));
         }
 
-        // Order results so exact IMEI matches appear first, followed by name ordering
-        if (imeiProductIds.Count > 0)
+        // Order results so exact barcode / IMEI / SKU matches appear first, followed by name ordering
+        var exactIds = imeiProductIds.Concat(barcodeProductIds).Concat(skuProductIds).ToHashSet();
+        if (exactIds.Count > 0)
         {
             results = results
-                .OrderByDescending(r => imeiProductIds.Contains(r.ProductId))
+                .OrderByDescending(r => exactIds.Contains(r.ProductId))
                 .ThenBy(r => r.Name)
                 .ToList();
         }

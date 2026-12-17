@@ -17,10 +17,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -43,16 +45,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.muhaasib.app.R
+import com.muhaasib.app.api.generated.models.PosBarcodeLookupDto
 import com.muhaasib.app.data.local.CustomerCacheEntity
 import com.muhaasib.app.data.local.PaymentVerificationStatuses
 import com.muhaasib.app.ui.components.ApiErrorBanner
+import com.muhaasib.app.ui.components.BarcodeScannerDialog
 import com.muhaasib.app.ui.components.Formatters
+import com.muhaasib.app.ui.components.HardwareScannerBroadcastEffect
 import com.muhaasib.app.ui.components.SyncFreshnessBar
 
 @Composable
@@ -75,10 +86,19 @@ fun PosScreen(
     onConfirmSaveWithOwnerReview: () -> Unit = {},
     onDismissQueueLimitPrompt: () -> Unit = {},
     onDismissOfflineReceipt: () -> Unit = {},
+    onBarcodeScanned: (String) -> Unit = {},
+    onSelectBarcodeMatch: (PosBarcodeLookupDto) -> Unit = {},
+    onDismissBarcodeMatches: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showCustomerPicker by remember { mutableStateOf(false) }
     var showNewCustomerDialog by remember { mutableStateOf(false) }
+    var showScannerDialog by remember { mutableStateOf(false) }
+
+    HardwareScannerBroadcastEffect(
+        enabled = !state.isSubmittingCheckout,
+        onBarcodeScanned = onBarcodeScanned,
+    )
 
     val paymentModes = listOf(
         "Cash" to stringResource(R.string.pos_payment_cash),
@@ -149,8 +169,37 @@ fun PosScreen(
                     placeholder = { Text(stringResource(R.string.pos_search_hint)) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     singleLine = true,
-                    modifier = Modifier.weight(1f),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
+                            if (state.searchQuery.isNotBlank()) {
+                                onBarcodeScanned(state.searchQuery)
+                            }
+                        },
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .onPreviewKeyEvent { keyEvent ->
+                            if (keyEvent.type == KeyEventType.KeyUp &&
+                                (keyEvent.key == Key.Enter || keyEvent.key == Key.NumPadEnter) &&
+                                state.searchQuery.isNotBlank()
+                            ) {
+                                onBarcodeScanned(state.searchQuery)
+                                true
+                            } else {
+                                false
+                            }
+                        },
                 )
+                IconButton(
+                    onClick = { showScannerDialog = true },
+                    enabled = !state.isSubmittingCheckout,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.QrCodeScanner,
+                        contentDescription = stringResource(R.string.pos_scan_barcode),
+                    )
+                }
                 OutlinedButton(
                     onClick = onLiveSearch,
                     enabled = state.isOnline && state.searchQuery.isNotBlank(),
@@ -283,14 +332,14 @@ fun PosScreen(
                             .heightIn(max = 160.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        items(state.cart, key = { it.productId }) { line ->
+                        items(state.cart, key = { it.lineKey }) { line ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(line.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                    Text(line.displayName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                                     Text(
                                         text = "${Formatters.currency(line.unitPrice)} × ${line.qty} = ${Formatters.currency(line.lineTotal)}",
                                         style = MaterialTheme.typography.bodySmall,
@@ -298,14 +347,14 @@ fun PosScreen(
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(
-                                        onClick = { onUpdateQty(line.productId, -1) },
+                                        onClick = { onUpdateQty(line.lineKey, -1) },
                                         enabled = !state.isSubmittingCheckout,
                                     ) {
                                         Icon(Icons.Default.Remove, contentDescription = null)
                                     }
                                     Text("${line.qty}", fontWeight = FontWeight.SemiBold)
                                     IconButton(
-                                        onClick = { onUpdateQty(line.productId, 1) },
+                                        onClick = { onUpdateQty(line.lineKey, 1) },
                                         enabled = !state.isSubmittingCheckout,
                                     ) {
                                         Icon(Icons.Default.Add, contentDescription = null)
@@ -400,6 +449,57 @@ fun PosScreen(
             }
         }
     }
+    }
+
+    if (showScannerDialog) {
+        BarcodeScannerDialog(
+            onBarcodeDetected = { code ->
+                showScannerDialog = false
+                onBarcodeScanned(code)
+            },
+            onDismiss = { showScannerDialog = false },
+        )
+    }
+
+    if (state.pendingBarcodeMatches.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = onDismissBarcodeMatches,
+            title = { Text(stringResource(R.string.barcode_select_variant_title)) },
+            text = {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 280.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(
+                        state.pendingBarcodeMatches,
+                        key = { "${it.productId}_${it.productVariantId}" },
+                    ) { match ->
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelectBarcodeMatch(match) },
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(
+                                    text = "${match.productName.orEmpty()} (${match.variantName.orEmpty()})",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = "${Formatters.currency(match.sellPrice ?: java.math.BigDecimal.ZERO)} • Stock: ${match.stockQty ?: 0}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onDismissBarcodeMatches) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
     }
 
     if (showCustomerPicker) {

@@ -56,6 +56,7 @@ public static class QueryFilters
         ApplyFilter<CategoryAttribute>(modelBuilder, scopeAccess, (ca, s) => ca.TenantId == s.TenantId);
         ApplyFilter<Product>(modelBuilder, scopeAccess, (p, s) => p.TenantId == s.TenantId);
         ApplyFilter<ProductVariant>(modelBuilder, scopeAccess, (pv, s) => pv.TenantId == s.TenantId);
+        ApplyFilter<ProductBarcode>(modelBuilder, scopeAccess, (pb, s) => pb.TenantId == s.TenantId);
         ApplyFilter<BranchInventory>(modelBuilder, scopeAccess, (bi, s) => bi.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(bi.BranchId)));
         ApplyFilter<InventoryMovement>(modelBuilder, scopeAccess, (im, s) => im.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(im.BranchId)));
         ApplyFilter<InventoryImei>(modelBuilder, scopeAccess, (ii, s) => ii.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(ii.BranchId) || ii.Status == "InTransit"));

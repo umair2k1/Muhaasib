@@ -2856,6 +2856,40 @@
         }
       }
     },
+    "/api/pos/barcode/{code}": {
+      "get": {
+        "tags": [
+          "Pos"
+        ],
+        "operationId": "Pos_ResolveBarcode",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PosBarcodeLookupDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/pos/product/{id}": {
       "get": {
         "tags": [
@@ -3458,6 +3492,287 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApprovalRequestDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/barcodes": {
+      "get": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "Products_ListAllBarcodes",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProductBarcodeDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{id}/variants/{variantId}/barcodes": {
+      "get": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "Products_ListVariantBarcodes",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "variantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 2
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProductBarcodeDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "Products_AddVariantBarcode",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "variantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddProductBarcodeBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 3
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductBarcodeDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{id}/variants/{variantId}/barcodes/generate": {
+      "post": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "Products_GenerateInternalBarcode",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "variantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateInternalBarcodeBody"
+              }
+            }
+          },
+          "x-position": 3
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductBarcodeDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{id}/variants/{variantId}/barcodes/{barcodeId}": {
+      "delete": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "Products_DeleteVariantBarcode",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "variantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 2
+          },
+          {
+            "name": "barcodeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 3
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/api/products/{id}/variants/{variantId}/barcodes/{barcodeId}/label": {
+      "get": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "Products_GetBarcodeLabel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "variantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 2
+          },
+          {
+            "name": "barcodeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 3
+          },
+          {
+            "name": "quantity",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            },
+            "x-position": 4
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
                 }
               }
             }
@@ -7423,6 +7738,70 @@
           }
         }
       },
+      "PosBarcodeLookupDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "productVariantId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "variantName": {
+            "type": "string"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "sellPrice": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "wholesalePrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "minimumSellingPrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "gstRate": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "hsnCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "stockQty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "stockStatus": {
+            "type": "string"
+          },
+          "matchedBarcode": {
+            "type": "string"
+          },
+          "barcodeType": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          }
+        }
+      },
       "PosProductDetailDto": {
         "type": "object",
         "additionalProperties": false,
@@ -8158,6 +8537,72 @@
           "reason": {
             "type": "string",
             "nullable": true
+          }
+        }
+      },
+      "ProductBarcodeDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "productId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "productVariantId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "barcode": {
+            "type": "string"
+          },
+          "barcodeType": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "isPrimary": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AddProductBarcodeBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "barcode": {
+            "type": "string"
+          },
+          "barcodeType": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string",
+            "nullable": true
+          },
+          "isPrimary": {
+            "type": "boolean"
+          }
+        }
+      },
+      "GenerateInternalBarcodeBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "type": "string",
+            "nullable": true
+          },
+          "isPrimary": {
+            "type": "boolean"
           }
         }
       },

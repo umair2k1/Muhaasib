@@ -29,6 +29,7 @@ import com.muhaasib.app.data.offline.OfflineSyncEngine
 import com.muhaasib.app.data.offline.OfflineSyncScheduler
 import com.muhaasib.app.data.offline.OutboxRepository
 import com.muhaasib.app.data.repository.AuthRepository
+import com.muhaasib.app.data.repository.BarcodeRepository
 import com.muhaasib.app.data.repository.CatalogueAndInventoryRepository
 import com.muhaasib.app.data.repository.SessionCacheCoordinator
 import com.muhaasib.app.ui.inventory.InventoryViewModel
@@ -80,6 +81,7 @@ class OfflineSyncEngineTests {
     private lateinit var syncScheduler: OfflineSyncScheduler
     private lateinit var authRepo: AuthRepository
     private lateinit var catalogueRepo: CatalogueAndInventoryRepository
+    private lateinit var barcodeRepo: BarcodeRepository
 
     @Before
     fun setUp() = runBlocking {
@@ -153,6 +155,7 @@ class OfflineSyncEngineTests {
 
         authRepo = AuthRepository(apiProvider, sessionVault, deviceProvider, db.branchDao(), db.syncMetadataDao(), db, clock, cacheCoordinator)
         catalogueRepo = CatalogueAndInventoryRepository(apiProvider, db.productDao(), db.inventoryDao(), db.syncMetadataDao(), clock, cacheCoordinator)
+        barcodeRepo = BarcodeRepository(apiProvider, db.barcodeCacheDao(), db.inventoryDao(), db.productDao(), db.syncMetadataDao(), clock, cacheCoordinator)
         outboxRepo = OutboxRepository(
             db = db,
             outboxDao = db.outboxDao(),
@@ -230,7 +233,7 @@ class OfflineSyncEngineTests {
         assertEquals(1, movements.size)
         assertEquals(-2, movements.first().qtyDelta)
 
-        val invVm = InventoryViewModel(authRepo, catalogueRepo, outboxRepo, networkMonitor)
+        val invVm = InventoryViewModel(authRepo, catalogueRepo, outboxRepo, networkMonitor, barcodeRepo)
         val invState = withTimeout(5_000) {
             invVm.uiState.first { it.provisionalDeltaByBranchProduct["branch-1" to "p1"] == -2 }
         }

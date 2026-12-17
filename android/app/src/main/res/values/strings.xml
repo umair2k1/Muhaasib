@@ -185,4 +185,21 @@
     <string name="customer_section_load_error">Could not load section: %1$s</string>
     <string name="customer_no_recent_sales">No sales recorded for this customer yet.</string>
     <string name="customer_no_ledger_entries">No ledger entries recorded yet.</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="pos_scan_barcode">Scan barcode</string>
+    <string name="barcode_scanner_title">Scan Barcode</string>
+    <string name="barcode_scanner_torch">Toggle flashlight</string>
+    <string name="barcode_scanner_hint">Point camera at a manufacturer or internal barcode</string>
+    <string name="barcode_scanner_permission_needed">Camera permission is needed to scan barcodes, or enter a barcode manually below.</string>
+    <string name="barcode_scanner_grant_permission">Grant camera permission</string>
+    <string name="barcode_manual_entry_label">Enter barcode</string>
+    <string name="barcode_use_code">Use</string>
+    <string name="barcode_select_variant_title">Select product variant</string>
+    <string name="inventory_manage_barcodes">Manage barcodes</string>
+    <string name="inventory_barcodes_title">Barcodes: %1$s</string>
+    <string name="inventory_barcodes_empty">No barcodes linked to this variant yet.</string>
+    <string name="inventory_barcode_attach">Attach</string>
+    <string name="inventory_barcode_generate_internal">Generate Internal Barcode</string>
+    <string name="inventory_barcode_print_label">Print label</string>
+    <string name="inventory_barcode_delete">Remove barcode</string>
 </resources>

@@ -402,6 +402,7 @@ class OfflineSyncEngine @Inject constructor(
                     imei = it.imei,
                     isGift = it.isGift,
                     overridePricePerUnit = it.overridePricePerUnit,
+                    productVariantId = it.productVariantId,
                 )
             },
             customerId = resolvedCustomerId,

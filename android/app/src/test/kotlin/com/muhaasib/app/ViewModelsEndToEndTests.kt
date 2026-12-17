@@ -26,6 +26,7 @@ import com.muhaasib.app.data.local.SaleCacheEntity
 import com.muhaasib.app.data.local.SaleDao
 import com.muhaasib.app.data.local.SyncMetadataDao
 import com.muhaasib.app.data.repository.AuthRepository
+import com.muhaasib.app.data.repository.BarcodeRepository
 import com.muhaasib.app.data.repository.BusinessSettingsRepository
 import com.muhaasib.app.data.repository.CatalogueAndInventoryRepository
 import com.muhaasib.app.data.repository.CustomerRepository
@@ -97,6 +98,7 @@ class ViewModelsEndToEndTests {
     private lateinit var clock: FakeClockProvider
     private lateinit var authRepo: AuthRepository
     private lateinit var catalogueRepo: CatalogueAndInventoryRepository
+    private lateinit var barcodeRepo: BarcodeRepository
     private lateinit var customerRepo: CustomerRepository
     private lateinit var salesRepo: PosAndSalesRepository
     private lateinit var deviceRepo: DeviceRepository
@@ -141,6 +143,7 @@ class ViewModelsEndToEndTests {
         }
         authRepo = AuthRepository(apiProvider, sessionVault, deviceProvider, db.branchDao(), db.syncMetadataDao(), db, clock, cacheCoordinator)
         catalogueRepo = CatalogueAndInventoryRepository(apiProvider, db.productDao(), db.inventoryDao(), db.syncMetadataDao(), clock, cacheCoordinator)
+        barcodeRepo = BarcodeRepository(apiProvider, db.barcodeCacheDao(), db.inventoryDao(), db.productDao(), db.syncMetadataDao(), clock, cacheCoordinator)
         customerRepo = CustomerRepository(apiProvider, db.customerDao(), db.syncMetadataDao(), clock, cacheCoordinator)
         salesRepo = PosAndSalesRepository(apiProvider, db.saleDao(), db.syncMetadataDao(), clock, cacheCoordinator)
         deviceRepo = DeviceRepository(apiProvider)
@@ -282,9 +285,10 @@ class ViewModelsEndToEndTests {
         """.trimIndent()
         server.enqueue(MockResponse().setResponseCode(200).setBody(cachedInvJson))
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}"""))
 
-        val vm = PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler)
+        val vm = PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler, barcodeRepo)
         val loadedState = vm.uiState.awaitState { it.cachedCatalogue.isNotEmpty() && !it.isSyncing }
         val cachedItem = loadedState.cachedCatalogue.single()
         vm.addCachedItemToCart(cachedItem)
@@ -370,7 +374,7 @@ class ViewModelsEndToEndTests {
                 """{"items":[{"productId":"p1","branchId":"shop-1","productName":"Steel Pot","category":"Cookware","stockQty":4,"costPrice":100,"effectiveSellPrice":150,"gstRate":12,"stockStatus":"LowStock"}],"totalCount":1,"page":1,"pageSize":100}""",
             ),
         )
-        val invVm = InventoryViewModel(authRepo, catalogueRepo, outboxRepo, networkMonitor)
+        val invVm = InventoryViewModel(authRepo, catalogueRepo, outboxRepo, networkMonitor, barcodeRepo)
         val invState = invVm.uiState.awaitState { it.items.isNotEmpty() && it.lastSyncedMs != null && !it.isSyncing }
         assertEquals(1, invState.items.size)
         assertEquals(clock.nowEpochMs(), invState.lastSyncedMs)
@@ -488,7 +492,7 @@ class ViewModelsEndToEndTests {
             }
         }
 
-        val vm = PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler)
+        val vm = PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler, barcodeRepo)
         val loaded = vm.uiState.awaitState { it.cachedCatalogue.isNotEmpty() && !it.isSyncing }
         val item = loaded.cachedCatalogue.single()
         vm.addCachedItemToCart(item)
@@ -772,7 +776,7 @@ class ViewModelsEndToEndTests {
             }
         }
 
-        val vm = PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler)
+        val vm = PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler, barcodeRepo)
         val item = vm.uiState.awaitState { it.cachedCatalogue.isNotEmpty() && !it.isSyncing }.cachedCatalogue.single()
         vm.addCachedItemToCart(item)
 
@@ -1260,7 +1264,7 @@ class ViewModelsEndToEndTests {
             }
         }
 
-        val vm = PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler)
+        val vm = PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler, barcodeRepo)
         val item = vm.uiState.awaitState { it.cachedCatalogue.isNotEmpty() && !it.isSyncing }.cachedCatalogue.single()
         vm.addCachedItemToCart(item)
 
@@ -1504,6 +1508,7 @@ class ViewModelsEndToEndTests {
                 override fun outboxDao() = db.outboxDao()
                 override fun provisionalInventoryDao() = db.provisionalInventoryDao()
                 override fun queueLimitCacheDao() = db.queueLimitCacheDao()
+                override fun barcodeCacheDao() = db.barcodeCacheDao()
                 override fun createOpenHelper(config: androidx.room.DatabaseConfiguration) = db.openHelper
                 override fun createInvalidationTracker() = db.invalidationTracker
                 override fun clearAllTables() = db.clearAllTables()
@@ -2427,7 +2432,7 @@ class ViewModelsEndToEndTests {
             assertFalse("Stale expired event must not notify replacement session", effectsList.any { it == "Please sign in again." })
 
             // When active shop-1 becomes inactive and writing shop-2 into session_v1 fails, PosViewModel clears displayed branch & blocks checkout
-            val posGuardVm = PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler)
+            val posGuardVm = PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler, barcodeRepo)
             posGuardVm.uiState.awaitState { it.activeBranch?.id == "shop-1" && !it.isSyncing }
             branchMode = "INACTIVE_SHOP1"
             vault.failKeyWrites = setOf("session_v1")
@@ -2475,7 +2480,7 @@ class ViewModelsEndToEndTests {
         }
 
         // 6. PosViewModel preview discount matches checkout rounding (0.005 -> 0.01) and bounded money rounding stays valid
-        val posVm = PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler)
+        val posVm = PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler, barcodeRepo)
         val item = posVm.uiState.awaitState { it.cachedCatalogue.isNotEmpty() && !it.isSyncing }.cachedCatalogue.single()
         posVm.addCachedItemToCart(item)
         posVm.onDiscountChanged("0.005")
@@ -2563,7 +2568,7 @@ class ViewModelsEndToEndTests {
             }
         }
 
-        val invVm = InventoryViewModel(authRepo, catalogueRepo, outboxRepo, networkMonitor)
+        val invVm = InventoryViewModel(authRepo, catalogueRepo, outboxRepo, networkMonitor, barcodeRepo)
         val initial = invVm.uiState.awaitState { !it.isSyncing && it.activeBranch?.id == "shop-1" }
         assertTrue(initial.canManageInventory)
         assertTrue(initial.canManagePurchases)

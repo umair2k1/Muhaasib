@@ -982,6 +982,7 @@ class NetworkAuthAndApiClientTests {
             override fun outboxDao() = db.outboxDao()
             override fun provisionalInventoryDao() = db.provisionalInventoryDao()
             override fun queueLimitCacheDao() = db.queueLimitCacheDao()
+            override fun barcodeCacheDao() = db.barcodeCacheDao()
             override fun createOpenHelper(config: androidx.room.DatabaseConfiguration) = db.openHelper
             override fun createInvalidationTracker() = db.invalidationTracker
             override fun clearAllTables() = db.clearAllTables()
@@ -1106,6 +1107,7 @@ class NetworkAuthAndApiClientTests {
             override fun outboxDao() = db.outboxDao()
             override fun provisionalInventoryDao() = db.provisionalInventoryDao()
             override fun queueLimitCacheDao() = db.queueLimitCacheDao()
+            override fun barcodeCacheDao() = db.barcodeCacheDao()
             override fun createOpenHelper(config: androidx.room.DatabaseConfiguration) = db.openHelper
             override fun createInvalidationTracker() = db.invalidationTracker
             override fun clearAllTables() = db.clearAllTables()

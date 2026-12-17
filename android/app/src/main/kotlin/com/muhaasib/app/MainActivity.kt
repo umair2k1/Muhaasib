@@ -311,6 +311,9 @@ internal fun MuhaasibRoot(
                         onConfirmSaveWithOwnerReview = vm::confirmSaveWithOwnerReview,
                         onDismissQueueLimitPrompt = vm::dismissQueueLimitPrompt,
                         onDismissOfflineReceipt = vm::dismissOfflineReceipt,
+                        onBarcodeScanned = vm::onBarcodeScanned,
+                        onSelectBarcodeMatch = vm::addBarcodeMatchToCart,
+                        onDismissBarcodeMatches = vm::dismissBarcodeMatches,
                     )
                 }
                 AppTab.CUSTOMERS -> {
@@ -357,8 +360,14 @@ internal fun MuhaasibRoot(
                 AppTab.INVENTORY -> {
                     val vm = bindings.inventoryViewModel(sessionStoreOwner)
                     val invState by vm.uiState.collectAsStateWithLifecycle()
+                    val context = androidx.compose.ui.platform.LocalContext.current
                     LaunchedEffect(vm) {
                         vm.messages.collect { snackbarHostState.showSnackbar(it) }
+                    }
+                    LaunchedEffect(vm) {
+                        vm.labelPdfEvents.collect { (jobName, bytes) ->
+                            com.muhaasib.app.ui.components.PdfPrintHelper.printPdfBytes(context, jobName, bytes)
+                        }
                     }
                     InventoryScreen(
                         state = invState,
@@ -369,6 +378,13 @@ internal fun MuhaasibRoot(
                         onRecordStockIn = vm::recordStockIn,
                         onDismissActionError = vm::dismissActionError,
                         onDismissError = vm::dismissError,
+                        onOpenBarcodeManager = vm::openBarcodeManager,
+                        onSelectBarcodeVariant = vm::selectBarcodeVariant,
+                        onAddVariantBarcode = vm::addVariantBarcode,
+                        onGenerateInternalBarcode = vm::generateInternalBarcode,
+                        onDeleteVariantBarcode = vm::deleteVariantBarcode,
+                        onPrintBarcodeLabel = vm::printBarcodeLabel,
+                        onCloseBarcodeManager = vm::closeBarcodeManager,
                     )
                 }
                 AppTab.SETTINGS -> {

@@ -184,3 +184,22 @@ data class QueueLimitCacheEntity(
     val syncedAtEpochMs: Long,
 )
 
+@Entity(
+    tableName = "cached_barcodes",
+    indices = [
+        Index(value = ["normalizedBarcode"]),
+        Index(value = ["productVariantId"]),
+    ],
+)
+data class BarcodeCacheEntity(
+    @PrimaryKey val id: String,
+    val productId: String,
+    val productVariantId: String,
+    val barcode: String,
+    val normalizedBarcode: String,
+    val barcodeType: String,
+    val format: String,
+    val isPrimary: Boolean,
+    val lastSyncedAtEpochMs: Long,
+)
+

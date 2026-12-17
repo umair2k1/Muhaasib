@@ -14,6 +14,7 @@ data class OfflineCheckoutLinePayload(
     val imei: String? = null,
     val isGift: Boolean = false,
     @Contextual val overridePricePerUnit: BigDecimal? = null,
+    val productVariantId: String? = null,
 )
 
 @Serializable

@@ -23,8 +23,9 @@ import java.util.Arrays
         OutboxOperationEntity::class,
         ProvisionalInventoryMovementEntity::class,
         QueueLimitCacheEntity::class,
+        BarcodeCacheEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -38,6 +39,7 @@ abstract class MuhaasibDatabase : RoomDatabase() {
     abstract fun outboxDao(): OutboxDao
     abstract fun provisionalInventoryDao(): ProvisionalInventoryDao
     abstract fun queueLimitCacheDao(): QueueLimitCacheDao
+    abstract fun barcodeCacheDao(): BarcodeCacheDao
 
     open suspend fun clearAllCachedData() {
         withTransaction {
@@ -50,6 +52,7 @@ abstract class MuhaasibDatabase : RoomDatabase() {
             outboxDao().clearAll()
             provisionalInventoryDao().clearAll()
             queueLimitCacheDao().clearAll()
+            barcodeCacheDao().deleteAll()
         }
     }
 
@@ -137,6 +140,29 @@ abstract class MuhaasibDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `cached_barcodes` (
+                        `id` TEXT NOT NULL,
+                        `productId` TEXT NOT NULL,
+                        `productVariantId` TEXT NOT NULL,
+                        `barcode` TEXT NOT NULL,
+                        `normalizedBarcode` TEXT NOT NULL,
+                        `barcodeType` TEXT NOT NULL,
+                        `format` TEXT NOT NULL,
+                        `isPrimary` INTEGER NOT NULL,
+                        `lastSyncedAtEpochMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_cached_barcodes_normalizedBarcode` ON `cached_barcodes` (`normalizedBarcode`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_cached_barcodes_productVariantId` ON `cached_barcodes` (`productVariantId`)")
+            }
+        }
+
         fun createEncrypted(
             context: Context,
             databaseKeyManager: DatabaseKeyManager,
@@ -159,7 +185,7 @@ abstract class MuhaasibDatabase : RoomDatabase() {
                 val factory = createSqlCipherFactory(dek)
                 return Room.databaseBuilder(context, MuhaasibDatabase::class.java, dbName)
                     .openHelperFactory(factory)
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
             } finally {
                 Arrays.fill(dek, 0.toByte())
