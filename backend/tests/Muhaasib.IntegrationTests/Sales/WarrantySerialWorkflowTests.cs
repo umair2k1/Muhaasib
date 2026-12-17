@@ -6,6 +6,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Sales.Checkout;
 using Muhaasib.Application.Sales.GetSaleById;
@@ -284,6 +285,16 @@ public class WarrantySerialWorkflowTests : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
+        await using var conn = new NpgsqlConnection(_fixture.OwnerConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = @"
+            SELECT public.delete_tenant_data_for_restore(@t);
+            DELETE FROM public.audit_logs WHERE tenant_id = @t;
+            DELETE FROM public.idempotency_keys WHERE tenant_id = @t;
+            DELETE FROM public.tenants WHERE id = @t;";
+        cmd.Parameters.AddWithValue("t", _tenantId);
+        await cmd.ExecuteNonQueryAsync();
         _client.Dispose();
         await _factory.DisposeAsync();
     }

@@ -178,7 +178,7 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
                 }
             }
 
-            if (item.ProductId.HasValue && (isSerialized || warrantyMonths is > 0 || hasImei))
+            if (item.ProductId.HasValue && (isSerialized || warrantyMonths is > 0))
             {
                 for (var unitIdx = 0; unitIdx < item.Qty; unitIdx++)
                 {

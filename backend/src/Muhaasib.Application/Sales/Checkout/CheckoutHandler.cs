@@ -258,7 +258,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
                     await _stockService.SellImeiAsync(unit.ImeiRowId, sale.Id, item.Id, ct);
                 }
 
-                if (line.IsSerialized || line.WarrantyMonths is > 0 || serialUnits.Count > 0)
+                if (line.IsSerialized || line.WarrantyMonths is > 0)
                 {
                     for (var unitIdx = 0; unitIdx < line.Qty; unitIdx++)
                     {
