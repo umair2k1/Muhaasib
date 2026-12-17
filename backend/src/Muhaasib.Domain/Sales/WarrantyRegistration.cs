@@ -281,6 +281,12 @@ public class WarrantyRegistration
         DateTimeOffset lastUpdatedAt,
         DateTimeOffset createdAt)
     {
+        if (serialNumber is not null && serialNumber.Contains('\0'))
+            throw new DomainValidationException("invalid_serial_number", "Serial number cannot contain NUL characters.");
+        if (warrantyStatus == Sales.WarrantyStatus.Active && requiresSerialForWarranty && string.IsNullOrWhiteSpace(serialNumber))
+            throw new DomainValidationException("serial_required_for_warranty",
+                "Warranty registration cannot be active without a required serial number.");
+
         return new WarrantyRegistration
         {
             Id = id,

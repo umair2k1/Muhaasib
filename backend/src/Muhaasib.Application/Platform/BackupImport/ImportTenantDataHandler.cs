@@ -307,6 +307,20 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         var importedRoleIds = roleDtos.Select(r => r.Id).ToHashSet();
         var importedUserIds = userDtos.Select(u => u.Id).ToHashSet();
         var importedLocationTypeIds = locationTypeDtos.Select(lt => lt.Id).ToHashSet();
+        var importedSaleItemIds = saleItemDtos.Select(si => si.Id).ToHashSet();
+        var importedCustomerIds = customerDtos.Select(c => c.Id).ToHashSet();
+        var importedImeiIds = imeiDtos.Select(i => i.Id).ToHashSet();
+
+        if (warrantyRegDtos.Any(w =>
+                !importedBranchIds.Contains(w.BranchId)
+                || !snapshotIds.Sales.Contains(w.SaleId)
+                || !importedSaleItemIds.Contains(w.SaleItemId)
+                || !snapshotIds.Products.Contains(w.ProductId)
+                || (w.CustomerId.HasValue && !importedCustomerIds.Contains(w.CustomerId.Value))
+                || (w.InventoryImeiId.HasValue && !importedImeiIds.Contains(w.InventoryImeiId.Value))))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Warranty registration references a record outside the restored tenant.");
+        }
 
         if ((request.Backup.LocationTypes is not null && branchDtos.Any(b => b.LocationTypeId.HasValue && !importedLocationTypeIds.Contains(b.LocationTypeId.Value)))
             || settingDtos.Any(s => s.BranchId.HasValue && !importedBranchIds.Contains(s.BranchId.Value))

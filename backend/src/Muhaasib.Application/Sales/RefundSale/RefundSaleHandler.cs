@@ -73,6 +73,15 @@ public class RefundSaleHandler : IRequestHandler<RefundSaleCommand>
 
         foreach (var item in stockLines)
         {
+            if (item.SerialStatus == SerialRegistrationStatus.Voided)
+            {
+                throw new DomainValidationException("sale_item_already_refunded",
+                    $"Sale item '{item.ItemName}' has already been refunded or voided.");
+            }
+        }
+
+        foreach (var item in stockLines)
+        {
             await SaleReturnStockHelper.RestoreItemStockAsync(
                 _db,
                 _stockService,
