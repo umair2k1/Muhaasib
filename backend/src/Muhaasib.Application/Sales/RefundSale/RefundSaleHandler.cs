@@ -71,7 +71,7 @@ public class RefundSaleHandler : IRequestHandler<RefundSaleCommand>
         var refundActorId = _scope is { IsAuthenticated: true } ? _scope.UserId : (Guid?)null;
         var initializedProductIds = new HashSet<Guid>();
 
-        foreach (var item in stockLines)
+        foreach (var item in linesToRefund)
         {
             if (item.SerialStatus == SerialRegistrationStatus.Voided)
             {
@@ -92,6 +92,10 @@ public class RefundSaleHandler : IRequestHandler<RefundSaleCommand>
                 "SaleRefund",
                 initializedProductIds,
                 ct);
+        }
+
+        foreach (var item in linesToRefund)
+        {
             item.MarkSerialVoided();
         }
 
@@ -111,7 +115,7 @@ public class RefundSaleHandler : IRequestHandler<RefundSaleCommand>
         // Only transition Status to Refunded if all lines or whole sale are refunded.
         // A partial refund leaves the overall sale Active per requirements and DDL constraints.
         var isWholeSaleRefund = request.SaleItemIds is null
-            || sale.Items.All(i => !i.ProductId.HasValue || i.SerialStatus == SerialRegistrationStatus.Voided);
+            || sale.Items.All(i => i.SerialStatus == SerialRegistrationStatus.Voided);
         if (isWholeSaleRefund)
         {
             sale.MarkRefunded();

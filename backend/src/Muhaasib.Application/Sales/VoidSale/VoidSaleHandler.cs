@@ -44,7 +44,9 @@ public class VoidSaleHandler : IRequestHandler<VoidSaleCommand>
 
         sale.MarkVoided(); // throws if not currently Active (guards double-void)
 
-        var stockLines = sale.Items.Where(i => i.ProductId.HasValue).ToList();
+        var stockLines = sale.Items
+            .Where(i => i.ProductId.HasValue && i.SerialStatus != SerialRegistrationStatus.Voided)
+            .ToList();
         var stockReturnBranchId = await SaleReturnStockHelper.ResolveAndValidateReturnBranchAsync(
             _db, sale, request.ReturnBranchId, stockLines.Count > 0, ct);
 
