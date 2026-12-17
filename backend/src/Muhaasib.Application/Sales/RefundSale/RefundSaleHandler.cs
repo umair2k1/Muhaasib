@@ -54,7 +54,7 @@ public class RefundSaleHandler : IRequestHandler<RefundSaleCommand>
         }
 
         var linesToRefund = request.SaleItemIds is null
-            ? sale.Items.ToList()
+            ? sale.Items.Where(i => i.SerialStatus != SerialRegistrationStatus.Voided).ToList()
             : sale.Items.Where(i => request.SaleItemIds.Contains(i.Id)).ToList();
 
         if (linesToRefund.Count == 0)
@@ -110,7 +110,8 @@ public class RefundSaleHandler : IRequestHandler<RefundSaleCommand>
 
         // Only transition Status to Refunded if all lines or whole sale are refunded.
         // A partial refund leaves the overall sale Active per requirements and DDL constraints.
-        var isWholeSaleRefund = request.SaleItemIds is null || linesToRefund.Count == sale.Items.Count;
+        var isWholeSaleRefund = request.SaleItemIds is null
+            || sale.Items.All(i => !i.ProductId.HasValue || i.SerialStatus == SerialRegistrationStatus.Voided);
         if (isWholeSaleRefund)
         {
             sale.MarkRefunded();
