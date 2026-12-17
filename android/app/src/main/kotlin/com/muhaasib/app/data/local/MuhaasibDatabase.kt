@@ -5,7 +5,9 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
 import androidx.room.withTransaction
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.muhaasib.app.core.security.DatabaseKeyManager
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import java.util.Arrays
@@ -18,8 +20,11 @@ import java.util.Arrays
         CustomerCacheEntity::class,
         SaleCacheEntity::class,
         SyncMetadataEntity::class,
+        OutboxOperationEntity::class,
+        ProvisionalInventoryMovementEntity::class,
+        QueueLimitCacheEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -30,6 +35,9 @@ abstract class MuhaasibDatabase : RoomDatabase() {
     abstract fun customerDao(): CustomerDao
     abstract fun saleDao(): SaleDao
     abstract fun syncMetadataDao(): SyncMetadataDao
+    abstract fun outboxDao(): OutboxDao
+    abstract fun provisionalInventoryDao(): ProvisionalInventoryDao
+    abstract fun queueLimitCacheDao(): QueueLimitCacheDao
 
     open suspend fun clearAllCachedData() {
         withTransaction {
@@ -39,11 +47,95 @@ abstract class MuhaasibDatabase : RoomDatabase() {
             customerDao().deleteAll()
             saleDao().deleteAll()
             syncMetadataDao().clearAll()
+            outboxDao().clearAll()
+            provisionalInventoryDao().clearAll()
+            queueLimitCacheDao().clearAll()
         }
     }
 
     companion object {
         private const val DB_NAME = "muhaasib_cache_v1.db"
+
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `outbox_operations` (
+                        `operationId` TEXT NOT NULL,
+                        `operationType` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `branchId` TEXT,
+                        `customerId` TEXT,
+                        `userId` TEXT,
+                        `deviceId` TEXT,
+                        `title` TEXT NOT NULL,
+                        `summary` TEXT,
+                        `amount` TEXT,
+                        `paymentMode` TEXT,
+                        `paymentVerificationStatus` TEXT,
+                        `payloadJson` TEXT NOT NULL,
+                        `dependencyOperationId` TEXT,
+                        `createdAtEpochMs` INTEGER NOT NULL,
+                        `updatedAtEpochMs` INTEGER NOT NULL,
+                        `lastAttemptAtEpochMs` INTEGER,
+                        `nextAttemptAtEpochMs` INTEGER,
+                        `retryCount` INTEGER NOT NULL,
+                        `lastErrorCode` TEXT,
+                        `lastErrorMessage` TEXT,
+                        `conflictReasonCode` TEXT,
+                        `needsOwnerReview` INTEGER NOT NULL,
+                        `approvalRequestId` TEXT,
+                        `approvalRequestedAtEpochMs` INTEGER,
+                        `approvalStatus` TEXT,
+                        `serverEntityId` TEXT,
+                        `serverReference` TEXT,
+                        `syncedAtEpochMs` INTEGER,
+                        `offlineSinceEpochMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`operationId`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_outbox_operations_status` ON `outbox_operations` (`status`)")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_outbox_operations_createdAtEpochMs` ON `outbox_operations` (`createdAtEpochMs`)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_outbox_operations_branchId_status` ON `outbox_operations` (`branchId`, `status`)",
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `provisional_inventory_movements` (
+                        `operationId` TEXT NOT NULL,
+                        `branchId` TEXT NOT NULL,
+                        `productId` TEXT NOT NULL,
+                        `productName` TEXT NOT NULL,
+                        `qtyDelta` INTEGER NOT NULL,
+                        `createdAtEpochMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`operationId`, `productId`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_provisional_inventory_movements_branchId_productId` ON `provisional_inventory_movements` (`branchId`, `productId`)",
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `cached_offline_queue_limits` (
+                        `scopeKey` TEXT NOT NULL,
+                        `effectiveScope` TEXT,
+                        `maxPendingValue` TEXT,
+                        `maxPendingCount` INTEGER,
+                        `maxOfflineDurationMinutes` INTEGER,
+                        `warningPercent` INTEGER,
+                        `syncedAtEpochMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`scopeKey`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
 
         fun createEncrypted(
             context: Context,
@@ -67,7 +159,7 @@ abstract class MuhaasibDatabase : RoomDatabase() {
                 val factory = createSqlCipherFactory(dek)
                 return Room.databaseBuilder(context, MuhaasibDatabase::class.java, dbName)
                     .openHelperFactory(factory)
-                    .fallbackToDestructiveMigration()
+                    .addMigrations(MIGRATION_1_2)
                     .build()
             } finally {
                 Arrays.fill(dek, 0.toByte())

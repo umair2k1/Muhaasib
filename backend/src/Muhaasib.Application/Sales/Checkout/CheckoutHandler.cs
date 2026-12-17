@@ -5,6 +5,7 @@ using Muhaasib.Application.Customers;
 using Muhaasib.Application.Inventory;
 using Muhaasib.Application.Platform;
 using Muhaasib.Application.Tenancy.LocationTypes;
+using Muhaasib.Domain.Approvals;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Sales;
@@ -119,8 +120,76 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
         var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext) ?? request.IdempotencyKey;
 
-        var placeholderInvoice = Guid.NewGuid().ToString("N");
         var isTaxInvoice = string.IsNullOrWhiteSpace(request.InvoiceType) || request.InvoiceType.Equals(InvoiceType.TaxInvoice, StringComparison.OrdinalIgnoreCase);
+
+        // Offline duplicate detection (req §17.6): same customer + same product from a different device
+        // in the same shop within a conservative recent window requires explicit owner resolution.
+        // Nothing is auto-merged or deleted; an approved OfflineDuplicateSale override allows the sync.
+        string? offlineDuplicateOverrideApprovalId = null;
+        if (_clientContext?.IsOfflineSync == true
+            && isTaxInvoice
+            && customerId is not null
+            && !string.IsNullOrWhiteSpace(deviceId))
+        {
+            var requestedProductIds = resolvedLines
+                .Where(l => l.ProductId != Guid.Empty)
+                .Select(l => (Guid?)l.ProductId)
+                .Distinct()
+                .ToList();
+            if (requestedProductIds.Count > 0)
+            {
+                var duplicateWindowStart = saleDate.AddHours(-24);
+                var duplicate = await (
+                    from s in _db.Set<Sale>().AsNoTracking()
+                    join i in _db.Set<SaleItem>().AsNoTracking() on s.Id equals i.SaleId
+                    where s.TenantId == _scope.TenantId
+                        && s.BranchId == branchId
+                        && s.CustomerId == customerId
+                        && s.InvoiceType == InvoiceType.TaxInvoice
+                        && s.Status != SaleStatus.Voided
+                        && s.DeviceId != null
+                        && s.DeviceId != deviceId
+                        && s.SaleDate >= duplicateWindowStart
+                        && i.TenantId == _scope.TenantId
+                        && i.ProductId != null
+                        && requestedProductIds.Contains(i.ProductId)
+                    orderby s.SaleDate descending
+                    select new { s.InvoiceNumber, s.DeviceId }
+                ).FirstOrDefaultAsync(ct);
+
+                if (duplicate is not null)
+                {
+                    var approvals = string.IsNullOrWhiteSpace(operationId) || operationId.Length > 100
+                        ? new List<(Guid Id, string Decision)>()
+                        : await _db.Set<ApprovalRequest>()
+                            .IgnoreQueryFilters()
+                            .AsNoTracking()
+                            .Where(a => a.TenantId == _scope.TenantId
+                                && a.OperationType == ApprovalOperationTypes.OfflineDuplicateSale
+                                && a.EntityId == operationId)
+                            .OrderByDescending(a => a.RequestedAt)
+                            .Select(a => new ValueTuple<Guid, string>(a.Id, a.Decision))
+                            .ToListAsync(ct);
+
+                    var approved = approvals.FirstOrDefault(a => a.Item2 == ApprovalDecision.Approved);
+                    if (approved.Item1 == Guid.Empty)
+                    {
+                        var pending = approvals.FirstOrDefault(a => a.Item2 == ApprovalDecision.Pending);
+                        var actionHint = pending.Item1 != Guid.Empty
+                            ? "Owner review request " + pending.Item1 + " is pending."
+                            : "Owner review (" + ApprovalOperationTypes.OfflineDuplicateSale + ") is required before this operation can sync.";
+                        throw new DomainValidationException(
+                            "offline_duplicate_sale_suspected",
+                            "A similar sale for this customer and product was already recorded from device '" + duplicate.DeviceId +
+                            "' in this shop within the last 24 hours (invoice " + duplicate.InvoiceNumber +
+                            "). Nothing was auto-merged or deleted; " + actionHint);
+                    }
+                    offlineDuplicateOverrideApprovalId = approved.Item1.ToString();
+                }
+            }
+        }
+
+        var placeholderInvoice = Guid.NewGuid().ToString("N");
         var sale = isTaxInvoice
             ? Sale.CreateTaxInvoice(
                 _scope.TenantId, branchId, placeholderInvoice, saleDate, customerId, customerName, customerGstin,
@@ -208,7 +277,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
             "sale.checkout",
             "Sale",
             sale.Id.ToString(),
-            new { invoiceNumber, grandTotal, totalPaid, request.InvoiceType },
+            new { invoiceNumber, grandTotal, totalPaid, request.InvoiceType, offlineDuplicateOverrideApprovalId },
             ct);
 
         await _db.SaveChangesAsync(ct);

@@ -7,6 +7,8 @@ import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.core.network.NetworkMonitor
 import com.muhaasib.app.data.local.BranchEntity
 import com.muhaasib.app.data.local.InventoryCacheEntity
+import com.muhaasib.app.data.local.ProvisionalInventoryMovementEntity
+import com.muhaasib.app.data.offline.OutboxRepository
 import com.muhaasib.app.data.repository.AuthRepository
 import com.muhaasib.app.data.repository.CatalogueAndInventoryRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -30,6 +32,8 @@ data class InventoryUiState(
     val selectedCategory: String? = null,
     val categories: List<String> = emptyList(),
     val items: List<InventoryCacheEntity> = emptyList(),
+    val provisionalDeltaByBranchProduct: Map<Pair<String, String>, Int> = emptyMap(),
+    val provisionalMovementCount: Int = 0,
     val lastSyncedMs: Long? = null,
     val error: ApiError? = null,
 )
@@ -39,6 +43,7 @@ data class InventoryUiState(
 class InventoryViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val catalogueRepository: CatalogueAndInventoryRepository,
+    private val outboxRepository: OutboxRepository,
     networkMonitor: NetworkMonitor,
 ) : ViewModel() {
 
@@ -71,6 +76,11 @@ class InventoryViewModel @Inject constructor(
         else catalogueRepository.observeInventorySync(branch.id)
     }
 
+    private val provisionalFlow = activeBranchFlow.flatMapLatest { branch ->
+        if (branch == null) flowOf(emptyList())
+        else outboxRepository.observeProvisionalMovements(branch.id)
+    }
+
     val uiState: StateFlow<InventoryUiState> = combine(
         activeBranchFlow,
         networkMonitor.isOnline,
@@ -80,6 +90,7 @@ class InventoryViewModel @Inject constructor(
         categoriesFlow,
         itemsFlow,
         syncMetaFlow,
+        provisionalFlow,
         error,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
@@ -93,7 +104,12 @@ class InventoryViewModel @Inject constructor(
         @Suppress("UNCHECKED_CAST")
         val items = values[6] as List<InventoryCacheEntity>
         val syncMeta = values[7] as com.muhaasib.app.data.local.SyncMetadataEntity?
-        val apiErr = values[8] as ApiError?
+        @Suppress("UNCHECKED_CAST")
+        val provisional = values[8] as List<ProvisionalInventoryMovementEntity>
+        val apiErr = values[9] as ApiError?
+
+        val deltaByBranchProduct = provisional.groupBy { it.branchId to it.productId }
+            .mapValues { (_, list) -> list.sumOf { it.qtyDelta } }
 
         InventoryUiState(
             activeBranch = branch,
@@ -103,6 +119,8 @@ class InventoryViewModel @Inject constructor(
             selectedCategory = category,
             categories = categories,
             items = items,
+            provisionalDeltaByBranchProduct = deltaByBranchProduct,
+            provisionalMovementCount = provisional.size,
             lastSyncedMs = syncMeta?.lastSyncedAtEpochMs,
             error = apiErr,
         )

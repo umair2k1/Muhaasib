@@ -10,6 +10,9 @@ import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.core.network.NetworkMonitor
 import com.muhaasib.app.data.local.CustomerCacheEntity
+import com.muhaasib.app.data.offline.OfflineEnqueueOutcome
+import com.muhaasib.app.data.offline.OfflineSyncScheduler
+import com.muhaasib.app.data.offline.OutboxRepository
 import com.muhaasib.app.data.repository.AttemptAcquisition
 import com.muhaasib.app.data.repository.AuthRepository
 import com.muhaasib.app.data.repository.CustomerRepository
@@ -77,7 +80,9 @@ class CustomersViewModel @Inject constructor(
     private val customerRepository: CustomerRepository,
     private val posAndSalesRepository: PosAndSalesRepository,
     private val paymentCoordinator: PendingPaymentCoordinator,
-    networkMonitor: NetworkMonitor,
+    private val networkMonitor: NetworkMonitor,
+    private val outboxRepository: OutboxRepository,
+    private val offlineSyncScheduler: OfflineSyncScheduler,
 ) : ViewModel() {
 
     private val searchQuery = MutableStateFlow("")
@@ -170,6 +175,24 @@ class CustomersViewModel @Inject constructor(
             activeListSyncCount.incrementAndGet()
             localState.update { it.copy(isSyncing = true, createError = null, listRefreshError = null) }
             try {
+                if (!networkMonitor.isOnline.value) {
+                    val branchId = authRepository.session.value?.activeBranchId
+                    when (val res = outboxRepository.enqueueCustomerCreate(branchId, name, phone, gstin)) {
+                        is OfflineEnqueueOutcome.Enqueued -> {
+                            offlineSyncScheduler.scheduleImmediateSync()
+                            _messages.trySend("Customer saved offline (pending sync).")
+                        }
+                        is OfflineEnqueueOutcome.HardLimitBlocked -> {
+                            localState.update {
+                                it.copy(createError = ApiError(code = "offline_queue_limit_breach", message = res.reason))
+                            }
+                        }
+                        is OfflineEnqueueOutcome.Error -> {
+                            localState.update { it.copy(createError = res.error) }
+                        }
+                    }
+                    return@launch
+                }
                 when (val res = customerRepository.createCustomer(name, phone, gstin)) {
                     is AppResult.Success -> {
                         _messages.trySend("Customer created.")
@@ -256,7 +279,13 @@ class CustomersViewModel @Inject constructor(
         }
     }
 
-    fun recordBillPayment(customerId: String, saleId: String, amountText: String, paymentMode: String) {
+    fun recordBillPayment(
+        customerId: String,
+        saleId: String,
+        amountText: String,
+        paymentMode: String,
+        saveWithOwnerReview: Boolean = false,
+    ) {
         if (localState.value.isSubmittingPayment) return
         val amount = parsePositivePaymentAmount(amountText)
         if (amount == null) {
@@ -267,6 +296,56 @@ class CustomersViewModel @Inject constructor(
                         message = "Enter a valid positive payment amount.",
                     ),
                 )
+            }
+            return
+        }
+        if (!networkMonitor.isOnline.value) {
+            val branchId = authRepository.session.value?.activeBranchId
+            if (branchId.isNullOrBlank()) {
+                localState.update {
+                    it.copy(paymentDialogError = ApiError(code = "branch_context_required", message = "Select an active branch before recording a payment."))
+                }
+                return
+            }
+            viewModelScope.launch {
+                localState.update { it.copy(isSubmittingPayment = true, paymentDialogError = null) }
+                when (
+                    val res = outboxRepository.enqueueSalePayment(
+                        saleId = saleId,
+                        branchId = branchId,
+                        amount = amount,
+                        paymentMode = paymentMode,
+                        saveWithOwnerReview = saveWithOwnerReview,
+                    )
+                ) {
+                    is OfflineEnqueueOutcome.Enqueued -> {
+                        offlineSyncScheduler.scheduleImmediateSync()
+                        val verificationHint = if (OutboxRepository.isElectronicPaymentMode(paymentMode)) {
+                            " (PENDING_VERIFICATION until reconciled)"
+                        } else {
+                            ""
+                        }
+                        _messages.trySend("Payment queued offline$verificationHint.")
+                        localState.update {
+                            it.copy(
+                                isSubmittingPayment = false,
+                                lastPaymentSuccessSeq = it.lastPaymentSuccessSeq + 1L,
+                                lastPaymentSuccessSaleId = saleId,
+                            )
+                        }
+                    }
+                    is OfflineEnqueueOutcome.HardLimitBlocked -> {
+                        localState.update {
+                            it.copy(
+                                isSubmittingPayment = false,
+                                paymentDialogError = ApiError(code = "offline_queue_limit_breach", message = res.reason),
+                            )
+                        }
+                    }
+                    is OfflineEnqueueOutcome.Error -> {
+                        localState.update { it.copy(isSubmittingPayment = false, paymentDialogError = res.error) }
+                    }
+                }
             }
             return
         }

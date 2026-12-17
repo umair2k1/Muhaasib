@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.muhaasib.app.R
 import com.muhaasib.app.data.local.CustomerCacheEntity
+import com.muhaasib.app.data.local.PaymentVerificationStatuses
 import com.muhaasib.app.ui.components.ApiErrorBanner
 import com.muhaasib.app.ui.components.Formatters
 import com.muhaasib.app.ui.components.SyncFreshnessBar
@@ -71,6 +72,9 @@ fun PosScreen(
     onSubmitCheckout: () -> Unit,
     onDismissReceipt: () -> Unit,
     onDismissError: () -> Unit,
+    onConfirmSaveWithOwnerReview: () -> Unit = {},
+    onDismissQueueLimitPrompt: () -> Unit = {},
+    onDismissOfflineReceipt: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showCustomerPicker by remember { mutableStateOf(false) }
@@ -366,18 +370,31 @@ fun PosScreen(
                     val canBillOnBranch = activeBranch?.maintainsCashBalance == true
                     if (!state.isOnline) {
                         Text(
-                            text = stringResource(R.string.pos_offline_checkout_blocked),
+                            text = "Offline mode: sale will be saved locally with a permanent offline invoice number and queued for sync.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
+                    }
+                    if (!state.queueWarningMessage.isNullOrBlank()) {
+                        Text(
+                            text = state.queueWarningMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.tertiary,
                         )
                     }
 
                     Button(
                         onClick = onSubmitCheckout,
-                        enabled = state.isOnline && canBillOnBranch && !state.isSubmittingCheckout && !state.isCreatingCustomer,
+                        enabled = canBillOnBranch && !state.isSubmittingCheckout && !state.isCreatingCustomer,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(stringResource(R.string.pos_complete_sale, Formatters.currency(state.estimatedNetTotal)))
+                        Text(
+                            if (state.isOnline) {
+                                stringResource(R.string.pos_complete_sale, Formatters.currency(state.estimatedNetTotal))
+                            } else {
+                                "Save Offline Sale (${Formatters.currency(state.estimatedNetTotal)})"
+                            },
+                        )
                     }
                 }
             }
@@ -456,6 +473,72 @@ fun PosScreen(
             confirmButton = {
                 Button(onClick = onDismissReceipt) {
                     Text(stringResource(R.string.action_close))
+                }
+            },
+        )
+    }
+
+    val offlineReceipt = state.offlineReceiptInfo
+    if (offlineReceipt != null) {
+        AlertDialog(
+            onDismissRequest = onDismissOfflineReceipt,
+            title = { Text("Saved Offline (Pending Sync)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Offline Invoice: ${offlineReceipt.localInvoiceNumber}", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.pos_receipt_total, Formatters.currency(offlineReceipt.grandTotal)))
+                    Text(stringResource(R.string.pos_receipt_paid, Formatters.currency(offlineReceipt.amountPaid)))
+                    Text(stringResource(R.string.pos_receipt_balance, Formatters.currency(offlineReceipt.balance)))
+                    if (offlineReceipt.paymentVerificationStatus == PaymentVerificationStatuses.PENDING_VERIFICATION) {
+                        Text(
+                            text = "Electronic payment (UPI/Card) is marked PENDING_VERIFICATION until reconciled online.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
+                    if (!offlineReceipt.warningMessage.isNullOrBlank()) {
+                        Text(
+                            text = offlineReceipt.warningMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = onDismissOfflineReceipt) {
+                    Text(stringResource(R.string.action_close))
+                }
+            },
+        )
+    }
+
+    val limitPrompt = state.queueLimitPrompt
+    if (limitPrompt != null) {
+        AlertDialog(
+            onDismissRequest = onDismissQueueLimitPrompt,
+            title = { Text("Offline Queue Limit Reached") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(limitPrompt.reason)
+                    Text(
+                        text = "Pending count: ${limitPrompt.pendingCount} • Pending value: ${Formatters.currency(limitPrompt.pendingValue)}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        text = "If this real-world sale already occurred, you can save it with Owner Review.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = onConfirmSaveWithOwnerReview) {
+                    Text("Save with Owner Review")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissQueueLimitPrompt) {
+                    Text(stringResource(R.string.action_cancel))
                 }
             },
         )

@@ -653,6 +653,18 @@
           "Customers"
         ],
         "operationId": "Customers_CreateCustomer",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
         "requestBody": {
           "x-name": "command",
           "content": {
@@ -2360,6 +2372,100 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TenantPublicProfileResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sync/limits": {
+      "get": {
+        "tags": [
+          "OfflineSync"
+        ],
+        "operationId": "OfflineSync_GetLimits",
+        "parameters": [
+          {
+            "name": "branchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfflineQueueLimitsDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "OfflineSync"
+        ],
+        "operationId": "OfflineSync_SetLimits",
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetOfflineQueueLimitsBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfflineQueueLimitsDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sync/policy/evaluate": {
+      "post": {
+        "tags": [
+          "OfflineSync"
+        ],
+        "operationId": "OfflineSync_EvaluatePolicy",
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluateOfflineQueuePolicyBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfflineQueuePolicyDecisionDto"
                 }
               }
             }
@@ -5333,6 +5439,16 @@
           },
           "requiredPermission": {
             "type": "string"
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "idempotencyScope": {
+            "type": "string"
+          },
+          "idempotencyRequired": {
+            "type": "boolean"
           }
         }
       },
@@ -6346,6 +6462,178 @@
           },
           "logoUrl": {
             "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "OfflineQueueLimitsDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "default": {
+            "$ref": "#/components/schemas/OfflineQueueLimitRuleDto"
+          },
+          "scoped": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfflineQueueScopedLimitDto"
+            }
+          },
+          "effective": {
+            "$ref": "#/components/schemas/OfflineQueueLimitRuleDto"
+          },
+          "effectiveScope": {
+            "type": "string"
+          }
+        }
+      },
+      "OfflineQueueLimitRuleDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "maxPendingValue": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "maxPendingCount": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "maxOfflineDurationMinutes": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "warningPercent": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          }
+        }
+      },
+      "OfflineQueueScopedLimitDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "scope": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "string",
+            "nullable": true
+          },
+          "maxPendingValue": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "maxPendingCount": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "maxOfflineDurationMinutes": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "warningPercent": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          }
+        }
+      },
+      "SetOfflineQueueLimitsBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "default": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OfflineQueueLimitRuleDto"
+              }
+            ]
+          },
+          "scoped": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "$ref": "#/components/schemas/OfflineQueueScopedLimitDto"
+            }
+          }
+        }
+      },
+      "OfflineQueuePolicyDecisionDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "type": "string"
+          },
+          "warning": {
+            "type": "boolean"
+          },
+          "hardLimitBreached": {
+            "type": "boolean"
+          },
+          "effectiveScope": {
+            "type": "string"
+          },
+          "effectiveLimits": {
+            "$ref": "#/components/schemas/OfflineQueueLimitRuleDto"
+          },
+          "breachedDimensions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "highestUsagePercent": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "pendingApprovalRequestId": {
+            "type": "string",
+            "nullable": true
+          },
+          "approvedExceptionId": {
+            "type": "string",
+            "nullable": true
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "EvaluateOfflineQueuePolicyBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "operationId": {
+            "type": "string"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "pendingValue": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "pendingCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "offlineSince": {
+            "type": "string",
+            "format": "date-time",
             "nullable": true
           }
         }

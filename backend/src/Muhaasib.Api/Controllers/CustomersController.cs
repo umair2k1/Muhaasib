@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.Customers.Crud.CreateCustomer;
 using Muhaasib.Application.Customers.Crud.GetCustomerById;
 using Muhaasib.Application.Customers.Crud.GetCustomers;
@@ -38,9 +39,12 @@ public class CustomersController : ControllerBase
     [ProducesResponseType(typeof(CreatedIdResponse), StatusCodes.Status201Created)]
     public async Task<ActionResult<CreatedIdResponse>> CreateCustomer(
         [FromBody] CreateCustomerCommand command,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
         CancellationToken ct)
     {
-        var id = await _mediator.Send(command, ct);
+        var id = await _mediator.Send(command with { IdempotencyKey = idempotencyKey }, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
         return CreatedAtAction(nameof(GetCustomerById), new { id }, new CreatedIdResponse(id));
     }
 

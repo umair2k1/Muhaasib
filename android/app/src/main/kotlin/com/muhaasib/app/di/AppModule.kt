@@ -12,7 +12,10 @@ import com.muhaasib.app.data.local.BranchDao
 import com.muhaasib.app.data.local.CustomerDao
 import com.muhaasib.app.data.local.InventoryDao
 import com.muhaasib.app.data.local.MuhaasibDatabase
+import com.muhaasib.app.data.local.OutboxDao
 import com.muhaasib.app.data.local.ProductDao
+import com.muhaasib.app.data.local.ProvisionalInventoryDao
+import com.muhaasib.app.data.local.QueueLimitCacheDao
 import com.muhaasib.app.data.local.SaleDao
 import com.muhaasib.app.data.local.SyncMetadataDao
 import dagger.Binds
@@ -80,4 +83,13 @@ object AppProvidesModule {
 
     @Provides
     fun provideSyncMetadataDao(db: MuhaasibDatabase): SyncMetadataDao = db.syncMetadataDao()
+
+    @Provides
+    fun provideOutboxDao(db: MuhaasibDatabase): OutboxDao = db.outboxDao()
+
+    @Provides
+    fun provideProvisionalInventoryDao(db: MuhaasibDatabase): ProvisionalInventoryDao = db.provisionalInventoryDao()
+
+    @Provides
+    fun provideQueueLimitCacheDao(db: MuhaasibDatabase): QueueLimitCacheDao = db.queueLimitCacheDao()
 }

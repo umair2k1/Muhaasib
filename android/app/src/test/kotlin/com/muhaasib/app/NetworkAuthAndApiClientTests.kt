@@ -979,6 +979,9 @@ class NetworkAuthAndApiClientTests {
             override fun customerDao(): CustomerDao = db.customerDao()
             override fun saleDao() = db.saleDao()
             override fun syncMetadataDao(): SyncMetadataDao = db.syncMetadataDao()
+            override fun outboxDao() = db.outboxDao()
+            override fun provisionalInventoryDao() = db.provisionalInventoryDao()
+            override fun queueLimitCacheDao() = db.queueLimitCacheDao()
             override fun createOpenHelper(config: androidx.room.DatabaseConfiguration) = db.openHelper
             override fun createInvalidationTracker() = db.invalidationTracker
             override fun clearAllTables() = db.clearAllTables()
@@ -1100,6 +1103,9 @@ class NetworkAuthAndApiClientTests {
             override fun customerDao(): CustomerDao = db.customerDao()
             override fun saleDao() = db.saleDao()
             override fun syncMetadataDao(): SyncMetadataDao = db.syncMetadataDao()
+            override fun outboxDao() = db.outboxDao()
+            override fun provisionalInventoryDao() = db.provisionalInventoryDao()
+            override fun queueLimitCacheDao() = db.queueLimitCacheDao()
             override fun createOpenHelper(config: androidx.room.DatabaseConfiguration) = db.openHelper
             override fun createInvalidationTracker() = db.invalidationTracker
             override fun clearAllTables() = db.clearAllTables()

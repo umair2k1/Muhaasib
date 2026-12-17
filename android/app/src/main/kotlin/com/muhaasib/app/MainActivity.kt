@@ -64,6 +64,9 @@ import com.muhaasib.app.ui.sales.SalesViewModel
 import com.muhaasib.app.ui.session.SessionViewModel
 import com.muhaasib.app.ui.settings.SettingsAndDevicesScreen
 import com.muhaasib.app.ui.settings.SettingsViewModel
+import com.muhaasib.app.ui.sync.GlobalSyncStatusBar
+import com.muhaasib.app.ui.sync.SyncQueueScreen
+import com.muhaasib.app.ui.sync.SyncQueueViewModel
 import com.muhaasib.app.ui.theme.MuhaasibTheme
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -119,6 +122,7 @@ internal data class RootScreenBindings(
     val salesViewModel: @Composable (ViewModelStoreOwner) -> SalesViewModel = { hiltViewModel(viewModelStoreOwner = it) },
     val inventoryViewModel: @Composable (ViewModelStoreOwner) -> InventoryViewModel = { hiltViewModel(viewModelStoreOwner = it) },
     val settingsViewModel: @Composable (ViewModelStoreOwner) -> SettingsViewModel = { hiltViewModel(viewModelStoreOwner = it) },
+    val syncQueueViewModel: (@Composable (ViewModelStoreOwner) -> SyncQueueViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
 )
 
 @AndroidEntryPoint
@@ -177,11 +181,14 @@ internal fun MuhaasibRoot(
     }
 
     var currentTab by rememberSaveable(shellState.sessionGeneration) { mutableStateOf(AppTab.POS) }
+    var showSyncQueue by rememberSaveable(shellState.sessionGeneration) { mutableStateOf(false) }
     var branchMenuExpanded by remember { mutableStateOf(false) }
     val parentOwner = LocalViewModelStoreOwner.current
     val sessionStoreOwner = remember(shellState.sessionGeneration, parentOwner) {
         sessionStoreHolder.ownerFor(shellState.sessionGeneration, parentOwner)
     }
+    val syncQueueVm = bindings.syncQueueViewModel?.invoke(sessionStoreOwner)
+    val syncQueueState = syncQueueVm?.uiState?.collectAsStateWithLifecycle()?.value
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -226,8 +233,11 @@ internal fun MuhaasibRoot(
             NavigationBar {
                 AppTab.entries.forEach { tab ->
                     NavigationBarItem(
-                        selected = currentTab == tab,
-                        onClick = { currentTab = tab },
+                        selected = !showSyncQueue && currentTab == tab,
+                        onClick = {
+                            showSyncQueue = false
+                            currentTab = tab
+                        },
                         icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes)) },
                         label = { Text(stringResource(tab.labelRes)) },
                     )
@@ -236,6 +246,12 @@ internal fun MuhaasibRoot(
         },
     ) { padding ->
         Column(modifier = Modifier.padding(padding)) {
+            if (syncQueueState != null) {
+                GlobalSyncStatusBar(
+                    status = syncQueueState.globalStatus,
+                    onOpenQueue = { showSyncQueue = !showSyncQueue },
+                )
+            }
             if (shellState.branchLoadError != null || shellState.branches.isEmpty()) {
                 Card(
                     modifier = Modifier
@@ -262,6 +278,16 @@ internal fun MuhaasibRoot(
                     }
                 }
             }
+            if (showSyncQueue && syncQueueVm != null && syncQueueState != null) {
+                SyncQueueScreen(
+                    state = syncQueueState,
+                    onSyncNow = syncQueueVm::syncNow,
+                    onRetryOperation = syncQueueVm::retryOperation,
+                    onRequestOwnerReview = syncQueueVm::requestOwnerReview,
+                    onDismissError = syncQueueVm::dismissError,
+                    onDismissStatusMessage = syncQueueVm::dismissStatusMessage,
+                )
+            } else {
             when (currentTab) {
                 AppTab.POS -> {
                     val vm = bindings.posViewModel(sessionStoreOwner)
@@ -282,6 +308,9 @@ internal fun MuhaasibRoot(
                         onSubmitCheckout = vm::submitOnlineCheckout,
                         onDismissReceipt = vm::dismissReceipt,
                         onDismissError = vm::dismissError,
+                        onConfirmSaveWithOwnerReview = vm::confirmSaveWithOwnerReview,
+                        onDismissQueueLimitPrompt = vm::dismissQueueLimitPrompt,
+                        onDismissOfflineReceipt = vm::dismissOfflineReceipt,
                     )
                 }
                 AppTab.CUSTOMERS -> {
@@ -353,6 +382,7 @@ internal fun MuhaasibRoot(
                         onDismissError = vm::dismissError,
                     )
                 }
+            }
             }
         }
     }

@@ -43,6 +43,7 @@ public static class ErrorCatalog
         ["idempotency_in_progress"] = HttpStatusCode.Conflict,
         ["serialization_conflict"] = HttpStatusCode.Conflict,
         ["multiple_active_businesses"] = HttpStatusCode.Conflict,
+        ["offline_duplicate_sale_suspected"] = HttpStatusCode.Conflict,
         // 422 - business-rule violation
         ["current_password_incorrect"] = HttpStatusCode.UnprocessableEntity,
         ["encryption_master_key_not_configured"] = HttpStatusCode.UnprocessableEntity,
@@ -63,6 +64,9 @@ public static class ErrorCatalog
         ["reconcile_identifier_mismatch"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_refund_amount"] = HttpStatusCode.UnprocessableEntity,
         ["no_lines_to_refund"] = HttpStatusCode.UnprocessableEntity,
+        ["insufficient_stock"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_offline_queue_limits"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_offline_queue_usage"] = HttpStatusCode.UnprocessableEntity,
         ["offline_approval_not_allowed"] = HttpStatusCode.UnprocessableEntity,
         ["self_approval_not_allowed"] = HttpStatusCode.UnprocessableEntity,
         ["approval_not_pending"] = HttpStatusCode.UnprocessableEntity,
