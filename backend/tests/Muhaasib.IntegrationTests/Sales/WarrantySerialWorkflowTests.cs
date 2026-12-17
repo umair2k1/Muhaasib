@@ -290,7 +290,7 @@ public class WarrantySerialWorkflowTests : IAsyncLifetime
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = @"
             SELECT public.delete_tenant_data_for_restore(@t);
-            DELETE FROM public.audit_logs WHERE tenant_id = @t;
+            DELETE FROM public.audit_log WHERE tenant_id = @t;
             DELETE FROM public.idempotency_keys WHERE tenant_id = @t;
             DELETE FROM public.tenants WHERE id = @t;";
         cmd.Parameters.AddWithValue("t", _tenantId);
