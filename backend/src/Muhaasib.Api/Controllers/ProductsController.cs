@@ -7,7 +7,9 @@ using Muhaasib.Application.Catalog.Products.CreateProduct;
 using Muhaasib.Application.Catalog.Products.GetProductById;
 using Muhaasib.Application.Catalog.Products.GetProducts;
 using Muhaasib.Application.Catalog.Products.GetProductVariants;
+using Muhaasib.Application.Approvals;
 using Muhaasib.Application.Catalog.Products.SetBranchSellPrice;
+using Muhaasib.Application.Catalog.Products.SuggestVariantPrice;
 using Muhaasib.Application.Catalog.Products.UpdateProduct;
 using Muhaasib.Application.Catalog.Products.UpdateProductVariant;
 
@@ -55,7 +57,11 @@ public class ProductsController : ControllerBase
             body.HsnCode,
             body.IsTaxable,
             body.CategoryId,
-            body.AttributeValues), ct);
+            body.AttributeValues,
+            body.WholesalePrice,
+            body.MinimumSellingPrice,
+            body.ClearWholesalePrice,
+            body.ClearMinimumSellingPrice), ct);
         return NoContent();
     }
 
@@ -89,7 +95,9 @@ public class ProductsController : ControllerBase
             body.SellPrice,
             body.PurchasePrice,
             body.AttributeValues,
-            body.IsDefault), ct);
+            body.IsDefault,
+            body.WholesalePrice,
+            body.MinimumSellingPrice), ct);
         return CreatedAtAction(nameof(ListVariants), new { id }, new CreatedIdResponse(variantId));
     }
 
@@ -110,8 +118,30 @@ public class ProductsController : ControllerBase
             body.PurchasePrice,
             body.AttributeValues,
             body.IsDefault,
-            body.IsActive), ct);
+            body.IsActive,
+            body.WholesalePrice,
+            body.MinimumSellingPrice,
+            body.ClearWholesalePrice,
+            body.ClearMinimumSellingPrice), ct);
         return NoContent();
+    }
+
+    [HttpPost("{id:guid}/variants/{variantId:guid}/price-suggestions")]
+    [ProducesResponseType(typeof(ApprovalRequestDto), StatusCodes.Status201Created)]
+    public async Task<ActionResult<ApprovalRequestDto>> SuggestVariantPrice(
+        Guid id,
+        Guid variantId,
+        [FromBody] SuggestVariantPriceBody body,
+        CancellationToken ct)
+    {
+        var dto = await _mediator.Send(new SuggestVariantPriceCommand(
+            id,
+            variantId,
+            body.SellPrice,
+            body.WholesalePrice,
+            body.MinimumSellingPrice,
+            body.Reason), ct);
+        return Created($"/api/approvals/{dto.Id}", dto);
     }
 }
 
@@ -126,7 +156,11 @@ public record UpdateProductBody(
     string? HsnCode = null,
     bool? IsTaxable = null,
     Guid? CategoryId = null,
-    IReadOnlyDictionary<string, string?>? AttributeValues = null);
+    IReadOnlyDictionary<string, string?>? AttributeValues = null,
+    decimal? WholesalePrice = null,
+    decimal? MinimumSellingPrice = null,
+    bool ClearWholesalePrice = false,
+    bool ClearMinimumSellingPrice = false);
 
 public record AddProductVariantBody(
     string Sku,
@@ -134,7 +168,9 @@ public record AddProductVariantBody(
     decimal SellPrice,
     decimal PurchasePrice,
     IReadOnlyDictionary<string, string?>? AttributeValues = null,
-    bool IsDefault = false);
+    bool IsDefault = false,
+    decimal? WholesalePrice = null,
+    decimal? MinimumSellingPrice = null);
 
 public record UpdateProductVariantBody(
     string? Sku = null,
@@ -143,6 +179,16 @@ public record UpdateProductVariantBody(
     decimal? PurchasePrice = null,
     IReadOnlyDictionary<string, string?>? AttributeValues = null,
     bool? IsDefault = null,
-    bool? IsActive = null);
+    bool? IsActive = null,
+    decimal? WholesalePrice = null,
+    decimal? MinimumSellingPrice = null,
+    bool ClearWholesalePrice = false,
+    bool ClearMinimumSellingPrice = false);
 
 public record SetBranchPriceBody(Guid BranchId, decimal? SellPriceOverride = null);
+
+public record SuggestVariantPriceBody(
+    decimal? SellPrice = null,
+    decimal? WholesalePrice = null,
+    decimal? MinimumSellingPrice = null,
+    string? Reason = null);

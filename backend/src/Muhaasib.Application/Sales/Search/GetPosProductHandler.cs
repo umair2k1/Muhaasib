@@ -79,6 +79,8 @@ public class GetPosProductHandler : IRequestHandler<GetPosProductQuery, PosProdu
             product.HsnCode,
             stockQty,
             stockStatus,
-            availableImeis.AsReadOnly());
+            availableImeis.AsReadOnly(),
+            product.WholesalePrice,
+            product.MinimumSellingPrice);
     }
 }

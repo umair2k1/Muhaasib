@@ -14,4 +14,6 @@ public record PosProductDetailDto(
     string? HsnCode,
     int StockQty,
     string StockStatus,
-    IReadOnlyList<string> AvailableImeis);
+    IReadOnlyList<string> AvailableImeis,
+    decimal? WholesalePrice = null,
+    decimal? MinimumSellingPrice = null);

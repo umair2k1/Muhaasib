@@ -71,10 +71,21 @@ public class UpdateProductHandler : IRequestHandler<UpdateProductCommand>
             product.SetTaxable(request.IsTaxable.Value);
         }
 
-        if (request.SellPrice.HasValue || request.PurchasePrice.HasValue || request.GstRate.HasValue)
+        if (request.SellPrice.HasValue || request.PurchasePrice.HasValue || request.GstRate.HasValue
+            || request.WholesalePrice.HasValue || request.MinimumSellingPrice.HasValue
+            || request.ClearWholesalePrice || request.ClearMinimumSellingPrice)
         {
-            product.UpdatePricing(
+            var newWholesale = request.ClearWholesalePrice
+                ? (decimal?)null
+                : (request.WholesalePrice ?? product.WholesalePrice);
+            var newMsp = request.ClearMinimumSellingPrice
+                ? (decimal?)null
+                : (request.MinimumSellingPrice ?? product.MinimumSellingPrice);
+
+            product.UpdatePricingTiers(
                 request.SellPrice ?? product.SellPrice,
+                newWholesale,
+                newMsp,
                 request.PurchasePrice ?? product.PurchasePrice,
                 request.GstRate ?? product.GstRate);
         }

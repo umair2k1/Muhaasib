@@ -57,7 +57,9 @@ public class AddProductVariantHandler : IRequestHandler<AddProductVariantCommand
             request.PurchasePrice,
             validatedAttrs,
             request.IsDefault,
-            _clock.GetUtcNow());
+            _clock.GetUtcNow(),
+            request.WholesalePrice,
+            request.MinimumSellingPrice);
 
         await _db.Set<ProductVariant>().AddAsync(variant, ct);
         await _db.SaveChangesAsync(ct);

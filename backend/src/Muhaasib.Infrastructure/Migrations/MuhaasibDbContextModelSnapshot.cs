@@ -279,6 +279,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasDefaultValue(true)
                         .HasColumnName("is_taxable");
 
+                    b.Property<decimal?>("MinimumSellingPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("minimum_selling_price");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("text")
@@ -305,6 +310,11 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
+
+                    b.Property<decimal?>("WholesalePrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("wholesale_price");
 
                     b.HasKey("Id");
 
@@ -403,6 +413,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("is_default");
 
+                    b.Property<decimal?>("MinimumSellingPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("minimum_selling_price");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(150)
@@ -440,6 +455,11 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
+
+                    b.Property<decimal?>("WholesalePrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("wholesale_price");
 
                     b.HasKey("Id");
 
@@ -1009,6 +1029,16 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(true)
                         .HasColumnName("is_active");
+
+                    b.Property<decimal?>("MaxDiscountAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("max_discount_amount");
+
+                    b.Property<decimal?>("MaxDiscountPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("max_discount_percent");
 
                     b.Property<string>("PasswordHash")
                         .IsRequired()
@@ -1917,6 +1947,10 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasDefaultValue(0m)
                         .HasColumnName("amount_paid");
 
+                    b.Property<Guid?>("BelowMspApprovalRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("below_msp_approval_request_id");
+
                     b.Property<Guid>("BranchId")
                         .HasColumnType("uuid")
                         .HasColumnName("branch_id");
@@ -1962,6 +1996,10 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasDefaultValue(0m)
                         .HasColumnName("discount");
+
+                    b.Property<Guid?>("ExcessDiscountApprovalRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("excess_discount_approval_request_id");
 
                     b.Property<string>("GiftDetailsJson")
                         .HasColumnType("jsonb")
@@ -2107,9 +2145,21 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("price_per_unit");
 
+                    b.Property<string>("PriceTier")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Retail")
+                        .HasColumnName("price_tier");
+
                     b.Property<Guid?>("ProductId")
                         .HasColumnType("uuid")
                         .HasColumnName("product_id");
+
+                    b.Property<Guid?>("ProductVariantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_variant_id");
 
                     b.Property<decimal?>("PurchasePriceSnapshot")
                         .HasPrecision(18, 2)

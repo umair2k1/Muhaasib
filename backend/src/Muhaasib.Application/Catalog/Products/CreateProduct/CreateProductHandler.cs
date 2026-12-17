@@ -46,7 +46,9 @@ public class CreateProductHandler : IRequestHandler<CreateProductCommand, Guid>
             request.HsnCode,
             now,
             category?.Id,
-            productAttrs);
+            productAttrs,
+            request.WholesalePrice,
+            request.MinimumSellingPrice);
 
         if (request.Description != null)
         {
@@ -88,7 +90,9 @@ public class CreateProductHandler : IRequestHandler<CreateProductCommand, Guid>
                     v.PurchasePrice,
                     validatedVariantAttrs,
                     isDefault: v.IsDefault || (!hasDefault && i == 0),
-                    createdAt: now);
+                    createdAt: now,
+                    wholesalePrice: v.WholesalePrice,
+                    minimumSellingPrice: v.MinimumSellingPrice);
 
                 variantsToCreate.Add(variant);
             }
@@ -105,7 +109,9 @@ public class CreateProductHandler : IRequestHandler<CreateProductCommand, Guid>
                 product.PurchasePrice,
                 productAttrs,
                 isDefault: true,
-                createdAt: now));
+                createdAt: now,
+                wholesalePrice: product.WholesalePrice,
+                minimumSellingPrice: product.MinimumSellingPrice));
         }
 
         await _db.Set<ProductVariant>().AddRangeAsync(variantsToCreate, ct);

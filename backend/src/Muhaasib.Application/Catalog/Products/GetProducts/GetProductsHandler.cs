@@ -81,8 +81,12 @@ public class GetProductsHandler : IRequestHandler<GetProductsQuery, PagedResult<
                         v.PurchasePrice,
                         v.AttributeValues,
                         v.IsDefault,
-                        v.IsActive))
-                    .ToList()))
+                        v.IsActive,
+                        v.WholesalePrice,
+                        v.MinimumSellingPrice))
+                    .ToList(),
+                p.WholesalePrice,
+                p.MinimumSellingPrice))
             .ToListAsync(ct);
 
         return new PagedResult<ProductDto>(items, totalCount, page, pageSize);

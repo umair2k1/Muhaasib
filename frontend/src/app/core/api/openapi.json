@@ -3411,6 +3411,60 @@
         }
       }
     },
+    "/api/products/{id}/variants/{variantId}/price-suggestions": {
+      "post": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "Products_SuggestVariantPrice",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "variantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuggestVariantPriceBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 3
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalRequestDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/purchases": {
       "post": {
         "tags": [
@@ -5110,6 +5164,43 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/users/{id}/discount-limit": {
+      "patch": {
+        "tags": [
+          "Users"
+        ],
+        "operationId": "Users_SetDiscountLimit",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetDiscountLimitBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
+        "responses": {
+          "204": {
+            "description": ""
           }
         }
       }
@@ -7319,6 +7410,16 @@
           },
           "stockStatus": {
             "type": "string"
+          },
+          "wholesalePrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "minimumSellingPrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
           }
         }
       },
@@ -7360,6 +7461,16 @@
             "items": {
               "type": "string"
             }
+          },
+          "wholesalePrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "minimumSellingPrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
           }
         }
       },
@@ -7428,6 +7539,16 @@
             "type": "string",
             "nullable": true
           },
+          "belowMspApprovalRequestId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "excessDiscountApprovalRequestId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
           "requiredPermission": {
             "type": "string"
           },
@@ -7465,6 +7586,15 @@
           "overridePricePerUnit": {
             "type": "number",
             "format": "decimal",
+            "nullable": true
+          },
+          "productVariantId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "priceTier": {
+            "type": "string",
             "nullable": true
           }
         }
@@ -7637,6 +7767,16 @@
             "items": {
               "$ref": "#/components/schemas/ProductVariantDto"
             }
+          },
+          "wholesalePrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "minimumSellingPrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
           }
         }
       },
@@ -7677,6 +7817,16 @@
           },
           "isActive": {
             "type": "boolean"
+          },
+          "wholesalePrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "minimumSellingPrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
           }
         }
       },
@@ -7734,6 +7884,16 @@
               "$ref": "#/components/schemas/ProductVariantInput"
             }
           },
+          "wholesalePrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "minimumSellingPrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
           "requiredPermission": {
             "type": "string"
           }
@@ -7767,6 +7927,16 @@
           },
           "isDefault": {
             "type": "boolean"
+          },
+          "wholesalePrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "minimumSellingPrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
           }
         }
       },
@@ -7825,6 +7995,22 @@
               "type": "string",
               "nullable": true
             }
+          },
+          "wholesalePrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "minimumSellingPrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "clearWholesalePrice": {
+            "type": "boolean"
+          },
+          "clearMinimumSellingPrice": {
+            "type": "boolean"
           }
         }
       },
@@ -7871,6 +8057,16 @@
           },
           "isDefault": {
             "type": "boolean"
+          },
+          "wholesalePrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "minimumSellingPrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
           }
         }
       },
@@ -7910,6 +8106,47 @@
           },
           "isActive": {
             "type": "boolean",
+            "nullable": true
+          },
+          "wholesalePrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "minimumSellingPrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "clearWholesalePrice": {
+            "type": "boolean"
+          },
+          "clearMinimumSellingPrice": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SuggestVariantPriceBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sellPrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "wholesalePrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "minimumSellingPrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "reason": {
+            "type": "string",
             "nullable": true
           }
         }
@@ -8580,6 +8817,22 @@
         "properties": {
           "newTemporaryPassword": {
             "type": "string"
+          }
+        }
+      },
+      "SetDiscountLimitBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "maxDiscountPercent": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "maxDiscountAmount": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
           }
         }
       }

@@ -38,10 +38,21 @@ public class UpdateProductVariantHandler : IRequestHandler<UpdateProductVariantC
             variant.Rename(request.Name);
         }
 
-        if (request.SellPrice.HasValue || request.PurchasePrice.HasValue)
+        if (request.SellPrice.HasValue || request.PurchasePrice.HasValue
+            || request.WholesalePrice.HasValue || request.MinimumSellingPrice.HasValue
+            || request.ClearWholesalePrice || request.ClearMinimumSellingPrice)
         {
-            variant.UpdatePricing(
+            var newWholesale = request.ClearWholesalePrice
+                ? (decimal?)null
+                : (request.WholesalePrice ?? variant.WholesalePrice);
+            var newMsp = request.ClearMinimumSellingPrice
+                ? (decimal?)null
+                : (request.MinimumSellingPrice ?? variant.MinimumSellingPrice);
+
+            variant.UpdatePricingTiers(
                 request.SellPrice ?? variant.SellPrice,
+                newWholesale,
+                newMsp,
                 request.PurchasePrice ?? variant.PurchasePrice);
         }
 

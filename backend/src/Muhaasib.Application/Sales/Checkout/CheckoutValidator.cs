@@ -1,4 +1,5 @@
 using FluentValidation;
+using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Sales;
 
 namespace Muhaasib.Application.Sales.Checkout;
@@ -13,6 +14,9 @@ public class CheckoutValidator : AbstractValidator<CheckoutCommand>
             line.RuleFor(l => l.Qty).GreaterThan(0);
             line.RuleFor(l => l.OverridePricePerUnit).GreaterThanOrEqualTo(0)
                 .When(l => l.OverridePricePerUnit.HasValue);
+            line.RuleFor(l => l.PriceTier)
+                .Must(t => string.IsNullOrWhiteSpace(t) || PriceTier.All.Any(p => p.Equals(t.Trim(), StringComparison.OrdinalIgnoreCase)))
+                .WithMessage("PriceTier must be Retail or Wholesale.");
         });
         RuleFor(x => x.InvoiceDiscount).GreaterThanOrEqualTo(0);
         RuleFor(x => x.InvoiceType).Must(t => string.IsNullOrWhiteSpace(t) || InvoiceType.All.Contains(t))

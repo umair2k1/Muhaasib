@@ -78,7 +78,9 @@ public class GetUsersHandler : IRequestHandler<GetUsersQuery, IReadOnlyList<User
             u.TokenVersion,
             roleLookup.TryGetValue(u.Id, out var rList) ? rList : Array.Empty<UserRoleAssignmentDto>(),
             branchLookup.TryGetValue(u.Id, out var bList) ? bList : Array.Empty<UserBranchAssignmentDto>(),
-            ownerUserIds.Contains(u.Id)))
+            ownerUserIds.Contains(u.Id),
+            u.MaxDiscountPercent,
+            u.MaxDiscountAmount))
             .ToList();
     }
 }

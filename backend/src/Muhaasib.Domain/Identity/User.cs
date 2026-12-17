@@ -1,3 +1,5 @@
+using Muhaasib.Domain.Exceptions;
+
 namespace Muhaasib.Domain.Identity;
 
 public class User
@@ -9,6 +11,8 @@ public class User
     public string DisplayName { get; private set; } = default!;
     public int TokenVersion { get; private set; } = 1;
     public bool IsActive { get; private set; } = true;
+    public decimal? MaxDiscountPercent { get; private set; }
+    public decimal? MaxDiscountAmount { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
 
     private User() { }
@@ -29,7 +33,10 @@ public class User
         };
     }
 
-    public static User Rehydrate(Guid id, Guid tenantId, string email, string passwordHash, string displayName, int tokenVersion, bool isActive, DateTimeOffset createdAt)
+    public static User Rehydrate(
+        Guid id, Guid tenantId, string email, string passwordHash, string displayName,
+        int tokenVersion, bool isActive, DateTimeOffset createdAt,
+        decimal? maxDiscountPercent = null, decimal? maxDiscountAmount = null)
     {
         return new User
         {
@@ -40,8 +47,21 @@ public class User
             DisplayName = displayName,
             TokenVersion = tokenVersion,
             IsActive = isActive,
+            MaxDiscountPercent = maxDiscountPercent,
+            MaxDiscountAmount = maxDiscountAmount,
             CreatedAt = createdAt
         };
+    }
+
+    public void SetDiscountLimits(decimal? maxDiscountPercent, decimal? maxDiscountAmount)
+    {
+        if (maxDiscountPercent is < 0 or > 100)
+            throw new DomainValidationException("invalid_discount_limit", "Max discount percent must be between 0 and 100.");
+        if (maxDiscountAmount is < 0)
+            throw new DomainValidationException("invalid_discount_limit", "Max discount amount cannot be negative.");
+
+        MaxDiscountPercent = maxDiscountPercent;
+        MaxDiscountAmount = maxDiscountAmount;
     }
 
     public void ChangePasswordHash(string newHash)

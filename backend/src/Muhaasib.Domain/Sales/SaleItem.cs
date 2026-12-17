@@ -1,3 +1,5 @@
+using Muhaasib.Domain.Catalog;
+
 namespace Muhaasib.Domain.Sales;
 
 public class SaleItem
@@ -6,6 +8,8 @@ public class SaleItem
     public Guid TenantId { get; private set; }
     public Guid SaleId { get; private set; }
     public Guid? ProductId { get; private set; }
+    public Guid? ProductVariantId { get; private set; }
+    public string PriceTier { get; private set; } = Catalog.PriceTier.Retail;
     public string ItemName { get; private set; } = default!;
     public string Category { get; private set; } = default!;
     public int Qty { get; private set; }
@@ -34,7 +38,9 @@ public class SaleItem
         decimal taxable,
         decimal cgst,
         decimal sgst,
-        string? imei)
+        string? imei,
+        Guid? productVariantId = null,
+        string? priceTier = null)
     {
         return new SaleItem
         {
@@ -42,6 +48,8 @@ public class SaleItem
             TenantId = tenantId,
             SaleId = saleId,
             ProductId = productId,
+            ProductVariantId = productVariantId,
+            PriceTier = Catalog.PriceTier.Normalize(priceTier),
             ItemName = itemName,
             Category = category,
             Qty = qty,
@@ -59,7 +67,8 @@ public class SaleItem
     public static SaleItem Rehydrate(
         Guid id, Guid tenantId, Guid saleId, Guid? productId, string itemName, string category,
         int qty, decimal pricePerUnit, decimal? purchasePriceSnapshot, string? hsnSnapshot,
-        bool isGift, decimal taxable, decimal cgst, decimal sgst, string? imei)
+        bool isGift, decimal taxable, decimal cgst, decimal sgst, string? imei,
+        Guid? productVariantId = null, string? priceTier = null)
     {
         return new SaleItem
         {
@@ -67,6 +76,8 @@ public class SaleItem
             TenantId = tenantId,
             SaleId = saleId,
             ProductId = productId,
+            ProductVariantId = productVariantId,
+            PriceTier = string.IsNullOrWhiteSpace(priceTier) ? Catalog.PriceTier.Retail : priceTier,
             ItemName = itemName,
             Category = category,
             Qty = qty,

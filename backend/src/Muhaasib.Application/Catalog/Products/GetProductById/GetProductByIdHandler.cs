@@ -45,8 +45,12 @@ public class GetProductByIdHandler : IRequestHandler<GetProductByIdQuery, Produc
                         v.PurchasePrice,
                         v.AttributeValues,
                         v.IsDefault,
-                        v.IsActive))
-                    .ToList()))
+                        v.IsActive,
+                        v.WholesalePrice,
+                        v.MinimumSellingPrice))
+                    .ToList(),
+                p.WholesalePrice,
+                p.MinimumSellingPrice))
             .FirstOrDefaultAsync(ct);
 
         if (dto == null)

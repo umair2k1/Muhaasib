@@ -35,6 +35,8 @@ public class Sale
     public string? OriginalInvoiceNumber { get; private set; }
     public string? DeviceId { get; private set; }
     public string? OperationId { get; private set; }
+    public Guid? BelowMspApprovalRequestId { get; private set; }
+    public Guid? ExcessDiscountApprovalRequestId { get; private set; }
 
     public IReadOnlyList<SaleItem> Items => _items.AsReadOnly();
 
@@ -146,6 +148,12 @@ public class Sale
     }
 
     public void SetOriginalInvoiceNumber(string? originalInvoiceNumber) => OriginalInvoiceNumber = originalInvoiceNumber;
+
+    public void AttachPricingApprovals(Guid? belowMspApprovalRequestId, Guid? excessDiscountApprovalRequestId)
+    {
+        BelowMspApprovalRequestId = belowMspApprovalRequestId;
+        ExcessDiscountApprovalRequestId = excessDiscountApprovalRequestId;
+    }
 
     public static Sale CreateTaxInvoice(
         Guid tenantId,

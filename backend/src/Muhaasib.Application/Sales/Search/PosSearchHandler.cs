@@ -118,7 +118,9 @@ public class PosSearchHandler : IRequestHandler<PosSearchQuery, IReadOnlyList<Po
                 product.GstRate,
                 product.HsnCode,
                 stockQty,
-                stockStatus));
+                stockStatus,
+                product.WholesalePrice,
+                product.MinimumSellingPrice));
         }
 
         // Order results so exact IMEI matches appear first, followed by name ordering

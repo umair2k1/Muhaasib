@@ -27,6 +27,15 @@ public class SaleItemConfiguration : IEntityTypeConfiguration<SaleItem>
         builder.Property(i => i.ProductId)
             .HasColumnName("product_id");
 
+        builder.Property(i => i.ProductVariantId)
+            .HasColumnName("product_variant_id");
+
+        builder.Property(i => i.PriceTier)
+            .HasColumnName("price_tier")
+            .HasMaxLength(20)
+            .HasDefaultValue(PriceTier.Retail)
+            .IsRequired();
+
         builder.Property(i => i.ItemName)
             .HasColumnName("item_name")
             .IsRequired();

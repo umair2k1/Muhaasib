@@ -10,6 +10,8 @@ public class ProductVariant
     public string Sku { get; private set; } = default!;
     public string Name { get; private set; } = default!;
     public decimal SellPrice { get; private set; }
+    public decimal? WholesalePrice { get; private set; }
+    public decimal? MinimumSellingPrice { get; private set; }
     public decimal PurchasePrice { get; private set; }
     public Dictionary<string, string> AttributeValues { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
     public bool IsDefault { get; private set; }
@@ -28,12 +30,18 @@ public class ProductVariant
         decimal purchasePrice,
         IReadOnlyDictionary<string, string>? attributeValues = null,
         bool isDefault = false,
-        DateTimeOffset? createdAt = null)
+        DateTimeOffset? createdAt = null,
+        decimal? wholesalePrice = null,
+        decimal? minimumSellingPrice = null)
     {
         var validSku = ValidateSku(sku);
         var validName = ValidateName(name);
         if (sellPrice < 0)
             throw new DomainValidationException("invalid_sell_price", "Sell price cannot be negative.");
+        if (wholesalePrice is < 0)
+            throw new DomainValidationException("invalid_wholesale_price", "Wholesale price cannot be negative.");
+        if (minimumSellingPrice is < 0)
+            throw new DomainValidationException("invalid_minimum_selling_price", "Minimum selling price cannot be negative.");
         if (purchasePrice < 0)
             throw new DomainValidationException("invalid_purchase_price", "Purchase price cannot be negative.");
 
@@ -45,6 +53,8 @@ public class ProductVariant
             Sku = validSku,
             Name = validName,
             SellPrice = sellPrice,
+            WholesalePrice = wholesalePrice,
+            MinimumSellingPrice = minimumSellingPrice,
             PurchasePrice = purchasePrice,
             AttributeValues = CloneAttributes(attributeValues),
             IsDefault = isDefault,
@@ -62,6 +72,25 @@ public class ProductVariant
         if (sellPrice < 0 || purchasePrice < 0)
             throw new DomainValidationException("invalid_pricing", "Prices cannot be negative.");
         SellPrice = sellPrice;
+        PurchasePrice = purchasePrice;
+    }
+
+    public void UpdatePricingTiers(
+        decimal sellPrice,
+        decimal? wholesalePrice,
+        decimal? minimumSellingPrice,
+        decimal purchasePrice)
+    {
+        if (sellPrice < 0 || purchasePrice < 0)
+            throw new DomainValidationException("invalid_pricing", "Prices cannot be negative.");
+        if (wholesalePrice is < 0)
+            throw new DomainValidationException("invalid_wholesale_price", "Wholesale price cannot be negative.");
+        if (minimumSellingPrice is < 0)
+            throw new DomainValidationException("invalid_minimum_selling_price", "Minimum selling price cannot be negative.");
+
+        SellPrice = sellPrice;
+        WholesalePrice = wholesalePrice;
+        MinimumSellingPrice = minimumSellingPrice;
         PurchasePrice = purchasePrice;
     }
 

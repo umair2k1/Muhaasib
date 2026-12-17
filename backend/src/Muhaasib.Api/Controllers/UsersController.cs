@@ -5,6 +5,7 @@ using Muhaasib.Application.Identity.Users.AssignRole;
 using Muhaasib.Application.Identity.Users.CreateUser;
 using Muhaasib.Application.Identity.Users.DeactivateUser;
 using Muhaasib.Application.Identity.Users.GetUsers;
+using Muhaasib.Application.Identity.Users.SetDiscountLimit;
 using Muhaasib.Application.Identity.Password.AdminResetPassword;
 
 namespace Muhaasib.Api.Controllers;
@@ -54,8 +55,17 @@ public class UsersController : ControllerBase
         await _mediator.Send(new AdminResetPasswordCommand(id, body.NewTemporaryPassword), ct);
         return NoContent();
     }
+
+    [HttpPatch("{id:guid}/discount-limit")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> SetDiscountLimit(Guid id, [FromBody] SetDiscountLimitBody body, CancellationToken ct)
+    {
+        await _mediator.Send(new SetUserDiscountLimitCommand(id, body.MaxDiscountPercent, body.MaxDiscountAmount), ct);
+        return NoContent();
+    }
 }
 
 public record AssignRoleBody(Guid RoleId, Guid? BranchId = null);
 public record AssignBranchBody(Guid BranchId, bool IsDefault = false);
 public record ResetPasswordBody(string NewTemporaryPassword);
+public record SetDiscountLimitBody(decimal? MaxDiscountPercent = null, decimal? MaxDiscountAmount = null);
