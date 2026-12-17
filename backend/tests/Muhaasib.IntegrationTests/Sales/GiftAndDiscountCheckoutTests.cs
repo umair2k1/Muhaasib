@@ -100,7 +100,7 @@ public class GiftAndDiscountCheckoutTests : IAsyncLifetime
         public Guid UserId { get; init; }
         public IReadOnlySet<Guid> BranchIds { get; init; } = new HashSet<Guid>();
         public bool AllBranches => false;
-        public IReadOnlySet<string> Permissions { get; init; } = new HashSet<string> { "pos:checkout", "inventory:manage" };
+        public IReadOnlySet<string> Permissions { get; init; } = new HashSet<string> { "pos:checkout", "inventory:manage", "sales:discount:apply" };
         public int TokenVersion => 1;
         public bool IsAuthenticated => true;
 

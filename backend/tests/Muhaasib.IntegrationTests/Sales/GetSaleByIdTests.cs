@@ -88,6 +88,7 @@ public class GetSaleByIdTests : IAsyncLifetime
         typeof(Role).GetProperty(nameof(Role.Id))!.SetValue(roleA, _cashierARoleId);
         db.Roles.Add(roleA);
         db.RolePermissions.Add(RolePermission.Create(_cashierARoleId, "pos:checkout"));
+        db.RolePermissions.Add(RolePermission.Create(_cashierARoleId, "sales:discount:apply"));
 
         var userA = User.Create(_tenantAId, $"cashier-a@{_tenantAId:N}.test", passwordHash, "Cashier A");
         typeof(User).GetProperty(nameof(User.Id))!.SetValue(userA, _cashierAUserId);
