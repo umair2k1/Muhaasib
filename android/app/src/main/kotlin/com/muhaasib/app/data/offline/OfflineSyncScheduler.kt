@@ -75,7 +75,12 @@ class OfflineSyncScheduler @Inject constructor(
         }
     }
 
-    suspend fun syncNow(): SyncBatchResult = syncEngine.syncPendingOperations(forceManual = true)
+    suspend fun syncNow(): SyncBatchResult {
+        if (!networkMonitor.isOnline.value) {
+            return SyncBatchResult(skippedOffline = true)
+        }
+        return syncEngine.syncPendingOperations(forceManual = true)
+    }
 
     companion object {
         const val UNIQUE_IMMEDIATE_WORK = "muhaasib_offline_sync_immediate"

@@ -78,7 +78,7 @@ public class EvaluateOfflineQueuePolicyHandler : IRequestHandler<EvaluateOffline
             if (limit > 0)
                 hardestUsagePercent = Math.Max(hardestUsagePercent, request.PendingCount * 100m / limit);
             else if (request.PendingCount > 0)
-                hardestUsagePercent = 100m;
+                hardestUsagePercent = Math.Max(hardestUsagePercent, 100m);
         }
         if (effective.MaxOfflineDurationMinutes.HasValue)
         {
@@ -92,7 +92,7 @@ public class EvaluateOfflineQueuePolicyHandler : IRequestHandler<EvaluateOffline
             if (limit > 0)
                 hardestUsagePercent = Math.Max(hardestUsagePercent, offlineMinutes * 100m / limit);
             else if (offlineMinutes > 0)
-                hardestUsagePercent = 100m;
+                hardestUsagePercent = Math.Max(hardestUsagePercent, 100m);
         }
         decimal? highestUsage = hasConfiguredDimension ? Math.Round(hardestUsagePercent, 2) : null;
 

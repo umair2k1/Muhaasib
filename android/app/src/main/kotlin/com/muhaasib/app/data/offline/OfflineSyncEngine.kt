@@ -15,6 +15,7 @@ import com.muhaasib.app.core.network.ClockProvider
 import com.muhaasib.app.core.network.MuhaasibApiProvider
 import com.muhaasib.app.core.network.MuhaasibJson
 import com.muhaasib.app.core.network.NetworkMonitor
+import com.muhaasib.app.core.network.SessionGenerationMismatchException
 import com.muhaasib.app.core.network.safeApiCall
 import com.muhaasib.app.data.local.CustomerCacheEntity
 import com.muhaasib.app.data.local.CustomerDao
@@ -50,6 +51,8 @@ data class SyncBatchResult(
     val needsAttentionCount: Int = 0,
     val failedCount: Int = 0,
     val transientRetryCount: Int = 0,
+    val earliestNextAttemptEpochMs: Long? = null,
+    val skippedOffline: Boolean = false,
 )
 
 @Singleton
@@ -73,27 +76,36 @@ class OfflineSyncEngine @Inject constructor(
             // Any operation still marked SYNCING while we hold syncMutex was interrupted by process death.
             outboxDao.recoverInterruptedSyncing(now)
 
-            val session = apiProvider.sessionVault.getSession() ?: return@withLock SyncBatchResult()
+            val (capturedGen, session) = apiProvider.sessionVault.snapshotWithGeneration()
+            if (session == null) return@withLock SyncBatchResult()
             if (!networkMonitor.isOnline.value && !forceManual) {
-                return@withLock SyncBatchResult()
+                return@withLock SyncBatchResult(skippedOffline = true)
             }
 
-            runCatching { outboxRepository.refreshQueueLimits(session.activeBranchId) }
+            runCatching { outboxRepository.refreshQueueLimits(session.activeBranchId, capturedGen) }
 
             var attempted = 0
             var synced = 0
             var needsAttention = 0
             var failed = 0
             var transientRetry = 0
+            val attemptedInThisRun = mutableSetOf<String>()
 
             val maxPasses = (outboxDao.getAll().size).coerceAtLeast(1)
             for (pass in 0 until maxPasses) {
+                if (apiProvider.sessionVault.currentGeneration() != capturedGen) {
+                    break
+                }
                 var passSynced = 0
                 val allOps = outboxDao.getAll()
                 for (op in allOps) {
+                    if (apiProvider.sessionVault.currentGeneration() != capturedGen) {
+                        break
+                    }
                     if (op.status != OutboxStatuses.PENDING_SYNC) continue
                     val nextAttempt = op.nextAttemptAtEpochMs
-                    if (!forceManual && nextAttempt != null && nextAttempt > now) continue
+                    val bypassDeadline = forceManual && op.operationId !in attemptedInThisRun
+                    if (!bypassDeadline && nextAttempt != null && nextAttempt > now) continue
 
                     val depOutcome = checkDependency(op, now)
                     if (depOutcome == DependencyCheck.WAIT) continue
@@ -103,10 +115,20 @@ class OfflineSyncEngine @Inject constructor(
                     }
 
                     if (op.needsOwnerReview && op.conflictReasonCode == OutboxRepository.CONFLICT_QUEUE_LIMIT_BREACH) {
-                        val policyOk = evaluateAndHandleQueueLimitException(op, allOps, now)
-                        if (!policyOk) {
-                            needsAttention += 1
-                            continue
+                        when (evaluateAndHandleQueueLimitException(op, allOps, now, capturedGen)) {
+                            PolicyCheckResult.PROCEED -> Unit
+                            PolicyCheckResult.HELD_FOR_REVIEW -> {
+                                needsAttention += 1
+                                continue
+                            }
+                            PolicyCheckResult.TRANSIENT_FAILURE -> {
+                                attemptedInThisRun += op.operationId
+                                transientRetry += 1
+                                continue
+                            }
+                            PolicyCheckResult.SESSION_RETIRED -> {
+                                return@withLock buildBatchResult(attempted, synced, needsAttention, failed, transientRetry)
+                            }
                         }
                     }
 
@@ -114,7 +136,8 @@ class OfflineSyncEngine @Inject constructor(
                     if (claimed == 0) continue
 
                     attempted += 1
-                    when (dispatchOperation(op, now)) {
+                    attemptedInThisRun += op.operationId
+                    when (dispatchOperation(op, now, capturedGen)) {
                         DispatchOutcome.SYNCED -> {
                             synced += 1
                             passSynced += 1
@@ -122,22 +145,44 @@ class OfflineSyncEngine @Inject constructor(
                         DispatchOutcome.NEEDS_ATTENTION -> needsAttention += 1
                         DispatchOutcome.FAILED -> failed += 1
                         DispatchOutcome.TRANSIENT_RETRY -> transientRetry += 1
+                        DispatchOutcome.SESSION_RETIRED -> {
+                            outboxDao.recoverInterruptedSyncing(clock.nowEpochMs())
+                            return@withLock buildBatchResult(attempted, synced, needsAttention, failed, transientRetry)
+                        }
                     }
                 }
                 if (passSynced == 0) break
             }
 
-            SyncBatchResult(
-                attemptedCount = attempted,
-                syncedCount = synced,
-                needsAttentionCount = needsAttention,
-                failedCount = failed,
-                transientRetryCount = transientRetry,
-            )
+            buildBatchResult(attempted, synced, needsAttention, failed, transientRetry)
         }
     }
 
+    private suspend fun buildBatchResult(
+        attempted: Int,
+        synced: Int,
+        needsAttention: Int,
+        failed: Int,
+        transientRetry: Int,
+    ): SyncBatchResult {
+        val earliestRetry = outboxDao.getAll()
+            .asSequence()
+            .filter { it.status == OutboxStatuses.PENDING_SYNC }
+            .mapNotNull { it.nextAttemptAtEpochMs }
+            .minOrNull()
+        return SyncBatchResult(
+            attemptedCount = attempted,
+            syncedCount = synced,
+            needsAttentionCount = needsAttention,
+            failedCount = failed,
+            transientRetryCount = transientRetry,
+            earliestNextAttemptEpochMs = earliestRetry,
+        )
+    }
+
     private enum class DependencyCheck { READY, WAIT, PARENT_FAILED }
+
+    private enum class PolicyCheckResult { PROCEED, HELD_FOR_REVIEW, TRANSIENT_FAILURE, SESSION_RETIRED }
 
     private suspend fun checkDependency(op: OutboxOperationEntity, now: Long): DependencyCheck {
         val depId = op.dependencyOperationId ?: return DependencyCheck.READY
@@ -167,7 +212,8 @@ class OfflineSyncEngine @Inject constructor(
         op: OutboxOperationEntity,
         allOps: List<OutboxOperationEntity>,
         now: Long,
-    ): Boolean {
+        expectedGeneration: Long,
+    ): PolicyCheckResult {
         val activeOps = allOps.filter {
             it.status == OutboxStatuses.PENDING_SYNC ||
                 it.status == OutboxStatuses.SYNCING ||
@@ -177,7 +223,7 @@ class OfflineSyncEngine @Inject constructor(
         val oldestSince = activeOps.minOfOrNull { it.offlineSinceEpochMs } ?: op.offlineSinceEpochMs
 
         val evalRes = safeApiCall {
-            apiProvider.offlineSyncApi().offlineSyncEvaluatePolicy(
+            apiProvider.offlineSyncApi(expectedGeneration).offlineSyncEvaluatePolicy(
                 EvaluateOfflineQueuePolicyBody(
                     operationId = op.operationId,
                     branchId = op.branchId,
@@ -191,22 +237,29 @@ class OfflineSyncEngine @Inject constructor(
         val decision = when (evalRes) {
             is AppResult.Success -> evalRes.value
             is AppResult.Failure -> {
-                // Network or transient issue while checking policy; keep PENDING_SYNC for next retry
-                return false
+                if (apiProvider.sessionVault.currentGeneration() != expectedGeneration) {
+                    return PolicyCheckResult.SESSION_RETIRED
+                }
+                markTransientRetry(op, now, evalRes.error.code, evalRes.error.message)
+                return PolicyCheckResult.TRANSIENT_FAILURE
             }
         }
 
-        if (!decision.approvedExceptionId.isNullOrBlank() ||
-            decision.decision.equals("Allowed", ignoreCase = true)
-        ) {
-            return true
+        val decisionName = decision.decision.orEmpty()
+        val isNonBlocking = !decision.approvedExceptionId.isNullOrBlank() ||
+            decisionName.equals("within_limit", ignoreCase = true) ||
+            decisionName.equals("warning", ignoreCase = true) ||
+            decisionName.equals("Allowed", ignoreCase = true) ||
+            (!decision.hardLimitBreached!! && !decisionName.equals("owner_review_required", ignoreCase = true))
+        if (isNonBlocking) {
+            return PolicyCheckResult.PROCEED
         }
 
         var approvalId = decision.pendingApprovalRequestId ?: op.approvalRequestId
         var approvalRequestedAt = op.approvalRequestedAtEpochMs
         if (approvalId.isNullOrBlank()) {
             val createRes = safeApiCall {
-                apiProvider.approvalsApi().approvalsCreate(
+                apiProvider.approvalsApi(expectedGeneration).approvalsCreate(
                     CreateApprovalBody(
                         operationType = OutboxRepository.APPROVAL_OFFLINE_QUEUE_LIMIT_BREACH,
                         entityType = "OfflineOperation",
@@ -221,6 +274,8 @@ class OfflineSyncEngine @Inject constructor(
             if (createRes is AppResult.Success) {
                 approvalId = createRes.value.id
                 approvalRequestedAt = now
+            } else if (apiProvider.sessionVault.currentGeneration() != expectedGeneration) {
+                return PolicyCheckResult.SESSION_RETIRED
             }
         }
 
@@ -236,17 +291,21 @@ class OfflineSyncEngine @Inject constructor(
                 updatedAtEpochMs = now,
             ),
         )
-        return false
+        return PolicyCheckResult.HELD_FOR_REVIEW
     }
 
-    private enum class DispatchOutcome { SYNCED, NEEDS_ATTENTION, FAILED, TRANSIENT_RETRY }
+    private enum class DispatchOutcome { SYNCED, NEEDS_ATTENTION, FAILED, TRANSIENT_RETRY, SESSION_RETIRED }
 
-    private suspend fun dispatchOperation(op: OutboxOperationEntity, now: Long): DispatchOutcome {
+    private suspend fun dispatchOperation(
+        op: OutboxOperationEntity,
+        now: Long,
+        expectedGeneration: Long,
+    ): DispatchOutcome {
         return try {
             when (op.operationType) {
-                OutboxOperationTypes.CUSTOMER_CREATE -> dispatchCustomerCreate(op, now)
-                OutboxOperationTypes.SALE_CHECKOUT -> dispatchSaleCheckout(op, now)
-                OutboxOperationTypes.SALE_PAYMENT -> dispatchSalePayment(op, now)
+                OutboxOperationTypes.CUSTOMER_CREATE -> dispatchCustomerCreate(op, now, expectedGeneration)
+                OutboxOperationTypes.SALE_CHECKOUT -> dispatchSaleCheckout(op, now, expectedGeneration)
+                OutboxOperationTypes.SALE_PAYMENT -> dispatchSalePayment(op, now, expectedGeneration)
                 else -> markPermanentFailure(
                     op = op,
                     now = now,
@@ -256,6 +315,8 @@ class OfflineSyncEngine @Inject constructor(
             }
         } catch (ce: CancellationException) {
             throw ce
+        } catch (_: SessionGenerationMismatchException) {
+            DispatchOutcome.SESSION_RETIRED
         } catch (io: IOException) {
             markTransientRetry(op, now, "network_error", io.message ?: "Network error while syncing.")
         } catch (ex: Exception) {
@@ -263,9 +324,13 @@ class OfflineSyncEngine @Inject constructor(
         }
     }
 
-    private suspend fun dispatchCustomerCreate(op: OutboxOperationEntity, now: Long): DispatchOutcome {
+    private suspend fun dispatchCustomerCreate(
+        op: OutboxOperationEntity,
+        now: Long,
+        expectedGeneration: Long,
+    ): DispatchOutcome {
         val payload = MuhaasibJson.instance.decodeFromString<OfflineCustomerCreatePayload>(op.payloadJson)
-        val response = apiProvider.offlineSyncWriteApi().syncCreateCustomer(
+        val response = apiProvider.offlineSyncWriteApi(expectedGeneration).syncCreateCustomer(
             createCustomerCommand = CreateCustomerCommand(
                 name = payload.name,
                 phone = payload.phone,
@@ -275,7 +340,7 @@ class OfflineSyncEngine @Inject constructor(
             operationId = op.operationId,
             retryCount = op.retryCount,
         )
-        return handleResponse(op, response, now) { body ->
+        return handleResponse(op, response, now, expectedGeneration) { body ->
             val serverId = body.id ?: op.operationId
             db.withTransaction {
                 outboxDao.upsert(
@@ -306,7 +371,11 @@ class OfflineSyncEngine @Inject constructor(
         }
     }
 
-    private suspend fun dispatchSaleCheckout(op: OutboxOperationEntity, now: Long): DispatchOutcome {
+    private suspend fun dispatchSaleCheckout(
+        op: OutboxOperationEntity,
+        now: Long,
+        expectedGeneration: Long,
+    ): DispatchOutcome {
         val payload = MuhaasibJson.instance.decodeFromString<OfflineCheckoutPayload>(op.payloadJson)
         val resolvedCustomerId = resolveCustomerIdForSync(payload.customerId, op.dependencyOperationId)
         val command = CheckoutCommand(
@@ -327,7 +396,7 @@ class OfflineSyncEngine @Inject constructor(
             description = payload.description,
         )
 
-        val response = apiProvider.offlineSyncWriteApi().syncPosCheckout(
+        val response = apiProvider.offlineSyncWriteApi(expectedGeneration).syncPosCheckout(
             checkoutCommand = command,
             idempotencyKey = op.operationId,
             operationId = op.operationId,
@@ -335,7 +404,7 @@ class OfflineSyncEngine @Inject constructor(
             retryCount = op.retryCount,
         )
 
-        return handleResponse(op, response, now) { body ->
+        return handleResponse(op, response, now, expectedGeneration) { body ->
             val serverSaleId = body.saleId ?: op.operationId
             val invoiceNumber = body.invoiceNumber ?: payload.localInvoiceNumber
             val grandTotal = body.grandTotal ?: payload.estimatedGrandTotal
@@ -383,10 +452,14 @@ class OfflineSyncEngine @Inject constructor(
         }
     }
 
-    private suspend fun dispatchSalePayment(op: OutboxOperationEntity, now: Long): DispatchOutcome {
+    private suspend fun dispatchSalePayment(
+        op: OutboxOperationEntity,
+        now: Long,
+        expectedGeneration: Long,
+    ): DispatchOutcome {
         val payload = MuhaasibJson.instance.decodeFromString<OfflineSalePaymentPayload>(op.payloadJson)
         val resolvedSaleId = resolveSaleIdForSync(payload.saleId, op.dependencyOperationId)
-        val response = apiProvider.offlineSyncWriteApi().syncSalesRecordPayment(
+        val response = apiProvider.offlineSyncWriteApi(expectedGeneration).syncSalesRecordPayment(
             id = resolvedSaleId,
             recordPaymentBody = RecordPaymentBody(
                 amount = payload.amount,
@@ -398,7 +471,7 @@ class OfflineSyncEngine @Inject constructor(
             retryCount = op.retryCount,
         )
 
-        return handleResponse(op, response, now) { body ->
+        return handleResponse(op, response, now, expectedGeneration) { body ->
             val serverPaymentId = body.paymentId ?: op.operationId
             db.withTransaction {
                 outboxDao.upsert(
@@ -445,15 +518,28 @@ class OfflineSyncEngine @Inject constructor(
         op: OutboxOperationEntity,
         response: Response<T>,
         now: Long,
+        expectedGeneration: Long,
         onSuccess: suspend (T) -> Unit,
     ): DispatchOutcome {
+        if (apiProvider.sessionVault.currentGeneration() != expectedGeneration) {
+            return DispatchOutcome.SESSION_RETIRED
+        }
         if (response.isSuccessful) {
             val body = response.body()
-            if (body != null) {
+                ?: return markPermanentFailure(op, now, "empty_response", "Server returned empty response.")
+            return try {
                 onSuccess(body)
-                return DispatchOutcome.SYNCED
+                DispatchOutcome.SYNCED
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (ex: Exception) {
+                markTransientRetry(
+                    op = op,
+                    now = now,
+                    code = "local_reconcile_error",
+                    message = ex.message ?: "Local reconciliation failed; will replay idempotently.",
+                )
             }
-            return markPermanentFailure(op, now, "empty_response", "Server returned empty response.")
         }
 
         val httpCode = response.code()
@@ -462,6 +548,9 @@ class OfflineSyncEngine @Inject constructor(
 
         return when {
             httpCode == 408 || httpCode == 429 || httpCode >= 500 -> {
+                markTransientRetry(op, now, apiError.code, apiError.message)
+            }
+            httpCode == 409 && apiError.code == "serialization_conflict" -> {
                 markTransientRetry(op, now, apiError.code, apiError.message)
             }
             httpCode == 401 || httpCode == 403 -> {

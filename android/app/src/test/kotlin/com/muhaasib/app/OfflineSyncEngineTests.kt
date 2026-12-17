@@ -232,10 +232,10 @@ class OfflineSyncEngineTests {
 
         val invVm = InventoryViewModel(authRepo, catalogueRepo, outboxRepo, networkMonitor)
         val invState = withTimeout(5_000) {
-            invVm.uiState.first { it.provisionalDeltaByProduct["p1"] == -2 }
+            invVm.uiState.first { it.provisionalDeltaByBranchProduct["branch-1" to "p1"] == -2 }
         }
         assertEquals(10, invState.items.first().stockQty)
-        assertEquals(-2, invState.provisionalDeltaByProduct["p1"])
+        assertEquals(-2, invState.provisionalDeltaByBranchProduct["branch-1" to "p1"])
     }
 
     @Test
@@ -473,5 +473,13 @@ class OfflineSyncEngineTests {
         // Second sync run does NOT loop on NEEDS_ATTENTION or FAILED
         val secondBatch = syncEngine.syncPendingOperations(forceManual = false)
         assertEquals(0, secondBatch.attemptedCount)
+
+        // Retrying the FAILED checkout restores its provisional inventory movement
+        val retryRes = outboxRepo.retryOperation(opInvalid.operationId)
+        assertTrue(retryRes is com.muhaasib.app.core.network.AppResult.Success)
+        assertEquals(OutboxStatuses.PENDING_SYNC, db.outboxDao().getById(opInvalid.operationId)?.status)
+        val restoredMovements = db.provisionalInventoryDao().getForBranch("branch-1")
+        assertEquals(1, restoredMovements.size)
+        assertEquals(-1, restoredMovements.first().qtyDelta)
     }
 }

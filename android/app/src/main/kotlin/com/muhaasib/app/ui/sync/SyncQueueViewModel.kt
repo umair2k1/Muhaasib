@@ -71,8 +71,12 @@ class SyncQueueViewModel @Inject constructor(
             localState.update {
                 it.copy(
                     isManualSyncing = false,
-                    statusMessage = "Sync run complete: ${result.syncedCount} synced, " +
-                        "${result.needsAttentionCount} needs attention, ${result.transientRetryCount} queued for retry.",
+                    statusMessage = if (result.skippedOffline) {
+                        "Device is offline. Queued operations remain intact and will sync when online."
+                    } else {
+                        "Sync run complete: ${result.syncedCount} synced, " +
+                            "${result.needsAttentionCount} needs attention, ${result.transientRetryCount} queued for retry."
+                    },
                 )
             }
         }

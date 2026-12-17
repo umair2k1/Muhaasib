@@ -238,7 +238,7 @@ private fun SyncOperationCard(
             }
             if (!op.approvalRequestId.isNullOrBlank()) {
                 Text(
-                    text = "Owner Review: #${op.approvalRequestId} (${op.approvalStatus ?: "Pending"})",
+                    text = "Owner Review: #${op.approvalRequestId} (requested status: ${op.approvalStatus ?: "Pending"})",
                     style = MaterialTheme.typography.labelSmall,
                 )
             }

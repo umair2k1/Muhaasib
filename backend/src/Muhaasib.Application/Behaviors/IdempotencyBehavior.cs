@@ -53,8 +53,9 @@ public sealed class IdempotencyBehavior<TRequest, TResponse> : IPipelineBehavior
             ?? RequestAttribution.Normalize(idem.IdempotencyKey);
         var currentBranchId = _branchContext?.CurrentBranchId;
         var legacyHashPayload = JsonSerializer.SerializeToUtf8Bytes(request, Json);
-        // Tenant-wide imports replace the whole business regardless of active branch context.
-        var isTenantWide = string.Equals(idem.IdempotencyScope, "tenant.import", StringComparison.Ordinal);
+        // Tenant-wide imports and tenant-scoped customer creation are independent of active branch context.
+        var isTenantWide = string.Equals(idem.IdempotencyScope, "tenant.import", StringComparison.Ordinal)
+            || string.Equals(idem.IdempotencyScope, "customers.create", StringComparison.Ordinal);
         var scopedPayload = isTenantWide
             ? legacyHashPayload
             : JsonSerializer.SerializeToUtf8Bytes(new { Request = request, BranchId = currentBranchId }, Json);

@@ -32,7 +32,7 @@ data class InventoryUiState(
     val selectedCategory: String? = null,
     val categories: List<String> = emptyList(),
     val items: List<InventoryCacheEntity> = emptyList(),
-    val provisionalDeltaByProduct: Map<String, Int> = emptyMap(),
+    val provisionalDeltaByBranchProduct: Map<Pair<String, String>, Int> = emptyMap(),
     val provisionalMovementCount: Int = 0,
     val lastSyncedMs: Long? = null,
     val error: ApiError? = null,
@@ -108,7 +108,7 @@ class InventoryViewModel @Inject constructor(
         val provisional = values[8] as List<ProvisionalInventoryMovementEntity>
         val apiErr = values[9] as ApiError?
 
-        val deltaByProduct = provisional.groupBy { it.productId }
+        val deltaByBranchProduct = provisional.groupBy { it.branchId to it.productId }
             .mapValues { (_, list) -> list.sumOf { it.qtyDelta } }
 
         InventoryUiState(
@@ -119,7 +119,7 @@ class InventoryViewModel @Inject constructor(
             selectedCategory = category,
             categories = categories,
             items = items,
-            provisionalDeltaByProduct = deltaByProduct,
+            provisionalDeltaByBranchProduct = deltaByBranchProduct,
             provisionalMovementCount = provisional.size,
             lastSyncedMs = syncMeta?.lastSyncedAtEpochMs,
             error = apiErr,

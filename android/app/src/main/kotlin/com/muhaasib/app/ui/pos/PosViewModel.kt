@@ -463,6 +463,18 @@ class PosViewModel @Inject constructor(
     private fun submitCheckout(saveWithOwnerReview: Boolean) {
         val draft = mutableState.value
         if (draft.isSubmittingCheckout) return
+        if (saveWithOwnerReview && networkMonitor.isOnline.value) {
+            mutableState.update {
+                it.copy(
+                    queueLimitPrompt = null,
+                    error = ApiError(
+                        code = "connectivity_restored",
+                        message = "Connection restored. Tap Complete Sale to submit online.",
+                    ),
+                )
+            }
+            return
+        }
         if (draft.isCreatingCustomer) {
             mutableState.update {
                 it.copy(

@@ -503,8 +503,8 @@ class OutboxRepository @Inject constructor(
         )
     }
 
-    suspend fun refreshQueueLimits(branchId: String?): AppResult<QueueLimitCacheEntity> = withContext(ioDispatcher) {
-        val res = safeApiCall { apiProvider.offlineSyncApi().offlineSyncGetLimits(branchId) }
+    suspend fun refreshQueueLimits(branchId: String?, expectedGeneration: Long? = null): AppResult<QueueLimitCacheEntity> = withContext(ioDispatcher) {
+        val res = safeApiCall { apiProvider.offlineSyncApi(expectedGeneration).offlineSyncGetLimits(branchId) }
         when (res) {
             is AppResult.Failure -> res
             is AppResult.Success -> {
@@ -585,7 +585,32 @@ class OutboxRepository @Inject constructor(
             nextAttemptAtEpochMs = null,
             updatedAtEpochMs = now,
         )
-        outboxDao.upsert(updated)
+        val restoredMovements = if (
+            op.status == OutboxStatuses.FAILED &&
+            op.operationType == OutboxOperationTypes.SALE_CHECKOUT
+        ) {
+            runCatching {
+                val payload = MuhaasibJson.instance.decodeFromString<OfflineCheckoutPayload>(op.payloadJson)
+                payload.lines.map { line ->
+                    ProvisionalInventoryMovementEntity(
+                        operationId = op.operationId,
+                        branchId = payload.branchId,
+                        productId = line.productId,
+                        productName = line.productName,
+                        qtyDelta = -line.qty,
+                        createdAtEpochMs = op.createdAtEpochMs,
+                    )
+                }
+            }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        db.withTransaction {
+            outboxDao.upsert(updated)
+            if (restoredMovements.isNotEmpty()) {
+                provisionalInventoryDao.insertAll(restoredMovements)
+            }
+        }
         AppResult.Success(updated)
     }
 
@@ -623,8 +648,8 @@ class OutboxRepository @Inject constructor(
             acc + (op.amount ?: BigDecimal.ZERO)
         } + additionalAmount
         val oldestSince = activeOps.minOfOrNull { it.offlineSinceEpochMs }
-        val durationMinutes = if (oldestSince != null && activeOps.isNotEmpty()) {
-            ((nowEpochMs - oldestSince) / 60_000L).coerceAtLeast(0L)
+        val durationMs = if (oldestSince != null && activeOps.isNotEmpty()) {
+            (nowEpochMs - oldestSince).coerceAtLeast(0L)
         } else {
             0L
         }
@@ -654,9 +679,10 @@ class OutboxRepository @Inject constructor(
         }
 
         limits.maxOfflineDurationMinutes?.takeIf { it > 0 }?.let { maxMin ->
-            if (durationMinutes > maxMin.toLong()) {
+            val maxDurationMs = maxMin.toLong() * 60_000L
+            if (durationMs > maxDurationMs) {
                 breached += "offline_duration"
-            } else if (BigDecimal(durationMinutes * 100L) >= BigDecimal(maxMin) * warnPct) {
+            } else if (BigDecimal(durationMs) * hundred >= BigDecimal(maxDurationMs) * warnPct) {
                 warning = true
             }
         }

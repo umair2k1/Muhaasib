@@ -25,6 +25,10 @@ class OfflineSyncWorker(
             OfflineSyncWorkerEntryPoint::class.java,
         )
         val result = entryPoint.offlineSyncEngine().syncPendingOperations(forceManual = false)
-        return if (result.transientRetryCount > 0) Result.retry() else Result.success()
+        return if (result.transientRetryCount > 0 || result.earliestNextAttemptEpochMs != null) {
+            Result.retry()
+        } else {
+            Result.success()
+        }
     }
 }

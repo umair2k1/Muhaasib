@@ -121,7 +121,7 @@ fun InventoryScreen(
                                     ),
                                     style = MaterialTheme.typography.bodySmall,
                                 )
-                                val pendingDelta = state.provisionalDeltaByProduct[item.productId] ?: 0
+                                val pendingDelta = state.provisionalDeltaByBranchProduct[item.branchId to item.productId] ?: 0
                                 if (pendingDelta != 0) {
                                     val estStock = (item.stockQty + pendingDelta).coerceAtLeast(0)
                                     val deltaText = if (pendingDelta > 0) "+$pendingDelta" else "$pendingDelta"
