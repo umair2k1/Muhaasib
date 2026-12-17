@@ -2,14 +2,17 @@ package com.muhaasib.app.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.muhaasib.app.api.generated.models.BranchDto
 import com.muhaasib.app.api.generated.models.DeviceDto
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.AppResult
+import com.muhaasib.app.core.network.ShopProfilePayload
 import com.muhaasib.app.core.security.DatabaseKeyManager
 import com.muhaasib.app.core.security.LocalEncryptionStatus
 import com.muhaasib.app.core.security.StoredSession
 import com.muhaasib.app.data.local.BranchEntity
 import com.muhaasib.app.data.repository.AuthRepository
+import com.muhaasib.app.data.repository.BusinessSettingsRepository
 import com.muhaasib.app.data.repository.DeviceRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
@@ -26,6 +29,12 @@ import javax.inject.Inject
 data class SettingsUiState(
     val session: StoredSession? = null,
     val branches: List<BranchEntity> = emptyList(),
+    val managedBranches: List<BranchDto> = emptyList(),
+    val shopProfile: ShopProfilePayload? = null,
+    val isLoadingShopProfile: Boolean = false,
+    val isSavingSettings: Boolean = false,
+    val settingsActionSuccessSeq: Long = 0L,
+    val settingsActionError: ApiError? = null,
     val encryptionStatus: LocalEncryptionStatus? = null,
     val devices: List<DeviceDto> = emptyList(),
     val isLoadingDevices: Boolean = false,
@@ -36,6 +45,7 @@ data class SettingsUiState(
 class SettingsViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val deviceRepository: DeviceRepository,
+    private val businessSettingsRepository: BusinessSettingsRepository,
     private val databaseKeyManager: DatabaseKeyManager,
 ) : ViewModel() {
 
@@ -50,6 +60,12 @@ class SettingsViewModel @Inject constructor(
         val encryptionStatus: LocalEncryptionStatus,
         val devices: List<DeviceDto> = emptyList(),
         val isLoadingDevices: Boolean = false,
+        val managedBranches: List<BranchDto> = emptyList(),
+        val shopProfile: ShopProfilePayload? = null,
+        val isLoadingShopProfile: Boolean = false,
+        val isSavingSettings: Boolean = false,
+        val settingsActionSuccessSeq: Long = 0L,
+        val settingsActionError: ApiError? = null,
         val error: ApiError? = null,
     )
 
@@ -61,6 +77,12 @@ class SettingsViewModel @Inject constructor(
         SettingsUiState(
             session = session,
             branches = branches,
+            managedBranches = local.managedBranches,
+            shopProfile = local.shopProfile,
+            isLoadingShopProfile = local.isLoadingShopProfile,
+            isSavingSettings = local.isSavingSettings,
+            settingsActionSuccessSeq = local.settingsActionSuccessSeq,
+            settingsActionError = local.settingsActionError,
             encryptionStatus = local.encryptionStatus,
             devices = local.devices,
             isLoadingDevices = local.isLoadingDevices,
@@ -70,6 +92,7 @@ class SettingsViewModel @Inject constructor(
 
     init {
         loadDevicesIfOwner()
+        loadOwnerSettingsIfOwner()
     }
 
     fun switchBranch(branchId: String) {
@@ -80,6 +103,249 @@ class SettingsViewModel @Inject constructor(
         val isOwner = authRepository.session.value?.isOwner == true
         if (!isOwner) return
         loadDevices()
+    }
+
+    fun loadOwnerSettingsIfOwner() {
+        val isOwner = authRepository.session.value?.isOwner == true
+        if (!isOwner) return
+        loadOwnerSettings()
+    }
+
+    fun loadOwnerSettings() {
+        if (authRepository.session.value?.isOwner != true) {
+            localState.update {
+                it.copy(
+                    error = ApiError(
+                        code = "forbidden",
+                        message = "Only the business owner can access shop profile and branch settings.",
+                    ),
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            localState.update { it.copy(isLoadingShopProfile = true) }
+            val profileRes = businessSettingsRepository.getShopProfile()
+            val branchesRes = businessSettingsRepository.listAllBranches()
+            localState.update { current ->
+                current.copy(
+                    isLoadingShopProfile = false,
+                    shopProfile = (profileRes as? AppResult.Success)?.value ?: current.shopProfile,
+                    managedBranches = (branchesRes as? AppResult.Success)?.value ?: current.managedBranches,
+                    error = (profileRes as? AppResult.Failure)?.error
+                        ?: (branchesRes as? AppResult.Failure)?.error
+                        ?: current.error,
+                )
+            }
+        }
+    }
+
+    fun saveShopProfile(
+        shopName: String,
+        gstin: String?,
+        address: String?,
+        phone: String?,
+        email: String?,
+        invoiceHeader: String?,
+        invoiceFooter: String?,
+    ) {
+        if (authRepository.session.value?.isOwner != true) {
+            localState.update {
+                it.copy(
+                    settingsActionError = ApiError(
+                        code = "forbidden",
+                        message = "Only the business owner can update shop profile settings.",
+                    ),
+                )
+            }
+            return
+        }
+        val trimmedName = shopName.trim()
+        if (trimmedName.isEmpty()) {
+            localState.update {
+                it.copy(
+                    settingsActionError = ApiError(
+                        code = "validation_error",
+                        message = "Business / shop name is required.",
+                    ),
+                )
+            }
+            return
+        }
+        val payload = ShopProfilePayload(
+            shopName = trimmedName,
+            gstin = gstin?.trim()?.ifEmpty { null },
+            address = address?.trim()?.ifEmpty { null },
+            phone = phone?.trim()?.ifEmpty { null },
+            email = email?.trim()?.ifEmpty { null },
+            invoiceHeader = invoiceHeader?.trim()?.ifEmpty { null },
+            invoiceFooter = invoiceFooter?.trim()?.ifEmpty { null },
+        )
+        viewModelScope.launch {
+            localState.update { it.copy(isSavingSettings = true, settingsActionError = null) }
+            when (val res = businessSettingsRepository.updateShopProfile(payload)) {
+                is AppResult.Success -> {
+                    localState.update {
+                        it.copy(
+                            isSavingSettings = false,
+                            shopProfile = payload,
+                            settingsActionSuccessSeq = it.settingsActionSuccessSeq + 1L,
+                        )
+                    }
+                    _messages.trySend("Business profile updated.")
+                }
+                is AppResult.Failure -> {
+                    localState.update { it.copy(isSavingSettings = false, settingsActionError = res.error) }
+                }
+            }
+        }
+    }
+
+    fun createBranch(
+        code: String,
+        name: String,
+        address: String?,
+        phone: String?,
+        email: String?,
+        gstin: String?,
+        locationType: String,
+        switchImmediately: Boolean = true,
+    ) {
+        if (authRepository.session.value?.isOwner != true) {
+            localState.update {
+                it.copy(
+                    settingsActionError = ApiError(
+                        code = "forbidden",
+                        message = "Only the business owner can create branches or godowns.",
+                    ),
+                )
+            }
+            return
+        }
+        val normalizedCode = code.trim().uppercase()
+        if (!BRANCH_CODE_REGEX.matches(normalizedCode)) {
+            localState.update {
+                it.copy(
+                    settingsActionError = ApiError(
+                        code = "validation_error",
+                        message = "Branch code must be 1–3 uppercase alphanumeric characters, not starting with 0 (e.g. S02, G01).",
+                    ),
+                )
+            }
+            return
+        }
+        val trimmedName = name.trim()
+        if (trimmedName.isEmpty()) {
+            localState.update {
+                it.copy(
+                    settingsActionError = ApiError(
+                        code = "validation_error",
+                        message = "Branch / godown name is required.",
+                    ),
+                )
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            localState.update { it.copy(isSavingSettings = true, settingsActionError = null) }
+            when (
+                val res = businessSettingsRepository.createBranch(
+                    code = normalizedCode,
+                    name = trimmedName,
+                    address = address,
+                    phone = phone,
+                    email = email,
+                    gstin = gstin,
+                    locationType = locationType,
+                )
+            ) {
+                is AppResult.Success -> {
+                    val createdId = res.value
+                    val refreshed = businessSettingsRepository.listAllBranches()
+                    if (switchImmediately && createdId.isNotBlank()) {
+                        authRepository.selectBranch(createdId)
+                    }
+                    localState.update {
+                        it.copy(
+                            isSavingSettings = false,
+                            managedBranches = (refreshed as? AppResult.Success)?.value ?: it.managedBranches,
+                            settingsActionSuccessSeq = it.settingsActionSuccessSeq + 1L,
+                        )
+                    }
+                    _messages.trySend("Location '$trimmedName' created.")
+                }
+                is AppResult.Failure -> {
+                    localState.update { it.copy(isSavingSettings = false, settingsActionError = res.error) }
+                }
+            }
+        }
+    }
+
+    fun updateBranch(
+        id: String,
+        name: String,
+        address: String?,
+        phone: String?,
+        email: String?,
+        gstin: String?,
+        isActive: Boolean,
+        locationType: String,
+    ) {
+        if (authRepository.session.value?.isOwner != true) {
+            localState.update {
+                it.copy(
+                    settingsActionError = ApiError(
+                        code = "forbidden",
+                        message = "Only the business owner can edit branches or godowns.",
+                    ),
+                )
+            }
+            return
+        }
+        val trimmedName = name.trim()
+        if (trimmedName.isEmpty()) {
+            localState.update {
+                it.copy(
+                    settingsActionError = ApiError(
+                        code = "validation_error",
+                        message = "Branch / godown name is required.",
+                    ),
+                )
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            localState.update { it.copy(isSavingSettings = true, settingsActionError = null) }
+            when (
+                val res = businessSettingsRepository.updateBranch(
+                    id = id,
+                    name = trimmedName,
+                    address = address,
+                    phone = phone,
+                    email = email,
+                    gstin = gstin,
+                    isActive = isActive,
+                    locationType = locationType,
+                )
+            ) {
+                is AppResult.Success -> {
+                    val refreshed = businessSettingsRepository.listAllBranches()
+                    localState.update {
+                        it.copy(
+                            isSavingSettings = false,
+                            managedBranches = (refreshed as? AppResult.Success)?.value ?: it.managedBranches,
+                            settingsActionSuccessSeq = it.settingsActionSuccessSeq + 1L,
+                        )
+                    }
+                    _messages.trySend("Location '$trimmedName' updated.")
+                }
+                is AppResult.Failure -> {
+                    localState.update { it.copy(isSavingSettings = false, settingsActionError = res.error) }
+                }
+            }
+        }
     }
 
     fun loadDevices() {
@@ -167,7 +433,15 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun dismissSettingsActionError() {
+        localState.update { it.copy(settingsActionError = null) }
+    }
+
     fun dismissError() {
         localState.update { it.copy(error = null) }
+    }
+
+    companion object {
+        private val BRANCH_CODE_REGEX = Regex("^[A-Z1-9][A-Z0-9]{0,2}$")
     }
 }
