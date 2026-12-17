@@ -136,6 +136,25 @@
     <!-- Settings & Admin Devices -->
     <string name="settings_account_section">Signed-In Account</string>
     <string name="settings_switch_location">Switch Location (X-Branch-Id)</string>
+    <string name="settings_business_profile_section">Business / Shop Profile</string>
+    <string name="settings_business_profile_empty">No shop profile configured yet. Tap Edit Profile to set your business name, GSTIN, and receipt details.</string>
+    <string name="settings_edit_profile">Edit Profile</string>
+    <string name="settings_branches_manage_section">Shops &amp; Godowns</string>
+    <string name="settings_branches_empty">No locations loaded yet.</string>
+    <string name="settings_add_branch">Add Location</string>
+    <string name="settings_edit_branch">Edit Location</string>
+    <string name="settings_switch_short">Switch</string>
+    <string name="settings_field_shop_name">Business / Shop Name *</string>
+    <string name="settings_field_gstin">GSTIN (optional)</string>
+    <string name="settings_field_phone">Phone (optional)</string>
+    <string name="settings_field_email">Email (optional)</string>
+    <string name="settings_field_address">Address (optional)</string>
+    <string name="settings_field_invoice_header">Invoice Header (optional)</string>
+    <string name="settings_field_invoice_footer">Invoice Footer (optional)</string>
+    <string name="settings_field_branch_code">Location Code (e.g. S02, G01) *</string>
+    <string name="settings_field_branch_name">Location Name *</string>
+    <string name="settings_field_location_type">Location Type</string>
+    <string name="settings_field_branch_active">Active</string>
     <string name="settings_security_section">Local Encryption (Keystore &amp; SQLCipher)</string>
     <string name="settings_key_protection">Hardware Protection: %1$s</string>
     <string name="settings_dek_status">SQLCipher DEK Wrapped: %1$s • Backup DEK: %2$s</string>

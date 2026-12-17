@@ -380,6 +380,10 @@ internal fun MuhaasibRoot(
                     SettingsAndDevicesScreen(
                         state = settingsState,
                         onSwitchBranch = vm::switchBranch,
+                        onSaveShopProfile = vm::saveShopProfile,
+                        onCreateBranch = vm::createBranch,
+                        onUpdateBranch = vm::updateBranch,
+                        onDismissSettingsActionError = vm::dismissSettingsActionError,
                         onLoadDevices = vm::loadDevices,
                         onApproveDevice = vm::approveDevice,
                         onRejectDevice = vm::rejectDevice,

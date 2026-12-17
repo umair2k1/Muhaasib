@@ -21,6 +21,7 @@ import com.muhaasib.app.api.generated.models.RecordPaymentResult
 import com.muhaasib.app.api.generated.models.StockInCommand
 import com.muhaasib.app.api.generated.models.StockInResult
 import com.muhaasib.app.core.security.SessionVault
+import kotlinx.serialization.Serializable
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -29,9 +30,12 @@ import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.converter.scalars.ScalarsConverterFactory
 import retrofit2.http.Body
+import retrofit2.http.GET
 import retrofit2.http.Header
+import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
+import retrofit2.http.Query
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -62,6 +66,32 @@ interface BranchScopedPurchasesApi {
         @Header("Idempotency-Key") idempotencyKey: String,
         @Header("X-Branch-Id") branchId: String,
     ): Response<StockInResult>
+}
+
+@Serializable
+data class ShopProfilePayload(
+    val shopName: String = "",
+    val gstin: String? = null,
+    val address: String? = null,
+    val phone: String? = null,
+    val email: String? = null,
+    val invoiceHeader: String? = null,
+    val invoiceFooter: String? = null,
+)
+
+interface ShopSettingsApi {
+    @GET("api/settings/{key}")
+    suspend fun getShopProfile(
+        @Path("key") key: String = "shop_profile",
+        @Query("branchId") branchId: String? = null,
+    ): Response<ShopProfilePayload>
+
+    @PATCH("api/settings/{key}")
+    suspend fun patchShopProfile(
+        @Path("key") key: String = "shop_profile",
+        @Body body: ShopProfilePayload,
+        @Query("branchId") branchId: String? = null,
+    ): Response<Unit>
 }
 
 interface OfflineSyncWriteApi {
@@ -185,6 +215,8 @@ class MuhaasibApiProvider @Inject constructor(
         retrofitForGeneration(expectedGeneration).create(BranchScopedSalesApi::class.java)
     fun branchScopedPurchasesApi(): BranchScopedPurchasesApi =
         retrofit().create(BranchScopedPurchasesApi::class.java)
+    fun shopSettingsApi(): ShopSettingsApi =
+        retrofit().create(ShopSettingsApi::class.java)
     fun customersApi(): CustomersApi = retrofit().create(CustomersApi::class.java)
     fun manifestApi(): ManifestApi = retrofit().create(ManifestApi::class.java)
     fun offlineSyncApi(expectedGeneration: Long? = null): OfflineSyncApi =

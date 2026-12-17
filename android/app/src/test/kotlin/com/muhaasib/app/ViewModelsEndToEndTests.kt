@@ -26,6 +26,7 @@ import com.muhaasib.app.data.local.SaleCacheEntity
 import com.muhaasib.app.data.local.SaleDao
 import com.muhaasib.app.data.local.SyncMetadataDao
 import com.muhaasib.app.data.repository.AuthRepository
+import com.muhaasib.app.data.repository.BusinessSettingsRepository
 import com.muhaasib.app.data.repository.CatalogueAndInventoryRepository
 import com.muhaasib.app.data.repository.CustomerRepository
 import com.muhaasib.app.data.repository.DeviceRepository
@@ -433,7 +434,7 @@ class ViewModelsEndToEndTests {
         authRepo.reloadSessionState()
         server.enqueue(MockResponse().setResponseCode(403).setBody("""{"code":"forbidden","title":"Owner role required."}"""))
 
-        val vm = SettingsViewModel(authRepo, deviceRepo, databaseKeyManager)
+        val vm = SettingsViewModel(authRepo, deviceRepo, BusinessSettingsRepository(apiProvider, authRepo), databaseKeyManager)
         vm.loadDevices()
         val state = vm.uiState.awaitState { !it.isLoadingDevices && it.error != null }
         assertEquals("forbidden", state.error?.code)
@@ -1428,7 +1429,7 @@ class ViewModelsEndToEndTests {
                     }
                 }
             }
-            val settingsVm = SettingsViewModel(authRepo, trackingDeviceRepo, databaseKeyManager)
+            val settingsVm = SettingsViewModel(authRepo, trackingDeviceRepo, BusinessSettingsRepository(apiProvider, authRepo), databaseKeyManager)
             try {
                 withTimeout(5_000) { firstDeviceLoadEntered.await() }
                 settingsVm.approveDevice(
@@ -2644,5 +2645,145 @@ class ViewModelsEndToEndTests {
         invVm.recordStockIn("shop-1", "p-new", "5", "420", null, null, null, "idem-blocked")
         val forbiddenStockIn = invVm.uiState.awaitState { it.actionError?.code == "forbidden" }
         assertEquals("forbidden", forbiddenStockIn.actionError?.code)
+    }
+
+    @Test
+    fun settingsViewModel_ownerUpdatesShopProfileAndManagesBranches_workerIsBlocked() = runBlocking {
+        sessionVault.saveSession(
+            StoredSession(
+                accessToken = "tok-owner",
+                refreshToken = "ref-owner",
+                expiresAt = "2099-01-01T00:00:00Z",
+                userId = "u-owner",
+                displayName = "Owner",
+                tenantId = "t1",
+                allBranches = true,
+                branchIds = listOf("shop-1"),
+                permissions = emptyList(),
+                isOwner = true,
+                deviceId = "dev-owner",
+                activeBranchId = "shop-1",
+                serverBaseUrl = server.url("/").toString(),
+            ),
+        )
+        db.branchDao().replaceAllWithSync(
+            listOf(BranchEntity("shop-1", "S01", "Main Shop", null, null, "Shop", true, true, true, clock.nowEpochMs())),
+            clock.nowEpochMs(),
+            db.syncMetadataDao(),
+        )
+
+        var shopProfileBody = """{"shopName":"Old Traders","gstin":"27AABCU9603R1ZM","address":"Old Road","phone":"9999900000"}"""
+        val branchesList = mutableListOf(
+            """{"id":"shop-1","code":"S01","name":"Main Shop","locationType":"Shop","maintainsCashBalance":true,"holdsInventory":true,"isActive":true}""",
+        )
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path?.substringBefore('?')
+                return when {
+                    request.method == "GET" && path == "/api/devices" ->
+                        MockResponse().setResponseCode(200).setBody("[]")
+                    request.method == "GET" && path == "/api/settings/shop_profile" ->
+                        MockResponse().setResponseCode(200).setBody(shopProfileBody)
+                    request.method == "PATCH" && path == "/api/settings/shop_profile" -> {
+                        shopProfileBody = request.body.readUtf8()
+                        MockResponse().setResponseCode(204)
+                    }
+                    request.method == "GET" && path == "/api/branches" ->
+                        MockResponse().setResponseCode(200).setBody("[${branchesList.joinToString(",")}]")
+                    request.method == "POST" && path == "/api/branches" -> {
+                        branchesList.add("""{"id":"godown-1","code":"G01","name":"Central Godown","address":"MIDC Plot 4","phone":"8888877777","locationType":"Godown","maintainsCashBalance":false,"holdsInventory":true,"isActive":true}""")
+                        MockResponse().setResponseCode(201).setBody("""{"id":"godown-1"}""")
+                    }
+                    request.method == "PATCH" && path == "/api/branches/godown-1" -> {
+                        branchesList[1] = """{"id":"godown-1","code":"G01","name":"Central Godown Updated","address":"MIDC Plot 5","phone":"8888877777","locationType":"Godown","maintainsCashBalance":false,"holdsInventory":true,"isActive":true}"""
+                        MockResponse().setResponseCode(204)
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val businessRepo = BusinessSettingsRepository(apiProvider, authRepo)
+        val vm = SettingsViewModel(authRepo, deviceRepo, businessRepo, databaseKeyManager)
+        val initial = vm.uiState.awaitState { it.shopProfile != null && it.managedBranches.isNotEmpty() }
+        assertEquals("Old Traders", initial.shopProfile?.shopName)
+
+        // 1. Update shop profile
+        vm.saveShopProfile(
+            shopName = "Muhaasib Mart",
+            gstin = "27AABCU9603R1ZM",
+            address = "MG Road",
+            phone = "9876543210",
+            email = "owner@mart.in",
+            invoiceHeader = "Welcome",
+            invoiceFooter = "Thank you",
+        )
+        val afterProfile = vm.uiState.awaitState { it.settingsActionSuccessSeq == 1L && it.shopProfile?.shopName == "Muhaasib Mart" }
+        assertEquals("MG Road", afterProfile.shopProfile?.address)
+
+        // 2. Create godown, sync Room branches, and switch to it immediately
+        vm.createBranch(
+            code = "G01",
+            name = "Central Godown",
+            address = "MIDC Plot 4",
+            phone = "8888877777",
+            email = null,
+            gstin = null,
+            locationType = "Godown",
+            switchImmediately = true,
+        )
+        val afterCreate = vm.uiState.awaitState {
+            it.settingsActionSuccessSeq == 2L &&
+                it.branches.any { b -> b.id == "godown-1" } &&
+                it.session?.activeBranchId == "godown-1"
+        }
+        assertEquals("Godown", afterCreate.branches.first { it.id == "godown-1" }.locationType)
+
+        // 3. Edit branch and verify Room updates
+        vm.updateBranch(
+            id = "godown-1",
+            name = "Central Godown Updated",
+            address = "MIDC Plot 5",
+            phone = "8888877777",
+            email = null,
+            gstin = null,
+            isActive = true,
+            locationType = "Godown",
+        )
+        val afterUpdate = vm.uiState.awaitState {
+            it.settingsActionSuccessSeq == 3L &&
+                it.branches.any { b -> b.id == "godown-1" && b.name == "Central Godown Updated" }
+        }
+        assertEquals("MIDC Plot 5", afterUpdate.branches.first { it.id == "godown-1" }.address)
+
+        // 4. Non-owner worker is blocked from accessing or mutating shop profile / branches
+        sessionVault.saveSession(
+            StoredSession(
+                accessToken = "tok-worker",
+                refreshToken = "ref-worker",
+                expiresAt = "2099-01-01T00:00:00Z",
+                userId = "u-worker",
+                displayName = "Cashier",
+                tenantId = "t1",
+                allBranches = false,
+                branchIds = listOf("shop-1"),
+                permissions = listOf("pos:checkout"),
+                isOwner = false,
+                deviceId = "dev-worker",
+                activeBranchId = "shop-1",
+                serverBaseUrl = server.url("/").toString(),
+            ),
+        )
+        vm.uiState.awaitState { it.session?.isOwner == false }
+
+        vm.saveShopProfile("Hacked", null, null, null, null, null, null)
+        val err1 = vm.uiState.awaitState { it.settingsActionError?.code == "forbidden" }
+        assertEquals("forbidden", err1.settingsActionError?.code)
+        vm.dismissSettingsActionError()
+
+        vm.createBranch("S99", "Rogue Shop", null, null, null, null, "Shop")
+        val err2 = vm.uiState.awaitState { it.settingsActionError?.code == "forbidden" }
+        assertEquals("forbidden", err2.settingsActionError?.code)
     }
 }
