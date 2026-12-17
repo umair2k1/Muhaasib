@@ -618,10 +618,15 @@ class OfflineSyncEngine @Inject constructor(
         error: ApiError,
         needsOwnerReview: Boolean,
     ): DispatchOutcome {
+        val preservedConflictCode = if (op.conflictReasonCode == OutboxRepository.CONFLICT_QUEUE_LIMIT_BREACH) {
+            op.conflictReasonCode
+        } else {
+            error.code
+        }
         outboxDao.upsert(
             op.copy(
                 status = OutboxStatuses.NEEDS_ATTENTION,
-                conflictReasonCode = error.code,
+                conflictReasonCode = preservedConflictCode,
                 lastErrorCode = error.code,
                 lastErrorMessage = error.message,
                 needsOwnerReview = needsOwnerReview || op.needsOwnerReview,
