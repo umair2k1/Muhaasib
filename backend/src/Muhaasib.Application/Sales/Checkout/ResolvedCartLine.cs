@@ -1,5 +1,7 @@
 namespace Muhaasib.Application.Sales.Checkout;
 
+public record ResolvedSerialUnit(string SerialNumber, Guid ImeiRowId);
+
 public record ResolvedCartLine(
     Guid ProductId,
     string ProductName,
@@ -18,4 +20,8 @@ public record ResolvedCartLine(
     Guid? ProductVariantId = null,
     string PriceTier = "Retail",
     decimal StandardPricePerUnit = 0m,
-    decimal? MinimumSellingPrice = null);
+    decimal? MinimumSellingPrice = null,
+    bool IsSerialized = false,
+    int? WarrantyMonths = null,
+    bool RequiresSerialForWarranty = true,
+    IReadOnlyList<ResolvedSerialUnit>? SerialUnits = null);

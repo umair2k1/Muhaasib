@@ -66,6 +66,7 @@ public static class QueryFilters
         ApplyFilter<InventoryTransfer>(modelBuilder, scopeAccess, (it, s) => it.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(it.FromBranchId) || s.BranchIds.Contains(it.ToBranchId)));
         ApplyFilter<Sale>(modelBuilder, scopeAccess, (sale, s) => sale.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(sale.BranchId)));
         ApplyFilter<SaleItem>(modelBuilder, scopeAccess, (item, s) => item.TenantId == s.TenantId);
+        ApplyFilter<WarrantyRegistration>(modelBuilder, scopeAccess, (wr, s) => wr.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(wr.BranchId)));
         ApplyFilter<Customer>(modelBuilder, scopeAccess, (c, s) => c.TenantId == s.TenantId);
         ApplyFilter<CustomerLedgerEntry>(modelBuilder, scopeAccess, (cle, s) => cle.TenantId == s.TenantId && (cle.BranchId == null || s.AllBranches || s.BranchIds.Contains(cle.BranchId.Value)));
         ApplyFilter<CustomerPayment>(modelBuilder, scopeAccess, (cp, s) => cp.TenantId == s.TenantId);

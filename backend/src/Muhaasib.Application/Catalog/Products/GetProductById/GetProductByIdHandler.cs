@@ -50,7 +50,10 @@ public class GetProductByIdHandler : IRequestHandler<GetProductByIdQuery, Produc
                         v.MinimumSellingPrice))
                     .ToList(),
                 p.WholesalePrice,
-                p.MinimumSellingPrice))
+                p.MinimumSellingPrice,
+                p.IsSerialized,
+                p.WarrantyMonths,
+                p.RequiresSerialForWarranty))
             .FirstOrDefaultAsync(ct);
 
         if (dto == null)

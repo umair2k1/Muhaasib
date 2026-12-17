@@ -19,6 +19,9 @@ public class Product
     public string? Description { get; private set; }
     public Dictionary<string, string> AttributeValues { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
     public bool IsActive { get; private set; } = true;
+    public bool IsSerialized { get; private set; }
+    public int? WarrantyMonths { get; private set; }
+    public bool RequiresSerialForWarranty { get; private set; } = true;
     public DateTimeOffset CreatedAt { get; private set; }
     public uint RowVersion { get; private set; }
 
@@ -30,7 +33,8 @@ public class Product
     public static Product Create(Guid tenantId, string name, string category, decimal sellPrice,
         decimal purchasePrice, decimal gstRate, string? hsnCode, DateTimeOffset? createdAt = null,
         Guid? categoryId = null, IReadOnlyDictionary<string, string>? attributeValues = null,
-        decimal? wholesalePrice = null, decimal? minimumSellingPrice = null)
+        decimal? wholesalePrice = null, decimal? minimumSellingPrice = null,
+        bool isSerialized = false, int? warrantyMonths = null, bool requiresSerialForWarranty = true)
     {
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Product name is required.", nameof(name));
         var trimmedCategory = category?.Trim() ?? string.Empty;
@@ -42,6 +46,7 @@ public class Product
         if (minimumSellingPrice is < 0) throw new DomainValidationException("invalid_minimum_selling_price", "Minimum selling price cannot be negative.");
         if (purchasePrice < 0) throw new DomainValidationException("invalid_purchase_price", "Purchase price cannot be negative.");
         if (gstRate < 0) throw new DomainValidationException("invalid_gst_rate", "GST rate cannot be negative.");
+        if (warrantyMonths is < 0) throw new DomainValidationException("invalid_warranty_months", "Warranty months cannot be negative.");
 
         return new Product
         {
@@ -57,6 +62,9 @@ public class Product
             GstRate = gstRate,
             HsnCode = hsnCode,
             AttributeValues = CloneAttributes(attributeValues),
+            IsSerialized = isSerialized,
+            WarrantyMonths = warrantyMonths,
+            RequiresSerialForWarranty = requiresSerialForWarranty,
             CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow()
         };
     }
@@ -65,7 +73,8 @@ public class Product
         Guid id, Guid tenantId, string name, string category, decimal sellPrice,
         decimal purchasePrice, decimal gstRate, bool isTaxable,
         string? hsnCode, string? description, bool isActive, DateTimeOffset createdAt,
-        decimal? wholesalePrice = null, decimal? minimumSellingPrice = null)
+        decimal? wholesalePrice = null, decimal? minimumSellingPrice = null,
+        bool isSerialized = false, int? warrantyMonths = null, bool requiresSerialForWarranty = true)
     {
         return new Product
         {
@@ -82,6 +91,9 @@ public class Product
             HsnCode = hsnCode,
             Description = description,
             IsActive = isActive,
+            IsSerialized = isSerialized,
+            WarrantyMonths = warrantyMonths,
+            RequiresSerialForWarranty = requiresSerialForWarranty,
             CreatedAt = createdAt
         };
     }
@@ -150,6 +162,15 @@ public class Product
     public void SetTaxable(bool isTaxable) => IsTaxable = isTaxable;
 
     public void SetHsnCode(string? hsnCode) => HsnCode = hsnCode;
+
+    public void ConfigureSerializationAndWarranty(bool isSerialized, int? warrantyMonths, bool requiresSerialForWarranty)
+    {
+        if (warrantyMonths is < 0)
+            throw new DomainValidationException("invalid_warranty_months", "Warranty months cannot be negative.");
+        IsSerialized = isSerialized;
+        WarrantyMonths = warrantyMonths;
+        RequiresSerialForWarranty = requiresSerialForWarranty;
+    }
 
     public void Deactivate() => IsActive = false;
     public void Activate() => IsActive = true;

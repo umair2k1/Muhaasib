@@ -38,4 +38,7 @@ public record ProductDto(
     IReadOnlyDictionary<string, string>? AttributeValues = null,
     IReadOnlyList<ProductVariantDto>? Variants = null,
     decimal? WholesalePrice = null,
-    decimal? MinimumSellingPrice = null);
+    decimal? MinimumSellingPrice = null,
+    bool IsSerialized = false,
+    int? WarrantyMonths = null,
+    bool RequiresSerialForWarranty = true);

@@ -88,7 +88,10 @@ public record BackupProductDto(
     string? HsnCode,
     string? Description,
     bool IsActive,
-    DateTimeOffset CreatedAt
+    DateTimeOffset CreatedAt,
+    bool IsSerialized = false,
+    int? WarrantyMonths = null,
+    bool RequiresSerialForWarranty = true
 );
 
 public record BackupBranchInventoryDto(
@@ -204,7 +207,8 @@ public record BackupSaleItemDto(
     decimal Taxable,
     decimal Cgst,
     decimal Sgst,
-    string? Imei
+    string? Imei,
+    string SerialStatus = "NotRequired"
 );
 
 public record BackupCustomerPaymentDto(

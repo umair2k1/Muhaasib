@@ -41,6 +41,30 @@ public class InventoryImei
         };
     }
 
+    public static InventoryImei CreateSold(Guid tenantId, Guid branchId, Guid productId,
+        Guid saleId, Guid saleItemId, string imei, DateOnly? purchaseDate = null,
+        decimal? purchasePrice = null, DateTimeOffset? createdAt = null)
+    {
+        if (string.IsNullOrWhiteSpace(imei)) throw new DomainValidationException("imei_required", "Serial / IMEI is required.");
+        if (purchasePrice is < 0) throw new DomainValidationException("imei_invalid_purchase_price",
+            "Purchase price cannot be negative.");
+        return new InventoryImei
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            BranchId = branchId,
+            ProductId = productId,
+            PurchaseId = null,
+            Imei = imei.Trim(),
+            Status = ImeiStatus.Sold,
+            SaleId = saleId,
+            SaleItemId = saleItemId,
+            PurchaseDate = purchaseDate,
+            PurchasePrice = purchasePrice,
+            CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow()
+        };
+    }
+
     public static InventoryImei Rehydrate(
         Guid id, Guid tenantId, Guid branchId, Guid productId, Guid? purchaseId,
         string imei, string status, Guid? saleId, Guid? saleItemId, Guid? returnId,

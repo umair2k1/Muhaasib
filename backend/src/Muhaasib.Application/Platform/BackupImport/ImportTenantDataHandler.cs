@@ -580,7 +580,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             var productEntities = productDtos.Select(p => Product.Rehydrate(
                 p.Id, p.TenantId, p.Name, p.Category, p.SellPrice, p.PurchasePrice, p.GstRate,
-                p.IsTaxable, p.HsnCode, p.Description, p.IsActive, p.CreatedAt
+                p.IsTaxable, p.HsnCode, p.Description, p.IsActive, p.CreatedAt,
+                isSerialized: p.IsSerialized, warrantyMonths: p.WarrantyMonths, requiresSerialForWarranty: p.RequiresSerialForWarranty
             )).ToList();
             await _db.Set<Product>().AddRangeAsync(productEntities, ct);
             counts["products"] = productEntities.Count;
@@ -714,7 +715,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             var saleItemEntities = saleItemDtos.Select(si => SaleItem.Rehydrate(
                 si.Id, si.TenantId, si.SaleId, si.ProductId, si.ItemName, si.Category,
                 si.Qty, si.PricePerUnit, si.PurchasePriceSnapshot, si.HsnSnapshot,
-                si.IsGift, si.Taxable, si.Cgst, si.Sgst, si.Imei
+                si.IsGift, si.Taxable, si.Cgst, si.Sgst, si.Imei, serialStatus: si.SerialStatus
             )).ToList();
             await _db.Set<SaleItem>().AddRangeAsync(saleItemEntities, ct);
             counts["sale_items"] = saleItemEntities.Count;

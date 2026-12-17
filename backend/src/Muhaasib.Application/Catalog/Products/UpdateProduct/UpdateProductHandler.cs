@@ -139,6 +139,18 @@ public class UpdateProductHandler : IRequestHandler<UpdateProductCommand>
             }
         }
 
+        if (request.IsSerialized.HasValue || request.WarrantyMonths.HasValue
+            || request.ClearWarrantyMonths || request.RequiresSerialForWarranty.HasValue)
+        {
+            var effectiveWarrantyMonths = request.ClearWarrantyMonths
+                ? (int?)null
+                : (request.WarrantyMonths ?? product.WarrantyMonths);
+            product.ConfigureSerializationAndWarranty(
+                request.IsSerialized ?? product.IsSerialized,
+                effectiveWarrantyMonths,
+                request.RequiresSerialForWarranty ?? product.RequiresSerialForWarranty);
+        }
+
         await _db.SaveChangesAsync(ct);
     }
 }

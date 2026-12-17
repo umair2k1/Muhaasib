@@ -83,6 +83,12 @@ public class SaleItemConfiguration : IEntityTypeConfiguration<SaleItem>
         builder.Property(i => i.Imei)
             .HasColumnName("imei");
 
+        builder.Property(i => i.SerialStatus)
+            .HasColumnName("serial_status")
+            .HasMaxLength(32)
+            .HasDefaultValue(SerialRegistrationStatus.NotRequired)
+            .IsRequired();
+
         builder.HasIndex(i => new { i.TenantId, i.SaleId })
             .HasDatabaseName("ix_sale_items_sale");
 

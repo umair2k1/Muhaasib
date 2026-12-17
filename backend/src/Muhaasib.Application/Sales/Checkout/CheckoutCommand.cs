@@ -10,7 +10,8 @@ public record CheckoutCartLine(
     bool IsGift,
     decimal? OverridePricePerUnit,
     Guid? ProductVariantId = null,
-    string? PriceTier = null);
+    string? PriceTier = null,
+    IReadOnlyList<string>? SerialNumbers = null);
 
 public record CheckoutPayment(
     string PaymentMode,

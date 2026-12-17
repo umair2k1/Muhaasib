@@ -219,18 +219,29 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         var itemsWithLines = new List<(SaleItem Item, ResolvedCartLine Line)>();
         foreach (var line in resolvedLines)
         {
+            var serialCount = line.SerialUnits?.Count ?? 0;
+            var serialStatus = !isTaxInvoice
+                ? SerialRegistrationStatus.NotRequired
+                : serialCount >= line.Qty
+                    ? SerialRegistrationStatus.Registered
+                    : line.IsSerialized
+                        ? SerialRegistrationStatus.AwaitingRegistration
+                        : serialCount > 0
+                            ? SerialRegistrationStatus.Registered
+                            : SerialRegistrationStatus.NotRequired;
+
             var item = SaleItem.Create(
                 _scope.TenantId, sale.Id, line.ProductId, line.ProductName,
                 line.Category, line.Qty, line.PricePerUnit, line.PurchasePriceSnapshot, line.HsnCode,
                 line.IsGift, line.LineTaxable, line.LineCgst, line.LineSgst, line.Imei,
-                line.ProductVariantId, line.PriceTier);
+                line.ProductVariantId, line.PriceTier, serialStatus);
 
             sale.AddItem(item);
             await _db.Set<SaleItem>().AddAsync(item, ct);
             itemsWithLines.Add((item, line));
         }
 
-        // Step 5: Stock & IMEI reservation (skipped entirely for Estimate per P-517)
+        // Step 5: Stock, IMEI & Warranty registration (skipped entirely for Estimate per P-517)
         if (request.InvoiceType == InvoiceType.TaxInvoice)
         {
             foreach (var (item, line) in itemsWithLines)
@@ -241,10 +252,38 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
                     Muhaasib.Domain.Inventory.MovementType.Sale, "Sale", sale.Id.ToString(), ct,
                     line.ProductVariantId, allowProductLevelFallback: true);
 
-                // If serialized, thread real item.Id into SellImeiAsync instead of Guid.Empty
-                if (line.ImeiRowId is not null)
+                var serialUnits = line.SerialUnits ?? Array.Empty<ResolvedSerialUnit>();
+                foreach (var unit in serialUnits)
                 {
-                    await _stockService.SellImeiAsync(line.ImeiRowId.Value, sale.Id, item.Id, ct);
+                    await _stockService.SellImeiAsync(unit.ImeiRowId, sale.Id, item.Id, ct);
+                }
+
+                if (line.IsSerialized || line.WarrantyMonths is > 0 || serialUnits.Count > 0)
+                {
+                    for (var unitIdx = 0; unitIdx < line.Qty; unitIdx++)
+                    {
+                        var serialUnit = unitIdx < serialUnits.Count ? serialUnits[unitIdx] : null;
+                        var registration = WarrantyRegistration.Create(
+                            _scope.TenantId,
+                            branchId,
+                            sale.Id,
+                            item.Id,
+                            unitIdx + 1,
+                            line.ProductId,
+                            line.ProductVariantId,
+                            customerId,
+                            customerName,
+                            line.IsSerialized,
+                            line.WarrantyMonths,
+                            line.RequiresSerialForWarranty,
+                            serialUnit?.SerialNumber,
+                            serialUnit?.ImeiRowId,
+                            _scope.UserId,
+                            businessDate,
+                            saleDate);
+
+                        await _db.Set<WarrantyRegistration>().AddAsync(registration, ct);
+                    }
                 }
             }
         }

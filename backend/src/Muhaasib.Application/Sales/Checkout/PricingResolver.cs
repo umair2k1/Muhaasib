@@ -78,18 +78,45 @@ public class PricingResolver
 
         Guid? imeiRowId = null;
         decimal? costBasis = null;
+        var serialUnits = new List<ResolvedSerialUnit>();
 
-        if (!string.IsNullOrEmpty(line.Imei))
+        var requestedSerials = new List<string>();
+        if (!string.IsNullOrWhiteSpace(line.Imei))
+            requestedSerials.Add(line.Imei.Trim());
+        if (line.SerialNumbers is { Count: > 0 })
         {
-            var imeiSnapshot = await _stockService.LoadImeiForSaleAsync(branchId, line.Imei, ct);
+            foreach (var sn in line.SerialNumbers)
+            {
+                if (!string.IsNullOrWhiteSpace(sn))
+                    requestedSerials.Add(sn.Trim());
+            }
+        }
+
+        if (requestedSerials.Count > line.Qty)
+            throw new DomainValidationException("too_many_serials",
+                $"Provided {requestedSerials.Count} serial numbers for '{product.Name}', but line quantity is {line.Qty}.");
+
+        var seenSerials = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var serial in requestedSerials)
+        {
+            if (!seenSerials.Add(serial))
+                throw new DomainValidationException("duplicate_serial_in_line",
+                    $"Duplicate serial number '{serial}' on the same cart line.");
+
+            var imeiSnapshot = await _stockService.LoadImeiForSaleAsync(branchId, serial, ct);
             if (imeiSnapshot.ProductId != product.Id)
                 throw new DomainValidationException("imei_product_mismatch",
-                    $"IMEI {line.Imei} does not belong to product '{product.Name}'.");
-            imeiRowId = imeiSnapshot.Id;
-            costBasis = imeiSnapshot.PurchasePrice;
+                    $"IMEI {serial} does not belong to product '{product.Name}'.");
+
+            serialUnits.Add(new ResolvedSerialUnit(serial, imeiSnapshot.Id));
+            imeiRowId ??= imeiSnapshot.Id;
+            costBasis ??= imeiSnapshot.PurchasePrice;
         }
 
         var tax = line.IsGift ? LineTax.Zero : TaxEngine.StandardGst(pricePerUnit * line.Qty, product.GstRate);
+        var effectiveImeiDisplay = serialUnits.Count > 0
+            ? string.Join(", ", serialUnits.Select(u => u.SerialNumber))
+            : line.Imei;
 
         return new ResolvedCartLine(
             product.Id,
@@ -101,7 +128,7 @@ public class PricingResolver
             product.HsnCode,
             product.GstRate,
             line.IsGift,
-            line.Imei,
+            effectiveImeiDisplay,
             imeiRowId,
             tax.Taxable,
             tax.Cgst,
@@ -109,6 +136,10 @@ public class PricingResolver
             variant?.Id,
             priceTier,
             standardPrice,
-            minimumSellingPrice);
+            minimumSellingPrice,
+            product.IsSerialized,
+            product.WarrantyMonths,
+            product.RequiresSerialForWarranty,
+            serialUnits);
     }
 }

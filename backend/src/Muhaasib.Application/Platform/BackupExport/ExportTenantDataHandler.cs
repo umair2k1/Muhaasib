@@ -127,7 +127,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .AsNoTracking()
             .Select(p => new BackupProductDto(
                 p.Id, p.TenantId, p.Name, p.Category, p.SellPrice, p.PurchasePrice, p.GstRate,
-                p.IsTaxable, p.HsnCode, p.Description, p.IsActive, p.CreatedAt
+                p.IsTaxable, p.HsnCode, p.Description, p.IsActive, p.CreatedAt,
+                p.IsSerialized, p.WarrantyMonths, p.RequiresSerialForWarranty
             ))
             .ToArrayAsync(ct);
 
@@ -187,7 +188,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .Select(si => new BackupSaleItemDto(
                 si.Id, si.TenantId, si.SaleId, si.ProductId, si.ItemName, si.Category,
                 si.Qty, si.PricePerUnit, si.PurchasePriceSnapshot, si.HsnSnapshot,
-                si.IsGift, si.Taxable, si.Cgst, si.Sgst, si.Imei
+                si.IsGift, si.Taxable, si.Cgst, si.Sgst, si.Imei, si.SerialStatus
             ))
             .ToArrayAsync(ct);
 

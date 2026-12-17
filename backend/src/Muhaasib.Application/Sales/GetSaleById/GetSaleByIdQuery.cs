@@ -19,7 +19,8 @@ public record SaleLineDto(
     decimal Sgst,
     bool IsGift,
     string? Imei,
-    string? HsnSnapshot);
+    string? HsnSnapshot,
+    string SerialStatus = SerialRegistrationStatus.NotRequired);
 
 public record PaymentRecordDto(
     Guid Id,
@@ -103,7 +104,8 @@ public class GetSaleByIdHandler : IRequestHandler<GetSaleByIdQuery, SaleDetailDt
                     i.Sgst,
                     i.IsGift,
                     i.Imei,
-                    i.HsnSnapshot)).ToList(),
+                    i.HsnSnapshot,
+                    i.SerialStatus)).ToList(),
                 Payments = db.Set<CustomerPayment>()
                     .Where(p => p.SaleId == s.Id)
                     .OrderBy(p => p.CreatedAt)

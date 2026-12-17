@@ -124,26 +124,86 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
         newSale.MarkConvertedFrom(estimate.Id);
         await _db.Set<Sale>().AddAsync(newSale, ct);
 
+        var productIds = estimate.Items
+            .Where(i => i.ProductId.HasValue)
+            .Select(i => i.ProductId!.Value)
+            .Distinct()
+            .ToList();
+        var productsById = productIds.Count > 0
+            ? await _db.Set<Muhaasib.Domain.Catalog.Product>()
+                .AsNoTracking()
+                .Where(p => productIds.Contains(p.Id))
+                .ToDictionaryAsync(p => p.Id, ct)
+            : new Dictionary<Guid, Muhaasib.Domain.Catalog.Product>();
+
         foreach (var item in estimate.Items)
         {
+            Muhaasib.Domain.Catalog.Product? product = null;
+            if (item.ProductId.HasValue)
+                productsById.TryGetValue(item.ProductId.Value, out product);
+
+            var isSerialized = product?.IsSerialized ?? false;
+            var warrantyMonths = product?.WarrantyMonths;
+            var requiresSerial = product?.RequiresSerialForWarranty ?? true;
+            var hasImei = !string.IsNullOrEmpty(item.Imei);
+
+            var serialStatus = hasImei
+                ? SerialRegistrationStatus.Registered
+                : isSerialized
+                    ? SerialRegistrationStatus.AwaitingRegistration
+                    : SerialRegistrationStatus.NotRequired;
+
             var newItem = SaleItem.Create(
                 _scope.TenantId, newSale.Id, item.ProductId, item.ItemName, item.Category,
                 item.Qty, item.PricePerUnit, item.PurchasePriceSnapshot, item.HsnSnapshot,
-                item.IsGift, item.Taxable, item.Cgst, item.Sgst, item.Imei);
+                item.IsGift, item.Taxable, item.Cgst, item.Sgst, item.Imei,
+                item.ProductVariantId, item.PriceTier, serialStatus);
 
             newSale.AddItem(newItem);
             await _db.Set<SaleItem>().AddAsync(newItem, ct);
 
+            Guid? soldImeiId = null;
             if (item.ProductId.HasValue && !item.IsGift)
             {
                 await _stockService.ReserveAndDecrementStockAsync(
                     branchId, item.ProductId!.Value, item.Qty,
-                    Muhaasib.Domain.Inventory.MovementType.Sale, "Sale", newSale.Id.ToString(), ct);
+                    Muhaasib.Domain.Inventory.MovementType.Sale, "Sale", newSale.Id.ToString(), ct,
+                    item.ProductVariantId, allowProductLevelFallback: true);
 
-                if (!string.IsNullOrEmpty(item.Imei))
+                if (hasImei)
                 {
-                    var snapshot = await _stockService.LoadImeiForSaleAsync(branchId, item.Imei, ct);
+                    var snapshot = await _stockService.LoadImeiForSaleAsync(branchId, item.Imei!, ct);
                     await _stockService.SellImeiAsync(snapshot.Id, newSale.Id, newItem.Id, ct);
+                    soldImeiId = snapshot.Id;
+                }
+            }
+
+            if (item.ProductId.HasValue && (isSerialized || warrantyMonths is > 0 || hasImei))
+            {
+                for (var unitIdx = 0; unitIdx < item.Qty; unitIdx++)
+                {
+                    var unitSerial = unitIdx == 0 && hasImei ? item.Imei : null;
+                    var unitImeiId = unitIdx == 0 ? soldImeiId : null;
+                    var registration = WarrantyRegistration.Create(
+                        _scope.TenantId,
+                        branchId,
+                        newSale.Id,
+                        newItem.Id,
+                        unitIdx + 1,
+                        item.ProductId.Value,
+                        item.ProductVariantId,
+                        estimate.CustomerId,
+                        estimate.CustomerName,
+                        isSerialized,
+                        warrantyMonths,
+                        requiresSerial,
+                        unitSerial,
+                        unitImeiId,
+                        _scope.UserId,
+                        businessDate,
+                        now);
+
+                    await _db.Set<WarrantyRegistration>().AddAsync(registration, ct);
                 }
             }
         }

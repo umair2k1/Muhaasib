@@ -46,6 +46,7 @@ public class VoidSaleHandler : IRequestHandler<VoidSaleCommand>
             _db, sale, request.ReturnBranchId, stockLines.Count > 0, ct);
 
         var businessDate = _clock.BusinessDate;
+        var now = _clock.UtcNow;
         var initializedProductIds = new HashSet<Guid>();
 
         // All sold lines with a backing product (including gift lines) have their stock restored on void
@@ -61,6 +62,15 @@ public class VoidSaleHandler : IRequestHandler<VoidSaleCommand>
                 "SaleVoid",
                 initializedProductIds,
                 ct);
+            item.MarkSerialVoided();
+        }
+
+        var warrantyRegistrations = await _db.Set<WarrantyRegistration>()
+            .Where(w => w.SaleId == sale.Id)
+            .ToListAsync(ct);
+        foreach (var wr in warrantyRegistrations)
+        {
+            wr.Void(null, now);
         }
 
         if (sale.CustomerId is not null &&

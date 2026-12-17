@@ -68,7 +68,11 @@ public class ProductsController : ControllerBase
             body.WholesalePrice,
             body.MinimumSellingPrice,
             body.ClearWholesalePrice,
-            body.ClearMinimumSellingPrice), ct);
+            body.ClearMinimumSellingPrice,
+            body.IsSerialized,
+            body.WarrantyMonths,
+            body.ClearWarrantyMonths,
+            body.RequiresSerialForWarranty), ct);
         return NoContent();
     }
 
@@ -243,7 +247,11 @@ public record UpdateProductBody(
     decimal? WholesalePrice = null,
     decimal? MinimumSellingPrice = null,
     bool ClearWholesalePrice = false,
-    bool ClearMinimumSellingPrice = false);
+    bool ClearMinimumSellingPrice = false,
+    bool? IsSerialized = null,
+    int? WarrantyMonths = null,
+    bool ClearWarrantyMonths = false,
+    bool? RequiresSerialForWarranty = null);
 
 public record AddProductVariantBody(
     string Sku,

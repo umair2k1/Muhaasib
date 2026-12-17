@@ -5563,6 +5563,321 @@
           }
         }
       }
+    },
+    "/api/warranties": {
+      "get": {
+        "tags": [
+          "Warranties"
+        ],
+        "operationId": "Warranties_List",
+        "parameters": [
+          {
+            "name": "SerialStatus",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "WarrantyStatus",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "BranchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 3
+          },
+          {
+            "name": "CustomerId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 4
+          },
+          {
+            "name": "SaleId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 5
+          },
+          {
+            "name": "Search",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 6
+          },
+          {
+            "name": "MissingSerialsOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "x-position": 7
+          },
+          {
+            "name": "Page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "x-position": 8
+          },
+          {
+            "name": "PageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "x-position": 9
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfWarrantyRegistrationDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/warranties/missing-serials": {
+      "get": {
+        "tags": [
+          "Warranties"
+        ],
+        "operationId": "Warranties_MissingSerials",
+        "parameters": [
+          {
+            "name": "branchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "customerId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 3
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            },
+            "x-position": 4
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50
+            },
+            "x-position": 5
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfWarrantyRegistrationDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/warranties/{id}": {
+      "get": {
+        "tags": [
+          "Warranties"
+        ],
+        "operationId": "Warranties_GetById",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarrantyRegistrationDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/warranties/{id}/attach-serial": {
+      "post": {
+        "tags": [
+          "Warranties"
+        ],
+        "operationId": "Warranties_AttachSerial",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 3
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttachSerialBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarrantyRegistrationDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/warranties/{id}/activate": {
+      "post": {
+        "tags": [
+          "Warranties"
+        ],
+        "operationId": "Warranties_ActivateWarranty",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 3
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivateWarrantyBody"
+              }
+            }
+          },
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarrantyRegistrationDto"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -8019,6 +8334,13 @@
           "priceTier": {
             "type": "string",
             "nullable": true
+          },
+          "serialNumbers": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -8210,6 +8532,17 @@
             "type": "number",
             "format": "decimal",
             "nullable": true
+          },
+          "isSerialized": {
+            "type": "boolean"
+          },
+          "warrantyMonths": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "requiresSerialForWarranty": {
+            "type": "boolean"
           }
         }
       },
@@ -8326,6 +8659,17 @@
             "type": "number",
             "format": "decimal",
             "nullable": true
+          },
+          "isSerialized": {
+            "type": "boolean"
+          },
+          "warrantyMonths": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "requiresSerialForWarranty": {
+            "type": "boolean"
           },
           "requiredPermission": {
             "type": "string"
@@ -8444,6 +8788,22 @@
           },
           "clearMinimumSellingPrice": {
             "type": "boolean"
+          },
+          "isSerialized": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "warrantyMonths": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "clearWarrantyMonths": {
+            "type": "boolean"
+          },
+          "requiresSerialForWarranty": {
+            "type": "boolean",
+            "nullable": true
           }
         }
       },
@@ -8947,6 +9307,9 @@
           "hsnSnapshot": {
             "type": "string",
             "nullable": true
+          },
+          "serialStatus": {
+            "type": "string"
           }
         }
       },
@@ -9361,6 +9724,172 @@
           "maxDiscountAmount": {
             "type": "number",
             "format": "decimal",
+            "nullable": true
+          }
+        }
+      },
+      "PagedResultOfWarrantyRegistrationDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WarrantyRegistrationDto"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "WarrantyRegistrationDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchName": {
+            "type": "string"
+          },
+          "saleId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "invoiceNumber": {
+            "type": "string"
+          },
+          "saleDate": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "saleItemId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "unitIndex": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "productId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "productVariantId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "customerId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "customerName": {
+            "type": "string",
+            "nullable": true
+          },
+          "inventoryImeiId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "serialNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "serialStatus": {
+            "type": "string"
+          },
+          "warrantyStatus": {
+            "type": "string"
+          },
+          "warrantyMonths": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "requiresSerialForWarranty": {
+            "type": "boolean"
+          },
+          "warrantyStartDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "warrantyEndDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "serialRegisteredByUserId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "serialRegisteredAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "warrantyActivatedByUserId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "warrantyActivatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "lastUpdatedByUserId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "lastUpdatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AttachSerialBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "serialNumber": {
+            "type": "string"
+          },
+          "activateWarranty": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ActivateWarrantyBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "warrantyMonthsOverride": {
+            "type": "integer",
+            "format": "int32",
             "nullable": true
           }
         }
