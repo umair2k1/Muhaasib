@@ -540,8 +540,9 @@ class OutboxRepository @Inject constructor(
                 ApiError(code = "operation_not_found", message = "Queued operation not found."),
             )
 
-        val approvalType = when (op.conflictReasonCode) {
-            CONFLICT_DUPLICATE_SALE -> APPROVAL_OFFLINE_DUPLICATE_SALE
+        val approvalType = when {
+            op.lastErrorCode == CONFLICT_DUPLICATE_SALE || op.conflictReasonCode == CONFLICT_DUPLICATE_SALE ->
+                APPROVAL_OFFLINE_DUPLICATE_SALE
             else -> APPROVAL_OFFLINE_QUEUE_LIMIT_BREACH
         }
         val requestBody = CreateApprovalBody(
