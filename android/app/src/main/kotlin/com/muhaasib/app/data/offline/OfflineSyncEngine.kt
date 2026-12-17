@@ -240,8 +240,22 @@ class OfflineSyncEngine @Inject constructor(
                 if (apiProvider.sessionVault.currentGeneration() != expectedGeneration) {
                     return PolicyCheckResult.SESSION_RETIRED
                 }
-                markTransientRetry(op, now, evalRes.error.code, evalRes.error.message)
-                return PolicyCheckResult.TRANSIENT_FAILURE
+                val err = evalRes.error
+                val status = err.httpStatus
+                return when {
+                    err.isNetworkError || status == null || status == 408 || status == 429 || status >= 500 -> {
+                        markTransientRetry(op, now, err.code, err.message)
+                        PolicyCheckResult.TRANSIENT_FAILURE
+                    }
+                    status == 401 || status == 403 || status == 409 || status == 422 -> {
+                        markNeedsAttention(op, now, err, needsOwnerReview = op.needsOwnerReview)
+                        PolicyCheckResult.HELD_FOR_REVIEW
+                    }
+                    else -> {
+                        markPermanentFailure(op, now, err.code, err.message)
+                        PolicyCheckResult.HELD_FOR_REVIEW
+                    }
+                }
             }
         }
 
