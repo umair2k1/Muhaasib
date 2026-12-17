@@ -82,11 +82,29 @@
       "later_phase": false,
       "profiles": ["backend", "android"]
     },
+    "53": {
+      "phase": 1,
+      "order": 10,
+      "slug": "android-product-catalog-stock-in-ui",
+      "depends_on": [16],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["android"]
+    },
+    "54": {
+      "phase": 1,
+      "order": 11,
+      "slug": "android-business-shop-profile-branch-ui",
+      "depends_on": [16],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["android"]
+    },
     "20": {
       "phase": 2,
-      "order": 10,
+      "order": 12,
       "slug": "catalog-variants-category-attributes",
-      "depends_on": [37],
+      "depends_on": [37, 53, 54],
       "blocked_by_human": [],
       "later_phase": false,
       "profiles": ["backend"]
