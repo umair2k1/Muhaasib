@@ -63,7 +63,7 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
             throw new DomainValidationException("supplier_not_found", "The specified supplier was not found.");
         }
         await _stockService.IncreaseStockAsync(branchId, request.ProductId, request.Qty,
-            request.PurchaseRate, MovementType.Purchase, "Purchase", purchase.Id.ToString(), ct);
+            request.PurchaseRate, MovementType.Purchase, "Purchase", purchase.Id.ToString(), ct, request.ProductVariantId);
 
         var createdImeiIds = new List<Guid>();
         if (request.Imeis is { Count: > 0 })

@@ -29,6 +29,9 @@ public class BranchInventoryConfiguration : IEntityTypeConfiguration<BranchInven
             .HasColumnName("product_id")
             .IsRequired();
 
+        builder.Property(bi => bi.ProductVariantId)
+            .HasColumnName("product_variant_id");
+
         builder.Property(bi => bi.StockQty)
             .HasColumnName("stock_qty")
             .HasDefaultValue(0)
@@ -51,7 +54,13 @@ public class BranchInventoryConfiguration : IEntityTypeConfiguration<BranchInven
 
         builder.HasIndex(bi => new { bi.TenantId, bi.BranchId, bi.ProductId })
             .IsUnique()
-            .HasDatabaseName("ix_branch_inventory_tenant_branch_product");
+            .HasFilter("product_variant_id IS NULL")
+            .HasDatabaseName("ux_branch_inventory_tenant_branch_product_no_variant");
+
+        builder.HasIndex(bi => new { bi.TenantId, bi.BranchId, bi.ProductVariantId })
+            .IsUnique()
+            .HasFilter("product_variant_id IS NOT NULL")
+            .HasDatabaseName("ux_branch_inventory_tenant_branch_variant");
 
         builder.HasOne<Branch>()
             .WithMany()
@@ -61,6 +70,11 @@ public class BranchInventoryConfiguration : IEntityTypeConfiguration<BranchInven
         builder.HasOne<Product>()
             .WithMany()
             .HasForeignKey(bi => bi.ProductId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<ProductVariant>()
+            .WithMany()
+            .HasForeignKey(bi => bi.ProductVariantId)
             .OnDelete(DeleteBehavior.Restrict);
     }
 }

@@ -52,7 +52,10 @@ public static class QueryFilters
         ApplyFilter<AuditLogEntry>(modelBuilder, scopeAccess, (a, s) => a.TenantId == s.TenantId && (a.BranchId == null || s.AllBranches || s.BranchIds.Contains(a.BranchId.Value)));
         ApplyFilter<ClientDiagnosticReport>(modelBuilder, scopeAccess, (r, s) => r.TenantId == s.TenantId && (r.BranchId == null || s.AllBranches || s.BranchIds.Contains(r.BranchId.Value)));
         ApplyFilter<IdempotencyRecord>(modelBuilder, scopeAccess, (i, s) => i.TenantId == s.TenantId);
+        ApplyFilter<ProductCategory>(modelBuilder, scopeAccess, (pc, s) => pc.TenantId == s.TenantId);
+        ApplyFilter<CategoryAttribute>(modelBuilder, scopeAccess, (ca, s) => ca.TenantId == s.TenantId);
         ApplyFilter<Product>(modelBuilder, scopeAccess, (p, s) => p.TenantId == s.TenantId);
+        ApplyFilter<ProductVariant>(modelBuilder, scopeAccess, (pv, s) => pv.TenantId == s.TenantId);
         ApplyFilter<BranchInventory>(modelBuilder, scopeAccess, (bi, s) => bi.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(bi.BranchId)));
         ApplyFilter<InventoryMovement>(modelBuilder, scopeAccess, (im, s) => im.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(im.BranchId)));
         ApplyFilter<InventoryImei>(modelBuilder, scopeAccess, (ii, s) => ii.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(ii.BranchId) || ii.Status == "InTransit"));

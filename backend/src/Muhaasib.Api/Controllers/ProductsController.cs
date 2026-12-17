@@ -2,11 +2,14 @@ using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Catalog.Products;
+using Muhaasib.Application.Catalog.Products.AddProductVariant;
 using Muhaasib.Application.Catalog.Products.CreateProduct;
 using Muhaasib.Application.Catalog.Products.GetProductById;
 using Muhaasib.Application.Catalog.Products.GetProducts;
+using Muhaasib.Application.Catalog.Products.GetProductVariants;
 using Muhaasib.Application.Catalog.Products.SetBranchSellPrice;
 using Muhaasib.Application.Catalog.Products.UpdateProduct;
+using Muhaasib.Application.Catalog.Products.UpdateProductVariant;
 
 namespace Muhaasib.Api.Controllers;
 
@@ -50,7 +53,9 @@ public class ProductsController : ControllerBase
             body.IsActive,
             body.Category,
             body.HsnCode,
-            body.IsTaxable), ct);
+            body.IsTaxable,
+            body.CategoryId,
+            body.AttributeValues), ct);
         return NoContent();
     }
 
@@ -59,6 +64,53 @@ public class ProductsController : ControllerBase
     public async Task<IActionResult> SetBranchPrice(Guid id, [FromBody] SetBranchPriceBody body, CancellationToken ct)
     {
         await _mediator.Send(new SetBranchSellPriceCommand(id, body.BranchId, body.SellPriceOverride), ct);
+        return NoContent();
+    }
+
+    [HttpGet("{id:guid}/variants")]
+    [ProducesResponseType(typeof(IReadOnlyList<ProductVariantDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<ProductVariantDto>>> ListVariants(
+        Guid id,
+        [FromQuery] bool? isActive,
+        CancellationToken ct) =>
+        Ok(await _mediator.Send(new GetProductVariantsQuery(id, isActive), ct));
+
+    [HttpPost("{id:guid}/variants")]
+    [ProducesResponseType(typeof(CreatedIdResponse), StatusCodes.Status201Created)]
+    public async Task<ActionResult<CreatedIdResponse>> AddVariant(
+        Guid id,
+        [FromBody] AddProductVariantBody body,
+        CancellationToken ct)
+    {
+        var variantId = await _mediator.Send(new AddProductVariantCommand(
+            id,
+            body.Sku,
+            body.Name,
+            body.SellPrice,
+            body.PurchasePrice,
+            body.AttributeValues,
+            body.IsDefault), ct);
+        return CreatedAtAction(nameof(ListVariants), new { id }, new CreatedIdResponse(variantId));
+    }
+
+    [HttpPatch("{id:guid}/variants/{variantId:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> UpdateVariant(
+        Guid id,
+        Guid variantId,
+        [FromBody] UpdateProductVariantBody body,
+        CancellationToken ct)
+    {
+        await _mediator.Send(new UpdateProductVariantCommand(
+            id,
+            variantId,
+            body.Sku,
+            body.Name,
+            body.SellPrice,
+            body.PurchasePrice,
+            body.AttributeValues,
+            body.IsDefault,
+            body.IsActive), ct);
         return NoContent();
     }
 }
@@ -72,6 +124,25 @@ public record UpdateProductBody(
     bool? IsActive = null,
     string? Category = null,
     string? HsnCode = null,
-    bool? IsTaxable = null);
+    bool? IsTaxable = null,
+    Guid? CategoryId = null,
+    IReadOnlyDictionary<string, string?>? AttributeValues = null);
+
+public record AddProductVariantBody(
+    string Sku,
+    string Name,
+    decimal SellPrice,
+    decimal PurchasePrice,
+    IReadOnlyDictionary<string, string?>? AttributeValues = null,
+    bool IsDefault = false);
+
+public record UpdateProductVariantBody(
+    string? Sku = null,
+    string? Name = null,
+    decimal? SellPrice = null,
+    decimal? PurchasePrice = null,
+    IReadOnlyDictionary<string, string?>? AttributeValues = null,
+    bool? IsDefault = null,
+    bool? IsActive = null);
 
 public record SetBranchPriceBody(Guid BranchId, decimal? SellPriceOverride = null);

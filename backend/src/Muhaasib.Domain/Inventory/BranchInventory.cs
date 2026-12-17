@@ -8,6 +8,7 @@ public class BranchInventory
     public Guid TenantId { get; private set; }
     public Guid BranchId { get; private set; }
     public Guid ProductId { get; private set; }
+    public Guid? ProductVariantId { get; private set; }
     public int StockQty { get; private set; }
     public decimal CostPrice { get; private set; }
     public decimal? SellPriceOverride { get; private set; }
@@ -15,12 +16,12 @@ public class BranchInventory
 
     private BranchInventory() { }
 
-    public static BranchInventory Create(Guid tenantId, Guid branchId, Guid productId)
-        => new() { Id = Guid.NewGuid(), TenantId = tenantId, BranchId = branchId, ProductId = productId };
+    public static BranchInventory Create(Guid tenantId, Guid branchId, Guid productId, Guid? productVariantId = null)
+        => new() { Id = Guid.NewGuid(), TenantId = tenantId, BranchId = branchId, ProductId = productId, ProductVariantId = productVariantId };
 
     public static BranchInventory Rehydrate(
         Guid id, Guid tenantId, Guid branchId, Guid productId,
-        int stockQty, decimal costPrice, decimal? sellPriceOverride, int lowStockThreshold)
+        int stockQty, decimal costPrice, decimal? sellPriceOverride, int lowStockThreshold, Guid? productVariantId = null)
     {
         return new BranchInventory
         {
@@ -28,6 +29,7 @@ public class BranchInventory
             TenantId = tenantId,
             BranchId = branchId,
             ProductId = productId,
+            ProductVariantId = productVariantId,
             StockQty = stockQty,
             CostPrice = costPrice,
             SellPriceOverride = sellPriceOverride,

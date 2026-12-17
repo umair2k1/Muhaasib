@@ -23,6 +23,9 @@ public class ProductConfiguration : IEntityTypeConfiguration<Product>
             .HasColumnName("name")
             .IsRequired();
 
+        builder.Property(p => p.CategoryId)
+            .HasColumnName("category_id");
+
         builder.Property(p => p.Category)
             .HasColumnName("category")
             .HasMaxLength(100)
@@ -56,6 +59,9 @@ public class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.Property(p => p.Description)
             .HasColumnName("description");
 
+        builder.Property(p => p.AttributeValues)
+            .HasJsonbStringDictionary("attribute_values");
+
         builder.Property(p => p.IsActive)
             .HasColumnName("is_active")
             .HasDefaultValue(true)
@@ -65,6 +71,27 @@ public class ProductConfiguration : IEntityTypeConfiguration<Product>
             .HasColumnName("created_at")
             .HasDefaultValueSql("now()")
             .IsRequired();
+
+        builder.Property(p => p.RowVersion)
+            .HasColumnName("xmin")
+            .HasColumnType("xid")
+            .ValueGeneratedOnAddOrUpdate()
+            .IsConcurrencyToken();
+
+        builder.HasOne<ProductCategory>()
+            .WithMany()
+            .HasForeignKey(p => p.CategoryId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        builder.HasMany(p => p.Variants)
+            .WithOne()
+            .HasForeignKey(v => v.ProductId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.Navigation(p => p.Variants).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        builder.HasIndex(p => new { p.TenantId, p.CategoryId })
+            .HasDatabaseName("ix_products_tenant_cat_id");
 
         builder.HasIndex(p => new { p.TenantId, p.Category })
             .HasDatabaseName("ix_products_tenant_cat");

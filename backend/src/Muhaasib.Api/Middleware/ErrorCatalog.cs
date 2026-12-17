@@ -32,6 +32,9 @@ public static class ErrorCatalog
         ["sale_not_found"] = HttpStatusCode.NotFound,
         ["device_not_found"] = HttpStatusCode.NotFound,
         ["encryption_key_not_found"] = HttpStatusCode.NotFound,
+        ["category_not_found"] = HttpStatusCode.NotFound,
+        ["product_not_found"] = HttpStatusCode.NotFound,
+        ["variant_not_found"] = HttpStatusCode.NotFound,
         // 409 - state conflicts
         ["branch_code_taken"] = HttpStatusCode.Conflict,
         ["location_type_code_taken"] = HttpStatusCode.Conflict,
@@ -44,6 +47,8 @@ public static class ErrorCatalog
         ["serialization_conflict"] = HttpStatusCode.Conflict,
         ["multiple_active_businesses"] = HttpStatusCode.Conflict,
         ["offline_duplicate_sale_suspected"] = HttpStatusCode.Conflict,
+        ["category_name_taken"] = HttpStatusCode.Conflict,
+        ["variant_sku_taken"] = HttpStatusCode.Conflict,
         // 422 - business-rule violation
         ["current_password_incorrect"] = HttpStatusCode.UnprocessableEntity,
         ["encryption_master_key_not_configured"] = HttpStatusCode.UnprocessableEntity,
@@ -83,6 +88,20 @@ public static class ErrorCatalog
         ["owner_role_immutable"] = HttpStatusCode.UnprocessableEntity,
         ["owner_role_tenant_wide_only"] = HttpStatusCode.UnprocessableEntity,
         ["builtin_location_type_immutable"] = HttpStatusCode.UnprocessableEntity,
+        ["category_inactive"] = HttpStatusCode.UnprocessableEntity,
+        ["missing_required_attribute"] = HttpStatusCode.UnprocessableEntity,
+        ["unknown_category_attribute"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_attribute_value"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_attribute_key"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_attribute_name"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_attribute_unit"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_attribute_data_type"] = HttpStatusCode.UnprocessableEntity,
+        ["enum_allowed_values_required"] = HttpStatusCode.UnprocessableEntity,
+        ["duplicate_category_attribute_key"] = HttpStatusCode.UnprocessableEntity,
+        ["duplicate_attribute_key"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_variant_sku"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_variant_name"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_category_description"] = HttpStatusCode.UnprocessableEntity,
     };
 
     public static HttpStatusCode StatusFor(string code)
