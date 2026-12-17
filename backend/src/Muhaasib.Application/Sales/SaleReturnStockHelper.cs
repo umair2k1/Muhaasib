@@ -78,6 +78,26 @@ internal static class SaleReturnStockHelper
             }
         }
 
+        var restoreVariantId = item.ProductVariantId;
+        if (restoreVariantId.HasValue)
+        {
+            var hasVariantRow = await db.Set<BranchInventory>().AsNoTracking()
+                .AnyAsync(bi => bi.TenantId == sale.TenantId
+                             && bi.BranchId == stockReturnBranchId
+                             && bi.ProductId == productId
+                             && bi.ProductVariantId == restoreVariantId, ct);
+            if (!hasVariantRow)
+            {
+                var hasProductLevelRow = await db.Set<BranchInventory>().AsNoTracking()
+                    .AnyAsync(bi => bi.TenantId == sale.TenantId
+                                 && bi.BranchId == stockReturnBranchId
+                                 && bi.ProductId == productId
+                                 && bi.ProductVariantId == null, ct);
+                if (hasProductLevelRow)
+                    restoreVariantId = null;
+            }
+        }
+
         await stockService.IncreaseStockAsync(
             stockReturnBranchId,
             productId,
@@ -86,7 +106,8 @@ internal static class SaleReturnStockHelper
             movementType,
             refType,
             sale.Id.ToString(),
-            ct);
+            ct,
+            restoreVariantId);
     }
 
     private static async Task<decimal?> ResolveReturnedUnitCostAsync(

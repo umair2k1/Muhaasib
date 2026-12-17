@@ -208,5 +208,6 @@ data class BarcodeCacheEntity(
     val sellPrice: BigDecimal? = null,
     val gstRate: BigDecimal? = null,
     val hsnCode: String? = null,
+    val syncedBranchId: String? = null,
 )
 

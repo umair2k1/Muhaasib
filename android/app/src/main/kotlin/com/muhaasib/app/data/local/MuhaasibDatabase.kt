@@ -161,6 +161,7 @@ abstract class MuhaasibDatabase : RoomDatabase() {
                         `sellPrice` TEXT,
                         `gstRate` TEXT,
                         `hsnCode` TEXT,
+                        `syncedBranchId` TEXT,
                         PRIMARY KEY(`id`)
                     )
                     """.trimIndent(),

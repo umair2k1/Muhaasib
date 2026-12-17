@@ -28,13 +28,14 @@ public class InventoryStockService : IInventoryStockService
     }
 
     public async Task ReserveAndDecrementStockAsync(Guid branchId, Guid productId, int qty,
-        string movementType, string refType, string refId, CancellationToken ct, Guid? productVariantId = null)
+        string movementType, string refType, string refId, CancellationToken ct, Guid? productVariantId = null,
+        bool allowProductLevelFallback = false)
     {
         if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
 
         var costPrice = await _db.Set<BranchInventory>()
             .Where(bi => bi.TenantId == _scope.TenantId && bi.BranchId == branchId && bi.ProductId == productId
-                && (bi.ProductVariantId == productVariantId || bi.ProductVariantId == null))
+                && (bi.ProductVariantId == productVariantId || (allowProductLevelFallback && bi.ProductVariantId == null)))
             .OrderByDescending(bi => bi.ProductVariantId == productVariantId)
             .Select(bi => bi.CostPrice)
             .FirstOrDefaultAsync(ct);
@@ -43,7 +44,7 @@ public class InventoryStockService : IInventoryStockService
         if (productVariantId.HasValue)
         {
             var variantId = productVariantId.Value;
-            var hasVariantRow = await _db.Set<BranchInventory>()
+            var hasVariantRow = !allowProductLevelFallback || await _db.Set<BranchInventory>()
                 .AnyAsync(bi => bi.TenantId == _scope.TenantId && bi.BranchId == branchId && bi.ProductId == productId
                     && bi.ProductVariantId == variantId, ct);
 

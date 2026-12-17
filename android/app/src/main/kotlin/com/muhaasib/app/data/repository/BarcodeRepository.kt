@@ -34,11 +34,12 @@ class BarcodeRepository @Inject constructor(
     private val cacheCoordinator: SessionCacheCoordinator,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
-    suspend fun syncAllBarcodes(): AppResult<Int> = withContext(ioDispatcher) {
+    suspend fun syncAllBarcodes(branchId: String? = null): AppResult<Int> = withContext(ioDispatcher) {
         val (capturedGen, session) = apiProvider.sessionVault.snapshotWithGeneration()
         if (session == null) {
             return@withContext AppResult.Failure(ApiError(code = "unauthenticated", message = "Sign in before syncing barcodes."))
         }
+        val effectiveBranchId = branchId ?: session.activeBranchId
         val fetchSeq = cacheCoordinator.beginScopeFetch(BarcodeCacheDao.SCOPE_BARCODES)
         val now = clock.nowEpochMs()
         when (val res = safeApiCall { apiProvider.productsApi().productsListAllBarcodes() }) {
@@ -67,6 +68,7 @@ class BarcodeRepository @Inject constructor(
                         sellPrice = dto.sellPrice,
                         gstRate = dto.gstRate,
                         hsnCode = dto.hsnCode,
+                        syncedBranchId = effectiveBranchId,
                     )
                 }
                 val commit = cacheCoordinator.commitScopeIfLatest(
@@ -122,6 +124,9 @@ class BarcodeRepository @Inject constructor(
         if (cachedBarcodes.isEmpty()) return emptyList()
 
         return cachedBarcodes.mapNotNull { bc ->
+            if (!branchId.isNullOrBlank() && !bc.syncedBranchId.isNullOrBlank() && bc.syncedBranchId != branchId) {
+                return@mapNotNull null
+            }
             val inv = if (!branchId.isNullOrBlank()) {
                 inventoryDao.getByProductAndBranch(branchId, bc.productId)
             } else {

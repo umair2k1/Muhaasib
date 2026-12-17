@@ -28,12 +28,6 @@ public class PricingResolver
         if (!product.IsActive)
             throw new DomainValidationException("product_inactive", $"Product '{product.Name}' is not active.");
 
-        var branchInv = await _db.Set<BranchInventory>()
-            .Where(bi => bi.TenantId == _scope.TenantId && bi.BranchId == branchId && bi.ProductId == product.Id
-                && (bi.ProductVariantId == line.ProductVariantId || bi.ProductVariantId == null))
-            .OrderByDescending(bi => bi.ProductVariantId == line.ProductVariantId)
-            .FirstOrDefaultAsync(ct);
-
         ProductVariant? variant;
         if (line.ProductVariantId.HasValue)
         {
@@ -52,6 +46,13 @@ public class PricingResolver
                 .OrderByDescending(v => v.IsDefault)
                 .FirstOrDefaultAsync(ct);
         }
+
+        var targetVariantId = variant?.Id ?? line.ProductVariantId;
+        var branchInv = await _db.Set<BranchInventory>()
+            .Where(bi => bi.TenantId == _scope.TenantId && bi.BranchId == branchId && bi.ProductId == product.Id
+                && (bi.ProductVariantId == targetVariantId || bi.ProductVariantId == null))
+            .OrderByDescending(bi => bi.ProductVariantId == targetVariantId)
+            .FirstOrDefaultAsync(ct);
 
         var priceTier = PriceTier.Normalize(line.PriceTier);
         decimal standardPrice;

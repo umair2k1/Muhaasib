@@ -263,7 +263,7 @@ class PosViewModel @Inject constructor(
         mutableState.update { it.copy(isSyncing = true, error = null) }
         val invRes = catalogueRepository.syncBranchInventory(branchId)
         catalogueRepository.syncProducts()
-        barcodeRepository.syncAllBarcodes()
+        barcodeRepository.syncAllBarcodes(branchId)
         customerRepository.syncCustomers()
         mutableState.update {
             it.copy(
