@@ -1,12 +1,13 @@
 name: Android Release
 
 on:
+  workflow_run:
+    workflows: ["CI"]
+    types:
+      - completed
+    branches:
+      - main
   push:
-    branches: ["main"]
-    paths:
-      - "android/**"
-      - "frontend/src/app/core/api/openapi.json"
-      - ".github/workflows/android-release.yml"
     tags:
       - "v*"
       - "android-v*"
@@ -15,11 +16,24 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   android-release:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - uses: actions/setup-java@v4
         with:
@@ -43,7 +57,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          SHORT_SHA="${GITHUB_SHA::7}"
+          TARGET_SHA="${{ github.event.workflow_run.head_sha || github.sha }}"
+          SHORT_SHA="${TARGET_SHA::7}"
           NOTES="Automated Android debug APK built from commit \`${SHORT_SHA}\`. Install directly on Android (enable Install Unknown Apps if prompted)."
           if [ "${{ github.ref_type }}" = "tag" ]; then
             TAG="${{ github.ref_name }}"
@@ -57,12 +72,12 @@ jobs:
           else
             TAG="android-latest"
             if gh release view "$TAG" >/dev/null 2>&1; then
-              gh release edit "$TAG" --tag "$TAG" --target "$GITHUB_SHA" --title "Muhaasib Android Latest ($SHORT_SHA)" --notes "$NOTES"
+              gh release edit "$TAG" --tag "$TAG" --target "$TARGET_SHA" --title "Muhaasib Android Latest ($SHORT_SHA)" --notes "$NOTES"
               gh release upload "$TAG" dist/muhaasib-android-debug.apk dist/SHA256SUMS.txt --clobber
             else
               gh release create "$TAG" dist/muhaasib-android-debug.apk dist/SHA256SUMS.txt \
                 --prerelease \
-                --target "$GITHUB_SHA" \
+                --target "$TARGET_SHA" \
                 --title "Muhaasib Android Latest ($SHORT_SHA)" \
                 --notes "$NOTES"
             fi
