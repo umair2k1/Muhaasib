@@ -18,6 +18,8 @@ import com.muhaasib.app.api.generated.models.CreateCustomerCommand
 import com.muhaasib.app.api.generated.models.CreatedIdResponse
 import com.muhaasib.app.api.generated.models.RecordPaymentBody
 import com.muhaasib.app.api.generated.models.RecordPaymentResult
+import com.muhaasib.app.api.generated.models.StockInCommand
+import com.muhaasib.app.api.generated.models.StockInResult
 import com.muhaasib.app.core.security.SessionVault
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -51,6 +53,15 @@ interface BranchScopedSalesApi {
         @Header("Idempotency-Key") idempotencyKey: String,
         @Header("X-Branch-Id") branchId: String,
     ): Response<RecordPaymentResult>
+}
+
+interface BranchScopedPurchasesApi {
+    @POST("api/purchases")
+    suspend fun stockIn(
+        @Body stockInCommand: StockInCommand,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Header("X-Branch-Id") branchId: String,
+    ): Response<StockInResult>
 }
 
 interface OfflineSyncWriteApi {
@@ -172,6 +183,8 @@ class MuhaasibApiProvider @Inject constructor(
         retrofitForGeneration(expectedGeneration).create(SalesApi::class.java)
     fun branchScopedSalesApi(expectedGeneration: Long? = null): BranchScopedSalesApi =
         retrofitForGeneration(expectedGeneration).create(BranchScopedSalesApi::class.java)
+    fun branchScopedPurchasesApi(): BranchScopedPurchasesApi =
+        retrofit().create(BranchScopedPurchasesApi::class.java)
     fun customersApi(): CustomersApi = retrofit().create(CustomersApi::class.java)
     fun manifestApi(): ManifestApi = retrofit().create(ManifestApi::class.java)
     fun offlineSyncApi(expectedGeneration: Long? = null): OfflineSyncApi =

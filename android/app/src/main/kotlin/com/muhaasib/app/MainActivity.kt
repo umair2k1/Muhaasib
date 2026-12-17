@@ -357,11 +357,17 @@ internal fun MuhaasibRoot(
                 AppTab.INVENTORY -> {
                     val vm = bindings.inventoryViewModel(sessionStoreOwner)
                     val invState by vm.uiState.collectAsStateWithLifecycle()
+                    LaunchedEffect(vm) {
+                        vm.messages.collect { snackbarHostState.showSnackbar(it) }
+                    }
                     InventoryScreen(
                         state = invState,
                         onSearchQueryChanged = vm::onSearchQueryChanged,
                         onCategorySelected = vm::onCategorySelected,
                         onSync = vm::sync,
+                        onSaveProduct = vm::saveProduct,
+                        onRecordStockIn = vm::recordStockIn,
+                        onDismissActionError = vm::dismissActionError,
                         onDismissError = vm::dismissError,
                     )
                 }

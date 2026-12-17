@@ -15,7 +15,8 @@ public class PurchasesController : ControllerBase
     public PurchasesController(IMediator mediator) => _mediator = mediator;
 
     [HttpPost]
-    public async Task<IActionResult> StockIn(
+    [ProducesResponseType(typeof(StockInResult), StatusCodes.Status200OK)]
+    public async Task<ActionResult<StockInResult>> StockIn(
         [FromBody] StockInCommand command,
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
         [FromServices] IdempotencyReplayFlag replayFlag,

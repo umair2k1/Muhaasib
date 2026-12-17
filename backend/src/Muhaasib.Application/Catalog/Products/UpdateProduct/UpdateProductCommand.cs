@@ -10,7 +10,10 @@ public record UpdateProductCommand(
     decimal? PurchasePrice = null,
     decimal? GstRate = null,
     string? Description = null,
-    bool? IsActive = null) : IRequest, IRequiresPermission
+    bool? IsActive = null,
+    string? Category = null,
+    string? HsnCode = null,
+    bool? IsTaxable = null) : IRequest, IRequiresPermission
 {
     public string RequiredPermission => "inventory:manage";
 }

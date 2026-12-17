@@ -7,34 +7,46 @@ import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.core.network.NetworkMonitor
 import com.muhaasib.app.data.local.BranchEntity
 import com.muhaasib.app.data.local.InventoryCacheEntity
+import com.muhaasib.app.data.local.ProductCacheEntity
 import com.muhaasib.app.data.local.ProvisionalInventoryMovementEntity
 import com.muhaasib.app.data.offline.OutboxRepository
 import com.muhaasib.app.data.repository.AuthRepository
 import com.muhaasib.app.data.repository.CatalogueAndInventoryRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.math.BigDecimal
+import java.util.UUID
 import javax.inject.Inject
 
 data class InventoryUiState(
     val activeBranch: BranchEntity? = null,
+    val branches: List<BranchEntity> = emptyList(),
     val isOnline: Boolean = true,
     val isSyncing: Boolean = false,
+    val isSubmitting: Boolean = false,
+    val canManageInventory: Boolean = false,
+    val canManagePurchases: Boolean = false,
     val searchQuery: String = "",
     val selectedCategory: String? = null,
     val categories: List<String> = emptyList(),
     val items: List<InventoryCacheEntity> = emptyList(),
+    val products: List<ProductCacheEntity> = emptyList(),
     val provisionalDeltaByBranchProduct: Map<Pair<String, String>, Int> = emptyMap(),
     val provisionalMovementCount: Int = 0,
     val lastSyncedMs: Long? = null,
+    val actionSuccessSeq: Long = 0L,
+    val actionError: ApiError? = null,
     val error: ApiError? = null,
 )
 
@@ -50,7 +62,13 @@ class InventoryViewModel @Inject constructor(
     private val searchQuery = MutableStateFlow("")
     private val selectedCategory = MutableStateFlow<String?>(null)
     private val isSyncing = MutableStateFlow(false)
+    private val isSubmitting = MutableStateFlow(false)
+    private val actionSuccessSeq = MutableStateFlow(0L)
+    private val actionError = MutableStateFlow<ApiError?>(null)
     private val error = MutableStateFlow<ApiError?>(null)
+
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
 
     private val activeBranchFlow = combine(
         authRepository.session,
@@ -59,11 +77,21 @@ class InventoryViewModel @Inject constructor(
         AuthRepository.resolveDisplayedActiveBranch(session, branches)
     }
 
+    private val permissionsFlow = authRepository.session.flatMapLatest { session ->
+        val canManageInv = session != null && (session.isOwner || session.permissions.contains("inventory:manage"))
+        val canManagePur = session != null && (session.isOwner || session.permissions.contains("purchases:manage"))
+        flowOf(canManageInv to canManagePur)
+    }
+
     private val itemsFlow = combine(activeBranchFlow, selectedCategory, searchQuery) { branch, cat, q ->
         Triple(branch, cat, q)
     }.flatMapLatest { (branch, cat, q) ->
         if (branch == null) flowOf(emptyList())
         else catalogueRepository.observeBranchInventory(branch.id, cat, q)
+    }
+
+    private val productsFlow = searchQuery.flatMapLatest { q ->
+        catalogueRepository.observeProducts(q)
     }
 
     private val categoriesFlow = activeBranchFlow.flatMapLatest { branch ->
@@ -83,45 +111,68 @@ class InventoryViewModel @Inject constructor(
 
     val uiState: StateFlow<InventoryUiState> = combine(
         activeBranchFlow,
+        authRepository.observeBranches(),
+        permissionsFlow,
         networkMonitor.isOnline,
         isSyncing,
+        isSubmitting,
         searchQuery,
         selectedCategory,
         categoriesFlow,
         itemsFlow,
+        productsFlow,
         syncMetaFlow,
         provisionalFlow,
+        actionSuccessSeq,
+        actionError,
         error,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val branch = values[0] as BranchEntity?
-        val online = values[1] as Boolean
-        val syncing = values[2] as Boolean
-        val query = values[3] as String
-        val category = values[4] as String?
         @Suppress("UNCHECKED_CAST")
-        val categories = values[5] as List<String>
+        val branches = (values[1] as List<BranchEntity>).filter { it.isActive && it.holdsInventory }
         @Suppress("UNCHECKED_CAST")
-        val items = values[6] as List<InventoryCacheEntity>
-        val syncMeta = values[7] as com.muhaasib.app.data.local.SyncMetadataEntity?
+        val perms = values[2] as Pair<Boolean, Boolean>
+        val (canManageInv, canManagePur) = perms
+        val online = values[3] as Boolean
+        val syncing = values[4] as Boolean
+        val submitting = values[5] as Boolean
+        val query = values[6] as String
+        val category = values[7] as String?
         @Suppress("UNCHECKED_CAST")
-        val provisional = values[8] as List<ProvisionalInventoryMovementEntity>
-        val apiErr = values[9] as ApiError?
+        val categories = values[8] as List<String>
+        @Suppress("UNCHECKED_CAST")
+        val items = values[9] as List<InventoryCacheEntity>
+        @Suppress("UNCHECKED_CAST")
+        val products = values[10] as List<ProductCacheEntity>
+        val syncMeta = values[11] as com.muhaasib.app.data.local.SyncMetadataEntity?
+        @Suppress("UNCHECKED_CAST")
+        val provisional = values[12] as List<ProvisionalInventoryMovementEntity>
+        val successSeq = values[13] as Long
+        val actErr = values[14] as ApiError?
+        val apiErr = values[15] as ApiError?
 
         val deltaByBranchProduct = provisional.groupBy { it.branchId to it.productId }
             .mapValues { (_, list) -> list.sumOf { it.qtyDelta } }
 
         InventoryUiState(
             activeBranch = branch,
+            branches = branches,
             isOnline = online,
             isSyncing = syncing,
+            isSubmitting = submitting,
+            canManageInventory = canManageInv,
+            canManagePurchases = canManagePur,
             searchQuery = query,
             selectedCategory = category,
             categories = categories,
             items = items,
+            products = products,
             provisionalDeltaByBranchProduct = deltaByBranchProduct,
             provisionalMovementCount = provisional.size,
             lastSyncedMs = syncMeta?.lastSyncedAtEpochMs,
+            actionSuccessSeq = successSeq,
+            actionError = actErr,
             error = apiErr,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InventoryUiState())
@@ -152,13 +203,178 @@ class InventoryViewModel @Inject constructor(
     private suspend fun syncBranch(branchId: String) {
         isSyncing.value = true
         error.value = null
-        when (val res = catalogueRepository.syncBranchInventory(branchId)) {
-            is AppResult.Success -> isSyncing.value = false
-            is AppResult.Failure -> {
-                isSyncing.value = false
-                error.value = res.error
+        val productsRes = catalogueRepository.syncProducts()
+        val invRes = catalogueRepository.syncBranchInventory(branchId)
+        isSyncing.value = false
+        if (invRes is AppResult.Failure) {
+            error.value = invRes.error
+        } else if (productsRes is AppResult.Failure) {
+            error.value = productsRes.error
+        }
+    }
+
+    fun saveProduct(
+        editingProductId: String?,
+        name: String,
+        category: String,
+        hsnCode: String?,
+        gstRateText: String,
+        isTaxable: Boolean,
+        purchasePriceText: String,
+        sellPriceText: String,
+        branchOverrideText: String,
+        description: String?,
+    ) {
+        if (!uiState.value.canManageInventory) {
+            actionError.value = ApiError(
+                code = "forbidden",
+                message = "You do not have permission (inventory:manage) to create or edit products.",
+            )
+            return
+        }
+        val trimmedName = name.trim()
+        val trimmedCategory = category.trim()
+        if (trimmedName.isEmpty()) {
+            actionError.value = ApiError(code = "validation_error", message = "Product name is required.")
+            return
+        }
+        if (trimmedCategory.isEmpty()) {
+            actionError.value = ApiError(code = "validation_error", message = "Product category is required.")
+            return
+        }
+        val sellPrice = sellPriceText.trim().toBigDecimalOrNull()
+        val purchasePrice = purchasePriceText.trim().toBigDecimalOrNull()
+        val gstRate = if (isTaxable) gstRateText.trim().toBigDecimalOrNull() else BigDecimal.ZERO
+        if (sellPrice == null || sellPrice < BigDecimal.ZERO) {
+            actionError.value = ApiError(code = "validation_error", message = "Enter a valid non-negative sell price.")
+            return
+        }
+        if (purchasePrice == null || purchasePrice < BigDecimal.ZERO) {
+            actionError.value = ApiError(code = "validation_error", message = "Enter a valid non-negative purchase price.")
+            return
+        }
+        if (gstRate == null || gstRate < BigDecimal.ZERO) {
+            actionError.value = ApiError(code = "validation_error", message = "Enter a valid non-negative GST rate.")
+            return
+        }
+        val trimmedOverride = branchOverrideText.trim()
+        val branchOverride = if (trimmedOverride.isEmpty()) null else trimmedOverride.toBigDecimalOrNull()
+        if (trimmedOverride.isNotEmpty() && (branchOverride == null || branchOverride < BigDecimal.ZERO)) {
+            actionError.value = ApiError(code = "validation_error", message = "Enter a valid non-negative branch sell price override.")
+            return
+        }
+
+        val activeBranchId = uiState.value.activeBranch?.id
+        viewModelScope.launch {
+            isSubmitting.value = true
+            actionError.value = null
+            val res = if (editingProductId == null) {
+                catalogueRepository.createProduct(
+                    name = trimmedName,
+                    category = trimmedCategory,
+                    sellPrice = sellPrice,
+                    purchasePrice = purchasePrice,
+                    gstRate = gstRate,
+                    isTaxable = isTaxable,
+                    hsnCode = hsnCode,
+                    description = description,
+                    branchIdForOverride = activeBranchId,
+                    branchSellPriceOverride = branchOverride,
+                )
+            } else {
+                catalogueRepository.updateProduct(
+                    productId = editingProductId,
+                    name = trimmedName,
+                    category = trimmedCategory,
+                    sellPrice = sellPrice,
+                    purchasePrice = purchasePrice,
+                    gstRate = gstRate,
+                    isTaxable = isTaxable,
+                    hsnCode = hsnCode,
+                    description = description,
+                    isActive = true,
+                    branchIdForOverride = activeBranchId,
+                    branchSellPriceOverride = branchOverride,
+                    applyBranchOverride = branchOverride != null,
+                )
+            }
+            isSubmitting.value = false
+            when (res) {
+                is AppResult.Success<*> -> {
+                    actionSuccessSeq.value = actionSuccessSeq.value + 1L
+                    _messages.tryEmit(if (editingProductId == null) "Product created." else "Product updated.")
+                }
+                is AppResult.Failure -> actionError.value = res.error
             }
         }
+    }
+
+    fun recordStockIn(
+        branchId: String,
+        productId: String,
+        qtyText: String,
+        unitCostText: String,
+        supplierName: String?,
+        supplierPhone: String?,
+        supplierInvoiceNo: String?,
+        idempotencyKey: String = UUID.randomUUID().toString(),
+    ) {
+        if (!uiState.value.canManagePurchases) {
+            actionError.value = ApiError(
+                code = "forbidden",
+                message = "You do not have permission (purchases:manage) to record stock-in.",
+            )
+            return
+        }
+        if (branchId.isBlank()) {
+            actionError.value = ApiError(code = "validation_error", message = "Select a branch or godown.")
+            return
+        }
+        if (productId.isBlank()) {
+            actionError.value = ApiError(code = "validation_error", message = "Select a product.")
+            return
+        }
+        val qty = qtyText.trim().toIntOrNull()
+        if (qty == null || qty <= 0) {
+            actionError.value = ApiError(code = "validation_error", message = "Quantity must be a positive integer.")
+            return
+        }
+        val unitCost = unitCostText.trim().toBigDecimalOrNull()
+        if (unitCost == null || unitCost < BigDecimal.ZERO) {
+            actionError.value = ApiError(code = "validation_error", message = "Enter a valid non-negative unit cost.")
+            return
+        }
+
+        viewModelScope.launch {
+            isSubmitting.value = true
+            actionError.value = null
+            when (
+                val res = catalogueRepository.stockIn(
+                    branchId = branchId,
+                    productId = productId,
+                    qty = qty,
+                    purchaseRate = unitCost,
+                    supplierName = supplierName,
+                    supplierPhone = supplierPhone,
+                    supplierInvoiceNo = supplierInvoiceNo,
+                    idempotencyKey = idempotencyKey,
+                )
+            ) {
+                is AppResult.Success -> {
+                    isSubmitting.value = false
+                    actionSuccessSeq.value = actionSuccessSeq.value + 1L
+                    _messages.tryEmit("Stock-in recorded. New branch qty: ${res.value.newStockQty}")
+                }
+                is AppResult.Failure -> {
+                    isSubmitting.value = false
+                    actionError.value = res.error
+                }
+            }
+        }
+    }
+
+    fun dismissActionError() {
+        actionError.value = null
     }
 
     fun dismissError() {

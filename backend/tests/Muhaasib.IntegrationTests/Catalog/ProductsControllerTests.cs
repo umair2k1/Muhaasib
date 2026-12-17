@@ -131,6 +131,7 @@ public class ProductsControllerTests : IAsyncLifetime
             "DELETE FROM users WHERE id IN (@mId, @cId); " +
             "DELETE FROM role_permissions WHERE role_id IN (@mrId, @crId); " +
             "DELETE FROM roles WHERE id IN (@mrId, @crId); " +
+            "DELETE FROM branch_inventory WHERE tenant_id = @tId; " +
             "DELETE FROM products WHERE tenant_id = @tId; " +
             "DELETE FROM branches WHERE id = @bId; " +
             "DELETE FROM tenants WHERE id = @tId;", conn);
@@ -339,5 +340,53 @@ public class ProductsControllerTests : IAsyncLifetime
         createReq.Content = JsonContent.Create(createCmd);
         var createRes = await _client.SendAsync(createReq);
         createRes.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task CreateAndUpdateProduct_WithTaxableHsnCategoryAndBranchPriceOverride_Persists()
+    {
+        var token = IssueToken(_managerUserId, allBranches: true, Array.Empty<Guid>(), new[] { "inventory:manage" });
+
+        var createCmd = new CreateProductCommand(
+            "Exempt Atta 10kg", "Staples", 420m, 350m, 0m, "1101", "Whole wheat", IsTaxable: false);
+        var createReq = new HttpRequestMessage(HttpMethod.Post, "/api/products");
+        createReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        createReq.Content = JsonContent.Create(createCmd);
+        var createRes = await _client.SendAsync(createReq);
+        createRes.StatusCode.Should().Be(HttpStatusCode.Created);
+        var created = await createRes.Content.ReadFromJsonAsync<CreatedIdResponse>();
+        created.Should().NotBeNull();
+
+        var getReq = new HttpRequestMessage(HttpMethod.Get, $"/api/products/{created!.Id}");
+        getReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var getRes = await _client.SendAsync(getReq);
+        getRes.StatusCode.Should().Be(HttpStatusCode.OK);
+        var dto = await getRes.Content.ReadFromJsonAsync<ProductDto>();
+        dto!.IsTaxable.Should().BeFalse();
+        dto.HsnCode.Should().Be("1101");
+
+        var patchReq = new HttpRequestMessage(HttpMethod.Patch, $"/api/products/{created.Id}");
+        patchReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        patchReq.Content = JsonContent.Create(new UpdateProductBody(
+            Category: "Flours",
+            HsnCode: "110100",
+            IsTaxable: true,
+            GstRate: 5m));
+        var patchRes = await _client.SendAsync(patchReq);
+        patchRes.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var overrideReq = new HttpRequestMessage(HttpMethod.Patch, $"/api/products/{created.Id}/branch-price");
+        overrideReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        overrideReq.Content = JsonContent.Create(new SetBranchPriceBody(_branchId, 440m));
+        var overrideRes = await _client.SendAsync(overrideReq);
+        overrideRes.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var getUpdatedReq = new HttpRequestMessage(HttpMethod.Get, $"/api/products/{created.Id}");
+        getUpdatedReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var updatedDto = await (await _client.SendAsync(getUpdatedReq)).Content.ReadFromJsonAsync<ProductDto>();
+        updatedDto!.Category.Should().Be("Flours");
+        updatedDto.HsnCode.Should().Be("110100");
+        updatedDto.IsTaxable.Should().BeTrue();
+        updatedDto.GstRate.Should().Be(5m);
     }
 }

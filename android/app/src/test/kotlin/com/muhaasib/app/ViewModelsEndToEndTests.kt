@@ -358,7 +358,12 @@ class ViewModelsEndToEndTests {
             db.syncMetadataDao(),
         )
 
-        // InventoryViewModel test
+        // InventoryViewModel test (syncs products + branch inventory)
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"items":[{"id":"p1","name":"Steel Pot","category":"Cookware","sellPrice":150,"purchasePrice":100,"gstRate":12,"isTaxable":true,"isActive":true}],"totalCount":1,"page":1,"pageSize":100}""",
+            ),
+        )
         server.enqueue(
             MockResponse().setResponseCode(200).setBody(
                 """{"items":[{"productId":"p1","branchId":"shop-1","productName":"Steel Pot","category":"Cookware","stockQty":4,"costPrice":100,"effectiveSellPrice":150,"gstRate":12,"stockStatus":"LowStock"}],"totalCount":1,"page":1,"pageSize":100}""",
@@ -2486,5 +2491,158 @@ class ViewModelsEndToEndTests {
         assertNull(parsePositivePaymentAmount(".004"))
         assertNull(parseBoundedNonNegativeMoney("999999999999.999999"))
         assertNull(parsePositivePaymentAmount("999999999999.999999"))
+    }
+
+    @Test
+    fun inventoryViewModel_createEditProductAndStockIn_enforcesPermissionsAndIdempotency() = runBlocking {
+        sessionVault.saveSession(
+            StoredSession(
+                accessToken = "tok",
+                refreshToken = "ref",
+                expiresAt = "2099-01-01T00:00:00Z",
+                userId = "u1",
+                displayName = "Manager",
+                tenantId = "t1",
+                allBranches = true,
+                branchIds = listOf("shop-1", "godown-1"),
+                permissions = listOf("inventory:manage", "purchases:manage"),
+                isOwner = false,
+                deviceId = "dev-1",
+                activeBranchId = "shop-1",
+                serverBaseUrl = server.url("/").toString(),
+            ),
+        )
+        db.branchDao().replaceAllWithSync(
+            listOf(
+                BranchEntity("shop-1", "S01", "Shop 1", null, null, "Shop", true, true, true, clock.nowEpochMs()),
+                BranchEntity("godown-1", "G01", "Godown 1", null, null, "Godown", false, true, true, clock.nowEpochMs()),
+            ),
+            clock.nowEpochMs(),
+            db.syncMetadataDao(),
+        )
+
+        val productsJson = mutableListOf<String>()
+        val inventoryByBranch = mutableMapOf<String, String>()
+        val recordedStockInHeaders = mutableListOf<Pair<String?, String?>>()
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path?.substringBefore('?')
+                return when {
+                    request.method == "GET" && path == "/api/products" -> {
+                        val items = productsJson.joinToString(",")
+                        MockResponse().setResponseCode(200).setBody("""{"items":[$items],"totalCount":${productsJson.size},"page":1,"pageSize":100}""")
+                    }
+                    request.method == "GET" && path == "/api/inventory" -> {
+                        val bId = request.requestUrl?.queryParameter("BranchIds") ?: "shop-1"
+                        val items = inventoryByBranch[bId].orEmpty()
+                        val count = if (items.isEmpty()) 0 else 1
+                        MockResponse().setResponseCode(200).setBody("""{"items":[$items],"totalCount":$count,"page":1,"pageSize":100}""")
+                    }
+                    request.method == "POST" && path == "/api/products" -> {
+                        productsJson.clear()
+                        productsJson.add("""{"id":"p-new","name":"Basmati Rice 5kg","category":"Grocery","sellPrice":550.00,"purchasePrice":420.00,"gstRate":5.00,"isTaxable":true,"hsnCode":"1006","isActive":true}""")
+                        MockResponse().setResponseCode(201).setBody("""{"id":"p-new"}""")
+                    }
+                    request.method == "PATCH" && path == "/api/products/p-new/branch-price" -> {
+                        MockResponse().setResponseCode(204)
+                    }
+                    request.method == "PATCH" && path == "/api/products/p-new" -> {
+                        productsJson.clear()
+                        productsJson.add("""{"id":"p-new","name":"Basmati Rice 5kg Premium","category":"Grains","sellPrice":580.00,"purchasePrice":420.00,"gstRate":0.00,"isTaxable":false,"hsnCode":"100630","isActive":true}""")
+                        MockResponse().setResponseCode(204)
+                    }
+                    request.method == "POST" && path == "/api/purchases" -> {
+                        recordedStockInHeaders.add(request.getHeader("Idempotency-Key") to request.getHeader("X-Branch-Id"))
+                        inventoryByBranch["godown-1"] = """{"productId":"p-new","branchId":"godown-1","productName":"Basmati Rice 5kg Premium","category":"Grains","stockQty":25,"costPrice":420.00,"effectiveSellPrice":580.00,"gstRate":0.00,"hsnCode":"100630","stockStatus":"InStock"}"""
+                        MockResponse().setResponseCode(200).setBody("""{"purchaseId":"pur-1","newStockQty":25,"createdImeiIds":[]}""")
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val invVm = InventoryViewModel(authRepo, catalogueRepo, outboxRepo, networkMonitor)
+        val initial = invVm.uiState.awaitState { !it.isSyncing && it.activeBranch?.id == "shop-1" }
+        assertTrue(initial.canManageInventory)
+        assertTrue(initial.canManagePurchases)
+        assertEquals(2, initial.branches.size)
+
+        // 1. Create product
+        invVm.saveProduct(
+            editingProductId = null,
+            name = "Basmati Rice 5kg",
+            category = "Grocery",
+            hsnCode = "1006",
+            gstRateText = "5",
+            isTaxable = true,
+            purchasePriceText = "420",
+            sellPriceText = "550",
+            branchOverrideText = "540",
+            description = null,
+        )
+        val afterCreate = invVm.uiState.awaitState { it.actionSuccessSeq == 1L && it.products.any { p -> p.id == "p-new" } }
+        assertEquals("Basmati Rice 5kg", afterCreate.products.single().name)
+
+        // 2. Edit product
+        invVm.saveProduct(
+            editingProductId = "p-new",
+            name = "Basmati Rice 5kg Premium",
+            category = "Grains",
+            hsnCode = "100630",
+            gstRateText = "0",
+            isTaxable = false,
+            purchasePriceText = "420",
+            sellPriceText = "580",
+            branchOverrideText = "",
+            description = null,
+        )
+        val afterEdit = invVm.uiState.awaitState { it.actionSuccessSeq == 2L && it.products.single().name == "Basmati Rice 5kg Premium" }
+        assertFalse(afterEdit.products.single().isTaxable)
+
+        // 3. Stock-In into godown-1 with Idempotency-Key
+        invVm.recordStockIn(
+            branchId = "godown-1",
+            productId = "p-new",
+            qtyText = "25",
+            unitCostText = "420",
+            supplierName = "Metro Wholesale",
+            supplierPhone = null,
+            supplierInvoiceNo = "INV-100",
+            idempotencyKey = "idem-stockin-1",
+        )
+        invVm.uiState.awaitState { it.actionSuccessSeq == 3L }
+        assertEquals(listOf("idem-stockin-1" to "godown-1"), recordedStockInHeaders)
+
+        // 4. Unauthorized worker cannot create/edit products or stock-in
+        sessionVault.saveSession(
+            StoredSession(
+                accessToken = "tok-w",
+                refreshToken = "ref-w",
+                expiresAt = "2099-01-01T00:00:00Z",
+                userId = "u2",
+                displayName = "Cashier",
+                tenantId = "t1",
+                allBranches = false,
+                branchIds = listOf("shop-1"),
+                permissions = listOf("pos:checkout"),
+                isOwner = false,
+                deviceId = "dev-2",
+                activeBranchId = "shop-1",
+                serverBaseUrl = server.url("/").toString(),
+            ),
+        )
+        val workerState = invVm.uiState.awaitState { !it.canManageInventory && !it.canManagePurchases }
+        assertFalse(workerState.canManageInventory)
+        assertFalse(workerState.canManagePurchases)
+
+        invVm.saveProduct(null, "Blocked", "Cat", null, "18", true, "10", "20", "", null)
+        val forbiddenCreate = invVm.uiState.awaitState { it.actionError?.code == "forbidden" }
+        assertEquals("forbidden", forbiddenCreate.actionError?.code)
+        invVm.dismissActionError()
+
+        invVm.recordStockIn("shop-1", "p-new", "5", "420", null, null, null, "idem-blocked")
+        val forbiddenStockIn = invVm.uiState.awaitState { it.actionError?.code == "forbidden" }
+        assertEquals("forbidden", forbiddenStockIn.actionError?.code)
     }
 }

@@ -28,6 +28,21 @@ public class UpdateProductHandler : IRequestHandler<UpdateProductCommand>
             product.Rename(request.Name);
         }
 
+        if (request.Category != null)
+        {
+            product.SetCategory(request.Category);
+        }
+
+        if (request.HsnCode != null)
+        {
+            product.SetHsnCode(string.IsNullOrWhiteSpace(request.HsnCode) ? null : request.HsnCode.Trim());
+        }
+
+        if (request.IsTaxable.HasValue)
+        {
+            product.SetTaxable(request.IsTaxable.Value);
+        }
+
         if (request.SellPrice.HasValue || request.PurchasePrice.HasValue || request.GstRate.HasValue)
         {
             product.UpdatePricing(

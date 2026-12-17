@@ -85,6 +85,15 @@ public class Product
         Name = name.Trim();
     }
 
+    public void SetCategory(string category)
+    {
+        var trimmedCategory = category?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(trimmedCategory) || trimmedCategory.Length > 100)
+            throw new DomainValidationException("invalid_product_category",
+                "Product category is required and must be 100 characters or fewer.");
+        Category = trimmedCategory;
+    }
+
     public void SetTaxable(bool isTaxable) => IsTaxable = isTaxable;
 
     public void SetHsnCode(string? hsnCode) => HsnCode = hsnCode;
