@@ -215,6 +215,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         var customerDtos = DeserializeTable<BackupCustomerDto>(request.Backup.Customers);
         var saleDtos = DeserializeTable<BackupSaleDto>(request.Backup.Sales);
         var saleItemDtos = DeserializeTable<BackupSaleItemDto>(request.Backup.SaleItems);
+        var warrantyRegDtos = DeserializeTable<BackupWarrantyRegistrationDto>(request.Backup.WarrantyRegistrations);
         var custPaymentDtos = DeserializeTable<BackupCustomerPaymentDto>(request.Backup.CustomerPayments);
         var custLedgerDtos = DeserializeTable<BackupCustomerLedgerEntryDto>(request.Backup.CustomerLedgerEntries);
         var supplierTxnDtos = DeserializeTable<BackupSupplierTransactionDto>(request.Backup.SupplierTransactions);
@@ -244,6 +245,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             || HasForeignTenant(customerDtos, x => x.TenantId)
             || HasForeignTenant(saleDtos, x => x.TenantId)
             || HasForeignTenant(saleItemDtos, x => x.TenantId)
+            || HasForeignTenant(warrantyRegDtos, x => x.TenantId)
             || HasForeignTenant(custPaymentDtos, x => x.TenantId)
             || HasForeignTenant(custLedgerDtos, x => x.TenantId)
             || HasForeignTenant(supplierTxnDtos, x => x.TenantId)
@@ -305,6 +307,20 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         var importedRoleIds = roleDtos.Select(r => r.Id).ToHashSet();
         var importedUserIds = userDtos.Select(u => u.Id).ToHashSet();
         var importedLocationTypeIds = locationTypeDtos.Select(lt => lt.Id).ToHashSet();
+        var importedSaleItemIds = saleItemDtos.Select(si => si.Id).ToHashSet();
+        var importedCustomerIds = customerDtos.Select(c => c.Id).ToHashSet();
+        var importedImeiIds = imeiDtos.Select(i => i.Id).ToHashSet();
+
+        if (warrantyRegDtos.Any(w =>
+                !importedBranchIds.Contains(w.BranchId)
+                || !snapshotIds.Sales.Contains(w.SaleId)
+                || !importedSaleItemIds.Contains(w.SaleItemId)
+                || !snapshotIds.Products.Contains(w.ProductId)
+                || (w.CustomerId.HasValue && !importedCustomerIds.Contains(w.CustomerId.Value))
+                || (w.InventoryImeiId.HasValue && !importedImeiIds.Contains(w.InventoryImeiId.Value))))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Warranty registration references a record outside the restored tenant.");
+        }
 
         if ((request.Backup.LocationTypes is not null && branchDtos.Any(b => b.LocationTypeId.HasValue && !importedLocationTypeIds.Contains(b.LocationTypeId.Value)))
             || settingDtos.Any(s => s.BranchId.HasValue && !importedBranchIds.Contains(s.BranchId.Value))
@@ -580,7 +596,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             var productEntities = productDtos.Select(p => Product.Rehydrate(
                 p.Id, p.TenantId, p.Name, p.Category, p.SellPrice, p.PurchasePrice, p.GstRate,
-                p.IsTaxable, p.HsnCode, p.Description, p.IsActive, p.CreatedAt
+                p.IsTaxable, p.HsnCode, p.Description, p.IsActive, p.CreatedAt,
+                isSerialized: p.IsSerialized, warrantyMonths: p.WarrantyMonths, requiresSerialForWarranty: p.RequiresSerialForWarranty
             )).ToList();
             await _db.Set<Product>().AddRangeAsync(productEntities, ct);
             counts["products"] = productEntities.Count;
@@ -714,10 +731,25 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             var saleItemEntities = saleItemDtos.Select(si => SaleItem.Rehydrate(
                 si.Id, si.TenantId, si.SaleId, si.ProductId, si.ItemName, si.Category,
                 si.Qty, si.PricePerUnit, si.PurchasePriceSnapshot, si.HsnSnapshot,
-                si.IsGift, si.Taxable, si.Cgst, si.Sgst, si.Imei
+                si.IsGift, si.Taxable, si.Cgst, si.Sgst, si.Imei, serialStatus: si.SerialStatus
             )).ToList();
             await _db.Set<SaleItem>().AddRangeAsync(saleItemEntities, ct);
             counts["sale_items"] = saleItemEntities.Count;
+        }
+
+        // WarrantyRegistrations
+        if (warrantyRegDtos.Count > 0)
+        {
+            var warrantyEntities = warrantyRegDtos.Select(w => WarrantyRegistration.Rehydrate(
+                w.Id, w.TenantId, w.BranchId, w.SaleId, w.SaleItemId, w.UnitIndex,
+                w.ProductId, w.ProductVariantId, w.CustomerId, w.CustomerNameSnapshot,
+                w.InventoryImeiId, w.SerialNumber, w.SerialStatus, w.WarrantyStatus,
+                w.WarrantyMonths, w.RequiresSerialForWarranty, w.WarrantyStartDate, w.WarrantyEndDate,
+                w.SerialRegisteredByUserId, w.SerialRegisteredAt, w.WarrantyActivatedByUserId, w.WarrantyActivatedAt,
+                w.LastUpdatedByUserId, w.LastUpdatedAt, w.CreatedAt
+            )).ToList();
+            await _db.Set<WarrantyRegistration>().AddRangeAsync(warrantyEntities, ct);
+            counts["warranty_registrations"] = warrantyEntities.Count;
         }
 
         // CustomerPayments

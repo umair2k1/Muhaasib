@@ -75,6 +75,19 @@ public class ProductConfiguration : IEntityTypeConfiguration<Product>
             .HasDefaultValue(true)
             .IsRequired();
 
+        builder.Property(p => p.IsSerialized)
+            .HasColumnName("is_serialized")
+            .HasDefaultValue(false)
+            .IsRequired();
+
+        builder.Property(p => p.WarrantyMonths)
+            .HasColumnName("warranty_months");
+
+        builder.Property(p => p.RequiresSerialForWarranty)
+            .HasColumnName("requires_serial_for_warranty")
+            .HasDefaultValue(true)
+            .IsRequired();
+
         builder.Property(p => p.CreatedAt)
             .HasColumnName("created_at")
             .HasDefaultValueSql("now()")

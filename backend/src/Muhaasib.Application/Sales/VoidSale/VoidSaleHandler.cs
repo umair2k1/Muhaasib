@@ -17,19 +17,22 @@ public class VoidSaleHandler : IRequestHandler<VoidSaleCommand>
     private readonly ICustomerLedgerService _ledgerService;
     private readonly IAuditWriter _audit;
     private readonly IBusinessClock _clock;
+    private readonly IAccessScope? _scope;
 
     public VoidSaleHandler(
         IAppDbContext db,
         IInventoryStockService stockService,
         ICustomerLedgerService ledgerService,
         IAuditWriter audit,
-        IBusinessClock clock)
+        IBusinessClock clock,
+        IAccessScope? scope = null)
     {
         _db = db;
         _stockService = stockService;
         _ledgerService = ledgerService;
         _audit = audit;
         _clock = clock;
+        _scope = scope;
     }
 
     public async Task Handle(VoidSaleCommand request, CancellationToken ct)
@@ -41,11 +44,14 @@ public class VoidSaleHandler : IRequestHandler<VoidSaleCommand>
 
         sale.MarkVoided(); // throws if not currently Active (guards double-void)
 
-        var stockLines = sale.Items.Where(i => i.ProductId.HasValue).ToList();
+        var stockLines = sale.Items
+            .Where(i => i.ProductId.HasValue && i.SerialStatus != SerialRegistrationStatus.Voided)
+            .ToList();
         var stockReturnBranchId = await SaleReturnStockHelper.ResolveAndValidateReturnBranchAsync(
             _db, sale, request.ReturnBranchId, stockLines.Count > 0, ct);
 
         var businessDate = _clock.BusinessDate;
+        var now = _clock.UtcNow;
         var initializedProductIds = new HashSet<Guid>();
 
         // All sold lines with a backing product (including gift lines) have their stock restored on void
@@ -61,6 +67,16 @@ public class VoidSaleHandler : IRequestHandler<VoidSaleCommand>
                 "SaleVoid",
                 initializedProductIds,
                 ct);
+            item.MarkSerialVoided();
+        }
+
+        var warrantyRegistrations = await _db.Set<WarrantyRegistration>()
+            .Where(w => w.SaleId == sale.Id && w.WarrantyStatus != WarrantyStatus.Voided)
+            .ToListAsync(ct);
+        var voidActorId = _scope is { IsAuthenticated: true } ? _scope.UserId : (Guid?)null;
+        foreach (var wr in warrantyRegistrations)
+        {
+            wr.Void(voidActorId, now);
         }
 
         if (sale.CustomerId is not null &&

@@ -19,5 +19,6 @@ public record TenantBackupDto(
     object[]? InventoryTransfers = null, object[]? ImportBatches = null, object[]? Devices = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? ClientDiagnosticReports = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? IdempotencyKeys = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? TenantEncryptionKeys = null
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? TenantEncryptionKeys = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? WarrantyRegistrations = null
 );

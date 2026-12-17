@@ -19,7 +19,11 @@ public record UpdateProductCommand(
     decimal? WholesalePrice = null,
     decimal? MinimumSellingPrice = null,
     bool ClearWholesalePrice = false,
-    bool ClearMinimumSellingPrice = false) : IRequest, IRequiresPermission
+    bool ClearMinimumSellingPrice = false,
+    bool? IsSerialized = null,
+    int? WarrantyMonths = null,
+    bool ClearWarrantyMonths = false,
+    bool? RequiresSerialForWarranty = null) : IRequest, IRequiresPermission
 {
     public string RequiredPermission => "inventory:manage";
 }

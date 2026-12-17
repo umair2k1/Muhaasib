@@ -77,19 +77,54 @@ public class PricingResolver
         decimal pricePerUnit = line.OverridePricePerUnit ?? standardPrice;
 
         Guid? imeiRowId = null;
-        decimal? costBasis = null;
+        var resolvedCosts = new List<decimal>();
+        var serialUnits = new List<ResolvedSerialUnit>();
 
-        if (!string.IsNullOrEmpty(line.Imei))
+        var requestedSerials = new List<string>();
+        if (!string.IsNullOrWhiteSpace(line.Imei))
+            requestedSerials.Add(line.Imei.Trim());
+        if (line.SerialNumbers is { Count: > 0 })
         {
-            var imeiSnapshot = await _stockService.LoadImeiForSaleAsync(branchId, line.Imei, ct);
-            if (imeiSnapshot.ProductId != product.Id)
-                throw new DomainValidationException("imei_product_mismatch",
-                    $"IMEI {line.Imei} does not belong to product '{product.Name}'.");
-            imeiRowId = imeiSnapshot.Id;
-            costBasis = imeiSnapshot.PurchasePrice;
+            foreach (var sn in line.SerialNumbers)
+            {
+                if (!string.IsNullOrWhiteSpace(sn))
+                    requestedSerials.Add(sn.Trim());
+            }
         }
 
+        if (requestedSerials.Count > line.Qty)
+            throw new DomainValidationException("too_many_serials",
+                $"Provided {requestedSerials.Count} serial numbers for '{product.Name}', but line quantity is {line.Qty}.");
+
+        var seenSerials = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var serial in requestedSerials)
+        {
+            if (serial.Contains('\0'))
+                throw new DomainValidationException("invalid_serial_number", "Serial number cannot contain NUL characters.");
+
+            if (!seenSerials.Add(serial))
+                throw new DomainValidationException("duplicate_serial_in_line",
+                    $"Duplicate serial number '{serial}' on the same cart line.");
+
+            var imeiSnapshot = await _stockService.LoadImeiForSaleAsync(branchId, serial, ct);
+            if (imeiSnapshot.ProductId != product.Id)
+                throw new DomainValidationException("imei_product_mismatch",
+                    $"IMEI {serial} does not belong to product '{product.Name}'.");
+
+            serialUnits.Add(new ResolvedSerialUnit(serial, imeiSnapshot.Id));
+            imeiRowId ??= imeiSnapshot.Id;
+            if (imeiSnapshot.PurchasePrice.HasValue)
+                resolvedCosts.Add(imeiSnapshot.PurchasePrice.Value);
+        }
+
+        decimal? costBasis = resolvedCosts.Count > 0
+            ? Math.Round(resolvedCosts.Average(), 2, MidpointRounding.AwayFromZero)
+            : null;
+
         var tax = line.IsGift ? LineTax.Zero : TaxEngine.StandardGst(pricePerUnit * line.Qty, product.GstRate);
+        var effectiveImeiDisplay = serialUnits.Count > 0
+            ? string.Join(", ", serialUnits.Select(u => u.SerialNumber))
+            : line.Imei;
 
         return new ResolvedCartLine(
             product.Id,
@@ -101,7 +136,7 @@ public class PricingResolver
             product.HsnCode,
             product.GstRate,
             line.IsGift,
-            line.Imei,
+            effectiveImeiDisplay,
             imeiRowId,
             tax.Taxable,
             tax.Cgst,
@@ -109,6 +144,10 @@ public class PricingResolver
             variant?.Id,
             priceTier,
             standardPrice,
-            minimumSellingPrice);
+            minimumSellingPrice,
+            product.IsSerialized,
+            product.WarrantyMonths,
+            product.RequiresSerialForWarranty,
+            serialUnits);
     }
 }

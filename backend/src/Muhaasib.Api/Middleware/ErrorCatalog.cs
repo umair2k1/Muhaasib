@@ -114,6 +114,16 @@ public static class ErrorCatalog
         ["invalid_variant_sku"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_variant_name"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_category_description"] = HttpStatusCode.UnprocessableEntity,
+        ["warranty_registration_not_found"] = HttpStatusCode.NotFound,
+        ["sale_item_not_found"] = HttpStatusCode.NotFound,
+        ["serial_already_registered"] = HttpStatusCode.Conflict,
+        ["warranty_already_active"] = HttpStatusCode.Conflict,
+        ["serial_required_for_warranty"] = HttpStatusCode.UnprocessableEntity,
+        ["warranty_registration_voided"] = HttpStatusCode.UnprocessableEntity,
+        ["warranty_duration_required"] = HttpStatusCode.UnprocessableEntity,
+        ["serial_number_required"] = HttpStatusCode.UnprocessableEntity,
+        ["too_many_serials"] = HttpStatusCode.UnprocessableEntity,
+        ["duplicate_serial_in_line"] = HttpStatusCode.UnprocessableEntity,
     };
 
     public static HttpStatusCode StatusFor(string code)

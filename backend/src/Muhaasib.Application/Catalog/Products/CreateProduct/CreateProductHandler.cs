@@ -48,7 +48,10 @@ public class CreateProductHandler : IRequestHandler<CreateProductCommand, Guid>
             category?.Id,
             productAttrs,
             request.WholesalePrice,
-            request.MinimumSellingPrice);
+            request.MinimumSellingPrice,
+            request.IsSerialized,
+            request.WarrantyMonths,
+            request.RequiresSerialForWarranty);
 
         if (request.Description != null)
         {

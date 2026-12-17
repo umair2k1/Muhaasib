@@ -75,9 +75,13 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
         // Step 3: verify current stock/IMEI availability for every product line
         foreach (var item in estimate.Items.Where(i => i.ProductId.HasValue))
         {
-            if (!string.IsNullOrEmpty(item.Imei))
+            var itemSerials = ParseEstimateSerials(item.Imei);
+            if (itemSerials.Length > 0)
             {
-                await _stockService.LoadImeiForSaleAsync(branchId, item.Imei, ct); // throws if unavailable / sold
+                foreach (var serial in itemSerials)
+                {
+                    await _stockService.LoadImeiForSaleAsync(branchId, serial, ct); // throws if unavailable / sold
+                }
             }
             else
             {
@@ -124,26 +128,91 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
         newSale.MarkConvertedFrom(estimate.Id);
         await _db.Set<Sale>().AddAsync(newSale, ct);
 
+        var productIds = estimate.Items
+            .Where(i => i.ProductId.HasValue)
+            .Select(i => i.ProductId!.Value)
+            .Distinct()
+            .ToList();
+        var productsById = productIds.Count > 0
+            ? await _db.Set<Muhaasib.Domain.Catalog.Product>()
+                .AsNoTracking()
+                .Where(p => productIds.Contains(p.Id))
+                .ToDictionaryAsync(p => p.Id, ct)
+            : new Dictionary<Guid, Muhaasib.Domain.Catalog.Product>();
+
         foreach (var item in estimate.Items)
         {
+            Muhaasib.Domain.Catalog.Product? product = null;
+            if (item.ProductId.HasValue)
+                productsById.TryGetValue(item.ProductId.Value, out product);
+
+            var isSerialized = product?.IsSerialized ?? false;
+            var warrantyMonths = product?.WarrantyMonths;
+            var requiresSerial = product?.RequiresSerialForWarranty ?? true;
+            var itemSerials = ParseEstimateSerials(item.Imei);
+
+            var serialStatus = itemSerials.Length >= item.Qty
+                ? SerialRegistrationStatus.Registered
+                : isSerialized
+                    ? SerialRegistrationStatus.AwaitingRegistration
+                    : itemSerials.Length > 0
+                        ? SerialRegistrationStatus.Registered
+                        : SerialRegistrationStatus.NotRequired;
+
             var newItem = SaleItem.Create(
                 _scope.TenantId, newSale.Id, item.ProductId, item.ItemName, item.Category,
                 item.Qty, item.PricePerUnit, item.PurchasePriceSnapshot, item.HsnSnapshot,
-                item.IsGift, item.Taxable, item.Cgst, item.Sgst, item.Imei);
+                item.IsGift, item.Taxable, item.Cgst, item.Sgst, item.Imei,
+                item.ProductVariantId, item.PriceTier, serialStatus);
 
             newSale.AddItem(newItem);
             await _db.Set<SaleItem>().AddAsync(newItem, ct);
 
-            if (item.ProductId.HasValue && !item.IsGift)
+            var soldImeiIds = new List<Guid>();
+            if (item.ProductId.HasValue)
             {
-                await _stockService.ReserveAndDecrementStockAsync(
-                    branchId, item.ProductId!.Value, item.Qty,
-                    Muhaasib.Domain.Inventory.MovementType.Sale, "Sale", newSale.Id.ToString(), ct);
-
-                if (!string.IsNullOrEmpty(item.Imei))
+                if (!item.IsGift)
                 {
-                    var snapshot = await _stockService.LoadImeiForSaleAsync(branchId, item.Imei, ct);
+                    await _stockService.ReserveAndDecrementStockAsync(
+                        branchId, item.ProductId!.Value, item.Qty,
+                        Muhaasib.Domain.Inventory.MovementType.Sale, "Sale", newSale.Id.ToString(), ct,
+                        item.ProductVariantId, allowProductLevelFallback: true);
+                }
+
+                foreach (var serial in itemSerials)
+                {
+                    var snapshot = await _stockService.LoadImeiForSaleAsync(branchId, serial, ct);
                     await _stockService.SellImeiAsync(snapshot.Id, newSale.Id, newItem.Id, ct);
+                    soldImeiIds.Add(snapshot.Id);
+                }
+            }
+
+            if (item.ProductId.HasValue && (isSerialized || warrantyMonths is > 0))
+            {
+                for (var unitIdx = 0; unitIdx < item.Qty; unitIdx++)
+                {
+                    var unitSerial = unitIdx < itemSerials.Length ? itemSerials[unitIdx] : null;
+                    var unitImeiId = unitIdx < soldImeiIds.Count ? soldImeiIds[unitIdx] : (Guid?)null;
+                    var registration = WarrantyRegistration.Create(
+                        _scope.TenantId,
+                        branchId,
+                        newSale.Id,
+                        newItem.Id,
+                        unitIdx + 1,
+                        item.ProductId.Value,
+                        item.ProductVariantId,
+                        estimate.CustomerId,
+                        estimate.CustomerName,
+                        isSerialized,
+                        warrantyMonths,
+                        requiresSerial,
+                        unitSerial,
+                        unitImeiId,
+                        _scope.UserId,
+                        businessDate,
+                        now);
+
+                    await _db.Set<WarrantyRegistration>().AddAsync(registration, ct);
                 }
             }
         }
@@ -191,4 +260,9 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
             newSale.Id, invoiceNumber, estimate.GrandTotal, totalPaid,
             Math.Max(0, estimate.GrandTotal - totalPaid));
     }
+
+    private static string[] ParseEstimateSerials(string? imei) =>
+        string.IsNullOrWhiteSpace(imei)
+            ? Array.Empty<string>()
+            : imei.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }

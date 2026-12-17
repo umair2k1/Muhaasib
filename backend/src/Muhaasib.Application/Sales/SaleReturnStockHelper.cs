@@ -53,11 +53,15 @@ internal static class SaleReturnStockHelper
         CancellationToken ct)
     {
         decimal? imeiPurchasePrice = null;
-        if (!string.IsNullOrEmpty(item.Imei))
+        var soldImeis = await db.Set<InventoryImei>()
+            .Where(i => i.TenantId == sale.TenantId
+                && i.SaleId == sale.Id
+                && i.SaleItemId == item.Id
+                && i.Status == ImeiStatus.Sold)
+            .ToListAsync(ct);
+        foreach (var imeiRow in soldImeis)
         {
-            var imeiRow = await db.Set<InventoryImei>()
-                .FirstAsync(i => i.TenantId == sale.TenantId && i.SaleId == sale.Id && i.SaleItemId == item.Id, ct);
-            imeiPurchasePrice = imeiRow.PurchasePrice;
+            imeiPurchasePrice ??= imeiRow.PurchasePrice;
             imeiRow.RestoreToStock(stockReturnBranchId);
         }
 

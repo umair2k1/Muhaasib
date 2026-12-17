@@ -24,6 +24,7 @@ public class InventoryImei
         string imei, DateOnly purchaseDate, decimal purchasePrice, DateTimeOffset? createdAt = null)
     {
         if (string.IsNullOrWhiteSpace(imei)) throw new DomainValidationException("imei_required", "IMEI is required.");
+        if (imei.Contains('\0')) throw new DomainValidationException("invalid_serial_number", "Serial / IMEI cannot contain NUL characters.");
         if (purchasePrice <= 0) throw new DomainValidationException("imei_invalid_purchase_price",
             "IMEI purchase price must be a positive value at stock-in time.");
         return new InventoryImei
@@ -35,6 +36,31 @@ public class InventoryImei
             PurchaseId = purchaseId,
             Imei = imei.Trim(),
             Status = ImeiStatus.InStock,
+            PurchaseDate = purchaseDate,
+            PurchasePrice = purchasePrice,
+            CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow()
+        };
+    }
+
+    public static InventoryImei CreateSold(Guid tenantId, Guid branchId, Guid productId,
+        Guid saleId, Guid saleItemId, string imei, DateOnly? purchaseDate = null,
+        decimal? purchasePrice = null, DateTimeOffset? createdAt = null)
+    {
+        if (string.IsNullOrWhiteSpace(imei)) throw new DomainValidationException("imei_required", "Serial / IMEI is required.");
+        if (imei.Contains('\0')) throw new DomainValidationException("invalid_serial_number", "Serial / IMEI cannot contain NUL characters.");
+        if (purchasePrice is < 0) throw new DomainValidationException("imei_invalid_purchase_price",
+            "Purchase price cannot be negative.");
+        return new InventoryImei
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            BranchId = branchId,
+            ProductId = productId,
+            PurchaseId = null,
+            Imei = imei.Trim(),
+            Status = ImeiStatus.Sold,
+            SaleId = saleId,
+            SaleItemId = saleItemId,
             PurchaseDate = purchaseDate,
             PurchasePrice = purchasePrice,
             CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow()

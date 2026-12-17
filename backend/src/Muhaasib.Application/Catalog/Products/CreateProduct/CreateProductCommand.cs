@@ -16,7 +16,10 @@ public record CreateProductCommand(
     IReadOnlyDictionary<string, string?>? AttributeValues = null,
     IReadOnlyList<ProductVariantInput>? Variants = null,
     decimal? WholesalePrice = null,
-    decimal? MinimumSellingPrice = null) : IRequest<Guid>, IRequiresPermission
+    decimal? MinimumSellingPrice = null,
+    bool IsSerialized = false,
+    int? WarrantyMonths = null,
+    bool RequiresSerialForWarranty = true) : IRequest<Guid>, IRequiresPermission
 {
     public string RequiredPermission => "inventory:manage";
 }

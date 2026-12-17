@@ -17,19 +17,22 @@ public class RefundSaleHandler : IRequestHandler<RefundSaleCommand>
     private readonly ICustomerLedgerService _ledgerService;
     private readonly IAuditWriter _audit;
     private readonly IBusinessClock _clock;
+    private readonly IAccessScope? _scope;
 
     public RefundSaleHandler(
         IAppDbContext db,
         IInventoryStockService stockService,
         ICustomerLedgerService ledgerService,
         IAuditWriter audit,
-        IBusinessClock clock)
+        IBusinessClock clock,
+        IAccessScope? scope = null)
     {
         _db = db;
         _stockService = stockService;
         _ledgerService = ledgerService;
         _audit = audit;
         _clock = clock;
+        _scope = scope;
     }
 
     public async Task Handle(RefundSaleCommand request, CancellationToken ct)
@@ -51,7 +54,7 @@ public class RefundSaleHandler : IRequestHandler<RefundSaleCommand>
         }
 
         var linesToRefund = request.SaleItemIds is null
-            ? sale.Items.ToList()
+            ? sale.Items.Where(i => i.SerialStatus != SerialRegistrationStatus.Voided).ToList()
             : sale.Items.Where(i => request.SaleItemIds.Contains(i.Id)).ToList();
 
         if (linesToRefund.Count == 0)
@@ -64,7 +67,18 @@ public class RefundSaleHandler : IRequestHandler<RefundSaleCommand>
             _db, sale, request.ReturnBranchId, stockLines.Count > 0, ct);
 
         var businessDate = _clock.BusinessDate;
+        var now = _clock.UtcNow;
+        var refundActorId = _scope is { IsAuthenticated: true } ? _scope.UserId : (Guid?)null;
         var initializedProductIds = new HashSet<Guid>();
+
+        foreach (var item in linesToRefund)
+        {
+            if (item.SerialStatus == SerialRegistrationStatus.Voided)
+            {
+                throw new DomainValidationException("sale_item_already_refunded",
+                    $"Sale item '{item.ItemName}' has already been refunded or voided.");
+            }
+        }
 
         foreach (var item in stockLines)
         {
@@ -80,9 +94,28 @@ public class RefundSaleHandler : IRequestHandler<RefundSaleCommand>
                 ct);
         }
 
+        foreach (var item in linesToRefund)
+        {
+            item.MarkSerialVoided();
+        }
+
+        var refundedItemIds = stockLines.Select(i => i.Id).ToList();
+        if (refundedItemIds.Count > 0)
+        {
+            var registrations = await _db.Set<WarrantyRegistration>()
+                .Where(w => w.SaleId == sale.Id && refundedItemIds.Contains(w.SaleItemId)
+                    && w.WarrantyStatus != WarrantyStatus.Voided)
+                .ToListAsync(ct);
+            foreach (var wr in registrations)
+            {
+                wr.Void(refundActorId, now);
+            }
+        }
+
         // Only transition Status to Refunded if all lines or whole sale are refunded.
         // A partial refund leaves the overall sale Active per requirements and DDL constraints.
-        var isWholeSaleRefund = request.SaleItemIds is null || linesToRefund.Count == sale.Items.Count;
+        var isWholeSaleRefund = request.SaleItemIds is null
+            || sale.Items.All(i => i.SerialStatus == SerialRegistrationStatus.Voided);
         if (isWholeSaleRefund)
         {
             sale.MarkRefunded();

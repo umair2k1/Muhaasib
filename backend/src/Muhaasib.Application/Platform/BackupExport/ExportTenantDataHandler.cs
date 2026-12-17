@@ -127,7 +127,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .AsNoTracking()
             .Select(p => new BackupProductDto(
                 p.Id, p.TenantId, p.Name, p.Category, p.SellPrice, p.PurchasePrice, p.GstRate,
-                p.IsTaxable, p.HsnCode, p.Description, p.IsActive, p.CreatedAt
+                p.IsTaxable, p.HsnCode, p.Description, p.IsActive, p.CreatedAt,
+                p.IsSerialized, p.WarrantyMonths, p.RequiresSerialForWarranty
             ))
             .ToArrayAsync(ct);
 
@@ -187,7 +188,20 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .Select(si => new BackupSaleItemDto(
                 si.Id, si.TenantId, si.SaleId, si.ProductId, si.ItemName, si.Category,
                 si.Qty, si.PricePerUnit, si.PurchasePriceSnapshot, si.HsnSnapshot,
-                si.IsGift, si.Taxable, si.Cgst, si.Sgst, si.Imei
+                si.IsGift, si.Taxable, si.Cgst, si.Sgst, si.Imei, si.SerialStatus
+            ))
+            .ToArrayAsync(ct);
+
+        var warrantyRegistrations = await _db.Set<WarrantyRegistration>().IgnoreQueryFilters()
+            .Where(w => w.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(w => new BackupWarrantyRegistrationDto(
+                w.Id, w.TenantId, w.BranchId, w.SaleId, w.SaleItemId, w.UnitIndex,
+                w.ProductId, w.ProductVariantId, w.CustomerId, w.CustomerNameSnapshot,
+                w.InventoryImeiId, w.SerialNumber, w.SerialStatus, w.WarrantyStatus,
+                w.WarrantyMonths, w.RequiresSerialForWarranty, w.WarrantyStartDate, w.WarrantyEndDate,
+                w.SerialRegisteredByUserId, w.SerialRegisteredAt, w.WarrantyActivatedByUserId, w.WarrantyActivatedAt,
+                w.LastUpdatedByUserId, w.LastUpdatedAt, w.CreatedAt
             ))
             .ToArrayAsync(ct);
 
@@ -412,7 +426,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             devices.Cast<object>().ToArray(),
             clientDiagnosticReports.Cast<object>().ToArray(),
             idempotencyKeys.Cast<object>().ToArray(),
-            encryptionKeys.Cast<object>().ToArray()
+            encryptionKeys.Cast<object>().ToArray(),
+            warrantyRegistrations.Cast<object>().ToArray()
         );
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions

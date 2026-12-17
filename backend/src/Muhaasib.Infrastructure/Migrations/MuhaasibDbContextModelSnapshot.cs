@@ -273,6 +273,12 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasDefaultValue(true)
                         .HasColumnName("is_active");
 
+                    b.Property<bool>("IsSerialized")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_serialized");
+
                     b.Property<bool>("IsTaxable")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -296,6 +302,12 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasDefaultValue(0m)
                         .HasColumnName("purchase_price");
 
+                    b.Property<bool>("RequiresSerialForWarranty")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("requires_serial_for_warranty");
+
                     b.Property<uint>("RowVersion")
                         .IsConcurrencyToken()
                         .ValueGeneratedOnAddOrUpdate()
@@ -310,6 +322,10 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
+
+                    b.Property<int?>("WarrantyMonths")
+                        .HasColumnType("integer")
+                        .HasColumnName("warranty_months");
 
                     b.Property<decimal?>("WholesalePrice")
                         .HasPrecision(18, 2)
@@ -2252,6 +2268,14 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("sale_id");
 
+                    b.Property<string>("SerialStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("NotRequired")
+                        .HasColumnName("serial_status");
+
                     b.Property<decimal>("Sgst")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
@@ -2279,6 +2303,148 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasDatabaseName("ix_sale_items_sale");
 
                     b.ToTable("sale_items", "public");
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Sales.WarrantyRegistration", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<string>("CustomerNameSnapshot")
+                        .HasColumnType("text")
+                        .HasColumnName("customer_name_snapshot");
+
+                    b.Property<Guid?>("InventoryImeiId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("inventory_imei_id");
+
+                    b.Property<DateTimeOffset>("LastUpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_updated_at");
+
+                    b.Property<Guid?>("LastUpdatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("last_updated_by_user_id");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<Guid?>("ProductVariantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_variant_id");
+
+                    b.Property<bool>("RequiresSerialForWarranty")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("requires_serial_for_warranty");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<Guid>("SaleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sale_id");
+
+                    b.Property<Guid>("SaleItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sale_item_id");
+
+                    b.Property<string>("SerialNumber")
+                        .HasColumnType("text")
+                        .HasColumnName("serial_number");
+
+                    b.Property<DateTimeOffset?>("SerialRegisteredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("serial_registered_at");
+
+                    b.Property<Guid?>("SerialRegisteredByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("serial_registered_by_user_id");
+
+                    b.Property<string>("SerialStatus")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("serial_status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<int>("UnitIndex")
+                        .HasColumnType("integer")
+                        .HasColumnName("unit_index");
+
+                    b.Property<DateTimeOffset?>("WarrantyActivatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("warranty_activated_at");
+
+                    b.Property<Guid?>("WarrantyActivatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warranty_activated_by_user_id");
+
+                    b.Property<DateOnly?>("WarrantyEndDate")
+                        .HasColumnType("date")
+                        .HasColumnName("warranty_end_date");
+
+                    b.Property<int?>("WarrantyMonths")
+                        .HasColumnType("integer")
+                        .HasColumnName("warranty_months");
+
+                    b.Property<DateOnly?>("WarrantyStartDate")
+                        .HasColumnType("date")
+                        .HasColumnName("warranty_start_date");
+
+                    b.Property<string>("WarrantyStatus")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("warranty_status");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("InventoryImeiId");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("SaleId");
+
+                    b.HasIndex("SaleItemId", "UnitIndex")
+                        .IsUnique()
+                        .HasDatabaseName("ux_warranty_registrations_sale_item_unit");
+
+                    b.HasIndex("TenantId", "SaleId")
+                        .HasDatabaseName("ix_warranty_registrations_sale");
+
+                    b.HasIndex("TenantId", "SerialStatus", "BranchId")
+                        .HasDatabaseName("ix_warranty_registrations_serial_status");
+
+                    b.ToTable("warranty_registrations", "public");
                 });
 
             modelBuilder.Entity("Muhaasib.Domain.Security.TenantEncryptionKey", b =>
@@ -3343,6 +3509,43 @@ namespace Muhaasib.Infrastructure.Migrations
                         .WithMany("Items")
                         .HasForeignKey("SaleId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Sales.WarrantyRegistration", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Customers.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Inventory.InventoryImei", null)
+                        .WithMany()
+                        .HasForeignKey("InventoryImeiId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Catalog.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Sales.Sale", null)
+                        .WithMany()
+                        .HasForeignKey("SaleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Sales.SaleItem", null)
+                        .WithMany()
+                        .HasForeignKey("SaleItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

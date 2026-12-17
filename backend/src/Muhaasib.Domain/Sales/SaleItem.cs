@@ -21,6 +21,7 @@ public class SaleItem
     public decimal Cgst { get; private set; }
     public decimal Sgst { get; private set; }
     public string? Imei { get; private set; }
+    public string SerialStatus { get; private set; } = SerialRegistrationStatus.NotRequired;
 
     private SaleItem() { }
 
@@ -40,7 +41,8 @@ public class SaleItem
         decimal sgst,
         string? imei,
         Guid? productVariantId = null,
-        string? priceTier = null)
+        string? priceTier = null,
+        string? serialStatus = null)
     {
         return new SaleItem
         {
@@ -60,7 +62,10 @@ public class SaleItem
             Taxable = taxable,
             Cgst = cgst,
             Sgst = sgst,
-            Imei = imei
+            Imei = imei,
+            SerialStatus = string.IsNullOrWhiteSpace(serialStatus)
+                ? (string.IsNullOrWhiteSpace(imei) ? SerialRegistrationStatus.NotRequired : SerialRegistrationStatus.Registered)
+                : serialStatus
         };
     }
 
@@ -68,7 +73,7 @@ public class SaleItem
         Guid id, Guid tenantId, Guid saleId, Guid? productId, string itemName, string category,
         int qty, decimal pricePerUnit, decimal? purchasePriceSnapshot, string? hsnSnapshot,
         bool isGift, decimal taxable, decimal cgst, decimal sgst, string? imei,
-        Guid? productVariantId = null, string? priceTier = null)
+        Guid? productVariantId = null, string? priceTier = null, string? serialStatus = null)
     {
         return new SaleItem
         {
@@ -88,7 +93,30 @@ public class SaleItem
             Taxable = taxable,
             Cgst = cgst,
             Sgst = sgst,
-            Imei = imei
+            Imei = imei,
+            SerialStatus = string.IsNullOrWhiteSpace(serialStatus)
+                ? (string.IsNullOrWhiteSpace(imei) ? SerialRegistrationStatus.NotRequired : SerialRegistrationStatus.Registered)
+                : serialStatus
         };
     }
+
+    public void AttachSerial(string serialNumber, bool allUnitsRegistered)
+    {
+        if (Qty == 1)
+        {
+            Imei = serialNumber.Trim();
+        }
+        else
+        {
+            var trimmed = serialNumber.Trim();
+            Imei = string.IsNullOrWhiteSpace(Imei) ? trimmed : $"{Imei}, {trimmed}";
+        }
+
+        if (allUnitsRegistered)
+        {
+            SerialStatus = SerialRegistrationStatus.Registered;
+        }
+    }
+
+    public void MarkSerialVoided() => SerialStatus = SerialRegistrationStatus.Voided;
 }
