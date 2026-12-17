@@ -561,12 +561,17 @@ class OutboxRepository @Inject constructor(
             is AppResult.Failure -> res
             is AppResult.Success -> {
                 val now = clock.nowEpochMs()
+                val statusLabel = if (approvalType == APPROVAL_OFFLINE_DUPLICATE_SALE) {
+                    "${res.value.decision ?: "Pending"} (Duplicate)"
+                } else {
+                    "${res.value.decision ?: "Pending"} (Queue Limit)"
+                }
                 val updated = op.copy(
                     status = OutboxStatuses.NEEDS_ATTENTION,
                     needsOwnerReview = true,
                     approvalRequestId = res.value.id,
                     approvalRequestedAtEpochMs = now,
-                    approvalStatus = res.value.decision ?: "Pending",
+                    approvalStatus = statusLabel,
                     updatedAtEpochMs = now,
                 )
                 outboxDao.upsert(updated)

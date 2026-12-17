@@ -249,7 +249,18 @@ private fun SyncOperationCard(
                     OutlinedButton(onClick = onRetry) {
                         Text("Retry")
                     }
-                    if (op.needsOwnerReview && op.approvalRequestId.isNullOrBlank()) {
+                    val canRequestReview = op.needsOwnerReview && (
+                        op.approvalRequestId.isNullOrBlank() ||
+                            (
+                                op.lastErrorCode == com.muhaasib.app.data.offline.OutboxRepository.CONFLICT_DUPLICATE_SALE &&
+                                    op.approvalStatus?.contains("Duplicate", ignoreCase = true) != true
+                                ) ||
+                            (
+                                op.lastErrorCode == com.muhaasib.app.data.offline.OutboxRepository.CONFLICT_QUEUE_LIMIT_BREACH &&
+                                    op.approvalStatus?.contains("Queue Limit", ignoreCase = true) != true
+                                )
+                        )
+                    if (canRequestReview) {
                         Button(onClick = onRequestOwnerReview, enabled = isOnline) {
                             Text("Request Owner Review")
                         }

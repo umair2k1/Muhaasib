@@ -269,7 +269,9 @@ class OfflineSyncEngine @Inject constructor(
             return PolicyCheckResult.PROCEED
         }
 
-        var approvalId = decision.pendingApprovalRequestId ?: op.approvalRequestId
+        val existingQueueLimitApprovalId = op.approvalRequestId
+            ?.takeIf { op.approvalStatus?.contains("Duplicate", ignoreCase = true) != true }
+        var approvalId = decision.pendingApprovalRequestId ?: existingQueueLimitApprovalId
         var approvalRequestedAt = op.approvalRequestedAtEpochMs
         if (approvalId.isNullOrBlank()) {
             val createRes = safeApiCall {
@@ -301,7 +303,7 @@ class OfflineSyncEngine @Inject constructor(
                 lastErrorMessage = decision.reason ?: "Owner approval required for offline queue limit breach.",
                 approvalRequestId = approvalId,
                 approvalRequestedAtEpochMs = approvalRequestedAt,
-                approvalStatus = "Pending",
+                approvalStatus = if (!approvalId.isNullOrBlank()) "Pending (Queue Limit)" else op.approvalStatus,
                 updatedAtEpochMs = now,
             ),
         )
