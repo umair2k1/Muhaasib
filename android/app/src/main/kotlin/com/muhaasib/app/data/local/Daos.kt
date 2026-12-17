@@ -72,6 +72,9 @@ interface ProductDao {
     )
     fun observeProducts(query: String): Flow<List<ProductCacheEntity>>
 
+    @Query("SELECT * FROM cached_products WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): ProductCacheEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(items: List<ProductCacheEntity>)
 
@@ -126,6 +129,9 @@ interface InventoryDao {
 
     @Query("SELECT DISTINCT category FROM cached_inventory WHERE branchId = :branchId ORDER BY category ASC")
     fun observeCategoriesForBranch(branchId: String): Flow<List<String>>
+
+    @Query("SELECT * FROM cached_inventory WHERE branchId = :branchId AND productId = :productId LIMIT 1")
+    suspend fun getByProductAndBranch(branchId: String, productId: String): InventoryCacheEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(items: List<InventoryCacheEntity>)
@@ -328,5 +334,42 @@ interface QueueLimitCacheDao {
 
     @Query("DELETE FROM cached_offline_queue_limits")
     suspend fun clearAll()
+}
+
+@Dao
+interface BarcodeCacheDao {
+    @Query("SELECT * FROM cached_barcodes WHERE normalizedBarcode = :normalizedBarcode ORDER BY isPrimary DESC")
+    suspend fun findByNormalizedBarcode(normalizedBarcode: String): List<BarcodeCacheEntity>
+
+    @Query("SELECT * FROM cached_barcodes WHERE productVariantId = :variantId ORDER BY isPrimary DESC, barcode ASC")
+    fun observeForVariant(variantId: String): Flow<List<BarcodeCacheEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<BarcodeCacheEntity>)
+
+    @Query("DELETE FROM cached_barcodes")
+    suspend fun deleteAll()
+
+    @Transaction
+    suspend fun replaceAllWithSync(
+        items: List<BarcodeCacheEntity>,
+        syncedAtEpochMs: Long,
+        syncDao: SyncMetadataDao,
+    ) {
+        deleteAll()
+        if (items.isNotEmpty()) insertAll(items)
+        syncDao.upsert(
+            SyncMetadataEntity(
+                scopeKey = SCOPE_BARCODES,
+                lastSyncedAtEpochMs = syncedAtEpochMs,
+                recordCount = items.size,
+                status = BranchDao.STATUS_SYNCED,
+            ),
+        )
+    }
+
+    companion object {
+        const val SCOPE_BARCODES = "barcodes"
+    }
 }
 

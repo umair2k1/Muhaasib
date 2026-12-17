@@ -3,6 +3,7 @@ package com.muhaasib.app.ui.pos
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.muhaasib.app.api.generated.models.CheckoutResult
+import com.muhaasib.app.api.generated.models.PosBarcodeLookupDto
 import com.muhaasib.app.api.generated.models.PosSearchResultDto
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.AppResult
@@ -18,6 +19,7 @@ import com.muhaasib.app.data.offline.OfflinePaymentLinePayload
 import com.muhaasib.app.data.offline.OfflineSyncScheduler
 import com.muhaasib.app.data.offline.OutboxRepository
 import com.muhaasib.app.data.repository.AuthRepository
+import com.muhaasib.app.data.repository.BarcodeRepository
 import com.muhaasib.app.data.repository.CartItemInput
 import com.muhaasib.app.data.repository.CatalogueAndInventoryRepository
 import com.muhaasib.app.data.repository.CustomerRepository
@@ -47,7 +49,19 @@ data class PosCartLine(
     val gstRate: BigDecimal,
     val qty: Int,
     val cachedStockQty: Int,
+    val productVariantId: String? = null,
+    val variantName: String? = null,
 ) {
+    val lineKey: String
+        get() = if (productVariantId.isNullOrBlank()) productId else "$productId:$productVariantId"
+
+    val displayName: String
+        get() = if (variantName.isNullOrBlank() || variantName.equals("Default", ignoreCase = true)) {
+            name
+        } else {
+            "$name ($variantName)"
+        }
+
     val lineTotal: BigDecimal
         get() = unitPrice.multiply(BigDecimal(qty)).setScale(2, RoundingMode.HALF_UP)
 }
@@ -89,6 +103,7 @@ data class PosUiState(
     val offlineReceiptInfo: OfflineQueuedReceiptInfo? = null,
     val queueLimitPrompt: QueueLimitPromptState? = null,
     val queueWarningMessage: String? = null,
+    val pendingBarcodeMatches: List<PosBarcodeLookupDto> = emptyList(),
     val error: ApiError? = null,
 ) {
     val subtotal: BigDecimal
@@ -113,12 +128,14 @@ class PosViewModel @Inject constructor(
     private val networkMonitor: NetworkMonitor,
     private val outboxRepository: OutboxRepository,
     private val offlineSyncScheduler: OfflineSyncScheduler,
+    private val barcodeRepository: BarcodeRepository,
 ) : ViewModel() {
 
     private val searchQuery = MutableStateFlow("")
     private val mutableState = MutableStateFlow(MutablePosData())
     private var pendingCheckoutOperationId: String = UUID.randomUUID().toString()
     private var pendingCheckoutFingerprint: CheckoutPayloadFingerprint? = null
+    private var cartSessionEpoch: Long = 0L
 
     private data class CheckoutPayloadFingerprint(
         val branchId: String,
@@ -142,6 +159,7 @@ class PosViewModel @Inject constructor(
         val receipt: CheckoutResult? = null,
         val offlineReceiptInfo: OfflineQueuedReceiptInfo? = null,
         val queueLimitPrompt: QueueLimitPromptState? = null,
+        val pendingBarcodeMatches: List<PosBarcodeLookupDto> = emptyList(),
         val error: ApiError? = null,
     )
 
@@ -212,6 +230,7 @@ class PosViewModel @Inject constructor(
             offlineReceiptInfo = local.offlineReceiptInfo,
             queueLimitPrompt = local.queueLimitPrompt,
             queueWarningMessage = syncStatus.warningMessage,
+            pendingBarcodeMatches = local.pendingBarcodeMatches,
             error = local.error,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PosUiState())
@@ -244,6 +263,7 @@ class PosViewModel @Inject constructor(
         mutableState.update { it.copy(isSyncing = true, error = null) }
         val invRes = catalogueRepository.syncBranchInventory(branchId)
         catalogueRepository.syncProducts()
+        barcodeRepository.syncAllBarcodes(branchId)
         customerRepository.syncCustomers()
         mutableState.update {
             it.copy(
@@ -251,6 +271,64 @@ class PosViewModel @Inject constructor(
                 error = (invRes as? AppResult.Failure)?.error,
             )
         }
+    }
+
+    fun onBarcodeScanned(rawCode: String) {
+        val code = rawCode.trim()
+        if (code.isEmpty()) return
+        val branchId = uiState.value.activeBranch?.id
+        val capturedEpoch = cartSessionEpoch
+        viewModelScope.launch {
+            when (val res = barcodeRepository.resolveBarcode(code, branchId, networkMonitor.isOnline.value)) {
+                is AppResult.Failure -> {
+                    if (cartSessionEpoch != capturedEpoch) return@launch
+                    mutableState.update { it.copy(error = res.error) }
+                }
+                is AppResult.Success -> {
+                    if (cartSessionEpoch != capturedEpoch) return@launch
+                    val matches = res.value
+                    when {
+                        matches.isEmpty() -> {
+                            mutableState.update {
+                                it.copy(
+                                    error = ApiError(
+                                        code = "barcode_not_found",
+                                        message = "No active product variant found for barcode '$code'.",
+                                    ),
+                                )
+                            }
+                        }
+                        matches.size == 1 -> {
+                            addBarcodeMatchToCart(matches[0])
+                            onSearchQueryChanged("")
+                        }
+                        else -> {
+                            mutableState.update {
+                                it.copy(pendingBarcodeMatches = matches, error = null)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun addBarcodeMatchToCart(match: PosBarcodeLookupDto) {
+        val productId = match.productId ?: return
+        addToCart(
+            productId = productId,
+            name = match.productName.orEmpty(),
+            price = match.sellPrice ?: BigDecimal.ZERO,
+            gstRate = match.gstRate ?: BigDecimal.ZERO,
+            stockQty = match.stockQty ?: 0,
+            productVariantId = match.productVariantId,
+            variantName = match.variantName,
+        )
+        mutableState.update { it.copy(pendingBarcodeMatches = emptyList()) }
+    }
+
+    fun dismissBarcodeMatches() {
+        mutableState.update { it.copy(pendingBarcodeMatches = emptyList()) }
     }
 
     fun runLiveServerSearch() {
@@ -302,14 +380,17 @@ class PosViewModel @Inject constructor(
         price: BigDecimal,
         gstRate: BigDecimal,
         stockQty: Int,
+        productVariantId: String? = null,
+        variantName: String? = null,
     ) {
         if (mutableState.value.isSubmittingCheckout) return
+        val targetKey = if (productVariantId.isNullOrBlank()) productId else "$productId:$productVariantId"
         mutableState.update { current ->
             if (current.isSubmittingCheckout) return@update current
-            val existing = current.cart.firstOrNull { it.productId == productId }
+            val existing = current.cart.firstOrNull { it.lineKey == targetKey }
             val nextCart = if (existing != null) {
                 current.cart.map { line ->
-                    if (line.productId == productId) line.copy(qty = line.qty + 1) else line
+                    if (line.lineKey == targetKey) line.copy(qty = line.qty + 1) else line
                 }
             } else {
                 current.cart + PosCartLine(
@@ -319,20 +400,23 @@ class PosViewModel @Inject constructor(
                     gstRate = gstRate,
                     qty = 1,
                     cachedStockQty = stockQty,
+                    productVariantId = productVariantId,
+                    variantName = variantName,
                 )
             }
             current.copy(cart = nextCart, error = null)
         }
     }
 
-    fun updateLineQty(productId: String, delta: Int) {
+    fun updateLineQty(lineKeyOrProductId: String, delta: Int) {
         val current = mutableState.value
         if (current.isSubmittingCheckout) return
-        if (current.cart.none { it.productId == productId } || delta == 0) return
+        if (current.cart.none { it.lineKey == lineKeyOrProductId || it.productId == lineKeyOrProductId } || delta == 0) return
         mutableState.update { state ->
             if (state.isSubmittingCheckout) return@update state
             val nextCart = state.cart.mapNotNull { line ->
-                if (line.productId != productId) return@mapNotNull line
+                val matches = line.lineKey == lineKeyOrProductId || (line.productVariantId == null && line.productId == lineKeyOrProductId)
+                if (!matches) return@mapNotNull line
                 val nextQty = line.qty + delta
                 if (nextQty <= 0) null else line.copy(qty = nextQty)
             }
@@ -553,7 +637,9 @@ class PosViewModel @Inject constructor(
         }
 
         val submittedBranchId = branch.id
-        val linesToSend = draft.cart.map { CartItemInput(productId = it.productId, qty = it.qty) }
+        val linesToSend = draft.cart.map {
+            CartItemInput(productId = it.productId, qty = it.qty, productVariantId = it.productVariantId)
+        }
         val submittedCustomerId = draft.selectedCustomer?.id
         val walkInCustomerName = if (submittedCustomerId == null) "Walk-in Customer" else null
         val fingerprint = CheckoutPayloadFingerprint(
@@ -579,8 +665,9 @@ class PosViewModel @Inject constructor(
             val offlineLines = draft.cart.map {
                 OfflineCheckoutLinePayload(
                     productId = it.productId,
-                    productName = it.name,
+                    productName = it.displayName,
                     qty = it.qty,
+                    productVariantId = it.productVariantId,
                 )
             }
             val offlinePayments = payments.map {
@@ -610,6 +697,7 @@ class PosViewModel @Inject constructor(
                     )
                 ) {
                     is OfflineEnqueueOutcome.Enqueued -> {
+                        cartSessionEpoch += 1L
                         offlineSyncScheduler.scheduleImmediateSync()
                         mutableState.update {
                             it.copy(
@@ -665,6 +753,7 @@ class PosViewModel @Inject constructor(
             )
             when (result) {
                 is AppResult.Success -> {
+                    cartSessionEpoch += 1L
                     pendingCheckoutFingerprint = null
                     pendingCheckoutOperationId = UUID.randomUUID().toString()
                     mutableState.update {

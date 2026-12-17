@@ -40,6 +40,7 @@ data class CartItemInput(
     val imei: String? = null,
     val isGift: Boolean = false,
     val overridePricePerUnit: BigDecimal? = null,
+    val productVariantId: String? = null,
 )
 
 data class PaymentInput(
@@ -81,6 +82,7 @@ class PosAndSalesRepository @Inject constructor(
                     imei = it.imei,
                     isGift = it.isGift,
                     overridePricePerUnit = it.overridePricePerUnit,
+                    productVariantId = it.productVariantId,
                 )
             },
             customerId = customerId,

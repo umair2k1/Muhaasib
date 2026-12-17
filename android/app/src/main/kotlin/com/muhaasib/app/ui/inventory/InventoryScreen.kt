@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -19,8 +20,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory
+import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -56,6 +61,7 @@ import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.data.local.BranchEntity
 import com.muhaasib.app.data.local.ProductCacheEntity
 import com.muhaasib.app.ui.components.ApiErrorBanner
+import com.muhaasib.app.ui.components.BarcodeScannerDialog
 import com.muhaasib.app.ui.components.Formatters
 import com.muhaasib.app.ui.components.StatusChip
 import com.muhaasib.app.ui.components.SyncFreshnessBar
@@ -96,6 +102,13 @@ fun InventoryScreen(
     ) -> Unit = { _, _, _, _, _, _, _, _ -> },
     onDismissActionError: () -> Unit = {},
     onDismissError: () -> Unit,
+    onOpenBarcodeManager: (ProductCacheEntity) -> Unit = {},
+    onSelectBarcodeVariant: (String) -> Unit = {},
+    onAddVariantBarcode: (String) -> Unit = {},
+    onGenerateInternalBarcode: () -> Unit = {},
+    onDeleteVariantBarcode: (String) -> Unit = {},
+    onPrintBarcodeLabel: (String, String) -> Unit = { _, _ -> },
+    onCloseBarcodeManager: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var selectedTab by remember { mutableStateOf(InventoryViewTab.STOCK) }
@@ -344,6 +357,14 @@ fun InventoryScreen(
                                         }
                                     }
                                     if (state.canManageInventory) {
+                                        if (state.isOnline) {
+                                            IconButton(onClick = { onOpenBarcodeManager(product) }) {
+                                                Icon(
+                                                    Icons.Default.QrCode2,
+                                                    contentDescription = stringResource(R.string.inventory_manage_barcodes),
+                                                )
+                                            }
+                                        }
                                         IconButton(
                                             onClick = {
                                                 editingProduct = product
@@ -417,6 +438,164 @@ fun InventoryScreen(
                     idempotencyKey,
                 )
             },
+        )
+    }
+
+    val bcState = state.barcodeManager
+    if (bcState != null) {
+        VariantBarcodesDialog(
+            state = bcState,
+            error = state.actionError,
+            onDismissError = onDismissActionError,
+            onSelectVariant = onSelectBarcodeVariant,
+            onAddBarcode = onAddVariantBarcode,
+            onGenerateInternal = onGenerateInternalBarcode,
+            onDeleteBarcode = onDeleteVariantBarcode,
+            onPrintLabel = onPrintBarcodeLabel,
+            onDismiss = onCloseBarcodeManager,
+        )
+    }
+}
+
+@Composable
+private fun VariantBarcodesDialog(
+    state: BarcodeManagerState,
+    error: ApiError?,
+    onDismissError: () -> Unit,
+    onSelectVariant: (String) -> Unit,
+    onAddBarcode: (String) -> Unit,
+    onGenerateInternal: () -> Unit,
+    onDeleteBarcode: (String) -> Unit,
+    onPrintLabel: (String, String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var newBarcodeText by remember { mutableStateOf("") }
+    var showScanner by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.inventory_barcodes_title, state.product.name)) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (error != null) {
+                    ApiErrorBanner(error = error, onDismiss = onDismissError)
+                }
+
+                if (state.variants.size > 1) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(state.variants, key = { it.id.orEmpty() }) { variant ->
+                            val vid = variant.id.orEmpty()
+                            FilterChip(
+                                selected = vid == state.selectedVariantId,
+                                onClick = { onSelectVariant(vid) },
+                                label = { Text(variant.name ?: variant.sku.orEmpty()) },
+                            )
+                        }
+                    }
+                }
+
+                if (state.barcodes.isEmpty() && !state.isLoading) {
+                    Text(
+                        text = stringResource(R.string.inventory_barcodes_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 180.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(state.barcodes, key = { it.id.orEmpty() }) { bc ->
+                            val bcId = bc.id.orEmpty()
+                            val bcText = bc.barcode.orEmpty()
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(bcText, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            text = "${bc.barcodeType.orEmpty()} • ${bc.format.orEmpty()}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
+                                    Row {
+                                        IconButton(onClick = { onPrintLabel(bcId, bcText) }) {
+                                            Icon(
+                                                Icons.Default.Print,
+                                                contentDescription = stringResource(R.string.inventory_barcode_print_label),
+                                            )
+                                        }
+                                        IconButton(onClick = { onDeleteBarcode(bcId) }) {
+                                            Icon(
+                                                Icons.Default.Delete,
+                                                contentDescription = stringResource(R.string.inventory_barcode_delete),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = newBarcodeText,
+                        onValueChange = { newBarcodeText = it },
+                        label = { Text(stringResource(R.string.barcode_manual_entry_label)) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = { showScanner = true }, enabled = !state.isLoading) {
+                        Icon(Icons.Default.QrCodeScanner, contentDescription = stringResource(R.string.pos_scan_barcode))
+                    }
+                    Button(
+                        onClick = {
+                            onAddBarcode(newBarcodeText)
+                            newBarcodeText = ""
+                        },
+                        enabled = !state.isLoading && newBarcodeText.isNotBlank() && state.selectedVariantId != null,
+                    ) {
+                        Text(stringResource(R.string.inventory_barcode_attach))
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onGenerateInternal,
+                    enabled = !state.isLoading && state.selectedVariantId != null,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.inventory_barcode_generate_internal))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_cancel))
+            }
+        },
+    )
+
+    if (showScanner) {
+        BarcodeScannerDialog(
+            onBarcodeDetected = { code ->
+                showScanner = false
+                onAddBarcode(code)
+            },
+            onDismiss = { showScanner = false },
         )
     }
 }

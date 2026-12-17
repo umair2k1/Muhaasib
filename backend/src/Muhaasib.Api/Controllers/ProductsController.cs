@@ -8,6 +8,13 @@ using Muhaasib.Application.Catalog.Products.GetProductById;
 using Muhaasib.Application.Catalog.Products.GetProducts;
 using Muhaasib.Application.Catalog.Products.GetProductVariants;
 using Muhaasib.Application.Approvals;
+using Muhaasib.Application.Catalog.Barcodes;
+using Muhaasib.Application.Catalog.Barcodes.AddProductBarcode;
+using Muhaasib.Application.Catalog.Barcodes.DeleteProductBarcode;
+using Muhaasib.Application.Catalog.Barcodes.GenerateInternalBarcode;
+using Muhaasib.Application.Catalog.Barcodes.GetAllBarcodes;
+using Muhaasib.Application.Catalog.Barcodes.GetBarcodeLabel;
+using Muhaasib.Application.Catalog.Barcodes.GetVariantBarcodes;
 using Muhaasib.Application.Catalog.Products.SetBranchSellPrice;
 using Muhaasib.Application.Catalog.Products.SuggestVariantPrice;
 using Muhaasib.Application.Catalog.Products.UpdateProduct;
@@ -143,6 +150,82 @@ public class ProductsController : ControllerBase
             body.Reason), ct);
         return Created($"/api/approvals/{dto.Id}", dto);
     }
+
+    [HttpGet("barcodes")]
+    [ProducesResponseType(typeof(IReadOnlyList<ProductBarcodeDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<ProductBarcodeDto>>> ListAllBarcodes(CancellationToken ct) =>
+        Ok(await _mediator.Send(new GetAllBarcodesQuery(), ct));
+
+    [HttpGet("{id:guid}/variants/{variantId:guid}/barcodes")]
+    [ProducesResponseType(typeof(IReadOnlyList<ProductBarcodeDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<ProductBarcodeDto>>> ListVariantBarcodes(
+        Guid id,
+        Guid variantId,
+        CancellationToken ct) =>
+        Ok(await _mediator.Send(new GetVariantBarcodesQuery(id, variantId), ct));
+
+    [HttpPost("{id:guid}/variants/{variantId:guid}/barcodes")]
+    [ProducesResponseType(typeof(ProductBarcodeDto), StatusCodes.Status201Created)]
+    public async Task<ActionResult<ProductBarcodeDto>> AddVariantBarcode(
+        Guid id,
+        Guid variantId,
+        [FromBody] AddProductBarcodeBody body,
+        CancellationToken ct)
+    {
+        var dto = await _mediator.Send(new AddProductBarcodeCommand(
+            id,
+            variantId,
+            body.Barcode,
+            body.BarcodeType,
+            body.Format,
+            body.IsPrimary), ct);
+        return CreatedAtAction(nameof(ListVariantBarcodes), new { id, variantId }, dto);
+    }
+
+    [HttpPost("{id:guid}/variants/{variantId:guid}/barcodes/generate")]
+    [ProducesResponseType(typeof(ProductBarcodeDto), StatusCodes.Status201Created)]
+    public async Task<ActionResult<ProductBarcodeDto>> GenerateInternalBarcode(
+        Guid id,
+        Guid variantId,
+        [FromBody] GenerateInternalBarcodeBody? body,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        CancellationToken ct)
+    {
+        var dto = await _mediator.Send(new GenerateInternalBarcodeCommand(
+            id,
+            variantId,
+            body?.Format,
+            body?.IsPrimary ?? false)
+        {
+            IdempotencyKey = idempotencyKey
+        }, ct);
+        return CreatedAtAction(nameof(ListVariantBarcodes), new { id, variantId }, dto);
+    }
+
+    [HttpDelete("{id:guid}/variants/{variantId:guid}/barcodes/{barcodeId:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> DeleteVariantBarcode(
+        Guid id,
+        Guid variantId,
+        Guid barcodeId,
+        CancellationToken ct)
+    {
+        await _mediator.Send(new DeleteProductBarcodeCommand(id, variantId, barcodeId), ct);
+        return NoContent();
+    }
+
+    [HttpGet("{id:guid}/variants/{variantId:guid}/barcodes/{barcodeId:guid}/label")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetBarcodeLabel(
+        Guid id,
+        Guid variantId,
+        Guid barcodeId,
+        [FromQuery] int quantity = 1,
+        CancellationToken ct = default)
+    {
+        var pdfBytes = await _mediator.Send(new GetBarcodeLabelQuery(id, variantId, barcodeId, quantity), ct);
+        return File(pdfBytes, "application/pdf", $"barcode-{barcodeId}.pdf");
+    }
 }
 
 public record UpdateProductBody(
@@ -192,3 +275,13 @@ public record SuggestVariantPriceBody(
     decimal? WholesalePrice = null,
     decimal? MinimumSellingPrice = null,
     string? Reason = null);
+
+public record AddProductBarcodeBody(
+    string Barcode,
+    string BarcodeType = "Manufacturer",
+    string? Format = null,
+    bool IsPrimary = false);
+
+public record GenerateInternalBarcodeBody(
+    string? Format = null,
+    bool IsPrimary = false);

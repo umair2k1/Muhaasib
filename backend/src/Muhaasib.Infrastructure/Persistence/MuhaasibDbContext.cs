@@ -41,6 +41,7 @@ public class MuhaasibDbContext : DbContext, Muhaasib.Application.Abstractions.IA
     public DbSet<CategoryAttribute> CategoryAttributes => Set<CategoryAttribute>();
     public DbSet<Product> Products => Set<Product>();
     public DbSet<ProductVariant> ProductVariants => Set<ProductVariant>();
+    public DbSet<ProductBarcode> ProductBarcodes => Set<ProductBarcode>();
     public DbSet<BranchInventory> BranchInventories => Set<BranchInventory>();
     public DbSet<InventoryImei> InventoryImeis => Set<InventoryImei>();
     public DbSet<InventoryMovement> InventoryMovements => Set<InventoryMovement>();

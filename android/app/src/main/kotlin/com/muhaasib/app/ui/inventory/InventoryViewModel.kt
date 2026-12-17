@@ -2,6 +2,8 @@ package com.muhaasib.app.ui.inventory
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.muhaasib.app.api.generated.models.ProductBarcodeDto
+import com.muhaasib.app.api.generated.models.ProductVariantDto
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.core.network.NetworkMonitor
@@ -11,6 +13,7 @@ import com.muhaasib.app.data.local.ProductCacheEntity
 import com.muhaasib.app.data.local.ProvisionalInventoryMovementEntity
 import com.muhaasib.app.data.offline.OutboxRepository
 import com.muhaasib.app.data.repository.AuthRepository
+import com.muhaasib.app.data.repository.BarcodeRepository
 import com.muhaasib.app.data.repository.CatalogueAndInventoryRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -28,6 +31,14 @@ import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.util.UUID
 import javax.inject.Inject
+
+data class BarcodeManagerState(
+    val product: ProductCacheEntity,
+    val variants: List<ProductVariantDto> = emptyList(),
+    val selectedVariantId: String? = null,
+    val barcodes: List<ProductBarcodeDto> = emptyList(),
+    val isLoading: Boolean = false,
+)
 
 data class InventoryUiState(
     val activeBranch: BranchEntity? = null,
@@ -47,6 +58,7 @@ data class InventoryUiState(
     val lastSyncedMs: Long? = null,
     val actionSuccessSeq: Long = 0L,
     val actionError: ApiError? = null,
+    val barcodeManager: BarcodeManagerState? = null,
     val error: ApiError? = null,
 )
 
@@ -57,6 +69,7 @@ class InventoryViewModel @Inject constructor(
     private val catalogueRepository: CatalogueAndInventoryRepository,
     private val outboxRepository: OutboxRepository,
     networkMonitor: NetworkMonitor,
+    private val barcodeRepository: BarcodeRepository,
 ) : ViewModel() {
 
     private val searchQuery = MutableStateFlow("")
@@ -65,10 +78,16 @@ class InventoryViewModel @Inject constructor(
     private val isSubmitting = MutableStateFlow(false)
     private val actionSuccessSeq = MutableStateFlow(0L)
     private val actionError = MutableStateFlow<ApiError?>(null)
+    private val barcodeManager = MutableStateFlow<BarcodeManagerState?>(null)
     private val error = MutableStateFlow<ApiError?>(null)
+    private var managerGeneration = 0L
+    private var variantLoadGeneration = 0L
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    private val _labelPdfEvents = MutableSharedFlow<Pair<String, ByteArray>>(extraBufferCapacity = 4)
+    val labelPdfEvents: SharedFlow<Pair<String, ByteArray>> = _labelPdfEvents.asSharedFlow()
 
     private val activeBranchFlow = combine(
         authRepository.session,
@@ -125,6 +144,7 @@ class InventoryViewModel @Inject constructor(
         provisionalFlow,
         actionSuccessSeq,
         actionError,
+        barcodeManager,
         error,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
@@ -150,7 +170,8 @@ class InventoryViewModel @Inject constructor(
         val provisional = values[12] as List<ProvisionalInventoryMovementEntity>
         val successSeq = values[13] as Long
         val actErr = values[14] as ApiError?
-        val apiErr = values[15] as ApiError?
+        val bcMgr = values[15] as BarcodeManagerState?
+        val apiErr = values[16] as ApiError?
 
         val deltaByBranchProduct = provisional.groupBy { it.branchId to it.productId }
             .mapValues { (_, list) -> list.sumOf { it.qtyDelta } }
@@ -173,6 +194,7 @@ class InventoryViewModel @Inject constructor(
             lastSyncedMs = syncMeta?.lastSyncedAtEpochMs,
             actionSuccessSeq = successSeq,
             actionError = actErr,
+            barcodeManager = bcMgr,
             error = apiErr,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InventoryUiState())
@@ -379,5 +401,144 @@ class InventoryViewModel @Inject constructor(
 
     fun dismissError() {
         error.value = null
+    }
+
+    fun openBarcodeManager(product: ProductCacheEntity) {
+        val gen = ++managerGeneration
+        val loadGen = ++variantLoadGeneration
+        viewModelScope.launch {
+            actionError.value = null
+            barcodeManager.value = BarcodeManagerState(product = product, isLoading = true)
+            when (val variantsRes = barcodeRepository.listProductVariants(product.id)) {
+                is AppResult.Failure -> {
+                    if (managerGeneration != gen) return@launch
+                    barcodeManager.value = BarcodeManagerState(product = product, isLoading = false)
+                    actionError.value = variantsRes.error
+                }
+                is AppResult.Success -> {
+                    if (managerGeneration != gen) return@launch
+                    val variants = variantsRes.value
+                    val selected = variants.firstOrNull { it.isDefault == true }?.id ?: variants.firstOrNull()?.id
+                    barcodeManager.value = BarcodeManagerState(
+                        product = product,
+                        variants = variants,
+                        selectedVariantId = selected,
+                        isLoading = selected != null,
+                    )
+                    if (selected != null) {
+                        loadBarcodesForVariant(product.id, selected, gen, loadGen)
+                    }
+                }
+            }
+        }
+    }
+
+    fun selectBarcodeVariant(variantId: String) {
+        val current = barcodeManager.value ?: return
+        val gen = managerGeneration
+        val loadGen = ++variantLoadGeneration
+        barcodeManager.value = current.copy(selectedVariantId = variantId, isLoading = true)
+        viewModelScope.launch {
+            loadBarcodesForVariant(current.product.id, variantId, gen, loadGen)
+        }
+    }
+
+    private suspend fun loadBarcodesForVariant(
+        productId: String,
+        variantId: String,
+        gen: Long = managerGeneration,
+        loadGen: Long = variantLoadGeneration,
+    ) {
+        when (val res = barcodeRepository.listVariantBarcodes(productId, variantId)) {
+            is AppResult.Failure -> {
+                if (managerGeneration != gen || variantLoadGeneration != loadGen) return
+                barcodeManager.value = barcodeManager.value?.copy(isLoading = false)
+                actionError.value = res.error
+            }
+            is AppResult.Success -> {
+                if (managerGeneration != gen || variantLoadGeneration != loadGen) return
+                barcodeManager.value = barcodeManager.value?.copy(barcodes = res.value, isLoading = false)
+            }
+        }
+    }
+
+    fun addVariantBarcode(code: String) {
+        val current = barcodeManager.value ?: return
+        val variantId = current.selectedVariantId ?: return
+        val trimmed = code.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            actionError.value = null
+            barcodeManager.value = current.copy(isLoading = true)
+            when (val res = barcodeRepository.addVariantBarcode(current.product.id, variantId, trimmed)) {
+                is AppResult.Failure -> {
+                    barcodeManager.value = barcodeManager.value?.copy(isLoading = false)
+                    actionError.value = res.error
+                }
+                is AppResult.Success -> {
+                    barcodeRepository.syncAllBarcodes()
+                    loadBarcodesForVariant(current.product.id, variantId)
+                    _messages.tryEmit("Barcode '${res.value.barcode}' linked.")
+                }
+            }
+        }
+    }
+
+    fun generateInternalBarcode() {
+        val current = barcodeManager.value ?: return
+        val variantId = current.selectedVariantId ?: return
+        viewModelScope.launch {
+            actionError.value = null
+            barcodeManager.value = current.copy(isLoading = true)
+            when (val res = barcodeRepository.generateInternalBarcode(current.product.id, variantId)) {
+                is AppResult.Failure -> {
+                    barcodeManager.value = barcodeManager.value?.copy(isLoading = false)
+                    actionError.value = res.error
+                }
+                is AppResult.Success -> {
+                    barcodeRepository.syncAllBarcodes()
+                    loadBarcodesForVariant(current.product.id, variantId)
+                    _messages.tryEmit("Generated internal barcode '${res.value.barcode}'.")
+                }
+            }
+        }
+    }
+
+    fun deleteVariantBarcode(barcodeId: String) {
+        val current = barcodeManager.value ?: return
+        val variantId = current.selectedVariantId ?: return
+        viewModelScope.launch {
+            actionError.value = null
+            barcodeManager.value = current.copy(isLoading = true)
+            when (val res = barcodeRepository.deleteVariantBarcode(current.product.id, variantId, barcodeId)) {
+                is AppResult.Failure -> {
+                    barcodeManager.value = barcodeManager.value?.copy(isLoading = false)
+                    actionError.value = res.error
+                }
+                is AppResult.Success -> {
+                    barcodeRepository.syncAllBarcodes()
+                    loadBarcodesForVariant(current.product.id, variantId)
+                }
+            }
+        }
+    }
+
+    fun printBarcodeLabel(barcodeId: String, barcodeText: String) {
+        val current = barcodeManager.value ?: return
+        val variantId = current.selectedVariantId ?: return
+        viewModelScope.launch {
+            actionError.value = null
+            when (val res = barcodeRepository.fetchBarcodeLabelPdf(current.product.id, variantId, barcodeId, quantity = 1)) {
+                is AppResult.Failure -> actionError.value = res.error
+                is AppResult.Success -> _labelPdfEvents.tryEmit("Barcode-$barcodeText" to res.value)
+            }
+        }
+    }
+
+    fun closeBarcodeManager() {
+        managerGeneration += 1L
+        variantLoadGeneration += 1L
+        barcodeManager.value = null
+        actionError.value = null
     }
 }

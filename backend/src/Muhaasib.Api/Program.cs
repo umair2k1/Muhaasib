@@ -101,6 +101,7 @@ builder.Services.AddSingleton<Muhaasib.Application.Abstractions.IBusinessClock, 
 builder.Services.AddSingleton<Muhaasib.Infrastructure.Printing.InvoicePdfRenderer>();
 builder.Services.AddSingleton<Muhaasib.Infrastructure.Printing.SupplierReturnPdfRenderer>();
 builder.Services.AddSingleton<Muhaasib.Infrastructure.Printing.ReportPdfRenderer>();
+builder.Services.AddSingleton<Muhaasib.Application.Catalog.Barcodes.IBarcodeLabelPdfRenderer, Muhaasib.Infrastructure.Printing.BarcodeLabelPdfRenderer>();
 
 // Object Storage (P-901)
 var s3Config = new AmazonS3Config

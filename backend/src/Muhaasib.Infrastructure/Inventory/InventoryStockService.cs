@@ -28,13 +28,15 @@ public class InventoryStockService : IInventoryStockService
     }
 
     public async Task ReserveAndDecrementStockAsync(Guid branchId, Guid productId, int qty,
-        string movementType, string refType, string refId, CancellationToken ct, Guid? productVariantId = null)
+        string movementType, string refType, string refId, CancellationToken ct, Guid? productVariantId = null,
+        bool allowProductLevelFallback = false)
     {
         if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
 
         var costPrice = await _db.Set<BranchInventory>()
             .Where(bi => bi.TenantId == _scope.TenantId && bi.BranchId == branchId && bi.ProductId == productId
-                && bi.ProductVariantId == productVariantId)
+                && (bi.ProductVariantId == productVariantId || (allowProductLevelFallback && bi.ProductVariantId == null)))
+            .OrderByDescending(bi => bi.ProductVariantId == productVariantId)
             .Select(bi => bi.CostPrice)
             .FirstOrDefaultAsync(ct);
 
@@ -42,11 +44,26 @@ public class InventoryStockService : IInventoryStockService
         if (productVariantId.HasValue)
         {
             var variantId = productVariantId.Value;
-            affected = await _db.Database.ExecuteSqlInterpolatedAsync($@"
-                UPDATE branch_inventory
-                SET stock_qty = stock_qty - {qty}
-                WHERE tenant_id = {_scope.TenantId} AND branch_id = {branchId} AND product_id = {productId}
-                  AND product_variant_id = {variantId} AND stock_qty >= {qty}", ct);
+            var hasVariantRow = !allowProductLevelFallback || await _db.Set<BranchInventory>()
+                .AnyAsync(bi => bi.TenantId == _scope.TenantId && bi.BranchId == branchId && bi.ProductId == productId
+                    && bi.ProductVariantId == variantId, ct);
+
+            if (hasVariantRow)
+            {
+                affected = await _db.Database.ExecuteSqlInterpolatedAsync($@"
+                    UPDATE branch_inventory
+                    SET stock_qty = stock_qty - {qty}
+                    WHERE tenant_id = {_scope.TenantId} AND branch_id = {branchId} AND product_id = {productId}
+                      AND product_variant_id = {variantId} AND stock_qty >= {qty}", ct);
+            }
+            else
+            {
+                affected = await _db.Database.ExecuteSqlInterpolatedAsync($@"
+                    UPDATE branch_inventory
+                    SET stock_qty = stock_qty - {qty}
+                    WHERE tenant_id = {_scope.TenantId} AND branch_id = {branchId} AND product_id = {productId}
+                      AND product_variant_id IS NULL AND stock_qty >= {qty}", ct);
+            }
         }
         else
         {

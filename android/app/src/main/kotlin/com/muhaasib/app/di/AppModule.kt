@@ -8,6 +8,7 @@ import com.muhaasib.app.core.security.DatabaseKeyManager
 import com.muhaasib.app.core.security.EncryptedPrefsKeyValueVault
 import com.muhaasib.app.core.security.KeyValueVault
 import com.muhaasib.app.core.security.KeyWrappingCipher
+import com.muhaasib.app.data.local.BarcodeCacheDao
 import com.muhaasib.app.data.local.BranchDao
 import com.muhaasib.app.data.local.CustomerDao
 import com.muhaasib.app.data.local.InventoryDao
@@ -92,4 +93,7 @@ object AppProvidesModule {
 
     @Provides
     fun provideQueueLimitCacheDao(db: MuhaasibDatabase): QueueLimitCacheDao = db.queueLimitCacheDao()
+
+    @Provides
+    fun provideBarcodeCacheDao(db: MuhaasibDatabase): BarcodeCacheDao = db.barcodeCacheDao()
 }

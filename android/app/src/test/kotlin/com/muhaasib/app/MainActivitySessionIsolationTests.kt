@@ -55,6 +55,7 @@ import com.muhaasib.app.data.offline.OfflineSyncEngine
 import com.muhaasib.app.data.offline.OfflineSyncScheduler
 import com.muhaasib.app.data.offline.OutboxRepository
 import com.muhaasib.app.data.repository.AuthRepository
+import com.muhaasib.app.data.repository.BarcodeRepository
 import com.muhaasib.app.data.repository.BusinessSettingsRepository
 import com.muhaasib.app.data.repository.CatalogueAndInventoryRepository
 import com.muhaasib.app.data.repository.CustomerRepository
@@ -122,6 +123,7 @@ class MainActivitySessionIsolationTests {
     private lateinit var clock: FakeClockProvider
     private lateinit var authRepo: AuthRepository
     private lateinit var catalogueRepo: CatalogueAndInventoryRepository
+    private lateinit var barcodeRepo: BarcodeRepository
     private lateinit var customerRepo: CustomerRepository
     private lateinit var salesRepo: PosAndSalesRepository
     private lateinit var deviceRepo: DeviceRepository
@@ -160,6 +162,7 @@ class MainActivitySessionIsolationTests {
         networkMonitor = NetworkMonitor(context)
         authRepo = AuthRepository(apiProvider, sessionVault, deviceProvider, db.branchDao(), db.syncMetadataDao(), db, clock, cacheCoordinator)
         catalogueRepo = CatalogueAndInventoryRepository(apiProvider, db.productDao(), db.inventoryDao(), db.syncMetadataDao(), clock, cacheCoordinator)
+        barcodeRepo = BarcodeRepository(apiProvider, db.barcodeCacheDao(), db.inventoryDao(), db.productDao(), db.syncMetadataDao(), clock, cacheCoordinator)
         customerRepo = CustomerRepository(apiProvider, db.customerDao(), db.syncMetadataDao(), clock, cacheCoordinator)
         salesRepo = PosAndSalesRepository(apiProvider, db.saleDao(), db.syncMetadataDao(), clock, cacheCoordinator)
         deviceRepo = DeviceRepository(apiProvider)
@@ -202,10 +205,10 @@ class MainActivitySessionIsolationTests {
         override fun <T : ViewModel> create(modelClass: Class<T>): T = when (modelClass) {
             SessionViewModel::class.java -> SessionViewModel(authRepo, networkMonitor, sessionEventBus) as T
             LoginViewModel::class.java -> LoginViewModel(authRepo) as T
-            PosViewModel::class.java -> PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler) as T
+            PosViewModel::class.java -> PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler, barcodeRepo) as T
             CustomersViewModel::class.java -> CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler) as T
             SalesViewModel::class.java -> SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler) as T
-            InventoryViewModel::class.java -> InventoryViewModel(authRepo, catalogueRepo, outboxRepo, networkMonitor) as T
+            InventoryViewModel::class.java -> InventoryViewModel(authRepo, catalogueRepo, outboxRepo, networkMonitor, barcodeRepo) as T
             SettingsViewModel::class.java -> SettingsViewModel(authRepo, deviceRepo, BusinessSettingsRepository(apiProvider, authRepo), databaseKeyManager) as T
             SyncQueueViewModel::class.java -> SyncQueueViewModel(authRepo, outboxRepo, syncScheduler) as T
             else -> throw IllegalArgumentException("Unexpected ViewModel: ${modelClass.name}")
