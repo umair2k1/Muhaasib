@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Identity;
 using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Exceptions;
 
@@ -75,6 +76,19 @@ public class UpdateProductHandler : IRequestHandler<UpdateProductCommand>
             || request.WholesalePrice.HasValue || request.MinimumSellingPrice.HasValue
             || request.ClearWholesalePrice || request.ClearMinimumSellingPrice)
         {
+            var isPriceChange = request.SellPrice.HasValue
+                || request.WholesalePrice.HasValue
+                || request.MinimumSellingPrice.HasValue
+                || request.ClearWholesalePrice
+                || request.ClearMinimumSellingPrice;
+
+            if (isPriceChange && !await UserAccessLoader.IsLiveOwnerAsync(_db, _scope.TenantId, _scope.UserId, ct))
+            {
+                throw new DomainException(
+                    "forbidden",
+                    "Only owners can directly modify catalogue prices. Submit a price suggestion for owner approval.");
+            }
+
             var newWholesale = request.ClearWholesalePrice
                 ? (decimal?)null
                 : (request.WholesalePrice ?? product.WholesalePrice);
@@ -88,6 +102,14 @@ public class UpdateProductHandler : IRequestHandler<UpdateProductCommand>
                 newMsp,
                 request.PurchasePrice ?? product.PurchasePrice,
                 request.GstRate ?? product.GstRate);
+
+            var defaultVariant = await _db.Set<ProductVariant>()
+                .FirstOrDefaultAsync(v => v.ProductId == product.Id && v.TenantId == _scope.TenantId && v.IsDefault, ct);
+            defaultVariant?.UpdatePricingTiers(
+                request.SellPrice ?? defaultVariant.SellPrice,
+                newWholesale,
+                newMsp,
+                request.PurchasePrice ?? defaultVariant.PurchasePrice);
         }
 
         if (request.Description != null)

@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Identity;
 using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Exceptions;
 
@@ -42,6 +43,19 @@ public class UpdateProductVariantHandler : IRequestHandler<UpdateProductVariantC
             || request.WholesalePrice.HasValue || request.MinimumSellingPrice.HasValue
             || request.ClearWholesalePrice || request.ClearMinimumSellingPrice)
         {
+            var isPriceChange = request.SellPrice.HasValue
+                || request.WholesalePrice.HasValue
+                || request.MinimumSellingPrice.HasValue
+                || request.ClearWholesalePrice
+                || request.ClearMinimumSellingPrice;
+
+            if (isPriceChange && !await UserAccessLoader.IsLiveOwnerAsync(_db, _scope.TenantId, _scope.UserId, ct))
+            {
+                throw new DomainException(
+                    "forbidden",
+                    "Only owners can directly modify variant catalogue prices. Submit a price suggestion for owner approval.");
+            }
+
             var newWholesale = request.ClearWholesalePrice
                 ? (decimal?)null
                 : (request.WholesalePrice ?? variant.WholesalePrice);

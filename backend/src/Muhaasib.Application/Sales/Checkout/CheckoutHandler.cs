@@ -340,18 +340,19 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         }
 
         Guid? belowMspApprovalId = null;
+        var belowMspLines = new List<ResolvedCartLine>();
         var lowestBelowMspUnitPrice = decimal.MaxValue;
-        var hasBelowMsp = false;
+        var discountFactor = request.InvoiceDiscount > 0m && subtotal > 0m
+            ? 1m - request.InvoiceDiscount / subtotal
+            : 1m;
 
         foreach (var line in mspLines)
         {
-            var effectiveUnitPrice = request.InvoiceDiscount > 0m && subtotal > 0m
-                ? Money.Round2(line.PricePerUnit * (1m - request.InvoiceDiscount / subtotal))
-                : line.PricePerUnit;
+            var effectiveUnitPrice = line.PricePerUnit * discountFactor;
 
             if (line.PricePerUnit < line.MinimumSellingPrice!.Value || effectiveUnitPrice < line.MinimumSellingPrice.Value)
             {
-                hasBelowMsp = true;
+                belowMspLines.Add(line);
                 var minUnit = Math.Min(line.PricePerUnit, effectiveUnitPrice);
                 if (minUnit < lowestBelowMspUnitPrice)
                 {
@@ -360,7 +361,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
             }
         }
 
-        if (hasBelowMsp)
+        if (belowMspLines.Count > 0)
         {
             if (!request.BelowMspApprovalRequestId.HasValue)
             {
@@ -373,8 +374,23 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
                 request.BelowMspApprovalRequestId.Value,
                 ApprovalOperationTypes.BelowMspSale,
                 "below_msp_approval_required",
-                approval => !approval.RequestedValue.HasValue || lowestBelowMspUnitPrice >= approval.RequestedValue.Value,
-                "Approved price floor does not cover the requested selling price.",
+                approval =>
+                {
+                    if (!approval.RequestedValue.HasValue || lowestBelowMspUnitPrice < approval.RequestedValue.Value)
+                        return false;
+
+                    if (!Guid.TryParse(approval.EntityId, out var approvedEntityId))
+                        return false;
+
+                    if (approval.EntityType.Equals("ProductVariant", StringComparison.OrdinalIgnoreCase))
+                        return belowMspLines.All(l => l.ProductVariantId == approvedEntityId);
+
+                    if (approval.EntityType.Equals("Product", StringComparison.OrdinalIgnoreCase))
+                        return belowMspLines.All(l => l.ProductId == approvedEntityId);
+
+                    return false;
+                },
+                "Approved price floor or target SKU does not cover the requested below-MSP sale.",
                 ct);
         }
 
@@ -386,12 +402,12 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
                 .FirstOrDefaultAsync(u => u.Id == _scope.UserId && u.TenantId == _scope.TenantId, ct);
 
             var standardSubtotal = chargeableLines.Sum(l => Math.Max(l.StandardPricePerUnit, l.PricePerUnit) * l.Qty);
-            var discountPercent = standardSubtotal > 0m
-                ? Money.Round2(totalDiscountAmount * 100m / standardSubtotal)
+            var exactDiscountPercent = standardSubtotal > 0m
+                ? totalDiscountAmount * 100m / standardSubtotal
                 : 0m;
 
             var lacksDiscountPermission = !HasPerm(PermissionCatalog.SalesDiscountApply);
-            var exceedsPercent = worker?.MaxDiscountPercent.HasValue == true && discountPercent > worker.MaxDiscountPercent.Value;
+            var exceedsPercent = worker?.MaxDiscountPercent.HasValue == true && exactDiscountPercent > worker.MaxDiscountPercent.Value;
             var exceedsAmount = worker?.MaxDiscountAmount.HasValue == true && totalDiscountAmount > worker.MaxDiscountAmount.Value;
 
             if (lacksDiscountPermission || exceedsPercent || exceedsAmount)
@@ -407,8 +423,8 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
                     request.ExcessDiscountApprovalRequestId.Value,
                     ApprovalOperationTypes.ExcessDiscount,
                     "excess_discount_approval_required",
-                    approval => !approval.RequestedValue.HasValue || totalDiscountAmount <= approval.RequestedValue.Value,
-                    "Approved discount amount does not cover the requested discount.",
+                    approval => approval.RequestedValue.HasValue && totalDiscountAmount <= approval.RequestedValue.Value,
+                    "Approved discount amount is missing or does not cover the requested discount.",
                     ct);
             }
         }

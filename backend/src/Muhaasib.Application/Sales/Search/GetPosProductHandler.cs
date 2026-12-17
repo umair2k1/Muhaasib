@@ -70,17 +70,26 @@ public class GetPosProductHandler : IRequestHandler<GetPosProductQuery, PosProdu
             .Select(i => i.Imei)
             .ToListAsync(ct);
 
+        var defaultVariant = await _db.Set<ProductVariant>().AsNoTracking()
+            .Where(v => v.ProductId == product.Id && v.IsActive)
+            .OrderByDescending(v => v.IsDefault)
+            .FirstOrDefaultAsync(ct);
+
+        var sellPrice = defaultVariant?.SellPrice ?? product.SellPrice;
+        var wholesalePrice = defaultVariant?.WholesalePrice ?? product.WholesalePrice;
+        var minimumSellingPrice = defaultVariant?.MinimumSellingPrice ?? product.MinimumSellingPrice;
+
         return new PosProductDetailDto(
             product.Id,
             product.Name,
             product.Category,
-            product.SellPrice,
+            sellPrice,
             product.GstRate,
             product.HsnCode,
             stockQty,
             stockStatus,
             availableImeis.AsReadOnly(),
-            product.WholesalePrice,
-            product.MinimumSellingPrice);
+            wholesalePrice,
+            minimumSellingPrice);
     }
 }

@@ -7644,6 +7644,16 @@
           "description": {
             "type": "string",
             "nullable": true
+          },
+          "belowMspApprovalRequestId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "excessDiscountApprovalRequestId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
           }
         }
       },

@@ -64,7 +64,9 @@ public class PosController : ControllerBase
         string? WalkInCustomerName,
         decimal InvoiceDiscount,
         IReadOnlyList<Muhaasib.Application.Sales.Checkout.CheckoutPayment> Payments,
-        string? Description);
+        string? Description,
+        Guid? BelowMspApprovalRequestId = null,
+        Guid? ExcessDiscountApprovalRequestId = null);
 
     [HttpPost("estimate")]
     [ProducesResponseType(typeof(Muhaasib.Application.Sales.Checkout.CheckoutResult), StatusCodes.Status200OK)]
@@ -82,7 +84,9 @@ public class PosController : ControllerBase
             body.InvoiceDiscount,
             Muhaasib.Domain.Sales.InvoiceType.Estimate,
             body.Payments,
-            body.Description)
+            body.Description,
+            body.BelowMspApprovalRequestId,
+            body.ExcessDiscountApprovalRequestId)
         {
             IdempotencyKey = idempotencyKey,
             IdempotencyRequired = false

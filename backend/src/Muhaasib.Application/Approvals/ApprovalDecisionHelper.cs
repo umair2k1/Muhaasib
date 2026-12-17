@@ -132,7 +132,9 @@ internal static class ApprovalDecisionHelper
             }
         }
 
-        var newSellPrice = payload?.SellPrice ?? approval.RequestedValue ?? variant.SellPrice;
+        var newSellPrice = payload != null
+            ? (payload.SellPrice ?? variant.SellPrice)
+            : (approval.RequestedValue ?? variant.SellPrice);
         var newWholesalePrice = payload?.WholesalePrice ?? variant.WholesalePrice;
         var newMsp = payload?.MinimumSellingPrice ?? variant.MinimumSellingPrice;
 

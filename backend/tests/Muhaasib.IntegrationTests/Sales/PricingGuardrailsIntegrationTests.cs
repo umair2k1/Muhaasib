@@ -306,6 +306,41 @@ public class PricingGuardrailsIntegrationTests : IAsyncLifetime
             v2[0].WholesalePrice.Should().Be(920m);
             v2[0].MinimumSellingPrice.Should().Be(950m);
         }
+
+        // 5. Wholesale-only price suggestion preserves existing SellPrice (1150)
+        using (var wholesaleOnlyReq = new HttpRequestMessage(
+            HttpMethod.Post,
+            $"/api/products/{_productId}/variants/{_variantId}/price-suggestions"))
+        {
+            wholesaleOnlyReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", workerToken);
+            wholesaleOnlyReq.Headers.Add("X-Branch-Id", _branchId.ToString());
+            wholesaleOnlyReq.Headers.Add("X-Device-Id", WorkerDeviceId);
+            wholesaleOnlyReq.Content = JsonContent.Create(new { wholesalePrice = 910m, reason = "Wholesale promo" });
+            var res = await _client.SendAsync(wholesaleOnlyReq);
+            res.StatusCode.Should().Be(HttpStatusCode.Created);
+            var dto = await res.Content.ReadFromJsonAsync<ApprovalRequestDto>();
+            await ApproveAsync(ownerToken, OwnerDeviceId, dto!.Id, "Approved wholesale only");
+        }
+
+        using (var getReq3 = new HttpRequestMessage(HttpMethod.Get, $"/api/products/{_productId}/variants"))
+        {
+            getReq3.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+            var v3 = await (await _client.SendAsync(getReq3)).Content.ReadFromJsonAsync<List<ProductVariantDto>>();
+            v3![0].SellPrice.Should().Be(1150m);
+            v3[0].WholesalePrice.Should().Be(910m);
+        }
+
+        // 6. Worker cannot bypass approval via direct PATCH on product or variant prices
+        using (var patchVarReq = new HttpRequestMessage(
+            HttpMethod.Patch,
+            $"/api/products/{_productId}/variants/{_variantId}"))
+        {
+            patchVarReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", workerToken);
+            patchVarReq.Headers.Add("X-Branch-Id", _branchId.ToString());
+            patchVarReq.Content = JsonContent.Create(new { minimumSellingPrice = 1m });
+            var patchVarRes = await _client.SendAsync(patchVarReq);
+            patchVarRes.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
     }
 
     [Fact]
