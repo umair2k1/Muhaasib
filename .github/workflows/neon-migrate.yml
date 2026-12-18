@@ -1,0 +1,75 @@
+name: Neon Migrate
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types:
+      - completed
+    branches:
+      - main
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neon-migrate-main
+  cancel-in-progress: false
+
+jobs:
+  migrate-neon:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore tools and verify psql
+        run: |
+          dotnet tool restore
+          command -v psql >/dev/null || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+
+      - name: Validate required secrets
+        env:
+          NEON_MIGRATIONS_CONNECTION: ${{ secrets.NEON_MIGRATIONS_CONNECTION }}
+          NEON_MIGRATIONS_CONNECTION_URI: ${{ secrets.NEON_MIGRATIONS_CONNECTION_URI }}
+        run: |
+          if [ -z "$NEON_MIGRATIONS_CONNECTION" ]; then
+            echo "::error::Missing required GitHub secret NEON_MIGRATIONS_CONNECTION."
+            exit 1
+          fi
+          if [ -z "$NEON_MIGRATIONS_CONNECTION_URI" ]; then
+            echo "::error::Missing required GitHub secret NEON_MIGRATIONS_CONNECTION_URI."
+            exit 1
+          fi
+
+      - name: Apply EF Core migrations to Neon
+        env:
+          STOREOS_MIGRATIONS_CONNECTION: ${{ secrets.NEON_MIGRATIONS_CONNECTION }}
+        run: |
+          dotnet ef database update \
+            --project backend/src/Muhaasib.Infrastructure \
+            --startup-project backend/src/Muhaasib.Api \
+            --context MuhaasibDbContext \
+            --connection "$STOREOS_MIGRATIONS_CONNECTION"
+
+      - name: Apply post-migrate grants and helper functions
+        env:
+          STOREOS_MIGRATIONS_CONNECTION_URI: ${{ secrets.NEON_MIGRATIONS_CONNECTION_URI }}
+        run: sh deploy/db/apply-post-migrate.sh
+
+      - name: Trigger Render deploy hook (optional)
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        if: ${{ env.RENDER_DEPLOY_HOOK_URL != '' }}
+        run: curl -fsSL -X POST "$RENDER_DEPLOY_HOOK_URL" >/dev/null
