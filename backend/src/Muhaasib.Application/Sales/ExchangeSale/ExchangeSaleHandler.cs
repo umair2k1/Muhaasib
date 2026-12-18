@@ -158,6 +158,11 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
         }
         var replacementGrandTotal = Money.Round2(replacementSubtotal - request.ReplacementInvoiceDiscount);
 
+        // Enforce wholesale tier permission, MSP floor, and per-worker discount limits on replacement lines
+        var (belowMspApprovalId, excessDiscountApprovalId) = await SalePricingApprovalHelper.ValidateAsync(
+            _db, _scope, chargeableLines, replacementSubtotal, request.ReplacementInvoiceDiscount,
+            request.BelowMspApprovalRequestId, request.ExcessDiscountApprovalRequestId, ct);
+
         var netDifference = Money.Round2(replacementGrandTotal - computedReturnAmount);
         var direction = ExchangeDirection.FromNetDifference(netDifference);
 
@@ -305,6 +310,10 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
             deviceId,
             operationId);
         replacementSale.SetOriginalInvoiceNumber(originalSale.InvoiceNumber);
+        if (belowMspApprovalId.HasValue || excessDiscountApprovalId.HasValue)
+        {
+            replacementSale.AttachPricingApprovals(belowMspApprovalId, excessDiscountApprovalId);
+        }
         await _db.Set<Sale>().AddAsync(replacementSale, ct);
 
         var itemsWithLines = new List<(SaleItem Item, ResolvedCartLine Line)>();
