@@ -7,7 +7,8 @@ public record TransferOutCommand(
     Guid ToBranchId,
     Guid ProductId,
     int Qty,
-    IReadOnlyList<string>? ImeiStrings = null) : IRequest<Guid>, IRequiresPermission, ISerializableRequest, IIdempotentRequest
+    IReadOnlyList<string>? ImeiStrings = null,
+    Guid? ProductVariantId = null) : IRequest<Guid>, IRequiresPermission, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => "inventory:manage";
     public string? IdempotencyKey { get; init; }

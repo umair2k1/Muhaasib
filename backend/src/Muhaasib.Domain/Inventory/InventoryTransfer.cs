@@ -15,7 +15,9 @@ public class InventoryTransfer
     public Guid FromBranchId { get; private set; }
     public Guid ToBranchId { get; private set; }
     public Guid ProductId { get; private set; }
+    public Guid? ProductVariantId { get; private set; }
     public int Qty { get; private set; }
+    public decimal UnitCost { get; private set; }
     public string Status { get; private set; } = default!;
     public Guid[]? ImeiIds { get; private set; }
     public Guid CreatedBy { get; private set; }
@@ -31,12 +33,14 @@ public class InventoryTransfer
 
     public static InventoryTransfer CreatePending(Guid tenantId, Guid fromBranchId, Guid toBranchId,
         Guid productId, int qty, Guid[]? imeiIds, Guid createdBy, DateTimeOffset? createdAt = null,
-        string? deviceId = null, string? operationId = null)
+        string? deviceId = null, string? operationId = null, Guid? productVariantId = null, decimal unitCost = 0m)
     {
         if (fromBranchId == toBranchId)
             throw new DomainValidationException("invalid_transfer_destination", "Cannot transfer to the same branch.");
         if (qty <= 0)
             throw new DomainValidationException("invalid_quantity", "Transfer quantity must be positive.");
+        if (unitCost < 0m)
+            throw new DomainValidationException("invalid_cost", "Transfer unit cost cannot be negative.");
 
         return new InventoryTransfer
         {
@@ -45,7 +49,9 @@ public class InventoryTransfer
             FromBranchId = fromBranchId,
             ToBranchId = toBranchId,
             ProductId = productId,
+            ProductVariantId = productVariantId,
             Qty = qty,
+            UnitCost = Common.Money.Round2(unitCost),
             Status = TransferStatus.Pending,
             ImeiIds = imeiIds,
             CreatedBy = createdBy,
@@ -71,7 +77,9 @@ public class InventoryTransfer
         string? deviceId = null,
         string? operationId = null,
         string? receivedDeviceId = null,
-        string? receivedOperationId = null)
+        string? receivedOperationId = null,
+        Guid? productVariantId = null,
+        decimal unitCost = 0m)
     {
         return new InventoryTransfer
         {
@@ -80,7 +88,9 @@ public class InventoryTransfer
             FromBranchId = fromBranchId,
             ToBranchId = toBranchId,
             ProductId = productId,
+            ProductVariantId = productVariantId,
             Qty = qty,
+            UnitCost = Common.Money.Round2(unitCost),
             Status = status,
             ImeiIds = imeiIds,
             CreatedBy = createdBy,

@@ -1271,6 +1271,207 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.ToTable("branch_inventory", "public");
                 });
 
+            modelBuilder.Entity("Muhaasib.Domain.Inventory.InventoryCostHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("AddedQty")
+                        .HasColumnType("integer")
+                        .HasColumnName("added_qty");
+
+                    b.Property<decimal>("BasePurchaseRate")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("base_purchase_rate");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("device_id");
+
+                    b.Property<decimal>("Freight")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("freight");
+
+                    b.Property<decimal>("NewAvgCost")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("new_avg_cost");
+
+                    b.Property<int>("NewTotalQty")
+                        .HasColumnType("integer")
+                        .HasColumnName("new_total_qty");
+
+                    b.Property<decimal>("NonCreditableTax")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("non_creditable_tax");
+
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation_id");
+
+                    b.Property<decimal>("OtherAdjustments")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("other_adjustments");
+
+                    b.Property<decimal>("PreviousAvgCost")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("previous_avg_cost");
+
+                    b.Property<int>("PreviousTotalQty")
+                        .HasColumnType("integer")
+                        .HasColumnName("previous_total_qty");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<Guid?>("ProductVariantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_variant_id");
+
+                    b.Property<decimal>("PurchaseDiscount")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("purchase_discount");
+
+                    b.Property<Guid?>("PurchaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("purchase_id");
+
+                    b.Property<decimal>("RecognizedUnitCost")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("recognized_unit_cost");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal>("TotalLandedCost")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("total_landed_cost");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("ProductVariantId");
+
+                    b.HasIndex("PurchaseId");
+
+                    b.HasIndex("TenantId", "PurchaseId")
+                        .HasDatabaseName("ix_inventory_cost_history_tenant_purchase");
+
+                    b.HasIndex("TenantId", "ProductId", "ProductVariantId", "CreatedAt")
+                        .HasDatabaseName("ix_inventory_cost_history_tenant_product_variant_created");
+
+                    b.ToTable("inventory_cost_history", "public");
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Inventory.InventoryCostPool", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("AverageUnitCost")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("average_unit_cost");
+
+                    b.Property<decimal>("LastRecognizedUnitCost")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("last_recognized_unit_cost");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<Guid?>("ProductVariantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_variant_id");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<int>("TotalQty")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("total_qty");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("ProductVariantId");
+
+                    b.HasIndex("TenantId", "ProductId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_inventory_cost_pools_tenant_product_no_variant")
+                        .HasFilter("product_variant_id IS NULL");
+
+                    b.HasIndex("TenantId", "ProductVariantId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_inventory_cost_pools_tenant_variant")
+                        .HasFilter("product_variant_id IS NOT NULL");
+
+                    b.ToTable("inventory_cost_pools", "public");
+                });
+
             modelBuilder.Entity("Muhaasib.Domain.Inventory.InventoryImei", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1467,6 +1668,10 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("product_id");
 
+                    b.Property<Guid?>("ProductVariantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_variant_id");
+
                     b.Property<int>("Qty")
                         .HasColumnType("integer")
                         .HasColumnName("qty");
@@ -1502,11 +1707,20 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("to_branch_id");
 
+                    b.Property<decimal>("UnitCost")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("unit_cost");
+
                     b.HasKey("Id");
 
                     b.HasIndex("FromBranchId");
 
                     b.HasIndex("ProductId");
+
+                    b.HasIndex("ProductVariantId");
 
                     b.HasIndex("ToBranchId");
 
@@ -1856,22 +2070,54 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("character varying(128)")
                         .HasColumnName("device_id");
 
+                    b.Property<decimal>("Freight")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("freight");
+
                     b.Property<Guid?>("ImportBatchId")
                         .HasColumnType("uuid")
                         .HasColumnName("import_batch_id");
+
+                    b.Property<decimal>("NonCreditableTax")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("non_creditable_tax");
 
                     b.Property<string>("OperationId")
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)")
                         .HasColumnName("operation_id");
 
+                    b.Property<decimal>("OtherAdjustments")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("other_adjustments");
+
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uuid")
                         .HasColumnName("product_id");
 
+                    b.Property<Guid?>("ProductVariantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_variant_id");
+
                     b.Property<DateOnly>("PurchaseDate")
                         .HasColumnType("date")
                         .HasColumnName("purchase_date");
+
+                    b.Property<decimal>("PurchaseDiscount")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("purchase_discount");
 
                     b.Property<decimal>("PurchaseRate")
                         .HasPrecision(18, 2)
@@ -1881,6 +2127,13 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.Property<int>("Qty")
                         .HasColumnType("integer")
                         .HasColumnName("qty");
+
+                    b.Property<decimal>("RecognizedUnitCost")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("recognized_unit_cost");
 
                     b.Property<string>("SellerAddress")
                         .HasColumnType("text")
@@ -1918,11 +2171,20 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
 
+                    b.Property<decimal>("TotalLandedCost")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("total_landed_cost");
+
                     b.HasKey("Id");
 
                     b.HasIndex("BranchId");
 
                     b.HasIndex("ProductId");
+
+                    b.HasIndex("ProductVariantId");
 
                     b.HasIndex("TenantId", "BranchId", "ProductId")
                         .HasDatabaseName("ix_purchases_tenant_branch_product");
@@ -3387,6 +3649,45 @@ namespace Muhaasib.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("Muhaasib.Domain.Inventory.InventoryCostHistory", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Catalog.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Catalog.ProductVariant", null)
+                        .WithMany()
+                        .HasForeignKey("ProductVariantId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Purchasing.Purchase", null)
+                        .WithMany()
+                        .HasForeignKey("PurchaseId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Inventory.InventoryCostPool", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Catalog.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Catalog.ProductVariant", null)
+                        .WithMany()
+                        .HasForeignKey("ProductVariantId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("Muhaasib.Domain.Inventory.InventoryImei", b =>
                 {
                     b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
@@ -3431,6 +3732,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Muhaasib.Domain.Catalog.ProductVariant", null)
+                        .WithMany()
+                        .HasForeignKey("ProductVariantId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
                         .WithMany()
                         .HasForeignKey("ToBranchId")
@@ -3459,6 +3765,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasForeignKey("ProductId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Catalog.ProductVariant", null)
+                        .WithMany()
+                        .HasForeignKey("ProductVariantId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Muhaasib.Domain.Sales.CustomerPayment", b =>

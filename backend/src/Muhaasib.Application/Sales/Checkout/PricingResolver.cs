@@ -117,9 +117,17 @@ public class PricingResolver
                 resolvedCosts.Add(imeiSnapshot.PurchasePrice.Value);
         }
 
-        decimal? costBasis = resolvedCosts.Count > 0
-            ? Math.Round(resolvedCosts.Average(), 2, MidpointRounding.AwayFromZero)
-            : null;
+        decimal? costBasis;
+        if (resolvedCosts.Count > 0)
+        {
+            costBasis = Math.Round(resolvedCosts.Average(), 2, MidpointRounding.AwayFromZero);
+        }
+        else
+        {
+            var pooledCost = await _stockService.GetPooledAverageCostAsync(
+                product.Id, line.ProductVariantId, ct, branchId);
+            costBasis = pooledCost > 0m ? pooledCost : null;
+        }
 
         var tax = line.IsGift ? LineTax.Zero : TaxEngine.StandardGst(pricePerUnit * line.Qty, product.GstRate);
         var effectiveImeiDisplay = serialUnits.Count > 0

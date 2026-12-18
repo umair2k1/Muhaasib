@@ -20,9 +20,11 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
     private readonly IAuditWriter _audit;
     private readonly IClientRequestContext? _clientContext;
     private readonly IOperationContext? _operationContext;
+    private readonly IBusinessClock _clock;
 
     public StockInHandler(IAppDbContext db, IAccessScope scope, IBranchContext branchContext,
         IInventoryStockService stockService, IAuditWriter audit,
+        IBusinessClock clock,
         IClientRequestContext? clientContext = null, IOperationContext? operationContext = null)
     {
         _db = db;
@@ -30,6 +32,7 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
         _branchContext = branchContext;
         _stockService = stockService;
         _audit = audit;
+        _clock = clock;
         _clientContext = clientContext;
         _operationContext = operationContext;
     }
@@ -49,10 +52,16 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
         var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext);
 
+        var now = _clock.UtcNow;
         var purchase = Purchase.Create(_scope.TenantId, branchId, request.ProductId, request.Qty,
             request.PurchaseRate, request.SupplierId, request.SupplierName, request.SupplierPhone,
             request.SupplierAddress, request.PurchaseDate, _scope.UserId, request.SupplierInvoiceNo,
-            deviceId: deviceId, operationId: operationId);
+            createdAt: now, deviceId: deviceId, operationId: operationId,
+            productVariantId: request.ProductVariantId,
+            freight: request.Freight,
+            purchaseDiscount: request.PurchaseDiscount,
+            nonCreditableTax: request.NonCreditableTax,
+            otherAdjustments: request.OtherAdjustments);
         await _db.Set<Purchase>().AddAsync(purchase, ct);
         try
         {
@@ -62,8 +71,27 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
         {
             throw new DomainValidationException("supplier_not_found", "The specified supplier was not found.");
         }
-        await _stockService.IncreaseStockAsync(branchId, request.ProductId, request.Qty,
-            request.PurchaseRate, MovementType.Purchase, "Purchase", purchase.Id.ToString(), ct, request.ProductVariantId);
+
+        var allocation = new LandedCostBreakdown(
+                request.Freight,
+                request.PurchaseDiscount,
+                request.NonCreditableTax,
+                request.OtherAdjustments)
+            .Allocate(request.Qty, request.PurchaseRate);
+
+        var recalculation = await _stockService.RecordPurchaseStockAsync(
+            branchId,
+            request.ProductId,
+            request.ProductVariantId,
+            purchase.Id,
+            request.Qty,
+            request.PurchaseRate,
+            allocation,
+            now,
+            _scope.UserId,
+            deviceId,
+            operationId,
+            ct);
 
         var createdImeiIds = new List<Guid>();
         if (request.Imeis is { Count: > 0 })
@@ -71,14 +99,24 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
             foreach (var imeiStr in request.Imeis)
             {
                 var imeiRow = InventoryImei.Create(_scope.TenantId, branchId, request.ProductId,
-                    purchase.Id, imeiStr, request.PurchaseDate, request.PurchaseRate);
+                    purchase.Id, imeiStr, request.PurchaseDate, allocation.RecognizedUnitCost);
                 await _db.Set<InventoryImei>().AddAsync(imeiRow, ct);
                 createdImeiIds.Add(imeiRow.Id);
             }
         }
 
         await _audit.WriteAsync(branchId, "purchase.stock_in", "Purchase", purchase.Id.ToString(),
-            new { request.ProductId, request.Qty, request.PurchaseRate, ImeiCount = request.Imeis?.Count ?? 0 }, ct);
+            new
+            {
+                request.ProductId,
+                request.ProductVariantId,
+                request.Qty,
+                request.PurchaseRate,
+                allocation.TotalLandedCost,
+                allocation.RecognizedUnitCost,
+                recalculation.NewAvgCost,
+                ImeiCount = request.Imeis?.Count ?? 0
+            }, ct);
 
         try
         {
@@ -91,11 +129,19 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
         }
 
         var newQty = await _db.Set<BranchInventory>()
-            .Where(bi => bi.TenantId == _scope.TenantId && bi.BranchId == branchId && bi.ProductId == request.ProductId)
+            .Where(bi => bi.TenantId == _scope.TenantId
+                && bi.BranchId == branchId
+                && bi.ProductId == request.ProductId
+                && bi.ProductVariantId == request.ProductVariantId)
             .Select(bi => bi.StockQty)
             .FirstAsync(ct);
 
-        return new StockInResult(purchase.Id, newQty, createdImeiIds);
+        return new StockInResult(
+            purchase.Id,
+            newQty,
+            createdImeiIds,
+            recalculation.NewAvgCost,
+            allocation.RecognizedUnitCost);
     }
 
     private static bool IsImeiUniqueViolation(DbUpdateException ex)

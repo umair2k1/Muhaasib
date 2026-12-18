@@ -15,6 +15,19 @@ public class StockInValidator : AbstractValidator<StockInCommand>
         RuleFor(x => x.PurchaseRate)
             .GreaterThanOrEqualTo(0).WithMessage("Purchase rate cannot be negative.");
 
+        RuleFor(x => x.Freight)
+            .GreaterThanOrEqualTo(0).WithMessage("Freight cannot be negative.");
+
+        RuleFor(x => x.PurchaseDiscount)
+            .GreaterThanOrEqualTo(0).WithMessage("Purchase discount cannot be negative.");
+
+        RuleFor(x => x.NonCreditableTax)
+            .GreaterThanOrEqualTo(0).WithMessage("Non-creditable tax cannot be negative.");
+
+        RuleFor(x => x)
+            .Must(x => (x.Qty * x.PurchaseRate + x.Freight - x.PurchaseDiscount + x.NonCreditableTax + x.OtherAdjustments) >= 0m)
+            .WithMessage("Total landed purchase cost cannot be negative.");
+
         When(x => x.Imeis != null && x.Imeis.Count > 0, () =>
         {
             RuleFor(x => x.Imeis!.Count)

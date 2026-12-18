@@ -64,7 +64,14 @@ public class GetPurchasesHandler : IRequestHandler<GetPurchasesQuery, PagedResul
                 p.SupplierInvoiceNo,
                 p.PurchaseDate,
                 p.CreatedBy,
-                p.CreatedAt))
+                p.CreatedAt,
+                p.ProductVariantId,
+                p.Freight,
+                p.PurchaseDiscount,
+                p.NonCreditableTax,
+                p.OtherAdjustments,
+                p.TotalLandedCost,
+                p.RecognizedUnitCost))
             .ToListAsync(ct);
 
         return new PagedResult<PurchaseDto>(items, totalCount, page, pageSize);
