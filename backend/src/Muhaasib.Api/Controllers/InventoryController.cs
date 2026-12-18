@@ -4,6 +4,7 @@ using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.Inventory.Adjustments;
 using Muhaasib.Application.Inventory.Damaged;
+using Muhaasib.Application.Inventory.Discrepancies;
 using Muhaasib.Application.Inventory.Queries;
 using Muhaasib.Application.Inventory.StockCounts;
 using Muhaasib.Application.Inventory.Thresholds;
@@ -154,7 +155,44 @@ public class InventoryController : ControllerBase
         this.ApplyIdempotentReplayHeader(replayFlag);
         return Ok(result);
     }
+
+    [HttpGet("discrepancies")]
+    [ProducesResponseType(typeof(PagedResult<PendingStockDiscrepancyDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PagedResult<PendingStockDiscrepancyDto>>> ListStockDiscrepancies(
+        [FromQuery] ListStockDiscrepanciesQuery query,
+        CancellationToken ct) =>
+        Ok(await _mediator.Send(query, ct));
+
+    [HttpGet("discrepancies/{discrepancyId:guid}")]
+    [ProducesResponseType(typeof(PendingStockDiscrepancyDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PendingStockDiscrepancyDto>> GetStockDiscrepancy(
+        Guid discrepancyId,
+        CancellationToken ct) =>
+        Ok(await _mediator.Send(new GetStockDiscrepancyByIdQuery(discrepancyId), ct));
+
+    [HttpPost("discrepancies/{discrepancyId:guid}/resolve")]
+    [ProducesResponseType(typeof(PendingStockDiscrepancyDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PendingStockDiscrepancyDto>> ResolveStockDiscrepancy(
+        Guid discrepancyId,
+        [FromBody] ResolveStockDiscrepancyRequest request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        CancellationToken ct)
+    {
+        var command = new ResolveStockDiscrepancyCommand(
+            discrepancyId,
+            request.ResolutionType,
+            request.Notes,
+            request.AdjustmentQty)
+        {
+            IdempotencyKey = idempotencyKey
+        };
+        var result = await _mediator.Send(command, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
+        return Ok(result);
+    }
 }
 
 public record UpsertStockCountLinesRequest(IReadOnlyList<CreateStockCountLineInput> Lines);
 public record CancelStockCountRequest(string Reason);
+public record ResolveStockDiscrepancyRequest(string ResolutionType, string Notes, int? AdjustmentQty = null);

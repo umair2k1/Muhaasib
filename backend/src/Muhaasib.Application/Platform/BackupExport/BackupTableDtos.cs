@@ -613,3 +613,30 @@ public record BackupStockCountLineDto(
     decimal UnitCost,
     string? Notes
 );
+
+public record BackupPendingStockDiscrepancyDto(
+    Guid Id,
+    Guid TenantId,
+    Guid BranchId,
+    Guid SaleId,
+    Guid SaleItemId,
+    string InvoiceNumber,
+    Guid ProductId,
+    Guid? ProductVariantId,
+    int RequestedQty,
+    int AvailableQtyBeforeSale,
+    int ShortageQty,
+    decimal UnitCost,
+    string Status,
+    bool IsOfflineSync,
+    Guid CreatedBy,
+    DateTimeOffset CreatedAt,
+    string? DeviceId = null,
+    string? OperationId = null,
+    Guid? ResolvedBy = null,
+    DateTimeOffset? ResolvedAt = null,
+    string? ResolutionType = null,
+    string? ResolutionNotes = null,
+    int? AdjustmentQty = null,
+    string? AdjustmentReferenceId = null
+);

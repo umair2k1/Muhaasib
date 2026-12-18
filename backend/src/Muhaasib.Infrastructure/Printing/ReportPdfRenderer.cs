@@ -281,6 +281,55 @@ public class ReportPdfRenderer
                             }
                         });
                     }
+
+                    // 4. Pending Stock Discrepancies Section (req §5.7, §14.3)
+                    if (dto.PendingStockDiscrepancies is { Count: > 0 } discrepancies)
+                    {
+                        col.Item().PaddingTop(14).Row(discHeader =>
+                        {
+                            discHeader.RelativeItem().Text($"PENDING STOCK DISCREPANCIES ({discrepancies.Count} unresolved)").FontSize(9).Bold().FontColor("#b91c1c");
+                            discHeader.AutoItem().Text("Requires inventory verification & authorized resolution").FontSize(7.5f).FontColor("#64748b");
+                        });
+
+                        col.Item().PaddingTop(2).Table(discTable =>
+                        {
+                            discTable.ColumnsDefinition(c =>
+                            {
+                                c.ConstantColumn(80);
+                                c.RelativeColumn(3f);
+                                c.ConstantColumn(55);
+                                c.ConstantColumn(55);
+                                c.ConstantColumn(55);
+                                c.ConstantColumn(65);
+                            });
+
+                            discTable.Header(h =>
+                            {
+                                static IContainer DiscHeaderStyle(IContainer cell) =>
+                                    cell.Background("#fef2f2").BorderBottom(1.5f).BorderColor("#dc2626").PaddingVertical(3).PaddingHorizontal(3);
+
+                                h.Cell().Element(DiscHeaderStyle).Text("Invoice #").FontSize(7).Bold().FontColor("#991b1b");
+                                h.Cell().Element(DiscHeaderStyle).Text("Item").FontSize(7).Bold().FontColor("#991b1b");
+                                h.Cell().Element(DiscHeaderStyle).AlignCenter().Text("Requested").FontSize(7).Bold().FontColor("#991b1b");
+                                h.Cell().Element(DiscHeaderStyle).AlignCenter().Text("Available").FontSize(7).Bold().FontColor("#991b1b");
+                                h.Cell().Element(DiscHeaderStyle).AlignCenter().Text("Shortage").FontSize(7).Bold().FontColor("#991b1b");
+                                h.Cell().Element(DiscHeaderStyle).AlignCenter().Text("Source").FontSize(7).Bold().FontColor("#991b1b");
+                            });
+
+                            foreach (var d in discrepancies)
+                            {
+                                static IContainer DiscRowStyle(IContainer cell) =>
+                                    cell.BorderBottom(0.5f).BorderColor("#fecaca").PaddingVertical(3).PaddingHorizontal(3);
+
+                                discTable.Cell().Element(DiscRowStyle).Text(d.InvoiceNumber).FontSize(7.5f).FontColor("#0f172a");
+                                discTable.Cell().Element(DiscRowStyle).Text(d.ProductName).FontSize(7.5f).Bold().FontColor("#0f172a");
+                                discTable.Cell().Element(DiscRowStyle).AlignCenter().Text(d.RequestedQty.ToString()).FontSize(7.5f);
+                                discTable.Cell().Element(DiscRowStyle).AlignCenter().Text(d.AvailableQtyBeforeSale.ToString()).FontSize(7.5f);
+                                discTable.Cell().Element(DiscRowStyle).AlignCenter().Text(d.ShortageQty.ToString()).FontSize(7.5f).Bold().FontColor("#b91c1c");
+                                discTable.Cell().Element(DiscRowStyle).AlignCenter().Text(d.IsOfflineSync ? "Offline Sync" : "Online").FontSize(7).FontColor("#475569");
+                            }
+                        });
+                    }
                 });
 
                 // ── Footer ────────────────────────────────────────────────────────

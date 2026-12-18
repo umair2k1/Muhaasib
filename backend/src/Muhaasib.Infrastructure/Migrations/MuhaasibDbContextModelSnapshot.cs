@@ -1234,7 +1234,6 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnName("in_transit_qty");
 
                     b.Property<int>("LowStockThreshold")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
                         .HasDefaultValue(3)
                         .HasColumnName("low_stock_threshold");
@@ -1954,10 +1953,148 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.ToTable("inventory_transfer_receipts", "public");
                 });
 
-            modelBuilder.Entity("Muhaasib.Domain.Inventory.StockCountLine", b =>
+            modelBuilder.Entity("Muhaasib.Domain.Inventory.PendingStockDiscrepancy", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int?>("AdjustmentQty")
+                        .HasColumnType("integer")
+                        .HasColumnName("adjustment_qty");
+
+                    b.Property<string>("AdjustmentReferenceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("adjustment_reference_id");
+
+                    b.Property<int>("AvailableQtyBeforeSale")
+                        .HasColumnType("integer")
+                        .HasColumnName("available_qty_before_sale");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("device_id");
+
+                    b.Property<string>("InvoiceNumber")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("invoice_number");
+
+                    b.Property<bool>("IsOfflineSync")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_offline_sync");
+
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation_id");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<Guid?>("ProductVariantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_variant_id");
+
+                    b.Property<int>("RequestedQty")
+                        .HasColumnType("integer")
+                        .HasColumnName("requested_qty");
+
+                    b.Property<string>("ResolutionNotes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("resolution_notes");
+
+                    b.Property<string>("ResolutionType")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("resolution_type");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resolved_at");
+
+                    b.Property<Guid?>("ResolvedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("resolved_by");
+
+                    b.Property<Guid>("SaleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sale_id");
+
+                    b.Property<Guid>("SaleItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sale_item_id");
+
+                    b.Property<int>("ShortageQty")
+                        .HasColumnType("integer")
+                        .HasColumnName("shortage_qty");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal>("UnitCost")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("unit_cost");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("ProductVariantId");
+
+                    b.HasIndex("SaleId");
+
+                    b.HasIndex("SaleItemId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_pending_stock_discrepancies_sale_item");
+
+                    b.HasIndex("TenantId", "SaleId")
+                        .HasDatabaseName("ix_pending_stock_discrepancies_tenant_sale");
+
+                    b.HasIndex("TenantId", "BranchId", "Status")
+                        .HasDatabaseName("ix_pending_stock_discrepancies_tenant_branch_status");
+
+                    b.HasIndex("TenantId", "Status", "CreatedAt")
+                        .HasDatabaseName("ix_pending_stock_discrepancies_tenant_status_created");
+
+                    b.ToTable("pending_stock_discrepancies", "public");
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Inventory.StockCountLine", b =>
+                {
+                    b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -2019,7 +2156,6 @@ namespace Muhaasib.Infrastructure.Migrations
             modelBuilder.Entity("Muhaasib.Domain.Inventory.StockCountSession", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
@@ -4162,6 +4298,38 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.HasOne("Muhaasib.Domain.Inventory.InventoryTransfer", null)
                         .WithMany()
                         .HasForeignKey("TransferId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Inventory.PendingStockDiscrepancy", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Catalog.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Catalog.ProductVariant", null)
+                        .WithMany()
+                        .HasForeignKey("ProductVariantId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Sales.Sale", null)
+                        .WithMany()
+                        .HasForeignKey("SaleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Sales.SaleItem", null)
+                        .WithMany()
+                        .HasForeignKey("SaleItemId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

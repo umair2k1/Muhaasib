@@ -97,6 +97,7 @@ public class CheckoutHandlerTests : IAsyncLifetime
         cmd.CommandText = @"
             DELETE FROM customer_payments WHERE tenant_id = @t;
             DELETE FROM customer_ledger_entries WHERE tenant_id = @t;
+            DELETE FROM pending_stock_discrepancies WHERE tenant_id = @t;
             DELETE FROM sale_items WHERE tenant_id = @t;
             DELETE FROM sales WHERE tenant_id = @t;
             DELETE FROM customers WHERE tenant_id = @t;
@@ -337,12 +338,12 @@ public class CheckoutHandlerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task OutOfStockLine_FailsAtomicallyWithNothingPersisted()
+    public async Task OutOfStockLine_Succeeds_ClampsStockAtZero_AndCreatesPendingDiscrepancy()
     {
         var (db, handler) = await CreateHandlerAsync();
         await using (db)
         {
-            // Accessory has stock 10. Request 99 units.
+            // Accessory has stock 10. Request 99 units -> deducts 10 (clamped at 0), shortage 89.
             var command = new CheckoutCommand(
                 Lines: new List<CheckoutCartLine>
                 {
@@ -359,15 +360,25 @@ public class CheckoutHandlerTests : IAsyncLifetime
                 Description: "OOS test"
             );
 
-            var act = () => handler.Handle(command, CancellationToken.None);
-            await act.Should().ThrowAsync<DomainValidationException>()
-                .Where(e => e.Code == "insufficient_stock");
+            var result = await handler.Handle(command, CancellationToken.None);
+
+            result.HasStockDiscrepancies.Should().BeTrue();
+            result.PendingStockDiscrepancies.Should().HaveCount(1);
+            result.PendingStockDiscrepancies![0].RequestedQty.Should().Be(99);
+            result.PendingStockDiscrepancies[0].AvailableQtyBeforeSale.Should().Be(10);
+            result.PendingStockDiscrepancies[0].ShortageQty.Should().Be(89);
 
             var salesCount = await db.Sales.CountAsync();
-            salesCount.Should().Be(0);
+            salesCount.Should().Be(1);
 
             var stock = await db.BranchInventories.FirstOrDefaultAsync(bi => bi.ProductId == _accessoryProductId && bi.BranchId == _branchId);
-            stock!.StockQty.Should().Be(10); // Untouched
+            stock!.StockQty.Should().Be(0); // Clamped at zero, never negative
+
+            var discrepancy = await db.PendingStockDiscrepancies.SingleAsync();
+            discrepancy.SaleId.Should().Be(result.SaleId);
+            discrepancy.InvoiceNumber.Should().Be(result.InvoiceNumber);
+            discrepancy.Status.Should().Be(StockDiscrepancyStatus.Pending);
+            discrepancy.ShortageQty.Should().Be(89);
         }
     }
 }

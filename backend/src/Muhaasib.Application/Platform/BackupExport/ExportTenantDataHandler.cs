@@ -427,6 +427,18 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             ))
             .ToArrayAsync(ct);
 
+        var pendingStockDiscrepancies = await _db.Set<PendingStockDiscrepancy>().IgnoreQueryFilters()
+            .Where(d => d.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(d => new BackupPendingStockDiscrepancyDto(
+                d.Id, d.TenantId, d.BranchId, d.SaleId, d.SaleItemId, d.InvoiceNumber,
+                d.ProductId, d.ProductVariantId, d.RequestedQty, d.AvailableQtyBeforeSale,
+                d.ShortageQty, d.UnitCost, d.Status, d.IsOfflineSync, d.CreatedBy, d.CreatedAt,
+                d.DeviceId, d.OperationId, d.ResolvedBy, d.ResolvedAt, d.ResolutionType,
+                d.ResolutionNotes, d.AdjustmentQty, d.AdjustmentReferenceId
+            ))
+            .ToArrayAsync(ct);
+
         var exportedAt = _clock.UtcNow;
         var dto = new TenantBackupDto(
             "2.0",
@@ -471,7 +483,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             inventoryTransferReceipts.Cast<object>().ToArray(),
             inventoryTransferDiscrepancies.Cast<object>().ToArray(),
             stockCountSessions.Cast<object>().ToArray(),
-            stockCountLines.Cast<object>().ToArray()
+            stockCountLines.Cast<object>().ToArray(),
+            pendingStockDiscrepancies.Cast<object>().ToArray()
         );
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions

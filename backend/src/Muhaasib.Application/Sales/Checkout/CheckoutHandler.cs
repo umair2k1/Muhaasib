@@ -12,6 +12,7 @@ using Muhaasib.Domain.Common;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Identity;
+using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Sales;
 using Muhaasib.Domain.Tax;
 
@@ -242,15 +243,21 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         }
 
         // Step 5: Stock, IMEI & Warranty registration (skipped entirely for Estimate per P-517)
+        var pendingDiscrepancyDrafts = new List<(SaleItem Item, ResolvedCartLine Line, StockDeductionResult Deduction)>();
         if (request.InvoiceType == InvoiceType.TaxInvoice)
         {
             foreach (var (item, line) in itemsWithLines)
             {
-                // Decrement stock for sold items
-                await _stockService.ReserveAndDecrementStockAsync(
+                // Decrement stock for sold items, clamping at 0 and recording a pending discrepancy if short (req §5.7, §17.6)
+                var deduction = await _stockService.DeductStockOrClampAsync(
                     branchId, line.ProductId, line.Qty,
-                    Muhaasib.Domain.Inventory.MovementType.Sale, "Sale", sale.Id.ToString(), ct,
+                    MovementType.Sale, "Sale", sale.Id.ToString(), ct,
                     line.ProductVariantId, allowProductLevelFallback: true);
+
+                if (deduction.ShortageQty > 0)
+                {
+                    pendingDiscrepancyDrafts.Add((item, line, deduction));
+                }
 
                 var serialUnits = line.SerialUnits ?? Array.Empty<ResolvedSerialUnit>();
                 foreach (var unit in serialUnits)
@@ -325,13 +332,75 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
             ? InvoiceNumberFormatter.FormatFyConsecutive(branch.Code, fyLabel, seq)
             : InvoiceNumberFormatter.FormatEstimate(branch.Code, fyLabel, seq);
         typeof(Sale).GetProperty(nameof(Sale.InvoiceNumber))!.SetValue(sale, invoiceNumber);
+
+        // Step 9b: Create linked pending stock discrepancy records for any zero/short-stock lines (req §5.7, §17.6)
+        var isOfflineSync = _clientContext?.IsOfflineSync == true;
+        var createdDiscrepancies = new List<CheckoutStockDiscrepancyDto>();
+        foreach (var (item, line, deduction) in pendingDiscrepancyDrafts)
+        {
+            var discrepancy = PendingStockDiscrepancy.Create(
+                _scope.TenantId,
+                branchId,
+                sale.Id,
+                item.Id,
+                invoiceNumber,
+                line.ProductId,
+                line.ProductVariantId,
+                line.Qty,
+                deduction.AvailableQtyBefore,
+                deduction.UnitCost,
+                isOfflineSync,
+                _scope.UserId,
+                saleDate,
+                deviceId,
+                operationId);
+
+            await _db.Set<PendingStockDiscrepancy>().AddAsync(discrepancy, ct);
+            createdDiscrepancies.Add(new CheckoutStockDiscrepancyDto(
+                discrepancy.Id,
+                discrepancy.SaleItemId,
+                discrepancy.ProductId,
+                discrepancy.ProductVariantId,
+                discrepancy.RequestedQty,
+                discrepancy.AvailableQtyBeforeSale,
+                discrepancy.ShortageQty,
+                discrepancy.IsOfflineSync));
+
+            await _audit.WriteAsync(
+                branchId,
+                "inventory.stock_discrepancy.created",
+                "PendingStockDiscrepancy",
+                discrepancy.Id.ToString(),
+                new
+                {
+                    saleId = sale.Id,
+                    saleItemId = item.Id,
+                    invoiceNumber,
+                    productId = line.ProductId,
+                    productVariantId = line.ProductVariantId,
+                    requestedQty = line.Qty,
+                    availableQtyBeforeSale = deduction.AvailableQtyBefore,
+                    shortageQty = deduction.ShortageQty,
+                    isOfflineSync
+                },
+                ct);
+        }
+
         // Step 10: Audit log
         await _audit.WriteAsync(
             branchId,
             "sale.checkout",
             "Sale",
             sale.Id.ToString(),
-            new { invoiceNumber, grandTotal, totalPaid, request.InvoiceType, offlineDuplicateOverrideApprovalId },
+            new
+            {
+                invoiceNumber,
+                grandTotal,
+                totalPaid,
+                request.InvoiceType,
+                offlineDuplicateOverrideApprovalId,
+                pendingStockDiscrepancyCount = createdDiscrepancies.Count
+            },
             ct);
 
         await _db.SaveChangesAsync(ct);
@@ -342,7 +411,9 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
             grandTotal,
             totalPaid,
             Math.Max(0, grandTotal - totalPaid),
-            saleDate);
+            saleDate,
+            HasStockDiscrepancies: createdDiscrepancies.Count > 0,
+            PendingStockDiscrepancies: createdDiscrepancies);
     }
 
     private async Task<(Guid? BelowMspApprovalId, Guid? ExcessDiscountApprovalId)> ValidatePricingAndApprovalsAsync(

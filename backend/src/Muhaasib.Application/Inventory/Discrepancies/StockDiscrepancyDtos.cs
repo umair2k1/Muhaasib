@@ -1,0 +1,27 @@
+namespace Muhaasib.Application.Inventory.Discrepancies;
+
+public record PendingStockDiscrepancyDto(
+    Guid Id,
+    Guid BranchId,
+    Guid SaleId,
+    Guid SaleItemId,
+    string InvoiceNumber,
+    Guid ProductId,
+    string ProductName,
+    Guid? ProductVariantId,
+    int RequestedQty,
+    int AvailableQtyBeforeSale,
+    int ShortageQty,
+    decimal UnitCost,
+    string Status,
+    bool IsOfflineSync,
+    Guid CreatedBy,
+    DateTimeOffset CreatedAt,
+    string? DeviceId,
+    string? OperationId,
+    Guid? ResolvedBy,
+    DateTimeOffset? ResolvedAt,
+    string? ResolutionType,
+    string? ResolutionNotes,
+    int? AdjustmentQty,
+    string? AdjustmentReferenceId);

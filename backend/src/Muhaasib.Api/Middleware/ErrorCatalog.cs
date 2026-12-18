@@ -35,6 +35,7 @@ public static class ErrorCatalog
         ["category_not_found"] = HttpStatusCode.NotFound,
         ["product_not_found"] = HttpStatusCode.NotFound,
         ["variant_not_found"] = HttpStatusCode.NotFound,
+        ["discrepancy_not_found"] = HttpStatusCode.NotFound,
         // 409 - state conflicts
         ["branch_code_taken"] = HttpStatusCode.Conflict,
         ["location_type_code_taken"] = HttpStatusCode.Conflict,
@@ -49,6 +50,7 @@ public static class ErrorCatalog
         ["offline_duplicate_sale_suspected"] = HttpStatusCode.Conflict,
         ["category_name_taken"] = HttpStatusCode.Conflict,
         ["variant_sku_taken"] = HttpStatusCode.Conflict,
+        ["discrepancy_already_resolved"] = HttpStatusCode.Conflict,
         // 422 - business-rule violation
         ["current_password_incorrect"] = HttpStatusCode.UnprocessableEntity,
         ["encryption_master_key_not_configured"] = HttpStatusCode.UnprocessableEntity,
@@ -70,6 +72,11 @@ public static class ErrorCatalog
         ["invalid_refund_amount"] = HttpStatusCode.UnprocessableEntity,
         ["no_lines_to_refund"] = HttpStatusCode.UnprocessableEntity,
         ["insufficient_stock"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_shortage_quantity"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_discrepancy_resolution_type"] = HttpStatusCode.UnprocessableEntity,
+        ["discrepancy_resolution_notes_required"] = HttpStatusCode.UnprocessableEntity,
+        ["discrepancy_adjustment_qty_required"] = HttpStatusCode.UnprocessableEntity,
+        ["discrepancy_adjustment_ref_required"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_offline_queue_limits"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_offline_queue_usage"] = HttpStatusCode.UnprocessableEntity,
         ["offline_approval_not_allowed"] = HttpStatusCode.UnprocessableEntity,

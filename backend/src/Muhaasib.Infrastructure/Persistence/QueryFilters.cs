@@ -69,6 +69,7 @@ public static class QueryFilters
         ApplyFilter<InventoryTransferReceipt>(modelBuilder, scopeAccess, (itr, s) => itr.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(itr.BranchId)));
         ApplyFilter<InventoryTransferDiscrepancy>(modelBuilder, scopeAccess, (itd, s) => itd.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(itd.FromBranchId) || s.BranchIds.Contains(itd.ToBranchId)));
         ApplyFilter<StockCountSession>(modelBuilder, scopeAccess, (sc, s) => sc.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(sc.BranchId)));
+        ApplyFilter<PendingStockDiscrepancy>(modelBuilder, scopeAccess, (psd, s) => psd.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(psd.BranchId)));
         ApplyFilter<StockCountLine>(modelBuilder, scopeAccess, (scl, s) => scl.TenantId == s.TenantId);
         ApplyFilter<Sale>(modelBuilder, scopeAccess, (sale, s) => sale.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(sale.BranchId)));
         ApplyFilter<SaleItem>(modelBuilder, scopeAccess, (item, s) => item.TenantId == s.TenantId);

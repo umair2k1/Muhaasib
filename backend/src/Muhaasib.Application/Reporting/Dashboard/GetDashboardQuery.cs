@@ -18,7 +18,8 @@ public record DashboardDto(
     decimal MonthlyProfit,
     IReadOnlyList<LowStockItemDto> LowStockItems,
     IReadOnlyList<TopSellingItemDto> TopSellingItems,
-    IReadOnlyList<DailyRevenuePointDto> SevenDayRevenue);
+    IReadOnlyList<DailyRevenuePointDto> SevenDayRevenue,
+    int PendingStockDiscrepancyCount = 0);
 
 public record LowStockItemDto(Guid ProductId, string Name, int StockQty, int Threshold);
 public record TopSellingItemDto(string ItemName, int TotalQtySold);
@@ -226,12 +227,24 @@ public class GetDashboardHandler : IRequestHandler<GetDashboardQuery, DashboardD
             sevenDayRevenue.Add(new DailyRevenuePointDto(date, rev));
         }
 
+        var pendingDiscrepancyQuery = _db.Set<PendingStockDiscrepancy>()
+            .AsNoTracking()
+            .Where(d => d.Status == StockDiscrepancyStatus.Pending);
+
+        if (request.BranchIds != null && request.BranchIds.Length > 0)
+        {
+            pendingDiscrepancyQuery = pendingDiscrepancyQuery.Where(d => request.BranchIds.Contains(d.BranchId));
+        }
+
+        var pendingDiscrepancyCount = await pendingDiscrepancyQuery.CountAsync(ct);
+
         return new DashboardDto(
             TodayRevenue: todayRevenue,
             TodayInvoiceCount: todayInvoiceCount,
             MonthlyProfit: monthlyProfit,
             LowStockItems: lowStockItems,
             TopSellingItems: topSellingItems,
-            SevenDayRevenue: sevenDayRevenue);
+            SevenDayRevenue: sevenDayRevenue,
+            PendingStockDiscrepancyCount: pendingDiscrepancyCount);
     }
 }

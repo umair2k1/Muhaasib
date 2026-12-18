@@ -35,10 +35,22 @@ public record CheckoutCommand(
     public bool IdempotencyRequired { get; init; } = true;
 }
 
+public record CheckoutStockDiscrepancyDto(
+    Guid DiscrepancyId,
+    Guid SaleItemId,
+    Guid ProductId,
+    Guid? ProductVariantId,
+    int RequestedQty,
+    int AvailableQtyBeforeSale,
+    int ShortageQty,
+    bool IsOfflineSync);
+
 public record CheckoutResult(
     Guid SaleId,
     string InvoiceNumber,
     decimal GrandTotal,
     decimal AmountPaid,
     decimal Balance,
-    DateTimeOffset SaleDate);
+    DateTimeOffset SaleDate,
+    bool HasStockDiscrepancies = false,
+    IReadOnlyList<CheckoutStockDiscrepancyDto>? PendingStockDiscrepancies = null);

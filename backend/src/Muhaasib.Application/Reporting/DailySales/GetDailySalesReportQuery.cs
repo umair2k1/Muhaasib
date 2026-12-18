@@ -59,6 +59,22 @@ public record LowStockAlertDto(
     int LowStockThreshold,
     string StockStatus);
 
+public record PendingStockDiscrepancySummaryDto(
+    Guid DiscrepancyId,
+    Guid BranchId,
+    Guid SaleId,
+    string InvoiceNumber,
+    Guid ProductId,
+    Guid? ProductVariantId,
+    string ProductName,
+    int RequestedQty,
+    int AvailableQtyBeforeSale,
+    int ShortageQty,
+    bool IsOfflineSync,
+    DateTimeOffset CreatedAt,
+    Guid CreatedBy,
+    string? DeviceId);
+
 public record DailySalesReportDto(
     DateOnly Date,
     SalesSummaryDto Sales,
@@ -68,7 +84,9 @@ public record DailySalesReportDto(
     IReadOnlyList<ItemizedSaleLineDto> ItemizedLog,
     decimal CollectedAmount,
     decimal OutstandingAmount,
-    IReadOnlyList<LowStockAlertDto>? LowStockAlerts = null);
+    IReadOnlyList<LowStockAlertDto>? LowStockAlerts = null,
+    int PendingStockDiscrepancyCount = 0,
+    IReadOnlyList<PendingStockDiscrepancySummaryDto>? PendingStockDiscrepancies = null);
 
 public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQuery, DailySalesReportDto>
 {
@@ -317,6 +335,36 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
                 x.StockQty <= 0 ? "OutOfStock" : "LowStock"))
             .ToList();
 
+        var discrepanciesQuery = from d in _db.Set<PendingStockDiscrepancy>().AsNoTracking()
+                                 join p in _db.Set<Product>().AsNoTracking() on d.ProductId equals p.Id
+                                 where d.Status == StockDiscrepancyStatus.Pending
+                                 select new { Discrepancy = d, ProductName = p.Name };
+
+        if (request.BranchIds != null && request.BranchIds.Length > 0)
+        {
+            discrepanciesQuery = discrepanciesQuery.Where(x => request.BranchIds.Contains(x.Discrepancy.BranchId));
+        }
+
+        var pendingDiscrepancies = await discrepanciesQuery
+            .OrderByDescending(x => x.Discrepancy.CreatedAt)
+            .ThenBy(x => x.Discrepancy.Id)
+            .Select(x => new PendingStockDiscrepancySummaryDto(
+                x.Discrepancy.Id,
+                x.Discrepancy.BranchId,
+                x.Discrepancy.SaleId,
+                x.Discrepancy.InvoiceNumber,
+                x.Discrepancy.ProductId,
+                x.Discrepancy.ProductVariantId,
+                x.ProductName,
+                x.Discrepancy.RequestedQty,
+                x.Discrepancy.AvailableQtyBeforeSale,
+                x.Discrepancy.ShortageQty,
+                x.Discrepancy.IsOfflineSync,
+                x.Discrepancy.CreatedAt,
+                x.Discrepancy.CreatedBy,
+                x.Discrepancy.DeviceId))
+            .ToListAsync(ct);
+
         return new DailySalesReportDto(
             Date: request.Date,
             Sales: salesSummary,
@@ -326,7 +374,9 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
             ItemizedLog: itemizedLog,
             CollectedAmount: collectedAmount,
             OutstandingAmount: outstandingAmount,
-            LowStockAlerts: lowStockAlerts);
+            LowStockAlerts: lowStockAlerts,
+            PendingStockDiscrepancyCount: pendingDiscrepancies.Count,
+            PendingStockDiscrepancies: pendingDiscrepancies);
     }
 
     private static TimeZoneInfo ResolveTimeZone(string timezoneId)

@@ -220,6 +220,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         var saleDtos = DeserializeTable<BackupSaleDto>(request.Backup.Sales);
         var saleItemDtos = DeserializeTable<BackupSaleItemDto>(request.Backup.SaleItems);
         var warrantyRegDtos = DeserializeTable<BackupWarrantyRegistrationDto>(request.Backup.WarrantyRegistrations);
+        var pendingDiscrepancyDtos = DeserializeTable<BackupPendingStockDiscrepancyDto>(request.Backup.PendingStockDiscrepancies);
         var custPaymentDtos = DeserializeTable<BackupCustomerPaymentDto>(request.Backup.CustomerPayments);
         var custLedgerDtos = DeserializeTable<BackupCustomerLedgerEntryDto>(request.Backup.CustomerLedgerEntries);
         var supplierTxnDtos = DeserializeTable<BackupSupplierTransactionDto>(request.Backup.SupplierTransactions);
@@ -254,6 +255,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             || HasForeignTenant(saleDtos, x => x.TenantId)
             || HasForeignTenant(saleItemDtos, x => x.TenantId)
             || HasForeignTenant(warrantyRegDtos, x => x.TenantId)
+            || HasForeignTenant(pendingDiscrepancyDtos, x => x.TenantId)
             || HasForeignTenant(custPaymentDtos, x => x.TenantId)
             || HasForeignTenant(custLedgerDtos, x => x.TenantId)
             || HasForeignTenant(supplierTxnDtos, x => x.TenantId)
@@ -339,6 +341,15 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 || (w.InventoryImeiId.HasValue && !importedImeiIds.Contains(w.InventoryImeiId.Value))))
         {
             return new ImportResultDto(false, new(), "invalid_backup_reference: Warranty registration references a record outside the restored tenant.");
+        }
+
+        if (pendingDiscrepancyDtos.Any(d =>
+                !importedBranchIds.Contains(d.BranchId)
+                || !snapshotIds.Sales.Contains(d.SaleId)
+                || !importedSaleItemIds.Contains(d.SaleItemId)
+                || !snapshotIds.Products.Contains(d.ProductId)))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Pending stock discrepancy references a record outside the restored tenant.");
         }
 
         if (transferReceiptDtos.Any(r =>
@@ -885,6 +896,20 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             )).ToList();
             await _db.Set<WarrantyRegistration>().AddRangeAsync(warrantyEntities, ct);
             counts["warranty_registrations"] = warrantyEntities.Count;
+        }
+
+        // PendingStockDiscrepancies
+        if (pendingDiscrepancyDtos.Count > 0)
+        {
+            var discrepancyEntities = pendingDiscrepancyDtos.Select(d => PendingStockDiscrepancy.Rehydrate(
+                d.Id, d.TenantId, d.BranchId, d.SaleId, d.SaleItemId, d.InvoiceNumber,
+                d.ProductId, d.ProductVariantId, d.RequestedQty, d.AvailableQtyBeforeSale,
+                d.ShortageQty, d.UnitCost, d.Status, d.IsOfflineSync, d.CreatedBy, d.CreatedAt,
+                d.DeviceId, d.OperationId, d.ResolvedBy, d.ResolvedAt, d.ResolutionType,
+                d.ResolutionNotes, d.AdjustmentQty, d.AdjustmentReferenceId
+            )).ToList();
+            await _db.Set<PendingStockDiscrepancy>().AddRangeAsync(discrepancyEntities, ct);
+            counts["pending_stock_discrepancies"] = discrepancyEntities.Count;
         }
 
         // CustomerPayments
