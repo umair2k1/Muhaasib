@@ -81,7 +81,7 @@ public class CloseTransferDiscrepancyHandler : IRequestHandler<CloseTransferDisc
 
             foreach (var imei in remainingImeis)
             {
-                imei.MarkShortage(transfer.ToBranchId);
+                imei.MarkShortage(currentBranchId);
                 _db.Set<InventoryImei>().Update(imei);
             }
         }

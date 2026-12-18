@@ -294,6 +294,8 @@ public class ReceiveTransferHandler : IRequestHandler<ReceiveTransferCommand, Re
 
         foreach (var rawCode in codes)
         {
+            if (string.IsNullOrWhiteSpace(rawCode))
+                throw new DomainValidationException("invalid_imei", "IMEI code cannot be null or empty.");
             var code = rawCode.Trim();
             if (!seenImeis.Add(code))
                 throw new DomainValidationException("duplicate_imei_in_receipt",

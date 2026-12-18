@@ -329,6 +329,23 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             return new ImportResultDto(false, new(), "invalid_backup_reference: Warranty registration references a record outside the restored tenant.");
         }
 
+        if (transferReceiptDtos.Any(r =>
+                !snapshotIds.Transfers.Contains(r.TransferId)
+                || !importedBranchIds.Contains(r.BranchId)))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Transfer receipt references a record outside the restored tenant.");
+        }
+
+        if (transferDiscrepancyDtos.Any(d =>
+                !snapshotIds.Transfers.Contains(d.TransferId)
+                || !importedBranchIds.Contains(d.FromBranchId)
+                || !importedBranchIds.Contains(d.ToBranchId)
+                || !snapshotIds.Products.Contains(d.ProductId)
+                || (d.TransferReceiptId.HasValue && !snapshotIds.TransferReceipts.Contains(d.TransferReceiptId.Value))))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Transfer discrepancy references a record outside the restored tenant.");
+        }
+
         if ((request.Backup.LocationTypes is not null && branchDtos.Any(b => b.LocationTypeId.HasValue && !importedLocationTypeIds.Contains(b.LocationTypeId.Value)))
             || settingDtos.Any(s => s.BranchId.HasValue && !importedBranchIds.Contains(s.BranchId.Value))
             || rolePermissionDtos.Any(rp => !importedRoleIds.Contains(rp.RoleId))
@@ -686,6 +703,16 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         // InventoryTransfers (preserves pending in-transit transfers & received history across restore)
         if (transferDtos.Count > 0)
         {
+            var isLegacyTransferBackup = request.Backup.InventoryTransferReceipts is null;
+            var legacyTransferCosts = isLegacyTransferBackup
+                ? movementDtos
+                    .Where(m => string.Equals(m.MovementType, MovementType.TransferOut, StringComparison.OrdinalIgnoreCase)
+                             && string.Equals(m.RefType, "Transfer", StringComparison.OrdinalIgnoreCase)
+                             && m.UnitCost > 0m)
+                    .GroupBy(m => m.RefId, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First().UnitCost, StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+
             var transferEntities = transferDtos.Select(t =>
             {
                 var receivedQty = t.ReceivedQty;
@@ -694,11 +721,16 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 {
                     receivedQty = t.Qty;
                 }
+                var unitCost = t.UnitCost;
+                if (unitCost == 0m && legacyTransferCosts.TryGetValue(t.Id.ToString(), out var recoveredCost))
+                {
+                    unitCost = recoveredCost;
+                }
                 return InventoryTransfer.Rehydrate(
                     t.Id, t.TenantId, t.FromBranchId, t.ToBranchId, t.ProductId,
                     t.Qty, t.Status, t.ImeiIds, t.CreatedBy, t.CreatedAt, t.ReceivedBy, t.ReceivedAt,
                     t.DeviceId, t.OperationId, t.ReceivedDeviceId, t.ReceivedOperationId,
-                    t.ProductVariantId, t.UnitCost, receivedQty, t.DamagedQty, t.ShortQty,
+                    t.ProductVariantId, unitCost, receivedQty, t.DamagedQty, t.ShortQty,
                     t.DispatchedBy, t.DispatchedAt, t.ClosedBy, t.ClosedAt, t.CloseReason);
             }).ToList();
             await _db.Set<InventoryTransfer>().AddRangeAsync(transferEntities, ct);
