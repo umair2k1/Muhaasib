@@ -238,52 +238,71 @@ public class ReceiveTransferHandler : IRequestHandler<ReceiveTransferCommand, Re
         var targetIds = transfer.ImeiIds.ToList();
         var imeis = await _db.Set<InventoryImei>()
             .IgnoreQueryFilters()
-            .Where(i => i.TenantId == _scope.TenantId && targetIds.Contains(i.Id) && i.Status == ImeiStatus.InTransit)
+            .Where(i => i.TenantId == _scope.TenantId
+                     && i.BranchId == transfer.FromBranchId
+                     && targetIds.Contains(i.Id)
+                     && i.Status == ImeiStatus.InTransit)
             .ToListAsync(ct);
 
         var hasExplicitImeis = (request.ReceivedImeiStrings is { Count: > 0 })
             || (request.DamagedImeiStrings is { Count: > 0 })
             || (request.ShortImeiStrings is { Count: > 0 });
 
-        if (!hasExplicitImeis)
+        var isUnambiguousFullGoodReceipt = damagedQty == 0
+            && shortQty == 0
+            && transfer.RemainingInTransitQty == 0
+            && transfer.DamagedQty == 0
+            && transfer.ShortQty == 0
+            && !hasExplicitImeis;
+
+        if (isUnambiguousFullGoodReceipt)
         {
-            if (damagedQty == 0 && shortQty == 0 && transfer.RemainingInTransitQty == 0)
+            foreach (var imei in imeis)
             {
-                foreach (var imei in imeis)
-                {
-                    imei.CompleteTransferIn(currentBranchId);
-                    _db.Set<InventoryImei>().Update(imei);
-                }
+                imei.CompleteTransferIn(currentBranchId);
+                _db.Set<InventoryImei>().Update(imei);
             }
             return;
         }
 
         var imeiByCode = imeis.ToDictionary(i => i.Imei, StringComparer.OrdinalIgnoreCase);
+        var seenImeis = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        if (request.ReceivedImeiStrings is { Count: > 0 })
-        {
-            if (request.ReceivedImeiStrings.Count != receivedQty)
-                throw new DomainValidationException("imei_count_mismatch", "Received IMEI count must match received quantity.");
-            foreach (var code in request.ReceivedImeiStrings)
-            {
-                if (!imeiByCode.TryGetValue(code.Trim(), out var imei))
-                    throw new DomainValidationException("imei_not_found", $"IMEI {code} is not in transit on this transfer.");
-                imei.CompleteTransferIn(currentBranchId);
-                _db.Set<InventoryImei>().Update(imei);
-            }
-        }
+        ApplyImeiOutcome(request.ReceivedImeiStrings, receivedQty, "received", imeiByCode, seenImeis,
+            imei => imei.CompleteTransferIn(currentBranchId));
+        ApplyImeiOutcome(request.DamagedImeiStrings, damagedQty, "damaged", imeiByCode, seenImeis,
+            imei => imei.MarkDamaged(currentBranchId));
+        ApplyImeiOutcome(request.ShortImeiStrings, shortQty, "short", imeiByCode, seenImeis,
+            imei => imei.MarkShortage(currentBranchId));
+    }
 
-        if (request.DamagedImeiStrings is { Count: > 0 })
+    private void ApplyImeiOutcome(
+        IReadOnlyList<string>? codes,
+        int expectedQty,
+        string outcomeLabel,
+        Dictionary<string, InventoryImei> imeiByCode,
+        HashSet<string> seenImeis,
+        Action<InventoryImei> transition)
+    {
+        var actualCount = codes?.Count ?? 0;
+        if (actualCount != expectedQty)
+            throw new DomainValidationException("imei_count_mismatch",
+                $"Serialized transfer requires {expectedQty} {outcomeLabel} IMEI(s), but {actualCount} were provided.");
+
+        if (codes is null || codes.Count == 0)
+            return;
+
+        foreach (var rawCode in codes)
         {
-            if (request.DamagedImeiStrings.Count != damagedQty)
-                throw new DomainValidationException("imei_count_mismatch", "Damaged IMEI count must match damaged quantity.");
-            foreach (var code in request.DamagedImeiStrings)
-            {
-                if (!imeiByCode.TryGetValue(code.Trim(), out var imei))
-                    throw new DomainValidationException("imei_not_found", $"IMEI {code} is not in transit on this transfer.");
-                imei.MarkDamaged(currentBranchId);
-                _db.Set<InventoryImei>().Update(imei);
-            }
+            var code = rawCode.Trim();
+            if (!seenImeis.Add(code))
+                throw new DomainValidationException("duplicate_imei_in_receipt",
+                    $"IMEI {code} was specified more than once in this receipt.");
+            if (!imeiByCode.TryGetValue(code, out var imei))
+                throw new DomainValidationException("imei_not_found",
+                    $"IMEI {code} is not in transit on this transfer.");
+            transition(imei);
+            _db.Set<InventoryImei>().Update(imei);
         }
     }
 }

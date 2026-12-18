@@ -29,5 +29,5 @@ public record ReceiveTransferCommand(
     public string RequiredPermission => "inventory:manage";
     public string? IdempotencyKey { get; init; }
     public string IdempotencyScope => $"inventory.transfer_receive:{TransferId}";
-    public bool IdempotencyRequired => false;
+    public bool IdempotencyRequired => ReceivedQty.HasValue || DamagedQty > 0 || ShortQty > 0 || CloseRemainderAsShortage;
 }

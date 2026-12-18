@@ -68,6 +68,24 @@ public class CloseTransferDiscrepancyHandler : IRequestHandler<CloseTransferDisc
             -shortQty,
             ct);
 
+        if (transfer.ImeiIds is { Length: > 0 })
+        {
+            var targetIds = transfer.ImeiIds.ToList();
+            var remainingImeis = await _db.Set<InventoryImei>()
+                .IgnoreQueryFilters()
+                .Where(i => i.TenantId == _scope.TenantId
+                         && i.BranchId == transfer.FromBranchId
+                         && targetIds.Contains(i.Id)
+                         && i.Status == ImeiStatus.InTransit)
+                .ToListAsync(ct);
+
+            foreach (var imei in remainingImeis)
+            {
+                imei.MarkShortage(transfer.ToBranchId);
+                _db.Set<InventoryImei>().Update(imei);
+            }
+        }
+
         var discrepancy = InventoryTransferDiscrepancy.Create(
             _scope.TenantId,
             transfer.Id,

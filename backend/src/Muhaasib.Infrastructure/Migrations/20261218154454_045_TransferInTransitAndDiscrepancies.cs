@@ -261,7 +261,26 @@ namespace Muhaasib.Infrastructure.Migrations
             migrationBuilder.Sql("ALTER TABLE public.inventory_transfers ADD CONSTRAINT ck_inventory_transfers_qtys CHECK (received_qty >= 0 AND damaged_qty >= 0 AND short_qty >= 0 AND (received_qty + damaged_qty + short_qty) <= qty);");
 
             migrationBuilder.Sql("ALTER TABLE public.inventory_imeis DROP CONSTRAINT IF EXISTS ck_inventory_imeis_status;");
-            migrationBuilder.Sql("ALTER TABLE public.inventory_imeis ADD CONSTRAINT ck_inventory_imeis_status CHECK (status IN ('InStock','Sold','ReturnedToSupplier','InTransit','Damaged'));");
+            migrationBuilder.Sql("ALTER TABLE public.inventory_imeis ADD CONSTRAINT ck_inventory_imeis_status CHECK (status IN ('InStock','Sold','ReturnedToSupplier','InTransit','Damaged','Shortage'));");
+
+            migrationBuilder.Sql(@"
+                UPDATE public.inventory_transfers
+                SET received_qty = qty
+                WHERE status = 'Received' AND received_qty = 0;
+
+                UPDATE public.branch_inventory bi
+                SET in_transit_qty = bi.in_transit_qty + agg.total_qty
+                FROM (
+                    SELECT tenant_id, from_branch_id, product_id, product_variant_id, SUM(qty) AS total_qty
+                    FROM public.inventory_transfers
+                    WHERE status = 'Pending'
+                    GROUP BY tenant_id, from_branch_id, product_id, product_variant_id
+                ) agg
+                WHERE bi.tenant_id = agg.tenant_id
+                  AND bi.branch_id = agg.from_branch_id
+                  AND bi.product_id = agg.product_id
+                  AND bi.product_variant_id IS NOT DISTINCT FROM agg.product_variant_id;
+            ");
 
             migrationBuilder.Sql("ALTER TABLE public.inventory_transfer_receipts ADD CONSTRAINT ck_transfer_receipts_qtys CHECK (received_qty >= 0 AND damaged_qty >= 0 AND short_qty >= 0 AND (received_qty + damaged_qty + short_qty) > 0);");
             migrationBuilder.Sql(@"
@@ -328,6 +347,7 @@ namespace Muhaasib.Infrastructure.Migrations
             ");
 
             migrationBuilder.Sql(@"
+                REVOKE ALL ON FUNCTION public.release_branch_in_transit_stock(uuid, uuid, uuid, uuid, integer) FROM PUBLIC;
                 DO $$
                 BEGIN
                     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'storeos_app') THEN

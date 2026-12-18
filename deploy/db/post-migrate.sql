@@ -102,6 +102,7 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION public.release_branch_in_transit_stock(uuid, uuid, uuid, uuid, integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.release_branch_in_transit_stock(uuid, uuid, uuid, uuid, integer) TO storeos_app;
 
 CREATE SCHEMA IF NOT EXISTS hangfire;

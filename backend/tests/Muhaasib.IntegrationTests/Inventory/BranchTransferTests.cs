@@ -426,6 +426,7 @@ public class BranchTransferTests : IAsyncLifetime
         var reqPartial = new HttpRequestMessage(HttpMethod.Post, $"/api/inventory/transfers/{transferId}/receive");
         reqPartial.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenB);
         reqPartial.Headers.Add(BranchContextMiddleware.HeaderName, _branchBId.ToString());
+        reqPartial.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
         reqPartial.Content = JsonContent.Create(new
         {
             receivedQty = 4,

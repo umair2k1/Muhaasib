@@ -169,10 +169,16 @@ public class InventoryTransfer
         };
     }
 
-    public void Dispatch(Guid dispatchedBy, DateTimeOffset? dispatchedAt = null)
+    public void Dispatch(Guid dispatchedBy, DateTimeOffset? dispatchedAt = null, decimal? unitCost = null)
     {
         if (Status != TransferStatus.Draft)
             throw new DomainValidationException("transfer_not_draft", "Only draft transfers can be dispatched.");
+        if (unitCost.HasValue)
+        {
+            if (unitCost.Value < 0m)
+                throw new DomainValidationException("invalid_cost", "Transfer unit cost cannot be negative.");
+            UnitCost = Common.Money.Round2(unitCost.Value);
+        }
 
         Status = TransferStatus.Pending;
         DispatchedBy = dispatchedBy;
@@ -197,7 +203,7 @@ public class InventoryTransfer
         if (receivedQty < 0 || damagedQty < 0 || shortQty < 0)
             throw new DomainValidationException("invalid_quantity", "Receipt quantities cannot be negative.");
 
-        var totalProcessed = receivedQty + damagedQty + shortQty;
+        long totalProcessed = (long)receivedQty + damagedQty + shortQty;
         if (totalProcessed <= 0)
             throw new DomainValidationException("invalid_quantity", "At least one receipt, damage, or shortage quantity must be positive.");
 

@@ -58,6 +58,7 @@ public class TransferOutHandler : IRequestHandler<TransferOutCommand, Guid>
                 $"Destination location '{toCaps.Branch.Name}' ({toCaps.Branch.LocationType}) is not configured to hold inventory.");
 
         var imeiIds = new List<Guid>();
+        var seenImeiIds = new HashSet<Guid>();
         if (request.ImeiStrings is { Count: > 0 })
         {
             foreach (var imeiStr in request.ImeiStrings)
@@ -70,6 +71,11 @@ public class TransferOutHandler : IRequestHandler<TransferOutCommand, Guid>
                 if (imeiRow is null)
                 {
                     throw new DomainValidationException("imei_not_found", $"IMEI {imeiStr} was not found at the source branch.");
+                }
+
+                if (!seenImeiIds.Add(imeiRow.Id))
+                {
+                    throw new DomainValidationException("duplicate_imei_in_transfer", $"Duplicate IMEI {imeiStr} in transfer request.");
                 }
 
                 if (imeiRow.Status != ImeiStatus.InStock)

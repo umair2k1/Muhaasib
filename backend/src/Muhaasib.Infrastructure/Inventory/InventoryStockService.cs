@@ -311,7 +311,7 @@ public class InventoryStockService : IInventoryStockService
                 .IgnoreQueryFilters()
                 .AsNoTracking()
                 .Where(bi => bi.TenantId == _scope.TenantId && bi.ProductId == productId && bi.ProductVariantId == productVariantId)
-                .Select(bi => new { bi.StockQty, bi.CostPrice })
+                .Select(bi => new { bi.StockQty, bi.DamagedQty, bi.CostPrice })
                 .ToListAsync(ct);
 
             var inTransitQty = await _db.Set<InventoryTransfer>()
@@ -323,8 +323,8 @@ public class InventoryStockService : IInventoryStockService
                     && (t.Status == TransferStatus.Pending || t.Status == TransferStatus.PartiallyReceived))
                 .SumAsync(t => (int?)(t.Qty - t.ReceivedQty - t.DamagedQty - t.ShortQty), ct) ?? 0;
 
-            var existingQty = existingBranchRows.Sum(r => r.StockQty) + inTransitQty;
-            var existingValue = existingBranchRows.Sum(r => r.StockQty * r.CostPrice);
+            var existingQty = existingBranchRows.Sum(r => r.StockQty + r.DamagedQty) + inTransitQty;
+            var existingValue = existingBranchRows.Sum(r => (r.StockQty + r.DamagedQty) * r.CostPrice);
             var existingAvg = existingQty > 0 ? Money.Round2(existingValue / existingQty) : 0m;
 
             pool = InventoryCostPool.Create(_scope.TenantId, productId, productVariantId, existingAvg, existingQty, now);

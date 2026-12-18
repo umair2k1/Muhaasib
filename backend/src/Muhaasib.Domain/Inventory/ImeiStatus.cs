@@ -7,5 +7,6 @@ public static class ImeiStatus
     public const string ReturnedToSupplier = "ReturnedToSupplier";
     public const string InTransit = "InTransit";
     public const string Damaged = "Damaged";
-    public static readonly IReadOnlyList<string> All = new[] { InStock, Sold, ReturnedToSupplier, InTransit, Damaged };
+    public const string Shortage = "Shortage";
+    public static readonly IReadOnlyList<string> All = new[] { InStock, Sold, ReturnedToSupplier, InTransit, Damaged, Shortage };
 }

@@ -72,7 +72,10 @@ public class DispatchTransferHandler : IRequestHandler<DispatchTransferCommand>
             }
         }
 
-        transfer.Dispatch(_scope.UserId, _clock.UtcNow);
+        var pooledCost = await _stockService.GetPooledAverageCostAsync(
+            transfer.ProductId, transfer.ProductVariantId, ct, transfer.FromBranchId);
+
+        transfer.Dispatch(_scope.UserId, _clock.UtcNow, pooledCost);
 
         await _stockService.DispatchTransferStockAsync(
             transfer.FromBranchId,

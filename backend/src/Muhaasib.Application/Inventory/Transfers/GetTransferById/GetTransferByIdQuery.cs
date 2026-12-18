@@ -50,7 +50,7 @@ public record InventoryTransferDetailDto(
     IReadOnlyList<TransferDiscrepancyDto> Discrepancies);
 
 public record GetTransferByIdQuery(Guid TransferId)
-    : IRequest<InventoryTransferDetailDto>, IRequiresPermission, IReadOnlyRequest
+    : IRequest<InventoryTransferDetailDto>, IRequiresPermission, IRepeatableReadRequest
 {
     public string RequiredPermission => "inventory:manage";
 }
