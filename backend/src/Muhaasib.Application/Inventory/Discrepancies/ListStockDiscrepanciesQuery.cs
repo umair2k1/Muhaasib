@@ -57,12 +57,18 @@ public class ListStockDiscrepanciesHandler
         var totalCount = await query.CountAsync(ct);
         var page = request.Page < 1 ? 1 : request.Page;
         var pageSize = request.PageSize < 1 ? 20 : Math.Min(request.PageSize, 200);
+        var offset = ((long)page - 1) * pageSize;
+
+        if (offset >= totalCount || offset > int.MaxValue)
+        {
+            return new PagedResult<PendingStockDiscrepancyDto>(Array.Empty<PendingStockDiscrepancyDto>(), totalCount, page, pageSize);
+        }
 
         var items = await query
             .OrderByDescending(x => x.Discrepancy.Status == StockDiscrepancyStatus.Pending)
             .ThenByDescending(x => x.Discrepancy.CreatedAt)
             .ThenBy(x => x.Discrepancy.Id)
-            .Skip((page - 1) * pageSize)
+            .Skip((int)offset)
             .Take(pageSize)
             .Select(x => new PendingStockDiscrepancyDto(
                 x.Discrepancy.Id,

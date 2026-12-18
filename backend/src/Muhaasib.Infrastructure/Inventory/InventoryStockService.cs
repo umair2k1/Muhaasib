@@ -129,7 +129,7 @@ public class InventoryStockService : IInventoryStockService
 
         var candidate = await LockInventoryRowForDeductionAsync(branchId, productId, productVariantId, allowProductLevelFallback, ct);
 
-        Guid? effectiveVariantId = candidate?.ProductVariantId ?? productVariantId;
+        Guid? effectiveVariantId = candidate is null ? productVariantId : candidate.ProductVariantId;
         var availableBefore = candidate?.StockQty ?? 0;
         var costPrice = candidate?.CostPrice ?? 0m;
         var deductedQty = Math.Min(qty, Math.Max(0, availableBefore));
@@ -234,12 +234,15 @@ public class InventoryStockService : IInventoryStockService
     }
 
     public async Task IncreaseStockAsync(Guid branchId, Guid productId, int qty, decimal? newCostPrice,
-        string movementType, string refType, string refId, CancellationToken ct, Guid? productVariantId = null)
+        string movementType, string refType, string refId, CancellationToken ct, Guid? productVariantId = null,
+        bool applyCostOnlyIfNewRow = false)
     {
         if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
 
         var row = await FindOrCreateBranchInventoryAsync(branchId, productId, productVariantId, ct);
-        row.IncreaseStock(qty, newCostPrice);
+        var isNewRow = _db.Entry(row).State == EntityState.Added;
+        var effectiveCost = applyCostOnlyIfNewRow && !isNewRow ? null : newCostPrice;
+        row.IncreaseStock(qty, effectiveCost);
 
         if (!string.Equals(movementType, MovementType.Purchase, StringComparison.Ordinal)
             && !string.Equals(movementType, MovementType.TransferIn, StringComparison.Ordinal))

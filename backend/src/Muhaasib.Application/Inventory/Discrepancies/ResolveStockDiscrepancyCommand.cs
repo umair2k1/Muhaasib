@@ -103,12 +103,13 @@ public class ResolveStockDiscrepancyHandler
                 discrepancy.BranchId,
                 discrepancy.ProductId,
                 request.AdjustmentQty!.Value,
-                null,
+                discrepancy.UnitCost > 0m ? discrepancy.UnitCost : null,
                 MovementType.Adjustment,
                 "StockDiscrepancyResolution",
                 adjustmentRefId,
                 ct,
-                discrepancy.ProductVariantId);
+                discrepancy.ProductVariantId,
+                applyCostOnlyIfNewRow: true);
         }
 
         var now = _clock.UtcNow;

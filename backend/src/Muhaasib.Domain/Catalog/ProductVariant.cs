@@ -142,4 +142,37 @@ public class ProductVariant
 
         return dict;
     }
+
+    public static ProductVariant Rehydrate(
+        Guid id,
+        Guid tenantId,
+        Guid productId,
+        string sku,
+        string name,
+        decimal sellPrice,
+        decimal purchasePrice,
+        IReadOnlyDictionary<string, string>? attributeValues,
+        bool isDefault,
+        bool isActive,
+        DateTimeOffset createdAt,
+        decimal? wholesalePrice = null,
+        decimal? minimumSellingPrice = null)
+    {
+        return new ProductVariant
+        {
+            Id = id,
+            TenantId = tenantId,
+            ProductId = productId,
+            Sku = sku,
+            Name = name,
+            SellPrice = sellPrice,
+            WholesalePrice = wholesalePrice,
+            MinimumSellingPrice = minimumSellingPrice,
+            PurchasePrice = purchasePrice,
+            AttributeValues = CloneAttributes(attributeValues),
+            IsDefault = isDefault,
+            IsActive = isActive,
+            CreatedAt = createdAt
+        };
+    }
 }

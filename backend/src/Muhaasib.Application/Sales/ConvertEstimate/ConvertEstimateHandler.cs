@@ -127,6 +127,7 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
                 .ToDictionaryAsync(p => p.Id, ct)
             : new Dictionary<Guid, Muhaasib.Domain.Catalog.Product>();
 
+        var createdDiscrepancies = new List<CheckoutStockDiscrepancyDto>();
         foreach (var item in estimate.Items)
         {
             Muhaasib.Domain.Catalog.Product? product = null;
@@ -158,53 +159,60 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
             var soldImeiIds = new List<Guid>();
             if (item.ProductId.HasValue)
             {
-                if (!item.IsGift)
+                var deduction = await _stockService.DeductStockOrClampAsync(
+                    branchId, item.ProductId!.Value, item.Qty,
+                    MovementType.Sale, "Sale", newSale.Id.ToString(), ct,
+                    item.ProductVariantId, allowProductLevelFallback: true);
+
+                if (deduction.ShortageQty > 0)
                 {
-                    var deduction = await _stockService.DeductStockOrClampAsync(
-                        branchId, item.ProductId!.Value, item.Qty,
-                        MovementType.Sale, "Sale", newSale.Id.ToString(), ct,
-                        item.ProductVariantId, allowProductLevelFallback: true);
+                    var isOfflineSync = _clientContext?.IsOfflineSync == true;
+                    var discrepancy = PendingStockDiscrepancy.Create(
+                        _scope.TenantId,
+                        branchId,
+                        newSale.Id,
+                        newItem.Id,
+                        invoiceNumber,
+                        item.ProductId.Value,
+                        item.ProductVariantId,
+                        item.Qty,
+                        deduction.AvailableQtyBefore,
+                        deduction.UnitCost,
+                        isOfflineSync,
+                        _scope.UserId,
+                        now,
+                        deviceId,
+                        operationId);
 
-                    if (deduction.ShortageQty > 0)
-                    {
-                        var isOfflineSync = _clientContext?.IsOfflineSync == true;
-                        var discrepancy = PendingStockDiscrepancy.Create(
-                            _scope.TenantId,
-                            branchId,
-                            newSale.Id,
-                            newItem.Id,
+                    await _db.Set<PendingStockDiscrepancy>().AddAsync(discrepancy, ct);
+                    createdDiscrepancies.Add(new CheckoutStockDiscrepancyDto(
+                        discrepancy.Id,
+                        discrepancy.SaleItemId,
+                        discrepancy.ProductId,
+                        discrepancy.ProductVariantId,
+                        discrepancy.RequestedQty,
+                        discrepancy.AvailableQtyBeforeSale,
+                        discrepancy.ShortageQty,
+                        discrepancy.IsOfflineSync));
+
+                    await _audit.WriteAsync(
+                        branchId,
+                        "inventory.stock_discrepancy.created",
+                        "PendingStockDiscrepancy",
+                        discrepancy.Id.ToString(),
+                        new
+                        {
+                            saleId = newSale.Id,
+                            saleItemId = newItem.Id,
                             invoiceNumber,
-                            item.ProductId.Value,
-                            item.ProductVariantId,
-                            item.Qty,
-                            deduction.AvailableQtyBefore,
-                            deduction.UnitCost,
-                            isOfflineSync,
-                            _scope.UserId,
-                            now,
-                            deviceId,
-                            operationId);
-
-                        await _db.Set<PendingStockDiscrepancy>().AddAsync(discrepancy, ct);
-                        await _audit.WriteAsync(
-                            branchId,
-                            "inventory.stock_discrepancy.created",
-                            "PendingStockDiscrepancy",
-                            discrepancy.Id.ToString(),
-                            new
-                            {
-                                saleId = newSale.Id,
-                                saleItemId = newItem.Id,
-                                invoiceNumber,
-                                productId = item.ProductId.Value,
-                                productVariantId = item.ProductVariantId,
-                                requestedQty = item.Qty,
-                                availableQtyBeforeSale = deduction.AvailableQtyBefore,
-                                shortageQty = deduction.ShortageQty,
-                                isOfflineSync
-                            },
-                            ct);
-                    }
+                            productId = item.ProductId.Value,
+                            productVariantId = item.ProductVariantId,
+                            requestedQty = item.Qty,
+                            availableQtyBeforeSale = deduction.AvailableQtyBefore,
+                            shortageQty = deduction.ShortageQty,
+                            isOfflineSync
+                        },
+                        ct);
                 }
 
                 foreach (var serial in itemSerials)
@@ -286,7 +294,9 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
 
         return new ConvertEstimateResult(
             newSale.Id, invoiceNumber, estimate.GrandTotal, totalPaid,
-            Math.Max(0, estimate.GrandTotal - totalPaid));
+            Math.Max(0, estimate.GrandTotal - totalPaid),
+            HasStockDiscrepancies: createdDiscrepancies.Count > 0,
+            PendingStockDiscrepancies: createdDiscrepancies);
     }
 
     private static string[] ParseEstimateSerials(string? imei) =>

@@ -9396,6 +9396,11 @@
             "type": "array",
             "nullable": true,
             "items": {}
+          },
+          "productVariants": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
           }
         }
       },

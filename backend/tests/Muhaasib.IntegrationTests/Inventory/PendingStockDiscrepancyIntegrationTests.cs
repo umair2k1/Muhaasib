@@ -350,4 +350,90 @@ public class PendingStockDiscrepancyIntegrationTests : IAsyncLifetime
         dailyAfter!.PendingStockDiscrepancyCount.Should().Be(1);
         dailyAfter.PendingStockDiscrepancies!.Single().DiscrepancyId.Should().Be(discId3);
     }
+
+    [Fact]
+    public async Task VoidingZeroStockSale_DoesNotCreatePhantomStock_AndOverflowPageReturnsEmpty_AndResolutionSeedsNewRowCost()
+    {
+        // 1. Pagination overflow returns empty page (never wraps to page 1)
+        var overflowRes = await _client.SendAsync(CreateAuthedRequest(
+            HttpMethod.Get,
+            "/api/inventory/discrepancies?page=214748366&pageSize=20",
+            _ownerToken));
+        overflowRes.StatusCode.Should().Be(HttpStatusCode.OK);
+        var overflowPage = await overflowRes.Content.ReadFromJsonAsync<PagedResult<PendingStockDiscrepancyDto>>();
+        overflowPage!.Items.Should().BeEmpty();
+
+        // 2. Zero-stock sale followed by Void must leave stock at 0 (never invent stock!)
+        var saleRes = await _client.SendAsync(CreateAuthedRequest(
+            HttpMethod.Post,
+            "/api/pos/checkout",
+            _workerToken,
+            new CheckoutCommand(
+                Lines: new[] { new CheckoutCartLine(_zeroStockProductId, 2, null, false, null) },
+                CustomerId: null,
+                WalkInCustomerName: "Void Zero Buyer",
+                InvoiceDiscount: 0m,
+                InvoiceType: InvoiceType.TaxInvoice,
+                Payments: new[] { new CheckoutPayment(PaymentMode.Cash, 600m) },
+                Description: "Zero stock to void"),
+            idempotent: true));
+        saleRes.StatusCode.Should().Be(HttpStatusCode.Created);
+        var sale = await saleRes.Content.ReadFromJsonAsync<CheckoutResult>();
+
+        var voidRes = await _client.SendAsync(CreateAuthedRequest(
+            HttpMethod.Post,
+            $"/api/sales/{sale!.SaleId}/void",
+            _ownerToken,
+            new { reason = "Entered in error" },
+            idempotent: true));
+        voidRes.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+        await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
+        {
+            var invAfterVoid = await db.BranchInventories.IgnoreQueryFilters()
+                .FirstAsync(bi => bi.BranchId == _branchId && bi.ProductId == _zeroStockProductId);
+            invAfterVoid.StockQty.Should().Be(0);
+
+            // Seed a non-zero pooled cost for _noInventoryRowProductId
+            db.InventoryCostPools.Add(InventoryCostPool.Create(_tenantId, _noInventoryRowProductId, null, 85m, 0, TimeProvider.System.GetUtcNow()));
+            await db.SaveChangesAsync();
+        }
+
+        // 3. Sale on branch with NO inventory row captures pooled cost (85.00), and resolving creates row with that cost basis
+        var noRowSaleRes = await _client.SendAsync(CreateAuthedRequest(
+            HttpMethod.Post,
+            "/api/pos/checkout",
+            _workerToken,
+            new CheckoutCommand(
+                Lines: new[] { new CheckoutCartLine(_noInventoryRowProductId, 1, null, false, null) },
+                CustomerId: null,
+                WalkInCustomerName: "Cost Seed Buyer",
+                InvoiceDiscount: 0m,
+                InvoiceType: InvoiceType.TaxInvoice,
+                Payments: new[] { new CheckoutPayment(PaymentMode.Cash, 200m) },
+                Description: "No row with pooled cost"),
+            idempotent: true));
+        noRowSaleRes.StatusCode.Should().Be(HttpStatusCode.Created);
+        var noRowSale = await noRowSaleRes.Content.ReadFromJsonAsync<CheckoutResult>();
+        var discId = noRowSale!.PendingStockDiscrepancies!.Single().DiscrepancyId;
+
+        var resolveRes = await _client.SendAsync(CreateAuthedRequest(
+            HttpMethod.Post,
+            $"/api/inventory/discrepancies/{discId}/resolve",
+            _ownerToken,
+            new { resolutionType = StockDiscrepancyResolutionType.StockAdjustment, notes = "Verified stock arrival", adjustmentQty = 1 },
+            idempotent: true));
+        resolveRes.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
+        {
+            var seededInv = await db.BranchInventories.IgnoreQueryFilters()
+                .FirstAsync(bi => bi.BranchId == _branchId && bi.ProductId == _noInventoryRowProductId);
+            seededInv.StockQty.Should().Be(1);
+            seededInv.CostPrice.Should().Be(85m);
+        }
+    }
 }

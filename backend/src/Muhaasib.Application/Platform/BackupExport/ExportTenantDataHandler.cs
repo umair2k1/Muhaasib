@@ -439,6 +439,16 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             ))
             .ToArrayAsync(ct);
 
+        var productVariants = await _db.Set<ProductVariant>().IgnoreQueryFilters()
+            .Where(v => v.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(v => new BackupProductVariantDto(
+                v.Id, v.TenantId, v.ProductId, v.Sku, v.Name, v.SellPrice, v.PurchasePrice,
+                v.AttributeValues, v.IsDefault, v.IsActive, v.CreatedAt,
+                v.WholesalePrice, v.MinimumSellingPrice
+            ))
+            .ToArrayAsync(ct);
+
         var exportedAt = _clock.UtcNow;
         var dto = new TenantBackupDto(
             "2.0",
@@ -484,7 +494,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             inventoryTransferDiscrepancies.Cast<object>().ToArray(),
             stockCountSessions.Cast<object>().ToArray(),
             stockCountLines.Cast<object>().ToArray(),
-            pendingStockDiscrepancies.Cast<object>().ToArray()
+            pendingStockDiscrepancies.Cast<object>().ToArray(),
+            productVariants.Cast<object>().ToArray()
         );
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions

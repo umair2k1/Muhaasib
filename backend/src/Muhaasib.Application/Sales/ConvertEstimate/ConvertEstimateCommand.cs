@@ -19,4 +19,6 @@ public record ConvertEstimateResult(
     string InvoiceNumber,
     decimal GrandTotal,
     decimal AmountPaid,
-    decimal Balance);
+    decimal Balance,
+    bool HasStockDiscrepancies = false,
+    IReadOnlyList<Checkout.CheckoutStockDiscrepancyDto>? PendingStockDiscrepancies = null);

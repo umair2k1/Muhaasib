@@ -205,6 +205,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         var userBranchDtos = DeserializeTable<BackupUserBranchDto>(request.Backup.UserBranches);
         var userRoleDtos = DeserializeTable<BackupUserRoleAssignmentDto>(request.Backup.UserRoleAssignments);
         var productDtos = DeserializeTable<BackupProductDto>(request.Backup.Products);
+        var productVariantDtos = DeserializeTable<BackupProductVariantDto>(request.Backup.ProductVariants);
         var branchInvDtos = DeserializeTable<BackupBranchInventoryDto>(request.Backup.BranchInventories);
         var supplierDtos = DeserializeTable<BackupSupplierDto>(request.Backup.Suppliers);
         var importBatchDtos = DeserializeTable<BackupImportBatchDto>(request.Backup.ImportBatches);
@@ -240,6 +241,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             || HasForeignTenant(roleDtos, x => x.TenantId)
             || HasForeignTenant(userDtos, x => x.TenantId)
             || HasForeignTenant(productDtos, x => x.TenantId)
+            || HasForeignTenant(productVariantDtos, x => x.TenantId)
             || HasForeignTenant(branchInvDtos, x => x.TenantId)
             || HasForeignTenant(supplierDtos, x => x.TenantId)
             || HasForeignTenant(importBatchDtos, x => x.TenantId)
@@ -315,7 +317,10 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 .Select(s => s.Id).ToHashSet(),
             CancelledStockCountSessions: stockCountSessionDtos
                 .Where(s => string.Equals(s.Status, StockCountStatus.Cancelled, StringComparison.OrdinalIgnoreCase))
-                .Select(s => s.Id).ToHashSet());
+                .Select(s => s.Id).ToHashSet(),
+            ResolvedPendingStockDiscrepancies: pendingDiscrepancyDtos
+                .Where(d => string.Equals(d.Status, StockDiscrepancyStatus.Resolved, StringComparison.OrdinalIgnoreCase))
+                .Select(d => d.Id).ToHashSet());
 
         var idempotencyEntities = hasExplicitIdempotencyKeys
             ? rawIdempotencyEntities
@@ -331,6 +336,12 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         var importedSaleItemIds = saleItemDtos.Select(si => si.Id).ToHashSet();
         var importedCustomerIds = customerDtos.Select(c => c.Id).ToHashSet();
         var importedImeiIds = imeiDtos.Select(i => i.Id).ToHashSet();
+        var importedVariantIds = productVariantDtos.Select(v => v.Id).ToHashSet();
+
+        if (productVariantDtos.Any(v => !snapshotIds.Products.Contains(v.ProductId)))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Product variant references a product outside the restored tenant.");
+        }
 
         if (warrantyRegDtos.Any(w =>
                 !importedBranchIds.Contains(w.BranchId)
@@ -347,7 +358,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 !importedBranchIds.Contains(d.BranchId)
                 || !snapshotIds.Sales.Contains(d.SaleId)
                 || !importedSaleItemIds.Contains(d.SaleItemId)
-                || !snapshotIds.Products.Contains(d.ProductId)))
+                || !snapshotIds.Products.Contains(d.ProductId)
+                || (d.ProductVariantId.HasValue && !importedVariantIds.Contains(d.ProductVariantId.Value))))
         {
             return new ImportResultDto(false, new(), "invalid_backup_reference: Pending stock discrepancy references a record outside the restored tenant.");
         }
@@ -661,6 +673,18 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             )).ToList();
             await _db.Set<Product>().AddRangeAsync(productEntities, ct);
             counts["products"] = productEntities.Count;
+        }
+
+        // ProductVariants (must precede BranchInventory, StockCountLines, and PendingStockDiscrepancies)
+        if (productVariantDtos.Count > 0)
+        {
+            var variantEntities = productVariantDtos.Select(v => ProductVariant.Rehydrate(
+                v.Id, v.TenantId, v.ProductId, v.Sku, v.Name, v.SellPrice, v.PurchasePrice,
+                v.AttributeValues, v.IsDefault, v.IsActive, v.CreatedAt,
+                v.WholesalePrice, v.MinimumSellingPrice
+            )).ToList();
+            await _db.Set<ProductVariant>().AddRangeAsync(variantEntities, ct);
+            counts["product_variants"] = variantEntities.Count;
         }
 
         // BranchInventory (reconstruct in-transit stock for legacy backups that predate InTransitQty)
@@ -1154,7 +1178,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         Dictionary<Guid, TenantEncryptionKey> EncryptionKeysById,
         HashSet<Guid> StockCountSessions,
         HashSet<Guid> ReconciledStockCountSessions,
-        HashSet<Guid> CancelledStockCountSessions);
+        HashSet<Guid> CancelledStockCountSessions,
+        HashSet<Guid> ResolvedPendingStockDiscrepancies);
 
     private static bool TryParseMovementEffectIds(string? effectRef, out List<long> movementIds)
     {
@@ -1217,6 +1242,9 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
 
             if (TryExtractSuffixGuid(endpoint, "inventory.counts.cancel:", out var scCanId))
                 return ids.CancelledStockCountSessions.Contains(scCanId);
+
+            if (TryExtractSuffixGuid(endpoint, "inventory.discrepancies.resolve:", out var discResId))
+                return ids.ResolvedPendingStockDiscrepancies.Contains(discResId);
 
             if (TryExtractSuffixGuid(endpoint, "inventory.transfer_receive:", out var trRecvId))
             {
