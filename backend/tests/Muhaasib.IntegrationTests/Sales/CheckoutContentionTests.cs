@@ -124,6 +124,7 @@ public class CheckoutContentionTests : IAsyncLifetime
         cmd.CommandText = @"
             DELETE FROM customer_payments WHERE tenant_id = @t;
             DELETE FROM customer_ledger_entries WHERE tenant_id = @t;
+            DELETE FROM pending_stock_discrepancies WHERE tenant_id = @t;
             DELETE FROM sale_items WHERE tenant_id = @t;
             DELETE FROM sales WHERE tenant_id = @t;
             DELETE FROM idempotency_keys WHERE tenant_id = @t;
@@ -162,7 +163,7 @@ public class CheckoutContentionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task TwoParallelCheckouts_OfLastUnitOfProduct_ExactlyOne201AndOne422()
+    public async Task TwoParallelCheckouts_OfLastUnitOfProduct_Both201_OneCreatesPendingDiscrepancy_AndStockStaysZero()
     {
         var key1 = Guid.NewGuid().ToString();
         var key2 = Guid.NewGuid().ToString();
@@ -192,14 +193,17 @@ public class CheckoutContentionTests : IAsyncLifetime
         var req1 = CreateCheckoutRequest(key1, cmd1);
         var req2 = CreateCheckoutRequest(key2, cmd2);
 
-        var task1 = _client.SendAsync(req1);
-        var task2 = _client.SendAsync(req2);
+        var responses = await Task.WhenAll(_client.SendAsync(req1), _client.SendAsync(req2));
+        responses.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.Created);
 
-        var responses = await Task.WhenAll(task1, task2);
-        var statuses = responses.Select(r => r.StatusCode).ToList();
+        var results = new List<CheckoutResult>();
+        foreach (var response in responses)
+        {
+            results.Add((await response.Content.ReadFromJsonAsync<CheckoutResult>())!);
+        }
 
-        statuses.Should().Contain(HttpStatusCode.Created);
-        statuses.Should().Contain(HttpStatusCode.UnprocessableEntity);
+        results.Count(r => !r.HasStockDiscrepancies).Should().Be(1);
+        results.Count(r => r.HasStockDiscrepancies).Should().Be(1);
 
         var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
             .UseNpgsql(_fixture.OwnerConnectionString)
@@ -207,6 +211,12 @@ public class CheckoutContentionTests : IAsyncLifetime
         await using var db = new MuhaasibDbContext(options, new NullAccessScope());
         var inv = await db.BranchInventories.IgnoreQueryFilters().FirstAsync(bi => bi.ProductId == _lastUnitProductId && bi.BranchId == _branchId);
         inv.StockQty.Should().Be(0);
+
+        var discrepancy = await db.PendingStockDiscrepancies.IgnoreQueryFilters()
+            .SingleAsync(d => d.TenantId == _tenantId && d.ProductId == _lastUnitProductId);
+        discrepancy.AvailableQtyBeforeSale.Should().Be(0);
+        discrepancy.ShortageQty.Should().Be(1);
+        discrepancy.Status.Should().Be(Muhaasib.Domain.Inventory.StockDiscrepancyStatus.Pending);
     }
 
     [Fact]
