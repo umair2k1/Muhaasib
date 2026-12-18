@@ -148,6 +148,15 @@ public class InventoryImei
         Status = ImeiStatus.Damaged; BranchId = newBranchId;
     }
 
+    public void MarkDamagedFromStock(Guid? branchId = null)
+    {
+        if (Status != ImeiStatus.InStock)
+            throw new DomainValidationException("imei_not_available", $"IMEI {Imei} is not in stock (status: {Status}).");
+        Status = ImeiStatus.Damaged;
+        if (branchId.HasValue)
+            BranchId = branchId.Value;
+    }
+
     public void MarkShortage(Guid targetBranchId)
     {
         if (Status != ImeiStatus.InTransit)

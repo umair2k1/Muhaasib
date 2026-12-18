@@ -39,6 +39,32 @@ public class ReconcileStockCountHandler : IRequestHandler<ReconcileStockCountCom
         var now = _clock.UtcNow;
         session.Reconcile(_scope.UserId, now);
 
+        // Enforce observation boundary inside the SERIALIZABLE transaction:
+        // reject reconciliation if live stock changed after the snapshot was recorded,
+        // preventing concurrent sales/receipts from being double-counted.
+        var productIds = session.Lines.Select(l => l.ProductId).Distinct().ToList();
+        var liveRows = await _db.Set<BranchInventory>()
+            .AsNoTracking()
+            .Where(bi => bi.TenantId == _scope.TenantId
+                && bi.BranchId == session.BranchId
+                && productIds.Contains(bi.ProductId))
+            .Select(bi => new { bi.ProductId, bi.ProductVariantId, bi.StockQty, bi.CostPrice })
+            .ToListAsync(ct);
+        var liveLookup = liveRows.ToDictionary(bi => (bi.ProductId, bi.ProductVariantId));
+
+        foreach (var line in session.Lines)
+        {
+            var liveQty = liveLookup.TryGetValue((line.ProductId, line.ProductVariantId), out var row)
+                ? row.StockQty
+                : 0;
+            if (liveQty != line.SystemQty)
+            {
+                throw new DomainValidationException(
+                    "stock_count_stale",
+                    $"Live stock changed for product '{line.ProductId}' since count snapshot (snapshot: {line.SystemQty}, live: {liveQty}). Recount before reconciling.");
+            }
+        }
+
         var refId = session.Id.ToString();
         var adjustedLines = 0;
 
@@ -50,11 +76,18 @@ public class ReconcileStockCountHandler : IRequestHandler<ReconcileStockCountCom
 
             if (variance > 0)
             {
+                decimal? seedCost = null;
+                if (!liveLookup.TryGetValue((line.ProductId, line.ProductVariantId), out var existingRow)
+                    || existingRow.CostPrice <= 0m)
+                {
+                    seedCost = line.UnitCost > 0m ? line.UnitCost : null;
+                }
+
                 await _stockService.IncreaseStockAsync(
                     session.BranchId,
                     line.ProductId,
                     variance,
-                    null,
+                    seedCost,
                     MovementType.StockCountAdjustment,
                     "StockCount",
                     refId,

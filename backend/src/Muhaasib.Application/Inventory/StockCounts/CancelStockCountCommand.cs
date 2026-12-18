@@ -9,9 +9,12 @@ using Muhaasib.Domain.Inventory;
 namespace Muhaasib.Application.Inventory.StockCounts;
 
 public record CancelStockCountCommand(Guid SessionId, string Reason)
-    : IRequest<StockCountSessionDto>, IRequiresPermission, ISerializableRequest
+    : IRequest<StockCountSessionDto>, IRequiresPermission, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => "inventory:adjustments";
+    public string? IdempotencyKey { get; init; }
+    public string IdempotencyScope => $"inventory.counts.cancel:{SessionId}";
+    public bool IdempotencyRequired => true;
 }
 
 public class CancelStockCountValidator : AbstractValidator<CancelStockCountCommand>
@@ -22,7 +25,8 @@ public class CancelStockCountValidator : AbstractValidator<CancelStockCountComma
             .NotEmpty().WithMessage("Session ID is required.");
         RuleFor(x => x.Reason)
             .NotEmpty().WithMessage("Cancellation reason is required.")
-            .MaximumLength(500).WithMessage("Cancellation reason cannot exceed 500 characters.");
+            .MaximumLength(500).WithMessage("Cancellation reason cannot exceed 500 characters.")
+            .Must(r => r is null || !r.Contains('\0')).WithMessage("Cancellation reason cannot contain NUL characters.");
     }
 }
 

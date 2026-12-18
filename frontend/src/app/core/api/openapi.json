@@ -2267,6 +2267,16 @@
               "format": "guid"
             },
             "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 3
           }
         ],
         "requestBody": {
@@ -8082,6 +8092,13 @@
             "format": "guid",
             "nullable": true
           },
+          "serialNumbers": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "string"
+            }
+          },
           "requiredPermission": {
             "type": "string"
           },
@@ -8167,7 +8184,7 @@
           },
           "netVarianceQty": {
             "type": "integer",
-            "format": "int32"
+            "format": "int64"
           },
           "totalVarianceValue": {
             "type": "number",
@@ -8262,15 +8279,15 @@
           },
           "totalSurplusQty": {
             "type": "integer",
-            "format": "int32"
+            "format": "int64"
           },
           "totalShortageQty": {
             "type": "integer",
-            "format": "int32"
+            "format": "int64"
           },
           "netVarianceQty": {
             "type": "integer",
-            "format": "int32"
+            "format": "int64"
           },
           "totalVarianceValue": {
             "type": "number",

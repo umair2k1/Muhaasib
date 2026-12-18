@@ -142,8 +142,18 @@ public class InventoryController : ControllerBase
     public async Task<ActionResult<StockCountSessionDto>> CancelStockCount(
         Guid sessionId,
         [FromBody] CancelStockCountRequest request,
-        CancellationToken ct) =>
-        Ok(await _mediator.Send(new CancelStockCountCommand(sessionId, request.Reason), ct));
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        CancellationToken ct)
+    {
+        var command = new CancelStockCountCommand(sessionId, request.Reason)
+        {
+            IdempotencyKey = idempotencyKey
+        };
+        var result = await _mediator.Send(command, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
+        return Ok(result);
+    }
 }
 
 public record UpsertStockCountLinesRequest(IReadOnlyList<CreateStockCountLineInput> Lines);

@@ -174,8 +174,12 @@ public class InventoryOperationsIntegrationTests : IAsyncLifetime
         using var client = await AuthenticateAsync();
 
         // 1. Create count session snapshotting all branch items
-        var createResp = await client.PostAsJsonAsync("/api/inventory/counts",
-            new CreateStockCountCommand(Notes: "Year-end audit", SnapshotAllBranchItems: true));
+        using var createReq = new HttpRequestMessage(HttpMethod.Post, "/api/inventory/counts")
+        {
+            Content = JsonContent.Create(new CreateStockCountCommand(Notes: "Year-end audit", SnapshotAllBranchItems: true))
+        };
+        createReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var createResp = await client.SendAsync(createReq);
         createResp.StatusCode.Should().Be(HttpStatusCode.Created);
         var created = await createResp.Content.ReadFromJsonAsync<StockCountSessionDto>();
         created.Should().NotBeNull();
@@ -183,8 +187,9 @@ public class InventoryOperationsIntegrationTests : IAsyncLifetime
         created.Lines.Should().HaveCount(3);
 
         // 2. Enter counted quantities: A shortage (-2: 10->8), B surplus (+3: 8->11), C match (5->5)
-        var upsertResp = await client.PutAsJsonAsync($"/api/inventory/counts/{created.Id}/lines",
-            new
+        using var upsertReq = new HttpRequestMessage(HttpMethod.Put, $"/api/inventory/counts/{created.Id}/lines")
+        {
+            Content = JsonContent.Create(new
             {
                 Lines = new[]
                 {
@@ -192,7 +197,10 @@ public class InventoryOperationsIntegrationTests : IAsyncLifetime
                     new CreateStockCountLineInput(_productBId, null, 11, "3 found"),
                     new CreateStockCountLineInput(_productCId, null, 5, "Exact match")
                 }
-            });
+            })
+        };
+        upsertReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var upsertResp = await client.SendAsync(upsertReq);
         upsertResp.StatusCode.Should().Be(HttpStatusCode.OK);
         var updated = await upsertResp.Content.ReadFromJsonAsync<StockCountSessionDto>();
         updated!.Summary.TotalLines.Should().Be(3);
@@ -237,7 +245,9 @@ public class InventoryOperationsIntegrationTests : IAsyncLifetime
         countMovements.Single(m => m.ProductId == _productBId).QtyDelta.Should().Be(3);
 
         // 5. Re-reconciling with different key fails with 422 stock_count_not_draft
-        var secondResp = await client.PostAsync($"/api/inventory/counts/{created.Id}/reconcile", null);
+        using var secondReq = new HttpRequestMessage(HttpMethod.Post, $"/api/inventory/counts/{created.Id}/reconcile");
+        secondReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var secondResp = await client.SendAsync(secondReq);
         secondResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
     }
 
@@ -247,8 +257,12 @@ public class InventoryOperationsIntegrationTests : IAsyncLifetime
         using var client = await AuthenticateAsync();
 
         // 1. Move 3 units of product C (5 sellable) to damaged -> 2 sellable, 3 damaged
-        var moveResp = await client.PostAsJsonAsync("/api/inventory/damaged",
-            new RecordDamagedStockCommand(_productCId, 3, "Water damage", DamagedStockAction.MoveFromSellable));
+        using var moveReq = new HttpRequestMessage(HttpMethod.Post, "/api/inventory/damaged")
+        {
+            Content = JsonContent.Create(new RecordDamagedStockCommand(_productCId, 3, "Water damage", DamagedStockAction.MoveFromSellable))
+        };
+        moveReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var moveResp = await client.SendAsync(moveReq);
         moveResp.StatusCode.Should().Be(HttpStatusCode.OK);
         var moveResult = await moveResp.Content.ReadFromJsonAsync<RecordDamagedStockResult>();
         moveResult!.NewStockQty.Should().Be(2);
@@ -319,8 +333,12 @@ public class InventoryOperationsIntegrationTests : IAsyncLifetime
         refundMovement!.QtyDelta.Should().Be(1);
 
         // 5. Write-off 5 damaged when only 4 exist must fail
-        var overWriteOff = await client.PostAsJsonAsync("/api/inventory/damaged",
-            new RecordDamagedStockCommand(_productCId, -5, "Scrap", DamagedStockAction.AdjustDamaged));
+        using var writeOffReq = new HttpRequestMessage(HttpMethod.Post, "/api/inventory/damaged")
+        {
+            Content = JsonContent.Create(new RecordDamagedStockCommand(_productCId, -5, "Scrap", DamagedStockAction.AdjustDamaged))
+        };
+        writeOffReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var overWriteOff = await client.SendAsync(writeOffReq);
         overWriteOff.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
     }
 
@@ -330,8 +348,12 @@ public class InventoryOperationsIntegrationTests : IAsyncLifetime
         using var client = await AuthenticateAsync();
 
         // Raise threshold for product C (5 units in stock) to 6 -> triggers LowStock alert
-        var thresholdResp = await client.PutAsJsonAsync("/api/inventory/low-stock-threshold",
-            new UpdateLowStockThresholdCommand(_productCId, 6));
+        using var thresholdReq = new HttpRequestMessage(HttpMethod.Put, "/api/inventory/low-stock-threshold")
+        {
+            Content = JsonContent.Create(new UpdateLowStockThresholdCommand(_productCId, 6))
+        };
+        thresholdReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var thresholdResp = await client.SendAsync(thresholdReq);
         thresholdResp.StatusCode.Should().Be(HttpStatusCode.OK);
         var thresholdResult = await thresholdResp.Content.ReadFromJsonAsync<UpdateLowStockThresholdResult>();
         thresholdResult!.LowStockThreshold.Should().Be(6);
@@ -349,5 +371,103 @@ public class InventoryOperationsIntegrationTests : IAsyncLifetime
         report!.Inventory.LowStockCount.Should().BeGreaterThanOrEqualTo(1);
         report.LowStockAlerts.Should().NotBeNull();
         report.LowStockAlerts!.Should().ContainSingle(a => a.ProductId == _productCId && a.LowStockThreshold == 6 && a.StockStatus == "LowStock");
+    }
+
+    [Fact]
+    public async Task StockCount_EmptyDraft_AddLine_CancelIdempotent_And_StaleSnapshotRejected()
+    {
+        using var client = await AuthenticateAsync();
+
+        // 1. Empty draft -> add line (tests ValueGeneratedNever on StockCountLine.Id)
+        using var createReq = new HttpRequestMessage(HttpMethod.Post, "/api/inventory/counts")
+        {
+            Content = JsonContent.Create(new CreateStockCountCommand(Notes: "Empty draft", SnapshotAllBranchItems: false))
+        };
+        createReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var createResp = await client.SendAsync(createReq);
+        createResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var draft = await createResp.Content.ReadFromJsonAsync<StockCountSessionDto>();
+        draft!.Lines.Should().BeEmpty();
+
+        using var addLineReq = new HttpRequestMessage(HttpMethod.Put, $"/api/inventory/counts/{draft.Id}/lines")
+        {
+            Content = JsonContent.Create(new { Lines = new[] { new CreateStockCountLineInput(_productAId, null, 9, "First line") } })
+        };
+        addLineReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var addLineResp = await client.SendAsync(addLineReq);
+        addLineResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var withLine = await addLineResp.Content.ReadFromJsonAsync<StockCountSessionDto>();
+        withLine!.Lines.Should().ContainSingle(l => l.ProductId == _productAId && l.CountedQty == 9 && l.SystemQty == 10);
+
+        // 2. Live stock changes (sale of 1 unit of A) -> reconcile must reject as 409 stock_count_stale
+        using var saleReq = new HttpRequestMessage(HttpMethod.Post, "/api/pos/checkout")
+        {
+            Content = JsonContent.Create(new CheckoutCommand(
+                Lines: new[] { new CheckoutCartLine(_productAId, 1, null, false, null) },
+                CustomerId: null,
+                WalkInCustomerName: "Walk-in",
+                InvoiceDiscount: 0m,
+                InvoiceType: "TaxInvoice",
+                Payments: new[] { new CheckoutPayment("Cash", 3000m) },
+                Description: null))
+        };
+        saleReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        (await client.SendAsync(saleReq)).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        using var staleReconcileReq = new HttpRequestMessage(HttpMethod.Post, $"/api/inventory/counts/{draft.Id}/reconcile");
+        staleReconcileReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        (await client.SendAsync(staleReconcileReq)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // 3. Cancel with idempotency key and replay succeeds with 200 OK
+        var cancelKey = Guid.NewGuid().ToString();
+        using var cancelReq1 = new HttpRequestMessage(HttpMethod.Post, $"/api/inventory/counts/{draft.Id}/cancel")
+        {
+            Content = JsonContent.Create(new { Reason = "Stock moved during count" })
+        };
+        cancelReq1.Headers.Add("Idempotency-Key", cancelKey);
+        var cancelResp1 = await client.SendAsync(cancelReq1);
+        cancelResp1.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using var cancelReq2 = new HttpRequestMessage(HttpMethod.Post, $"/api/inventory/counts/{draft.Id}/cancel")
+        {
+            Content = JsonContent.Create(new { Reason = "Stock moved during count" })
+        };
+        cancelReq2.Headers.Add("Idempotency-Key", cancelKey);
+        var cancelResp2 = await client.SendAsync(cancelReq2);
+        cancelResp2.StatusCode.Should().Be(HttpStatusCode.OK);
+        cancelResp2.Headers.Contains("Idempotent-Replayed").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task LowStockThreshold_ZeroOnNewBranchInventoryRow_PersistsZero()
+    {
+        var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+        Guid newProductId;
+        await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
+        {
+            var prod = Product.Create(_tenantId, "Brand New Item", "Misc", 100m, 50m, 18m, "99999999");
+            db.Products.Add(prod);
+            await db.SaveChangesAsync();
+            newProductId = prod.Id;
+        }
+
+        using var client = await AuthenticateAsync();
+        using var req = new HttpRequestMessage(HttpMethod.Put, "/api/inventory/low-stock-threshold")
+        {
+            Content = JsonContent.Create(new UpdateLowStockThresholdCommand(newProductId, 0))
+        };
+        req.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var resp = await client.SendAsync(req);
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
+        {
+            var row = await db.BranchInventories.IgnoreQueryFilters()
+                .AsNoTracking()
+                .FirstAsync(bi => bi.TenantId == _tenantId && bi.BranchId == _branchId && bi.ProductId == newProductId);
+            row.LowStockThreshold.Should().Be(0);
+        }
     }
 }

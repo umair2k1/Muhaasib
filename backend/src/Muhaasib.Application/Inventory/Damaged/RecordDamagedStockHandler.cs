@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Platform;
 using Muhaasib.Application.Tenancy.LocationTypes;
+using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Inventory;
 
@@ -41,12 +42,35 @@ public class RecordDamagedStockHandler : IRequestHandler<RecordDamagedStockComma
                 "non_inventory_location_not_allowed",
                 $"Location '{branchCaps.Branch.Name}' ({branchCaps.Branch.LocationType}) is not configured to hold inventory.");
 
+        var product = await _db.Set<Product>()
+            .AsNoTracking()
+            .Where(p => p.TenantId == _scope.TenantId && p.Id == request.ProductId)
+            .Select(p => new { p.Id, p.IsSerialized })
+            .FirstOrDefaultAsync(ct)
+            ?? throw new DomainValidationException("product_not_found", "Product not found.");
+
+        if (request.ProductVariantId.HasValue)
+        {
+            var variantExists = await _db.Set<ProductVariant>()
+                .AsNoTracking()
+                .AnyAsync(v => v.TenantId == _scope.TenantId
+                    && v.Id == request.ProductVariantId.Value
+                    && v.ProductId == request.ProductId, ct);
+            if (!variantExists)
+                throw new DomainValidationException("variant_not_found", "Product variant not found for the given product.");
+        }
+
         var refId = Guid.NewGuid().ToString();
 
         if (string.Equals(request.Action, DamagedStockAction.MoveFromSellable, StringComparison.Ordinal))
         {
+            if (product.IsSerialized && (request.SerialNumbers is null || request.SerialNumbers.Count != request.QtyDelta))
+                throw new DomainValidationException("imei_count_mismatch",
+                    $"Serialized product requires exactly {request.QtyDelta} serial/IMEI number(s) when moving to damaged stock.");
+
             await _stockService.MoveStockToDamagedAsync(
-                branchId, request.ProductId, request.QtyDelta, "DamagedStock", refId, ct, request.ProductVariantId);
+                branchId, request.ProductId, request.QtyDelta, "DamagedStock", refId, ct,
+                request.ProductVariantId, request.SerialNumbers);
         }
         else
         {

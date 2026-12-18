@@ -21,9 +21,9 @@ public record StockCountVarianceSummaryDto(
     int MatchedLines,
     int SurplusLines,
     int ShortageLines,
-    int TotalSurplusQty,
-    int TotalShortageQty,
-    int NetVarianceQty,
+    long TotalSurplusQty,
+    long TotalShortageQty,
+    long NetVarianceQty,
     decimal TotalVarianceValue);
 
 public record StockCountSessionDto(
@@ -53,7 +53,7 @@ public record StockCountSummaryDto(
     DateTimeOffset? CancelledAt,
     int TotalLines,
     int VarianceLines,
-    int NetVarianceQty,
+    long NetVarianceQty,
     decimal TotalVarianceValue);
 
 internal static class StockCountProjection
@@ -63,8 +63,8 @@ internal static class StockCountProjection
         var matched = 0;
         var surplusLines = 0;
         var shortageLines = 0;
-        var totalSurplusQty = 0;
-        var totalShortageQty = 0;
+        long totalSurplusQty = 0;
+        long totalShortageQty = 0;
         var totalVarianceValue = 0m;
 
         foreach (var line in lines)

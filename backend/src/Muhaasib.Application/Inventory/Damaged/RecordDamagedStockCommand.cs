@@ -19,13 +19,14 @@ public record RecordDamagedStockCommand(
     int QtyDelta,
     string Reason,
     string Action = DamagedStockAction.MoveFromSellable,
-    Guid? ProductVariantId = null)
+    Guid? ProductVariantId = null,
+    IReadOnlyList<string>? SerialNumbers = null)
     : IRequest<RecordDamagedStockResult>, IHighImpactOperation, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => "inventory:adjustments";
     public string? IdempotencyKey { get; init; }
     public string IdempotencyScope => $"inventory.damaged:{ProductId}";
-    public bool IdempotencyRequired => false;
+    public bool IdempotencyRequired => true;
 }
 
 public record RecordDamagedStockResult(int NewStockQty, int NewDamagedQty);

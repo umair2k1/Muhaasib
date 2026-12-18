@@ -289,7 +289,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             VoidedSales: saleDtos.Where(s => string.Equals(s.Status, SaleStatus.Voided, StringComparison.OrdinalIgnoreCase)).Select(s => s.Id).ToHashSet(),
             RefundedSales: saleDtos.Where(s => string.Equals(s.Status, SaleStatus.Refunded, StringComparison.OrdinalIgnoreCase)).Select(s => s.Id).ToHashSet(),
             SaleRefundMovements: movementDtos
-                .Where(m => string.Equals(m.MovementType, MovementType.SaleRefund, StringComparison.OrdinalIgnoreCase)
+                .Where(m => (string.Equals(m.MovementType, MovementType.SaleRefund, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(m.MovementType, MovementType.SaleRefundDamaged, StringComparison.OrdinalIgnoreCase))
                     && Guid.TryParse(m.RefId, out _))
                 .Select(m => (m.Id, Guid.Parse(m.RefId)))
                 .ToHashSet(),
@@ -305,7 +306,14 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             Liabilities: liabilityDtos.Select(l => l.Id).ToHashSet(),
             LiabilityPayments: liabilityPaymentDtos.Select(lp => lp.Id).ToHashSet(),
             DiagnosticReports: diagEntities.Select(dr => dr.Id).ToHashSet(),
-            EncryptionKeysById: encryptionKeyEntities.ToDictionary(k => k.Id));
+            EncryptionKeysById: encryptionKeyEntities.ToDictionary(k => k.Id),
+            StockCountSessions: stockCountSessionDtos.Select(s => s.Id).ToHashSet(),
+            ReconciledStockCountSessions: stockCountSessionDtos
+                .Where(s => string.Equals(s.Status, StockCountStatus.Reconciled, StringComparison.OrdinalIgnoreCase))
+                .Select(s => s.Id).ToHashSet(),
+            CancelledStockCountSessions: stockCountSessionDtos
+                .Where(s => string.Equals(s.Status, StockCountStatus.Cancelled, StringComparison.OrdinalIgnoreCase))
+                .Select(s => s.Id).ToHashSet());
 
         var idempotencyEntities = hasExplicitIdempotencyKeys
             ? rawIdempotencyEntities
@@ -1118,7 +1126,10 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         HashSet<Guid> Liabilities,
         HashSet<Guid> LiabilityPayments,
         HashSet<Guid> DiagnosticReports,
-        Dictionary<Guid, TenantEncryptionKey> EncryptionKeysById);
+        Dictionary<Guid, TenantEncryptionKey> EncryptionKeysById,
+        HashSet<Guid> StockCountSessions,
+        HashSet<Guid> ReconciledStockCountSessions,
+        HashSet<Guid> CancelledStockCountSessions);
 
     private static bool TryParseMovementEffectIds(string? effectRef, out List<long> movementIds)
     {
@@ -1169,6 +1180,18 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
 
             if (endpoint == "inventory.transfer_out")
                 return TryReadGuidValue(root, out var trOutId) && ids.Transfers.Contains(trOutId);
+
+            if (endpoint == "inventory.counts.create")
+                return TryReadGuidProperty(root, "id", out var scId) && ids.StockCountSessions.Contains(scId);
+
+            if (TryExtractSuffixGuid(endpoint, "inventory.counts.lines:", out var scLinesId))
+                return ids.StockCountSessions.Contains(scLinesId);
+
+            if (TryExtractSuffixGuid(endpoint, "inventory.counts.reconcile:", out var scRecId))
+                return ids.ReconciledStockCountSessions.Contains(scRecId);
+
+            if (TryExtractSuffixGuid(endpoint, "inventory.counts.cancel:", out var scCanId))
+                return ids.CancelledStockCountSessions.Contains(scCanId);
 
             if (TryExtractSuffixGuid(endpoint, "inventory.transfer_receive:", out var trRecvId))
             {

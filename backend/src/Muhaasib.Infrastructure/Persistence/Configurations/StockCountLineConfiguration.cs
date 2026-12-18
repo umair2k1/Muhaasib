@@ -13,7 +13,7 @@ public class StockCountLineConfiguration : IEntityTypeConfiguration<StockCountLi
 
         builder.HasKey(x => x.Id);
 
-        builder.Property(x => x.Id).HasColumnName("id");
+        builder.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
         builder.Property(x => x.TenantId).HasColumnName("tenant_id").IsRequired();
         builder.Property(x => x.SessionId).HasColumnName("session_id").IsRequired();
         builder.Property(x => x.ProductId).HasColumnName("product_id").IsRequired();

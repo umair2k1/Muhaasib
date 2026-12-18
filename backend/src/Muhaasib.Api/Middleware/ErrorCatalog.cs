@@ -138,6 +138,7 @@ public static class ErrorCatalog
         ["invalid_damaged_sale_item"] = HttpStatusCode.UnprocessableEntity,
         ["stock_count_not_found"] = HttpStatusCode.NotFound,
         ["stock_count_not_draft"] = HttpStatusCode.UnprocessableEntity,
+        ["stock_count_stale"] = HttpStatusCode.Conflict,
         ["stock_count_empty"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_count_number"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_system_qty"] = HttpStatusCode.UnprocessableEntity,

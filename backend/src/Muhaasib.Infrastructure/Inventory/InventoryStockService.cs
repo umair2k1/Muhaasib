@@ -207,9 +207,42 @@ public class InventoryStockService : IInventoryStockService
     }
 
     public async Task MoveStockToDamagedAsync(Guid branchId, Guid productId, int qty,
-        string refType, string refId, CancellationToken ct, Guid? productVariantId = null)
+        string refType, string refId, CancellationToken ct, Guid? productVariantId = null,
+        IReadOnlyList<string>? serialNumbers = null)
     {
         if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
+
+        if (serialNumbers is { Count: > 0 })
+        {
+            var normalized = serialNumbers
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .Select(s => s.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (normalized.Count != qty)
+                throw new DomainValidationException("imei_count_mismatch",
+                    $"Expected {qty} unique serial/IMEI number(s), but received {normalized.Count}.");
+
+            var imeiRows = await _db.Set<InventoryImei>()
+                .FromSqlInterpolated($@"
+                    SELECT * FROM inventory_imeis
+                    WHERE tenant_id = {_scope.TenantId}
+                      AND branch_id = {branchId}
+                      AND product_id = {productId}
+                      AND status = {ImeiStatus.InStock}
+                    FOR UPDATE")
+                .ToListAsync(ct);
+
+            var lookup = imeiRows.ToDictionary(i => i.Imei, StringComparer.OrdinalIgnoreCase);
+            foreach (var serial in normalized)
+            {
+                if (!lookup.TryGetValue(serial, out var row))
+                    throw new DomainValidationException("imei_not_available",
+                        $"Serial/IMEI '{serial}' is not available in stock at this branch.");
+                row.MarkDamagedFromStock(branchId);
+            }
+        }
 
         var costPrice = await _db.Set<BranchInventory>()
             .Where(bi => bi.TenantId == _scope.TenantId && bi.BranchId == branchId && bi.ProductId == productId

@@ -11,5 +11,5 @@ public record UpsertStockCountLinesCommand(
     public string RequiredPermission => "inventory:adjustments";
     public string? IdempotencyKey { get; init; }
     public string IdempotencyScope => $"inventory.counts.lines:{SessionId}";
-    public bool IdempotencyRequired => false;
+    public bool IdempotencyRequired => true;
 }

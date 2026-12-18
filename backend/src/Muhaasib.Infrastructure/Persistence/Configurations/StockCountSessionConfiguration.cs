@@ -13,7 +13,7 @@ public class StockCountSessionConfiguration : IEntityTypeConfiguration<StockCoun
 
         builder.HasKey(x => x.Id);
 
-        builder.Property(x => x.Id).HasColumnName("id");
+        builder.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
         builder.Property(x => x.TenantId).HasColumnName("tenant_id").IsRequired();
         builder.Property(x => x.BranchId).HasColumnName("branch_id").IsRequired();
         builder.Property(x => x.CountNumber).HasColumnName("count_number").HasMaxLength(64).IsRequired();

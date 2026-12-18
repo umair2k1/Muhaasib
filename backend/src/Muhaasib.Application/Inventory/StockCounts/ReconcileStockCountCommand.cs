@@ -9,5 +9,5 @@ public record ReconcileStockCountCommand(Guid SessionId)
     public string RequiredPermission => "inventory:adjustments";
     public string? IdempotencyKey { get; init; }
     public string IdempotencyScope => $"inventory.counts.reconcile:{SessionId}";
-    public bool IdempotencyRequired => false;
+    public bool IdempotencyRequired => true;
 }

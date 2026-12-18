@@ -12,7 +12,7 @@ public record UpdateLowStockThresholdCommand(
     public string RequiredPermission => "inventory:adjustments";
     public string? IdempotencyKey { get; init; }
     public string IdempotencyScope => $"inventory.threshold:{ProductId}";
-    public bool IdempotencyRequired => false;
+    public bool IdempotencyRequired => true;
 }
 
 public record UpdateLowStockThresholdResult(

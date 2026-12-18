@@ -18,5 +18,5 @@ public record CreateStockCountCommand(
     public string RequiredPermission => "inventory:adjustments";
     public string? IdempotencyKey { get; init; }
     public string IdempotencyScope => "inventory.counts.create";
-    public bool IdempotencyRequired => false;
+    public bool IdempotencyRequired => true;
 }

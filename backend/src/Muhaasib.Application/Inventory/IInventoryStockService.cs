@@ -22,7 +22,8 @@ public interface IInventoryStockService
         string movementType = MovementType.TransferDamaged);
 
     Task MoveStockToDamagedAsync(Guid branchId, Guid productId, int qty,
-        string refType, string refId, CancellationToken ct, Guid? productVariantId = null);
+        string refType, string refId, CancellationToken ct, Guid? productVariantId = null,
+        IReadOnlyList<string>? serialNumbers = null);
 
     Task AdjustDamagedStockAsync(Guid branchId, Guid productId, int qtyDelta,
         string refType, string refId, CancellationToken ct, Guid? productVariantId = null);

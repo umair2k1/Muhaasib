@@ -11,7 +11,11 @@ public class RecordDamagedStockValidator : AbstractValidator<RecordDamagedStockC
 
         RuleFor(x => x.Reason)
             .NotEmpty().WithMessage("Reason is required.")
-            .MaximumLength(500).WithMessage("Reason cannot exceed 500 characters.");
+            .MaximumLength(500).WithMessage("Reason cannot exceed 500 characters.")
+            .Must(r => r is null || !r.Contains('\0')).WithMessage("Reason cannot contain NUL characters.");
+
+        RuleForEach(x => x.SerialNumbers)
+            .Must(s => s is null || !s.Contains('\0')).WithMessage("Serial/IMEI cannot contain NUL characters.");
 
         RuleFor(x => x.Action)
             .NotEmpty()
