@@ -71,11 +71,12 @@ public class ReceiveTransferHandler : IRequestHandler<ReceiveTransferCommand>
             currentBranchId,
             transfer.ProductId,
             transfer.Qty,
-            null,
+            transfer.UnitCost > 0m ? transfer.UnitCost : null,
             MovementType.TransferIn,
             "Transfer",
             transfer.Id.ToString(),
-            ct);
+            ct,
+            transfer.ProductVariantId);
 
         if (transfer.ImeiIds is { Length: > 0 })
         {

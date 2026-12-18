@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Inventory;
+using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Common;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Inventory;
 using Muhaasib.Infrastructure.Observability;
@@ -78,6 +80,26 @@ public class InventoryStockService : IInventoryStockService
             throw new DomainValidationException("insufficient_stock",
                 "Not enough stock available at this branch for the requested quantity.");
 
+        Guid? effectiveVariantId = productVariantId;
+        if (productVariantId.HasValue && allowProductLevelFallback)
+        {
+            var hasVariantRow = await _db.Set<BranchInventory>()
+                .AnyAsync(bi => bi.TenantId == _scope.TenantId && bi.BranchId == branchId && bi.ProductId == productId
+                    && bi.ProductVariantId == productVariantId.Value, ct);
+            if (!hasVariantRow)
+            {
+                effectiveVariantId = null;
+            }
+        }
+
+        var pooledCost = await FindPoolAverageCostAsync(productId, effectiveVariantId, ct);
+        var movementUnitCost = pooledCost ?? costPrice;
+
+        if (!string.Equals(movementType, MovementType.TransferOut, StringComparison.Ordinal))
+        {
+            await AdjustCostPoolQtyAsync(productId, effectiveVariantId, -qty, ct);
+        }
+
         var movement = InventoryMovement.Create(
             _scope.TenantId,
             branchId,
@@ -85,7 +107,7 @@ public class InventoryStockService : IInventoryStockService
             null,
             movementType,
             -qty,
-            costPrice,
+            movementUnitCost,
             refType,
             refId,
             _scope.IsAuthenticated ? _scope.UserId : null,
@@ -125,6 +147,12 @@ public class InventoryStockService : IInventoryStockService
         {
             existing.IncreaseStock(qty, newCostPrice);
             effectiveCost = existing.CostPrice;
+        }
+
+        if (!string.Equals(movementType, MovementType.Purchase, StringComparison.Ordinal)
+            && !string.Equals(movementType, MovementType.TransferIn, StringComparison.Ordinal))
+        {
+            await AdjustCostPoolQtyAsync(productId, productVariantId, qty, ct);
         }
 
         var movement = InventoryMovement.Create(
@@ -177,5 +205,182 @@ public class InventoryStockService : IInventoryStockService
             .FirstOrDefaultAsync(ct);
         if (row is null) throw new DomainValidationException("imei_not_found", "IMEI record not found.");
         row.RestoreToStock();
+    }
+
+    public async Task<PooledWacRecalculation> RecordPurchaseStockAsync(
+        Guid branchId,
+        Guid productId,
+        Guid? productVariantId,
+        Guid purchaseId,
+        int qty,
+        decimal basePurchaseRate,
+        LandedCostAllocation allocation,
+        DateTimeOffset now,
+        Guid userId,
+        string? deviceId,
+        string? operationId,
+        CancellationToken ct)
+    {
+        var pool = _db.ChangeTracker.Entries<InventoryCostPool>()
+            .Where(e => e.State != EntityState.Deleted)
+            .Select(e => e.Entity)
+            .FirstOrDefault(p => p.TenantId == _scope.TenantId && p.ProductId == productId && p.ProductVariantId == productVariantId)
+            ?? await _db.Set<InventoryCostPool>()
+                .FirstOrDefaultAsync(p => p.TenantId == _scope.TenantId && p.ProductId == productId && p.ProductVariantId == productVariantId, ct);
+
+        if (pool is null)
+        {
+            var existingBranchRows = await _db.Set<BranchInventory>()
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(bi => bi.TenantId == _scope.TenantId && bi.ProductId == productId && bi.ProductVariantId == productVariantId)
+                .Select(bi => new { bi.StockQty, bi.CostPrice })
+                .ToListAsync(ct);
+
+            var inTransitQty = await _db.Set<InventoryTransfer>()
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(t => t.TenantId == _scope.TenantId
+                    && t.ProductId == productId
+                    && t.ProductVariantId == productVariantId
+                    && t.Status == TransferStatus.Pending)
+                .SumAsync(t => (int?)t.Qty, ct) ?? 0;
+
+            var existingQty = existingBranchRows.Sum(r => r.StockQty) + inTransitQty;
+            var existingValue = existingBranchRows.Sum(r => r.StockQty * r.CostPrice);
+            var existingAvg = existingQty > 0 ? Money.Round2(existingValue / existingQty) : 0m;
+
+            pool = InventoryCostPool.Create(_scope.TenantId, productId, productVariantId, existingAvg, existingQty, now);
+            await _db.Set<InventoryCostPool>().AddAsync(pool, ct);
+        }
+
+        var recalculation = pool.ApplyPurchase(qty, allocation.TotalLandedCost, now);
+
+        var history = InventoryCostHistory.Create(
+            _scope.TenantId,
+            branchId,
+            productId,
+            productVariantId,
+            purchaseId,
+            recalculation,
+            basePurchaseRate,
+            allocation,
+            userId,
+            now,
+            deviceId,
+            operationId);
+        await _db.Set<InventoryCostHistory>().AddAsync(history, ct);
+
+        await IncreaseStockAsync(
+            branchId,
+            productId,
+            qty,
+            recalculation.NewAvgCost,
+            MovementType.Purchase,
+            "Purchase",
+            purchaseId.ToString(),
+            ct,
+            productVariantId);
+
+        return recalculation;
+    }
+
+    public async Task<decimal> GetPooledAverageCostAsync(Guid productId, Guid? productVariantId, CancellationToken ct, Guid? branchId = null)
+    {
+        var pooledCost = await FindPoolAverageCostAsync(productId, productVariantId, ct);
+        if (pooledCost.HasValue)
+            return pooledCost.Value;
+
+        if (productVariantId.HasValue)
+        {
+            var productLevelPool = await FindPoolAverageCostAsync(productId, null, ct);
+            if (productLevelPool.HasValue)
+                return productLevelPool.Value;
+        }
+
+        var branchCostQuery = _db.Set<BranchInventory>()
+            .AsNoTracking()
+            .Where(bi => bi.TenantId == _scope.TenantId && bi.ProductId == productId && bi.CostPrice > 0m);
+
+        if (branchId.HasValue)
+        {
+            var branchSpecific = await branchCostQuery
+                .Where(bi => bi.BranchId == branchId.Value && (bi.ProductVariantId == productVariantId || bi.ProductVariantId == null))
+                .OrderByDescending(bi => bi.ProductVariantId == productVariantId)
+                .Select(bi => (decimal?)bi.CostPrice)
+                .FirstOrDefaultAsync(ct);
+            if (branchSpecific.HasValue)
+                return branchSpecific.Value;
+        }
+
+        var anyBranchCost = await branchCostQuery
+            .Where(bi => bi.ProductVariantId == productVariantId || bi.ProductVariantId == null)
+            .OrderByDescending(bi => bi.ProductVariantId == productVariantId)
+            .Select(bi => (decimal?)bi.CostPrice)
+            .FirstOrDefaultAsync(ct);
+        if (anyBranchCost.HasValue)
+            return anyBranchCost.Value;
+
+        if (productVariantId.HasValue)
+        {
+            var variantCost = await _db.Set<ProductVariant>()
+                .AsNoTracking()
+                .Where(v => v.TenantId == _scope.TenantId && v.Id == productVariantId.Value && v.PurchasePrice > 0m)
+                .Select(v => (decimal?)v.PurchasePrice)
+                .FirstOrDefaultAsync(ct);
+            if (variantCost.HasValue)
+                return variantCost.Value;
+        }
+
+        var productCost = await _db.Set<Product>()
+            .AsNoTracking()
+            .Where(p => p.TenantId == _scope.TenantId && p.Id == productId && p.PurchasePrice > 0m)
+            .Select(p => (decimal?)p.PurchasePrice)
+            .FirstOrDefaultAsync(ct);
+
+        return productCost ?? 0m;
+    }
+
+    private async Task<decimal?> FindPoolAverageCostAsync(Guid productId, Guid? productVariantId, CancellationToken ct)
+    {
+        var tracked = _db.ChangeTracker.Entries<InventoryCostPool>()
+            .Where(e => e.State != EntityState.Deleted)
+            .Select(e => e.Entity)
+            .FirstOrDefault(p => p.TenantId == _scope.TenantId && p.ProductId == productId && p.ProductVariantId == productVariantId);
+
+        if (tracked is not null)
+            return tracked.AverageUnitCost;
+
+        return await _db.Set<InventoryCostPool>()
+            .AsNoTracking()
+            .Where(p => p.TenantId == _scope.TenantId && p.ProductId == productId && p.ProductVariantId == productVariantId)
+            .Select(p => (decimal?)p.AverageUnitCost)
+            .FirstOrDefaultAsync(ct);
+    }
+
+    private async Task AdjustCostPoolQtyAsync(Guid productId, Guid? productVariantId, int qtyDelta, CancellationToken ct)
+    {
+        if (qtyDelta == 0) return;
+
+        if (productVariantId.HasValue)
+        {
+            await _db.Database.ExecuteSqlInterpolatedAsync($@"
+                UPDATE inventory_cost_pools
+                SET total_qty = GREATEST(0, total_qty + {qtyDelta}),
+                    updated_at = now()
+                WHERE tenant_id = {_scope.TenantId}
+                  AND product_id = {productId}
+                  AND product_variant_id = {productVariantId.Value}", ct);
+        }
+        else
+        {
+            await _db.Database.ExecuteSqlInterpolatedAsync($@"
+                UPDATE inventory_cost_pools
+                SET total_qty = GREATEST(0, total_qty + {qtyDelta}),
+                    updated_at = now()
+                WHERE tenant_id = {_scope.TenantId}
+                  AND product_id = {productId}
+                  AND product_variant_id IS NULL", ct);
+        }
     }
 }

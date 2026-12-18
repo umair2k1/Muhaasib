@@ -136,6 +136,8 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
                        select new
                        {
                            bi.BranchId,
+                           bi.ProductId,
+                           bi.ProductVariantId,
                            p.Category,
                            bi.StockQty,
                            bi.CostPrice,
@@ -151,10 +153,22 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
 
         var invRows = await invQuery.ToListAsync(ct);
 
+        var costPools = await _db.Set<InventoryCostPool>()
+            .AsNoTracking()
+            .Select(cp => new { cp.ProductId, cp.ProductVariantId, cp.AverageUnitCost })
+            .ToListAsync(ct);
+
+        var poolLookup = costPools.ToDictionary(
+            cp => (cp.ProductId, cp.ProductVariantId),
+            cp => cp.AverageUnitCost);
+
         var valuationLines = invRows.Select(x =>
         {
+            var unitCost = poolLookup.TryGetValue((x.ProductId, x.ProductVariantId), out var pooledCost)
+                ? pooledCost
+                : x.CostPrice;
             var sellPrice = x.SellPriceOverride ?? x.ProductSellPrice;
-            return new StockValuationLine(x.Category, x.StockQty, x.CostPrice, sellPrice);
+            return new StockValuationLine(x.Category, x.StockQty, unitCost, sellPrice);
         });
 
         var valResult = ValuationCalculator.Calculate(valuationLines);

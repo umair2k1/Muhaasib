@@ -5,4 +5,21 @@ namespace Muhaasib.Application.Inventory.Queries;
 
 public record GetValuationQuery(Guid[]? BranchIds = null) : IRequest<ValuationDto>, IReportingRequest;
 
-public record ValuationDto(decimal CostValuation, decimal RetailValuation, decimal PotentialGrossValue);
+public record VariantValuationDto(
+    Guid ProductId,
+    Guid? ProductVariantId,
+    string ProductName,
+    string? VariantName,
+    string? Sku,
+    string Category,
+    int TotalQty,
+    decimal PooledAverageCost,
+    decimal CostValuation,
+    decimal RetailValuation,
+    decimal PotentialGrossValue);
+
+public record ValuationDto(
+    decimal CostValuation,
+    decimal RetailValuation,
+    decimal PotentialGrossValue,
+    IReadOnlyList<VariantValuationDto>? Variants = null);

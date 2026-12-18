@@ -33,8 +33,17 @@ public class InventoryTransferConfiguration : IEntityTypeConfiguration<Inventory
             .HasColumnName("product_id")
             .IsRequired();
 
+        builder.Property(x => x.ProductVariantId)
+            .HasColumnName("product_variant_id");
+
         builder.Property(x => x.Qty)
             .HasColumnName("qty")
+            .IsRequired();
+
+        builder.Property(x => x.UnitCost)
+            .HasColumnName("unit_cost")
+            .HasPrecision(18, 2)
+            .HasDefaultValue(0m)
             .IsRequired();
 
         builder.Property(x => x.Status)
@@ -95,6 +104,11 @@ public class InventoryTransferConfiguration : IEntityTypeConfiguration<Inventory
         builder.HasOne<Product>()
             .WithMany()
             .HasForeignKey(x => x.ProductId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<ProductVariant>()
+            .WithMany()
+            .HasForeignKey(x => x.ProductVariantId)
             .OnDelete(DeleteBehavior.Restrict);
     }
 }

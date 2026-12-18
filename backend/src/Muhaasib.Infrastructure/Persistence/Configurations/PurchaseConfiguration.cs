@@ -29,6 +29,9 @@ public class PurchaseConfiguration : IEntityTypeConfiguration<Purchase>
             .HasColumnName("product_id")
             .IsRequired();
 
+        builder.Property(x => x.ProductVariantId)
+            .HasColumnName("product_variant_id");
+
         builder.Property(x => x.Qty)
             .HasColumnName("qty")
             .IsRequired();
@@ -36,6 +39,42 @@ public class PurchaseConfiguration : IEntityTypeConfiguration<Purchase>
         builder.Property(x => x.PurchaseRate)
             .HasColumnName("purchase_rate")
             .HasPrecision(18, 2)
+            .IsRequired();
+
+        builder.Property(x => x.Freight)
+            .HasColumnName("freight")
+            .HasPrecision(18, 2)
+            .HasDefaultValue(0m)
+            .IsRequired();
+
+        builder.Property(x => x.PurchaseDiscount)
+            .HasColumnName("purchase_discount")
+            .HasPrecision(18, 2)
+            .HasDefaultValue(0m)
+            .IsRequired();
+
+        builder.Property(x => x.NonCreditableTax)
+            .HasColumnName("non_creditable_tax")
+            .HasPrecision(18, 2)
+            .HasDefaultValue(0m)
+            .IsRequired();
+
+        builder.Property(x => x.OtherAdjustments)
+            .HasColumnName("other_adjustments")
+            .HasPrecision(18, 2)
+            .HasDefaultValue(0m)
+            .IsRequired();
+
+        builder.Property(x => x.TotalLandedCost)
+            .HasColumnName("total_landed_cost")
+            .HasPrecision(18, 2)
+            .HasDefaultValue(0m)
+            .IsRequired();
+
+        builder.Property(x => x.RecognizedUnitCost)
+            .HasColumnName("recognized_unit_cost")
+            .HasPrecision(18, 2)
+            .HasDefaultValue(0m)
             .IsRequired();
 
         builder.Property(x => x.SupplierId)
@@ -100,6 +139,11 @@ public class PurchaseConfiguration : IEntityTypeConfiguration<Purchase>
         builder.HasOne<Product>()
             .WithMany()
             .HasForeignKey(x => x.ProductId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<ProductVariant>()
+            .WithMany()
+            .HasForeignKey(x => x.ProductVariantId)
             .OnDelete(DeleteBehavior.Restrict);
     }
 }

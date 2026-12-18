@@ -16,4 +16,11 @@ public record PurchaseDto(
     string? SupplierInvoiceNo,
     DateOnly PurchaseDate,
     Guid CreatedBy,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    Guid? ProductVariantId = null,
+    decimal Freight = 0m,
+    decimal PurchaseDiscount = 0m,
+    decimal NonCreditableTax = 0m,
+    decimal OtherAdjustments = 0m,
+    decimal TotalLandedCost = 0m,
+    decimal RecognizedUnitCost = 0m);

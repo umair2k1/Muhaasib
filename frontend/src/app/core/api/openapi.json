@@ -7369,6 +7369,62 @@
           "potentialGrossValue": {
             "type": "number",
             "format": "decimal"
+          },
+          "variants": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "$ref": "#/components/schemas/VariantValuationDto"
+            }
+          }
+        }
+      },
+      "VariantValuationDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "productVariantId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "productName": {
+            "type": "string"
+          },
+          "variantName": {
+            "type": "string",
+            "nullable": true
+          },
+          "sku": {
+            "type": "string",
+            "nullable": true
+          },
+          "category": {
+            "type": "string"
+          },
+          "totalQty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pooledAverageCost": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "costValuation": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "retailValuation": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "potentialGrossValue": {
+            "type": "number",
+            "format": "decimal"
           }
         }
       },
@@ -9063,6 +9119,14 @@
               "type": "string",
               "format": "guid"
             }
+          },
+          "pooledAverageCost": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "recognizedUnitCost": {
+            "type": "number",
+            "format": "decimal"
           }
         }
       },
@@ -9118,6 +9182,22 @@
             "type": "string",
             "format": "guid",
             "nullable": true
+          },
+          "freight": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "purchaseDiscount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "nonCreditableTax": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "otherAdjustments": {
+            "type": "number",
+            "format": "decimal"
           },
           "requiredPermission": {
             "type": "string"
@@ -9636,6 +9716,11 @@
             "items": {
               "type": "string"
             }
+          },
+          "productVariantId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
           },
           "requiredPermission": {
             "type": "string"

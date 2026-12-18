@@ -1,4 +1,5 @@
 using Muhaasib.Domain.Exceptions;
+using Muhaasib.Domain.Inventory;
 
 namespace Muhaasib.Domain.Purchasing;
 
@@ -8,8 +9,15 @@ public class Purchase
     public Guid TenantId { get; private set; }
     public Guid BranchId { get; private set; }
     public Guid ProductId { get; private set; }
+    public Guid? ProductVariantId { get; private set; }
     public int Qty { get; private set; }
     public decimal PurchaseRate { get; private set; }
+    public decimal Freight { get; private set; }
+    public decimal PurchaseDiscount { get; private set; }
+    public decimal NonCreditableTax { get; private set; }
+    public decimal OtherAdjustments { get; private set; }
+    public decimal TotalLandedCost { get; private set; }
+    public decimal RecognizedUnitCost { get; private set; }
     public Guid? SupplierId { get; private set; }
     public string? SupplierName { get; private set; }
     public string? SupplierPhone { get; private set; }
@@ -32,18 +40,28 @@ public class Purchase
         string? supplierAddress, DateOnly purchaseDate, Guid createdBy,
         string? supplierInvoiceNo = null, Guid? importBatchId = null,
         string? sellerName = null, string? sellerPhone = null, string? sellerAddress = null,
-        DateTimeOffset? createdAt = null, string? deviceId = null, string? operationId = null)
+        DateTimeOffset? createdAt = null, string? deviceId = null, string? operationId = null,
+        Guid? productVariantId = null, decimal freight = 0m, decimal purchaseDiscount = 0m,
+        decimal nonCreditableTax = 0m, decimal otherAdjustments = 0m)
     {
-        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Purchase quantity must be positive.");
-        if (purchaseRate < 0) throw new DomainValidationException("invalid_purchase_rate", "Purchase rate cannot be negative.");
+        var landedBreakdown = new LandedCostBreakdown(freight, purchaseDiscount, nonCreditableTax, otherAdjustments);
+        var allocation = landedBreakdown.Allocate(qty, purchaseRate);
+
         return new Purchase
         {
             Id = Guid.NewGuid(),
             TenantId = tenantId,
             BranchId = branchId,
             ProductId = productId,
+            ProductVariantId = productVariantId,
             Qty = qty,
             PurchaseRate = purchaseRate,
+            Freight = allocation.Freight,
+            PurchaseDiscount = allocation.PurchaseDiscount,
+            NonCreditableTax = allocation.NonCreditableTax,
+            OtherAdjustments = allocation.OtherAdjustments,
+            TotalLandedCost = allocation.TotalLandedCost,
+            RecognizedUnitCost = allocation.RecognizedUnitCost,
             SupplierId = supplierId,
             SupplierName = supplierName,
             SupplierPhone = supplierPhone,
@@ -66,16 +84,29 @@ public class Purchase
         decimal purchaseRate, Guid? supplierId, string? supplierName, string? supplierPhone,
         string? supplierAddress, string? sellerName, string? sellerPhone, string? sellerAddress,
         string? supplierInvoiceNo, Guid? importBatchId, DateOnly purchaseDate, Guid createdBy, DateTimeOffset createdAt,
-        string? deviceId = null, string? operationId = null)
+        string? deviceId = null, string? operationId = null,
+        Guid? productVariantId = null, decimal freight = 0m, decimal purchaseDiscount = 0m,
+        decimal nonCreditableTax = 0m, decimal otherAdjustments = 0m,
+        decimal? totalLandedCost = null, decimal? recognizedUnitCost = null)
     {
+        var allocation = new LandedCostBreakdown(freight, purchaseDiscount, nonCreditableTax, otherAdjustments)
+            .Allocate(qty, purchaseRate);
+
         return new Purchase
         {
             Id = id,
             TenantId = tenantId,
             BranchId = branchId,
             ProductId = productId,
+            ProductVariantId = productVariantId,
             Qty = qty,
             PurchaseRate = purchaseRate,
+            Freight = allocation.Freight,
+            PurchaseDiscount = allocation.PurchaseDiscount,
+            NonCreditableTax = allocation.NonCreditableTax,
+            OtherAdjustments = allocation.OtherAdjustments,
+            TotalLandedCost = totalLandedCost ?? allocation.TotalLandedCost,
+            RecognizedUnitCost = recognizedUnitCost ?? allocation.RecognizedUnitCost,
             SupplierId = supplierId,
             SupplierName = supplierName,
             SupplierPhone = supplierPhone,

@@ -84,6 +84,8 @@ public class TransferOutHandler : IRequestHandler<TransferOutCommand, Guid>
 
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
         var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext);
+        var pooledCost = await _stockService.GetPooledAverageCostAsync(
+            request.ProductId, request.ProductVariantId, ct, fromBranchId);
 
         var transfer = InventoryTransfer.CreatePending(
             _scope.TenantId,
@@ -94,7 +96,9 @@ public class TransferOutHandler : IRequestHandler<TransferOutCommand, Guid>
             imeiIds.Count > 0 ? imeiIds.ToArray() : null,
             _scope.UserId,
             deviceId: deviceId,
-            operationId: operationId);
+            operationId: operationId,
+            productVariantId: request.ProductVariantId,
+            unitCost: pooledCost);
 
         await _db.Set<InventoryTransfer>().AddAsync(transfer, ct);
 
@@ -105,7 +109,8 @@ public class TransferOutHandler : IRequestHandler<TransferOutCommand, Guid>
             MovementType.TransferOut,
             "Transfer",
             transfer.Id.ToString(),
-            ct);
+            ct,
+            productVariantId: request.ProductVariantId);
 
         await _db.SaveChangesAsync(ct);
 
