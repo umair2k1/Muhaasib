@@ -211,7 +211,10 @@ public record BackupSaleItemDto(
     decimal Cgst,
     decimal Sgst,
     string? Imei,
-    string SerialStatus = "NotRequired"
+    string SerialStatus = "NotRequired",
+    decimal? ListPricePerUnit = null,
+    decimal DiscountAmount = 0m,
+    decimal DiscountPercent = 0m
 );
 
 public record BackupWarrantyRegistrationDto(

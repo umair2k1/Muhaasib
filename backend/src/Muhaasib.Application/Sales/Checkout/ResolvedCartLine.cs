@@ -24,4 +24,8 @@ public record ResolvedCartLine(
     bool IsSerialized = false,
     int? WarrantyMonths = null,
     bool RequiresSerialForWarranty = true,
-    IReadOnlyList<ResolvedSerialUnit>? SerialUnits = null);
+    IReadOnlyList<ResolvedSerialUnit>? SerialUnits = null,
+    decimal ListPricePerUnit = 0m,
+    decimal DiscountAmount = 0m,
+    decimal DiscountPercent = 0m,
+    decimal NetLineTotal = 0m);

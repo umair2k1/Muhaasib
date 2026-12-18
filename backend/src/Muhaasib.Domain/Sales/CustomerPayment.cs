@@ -23,7 +23,8 @@ public class CustomerPayment
         string? deviceId = null, string? operationId = null, string? idempotencyKey = null)
     {
         if (amount <= 0) throw new DomainValidationException("invalid_payment_amount", "Payment amount must be positive.");
-        if (!Sales.PaymentMode.All.Contains(paymentMode))
+        var trimmed = paymentMode?.Trim() ?? string.Empty;
+        if (!Sales.PaymentMode.All.Contains(trimmed))
             throw new DomainValidationException("invalid_payment_mode", $"Unknown payment mode '{paymentMode}'.");
         return new CustomerPayment
         {
@@ -31,7 +32,7 @@ public class CustomerPayment
             TenantId = tenantId,
             SaleId = saleId,
             Amount = amount,
-            PaymentMode = Normalize(paymentMode),
+            PaymentMode = Sales.PaymentMode.Normalize(trimmed),
             PaymentDate = paymentDate,
             ReceivedBy = receivedBy,
             CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow(),
@@ -39,15 +40,6 @@ public class CustomerPayment
             OperationId = Common.AttributionNormalizer.Normalize(operationId),
             IdempotencyKey = Common.AttributionNormalizer.Normalize(idempotencyKey)
         };
-    }
-
-    private static string Normalize(string mode)
-    {
-        if (string.Equals(mode, Sales.PaymentMode.Cash, StringComparison.OrdinalIgnoreCase)) return Sales.PaymentMode.Cash;
-        if (string.Equals(mode, Sales.PaymentMode.UPI, StringComparison.OrdinalIgnoreCase)) return Sales.PaymentMode.UPI;
-        if (string.Equals(mode, Sales.PaymentMode.Card, StringComparison.OrdinalIgnoreCase)) return Sales.PaymentMode.Card;
-        if (string.Equals(mode, Sales.PaymentMode.Credit, StringComparison.OrdinalIgnoreCase)) return Sales.PaymentMode.Credit;
-        return mode;
     }
 
     public static CustomerPayment Rehydrate(

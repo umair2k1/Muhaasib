@@ -53,6 +53,24 @@ public class SaleItemConfiguration : IEntityTypeConfiguration<SaleItem>
             .HasPrecision(18, 2)
             .IsRequired();
 
+        builder.Property(i => i.ListPricePerUnit)
+            .HasColumnName("list_price_per_unit")
+            .HasPrecision(18, 2)
+            .HasDefaultValue(0m)
+            .IsRequired();
+
+        builder.Property(i => i.DiscountAmount)
+            .HasColumnName("discount_amount")
+            .HasPrecision(18, 2)
+            .HasDefaultValue(0m)
+            .IsRequired();
+
+        builder.Property(i => i.DiscountPercent)
+            .HasColumnName("discount_percent")
+            .HasPrecision(5, 2)
+            .HasDefaultValue(0m)
+            .IsRequired();
+
         builder.Property(i => i.PurchasePriceSnapshot)
             .HasColumnName("purchase_price_snapshot")
             .HasPrecision(18, 2);

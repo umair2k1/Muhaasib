@@ -74,7 +74,56 @@ public class PricingResolver
         }
 
         var minimumSellingPrice = variant?.MinimumSellingPrice ?? product.MinimumSellingPrice;
-        decimal pricePerUnit = line.OverridePricePerUnit ?? standardPrice;
+        decimal baseUnitPrice = line.OverridePricePerUnit ?? standardPrice;
+        decimal lineGross = Muhaasib.Domain.Common.Money.Round2(baseUnitPrice * line.Qty);
+        decimal lineDiscountAmount = 0m;
+        decimal lineDiscountPercent = 0m;
+
+        if (!line.IsGift)
+        {
+            if (line.DiscountAmount is > 0m && line.DiscountPercent is > 0m)
+            {
+                throw new DomainValidationException(
+                    "invalid_line_discount",
+                    $"Specify either DiscountAmount or DiscountPercent for '{product.Name}', not both.");
+            }
+            if (line.DiscountAmount is < 0m)
+            {
+                throw new DomainValidationException(
+                    "invalid_line_discount",
+                    $"DiscountAmount for '{product.Name}' cannot be negative.");
+            }
+            if (line.DiscountPercent is < 0m or > 100m)
+            {
+                throw new DomainValidationException(
+                    "invalid_line_discount",
+                    $"DiscountPercent for '{product.Name}' must be between 0 and 100.");
+            }
+
+            if (line.DiscountPercent is > 0m)
+            {
+                lineDiscountPercent = Muhaasib.Domain.Common.Money.Round2(line.DiscountPercent.Value);
+                lineDiscountAmount = Muhaasib.Domain.Common.Money.Round2(lineGross * lineDiscountPercent / 100m);
+            }
+            else if (line.DiscountAmount is > 0m)
+            {
+                if (line.DiscountAmount.Value > lineGross)
+                {
+                    throw new DomainValidationException(
+                        "discount_exceeds_line_total",
+                        $"Discount amount {line.DiscountAmount.Value:F2} exceeds line total {lineGross:F2} for '{product.Name}'.");
+                }
+                lineDiscountAmount = Muhaasib.Domain.Common.Money.Round2(line.DiscountAmount.Value);
+                lineDiscountPercent = lineGross > 0m
+                    ? Muhaasib.Domain.Common.Money.Round2(lineDiscountAmount * 100m / lineGross)
+                    : 0m;
+            }
+        }
+
+        decimal netLineTotal = line.IsGift ? 0m : Muhaasib.Domain.Common.Money.Round2(lineGross - lineDiscountAmount);
+        decimal pricePerUnit = line.IsGift
+            ? baseUnitPrice
+            : (line.Qty > 0 ? Muhaasib.Domain.Common.Money.Round2(netLineTotal / line.Qty) : baseUnitPrice);
 
         Guid? imeiRowId = null;
         var resolvedCosts = new List<decimal>();
@@ -129,7 +178,7 @@ public class PricingResolver
             costBasis = pooledCost > 0m ? pooledCost : null;
         }
 
-        var tax = line.IsGift ? LineTax.Zero : TaxEngine.StandardGst(pricePerUnit * line.Qty, product.GstRate);
+        var tax = line.IsGift ? LineTax.Zero : TaxEngine.StandardGst(netLineTotal, product.GstRate);
         var effectiveImeiDisplay = serialUnits.Count > 0
             ? string.Join(", ", serialUnits.Select(u => u.SerialNumber))
             : line.Imei;
@@ -156,6 +205,10 @@ public class PricingResolver
             product.IsSerialized,
             product.WarrantyMonths,
             product.RequiresSerialForWarranty,
-            serialUnits);
+            serialUnits,
+            ListPricePerUnit: standardPrice,
+            DiscountAmount: lineDiscountAmount,
+            DiscountPercent: lineDiscountPercent,
+            NetLineTotal: netLineTotal);
     }
 }

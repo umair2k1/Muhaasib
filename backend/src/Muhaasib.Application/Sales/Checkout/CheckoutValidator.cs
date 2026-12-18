@@ -17,6 +17,15 @@ public class CheckoutValidator : AbstractValidator<CheckoutCommand>
             line.RuleFor(l => l.PriceTier)
                 .Must(t => string.IsNullOrWhiteSpace(t) || PriceTier.All.Any(p => p.Equals(t.Trim(), StringComparison.OrdinalIgnoreCase)))
                 .WithMessage("PriceTier must be Retail or Wholesale.");
+            line.RuleFor(l => l.DiscountAmount)
+                .GreaterThanOrEqualTo(0)
+                .When(l => l.DiscountAmount.HasValue);
+            line.RuleFor(l => l.DiscountPercent)
+                .InclusiveBetween(0m, 100m)
+                .When(l => l.DiscountPercent.HasValue);
+            line.RuleFor(l => l)
+                .Must(l => !(l.DiscountAmount is > 0m && l.DiscountPercent is > 0m))
+                .WithMessage("Specify either DiscountAmount or DiscountPercent per line, not both.");
         });
         RuleFor(x => x.InvoiceDiscount).GreaterThanOrEqualTo(0);
         RuleFor(x => x.InvoiceType).Must(t => string.IsNullOrWhiteSpace(t) || InvoiceType.All.Contains(t))

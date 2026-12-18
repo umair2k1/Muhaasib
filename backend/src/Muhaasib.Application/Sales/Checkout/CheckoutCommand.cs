@@ -11,7 +11,9 @@ public record CheckoutCartLine(
     decimal? OverridePricePerUnit,
     Guid? ProductVariantId = null,
     string? PriceTier = null,
-    IReadOnlyList<string>? SerialNumbers = null);
+    IReadOnlyList<string>? SerialNumbers = null,
+    decimal? DiscountAmount = null,
+    decimal? DiscountPercent = null);
 
 public record CheckoutPayment(
     string PaymentMode,

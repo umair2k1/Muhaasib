@@ -1,0 +1,540 @@
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Customers;
+using Muhaasib.Application.Inventory;
+using Muhaasib.Application.Platform;
+using Muhaasib.Application.Sales.Checkout;
+using Muhaasib.Application.Tenancy.LocationTypes;
+using Muhaasib.Domain.Common;
+using Muhaasib.Domain.Customers;
+using Muhaasib.Domain.Exceptions;
+using Muhaasib.Domain.Inventory;
+using Muhaasib.Domain.Sales;
+using Muhaasib.Domain.Tax;
+
+namespace Muhaasib.Application.Sales.ExchangeSale;
+
+public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, ExchangeSaleResult>
+{
+    private readonly IAppDbContext _db;
+    private readonly IAccessScope _scope;
+    private readonly IBranchContext _branchContext;
+    private readonly PricingResolver _pricingResolver;
+    private readonly IInventoryStockService _stockService;
+    private readonly ICustomerLedgerService _ledgerService;
+    private readonly CreditLimitChecker _creditLimitChecker;
+    private readonly IInvoiceSequenceAllocator _sequenceAllocator;
+    private readonly IAuditWriter _audit;
+    private readonly IBusinessClock _clock;
+    private readonly IClientRequestContext? _clientContext;
+    private readonly IOperationContext? _operationContext;
+
+    public ExchangeSaleHandler(
+        IAppDbContext db,
+        IAccessScope scope,
+        IBranchContext branchContext,
+        PricingResolver pricingResolver,
+        IInventoryStockService stockService,
+        ICustomerLedgerService ledgerService,
+        CreditLimitChecker creditLimitChecker,
+        IInvoiceSequenceAllocator sequenceAllocator,
+        IAuditWriter audit,
+        IBusinessClock clock,
+        IClientRequestContext? clientContext = null,
+        IOperationContext? operationContext = null)
+    {
+        _db = db;
+        _scope = scope;
+        _branchContext = branchContext;
+        _pricingResolver = pricingResolver;
+        _stockService = stockService;
+        _ledgerService = ledgerService;
+        _creditLimitChecker = creditLimitChecker;
+        _sequenceAllocator = sequenceAllocator;
+        _audit = audit;
+        _clock = clock;
+        _clientContext = clientContext;
+        _operationContext = operationContext;
+    }
+
+    public async Task<ExchangeSaleResult> Handle(ExchangeSaleCommand request, CancellationToken ct)
+    {
+        var branchId = _branchContext.CurrentBranchId
+            ?? throw new DomainValidationException("branch_context_required", "Branch context is required for an exchange.");
+
+        var branch = await LocationTypeResolver.EnsurePosCheckoutAllowedAsync(_db, _scope.TenantId, branchId, ct);
+
+        var originalSale = await _db.Set<Sale>()
+            .Include(s => s.Items)
+            .FirstOrDefaultAsync(s => s.Id == request.OriginalSaleId, ct)
+            ?? throw new DomainValidationException("sale_not_found", "Original sale not found.");
+
+        if (originalSale.Status != SaleStatus.Active)
+        {
+            throw new DomainValidationException("sale_not_active", "Only an Active sale can be exchanged.");
+        }
+
+        if (originalSale.InvoiceType != InvoiceType.TaxInvoice)
+        {
+            throw new DomainValidationException("exchange_requires_tax_invoice", "Only a TaxInvoice sale can be exchanged.");
+        }
+
+        var returnIdSet = request.ReturnSaleItemIds.Distinct().ToHashSet();
+        var linesToReturn = originalSale.Items.Where(i => returnIdSet.Contains(i.Id)).ToList();
+        if (linesToReturn.Count != returnIdSet.Count || linesToReturn.Count == 0)
+        {
+            throw new DomainValidationException("no_lines_to_refund", "One or more returned sale item IDs were not found on the original sale.");
+        }
+
+        foreach (var item in linesToReturn)
+        {
+            if (item.SerialStatus == SerialRegistrationStatus.Voided)
+            {
+                throw new DomainValidationException("sale_item_already_refunded",
+                    $"Sale item '{item.ItemName}' has already been returned, refunded, or voided.");
+            }
+        }
+
+        var damagedItemIdSet = request.DamagedSaleItemIds is { Count: > 0 }
+            ? request.DamagedSaleItemIds.ToHashSet()
+            : new HashSet<Guid>();
+        if (damagedItemIdSet.Any(id => !returnIdSet.Contains(id)))
+        {
+            throw new DomainValidationException(
+                "invalid_damaged_sale_item",
+                "Damaged sale item IDs must be included in the returned sale lines.");
+        }
+
+        // Compute return amount from returned lines (pro-rated for original bill-level discount) if not explicitly provided
+        var allLinesGross = originalSale.Items.Sum(i => i.Taxable + i.Cgst + i.Sgst);
+        var returnedLinesGross = linesToReturn.Sum(i => i.Taxable + i.Cgst + i.Sgst);
+        decimal computedReturnAmount;
+        if (request.ReturnAmount.HasValue)
+        {
+            computedReturnAmount = Money.Round2(request.ReturnAmount.Value);
+        }
+        else if (allLinesGross > 0m)
+        {
+            computedReturnAmount = Money.Round2(originalSale.GrandTotal * (returnedLinesGross / allLinesGross));
+        }
+        else
+        {
+            computedReturnAmount = 0m;
+        }
+
+        if (computedReturnAmount <= 0m || computedReturnAmount > originalSale.GrandTotal)
+        {
+            throw new DomainValidationException(
+                "invalid_return_amount",
+                "Exchange return amount must be positive and not exceed the original sale's grand total.");
+        }
+
+        // Resolve and price replacement lines
+        var resolvedLines = new List<ResolvedCartLine>();
+        foreach (var line in request.ReplacementLines)
+        {
+            resolvedLines.Add(await _pricingResolver.ResolveAsync(branchId, line, ct));
+        }
+
+        var chargeableLines = resolvedLines.Where(l => !l.IsGift).ToList();
+        var replacementSubtotal = chargeableLines.Sum(l => l.NetLineTotal > 0m || l.DiscountAmount > 0m ? l.NetLineTotal : l.PricePerUnit * l.Qty);
+        var taxableBeforeDiscount = chargeableLines.Sum(l => l.LineTaxable);
+        var cgstBeforeDiscount = chargeableLines.Sum(l => l.LineCgst);
+        var sgstBeforeDiscount = chargeableLines.Sum(l => l.LineSgst);
+
+        decimal totalTaxable = taxableBeforeDiscount;
+        decimal totalCgst = cgstBeforeDiscount;
+        decimal totalSgst = sgstBeforeDiscount;
+        if (request.ReplacementInvoiceDiscount > 0m)
+        {
+            var afterAgg = DiscountEngine.ApplyProportionalDiscount(
+                new LineTax(taxableBeforeDiscount, cgstBeforeDiscount, sgstBeforeDiscount),
+                replacementSubtotal,
+                request.ReplacementInvoiceDiscount);
+            totalTaxable = afterAgg.Taxable;
+            totalCgst = afterAgg.Cgst;
+            totalSgst = afterAgg.Sgst;
+        }
+        var replacementGrandTotal = Money.Round2(replacementSubtotal - request.ReplacementInvoiceDiscount);
+
+        var netDifference = Money.Round2(replacementGrandTotal - computedReturnAmount);
+        var direction = ExchangeDirection.FromNetDifference(netDifference);
+
+        var settlementPayments = request.SettlementPayments ?? Array.Empty<CheckoutPayment>();
+        var totalSettlementPaid = Money.Round2(settlementPayments.Sum(p => p.Amount));
+
+        decimal settlementAmount = 0m;
+        string? settlementPaymentMode = null;
+
+        if (direction == ExchangeDirection.CustomerPayable)
+        {
+            if (totalSettlementPaid > netDifference)
+            {
+                throw new DomainValidationException(
+                    "settlement_exceeds_difference",
+                    $"Settlement payment total {totalSettlementPaid:F2} exceeds net payable difference {netDifference:F2}.");
+            }
+
+            if (originalSale.CustomerId is not null)
+            {
+                var additionalCredit = Math.Max(0m, netDifference - totalSettlementPaid);
+                if (additionalCredit > 0m)
+                {
+                    await _creditLimitChecker.CheckAsync(originalSale.CustomerId.Value, additionalCredit, ct);
+                }
+            }
+
+            settlementAmount = totalSettlementPaid;
+            if (settlementPayments.Count == 1)
+            {
+                settlementPaymentMode = PaymentMode.Normalize(settlementPayments[0].PaymentMode);
+            }
+            else if (settlementPayments.Count > 1)
+            {
+                settlementPaymentMode = "Mixed";
+            }
+        }
+        else if (direction == ExchangeDirection.CustomerRefundable)
+        {
+            if (totalSettlementPaid > 0m)
+            {
+                throw new DomainValidationException(
+                    "settlement_not_required",
+                    "Customer-refundable exchange cannot include incoming customer settlement payments.");
+            }
+
+            var maxRefund = Math.Abs(netDifference);
+            var requestedRefund = Money.Round2(request.RefundSettlementAmount ?? maxRefund);
+            if (requestedRefund > maxRefund)
+            {
+                throw new DomainValidationException(
+                    "settlement_exceeds_difference",
+                    $"Refund settlement amount {requestedRefund:F2} exceeds net refundable difference {maxRefund:F2}.");
+            }
+
+            settlementAmount = requestedRefund;
+            settlementPaymentMode = string.IsNullOrWhiteSpace(request.RefundSettlementPaymentMode)
+                ? null
+                : PaymentMode.Normalize(request.RefundSettlementPaymentMode);
+        }
+        else
+        {
+            if (totalSettlementPaid > 0m || (request.RefundSettlementAmount ?? 0m) > 0m)
+            {
+                throw new DomainValidationException(
+                    "settlement_not_required",
+                    "Even exchange cannot have a non-zero settlement amount.");
+            }
+        }
+
+        // Validate return branch & restore stock for returned lines
+        var stockReturnLines = linesToReturn.Where(i => i.ProductId.HasValue).ToList();
+        var stockReturnBranchId = await SaleReturnStockHelper.ResolveAndValidateReturnBranchAsync(
+            _db, originalSale, request.ReturnBranchId, stockReturnLines.Count > 0, ct);
+
+        var now = _clock.UtcNow;
+        var businessDate = _clock.BusinessDate;
+        var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
+        var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext) ?? request.IdempotencyKey;
+        var actorId = _scope.IsAuthenticated ? _scope.UserId : (Guid?)null;
+        var initializedProductIds = new HashSet<Guid>();
+
+        foreach (var item in stockReturnLines)
+        {
+            var isDamaged = damagedItemIdSet.Contains(item.Id);
+            await SaleReturnStockHelper.RestoreItemStockAsync(
+                _db,
+                _stockService,
+                originalSale,
+                item,
+                stockReturnBranchId,
+                isDamaged ? MovementType.SaleRefundDamaged : MovementType.SaleRefund,
+                "SaleExchange",
+                initializedProductIds,
+                ct,
+                isDamaged);
+        }
+
+        foreach (var item in linesToReturn)
+        {
+            item.MarkSerialVoided();
+        }
+
+        var returnedItemIds = stockReturnLines.Select(i => i.Id).ToList();
+        if (returnedItemIds.Count > 0)
+        {
+            var registrations = await _db.Set<WarrantyRegistration>()
+                .Where(w => w.SaleId == originalSale.Id
+                    && returnedItemIds.Contains(w.SaleItemId)
+                    && w.WarrantyStatus != WarrantyStatus.Voided)
+                .ToListAsync(ct);
+            foreach (var wr in registrations)
+            {
+                wr.Void(actorId, now);
+            }
+        }
+
+        var isWholeSaleReturned = originalSale.Items.All(i => i.SerialStatus == SerialRegistrationStatus.Voided);
+        if (isWholeSaleReturned)
+        {
+            originalSale.MarkRefunded();
+        }
+
+        // Create replacement sale
+        var placeholderInvoice = Guid.NewGuid().ToString("N");
+        var replacementSale = Sale.CreateTaxInvoice(
+            _scope.TenantId,
+            branchId,
+            placeholderInvoice,
+            now,
+            originalSale.CustomerId,
+            originalSale.CustomerName,
+            originalSale.CustomerGstin,
+            totalTaxable,
+            totalCgst,
+            totalSgst,
+            replacementGrandTotal,
+            request.ReplacementInvoiceDiscount,
+            0m,
+            null,
+            null,
+            request.Description ?? $"Exchange for {originalSale.InvoiceNumber}",
+            _scope.UserId,
+            now,
+            deviceId,
+            operationId);
+        replacementSale.SetOriginalInvoiceNumber(originalSale.InvoiceNumber);
+        await _db.Set<Sale>().AddAsync(replacementSale, ct);
+
+        var itemsWithLines = new List<(SaleItem Item, ResolvedCartLine Line)>();
+        foreach (var line in resolvedLines)
+        {
+            var serialCount = line.SerialUnits?.Count ?? 0;
+            var serialStatus = serialCount >= line.Qty
+                ? SerialRegistrationStatus.Registered
+                : line.IsSerialized
+                    ? SerialRegistrationStatus.AwaitingRegistration
+                    : serialCount > 0
+                        ? SerialRegistrationStatus.Registered
+                        : SerialRegistrationStatus.NotRequired;
+
+            var item = SaleItem.Create(
+                _scope.TenantId,
+                replacementSale.Id,
+                line.ProductId,
+                line.ProductName,
+                line.Category,
+                line.Qty,
+                line.PricePerUnit,
+                line.PurchasePriceSnapshot,
+                line.HsnCode,
+                line.IsGift,
+                line.LineTaxable,
+                line.LineCgst,
+                line.LineSgst,
+                line.Imei,
+                line.ProductVariantId,
+                line.PriceTier,
+                serialStatus,
+                listPricePerUnit: line.ListPricePerUnit > 0m ? line.ListPricePerUnit : line.StandardPricePerUnit,
+                discountAmount: line.DiscountAmount,
+                discountPercent: line.DiscountPercent);
+
+            replacementSale.AddItem(item);
+            await _db.Set<SaleItem>().AddAsync(item, ct);
+            itemsWithLines.Add((item, line));
+        }
+
+        // Deduct stock (clamping at 0 + creating pending discrepancy if short) & register warranties
+        var pendingDiscrepancies = new List<(SaleItem Item, ResolvedCartLine Line, StockDeductionResult Deduction)>();
+        foreach (var (item, line) in itemsWithLines)
+        {
+            var deduction = await _stockService.DeductStockOrClampAsync(
+                branchId, line.ProductId, line.Qty,
+                MovementType.Sale, "Sale", replacementSale.Id.ToString(), ct,
+                line.ProductVariantId, allowProductLevelFallback: true);
+
+            if (deduction.ShortageQty > 0)
+            {
+                pendingDiscrepancies.Add((item, line, deduction));
+            }
+
+            var serialUnits = line.SerialUnits ?? Array.Empty<ResolvedSerialUnit>();
+            foreach (var unit in serialUnits)
+            {
+                await _stockService.SellImeiAsync(unit.ImeiRowId, replacementSale.Id, item.Id, ct);
+            }
+
+            if (line.IsSerialized || line.WarrantyMonths is > 0)
+            {
+                for (var unitIdx = 0; unitIdx < line.Qty; unitIdx++)
+                {
+                    var serialUnit = unitIdx < serialUnits.Count ? serialUnits[unitIdx] : null;
+                    await _db.Set<WarrantyRegistration>().AddAsync(WarrantyRegistration.Create(
+                        _scope.TenantId,
+                        branchId,
+                        replacementSale.Id,
+                        item.Id,
+                        unitIdx + 1,
+                        line.ProductId,
+                        line.ProductVariantId,
+                        originalSale.CustomerId,
+                        originalSale.CustomerName,
+                        line.IsSerialized,
+                        line.WarrantyMonths,
+                        line.RequiresSerialForWarranty,
+                        serialUnit?.SerialNumber,
+                        serialUnit?.ImeiRowId,
+                        _scope.UserId,
+                        businessDate,
+                        now), ct);
+                }
+            }
+        }
+
+        // Record actual money received on replacement sale (never fake cash for exchange credit)
+        if (direction == ExchangeDirection.CustomerPayable && settlementPayments.Count > 0)
+        {
+            var (payments, totalPaid) = PaymentComposer.Compose(
+                _scope.TenantId, replacementSale.Id, settlementPayments, businessDate, _scope.UserId, deviceId, operationId);
+            foreach (var payment in payments)
+            {
+                await _db.Set<CustomerPayment>().AddAsync(payment, ct);
+            }
+            if (totalPaid > 0m)
+            {
+                replacementSale.ApplyPayment(totalPaid);
+            }
+        }
+
+        // Customer ledger postings
+        if (originalSale.CustomerId is not null)
+        {
+            var customerId = originalSale.CustomerId.Value;
+            await _ledgerService.RecordRefundCreditAsync(
+                customerId, originalSale.Id, computedReturnAmount, originalSale.BranchId, businessDate, ct);
+            await _ledgerService.RecordInvoiceDebitAsync(
+                customerId, replacementSale.Id, replacementGrandTotal, branchId, businessDate, ct);
+            if (direction == ExchangeDirection.CustomerPayable && totalSettlementPaid > 0m)
+            {
+                await _ledgerService.RecordPaymentCreditAsync(
+                    customerId, replacementSale.Id, totalSettlementPaid, branchId, businessDate, ct);
+            }
+
+            var customer = await _db.Set<Customer>().FirstAsync(c => c.Id == customerId, ct);
+            customer.SubtractFromTotalPurchases(computedReturnAmount);
+            customer.AddToTotalPurchases(replacementGrandTotal);
+        }
+
+        // Allocate consecutive FY invoice number for replacement sale
+        var fyLabel = InvoiceNumberFormatter.FinancialYearLabel(businessDate);
+        var seriesKey = $"FY{fyLabel}";
+        var seq = await _sequenceAllocator.AllocateNextAsync(_scope.TenantId, branchId, seriesKey, ct);
+        var replacementInvoiceNumber = InvoiceNumberFormatter.FormatFyConsecutive(branch.Code, fyLabel, seq);
+        typeof(Sale).GetProperty(nameof(Sale.InvoiceNumber))!.SetValue(replacementSale, replacementInvoiceNumber);
+
+        var isOfflineSync = _clientContext?.IsOfflineSync == true;
+        foreach (var (item, line, deduction) in pendingDiscrepancies)
+        {
+            var discrepancy = PendingStockDiscrepancy.Create(
+                _scope.TenantId,
+                branchId,
+                replacementSale.Id,
+                item.Id,
+                replacementInvoiceNumber,
+                line.ProductId,
+                line.ProductVariantId,
+                line.Qty,
+                deduction.AvailableQtyBefore,
+                deduction.UnitCost,
+                isOfflineSync,
+                _scope.UserId,
+                now,
+                deviceId,
+                operationId);
+            await _db.Set<PendingStockDiscrepancy>().AddAsync(discrepancy, ct);
+        }
+
+        // Create SaleExchange record linking original return & replacement sale
+        // Note: SaleExchange domain entity enforces PaymentMode.All, so pass null if mode is "Mixed"
+        var exchangeModeForEntity = string.Equals(settlementPaymentMode, "Mixed", StringComparison.Ordinal)
+            ? null
+            : settlementPaymentMode;
+        var exchange = SaleExchange.Create(
+            _scope.TenantId,
+            branchId,
+            originalSale.Id,
+            replacementSale.Id,
+            stockReturnBranchId,
+            computedReturnAmount,
+            replacementGrandTotal,
+            settlementAmount,
+            exchangeModeForEntity,
+            request.Reason,
+            _scope.UserId,
+            now,
+            deviceId,
+            operationId);
+
+        foreach (var item in linesToReturn)
+        {
+            var itemGross = item.Taxable + item.Cgst + item.Sgst;
+            var itemReturnAmount = returnedLinesGross > 0m
+                ? Money.Round2(computedReturnAmount * (itemGross / returnedLinesGross))
+                : 0m;
+            var exItem = SaleExchangeItem.Create(
+                _scope.TenantId,
+                exchange.Id,
+                item.Id,
+                item.ProductId,
+                item.Qty,
+                itemReturnAmount,
+                damagedItemIdSet.Contains(item.Id));
+            exchange.AddItem(exItem);
+            await _db.Set<SaleExchangeItem>().AddAsync(exItem, ct);
+        }
+
+        await _db.Set<SaleExchange>().AddAsync(exchange, ct);
+
+        await _audit.WriteAsync(
+            branchId,
+            "sale.exchanged",
+            "SaleExchange",
+            exchange.Id.ToString(),
+            new
+            {
+                originalSaleId = originalSale.Id,
+                originalInvoiceNumber = originalSale.InvoiceNumber,
+                replacementSaleId = replacementSale.Id,
+                replacementInvoiceNumber,
+                returnAmount = computedReturnAmount,
+                replacementAmount = replacementGrandTotal,
+                netDifference,
+                direction,
+                settlementAmount,
+                settlementPaymentMode,
+                isWholeSaleReturned,
+                damagedLineIds = damagedItemIdSet,
+                request.Reason
+            },
+            ct);
+
+        await _db.SaveChangesAsync(ct);
+
+        return new ExchangeSaleResult(
+            exchange.Id,
+            originalSale.Id,
+            originalSale.InvoiceNumber,
+            replacementSale.Id,
+            replacementInvoiceNumber,
+            computedReturnAmount,
+            replacementGrandTotal,
+            netDifference,
+            direction,
+            settlementAmount,
+            settlementPaymentMode,
+            isWholeSaleReturned,
+            now);
+    }
+}

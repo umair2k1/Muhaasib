@@ -153,6 +153,17 @@ public static class ErrorCatalog
         ["invalid_counted_qty"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_unit_cost"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_cancel_reason"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_line_discount"] = HttpStatusCode.UnprocessableEntity,
+        ["discount_exceeds_line_total"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_return_amount"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_replacement_amount"] = HttpStatusCode.UnprocessableEntity,
+        ["exchange_reason_required"] = HttpStatusCode.UnprocessableEntity,
+        ["exchange_requires_tax_invoice"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_settlement_amount"] = HttpStatusCode.UnprocessableEntity,
+        ["settlement_exceeds_difference"] = HttpStatusCode.UnprocessableEntity,
+        ["settlement_not_required"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_return_qty"] = HttpStatusCode.UnprocessableEntity,
+        ["sale_item_already_refunded"] = HttpStatusCode.Conflict,
     };
 
     public static HttpStatusCode StatusFor(string code)

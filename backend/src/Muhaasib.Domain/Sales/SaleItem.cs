@@ -14,6 +14,9 @@ public class SaleItem
     public string Category { get; private set; } = default!;
     public int Qty { get; private set; }
     public decimal PricePerUnit { get; private set; }
+    public decimal ListPricePerUnit { get; private set; }
+    public decimal DiscountAmount { get; private set; }
+    public decimal DiscountPercent { get; private set; }
     public decimal? PurchasePriceSnapshot { get; private set; }
     public string? HsnSnapshot { get; private set; }
     public bool IsGift { get; private set; }
@@ -42,7 +45,10 @@ public class SaleItem
         string? imei,
         Guid? productVariantId = null,
         string? priceTier = null,
-        string? serialStatus = null)
+        string? serialStatus = null,
+        decimal? listPricePerUnit = null,
+        decimal discountAmount = 0m,
+        decimal discountPercent = 0m)
     {
         return new SaleItem
         {
@@ -56,6 +62,9 @@ public class SaleItem
             Category = category,
             Qty = qty,
             PricePerUnit = pricePerUnit,
+            ListPricePerUnit = listPricePerUnit ?? pricePerUnit,
+            DiscountAmount = discountAmount,
+            DiscountPercent = discountPercent,
             PurchasePriceSnapshot = purchasePriceSnapshot,
             HsnSnapshot = hsnSnapshot,
             IsGift = isGift,
@@ -73,7 +82,8 @@ public class SaleItem
         Guid id, Guid tenantId, Guid saleId, Guid? productId, string itemName, string category,
         int qty, decimal pricePerUnit, decimal? purchasePriceSnapshot, string? hsnSnapshot,
         bool isGift, decimal taxable, decimal cgst, decimal sgst, string? imei,
-        Guid? productVariantId = null, string? priceTier = null, string? serialStatus = null)
+        Guid? productVariantId = null, string? priceTier = null, string? serialStatus = null,
+        decimal? listPricePerUnit = null, decimal discountAmount = 0m, decimal discountPercent = 0m)
     {
         return new SaleItem
         {
@@ -87,6 +97,9 @@ public class SaleItem
             Category = category,
             Qty = qty,
             PricePerUnit = pricePerUnit,
+            ListPricePerUnit = listPricePerUnit ?? pricePerUnit,
+            DiscountAmount = discountAmount,
+            DiscountPercent = discountPercent,
             PurchasePriceSnapshot = purchasePriceSnapshot,
             HsnSnapshot = hsnSnapshot,
             IsGift = isGift,

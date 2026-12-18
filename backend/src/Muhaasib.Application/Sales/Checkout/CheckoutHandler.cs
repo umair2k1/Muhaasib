@@ -76,7 +76,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         }
 
         var chargeableLines = resolvedLines.Where(l => !l.IsGift).ToList();
-        var subtotal = chargeableLines.Sum(l => l.PricePerUnit * l.Qty);
+        var subtotal = chargeableLines.Sum(l => l.NetLineTotal > 0m || l.DiscountAmount > 0m ? l.NetLineTotal : l.PricePerUnit * l.Qty);
         var taxableBeforeDiscount = chargeableLines.Sum(l => l.LineTaxable);
         var cgstBeforeDiscount = chargeableLines.Sum(l => l.LineCgst);
         var sgstBeforeDiscount = chargeableLines.Sum(l => l.LineSgst);
@@ -235,7 +235,10 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
                 _scope.TenantId, sale.Id, line.ProductId, line.ProductName,
                 line.Category, line.Qty, line.PricePerUnit, line.PurchasePriceSnapshot, line.HsnCode,
                 line.IsGift, line.LineTaxable, line.LineCgst, line.LineSgst, line.Imei,
-                line.ProductVariantId, line.PriceTier, serialStatus);
+                line.ProductVariantId, line.PriceTier, serialStatus,
+                listPricePerUnit: line.ListPricePerUnit > 0m ? line.ListPricePerUnit : line.StandardPricePerUnit,
+                discountAmount: line.DiscountAmount,
+                discountPercent: line.DiscountPercent);
 
             sale.AddItem(item);
             await _db.Set<SaleItem>().AddAsync(item, ct);
@@ -424,7 +427,11 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
     {
         var hasWholesale = chargeableLines.Any(l => l.PriceTier == PriceTier.Wholesale);
         var mspLines = chargeableLines.Where(l => l.MinimumSellingPrice.HasValue).ToList();
-        var lineDiscountTotal = chargeableLines.Sum(l => Math.Max(0m, l.StandardPricePerUnit - l.PricePerUnit) * l.Qty);
+        var lineDiscountTotal = chargeableLines.Sum(l =>
+        {
+            var effectiveLineTotal = l.NetLineTotal > 0m || l.DiscountAmount > 0m ? l.NetLineTotal : l.PricePerUnit * l.Qty;
+            return Math.Max(0m, (l.StandardPricePerUnit * l.Qty) - effectiveLineTotal);
+        });
         var totalDiscountAmount = Money.Round2(lineDiscountTotal + request.InvoiceDiscount);
 
         if (!hasWholesale && mspLines.Count == 0 && totalDiscountAmount <= 0m)
@@ -458,18 +465,22 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         foreach (var line in mspLines)
         {
             var msp = line.MinimumSellingPrice!.Value;
+            var effectiveLineTotal = line.NetLineTotal > 0m || line.DiscountAmount > 0m
+                ? line.NetLineTotal
+                : line.PricePerUnit * line.Qty;
+            var exactUnitPrice = line.Qty > 0 ? effectiveLineTotal / line.Qty : line.PricePerUnit;
             var effectiveUnitPrice = hasInvoiceDiscount
-                ? (line.PricePerUnit * (subtotal - request.InvoiceDiscount)) / subtotal
-                : line.PricePerUnit;
+                ? (exactUnitPrice * (subtotal - request.InvoiceDiscount)) / subtotal
+                : exactUnitPrice;
 
-            var belowBeforeDiscount = line.PricePerUnit < msp;
+            var belowBeforeDiscount = effectiveLineTotal < msp * line.Qty;
             var belowAfterDiscount = hasInvoiceDiscount
-                && (line.PricePerUnit * line.Qty * (subtotal - request.InvoiceDiscount)) < (msp * line.Qty * subtotal);
+                && (effectiveLineTotal * (subtotal - request.InvoiceDiscount)) < (msp * line.Qty * subtotal);
 
             if (belowBeforeDiscount || belowAfterDiscount)
             {
                 belowMspLines.Add(line);
-                var minUnit = Math.Min(line.PricePerUnit, effectiveUnitPrice);
+                var minUnit = Math.Min(exactUnitPrice, effectiveUnitPrice);
                 if (minUnit < lowestBelowMspUnitPrice)
                 {
                     lowestBelowMspUnitPrice = minUnit;

@@ -31,7 +31,9 @@ public record PaymentBreakdownDto(
     decimal Cash,
     decimal Upi,
     decimal Other,
-    decimal Total);
+    decimal Total,
+    decimal DebitCard = 0m,
+    decimal CreditCard = 0m);
 
 public record CategorySalesDto(
     string Category,
@@ -236,7 +238,7 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
 
         var paymentsToday = await paymentsQuery.ToListAsync(ct);
 
-        decimal cash = 0m, upi = 0m, other = 0m;
+        decimal cash = 0m, upi = 0m, debitCard = 0m, creditCard = 0m, other = 0m;
         foreach (var p in paymentsToday)
         {
             var mode = p.PaymentMode.Trim();
@@ -248,15 +250,23 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
             {
                 upi += p.Amount;
             }
+            else if (string.Equals(mode, PaymentMode.DebitCard, StringComparison.OrdinalIgnoreCase))
+            {
+                debitCard += p.Amount;
+            }
+            else if (string.Equals(mode, PaymentMode.CreditCard, StringComparison.OrdinalIgnoreCase))
+            {
+                creditCard += p.Amount;
+            }
             else
             {
-                // All other modes (Card, Credit, etc.) bucket into Other per Section 24
+                // Legacy Card, Credit, etc. bucket into Other
                 other += p.Amount;
             }
         }
 
-        decimal totalPayments = cash + upi + other;
-        var paymentBreakdown = new PaymentBreakdownDto(cash, upi, other, totalPayments);
+        decimal totalPayments = cash + upi + debitCard + creditCard + other;
+        var paymentBreakdown = new PaymentBreakdownDto(cash, upi, other, totalPayments, debitCard, creditCard);
 
         decimal collectedAmount = totalPayments;
 
