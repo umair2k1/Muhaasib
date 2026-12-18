@@ -113,6 +113,8 @@ public class PendingStockDiscrepancy
             throw new DomainValidationException("invalid_discrepancy_resolution_type", $"Unknown resolution type '{resolutionType}'.");
         if (string.IsNullOrWhiteSpace(notes))
             throw new DomainValidationException("discrepancy_resolution_notes_required", "Resolution notes are required.");
+        if (notes.Contains('\0'))
+            throw new DomainValidationException("invalid_discrepancy_resolution_notes", "Resolution notes must not contain NUL characters.");
 
         if (string.Equals(resolutionType, StockDiscrepancyResolutionType.StockAdjustment, StringComparison.Ordinal))
         {

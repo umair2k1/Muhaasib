@@ -128,4 +128,16 @@ public class PendingStockDiscrepancyTests
             discrepancy.Resolve(ResolverId, Now, StockDiscrepancyResolutionType.DocumentedResolution, "Doc only", 1, "ref-1"));
         Assert.Equal("invalid_discrepancy_resolution_type", ex.Code);
     }
+
+    [Fact]
+    public void Resolve_NotesWithNulCharacter_Throws()
+    {
+        var discrepancy = PendingStockDiscrepancy.Create(
+            TenantId, BranchId, SaleId, SaleItemId, "INV-1",
+            ProductId, null, 1, 0, 10m, false, UserId, Now);
+
+        var ex = Assert.Throws<DomainValidationException>(() =>
+            discrepancy.Resolve(ResolverId, Now, StockDiscrepancyResolutionType.DocumentedResolution, "bad\0note"));
+        Assert.Equal("invalid_discrepancy_resolution_notes", ex.Code);
+    }
 }

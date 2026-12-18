@@ -75,6 +75,7 @@ public static class ErrorCatalog
         ["invalid_shortage_quantity"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_discrepancy_resolution_type"] = HttpStatusCode.UnprocessableEntity,
         ["discrepancy_resolution_notes_required"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_discrepancy_resolution_notes"] = HttpStatusCode.UnprocessableEntity,
         ["discrepancy_adjustment_qty_required"] = HttpStatusCode.UnprocessableEntity,
         ["discrepancy_adjustment_ref_required"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_offline_queue_limits"] = HttpStatusCode.UnprocessableEntity,

@@ -205,7 +205,10 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         var userBranchDtos = DeserializeTable<BackupUserBranchDto>(request.Backup.UserBranches);
         var userRoleDtos = DeserializeTable<BackupUserRoleAssignmentDto>(request.Backup.UserRoleAssignments);
         var productDtos = DeserializeTable<BackupProductDto>(request.Backup.Products);
-        var productVariantDtos = DeserializeTable<BackupProductVariantDto>(request.Backup.ProductVariants);
+        if (!TryDeserializeTable<BackupProductVariantDto>(request.Backup.ProductVariants, out var productVariantDtos, out var productVariantParseError))
+        {
+            return new ImportResultDto(false, new(), $"invalid_backup_data: {productVariantParseError}");
+        }
         var branchInvDtos = DeserializeTable<BackupBranchInventoryDto>(request.Backup.BranchInventories);
         var supplierDtos = DeserializeTable<BackupSupplierDto>(request.Backup.Suppliers);
         var importBatchDtos = DeserializeTable<BackupImportBatchDto>(request.Backup.ImportBatches);
@@ -336,11 +339,26 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         var importedSaleItemIds = saleItemDtos.Select(si => si.Id).ToHashSet();
         var importedCustomerIds = customerDtos.Select(c => c.Id).ToHashSet();
         var importedImeiIds = imeiDtos.Select(i => i.Id).ToHashSet();
-        var importedVariantIds = productVariantDtos.Select(v => v.Id).ToHashSet();
-
-        if (productVariantDtos.Any(v => !snapshotIds.Products.Contains(v.ProductId)))
+        var variantProductById = new Dictionary<Guid, Guid>(productVariantDtos.Count);
+        foreach (var v in productVariantDtos)
         {
-            return new ImportResultDto(false, new(), "invalid_backup_reference: Product variant references a product outside the restored tenant.");
+            if (v.SellPrice < 0m || v.PurchasePrice < 0m || v.WholesalePrice is < 0m || v.MinimumSellingPrice is < 0m)
+            {
+                return new ImportResultDto(false, new(), "invalid_backup_data: Product variant contains negative pricing.");
+            }
+            if (!snapshotIds.Products.Contains(v.ProductId))
+            {
+                return new ImportResultDto(false, new(), "invalid_backup_reference: Product variant references a product outside the restored tenant.");
+            }
+            variantProductById[v.Id] = v.ProductId;
+        }
+
+        if (branchInvDtos.Any(bi =>
+                bi.ProductVariantId.HasValue
+                && (!variantProductById.TryGetValue(bi.ProductVariantId.Value, out var biVariantProductId)
+                    || biVariantProductId != bi.ProductId)))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Branch inventory references a variant that does not belong to its product.");
         }
 
         if (warrantyRegDtos.Any(w =>
@@ -359,7 +377,9 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 || !snapshotIds.Sales.Contains(d.SaleId)
                 || !importedSaleItemIds.Contains(d.SaleItemId)
                 || !snapshotIds.Products.Contains(d.ProductId)
-                || (d.ProductVariantId.HasValue && !importedVariantIds.Contains(d.ProductVariantId.Value))))
+                || (d.ProductVariantId.HasValue
+                    && (!variantProductById.TryGetValue(d.ProductVariantId.Value, out var discVariantProductId)
+                        || discVariantProductId != d.ProductId))))
         {
             return new ImportResultDto(false, new(), "invalid_backup_reference: Pending stock discrepancy references a record outside the restored tenant.");
         }
@@ -709,7 +729,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 }
                 return BranchInventory.Rehydrate(
                     bi.Id, bi.TenantId, bi.BranchId, bi.ProductId, bi.StockQty, bi.CostPrice,
-                    bi.SellPriceOverride, bi.LowStockThreshold, null, inTransitQty, bi.DamagedQty);
+                    bi.SellPriceOverride, bi.LowStockThreshold, bi.ProductVariantId, inTransitQty, bi.DamagedQty);
             }).ToList();
             await _db.Set<BranchInventory>().AddRangeAsync(branchInvEntities, ct);
             counts["branch_inventory"] = branchInvEntities.Count;

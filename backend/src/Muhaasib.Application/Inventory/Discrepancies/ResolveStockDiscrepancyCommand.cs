@@ -2,6 +2,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Identity;
 using Muhaasib.Application.Platform;
 using Muhaasib.Application.Tenancy.LocationTypes;
 using Muhaasib.Domain.Catalog;
@@ -33,7 +34,11 @@ public class ResolveStockDiscrepancyValidator : AbstractValidator<ResolveStockDi
             .NotEmpty()
             .Must(t => StockDiscrepancyResolutionType.All.Contains(t))
             .WithMessage($"ResolutionType must be one of: {string.Join(", ", StockDiscrepancyResolutionType.All)}.");
-        RuleFor(x => x.Notes).NotEmpty().MaximumLength(500);
+        RuleFor(x => x.Notes)
+            .NotEmpty()
+            .MaximumLength(500)
+            .Must(n => n is null || !n.Contains('\0'))
+            .WithMessage("Notes must not contain NUL characters.");
         When(x => x.ResolutionType == StockDiscrepancyResolutionType.StockAdjustment, () =>
         {
             RuleFor(x => x.AdjustmentQty)
@@ -82,6 +87,19 @@ public class ResolveStockDiscrepancyHandler
 
         if (discrepancy is null)
             throw new DomainValidationException("discrepancy_not_found", "Pending stock discrepancy not found.");
+
+        // Authorize against the discrepancy's branch (not just the request's active branch header).
+        var access = await UserAccessLoader.LoadAsync(_db, _scope.UserId, _scope.TenantId, ct);
+        if (!access.IsOwner)
+        {
+            var hasBranchAccess = access.AllBranches || access.BranchIds.Contains(discrepancy.BranchId);
+            if (!hasBranchAccess || !access.Permissions.Contains(PermissionCatalog.InventoryAdjustments))
+            {
+                throw new DomainException(
+                    "forbidden",
+                    "You do not have permission to resolve stock discrepancies for this branch.");
+            }
+        }
 
         if (!string.Equals(discrepancy.Status, StockDiscrepancyStatus.Pending, StringComparison.Ordinal))
             throw new DomainValidationException("discrepancy_already_resolved", "This stock discrepancy has already been resolved.");

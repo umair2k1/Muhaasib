@@ -137,7 +137,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .AsNoTracking()
             .Select(bi => new BackupBranchInventoryDto(
                 bi.Id, bi.TenantId, bi.BranchId, bi.ProductId, bi.StockQty, bi.CostPrice,
-                bi.SellPriceOverride, bi.LowStockThreshold, bi.InTransitQty, bi.DamagedQty
+                bi.SellPriceOverride, bi.LowStockThreshold, bi.InTransitQty, bi.DamagedQty,
+                bi.ProductVariantId
             ))
             .ToArrayAsync(ct);
 

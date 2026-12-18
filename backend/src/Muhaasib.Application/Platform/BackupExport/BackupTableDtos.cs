@@ -104,7 +104,8 @@ public record BackupBranchInventoryDto(
     decimal? SellPriceOverride,
     int LowStockThreshold,
     int InTransitQty = 0,
-    int DamagedQty = 0
+    int DamagedQty = 0,
+    Guid? ProductVariantId = null
 );
 
 public record BackupPurchaseDto(
