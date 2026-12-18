@@ -40,6 +40,23 @@ public class InventoryTransferConfiguration : IEntityTypeConfiguration<Inventory
             .HasColumnName("qty")
             .IsRequired();
 
+        builder.Property(x => x.ReceivedQty)
+            .HasColumnName("received_qty")
+            .HasDefaultValue(0)
+            .IsRequired();
+
+        builder.Property(x => x.DamagedQty)
+            .HasColumnName("damaged_qty")
+            .HasDefaultValue(0)
+            .IsRequired();
+
+        builder.Property(x => x.ShortQty)
+            .HasColumnName("short_qty")
+            .HasDefaultValue(0)
+            .IsRequired();
+
+        builder.Ignore(x => x.RemainingInTransitQty);
+
         builder.Property(x => x.UnitCost)
             .HasColumnName("unit_cost")
             .HasPrecision(18, 2)
@@ -63,11 +80,27 @@ public class InventoryTransferConfiguration : IEntityTypeConfiguration<Inventory
             .HasDefaultValueSql("now()")
             .IsRequired();
 
+        builder.Property(x => x.DispatchedBy)
+            .HasColumnName("dispatched_by");
+
+        builder.Property(x => x.DispatchedAt)
+            .HasColumnName("dispatched_at");
+
         builder.Property(x => x.ReceivedBy)
             .HasColumnName("received_by");
 
         builder.Property(x => x.ReceivedAt)
             .HasColumnName("received_at");
+
+        builder.Property(x => x.ClosedBy)
+            .HasColumnName("closed_by");
+
+        builder.Property(x => x.ClosedAt)
+            .HasColumnName("closed_at");
+
+        builder.Property(x => x.CloseReason)
+            .HasColumnName("close_reason")
+            .HasMaxLength(500);
 
         builder.Property(x => x.DeviceId)
             .HasColumnName("device_id")

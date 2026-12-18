@@ -37,6 +37,16 @@ public class BranchInventoryConfiguration : IEntityTypeConfiguration<BranchInven
             .HasDefaultValue(0)
             .IsRequired();
 
+        builder.Property(bi => bi.InTransitQty)
+            .HasColumnName("in_transit_qty")
+            .HasDefaultValue(0)
+            .IsRequired();
+
+        builder.Property(bi => bi.DamagedQty)
+            .HasColumnName("damaged_qty")
+            .HasDefaultValue(0)
+            .IsRequired();
+
         builder.Property(bi => bi.CostPrice)
             .HasColumnName("cost_price")
             .HasPrecision(18, 2)

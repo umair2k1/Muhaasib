@@ -102,7 +102,9 @@ public record BackupBranchInventoryDto(
     int StockQty,
     decimal CostPrice,
     decimal? SellPriceOverride,
-    int LowStockThreshold
+    int LowStockThreshold,
+    int InTransitQty = 0,
+    int DamagedQty = 0
 );
 
 public record BackupPurchaseDto(
@@ -449,7 +451,51 @@ public record BackupInventoryTransferDto(
     string? DeviceId = null,
     string? OperationId = null,
     string? ReceivedDeviceId = null,
-    string? ReceivedOperationId = null
+    string? ReceivedOperationId = null,
+    Guid? ProductVariantId = null,
+    decimal UnitCost = 0m,
+    int ReceivedQty = 0,
+    int DamagedQty = 0,
+    int ShortQty = 0,
+    Guid? DispatchedBy = null,
+    DateTimeOffset? DispatchedAt = null,
+    Guid? ClosedBy = null,
+    DateTimeOffset? ClosedAt = null,
+    string? CloseReason = null
+);
+
+public record BackupInventoryTransferReceiptDto(
+    Guid Id,
+    Guid TenantId,
+    Guid TransferId,
+    Guid BranchId,
+    int ReceivedQty,
+    int DamagedQty,
+    int ShortQty,
+    string? Notes,
+    Guid ReceivedBy,
+    DateTimeOffset ReceivedAt,
+    string? DeviceId = null,
+    string? OperationId = null
+);
+
+public record BackupInventoryTransferDiscrepancyDto(
+    Guid Id,
+    Guid TenantId,
+    Guid TransferId,
+    Guid? TransferReceiptId,
+    Guid FromBranchId,
+    Guid ToBranchId,
+    Guid ProductId,
+    Guid? ProductVariantId,
+    string DiscrepancyType,
+    int Qty,
+    decimal UnitCost,
+    string Reason,
+    Guid RecordedBy,
+    DateTimeOffset RecordedAt,
+    string? DeviceId = null,
+    string? OperationId = null
 );
 
 public record BackupImportBatchDto(

@@ -28,9 +28,10 @@ public class GetPendingTransfersHandler : IRequestHandler<GetPendingTransfersQue
         }
 
         var transfers = await _db.Set<InventoryTransfer>()
+            .AsNoTracking()
             .Where(t => t.TenantId == _scope.TenantId
                      && t.ToBranchId == branchId.Value
-                     && t.Status == TransferStatus.Pending)
+                     && (t.Status == TransferStatus.Pending || t.Status == TransferStatus.PartiallyReceived))
             .OrderByDescending(t => t.CreatedAt)
             .ToListAsync(ct);
 
@@ -41,6 +42,7 @@ public class GetPendingTransfersHandler : IRequestHandler<GetPendingTransfersQue
 
         var productIds = transfers.Select(t => t.ProductId).Distinct().ToList();
         var productNames = await _db.Set<Product>()
+            .AsNoTracking()
             .Where(p => p.TenantId == _scope.TenantId && productIds.Contains(p.Id))
             .ToDictionaryAsync(p => p.Id, p => p.Name, ct);
 
@@ -53,7 +55,13 @@ public class GetPendingTransfersHandler : IRequestHandler<GetPendingTransfersQue
             t.Qty,
             t.Status,
             null,
-            t.CreatedAt
+            t.CreatedAt,
+            t.ReceivedQty,
+            t.DamagedQty,
+            t.ShortQty,
+            t.RemainingInTransitQty,
+            t.UnitCost,
+            t.DispatchedAt
         )).ToList();
     }
 }

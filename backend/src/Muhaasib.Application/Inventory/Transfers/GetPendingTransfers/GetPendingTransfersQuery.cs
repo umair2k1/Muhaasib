@@ -12,7 +12,13 @@ public record InventoryTransferDto(
     int Qty,
     string Status,
     IReadOnlyList<string>? Imeis,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    int ReceivedQty = 0,
+    int DamagedQty = 0,
+    int ShortQty = 0,
+    int RemainingInTransitQty = 0,
+    decimal UnitCost = 0m,
+    DateTimeOffset? DispatchedAt = null);
 
 public record GetPendingTransfersQuery : IRequest<IReadOnlyList<InventoryTransferDto>>, IRequiresPermission, IReadOnlyRequest
 {

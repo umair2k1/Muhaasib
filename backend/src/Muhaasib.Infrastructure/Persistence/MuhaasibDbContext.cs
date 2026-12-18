@@ -51,6 +51,8 @@ public class MuhaasibDbContext : DbContext, Muhaasib.Application.Abstractions.IA
     public DbSet<Supplier> Suppliers => Set<Supplier>();
     public DbSet<ImportBatch> ImportBatches => Set<ImportBatch>();
     public DbSet<InventoryTransfer> InventoryTransfers => Set<InventoryTransfer>();
+    public DbSet<InventoryTransferReceipt> InventoryTransferReceipts => Set<InventoryTransferReceipt>();
+    public DbSet<InventoryTransferDiscrepancy> InventoryTransferDiscrepancies => Set<InventoryTransferDiscrepancy>();
     public DbSet<Muhaasib.Domain.Sales.InvoiceSequence> InvoiceSequences => Set<Muhaasib.Domain.Sales.InvoiceSequence>();
     public DbSet<Muhaasib.Domain.Sales.Sale> Sales => Set<Muhaasib.Domain.Sales.Sale>();
     public DbSet<Muhaasib.Domain.Sales.SaleItem> SaleItems => Set<Muhaasib.Domain.Sales.SaleItem>();

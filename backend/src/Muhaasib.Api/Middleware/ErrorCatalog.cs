@@ -124,6 +124,16 @@ public static class ErrorCatalog
         ["serial_number_required"] = HttpStatusCode.UnprocessableEntity,
         ["too_many_serials"] = HttpStatusCode.UnprocessableEntity,
         ["duplicate_serial_in_line"] = HttpStatusCode.UnprocessableEntity,
+        ["transfer_not_found"] = HttpStatusCode.NotFound,
+        ["transfer_not_draft"] = HttpStatusCode.UnprocessableEntity,
+        ["transfer_not_dispatched"] = HttpStatusCode.UnprocessableEntity,
+        ["transfer_already_received"] = HttpStatusCode.UnprocessableEntity,
+        ["transfer_receipt_exceeds_remaining"] = HttpStatusCode.UnprocessableEntity,
+        ["discrepancy_reason_required"] = HttpStatusCode.UnprocessableEntity,
+        ["insufficient_in_transit_stock"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_dispatch_branch"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_receiving_branch"] = HttpStatusCode.UnprocessableEntity,
+        ["imei_count_mismatch"] = HttpStatusCode.UnprocessableEntity,
     };
 
     public static HttpStatusCode StatusFor(string code)

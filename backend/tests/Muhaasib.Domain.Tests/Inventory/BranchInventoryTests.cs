@@ -67,4 +67,35 @@ public class BranchInventoryTests
         var ex = Assert.Throws<DomainValidationException>(() => inventory.SetSellPriceOverride(-10m));
         Assert.Equal("invalid_sell_price", ex.Code);
     }
+
+    [Fact]
+    public void MoveToInTransit_And_ReleaseInTransit_EnforceNonNegativeInvariants()
+    {
+        var inventory = BranchInventory.Create(TenantId, BranchId, ProductId);
+        inventory.IncreaseStock(10, 500m);
+
+        inventory.MoveToInTransit(4);
+        Assert.Equal(6, inventory.StockQty);
+        Assert.Equal(4, inventory.InTransitQty);
+
+        var overMove = Assert.Throws<DomainValidationException>(() => inventory.MoveToInTransit(7));
+        Assert.Equal("insufficient_stock", overMove.Code);
+
+        inventory.ReleaseInTransit(3);
+        Assert.Equal(1, inventory.InTransitQty);
+
+        var overRelease = Assert.Throws<DomainValidationException>(() => inventory.ReleaseInTransit(2));
+        Assert.Equal("insufficient_in_transit_stock", overRelease.Code);
+    }
+
+    [Fact]
+    public void IncreaseDamagedStock_IncrementsDamagedQtyWithoutTouchingAvailableStock()
+    {
+        var inventory = BranchInventory.Create(TenantId, BranchId, ProductId);
+        inventory.IncreaseDamagedStock(3, 450m);
+
+        Assert.Equal(0, inventory.StockQty);
+        Assert.Equal(3, inventory.DamagedQty);
+        Assert.Equal(450m, inventory.CostPrice);
+    }
 }

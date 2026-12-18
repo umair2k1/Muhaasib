@@ -21,4 +21,6 @@ public record InventoryLineDto(
     decimal EffectiveSellPrice,
     decimal GstRate,
     string? HsnCode,
-    string StockStatus);
+    string StockStatus,
+    int InTransitQty = 0,
+    int DamagedQty = 0);

@@ -126,6 +126,91 @@ public class InventoryStockService : IInventoryStockService
     {
         if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
 
+        var row = await FindOrCreateBranchInventoryAsync(branchId, productId, productVariantId, ct);
+        row.IncreaseStock(qty, newCostPrice);
+
+        if (!string.Equals(movementType, MovementType.Purchase, StringComparison.Ordinal)
+            && !string.Equals(movementType, MovementType.TransferIn, StringComparison.Ordinal))
+        {
+            await AdjustCostPoolQtyAsync(productId, productVariantId, qty, ct);
+        }
+
+        await RecordMovementAsync(branchId, productId, movementType, qty, row.CostPrice, refType, refId, productVariantId, ct);
+    }
+
+    public async Task DispatchTransferStockAsync(Guid branchId, Guid productId, int qty,
+        string refType, string refId, CancellationToken ct, Guid? productVariantId = null)
+    {
+        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
+
+        var costPrice = await _db.Set<BranchInventory>()
+            .Where(bi => bi.TenantId == _scope.TenantId && bi.BranchId == branchId && bi.ProductId == productId
+                && bi.ProductVariantId == productVariantId)
+            .Select(bi => bi.CostPrice)
+            .FirstOrDefaultAsync(ct);
+
+        int affected;
+        if (productVariantId.HasValue)
+        {
+            var variantId = productVariantId.Value;
+            affected = await _db.Database.ExecuteSqlInterpolatedAsync($@"
+                UPDATE branch_inventory
+                SET stock_qty = stock_qty - {qty},
+                    in_transit_qty = in_transit_qty + {qty}
+                WHERE tenant_id = {_scope.TenantId} AND branch_id = {branchId} AND product_id = {productId}
+                  AND product_variant_id = {variantId} AND stock_qty >= {qty}", ct);
+        }
+        else
+        {
+            affected = await _db.Database.ExecuteSqlInterpolatedAsync($@"
+                UPDATE branch_inventory
+                SET stock_qty = stock_qty - {qty},
+                    in_transit_qty = in_transit_qty + {qty}
+                WHERE tenant_id = {_scope.TenantId} AND branch_id = {branchId} AND product_id = {productId}
+                  AND product_variant_id IS NULL AND stock_qty >= {qty}", ct);
+        }
+
+        if (affected == 0)
+            throw new DomainValidationException("insufficient_stock",
+                "Not enough stock available at this branch for the requested quantity.");
+
+        var pooledCost = await FindPoolAverageCostAsync(productId, productVariantId, ct);
+        var movementUnitCost = pooledCost ?? costPrice;
+        await RecordMovementAsync(branchId, productId, MovementType.TransferOut, -qty, movementUnitCost, refType, refId, productVariantId, ct);
+    }
+
+    public async Task ReleaseInTransitStockAsync(Guid branchId, Guid productId, int qty,
+        CancellationToken ct, Guid? productVariantId = null)
+    {
+        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
+
+        var released = await _db.Database
+            .SqlQuery<bool>($@"SELECT public.release_branch_in_transit_stock({_scope.TenantId}, {branchId}, {productId}, {productVariantId}, {qty}) AS ""Value""")
+            .SingleAsync(ct);
+
+        if (!released)
+            throw new DomainValidationException("insufficient_in_transit_stock",
+                "Not enough in-transit stock at source branch for the requested receipt or closure.");
+    }
+
+    public async Task IncreaseDamagedStockAsync(Guid branchId, Guid productId, int qty, decimal? unitCost,
+        string refType, string refId, CancellationToken ct, Guid? productVariantId = null)
+    {
+        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
+
+        var row = await FindOrCreateBranchInventoryAsync(branchId, productId, productVariantId, ct);
+        row.IncreaseDamagedStock(qty, unitCost);
+
+        var movementCost = unitCost is > 0m ? unitCost.Value : row.CostPrice;
+        await RecordMovementAsync(branchId, productId, MovementType.TransferDamaged, qty, movementCost, refType, refId, productVariantId, ct);
+    }
+
+    public Task AdjustCostPoolQuantityOnlyAsync(Guid productId, Guid? productVariantId, int qtyDelta, CancellationToken ct) =>
+        AdjustCostPoolQtyAsync(productId, productVariantId, qtyDelta, ct);
+
+    private async Task<BranchInventory> FindOrCreateBranchInventoryAsync(
+        Guid branchId, Guid productId, Guid? productVariantId, CancellationToken ct)
+    {
         var existing = _db.ChangeTracker.Entries<BranchInventory>()
             .Where(e => e.State != EntityState.Deleted)
             .Select(e => e.Entity)
@@ -135,34 +220,26 @@ public class InventoryStockService : IInventoryStockService
                 .FirstOrDefaultAsync(bi => bi.TenantId == _scope.TenantId && bi.BranchId == branchId
                     && bi.ProductId == productId && bi.ProductVariantId == productVariantId, ct);
 
-        decimal effectiveCost;
-        if (existing is null)
-        {
-            var row = BranchInventory.Create(_scope.TenantId, branchId, productId, productVariantId);
-            row.IncreaseStock(qty, newCostPrice);
-            effectiveCost = row.CostPrice;
-            await _db.Set<BranchInventory>().AddAsync(row, ct);
-        }
-        else
-        {
-            existing.IncreaseStock(qty, newCostPrice);
-            effectiveCost = existing.CostPrice;
-        }
+        if (existing is not null)
+            return existing;
 
-        if (!string.Equals(movementType, MovementType.Purchase, StringComparison.Ordinal)
-            && !string.Equals(movementType, MovementType.TransferIn, StringComparison.Ordinal))
-        {
-            await AdjustCostPoolQtyAsync(productId, productVariantId, qty, ct);
-        }
+        var row = BranchInventory.Create(_scope.TenantId, branchId, productId, productVariantId);
+        await _db.Set<BranchInventory>().AddAsync(row, ct);
+        return row;
+    }
 
+    private async Task RecordMovementAsync(
+        Guid branchId, Guid productId, string movementType, int qtyDelta, decimal unitCost,
+        string refType, string refId, Guid? productVariantId, CancellationToken ct)
+    {
         var movement = InventoryMovement.Create(
             _scope.TenantId,
             branchId,
             productId,
             null,
             movementType,
-            qty,
-            effectiveCost,
+            qtyDelta,
+            unitCost,
             refType,
             refId,
             _scope.IsAuthenticated ? _scope.UserId : null,
@@ -243,8 +320,8 @@ public class InventoryStockService : IInventoryStockService
                 .Where(t => t.TenantId == _scope.TenantId
                     && t.ProductId == productId
                     && t.ProductVariantId == productVariantId
-                    && t.Status == TransferStatus.Pending)
-                .SumAsync(t => (int?)t.Qty, ct) ?? 0;
+                    && (t.Status == TransferStatus.Pending || t.Status == TransferStatus.PartiallyReceived))
+                .SumAsync(t => (int?)(t.Qty - t.ReceivedQty - t.DamagedQty - t.ShortQty), ct) ?? 0;
 
             var existingQty = existingBranchRows.Sum(r => r.StockQty) + inTransitQty;
             var existingValue = existingBranchRows.Sum(r => r.StockQty * r.CostPrice);
