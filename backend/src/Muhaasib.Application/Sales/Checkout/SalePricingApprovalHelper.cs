@@ -127,7 +127,11 @@ internal static class SalePricingApprovalHelper
                 .AsNoTracking()
                 .FirstOrDefaultAsync(u => u.Id == scope.UserId && u.TenantId == scope.TenantId, ct);
 
-            var standardSubtotal = chargeableLines.Sum(l => Math.Max(l.StandardPricePerUnit, l.PricePerUnit) * l.Qty);
+            var standardSubtotal = chargeableLines.Sum(l =>
+            {
+                var effectiveLineTotal = l.NetLineTotal > 0m || l.DiscountAmount > 0m ? l.NetLineTotal : l.PricePerUnit * l.Qty;
+                return Math.Max(l.StandardPricePerUnit * l.Qty, effectiveLineTotal);
+            });
             var exactDiscountPercent = standardSubtotal > 0m
                 ? totalDiscountAmount * 100m / standardSubtotal
                 : 0m;

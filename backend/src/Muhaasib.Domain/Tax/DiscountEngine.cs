@@ -10,7 +10,7 @@ public static class DiscountEngine
     /// <paramref name="subtotal"/> represents the GROSS pre-discount invoice subtotal
     /// (the sum of gross line totals, i.e., unitPrice * qty across lines), consistent with CheckoutHandler (P-510).
     /// </summary>
-    public static LineTax ApplyProportionalDiscount(LineTax before, decimal subtotal, decimal discount)
+    public static LineTax ApplyProportionalDiscount(LineTax before, decimal subtotal, decimal discount, bool reconcileRemainder = false)
     {
         if (subtotal < 0) throw new ArgumentOutOfRangeException(nameof(subtotal), "Subtotal cannot be negative.");
         if (discount < 0)
@@ -24,11 +24,23 @@ public static class DiscountEngine
             // grand total regardless.
             return before;
         }
-        var grand = subtotal - discount;
-        var factor = grand / subtotal;
+        var grand = Money.Round2(subtotal - discount);
+        if (grand == 0m)
+        {
+            return LineTax.Zero;
+        }
+        var factor = (subtotal - discount) / subtotal;
         var taxable = Money.Round2(before.Taxable * factor);
         var cgst = Money.Round2(before.Cgst * factor);
         var sgst = Money.Round2(before.Sgst * factor);
+        if (reconcileRemainder)
+        {
+            var remainder = Money.Round2(grand - (taxable + cgst + sgst));
+            if (remainder != 0m)
+            {
+                taxable = Money.Round2(taxable + remainder);
+            }
+        }
         return new LineTax(taxable, cgst, sgst);
     }
 }

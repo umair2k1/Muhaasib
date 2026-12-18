@@ -75,7 +75,9 @@ public class PricingResolver
 
         var minimumSellingPrice = variant?.MinimumSellingPrice ?? product.MinimumSellingPrice;
         decimal baseUnitPrice = line.OverridePricePerUnit ?? standardPrice;
-        decimal lineGross = Muhaasib.Domain.Common.Money.Round2(baseUnitPrice * line.Qty);
+        bool hasLineDiscount = !line.IsGift && (line.DiscountAmount is > 0m || line.DiscountPercent is > 0m);
+        decimal rawLineGross = baseUnitPrice * line.Qty;
+        decimal lineGross = hasLineDiscount ? Muhaasib.Domain.Common.Money.Round2(rawLineGross) : rawLineGross;
         decimal lineDiscountAmount = 0m;
         decimal lineDiscountPercent = 0m;
 
@@ -99,12 +101,17 @@ public class PricingResolver
                     "invalid_line_discount",
                     $"DiscountPercent for '{product.Name}' must be between 0 and 100.");
             }
+            if (line.DiscountPercent.HasValue && decimal.Round(line.DiscountPercent.Value, 2) != line.DiscountPercent.Value)
+            {
+                throw new DomainValidationException(
+                    "invalid_line_discount",
+                    $"DiscountPercent for '{product.Name}' cannot have more than 2 decimal places.");
+            }
 
             if (line.DiscountPercent is > 0m)
             {
-                var rawPercent = line.DiscountPercent.Value;
-                lineDiscountPercent = Muhaasib.Domain.Common.Money.Round2(rawPercent);
-                lineDiscountAmount = Muhaasib.Domain.Common.Money.Round2(lineGross * rawPercent / 100m);
+                lineDiscountPercent = line.DiscountPercent.Value;
+                lineDiscountAmount = Muhaasib.Domain.Common.Money.Round2(lineGross * lineDiscountPercent / 100m);
             }
             else if (line.DiscountAmount is > 0m)
             {
@@ -121,8 +128,12 @@ public class PricingResolver
             }
         }
 
-        decimal netLineTotal = line.IsGift ? 0m : Muhaasib.Domain.Common.Money.Round2(lineGross - lineDiscountAmount);
-        decimal pricePerUnit = line.IsGift
+        decimal netLineTotal = line.IsGift
+            ? 0m
+            : hasLineDiscount
+                ? Muhaasib.Domain.Common.Money.Round2(lineGross - lineDiscountAmount)
+                : rawLineGross;
+        decimal pricePerUnit = line.IsGift || !hasLineDiscount
             ? baseUnitPrice
             : (line.Qty > 0 ? Muhaasib.Domain.Common.Money.Round2(netLineTotal / line.Qty) : baseUnitPrice);
 

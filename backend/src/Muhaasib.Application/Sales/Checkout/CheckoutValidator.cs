@@ -22,6 +22,8 @@ public class CheckoutValidator : AbstractValidator<CheckoutCommand>
                 .When(l => l.DiscountAmount.HasValue);
             line.RuleFor(l => l.DiscountPercent)
                 .InclusiveBetween(0m, 100m)
+                .Must(p => !p.HasValue || decimal.Round(p.Value, 2) == p.Value)
+                .WithMessage("DiscountPercent cannot have more than 2 decimal places.")
                 .When(l => l.DiscountPercent.HasValue);
             line.RuleFor(l => l)
                 .Must(l => !(l.DiscountAmount is > 0m && l.DiscountPercent is > 0m))

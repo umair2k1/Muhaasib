@@ -60,6 +60,16 @@ public class SalesIssue38IntegrationTests : IAsyncLifetime
         typeof(Customer).GetProperty(nameof(Customer.Id))!.SetValue(customer, _customerId);
         db.Customers.Add(customer);
 
+        var staffRole = Muhaasib.Domain.Identity.Role.Create(_tenantId, "ExchangeMgr", isOwner: false);
+        db.Roles.Add(staffRole);
+        db.RolePermissions.Add(Muhaasib.Domain.Identity.RolePermission.Create(staffRole.Id, "sales:refund"));
+        db.RolePermissions.Add(Muhaasib.Domain.Identity.RolePermission.Create(staffRole.Id, "pos:checkout"));
+        db.RolePermissions.Add(Muhaasib.Domain.Identity.RolePermission.Create(staffRole.Id, "sales:discount:apply"));
+        var ownerUser = Muhaasib.Domain.Identity.User.Create(_tenantId, $"owner-38-{_tenantId:N}@test.local", "hash", "Owner 38");
+        typeof(Muhaasib.Domain.Identity.User).GetProperty(nameof(Muhaasib.Domain.Identity.User.Id))!.SetValue(ownerUser, _userId);
+        db.Users.Add(ownerUser);
+        db.UserRoleAssignments.Add(Muhaasib.Domain.Identity.UserRoleAssignment.Create(_userId, staffRole.Id, _branchId));
+
         var p1 = Product.Create(_tenantId, "Prestige Cooker 3L", "Cookware", 1000m, 600m, 18m, "73239390");
         db.Products.Add(p1);
         _product1000Id = p1.Id;
@@ -97,6 +107,10 @@ public class SalesIssue38IntegrationTests : IAsyncLifetime
             DELETE FROM products WHERE tenant_id = @t;
             DELETE FROM customers WHERE tenant_id = @t;
             DELETE FROM invoice_sequences WHERE tenant_id = @t;
+            DELETE FROM user_role_assignments WHERE user_id IN (SELECT id FROM users WHERE tenant_id = @t);
+            DELETE FROM role_permissions WHERE role_id IN (SELECT id FROM roles WHERE tenant_id = @t);
+            DELETE FROM users WHERE tenant_id = @t;
+            DELETE FROM roles WHERE tenant_id = @t;
             DELETE FROM branches WHERE tenant_id = @t;
             DELETE FROM tenants WHERE id = @t;";
         cmd.Parameters.AddWithValue("t", _tenantId);
@@ -252,6 +266,15 @@ public class SalesIssue38IntegrationTests : IAsyncLifetime
             Payments: [], Description: null), CancellationToken.None);
         (await invalid.Should().ThrowAsync<DomainValidationException>())
             .Which.Code.Should().Be("invalid_line_discount");
+
+        // DiscountPercent with > 2 decimal places should be rejected
+        Func<Task> excessPrecision = () => checkout.Handle(new CheckoutCommand(
+            Lines: [new CheckoutCartLine(_product1000Id, 1, null, false, null, DiscountPercent: 10.125m)],
+            CustomerId: null, WalkInCustomerName: "Walk-in",
+            InvoiceDiscount: 0m, InvoiceType: InvoiceType.TaxInvoice,
+            Payments: [], Description: null), CancellationToken.None);
+        (await excessPrecision.Should().ThrowAsync<DomainValidationException>())
+            .Which.Code.Should().Be("invalid_line_discount");
     }
 
     [Fact]
@@ -354,6 +377,29 @@ public class SalesIssue38IntegrationTests : IAsyncLifetime
 
         var balance = await ledger.GetConsolidatedBalanceAsync(_customerId, CancellationToken.None);
         balance.Should().Be(1000m);
+    }
+
+    [Fact]
+    public async Task Exchange_UnpaidOriginal_IsRejected()
+    {
+        await using var db = await OpenScopedDbAsync();
+        var (checkout, exchange) = BuildHandlers(db);
+
+        var unpaid = await checkout.Handle(new CheckoutCommand(
+            Lines: [new CheckoutCartLine(_product1000Id, 1, null, false, null)],
+            CustomerId: _customerId, WalkInCustomerName: null,
+            InvoiceDiscount: 0m, InvoiceType: InvoiceType.TaxInvoice,
+            Payments: [], Description: "Unpaid sale"), CancellationToken.None);
+        var detail = await new GetSaleByIdHandler(db).Handle(new GetSaleByIdQuery(unpaid.SaleId), CancellationToken.None);
+
+        Func<Task> act = () => exchange.Handle(new ExchangeSaleCommand(
+            OriginalSaleId: unpaid.SaleId,
+            ReturnSaleItemIds: [detail.Items[0].Id],
+            ReplacementLines: [new CheckoutCartLine(_product1500Id, 1, null, false, null)],
+            Reason: "Try exchange unpaid"), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<DomainValidationException>())
+            .Which.Code.Should().Be("exchange_original_has_unpaid_balance");
     }
 
     [Fact]

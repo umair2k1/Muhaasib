@@ -9,9 +9,11 @@ using Muhaasib.Application.Tenancy.LocationTypes;
 using Muhaasib.Domain.Common;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.Exceptions;
+using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Sales;
 using Muhaasib.Domain.Tax;
+using Muhaasib.Domain.Tenancy;
 
 namespace Muhaasib.Application.Sales.ExchangeSale;
 
@@ -86,6 +88,14 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
             throw new DomainValidationException("exchange_requires_tax_invoice", "Only a TaxInvoice sale can be exchanged.");
         }
 
+        var originalRemainingBalance = Math.Max(0m, originalSale.GrandTotal - originalSale.AmountPaid - originalSale.ExchangeCreditApplied);
+        if (originalRemainingBalance > 0m)
+        {
+            throw new DomainValidationException(
+                "exchange_original_has_unpaid_balance",
+                $"Cannot exchange an invoice with an unpaid balance of {originalRemainingBalance:F2}. Collect the remaining balance first.");
+        }
+
         var returnIdSet = request.ReturnSaleItemIds.Distinct().ToHashSet();
         var linesToReturn = originalSale.Items.Where(i => returnIdSet.Contains(i.Id)).ToList();
         if (linesToReturn.Count != returnIdSet.Count || linesToReturn.Count == 0)
@@ -129,11 +139,17 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
             computedReturnAmount = 0m;
         }
 
-        if (computedReturnAmount <= 0m || computedReturnAmount > originalSale.GrandTotal)
+        var previouslyReturnedAmount = await _db.Set<SaleExchange>()
+            .AsNoTracking()
+            .Where(e => e.OriginalSaleId == originalSale.Id)
+            .SumAsync(e => (decimal?)e.ReturnAmount, ct) ?? 0m;
+        var remainingReturnable = Math.Max(0m, Money.Round2(originalSale.GrandTotal - previouslyReturnedAmount));
+
+        if (computedReturnAmount <= 0m || computedReturnAmount > remainingReturnable)
         {
             throw new DomainValidationException(
                 "invalid_return_amount",
-                "Exchange return amount must be positive and not exceed the original sale's grand total.");
+                $"Exchange return amount must be positive and not exceed the remaining returnable amount ({remainingReturnable:F2}).");
         }
 
         // Resolve and price replacement lines
@@ -157,7 +173,8 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
             var afterAgg = DiscountEngine.ApplyProportionalDiscount(
                 new LineTax(taxableBeforeDiscount, cgstBeforeDiscount, sgstBeforeDiscount),
                 replacementSubtotal,
-                request.ReplacementInvoiceDiscount);
+                request.ReplacementInvoiceDiscount,
+                reconcileRemainder: true);
             totalTaxable = afterAgg.Taxable;
             totalCgst = afterAgg.Cgst;
             totalSgst = afterAgg.Sgst;
@@ -239,10 +256,16 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
             }
         }
 
-        // Validate return branch & restore stock for returned lines
+        // Validate return branch & enforce live sales:refund authority at the return branch (and original sale branch if different) before any mutation
         var stockReturnLines = linesToReturn.Where(i => i.ProductId.HasValue).ToList();
         var stockReturnBranchId = await SaleReturnStockHelper.ResolveAndValidateReturnBranchAsync(
             _db, originalSale, request.ReturnBranchId, stockReturnLines.Count > 0, ct);
+
+        await EnsureLiveRefundPermissionAtBranchAsync(stockReturnBranchId, ct);
+        if (originalSale.BranchId != stockReturnBranchId)
+        {
+            await EnsureLiveRefundPermissionAtBranchAsync(originalSale.BranchId, ct);
+        }
 
         var now = _clock.UtcNow;
         var businessDate = _clock.BusinessDate;
@@ -506,18 +529,29 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
             await _db.Set<PendingStockDiscrepancy>().AddAsync(discrepancy, ct);
         }
 
-        var lastIndex = linesToReturn.Count - 1;
-        decimal allocatedReturn = 0m;
+        // Allocate computedReturnAmount in integer paise so shares are always non-negative and sum exactly to header
+        var totalReturnPaise = (long)Math.Round(computedReturnAmount * 100m, MidpointRounding.AwayFromZero);
+        long allocatedPaise = 0;
         for (var i = 0; i < linesToReturn.Count; i++)
         {
             var item = linesToReturn[i];
-            var itemGross = item.Taxable + item.Cgst + item.Sgst;
-            var itemReturnAmount = i == lastIndex
-                ? Money.Round2(computedReturnAmount - allocatedReturn)
-                : returnedLinesGross > 0m
-                    ? Money.Round2(computedReturnAmount * (itemGross / returnedLinesGross))
-                    : 0m;
-            allocatedReturn += itemReturnAmount;
+            long itemPaise;
+            if (i == linesToReturn.Count - 1)
+            {
+                itemPaise = Math.Max(0, totalReturnPaise - allocatedPaise);
+            }
+            else if (returnedLinesGross > 0m)
+            {
+                var itemGross = item.Taxable + item.Cgst + item.Sgst;
+                var rawShare = (long)Math.Round(totalReturnPaise * (itemGross / returnedLinesGross), MidpointRounding.AwayFromZero);
+                itemPaise = Math.Clamp(rawShare, 0, Math.Max(0, totalReturnPaise - allocatedPaise));
+            }
+            else
+            {
+                itemPaise = 0;
+            }
+            allocatedPaise += itemPaise;
+            var itemReturnAmount = itemPaise / 100m;
             var exItem = SaleExchangeItem.Create(
                 _scope.TenantId,
                 exchange.Id,
@@ -571,5 +605,37 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
             settlementPaymentMode,
             isWholeSaleReturned,
             now);
+    }
+
+    private async Task EnsureLiveRefundPermissionAtBranchAsync(Guid targetBranchId, CancellationToken ct)
+    {
+        var assignedRoles = await (
+            from a in _db.Set<UserRoleAssignment>().IgnoreQueryFilters()
+            join r in _db.Set<Role>().IgnoreQueryFilters() on a.RoleId equals r.Id
+            join b in _db.Set<Branch>().IgnoreQueryFilters() on a.BranchId equals b.Id into branchGroup
+            from b in branchGroup.DefaultIfEmpty()
+            where a.UserId == _scope.UserId && r.TenantId == _scope.TenantId
+            select new { r.Id, r.IsOwner, BranchId = (Guid?)b.Id }
+        ).Distinct().ToListAsync(ct);
+
+        if (assignedRoles.Any(r => r.IsOwner && r.BranchId == null))
+        {
+            return;
+        }
+
+        var roleIds = assignedRoles
+            .Where(r => r.BranchId == null || r.BranchId == targetBranchId)
+            .Select(r => r.Id)
+            .Distinct()
+            .ToList();
+
+        var hasRefundPermission = roleIds.Count > 0 && await _db.Set<RolePermission>().IgnoreQueryFilters()
+            .AnyAsync(rp => roleIds.Contains(rp.RoleId) && rp.PermissionCode == "sales:refund", ct);
+
+        if (!hasRefundPermission)
+        {
+            throw new DomainException("forbidden",
+                "Missing required permission (live check) at return branch: sales:refund");
+        }
     }
 }

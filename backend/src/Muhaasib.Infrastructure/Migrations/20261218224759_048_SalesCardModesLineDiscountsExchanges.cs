@@ -215,7 +215,6 @@ namespace Muhaasib.Infrastructure.Migrations
                 ALTER TABLE public.sales
                   ADD CONSTRAINT ck_sales_exchange_credit_applied CHECK (
                     exchange_credit_applied >= 0
-                    AND amount_paid + exchange_credit_applied <= grand_total
                   );
 
                 ALTER TABLE public.sale_items

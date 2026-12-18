@@ -32,7 +32,11 @@ public class ExchangeSaleValidator : AbstractValidator<ExchangeSaleCommand>
                 .Must(t => string.IsNullOrWhiteSpace(t) || PriceTier.All.Any(p => p.Equals(t.Trim(), StringComparison.OrdinalIgnoreCase)))
                 .WithMessage("PriceTier must be Retail or Wholesale.");
             line.RuleFor(l => l.DiscountAmount).GreaterThanOrEqualTo(0m).When(l => l.DiscountAmount.HasValue);
-            line.RuleFor(l => l.DiscountPercent).InclusiveBetween(0m, 100m).When(l => l.DiscountPercent.HasValue);
+            line.RuleFor(l => l.DiscountPercent)
+                .InclusiveBetween(0m, 100m)
+                .Must(p => !p.HasValue || decimal.Round(p.Value, 2) == p.Value)
+                .WithMessage("DiscountPercent cannot have more than 2 decimal places.")
+                .When(l => l.DiscountPercent.HasValue);
             line.RuleFor(l => l)
                 .Must(l => !(l.DiscountAmount is > 0m && l.DiscountPercent is > 0m))
                 .WithMessage("Specify either DiscountAmount or DiscountPercent per line, not both.");
