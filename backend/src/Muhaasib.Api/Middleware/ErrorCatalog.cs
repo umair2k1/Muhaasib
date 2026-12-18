@@ -134,6 +134,17 @@ public static class ErrorCatalog
         ["invalid_dispatch_branch"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_receiving_branch"] = HttpStatusCode.UnprocessableEntity,
         ["imei_count_mismatch"] = HttpStatusCode.UnprocessableEntity,
+        ["insufficient_damaged_stock"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_damaged_sale_item"] = HttpStatusCode.UnprocessableEntity,
+        ["stock_count_not_found"] = HttpStatusCode.NotFound,
+        ["stock_count_not_draft"] = HttpStatusCode.UnprocessableEntity,
+        ["stock_count_stale"] = HttpStatusCode.Conflict,
+        ["stock_count_empty"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_count_number"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_system_qty"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_counted_qty"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_unit_cost"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_cancel_reason"] = HttpStatusCode.UnprocessableEntity,
     };
 
     public static HttpStatusCode StatusFor(string code)

@@ -12,11 +12,13 @@ public class LiveDbPermissionBehavior<TRequest, TResponse> : IPipelineBehavior<T
 {
     private readonly IAccessScope _scope;
     private readonly IAppDbContext _db;
+    private readonly IBranchContext? _branchContext;
 
-    public LiveDbPermissionBehavior(IAccessScope scope, IAppDbContext db)
+    public LiveDbPermissionBehavior(IAccessScope scope, IAppDbContext db, IBranchContext? branchContext = null)
     {
         _scope = scope;
         _db = db;
+        _branchContext = branchContext;
     }
 
     public async Task<TResponse> Handle(
@@ -50,7 +52,11 @@ public class LiveDbPermissionBehavior<TRequest, TResponse> : IPipelineBehavior<T
 
         if (highImpact is not null && !isLiveOwner)
         {
-            var roleIds = assignedRoles.Select(r => r.Id).ToList();
+            var targetBranchId = _branchContext?.CurrentBranchId;
+            var eligibleRoles = targetBranchId.HasValue
+                ? assignedRoles.Where(r => r.BranchId == null || r.BranchId == targetBranchId.Value)
+                : assignedRoles;
+            var roleIds = eligibleRoles.Select(r => r.Id).Distinct().ToList();
             var hasLivePermission = await _db.Set<RolePermission>().IgnoreQueryFilters()
                 .Where(rp => roleIds.Contains(rp.RoleId) && rp.PermissionCode == highImpact.RequiredPermission)
                 .AnyAsync(cancellationToken);

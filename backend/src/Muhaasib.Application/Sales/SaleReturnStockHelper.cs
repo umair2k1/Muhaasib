@@ -50,7 +50,8 @@ internal static class SaleReturnStockHelper
         string movementType,
         string refType,
         ISet<Guid> initializedProductIds,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool isDamaged = false)
     {
         decimal? imeiPurchasePrice = null;
         var soldImeis = await db.Set<InventoryImei>()
@@ -62,7 +63,14 @@ internal static class SaleReturnStockHelper
         foreach (var imeiRow in soldImeis)
         {
             imeiPurchasePrice ??= imeiRow.PurchasePrice;
-            imeiRow.RestoreToStock(stockReturnBranchId);
+            if (isDamaged)
+            {
+                imeiRow.RestoreToDamaged(stockReturnBranchId);
+            }
+            else
+            {
+                imeiRow.RestoreToStock(stockReturnBranchId);
+            }
         }
 
         var productId = item.ProductId!.Value;
@@ -105,16 +113,33 @@ internal static class SaleReturnStockHelper
             }
         }
 
-        await stockService.IncreaseStockAsync(
-            stockReturnBranchId,
-            productId,
-            item.Qty,
-            seedCostPrice,
-            movementType,
-            refType,
-            sale.Id.ToString(),
-            ct,
-            restoreVariantId);
+        if (isDamaged)
+        {
+            await stockService.IncreaseDamagedStockAsync(
+                stockReturnBranchId,
+                productId,
+                item.Qty,
+                seedCostPrice,
+                refType,
+                sale.Id.ToString(),
+                ct,
+                restoreVariantId,
+                MovementType.SaleRefundDamaged);
+            await stockService.AdjustCostPoolQuantityOnlyAsync(productId, restoreVariantId, item.Qty, ct);
+        }
+        else
+        {
+            await stockService.IncreaseStockAsync(
+                stockReturnBranchId,
+                productId,
+                item.Qty,
+                seedCostPrice,
+                movementType,
+                refType,
+                sale.Id.ToString(),
+                ct,
+                restoreVariantId);
+        }
     }
 
     private static async Task<decimal?> ResolveReturnedUnitCostAsync(

@@ -60,6 +60,7 @@ public class BranchInventoryConfiguration : IEntityTypeConfiguration<BranchInven
         builder.Property(bi => bi.LowStockThreshold)
             .HasColumnName("low_stock_threshold")
             .HasDefaultValue(3)
+            .ValueGeneratedNever()
             .IsRequired();
 
         builder.HasIndex(bi => new { bi.TenantId, bi.BranchId, bi.ProductId })

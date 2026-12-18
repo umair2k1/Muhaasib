@@ -213,6 +213,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         var transferDtos = DeserializeTable<BackupInventoryTransferDto>(request.Backup.InventoryTransfers);
         var transferReceiptDtos = DeserializeTable<BackupInventoryTransferReceiptDto>(request.Backup.InventoryTransferReceipts);
         var transferDiscrepancyDtos = DeserializeTable<BackupInventoryTransferDiscrepancyDto>(request.Backup.InventoryTransferDiscrepancies);
+        var stockCountSessionDtos = DeserializeTable<BackupStockCountSessionDto>(request.Backup.StockCountSessions);
+        var stockCountLineDtos = DeserializeTable<BackupStockCountLineDto>(request.Backup.StockCountLines);
         var movementDtos = DeserializeTable<BackupInventoryMovementDto>(request.Backup.InventoryMovements);
         var customerDtos = DeserializeTable<BackupCustomerDto>(request.Backup.Customers);
         var saleDtos = DeserializeTable<BackupSaleDto>(request.Backup.Sales);
@@ -245,6 +247,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             || HasForeignTenant(transferDtos, x => x.TenantId)
             || HasForeignTenant(transferReceiptDtos, x => x.TenantId)
             || HasForeignTenant(transferDiscrepancyDtos, x => x.TenantId)
+            || HasForeignTenant(stockCountSessionDtos, x => x.TenantId)
+            || HasForeignTenant(stockCountLineDtos, x => x.TenantId)
             || HasForeignTenant(movementDtos, x => x.TenantId)
             || HasForeignTenant(customerDtos, x => x.TenantId)
             || HasForeignTenant(saleDtos, x => x.TenantId)
@@ -285,7 +289,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             VoidedSales: saleDtos.Where(s => string.Equals(s.Status, SaleStatus.Voided, StringComparison.OrdinalIgnoreCase)).Select(s => s.Id).ToHashSet(),
             RefundedSales: saleDtos.Where(s => string.Equals(s.Status, SaleStatus.Refunded, StringComparison.OrdinalIgnoreCase)).Select(s => s.Id).ToHashSet(),
             SaleRefundMovements: movementDtos
-                .Where(m => string.Equals(m.MovementType, MovementType.SaleRefund, StringComparison.OrdinalIgnoreCase)
+                .Where(m => (string.Equals(m.MovementType, MovementType.SaleRefund, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(m.MovementType, MovementType.SaleRefundDamaged, StringComparison.OrdinalIgnoreCase))
                     && Guid.TryParse(m.RefId, out _))
                 .Select(m => (m.Id, Guid.Parse(m.RefId)))
                 .ToHashSet(),
@@ -301,7 +306,14 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             Liabilities: liabilityDtos.Select(l => l.Id).ToHashSet(),
             LiabilityPayments: liabilityPaymentDtos.Select(lp => lp.Id).ToHashSet(),
             DiagnosticReports: diagEntities.Select(dr => dr.Id).ToHashSet(),
-            EncryptionKeysById: encryptionKeyEntities.ToDictionary(k => k.Id));
+            EncryptionKeysById: encryptionKeyEntities.ToDictionary(k => k.Id),
+            StockCountSessions: stockCountSessionDtos.Select(s => s.Id).ToHashSet(),
+            ReconciledStockCountSessions: stockCountSessionDtos
+                .Where(s => string.Equals(s.Status, StockCountStatus.Reconciled, StringComparison.OrdinalIgnoreCase))
+                .Select(s => s.Id).ToHashSet(),
+            CancelledStockCountSessions: stockCountSessionDtos
+                .Where(s => string.Equals(s.Status, StockCountStatus.Cancelled, StringComparison.OrdinalIgnoreCase))
+                .Select(s => s.Id).ToHashSet());
 
         var idempotencyEntities = hasExplicitIdempotencyKeys
             ? rawIdempotencyEntities
@@ -344,6 +356,19 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 || (d.TransferReceiptId.HasValue && !snapshotIds.TransferReceipts.Contains(d.TransferReceiptId.Value))))
         {
             return new ImportResultDto(false, new(), "invalid_backup_reference: Transfer discrepancy references a record outside the restored tenant.");
+        }
+
+        var importedStockCountSessionIds = stockCountSessionDtos.Select(s => s.Id).ToHashSet();
+        if (stockCountSessionDtos.Any(s => !importedBranchIds.Contains(s.BranchId)))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Stock count session references a branch outside the restored tenant.");
+        }
+
+        if (stockCountLineDtos.Any(l =>
+                !importedStockCountSessionIds.Contains(l.SessionId)
+                || !snapshotIds.Products.Contains(l.ProductId)))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Stock count line references a record outside the restored tenant.");
         }
 
         if ((request.Backup.LocationTypes is not null && branchDtos.Any(b => b.LocationTypeId.HasValue && !importedLocationTypeIds.Contains(b.LocationTypeId.Value)))
@@ -758,6 +783,29 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             counts["inventory_transfer_discrepancies"] = discrepancyEntities.Count;
         }
 
+        // StockCountSessions
+        if (stockCountSessionDtos.Count > 0)
+        {
+            var sessionEntities = stockCountSessionDtos.Select(s => StockCountSession.Rehydrate(
+                s.Id, s.TenantId, s.BranchId, s.CountNumber, s.Status, s.Notes,
+                s.CreatedAt, s.CreatedBy, s.ReconciledAt, s.ReconciledBy,
+                s.CancelledAt, s.CancelledBy, s.CancelReason, s.DeviceId, s.OperationId
+            )).ToList();
+            await _db.Set<StockCountSession>().AddRangeAsync(sessionEntities, ct);
+            counts["stock_count_sessions"] = sessionEntities.Count;
+        }
+
+        // StockCountLines
+        if (stockCountLineDtos.Count > 0)
+        {
+            var lineEntities = stockCountLineDtos.Select(l => StockCountLine.Rehydrate(
+                l.Id, l.TenantId, l.SessionId, l.ProductId, l.ProductVariantId,
+                l.SystemQty, l.CountedQty, l.UnitCost, l.Notes
+            )).ToList();
+            await _db.Set<StockCountLine>().AddRangeAsync(lineEntities, ct);
+            counts["stock_count_lines"] = lineEntities.Count;
+        }
+
         // InventoryMovements
         if (movementDtos.Count > 0)
         {
@@ -1078,7 +1126,10 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         HashSet<Guid> Liabilities,
         HashSet<Guid> LiabilityPayments,
         HashSet<Guid> DiagnosticReports,
-        Dictionary<Guid, TenantEncryptionKey> EncryptionKeysById);
+        Dictionary<Guid, TenantEncryptionKey> EncryptionKeysById,
+        HashSet<Guid> StockCountSessions,
+        HashSet<Guid> ReconciledStockCountSessions,
+        HashSet<Guid> CancelledStockCountSessions);
 
     private static bool TryParseMovementEffectIds(string? effectRef, out List<long> movementIds)
     {
@@ -1129,6 +1180,18 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
 
             if (endpoint == "inventory.transfer_out")
                 return TryReadGuidValue(root, out var trOutId) && ids.Transfers.Contains(trOutId);
+
+            if (endpoint == "inventory.counts.create")
+                return TryReadGuidProperty(root, "id", out var scId) && ids.StockCountSessions.Contains(scId);
+
+            if (TryExtractSuffixGuid(endpoint, "inventory.counts.lines:", out var scLinesId))
+                return ids.StockCountSessions.Contains(scLinesId);
+
+            if (TryExtractSuffixGuid(endpoint, "inventory.counts.reconcile:", out var scRecId))
+                return ids.ReconciledStockCountSessions.Contains(scRecId);
+
+            if (TryExtractSuffixGuid(endpoint, "inventory.counts.cancel:", out var scCanId))
+                return ids.CancelledStockCountSessions.Contains(scCanId);
 
             if (TryExtractSuffixGuid(endpoint, "inventory.transfer_receive:", out var trRecvId))
             {

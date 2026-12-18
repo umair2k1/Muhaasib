@@ -98,4 +98,28 @@ public class BranchInventoryTests
         Assert.Equal(3, inventory.DamagedQty);
         Assert.Equal(450m, inventory.CostPrice);
     }
+
+    [Fact]
+    public void MoveToDamaged_DecreaseDamaged_And_RestoreDamaged_EnforceInvariants()
+    {
+        var inventory = BranchInventory.Create(TenantId, BranchId, ProductId);
+        inventory.IncreaseStock(10, 500m);
+
+        inventory.MoveToDamaged(4);
+        Assert.Equal(6, inventory.StockQty);
+        Assert.Equal(4, inventory.DamagedQty);
+
+        var overMove = Assert.Throws<DomainValidationException>(() => inventory.MoveToDamaged(7));
+        Assert.Equal("insufficient_stock", overMove.Code);
+
+        inventory.RestoreDamagedToSellable(1);
+        Assert.Equal(7, inventory.StockQty);
+        Assert.Equal(3, inventory.DamagedQty);
+
+        inventory.DecreaseDamagedStock(2);
+        Assert.Equal(1, inventory.DamagedQty);
+
+        var overDecrease = Assert.Throws<DomainValidationException>(() => inventory.DecreaseDamagedStock(2));
+        Assert.Equal("insufficient_damaged_stock", overDecrease.Code);
+    }
 }

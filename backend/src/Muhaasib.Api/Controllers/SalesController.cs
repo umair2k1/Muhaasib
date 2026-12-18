@@ -164,7 +164,8 @@ public class SalesController : ControllerBase
         IReadOnlyList<Guid>? SaleItemIds,
         string Reason,
         decimal RefundAmount,
-        Guid? ReturnBranchId = null);
+        Guid? ReturnBranchId = null,
+        IReadOnlyList<Guid>? DamagedSaleItemIds = null);
 
     [HttpPost("{id:guid}/refund")]
     public async Task<IActionResult> RefundSale(
@@ -174,7 +175,7 @@ public class SalesController : ControllerBase
         [FromServices] IdempotencyReplayFlag replayFlag,
         CancellationToken ct)
     {
-        await _mediator.Send(new RefundSaleCommand(id, body.SaleItemIds, body.Reason, body.RefundAmount, body.ReturnBranchId)
+        await _mediator.Send(new RefundSaleCommand(id, body.SaleItemIds, body.Reason, body.RefundAmount, body.ReturnBranchId, body.DamagedSaleItemIds)
         {
             IdempotencyKey = idempotencyKey
         }, ct);

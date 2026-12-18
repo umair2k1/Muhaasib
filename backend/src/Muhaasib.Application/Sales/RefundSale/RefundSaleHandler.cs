@@ -63,6 +63,21 @@ public class RefundSaleHandler : IRequestHandler<RefundSaleCommand>
         }
 
         var stockLines = linesToRefund.Where(i => i.ProductId.HasValue).ToList();
+        var damagedItemIdSet = request.DamagedSaleItemIds is { Count: > 0 }
+            ? request.DamagedSaleItemIds.ToHashSet()
+            : new HashSet<Guid>();
+        if (damagedItemIdSet.Count > 0)
+        {
+            var refundedLineIdSet = linesToRefund.Select(l => l.Id).ToHashSet();
+            var invalidDamagedIds = damagedItemIdSet.Where(id => !refundedLineIdSet.Contains(id)).ToList();
+            if (invalidDamagedIds.Count > 0)
+            {
+                throw new DomainValidationException(
+                    "invalid_damaged_sale_item",
+                    "Damaged sale item IDs must be included in the refunded sale lines.");
+            }
+        }
+
         var stockReturnBranchId = await SaleReturnStockHelper.ResolveAndValidateReturnBranchAsync(
             _db, sale, request.ReturnBranchId, stockLines.Count > 0, ct);
 
@@ -82,16 +97,18 @@ public class RefundSaleHandler : IRequestHandler<RefundSaleCommand>
 
         foreach (var item in stockLines)
         {
+            var isDamaged = damagedItemIdSet.Contains(item.Id);
             await SaleReturnStockHelper.RestoreItemStockAsync(
                 _db,
                 _stockService,
                 sale,
                 item,
                 stockReturnBranchId,
-                MovementType.SaleRefund,
+                isDamaged ? MovementType.SaleRefundDamaged : MovementType.SaleRefund,
                 "SaleRefund",
                 initializedProductIds,
-                ct);
+                ct,
+                isDamaged);
         }
 
         foreach (var item in linesToRefund)
@@ -148,6 +165,7 @@ public class RefundSaleHandler : IRequestHandler<RefundSaleCommand>
                 request.RefundAmount,
                 IsWholeSaleRefund = isWholeSaleRefund,
                 RefundedLineIds = linesToRefund.Select(l => l.Id),
+                DamagedLineIds = damagedItemIdSet,
                 ReturnBranchId = stockLines.Count > 0 ? stockReturnBranchId : (Guid?)null
             },
             ct);

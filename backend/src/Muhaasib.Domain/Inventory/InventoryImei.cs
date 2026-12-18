@@ -108,6 +108,17 @@ public class InventoryImei
             BranchId = branchId.Value;
     }
 
+    public void RestoreToDamaged(Guid? branchId = null)
+    {
+        if (Status != ImeiStatus.Sold)
+            throw new DomainValidationException("imei_not_sold", $"IMEI {Imei} is not currently sold (status: {Status}).");
+        Status = ImeiStatus.Damaged;
+        SaleId = null;
+        SaleItemId = null;
+        if (branchId.HasValue)
+            BranchId = branchId.Value;
+    }
+
     public void MarkReturnedToSupplier(Guid returnId)
     {
         if (Status != ImeiStatus.InStock)
@@ -135,6 +146,15 @@ public class InventoryImei
         if (Status != ImeiStatus.InTransit)
             throw new DomainValidationException("imei_not_in_transit", $"IMEI {Imei} is not in transit.");
         Status = ImeiStatus.Damaged; BranchId = newBranchId;
+    }
+
+    public void MarkDamagedFromStock(Guid? branchId = null)
+    {
+        if (Status != ImeiStatus.InStock)
+            throw new DomainValidationException("imei_not_available", $"IMEI {Imei} is not in stock (status: {Status}).");
+        Status = ImeiStatus.Damaged;
+        if (branchId.HasValue)
+            BranchId = branchId.Value;
     }
 
     public void MarkShortage(Guid targetBranchId)

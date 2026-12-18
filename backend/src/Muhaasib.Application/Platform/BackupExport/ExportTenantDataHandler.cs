@@ -408,6 +408,25 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             ))
             .ToArrayAsync(ct);
 
+        var stockCountSessions = await _db.Set<StockCountSession>().IgnoreQueryFilters()
+            .Where(s => s.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(s => new BackupStockCountSessionDto(
+                s.Id, s.TenantId, s.BranchId, s.CountNumber, s.Status, s.Notes,
+                s.CreatedAt, s.CreatedBy, s.ReconciledAt, s.ReconciledBy,
+                s.CancelledAt, s.CancelledBy, s.CancelReason, s.DeviceId, s.OperationId
+            ))
+            .ToArrayAsync(ct);
+
+        var stockCountLines = await _db.Set<StockCountLine>().IgnoreQueryFilters()
+            .Where(l => l.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(l => new BackupStockCountLineDto(
+                l.Id, l.TenantId, l.SessionId, l.ProductId, l.ProductVariantId,
+                l.SystemQty, l.CountedQty, l.UnitCost, l.Notes
+            ))
+            .ToArrayAsync(ct);
+
         var exportedAt = _clock.UtcNow;
         var dto = new TenantBackupDto(
             "2.0",
@@ -450,7 +469,9 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             encryptionKeys.Cast<object>().ToArray(),
             warrantyRegistrations.Cast<object>().ToArray(),
             inventoryTransferReceipts.Cast<object>().ToArray(),
-            inventoryTransferDiscrepancies.Cast<object>().ToArray()
+            inventoryTransferDiscrepancies.Cast<object>().ToArray(),
+            stockCountSessions.Cast<object>().ToArray(),
+            stockCountLines.Cast<object>().ToArray()
         );
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions
