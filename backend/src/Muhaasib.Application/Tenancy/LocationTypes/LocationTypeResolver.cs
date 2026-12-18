@@ -137,7 +137,7 @@ internal static class LocationTypeResolver
 
         var hasPendingTransfers = await db.Set<InventoryTransfer>().AsNoTracking()
             .AnyAsync(t => t.TenantId == tenantId
-                        && t.Status == TransferStatus.Pending
+                        && (t.Status == TransferStatus.Pending || t.Status == TransferStatus.PartiallyReceived)
                         && (branchIds.Contains(t.FromBranchId) || branchIds.Contains(t.ToBranchId)), ct);
         if (hasPendingTransfers)
         {
@@ -155,7 +155,7 @@ internal static class LocationTypeResolver
     {
         var hasIncomingPendingTransfers = await db.Set<InventoryTransfer>().AsNoTracking()
             .AnyAsync(t => t.TenantId == tenantId
-                        && t.Status == TransferStatus.Pending
+                        && (t.Status == TransferStatus.Pending || t.Status == TransferStatus.PartiallyReceived)
                         && t.ToBranchId == branchId, ct);
         if (hasIncomingPendingTransfers)
         {

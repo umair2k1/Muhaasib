@@ -27,6 +27,8 @@ public class GetLowStockHandler : IRequestHandler<GetLowStockQuery, IReadOnlyLis
                         ProductName = p.Name,
                         p.Category,
                         bi.StockQty,
+                        bi.InTransitQty,
+                        bi.DamagedQty,
                         bi.CostPrice,
                         bi.SellPriceOverride,
                         ProductSellPrice = p.SellPrice,
@@ -60,7 +62,9 @@ public class GetLowStockHandler : IRequestHandler<GetLowStockQuery, IReadOnlyLis
                 effectiveSellPrice,
                 x.GstRate,
                 x.HsnCode,
-                status);
+                status,
+                x.InTransitQty,
+                x.DamagedQty);
         }).ToList();
 
         return items;

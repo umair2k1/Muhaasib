@@ -58,6 +58,7 @@ public class TransferOutHandler : IRequestHandler<TransferOutCommand, Guid>
                 $"Destination location '{toCaps.Branch.Name}' ({toCaps.Branch.LocationType}) is not configured to hold inventory.");
 
         var imeiIds = new List<Guid>();
+        var seenImeiIds = new HashSet<Guid>();
         if (request.ImeiStrings is { Count: > 0 })
         {
             foreach (var imeiStr in request.ImeiStrings)
@@ -72,12 +73,20 @@ public class TransferOutHandler : IRequestHandler<TransferOutCommand, Guid>
                     throw new DomainValidationException("imei_not_found", $"IMEI {imeiStr} was not found at the source branch.");
                 }
 
+                if (!seenImeiIds.Add(imeiRow.Id))
+                {
+                    throw new DomainValidationException("duplicate_imei_in_transfer", $"Duplicate IMEI {imeiStr} in transfer request.");
+                }
+
                 if (imeiRow.Status != ImeiStatus.InStock)
                 {
                     throw new DomainValidationException("imei_not_available", $"IMEI {imeiStr} is not available for transfer (status: {imeiRow.Status}).");
                 }
 
-                imeiRow.MarkInTransit();
+                if (request.DispatchImmediately)
+                {
+                    imeiRow.MarkInTransit();
+                }
                 imeiIds.Add(imeiRow.Id);
             }
         }
@@ -87,30 +96,46 @@ public class TransferOutHandler : IRequestHandler<TransferOutCommand, Guid>
         var pooledCost = await _stockService.GetPooledAverageCostAsync(
             request.ProductId, request.ProductVariantId, ct, fromBranchId);
 
-        var transfer = InventoryTransfer.CreatePending(
-            _scope.TenantId,
-            fromBranchId,
-            request.ToBranchId,
-            request.ProductId,
-            request.Qty,
-            imeiIds.Count > 0 ? imeiIds.ToArray() : null,
-            _scope.UserId,
-            deviceId: deviceId,
-            operationId: operationId,
-            productVariantId: request.ProductVariantId,
-            unitCost: pooledCost);
+        var imeiArray = imeiIds.Count > 0 ? imeiIds.ToArray() : null;
+        var transfer = request.DispatchImmediately
+            ? InventoryTransfer.CreatePending(
+                _scope.TenantId,
+                fromBranchId,
+                request.ToBranchId,
+                request.ProductId,
+                request.Qty,
+                imeiArray,
+                _scope.UserId,
+                deviceId: deviceId,
+                operationId: operationId,
+                productVariantId: request.ProductVariantId,
+                unitCost: pooledCost)
+            : InventoryTransfer.CreateDraft(
+                _scope.TenantId,
+                fromBranchId,
+                request.ToBranchId,
+                request.ProductId,
+                request.Qty,
+                imeiArray,
+                _scope.UserId,
+                deviceId: deviceId,
+                operationId: operationId,
+                productVariantId: request.ProductVariantId,
+                unitCost: pooledCost);
 
         await _db.Set<InventoryTransfer>().AddAsync(transfer, ct);
 
-        await _stockService.ReserveAndDecrementStockAsync(
-            fromBranchId,
-            request.ProductId,
-            request.Qty,
-            MovementType.TransferOut,
-            "Transfer",
-            transfer.Id.ToString(),
-            ct,
-            productVariantId: request.ProductVariantId);
+        if (request.DispatchImmediately)
+        {
+            await _stockService.DispatchTransferStockAsync(
+                fromBranchId,
+                request.ProductId,
+                request.Qty,
+                "Transfer",
+                transfer.Id.ToString(),
+                ct,
+                productVariantId: request.ProductVariantId);
+        }
 
         await _db.SaveChangesAsync(ct);
 

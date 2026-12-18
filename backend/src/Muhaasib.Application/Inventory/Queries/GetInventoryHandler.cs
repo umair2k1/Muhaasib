@@ -26,6 +26,8 @@ public class GetInventoryHandler : IRequestHandler<GetInventoryQuery, PagedResul
                         ProductName = p.Name,
                         p.Category,
                         bi.StockQty,
+                        bi.InTransitQty,
+                        bi.DamagedQty,
                         bi.CostPrice,
                         bi.SellPriceOverride,
                         ProductSellPrice = p.SellPrice,
@@ -106,7 +108,9 @@ public class GetInventoryHandler : IRequestHandler<GetInventoryQuery, PagedResul
                 effectiveSellPrice,
                 x.GstRate,
                 x.HsnCode,
-                status);
+                status,
+                x.InTransitQty,
+                x.DamagedQty);
         }).ToList();
 
         return new PagedResult<InventoryLineDto>(items, totalCount, page, pageSize);

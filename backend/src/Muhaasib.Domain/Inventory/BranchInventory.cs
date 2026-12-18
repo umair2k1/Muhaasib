@@ -10,6 +10,8 @@ public class BranchInventory
     public Guid ProductId { get; private set; }
     public Guid? ProductVariantId { get; private set; }
     public int StockQty { get; private set; }
+    public int InTransitQty { get; private set; }
+    public int DamagedQty { get; private set; }
     public decimal CostPrice { get; private set; }
     public decimal? SellPriceOverride { get; private set; }
     public int LowStockThreshold { get; private set; } = 3;
@@ -21,7 +23,8 @@ public class BranchInventory
 
     public static BranchInventory Rehydrate(
         Guid id, Guid tenantId, Guid branchId, Guid productId,
-        int stockQty, decimal costPrice, decimal? sellPriceOverride, int lowStockThreshold, Guid? productVariantId = null)
+        int stockQty, decimal costPrice, decimal? sellPriceOverride, int lowStockThreshold,
+        Guid? productVariantId = null, int inTransitQty = 0, int damagedQty = 0)
     {
         return new BranchInventory
         {
@@ -31,6 +34,8 @@ public class BranchInventory
             ProductId = productId,
             ProductVariantId = productVariantId,
             StockQty = stockQty,
+            InTransitQty = inTransitQty,
+            DamagedQty = damagedQty,
             CostPrice = costPrice,
             SellPriceOverride = sellPriceOverride,
             LowStockThreshold = lowStockThreshold
@@ -49,6 +54,29 @@ public class BranchInventory
         if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
         if (StockQty < qty) throw new DomainValidationException("insufficient_stock", "Not enough stock available.");
         StockQty -= qty;
+    }
+
+    public void MoveToInTransit(int qty)
+    {
+        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
+        if (StockQty < qty) throw new DomainValidationException("insufficient_stock", "Not enough stock available.");
+        StockQty -= qty;
+        InTransitQty += qty;
+    }
+
+    public void ReleaseInTransit(int qty)
+    {
+        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
+        if (InTransitQty < qty)
+            throw new DomainValidationException("insufficient_in_transit_stock", "Not enough in-transit stock to release.");
+        InTransitQty -= qty;
+    }
+
+    public void IncreaseDamagedStock(int qty, decimal? newCostPrice = null)
+    {
+        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
+        DamagedQty += qty;
+        if (newCostPrice is not null && newCostPrice.Value > 0) CostPrice = newCostPrice.Value;
     }
 
     public void SetSellPriceOverride(decimal? price)

@@ -5229,6 +5229,41 @@
           "x-position": 1
         },
         "responses": {
+          "201": {
+            "description": ""
+          }
+        }
+      }
+    },
+    "/api/inventory/transfers/{id}/dispatch": {
+      "post": {
+        "tags": [
+          "Transfers"
+        ],
+        "operationId": "Transfers_Dispatch",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "responses": {
           "200": {
             "description": "",
             "content": {
@@ -5268,9 +5303,75 @@
               "type": "string",
               "nullable": true
             },
-            "x-position": 2
+            "x-position": 3
           }
         ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceiveTransferRequest"
+              }
+            }
+          },
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/inventory/transfers/{id}/close-discrepancy": {
+      "post": {
+        "tags": [
+          "Transfers"
+        ],
+        "operationId": "Transfers_CloseDiscrepancy",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 3
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseTransferDiscrepancyRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
         "responses": {
           "200": {
             "description": "",
@@ -5292,6 +5393,39 @@
           "Transfers"
         ],
         "operationId": "Transfers_GetPending",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/inventory/transfers/{id}": {
+      "get": {
+        "tags": [
+          "Transfers"
+        ],
+        "operationId": "Transfers_GetById",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -7351,6 +7485,14 @@
           },
           "stockStatus": {
             "type": "string"
+          },
+          "inTransitQty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "damagedQty": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -8107,6 +8249,16 @@
             "items": {}
           },
           "warrantyRegistrations": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "inventoryTransferReceipts": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "inventoryTransferDiscrepancies": {
             "type": "array",
             "nullable": true,
             "items": {}
@@ -9722,6 +9874,9 @@
             "format": "guid",
             "nullable": true
           },
+          "dispatchImmediately": {
+            "type": "boolean"
+          },
           "requiredPermission": {
             "type": "string"
           },
@@ -9734,6 +9889,66 @@
           },
           "idempotencyRequired": {
             "type": "boolean"
+          }
+        }
+      },
+      "ReceiveTransferRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "receivedQty": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "damagedQty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "shortQty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "closeRemainderAsShortage": {
+            "type": "boolean"
+          },
+          "discrepancyReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "receivedImeiStrings": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "string"
+            }
+          },
+          "damagedImeiStrings": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "string"
+            }
+          },
+          "shortImeiStrings": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CloseTransferDiscrepancyRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string"
           }
         }
       },

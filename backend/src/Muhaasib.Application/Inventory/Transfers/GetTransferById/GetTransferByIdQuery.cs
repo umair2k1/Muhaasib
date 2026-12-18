@@ -1,0 +1,56 @@
+using MediatR;
+using Muhaasib.Application.Abstractions;
+
+namespace Muhaasib.Application.Inventory.Transfers.GetTransferById;
+
+public record TransferReceiptDto(
+    Guid Id,
+    Guid BranchId,
+    int ReceivedQty,
+    int DamagedQty,
+    int ShortQty,
+    string? Notes,
+    Guid ReceivedBy,
+    DateTimeOffset ReceivedAt);
+
+public record TransferDiscrepancyDto(
+    Guid Id,
+    Guid? TransferReceiptId,
+    string DiscrepancyType,
+    int Qty,
+    decimal UnitCost,
+    string Reason,
+    Guid RecordedBy,
+    DateTimeOffset RecordedAt);
+
+public record InventoryTransferDetailDto(
+    Guid Id,
+    Guid FromBranchId,
+    Guid ToBranchId,
+    Guid ProductId,
+    Guid? ProductVariantId,
+    string? ProductName,
+    int Qty,
+    int ReceivedQty,
+    int DamagedQty,
+    int ShortQty,
+    int RemainingInTransitQty,
+    decimal UnitCost,
+    string Status,
+    Guid CreatedBy,
+    DateTimeOffset CreatedAt,
+    Guid? DispatchedBy,
+    DateTimeOffset? DispatchedAt,
+    Guid? ReceivedBy,
+    DateTimeOffset? ReceivedAt,
+    Guid? ClosedBy,
+    DateTimeOffset? ClosedAt,
+    string? CloseReason,
+    IReadOnlyList<TransferReceiptDto> Receipts,
+    IReadOnlyList<TransferDiscrepancyDto> Discrepancies);
+
+public record GetTransferByIdQuery(Guid TransferId)
+    : IRequest<InventoryTransferDetailDto>, IRequiresPermission, IRepeatableReadRequest
+{
+    public string RequiredPermission => "inventory:manage";
+}

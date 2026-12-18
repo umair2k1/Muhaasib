@@ -4,7 +4,7 @@ DO $$
 DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['audit_log','client_diagnostic_reports','customer_ledger_entries','supplier_ledger_entries',
-      'inventory_movements','customer_payments','liability_payments'] LOOP
+      'inventory_movements','inventory_transfer_receipts','inventory_transfer_discrepancies','customer_payments','liability_payments'] LOOP
     IF to_regclass('public.' || t) IS NOT NULL THEN
       EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON public.%I FROM storeos_app', t);
     END IF;
@@ -29,6 +29,8 @@ BEGIN
     DELETE FROM public.sale_items WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_ledger_entries WHERE tenant_id = p_tenant_id;
     DELETE FROM public.inventory_movements WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.inventory_transfer_discrepancies WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.inventory_transfer_receipts WHERE tenant_id = p_tenant_id;
     DELETE FROM public.inventory_transfers WHERE tenant_id = p_tenant_id;
     DELETE FROM public.inventory_imeis WHERE tenant_id = p_tenant_id;
     DELETE FROM public.sales WHERE tenant_id = p_tenant_id;
@@ -64,6 +66,44 @@ END;
 $$;
 
 GRANT EXECUTE ON FUNCTION public.delete_tenant_data_for_restore(uuid) TO storeos_app;
+
+CREATE OR REPLACE FUNCTION public.release_branch_in_transit_stock(
+    p_tenant_id uuid,
+    p_from_branch_id uuid,
+    p_product_id uuid,
+    p_product_variant_id uuid,
+    p_qty integer)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+    v_affected integer;
+BEGIN
+    IF session_user = 'storeos_app'
+       AND NULLIF(current_setting('app.tenant_id', true), '')::uuid IS DISTINCT FROM p_tenant_id THEN
+        RAISE EXCEPTION 'Tenant mismatch for release_branch_in_transit_stock' USING ERRCODE = '42501';
+    END IF;
+
+    IF p_qty IS NULL OR p_qty <= 0 THEN
+        RETURN false;
+    END IF;
+
+    UPDATE public.branch_inventory
+    SET in_transit_qty = in_transit_qty - p_qty
+    WHERE tenant_id = p_tenant_id
+      AND branch_id = p_from_branch_id
+      AND product_id = p_product_id
+      AND product_variant_id IS NOT DISTINCT FROM p_product_variant_id
+      AND in_transit_qty >= p_qty;
+
+    GET DIAGNOSTICS v_affected = ROW_COUNT;
+    RETURN v_affected > 0;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.release_branch_in_transit_stock(uuid, uuid, uuid, uuid, integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.release_branch_in_transit_stock(uuid, uuid, uuid, uuid, integer) TO storeos_app;
 
 CREATE SCHEMA IF NOT EXISTS hangfire;
 GRANT ALL ON SCHEMA hangfire TO storeos_app;

@@ -4,8 +4,14 @@ namespace Muhaasib.Domain.Inventory;
 
 public static class TransferStatus
 {
+    public const string Draft = "Draft";
     public const string Pending = "Pending";
+    public const string PartiallyReceived = "PartiallyReceived";
     public const string Received = "Received";
+    public const string ClosedWithDiscrepancy = "ClosedWithDiscrepancy";
+
+    public static bool IsInTransit(string status) =>
+        status is Pending or PartiallyReceived;
 }
 
 public class InventoryTransfer
@@ -17,13 +23,22 @@ public class InventoryTransfer
     public Guid ProductId { get; private set; }
     public Guid? ProductVariantId { get; private set; }
     public int Qty { get; private set; }
+    public int ReceivedQty { get; private set; }
+    public int DamagedQty { get; private set; }
+    public int ShortQty { get; private set; }
+    public int RemainingInTransitQty => Status == TransferStatus.Draft ? 0 : Qty - ReceivedQty - DamagedQty - ShortQty;
     public decimal UnitCost { get; private set; }
     public string Status { get; private set; } = default!;
     public Guid[]? ImeiIds { get; private set; }
     public Guid CreatedBy { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
+    public Guid? DispatchedBy { get; private set; }
+    public DateTimeOffset? DispatchedAt { get; private set; }
     public Guid? ReceivedBy { get; private set; }
     public DateTimeOffset? ReceivedAt { get; private set; }
+    public Guid? ClosedBy { get; private set; }
+    public DateTimeOffset? ClosedAt { get; private set; }
+    public string? CloseReason { get; private set; }
     public string? DeviceId { get; private set; }
     public string? OperationId { get; private set; }
     public string? ReceivedDeviceId { get; private set; }
@@ -31,17 +46,39 @@ public class InventoryTransfer
 
     private InventoryTransfer() { }
 
+    public static InventoryTransfer CreateDraft(Guid tenantId, Guid fromBranchId, Guid toBranchId,
+        Guid productId, int qty, Guid[]? imeiIds, Guid createdBy, DateTimeOffset? createdAt = null,
+        string? deviceId = null, string? operationId = null, Guid? productVariantId = null, decimal unitCost = 0m)
+    {
+        ValidateCreateArgs(fromBranchId, toBranchId, qty, unitCost);
+
+        var now = createdAt ?? TimeProvider.System.GetUtcNow();
+        return new InventoryTransfer
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            FromBranchId = fromBranchId,
+            ToBranchId = toBranchId,
+            ProductId = productId,
+            ProductVariantId = productVariantId,
+            Qty = qty,
+            UnitCost = Common.Money.Round2(unitCost),
+            Status = TransferStatus.Draft,
+            ImeiIds = imeiIds,
+            CreatedBy = createdBy,
+            CreatedAt = now,
+            DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
+            OperationId = Common.AttributionNormalizer.Normalize(operationId)
+        };
+    }
+
     public static InventoryTransfer CreatePending(Guid tenantId, Guid fromBranchId, Guid toBranchId,
         Guid productId, int qty, Guid[]? imeiIds, Guid createdBy, DateTimeOffset? createdAt = null,
         string? deviceId = null, string? operationId = null, Guid? productVariantId = null, decimal unitCost = 0m)
     {
-        if (fromBranchId == toBranchId)
-            throw new DomainValidationException("invalid_transfer_destination", "Cannot transfer to the same branch.");
-        if (qty <= 0)
-            throw new DomainValidationException("invalid_quantity", "Transfer quantity must be positive.");
-        if (unitCost < 0m)
-            throw new DomainValidationException("invalid_cost", "Transfer unit cost cannot be negative.");
+        ValidateCreateArgs(fromBranchId, toBranchId, qty, unitCost);
 
+        var now = createdAt ?? TimeProvider.System.GetUtcNow();
         return new InventoryTransfer
         {
             Id = Guid.NewGuid(),
@@ -55,10 +92,22 @@ public class InventoryTransfer
             Status = TransferStatus.Pending,
             ImeiIds = imeiIds,
             CreatedBy = createdBy,
-            CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow(),
+            CreatedAt = now,
+            DispatchedBy = createdBy,
+            DispatchedAt = now,
             DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
             OperationId = Common.AttributionNormalizer.Normalize(operationId)
         };
+    }
+
+    private static void ValidateCreateArgs(Guid fromBranchId, Guid toBranchId, int qty, decimal unitCost)
+    {
+        if (fromBranchId == toBranchId)
+            throw new DomainValidationException("invalid_transfer_destination", "Cannot transfer to the same branch.");
+        if (qty <= 0)
+            throw new DomainValidationException("invalid_quantity", "Transfer quantity must be positive.");
+        if (unitCost < 0m)
+            throw new DomainValidationException("invalid_cost", "Transfer unit cost cannot be negative.");
     }
 
     public static InventoryTransfer Rehydrate(
@@ -79,7 +128,15 @@ public class InventoryTransfer
         string? receivedDeviceId = null,
         string? receivedOperationId = null,
         Guid? productVariantId = null,
-        decimal unitCost = 0m)
+        decimal unitCost = 0m,
+        int receivedQty = 0,
+        int damagedQty = 0,
+        int shortQty = 0,
+        Guid? dispatchedBy = null,
+        DateTimeOffset? dispatchedAt = null,
+        Guid? closedBy = null,
+        DateTimeOffset? closedAt = null,
+        string? closeReason = null)
     {
         return new InventoryTransfer
         {
@@ -90,13 +147,21 @@ public class InventoryTransfer
             ProductId = productId,
             ProductVariantId = productVariantId,
             Qty = qty,
+            ReceivedQty = receivedQty,
+            DamagedQty = damagedQty,
+            ShortQty = shortQty,
             UnitCost = Common.Money.Round2(unitCost),
             Status = status,
             ImeiIds = imeiIds,
             CreatedBy = createdBy,
             CreatedAt = createdAt,
+            DispatchedBy = dispatchedBy,
+            DispatchedAt = dispatchedAt,
             ReceivedBy = receivedBy,
             ReceivedAt = receivedAt,
+            ClosedBy = closedBy,
+            ClosedAt = closedAt,
+            CloseReason = closeReason,
             DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
             OperationId = Common.AttributionNormalizer.Normalize(operationId),
             ReceivedDeviceId = Common.AttributionNormalizer.Normalize(receivedDeviceId),
@@ -104,16 +169,111 @@ public class InventoryTransfer
         };
     }
 
+    public void Dispatch(Guid dispatchedBy, DateTimeOffset? dispatchedAt = null, decimal? unitCost = null)
+    {
+        if (Status != TransferStatus.Draft)
+            throw new DomainValidationException("transfer_not_draft", "Only draft transfers can be dispatched.");
+        if (unitCost.HasValue)
+        {
+            if (unitCost.Value < 0m)
+                throw new DomainValidationException("invalid_cost", "Transfer unit cost cannot be negative.");
+            UnitCost = Common.Money.Round2(unitCost.Value);
+        }
+
+        Status = TransferStatus.Pending;
+        DispatchedBy = dispatchedBy;
+        DispatchedAt = dispatchedAt ?? TimeProvider.System.GetUtcNow();
+    }
+
+    public void RecordReceipt(
+        int receivedQty,
+        int damagedQty,
+        int shortQty,
+        Guid receivedBy,
+        DateTimeOffset? receivedAt = null,
+        string? receivedDeviceId = null,
+        string? receivedOperationId = null,
+        string? closeReason = null)
+    {
+        if (Status == TransferStatus.Draft)
+            throw new DomainValidationException("transfer_not_dispatched", "Transfer must be dispatched before it can be received.");
+        if (!TransferStatus.IsInTransit(Status))
+            throw new DomainValidationException("transfer_already_received", "Transfer has already been received or closed.");
+
+        if (receivedQty < 0 || damagedQty < 0 || shortQty < 0)
+            throw new DomainValidationException("invalid_quantity", "Receipt quantities cannot be negative.");
+
+        long totalProcessed = (long)receivedQty + damagedQty + shortQty;
+        if (totalProcessed <= 0)
+            throw new DomainValidationException("invalid_quantity", "At least one receipt, damage, or shortage quantity must be positive.");
+
+        if (totalProcessed > RemainingInTransitQty)
+            throw new DomainValidationException("transfer_receipt_exceeds_remaining",
+                $"Cannot process {totalProcessed} units; only {RemainingInTransitQty} units remain in transit.");
+
+        var now = receivedAt ?? TimeProvider.System.GetUtcNow();
+        ReceivedQty += receivedQty;
+        DamagedQty += damagedQty;
+        ShortQty += shortQty;
+        ReceivedBy = receivedBy;
+        ReceivedAt = now;
+        ReceivedDeviceId = Common.AttributionNormalizer.Normalize(receivedDeviceId);
+        ReceivedOperationId = Common.AttributionNormalizer.Normalize(receivedOperationId);
+
+        if (RemainingInTransitQty == 0)
+        {
+            if (DamagedQty > 0 || ShortQty > 0)
+            {
+                Status = TransferStatus.ClosedWithDiscrepancy;
+                ClosedBy = receivedBy;
+                ClosedAt = now;
+                if (!string.IsNullOrWhiteSpace(closeReason))
+                {
+                    CloseReason = closeReason.Trim();
+                }
+            }
+            else
+            {
+                Status = TransferStatus.Received;
+            }
+        }
+        else
+        {
+            Status = TransferStatus.PartiallyReceived;
+        }
+    }
+
+    public int CloseWithDiscrepancy(
+        Guid closedBy,
+        string reason,
+        DateTimeOffset? closedAt = null,
+        string? receivedDeviceId = null,
+        string? receivedOperationId = null)
+    {
+        if (Status == TransferStatus.Draft)
+            throw new DomainValidationException("transfer_not_dispatched", "Draft transfer cannot be closed with discrepancy.");
+        if (!TransferStatus.IsInTransit(Status) || RemainingInTransitQty <= 0)
+            throw new DomainValidationException("transfer_already_received", "Transfer has no remaining in-transit quantity to close.");
+        if (string.IsNullOrWhiteSpace(reason))
+            throw new DomainValidationException("discrepancy_reason_required", "A reason is required to close remaining in-transit stock as a discrepancy.");
+
+        var shortQty = RemainingInTransitQty;
+        var now = closedAt ?? TimeProvider.System.GetUtcNow();
+
+        ShortQty += shortQty;
+        Status = TransferStatus.ClosedWithDiscrepancy;
+        ClosedBy = closedBy;
+        ClosedAt = now;
+        CloseReason = reason.Trim();
+        ReceivedDeviceId = Common.AttributionNormalizer.Normalize(receivedDeviceId);
+        ReceivedOperationId = Common.AttributionNormalizer.Normalize(receivedOperationId);
+
+        return shortQty;
+    }
+
     public void MarkReceived(Guid receivedBy, DateTimeOffset? receivedAt = null,
         string? receivedDeviceId = null, string? receivedOperationId = null)
     {
-        if (Status == TransferStatus.Received)
-            throw new DomainValidationException("transfer_already_received", "Transfer has already been received.");
-
-        Status = TransferStatus.Received;
-        ReceivedBy = receivedBy;
-        ReceivedAt = receivedAt ?? TimeProvider.System.GetUtcNow();
-        ReceivedDeviceId = Common.AttributionNormalizer.Normalize(receivedDeviceId);
-        ReceivedOperationId = Common.AttributionNormalizer.Normalize(receivedOperationId);
+        RecordReceipt(RemainingInTransitQty, 0, 0, receivedBy, receivedAt, receivedDeviceId, receivedOperationId);
     }
 }

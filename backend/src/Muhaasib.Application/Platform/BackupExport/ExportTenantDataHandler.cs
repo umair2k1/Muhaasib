@@ -137,7 +137,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .AsNoTracking()
             .Select(bi => new BackupBranchInventoryDto(
                 bi.Id, bi.TenantId, bi.BranchId, bi.ProductId, bi.StockQty, bi.CostPrice,
-                bi.SellPriceOverride, bi.LowStockThreshold
+                bi.SellPriceOverride, bi.LowStockThreshold, bi.InTransitQty, bi.DamagedQty
             ))
             .ToArrayAsync(ct);
 
@@ -330,7 +330,28 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .Select(it => new BackupInventoryTransferDto(
                 it.Id, it.TenantId, it.FromBranchId, it.ToBranchId, it.ProductId,
                 it.Qty, it.Status, it.ImeiIds, it.CreatedBy, it.CreatedAt, it.ReceivedBy, it.ReceivedAt,
-                it.DeviceId, it.OperationId, it.ReceivedDeviceId, it.ReceivedOperationId
+                it.DeviceId, it.OperationId, it.ReceivedDeviceId, it.ReceivedOperationId,
+                it.ProductVariantId, it.UnitCost, it.ReceivedQty, it.DamagedQty, it.ShortQty,
+                it.DispatchedBy, it.DispatchedAt, it.ClosedBy, it.ClosedAt, it.CloseReason
+            ))
+            .ToArrayAsync(ct);
+
+        var inventoryTransferReceipts = await _db.Set<InventoryTransferReceipt>().IgnoreQueryFilters()
+            .Where(r => r.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(r => new BackupInventoryTransferReceiptDto(
+                r.Id, r.TenantId, r.TransferId, r.BranchId, r.ReceivedQty, r.DamagedQty, r.ShortQty,
+                r.Notes, r.ReceivedBy, r.ReceivedAt, r.DeviceId, r.OperationId
+            ))
+            .ToArrayAsync(ct);
+
+        var inventoryTransferDiscrepancies = await _db.Set<InventoryTransferDiscrepancy>().IgnoreQueryFilters()
+            .Where(d => d.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(d => new BackupInventoryTransferDiscrepancyDto(
+                d.Id, d.TenantId, d.TransferId, d.TransferReceiptId, d.FromBranchId, d.ToBranchId,
+                d.ProductId, d.ProductVariantId, d.DiscrepancyType, d.Qty, d.UnitCost, d.Reason,
+                d.RecordedBy, d.RecordedAt, d.DeviceId, d.OperationId
             ))
             .ToArrayAsync(ct);
 
@@ -427,7 +448,9 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             clientDiagnosticReports.Cast<object>().ToArray(),
             idempotencyKeys.Cast<object>().ToArray(),
             encryptionKeys.Cast<object>().ToArray(),
-            warrantyRegistrations.Cast<object>().ToArray()
+            warrantyRegistrations.Cast<object>().ToArray(),
+            inventoryTransferReceipts.Cast<object>().ToArray(),
+            inventoryTransferDiscrepancies.Cast<object>().ToArray()
         );
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions

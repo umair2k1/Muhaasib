@@ -11,6 +11,17 @@ public interface IInventoryStockService
     Task IncreaseStockAsync(Guid branchId, Guid productId, int qty, decimal? newCostPrice,
         string movementType, string refType, string refId, CancellationToken ct, Guid? productVariantId = null);
 
+    Task DispatchTransferStockAsync(Guid branchId, Guid productId, int qty,
+        string refType, string refId, CancellationToken ct, Guid? productVariantId = null);
+
+    Task ReleaseInTransitStockAsync(Guid branchId, Guid productId, int qty,
+        CancellationToken ct, Guid? productVariantId = null);
+
+    Task IncreaseDamagedStockAsync(Guid branchId, Guid productId, int qty, decimal? unitCost,
+        string refType, string refId, CancellationToken ct, Guid? productVariantId = null);
+
+    Task AdjustCostPoolQuantityOnlyAsync(Guid productId, Guid? productVariantId, int qtyDelta, CancellationToken ct);
+
     Task<PooledWacRecalculation> RecordPurchaseStockAsync(
         Guid branchId,
         Guid productId,

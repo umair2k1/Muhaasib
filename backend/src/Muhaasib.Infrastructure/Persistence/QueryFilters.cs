@@ -66,6 +66,8 @@ public static class QueryFilters
         ApplyFilter<Supplier>(modelBuilder, scopeAccess, (su, s) => su.TenantId == s.TenantId);
         ApplyFilter<ImportBatch>(modelBuilder, scopeAccess, (ib, s) => ib.TenantId == s.TenantId && (ib.BranchId == null || s.AllBranches || s.BranchIds.Contains(ib.BranchId.Value)));
         ApplyFilter<InventoryTransfer>(modelBuilder, scopeAccess, (it, s) => it.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(it.FromBranchId) || s.BranchIds.Contains(it.ToBranchId)));
+        ApplyFilter<InventoryTransferReceipt>(modelBuilder, scopeAccess, (itr, s) => itr.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(itr.BranchId)));
+        ApplyFilter<InventoryTransferDiscrepancy>(modelBuilder, scopeAccess, (itd, s) => itd.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(itd.FromBranchId) || s.BranchIds.Contains(itd.ToBranchId)));
         ApplyFilter<Sale>(modelBuilder, scopeAccess, (sale, s) => sale.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(sale.BranchId)));
         ApplyFilter<SaleItem>(modelBuilder, scopeAccess, (item, s) => item.TenantId == s.TenantId);
         ApplyFilter<WarrantyRegistration>(modelBuilder, scopeAccess, (wr, s) => wr.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(wr.BranchId)));

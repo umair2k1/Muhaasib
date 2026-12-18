@@ -10,6 +10,9 @@ using Npgsql;
 using Muhaasib.Api.Middleware;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Inventory;
+using Muhaasib.Application.Inventory.Transfers.GetPendingTransfers;
+using Muhaasib.Application.Inventory.Transfers.GetTransferById;
+using Muhaasib.Application.Inventory.Transfers.ReceiveTransfer;
 using Muhaasib.Application.Inventory.Transfers.TransferOut;
 using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Devices;
@@ -92,6 +95,9 @@ public class BranchTransferTests : IAsyncLifetime
         invA.IncreaseStock(10, 70000m);
         db.BranchInventories.Add(invA);
 
+        var pool = InventoryCostPool.Create(_tenantId, _prodPhoneId, null, 70000m, 10, DateTimeOffset.UtcNow);
+        db.InventoryCostPools.Add(pool);
+
         // Seed 1 InStock IMEI at Branch A
         var imei = InventoryImei.Create(_tenantId, _branchAId, _prodPhoneId, null, TargetImei, new DateOnly(2026, 10, 1), 70000m);
         db.InventoryImeis.Add(imei);
@@ -157,7 +163,10 @@ public class BranchTransferTests : IAsyncLifetime
             "DELETE FROM users WHERE id IN (@uA, @uB, @uC); " +
             "DELETE FROM role_permissions WHERE role_id = @rId; " +
             "DELETE FROM roles WHERE id = @rId; " +
+            "DELETE FROM inventory_transfer_discrepancies WHERE tenant_id = @tId; " +
+            "DELETE FROM inventory_transfer_receipts WHERE tenant_id = @tId; " +
             "DELETE FROM inventory_transfers WHERE tenant_id = @tId; " +
+            "DELETE FROM inventory_cost_pools WHERE tenant_id = @tId; " +
             "DELETE FROM inventory_imeis WHERE tenant_id = @tId; " +
             "DELETE FROM inventory_movements WHERE tenant_id = @tId; " +
             "DELETE FROM branch_inventory WHERE tenant_id = @tId; " +
@@ -351,5 +360,143 @@ public class BranchTransferTests : IAsyncLifetime
                 .SumAsync(bi => bi.StockQty);
         }
         finalTenantStock.Should().Be(initialTenantStock, because: "transfers between branches never change tenant-level total stock");
+    }
+
+    [Fact]
+    public async Task WarehouseToShopTransfer_PartialAndDamagedReceipt_AndShortageClose_PreservesPooledCostAndAuditTrail()
+    {
+        var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+
+        var tokenA = IssueToken(_userAId, _branchAId);
+        var tokenB = IssueToken(_userBId, _branchBId);
+
+        // 1. Create Draft transfer for 8 units (warehouse Branch A -> shop Branch B), then Dispatch
+        var createDraftCmd = new TransferOutCommand(
+            ToBranchId: _branchBId,
+            ProductId: _prodPhoneId,
+            Qty: 8,
+            DispatchImmediately: false);
+
+        var reqDraft = new HttpRequestMessage(HttpMethod.Post, "/api/inventory/transfers");
+        reqDraft.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenA);
+        reqDraft.Headers.Add(BranchContextMiddleware.HeaderName, _branchAId.ToString());
+        reqDraft.Content = JsonContent.Create(createDraftCmd);
+
+        var resDraft = await _client.SendAsync(reqDraft);
+        resDraft.StatusCode.Should().Be(HttpStatusCode.Created);
+        var transferId = (await resDraft.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        // Draft has not moved stock yet
+        await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
+        {
+            var invA = await db.BranchInventories.IgnoreQueryFilters()
+                .FirstAsync(bi => bi.TenantId == _tenantId && bi.BranchId == _branchAId && bi.ProductId == _prodPhoneId);
+            invA.StockQty.Should().Be(10);
+            invA.InTransitQty.Should().Be(0);
+        }
+
+        // Dispatch transfer: moves 8 from available -> in-transit at Branch A
+        var reqDispatch = new HttpRequestMessage(HttpMethod.Post, $"/api/inventory/transfers/{transferId}/dispatch");
+        reqDispatch.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenA);
+        reqDispatch.Headers.Add(BranchContextMiddleware.HeaderName, _branchAId.ToString());
+
+        var resDispatch = await _client.SendAsync(reqDispatch);
+        resDispatch.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
+        {
+            var invA = await db.BranchInventories.IgnoreQueryFilters()
+                .FirstAsync(bi => bi.TenantId == _tenantId && bi.BranchId == _branchAId && bi.ProductId == _prodPhoneId);
+            invA.StockQty.Should().Be(2);
+            invA.InTransitQty.Should().Be(8);
+        }
+
+        // Destination (Branch B) sees pending in-transit amount
+        var reqPending = new HttpRequestMessage(HttpMethod.Get, "/api/inventory/transfers/pending");
+        reqPending.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenB);
+        reqPending.Headers.Add(BranchContextMiddleware.HeaderName, _branchBId.ToString());
+        var resPending = await _client.SendAsync(reqPending);
+        resPending.StatusCode.Should().Be(HttpStatusCode.OK);
+        var pendingList = await resPending.Content.ReadFromJsonAsync<List<InventoryTransferDto>>();
+        pendingList.Should().ContainSingle(t => t.Id == transferId && t.RemainingInTransitQty == 8 && t.Status == TransferStatus.Pending);
+
+        // 2. Partial + Damaged receipt at Branch B: 4 good, 2 damaged, 2 remaining in-transit
+        var reqPartial = new HttpRequestMessage(HttpMethod.Post, $"/api/inventory/transfers/{transferId}/receive");
+        reqPartial.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenB);
+        reqPartial.Headers.Add(BranchContextMiddleware.HeaderName, _branchBId.ToString());
+        reqPartial.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        reqPartial.Content = JsonContent.Create(new
+        {
+            receivedQty = 4,
+            damagedQty = 2,
+            discrepancyReason = "2 boxes crushed during transit",
+            notes = "First delivery batch"
+        });
+
+        var resPartial = await _client.SendAsync(reqPartial);
+        resPartial.StatusCode.Should().Be(HttpStatusCode.OK);
+        var partialResult = await resPartial.Content.ReadFromJsonAsync<ReceiveTransferResultDto>();
+        partialResult!.Status.Should().Be(TransferStatus.PartiallyReceived);
+        partialResult.ReceivedQty.Should().Be(4);
+        partialResult.DamagedQty.Should().Be(2);
+        partialResult.RemainingInTransitQty.Should().Be(2);
+
+        await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
+        {
+            var invA = await db.BranchInventories.IgnoreQueryFilters()
+                .FirstAsync(bi => bi.TenantId == _tenantId && bi.BranchId == _branchAId && bi.ProductId == _prodPhoneId);
+            invA.StockQty.Should().Be(2);
+            invA.InTransitQty.Should().Be(2);
+
+            var invB = await db.BranchInventories.IgnoreQueryFilters()
+                .FirstAsync(bi => bi.TenantId == _tenantId && bi.BranchId == _branchBId && bi.ProductId == _prodPhoneId);
+            invB.StockQty.Should().Be(4);
+            invB.DamagedQty.Should().Be(2);
+        }
+
+        // 3. Close remaining 2 in-transit units as shortage discrepancy with reason
+        var reqClose = new HttpRequestMessage(HttpMethod.Post, $"/api/inventory/transfers/{transferId}/close-discrepancy");
+        reqClose.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenB);
+        reqClose.Headers.Add(BranchContextMiddleware.HeaderName, _branchBId.ToString());
+        reqClose.Content = JsonContent.Create(new { reason = "2 units missing on final manifest" });
+
+        var resClose = await _client.SendAsync(reqClose);
+        resClose.StatusCode.Should().Be(HttpStatusCode.OK);
+        var closeResult = await resClose.Content.ReadFromJsonAsync<ReceiveTransferResultDto>();
+        closeResult!.Status.Should().Be(TransferStatus.ClosedWithDiscrepancy);
+        closeResult.ShortQty.Should().Be(2);
+        closeResult.RemainingInTransitQty.Should().Be(0);
+
+        // 4. Verify final per-location quantities, unchanged pooled WAC, and full audit trail
+        await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
+        {
+            var invA = await db.BranchInventories.IgnoreQueryFilters()
+                .FirstAsync(bi => bi.TenantId == _tenantId && bi.BranchId == _branchAId && bi.ProductId == _prodPhoneId);
+            invA.StockQty.Should().Be(2);
+            invA.InTransitQty.Should().Be(0);
+
+            var invB = await db.BranchInventories.IgnoreQueryFilters()
+                .FirstAsync(bi => bi.TenantId == _tenantId && bi.BranchId == _branchBId && bi.ProductId == _prodPhoneId);
+            invB.StockQty.Should().Be(4);
+            invB.DamagedQty.Should().Be(2);
+            invB.CostPrice.Should().Be(70000m);
+
+            var pool = await db.InventoryCostPools.IgnoreQueryFilters()
+                .FirstAsync(p => p.TenantId == _tenantId && p.ProductId == _prodPhoneId && p.ProductVariantId == null);
+            pool.AverageUnitCost.Should().Be(70000m, because: "transfers and discrepancies must never recalculate pooled WAC");
+        }
+
+        var reqDetail = new HttpRequestMessage(HttpMethod.Get, $"/api/inventory/transfers/{transferId}");
+        reqDetail.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenB);
+        reqDetail.Headers.Add(BranchContextMiddleware.HeaderName, _branchBId.ToString());
+        var resDetail = await _client.SendAsync(reqDetail);
+        resDetail.StatusCode.Should().Be(HttpStatusCode.OK);
+        var detail = await resDetail.Content.ReadFromJsonAsync<InventoryTransferDetailDto>();
+        detail!.Receipts.Should().HaveCount(1);
+        detail.Discrepancies.Should().HaveCount(2);
+        detail.Discrepancies.Should().Contain(d => d.DiscrepancyType == TransferDiscrepancyType.Damaged && d.Qty == 2);
+        detail.Discrepancies.Should().Contain(d => d.DiscrepancyType == TransferDiscrepancyType.Shortage && d.Qty == 2);
     }
 }

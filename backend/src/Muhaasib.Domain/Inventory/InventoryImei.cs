@@ -129,4 +129,18 @@ public class InventoryImei
             throw new DomainValidationException("imei_not_in_transit", $"IMEI {Imei} is not in transit.");
         Status = ImeiStatus.InStock; BranchId = newBranchId;
     }
+
+    public void MarkDamaged(Guid newBranchId)
+    {
+        if (Status != ImeiStatus.InTransit)
+            throw new DomainValidationException("imei_not_in_transit", $"IMEI {Imei} is not in transit.");
+        Status = ImeiStatus.Damaged; BranchId = newBranchId;
+    }
+
+    public void MarkShortage(Guid targetBranchId)
+    {
+        if (Status != ImeiStatus.InTransit)
+            throw new DomainValidationException("imei_not_in_transit", $"IMEI {Imei} is not in transit.");
+        Status = ImeiStatus.Shortage; BranchId = targetBranchId;
+    }
 }
