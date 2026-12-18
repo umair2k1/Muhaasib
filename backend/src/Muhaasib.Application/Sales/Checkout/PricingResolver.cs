@@ -102,8 +102,9 @@ public class PricingResolver
 
             if (line.DiscountPercent is > 0m)
             {
-                lineDiscountPercent = Muhaasib.Domain.Common.Money.Round2(line.DiscountPercent.Value);
-                lineDiscountAmount = Muhaasib.Domain.Common.Money.Round2(lineGross * lineDiscountPercent / 100m);
+                var rawPercent = line.DiscountPercent.Value;
+                lineDiscountPercent = Muhaasib.Domain.Common.Money.Round2(rawPercent);
+                lineDiscountAmount = Muhaasib.Domain.Common.Money.Round2(lineGross * rawPercent / 100m);
             }
             else if (line.DiscountAmount is > 0m)
             {

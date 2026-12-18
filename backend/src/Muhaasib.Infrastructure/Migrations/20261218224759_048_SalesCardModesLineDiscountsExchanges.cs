@@ -12,6 +12,16 @@ namespace Muhaasib.Infrastructure.Migrations
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.AddColumn<decimal>(
+                name: "exchange_credit_applied",
+                schema: "public",
+                table: "sales",
+                type: "numeric(18,2)",
+                precision: 18,
+                scale: 2,
+                nullable: false,
+                defaultValue: 0m);
+
+            migrationBuilder.AddColumn<decimal>(
                 name: "discount_amount",
                 schema: "public",
                 table: "sale_items",
@@ -202,6 +212,12 @@ namespace Muhaasib.Infrastructure.Migrations
                 SET list_price_per_unit = price_per_unit
                 WHERE list_price_per_unit = 0 AND price_per_unit > 0;
 
+                ALTER TABLE public.sales
+                  ADD CONSTRAINT ck_sales_exchange_credit_applied CHECK (
+                    exchange_credit_applied >= 0
+                    AND amount_paid + exchange_credit_applied <= grand_total
+                  );
+
                 ALTER TABLE public.sale_items
                   ADD CONSTRAINT ck_sale_items_line_discounts CHECK (
                     list_price_per_unit >= 0
@@ -256,6 +272,11 @@ namespace Muhaasib.Infrastructure.Migrations
             migrationBuilder.DropTable(
                 name: "sale_exchanges",
                 schema: "public");
+
+            migrationBuilder.DropColumn(
+                name: "exchange_credit_applied",
+                schema: "public",
+                table: "sales");
 
             migrationBuilder.DropColumn(
                 name: "discount_amount",

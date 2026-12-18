@@ -23,7 +23,8 @@ public record SaleLineDto(
     string SerialStatus = SerialRegistrationStatus.NotRequired,
     decimal ListPricePerUnit = 0m,
     decimal DiscountAmount = 0m,
-    decimal DiscountPercent = 0m);
+    decimal DiscountPercent = 0m,
+    decimal LineTotal = 0m);
 
 public record PaymentRecordDto(
     Guid Id,
@@ -55,7 +56,8 @@ public record SaleDetailDto(
     Guid? LinkedTaxInvoiceId,
     IReadOnlyList<SaleLineDto> Items,
     IReadOnlyList<PaymentRecordDto> Payments,
-    Guid BranchId = default);
+    Guid BranchId = default,
+    decimal ExchangeCreditApplied = 0m);
 
 public class GetSaleByIdHandler : IRequestHandler<GetSaleByIdQuery, SaleDetailDto>
 {
@@ -89,6 +91,7 @@ public class GetSaleByIdHandler : IRequestHandler<GetSaleByIdQuery, SaleDetailDt
                 s.GrandTotal,
                 s.Discount,
                 s.AmountPaid,
+                s.ExchangeCreditApplied,
                 s.Status,
                 s.PaymentMode,
                 s.GiftDetailsJson,
@@ -111,7 +114,8 @@ public class GetSaleByIdHandler : IRequestHandler<GetSaleByIdQuery, SaleDetailDt
                     i.SerialStatus,
                     i.ListPricePerUnit,
                     i.DiscountAmount,
-                    i.DiscountPercent)).ToList(),
+                    i.DiscountPercent,
+                    i.Taxable + i.Cgst + i.Sgst)).ToList(),
                 Payments = db.Set<CustomerPayment>()
                     .Where(p => p.SaleId == s.Id)
                     .OrderBy(p => p.CreatedAt)
@@ -139,7 +143,7 @@ public class GetSaleByIdHandler : IRequestHandler<GetSaleByIdQuery, SaleDetailDt
             row.GrandTotal,
             row.Discount,
             row.AmountPaid,
-            row.GrandTotal - row.AmountPaid,
+            Math.Max(0m, row.GrandTotal - row.AmountPaid - row.ExchangeCreditApplied),
             row.Status,
             row.PaymentMode,
             row.GiftDetailsJson,
@@ -148,7 +152,8 @@ public class GetSaleByIdHandler : IRequestHandler<GetSaleByIdQuery, SaleDetailDt
             row.LinkedTaxInvoiceId,
             row.Items,
             row.Payments,
-            row.BranchId
+            row.BranchId,
+            row.ExchangeCreditApplied
         );
     }
 }

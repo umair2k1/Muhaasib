@@ -60,6 +60,12 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
 
     public async Task<ExchangeSaleResult> Handle(ExchangeSaleCommand request, CancellationToken ct)
     {
+        // Enforce pos:checkout in addition to live-checked sales:refund (IHighImpactOperation)
+        if (!_scope.IsAuthenticated || !_scope.HasPermission("pos:checkout"))
+        {
+            throw new DomainException("forbidden", "You do not have permission to perform POS checkout for an exchange.");
+        }
+
         var branchId = _branchContext.CurrentBranchId
             ?? throw new DomainValidationException("branch_context_required", "Branch context is required for an exchange.");
 
@@ -402,6 +408,13 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
             }
         }
 
+        // Apply returned goods credit against the replacement invoice balance (never recorded as phantom tender)
+        var exchangeCreditApplied = Math.Min(computedReturnAmount, replacementGrandTotal);
+        if (exchangeCreditApplied > 0m)
+        {
+            replacementSale.ApplyExchangeCredit(exchangeCreditApplied);
+        }
+
         // Record actual money received on replacement sale (never fake cash for exchange credit)
         if (direction == ExchangeDirection.CustomerPayable && settlementPayments.Count > 0)
         {
@@ -417,23 +430,51 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
             }
         }
 
+        // Allocate SaleExchange header first so its Id can be used for ledger references
+        var exchange = SaleExchange.Create(
+            _scope.TenantId,
+            branchId,
+            originalSale.Id,
+            replacementSale.Id,
+            stockReturnBranchId,
+            computedReturnAmount,
+            replacementGrandTotal,
+            settlementAmount,
+            settlementPaymentMode,
+            request.Reason,
+            _scope.UserId,
+            now,
+            deviceId,
+            operationId);
+
         // Customer ledger postings
         if (originalSale.CustomerId is not null)
         {
             var customerId = originalSale.CustomerId.Value;
             await _ledgerService.RecordRefundCreditAsync(
                 customerId, originalSale.Id, computedReturnAmount, originalSale.BranchId, businessDate, ct);
-            await _ledgerService.RecordInvoiceDebitAsync(
-                customerId, replacementSale.Id, replacementGrandTotal, branchId, businessDate, ct);
+            if (replacementGrandTotal > 0m)
+            {
+                await _ledgerService.RecordInvoiceDebitAsync(
+                    customerId, replacementSale.Id, replacementGrandTotal, branchId, businessDate, ct);
+            }
             if (direction == ExchangeDirection.CustomerPayable && totalSettlementPaid > 0m)
             {
                 await _ledgerService.RecordPaymentCreditAsync(
                     customerId, replacementSale.Id, totalSettlementPaid, branchId, businessDate, ct);
             }
+            else if (direction == ExchangeDirection.CustomerRefundable && settlementAmount > 0m)
+            {
+                await _ledgerService.RecordRefundPayoutDebitAsync(
+                    customerId, originalSale.Id, settlementAmount, originalSale.BranchId, businessDate, exchange.Id.ToString(), ct);
+            }
 
             var customer = await _db.Set<Customer>().FirstAsync(c => c.Id == customerId, ct);
             customer.SubtractFromTotalPurchases(computedReturnAmount);
-            customer.AddToTotalPurchases(replacementGrandTotal);
+            if (replacementGrandTotal > 0m)
+            {
+                customer.AddToTotalPurchases(replacementGrandTotal);
+            }
         }
 
         // Allocate consecutive FY invoice number for replacement sale
@@ -465,33 +506,18 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
             await _db.Set<PendingStockDiscrepancy>().AddAsync(discrepancy, ct);
         }
 
-        // Create SaleExchange record linking original return & replacement sale
-        // Note: SaleExchange domain entity enforces PaymentMode.All, so pass null if mode is "Mixed"
-        var exchangeModeForEntity = string.Equals(settlementPaymentMode, "Mixed", StringComparison.Ordinal)
-            ? null
-            : settlementPaymentMode;
-        var exchange = SaleExchange.Create(
-            _scope.TenantId,
-            branchId,
-            originalSale.Id,
-            replacementSale.Id,
-            stockReturnBranchId,
-            computedReturnAmount,
-            replacementGrandTotal,
-            settlementAmount,
-            exchangeModeForEntity,
-            request.Reason,
-            _scope.UserId,
-            now,
-            deviceId,
-            operationId);
-
-        foreach (var item in linesToReturn)
+        var lastIndex = linesToReturn.Count - 1;
+        decimal allocatedReturn = 0m;
+        for (var i = 0; i < linesToReturn.Count; i++)
         {
+            var item = linesToReturn[i];
             var itemGross = item.Taxable + item.Cgst + item.Sgst;
-            var itemReturnAmount = returnedLinesGross > 0m
-                ? Money.Round2(computedReturnAmount * (itemGross / returnedLinesGross))
-                : 0m;
+            var itemReturnAmount = i == lastIndex
+                ? Money.Round2(computedReturnAmount - allocatedReturn)
+                : returnedLinesGross > 0m
+                    ? Money.Round2(computedReturnAmount * (itemGross / returnedLinesGross))
+                    : 0m;
+            allocatedReturn += itemReturnAmount;
             var exItem = SaleExchangeItem.Create(
                 _scope.TenantId,
                 exchange.Id,

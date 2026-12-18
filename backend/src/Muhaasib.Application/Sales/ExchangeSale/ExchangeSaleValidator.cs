@@ -11,7 +11,12 @@ public class ExchangeSaleValidator : AbstractValidator<ExchangeSaleCommand>
         RuleFor(x => x.OriginalSaleId).NotEmpty();
         RuleFor(x => x.ReturnSaleItemIds).NotEmpty().WithMessage("At least one original sale item must be selected for return.");
         RuleFor(x => x.ReplacementLines).NotEmpty().WithMessage("At least one replacement item is required for an exchange.");
-        RuleFor(x => x.Reason).NotEmpty().MaximumLength(500);
+        RuleFor(x => x.Reason)
+            .NotEmpty()
+            .MaximumLength(500)
+            .Must(r => !r.Contains('\0')).WithMessage("Reason cannot contain NUL characters.");
+        RuleFor(x => x.Description)
+            .Must(d => d is null || !d.Contains('\0')).WithMessage("Description cannot contain NUL characters.");
         RuleFor(x => x.ReturnAmount).GreaterThan(0m).When(x => x.ReturnAmount.HasValue);
         RuleFor(x => x.ReplacementInvoiceDiscount).GreaterThanOrEqualTo(0m);
         RuleFor(x => x.RefundSettlementAmount).GreaterThanOrEqualTo(0m).When(x => x.RefundSettlementAmount.HasValue);

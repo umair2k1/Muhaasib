@@ -10815,6 +10815,10 @@
           "branchId": {
             "type": "string",
             "format": "guid"
+          },
+          "exchangeCreditApplied": {
+            "type": "number",
+            "format": "decimal"
           }
         }
       },
@@ -10875,6 +10879,10 @@
             "format": "decimal"
           },
           "discountPercent": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "lineTotal": {
             "type": "number",
             "format": "decimal"
           }

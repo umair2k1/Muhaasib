@@ -53,7 +53,7 @@ public class RecordPaymentHandler : IRequestHandler<RecordPaymentCommand, Record
             throw new DomainValidationException("sale_not_active", "Cannot record a payment against a non-active sale.");
         }
 
-        var balance = sale.GrandTotal - sale.AmountPaid;
+        var balance = Math.Max(0m, sale.GrandTotal - sale.AmountPaid - sale.ExchangeCreditApplied);
         if (request.Amount > balance)
         {
             throw new DomainValidationException(
@@ -136,6 +136,6 @@ public class RecordPaymentHandler : IRequestHandler<RecordPaymentCommand, Record
 
         await _db.SaveChangesAsync(ct);
 
-        return new RecordPaymentResult(payment.Id, sale.AmountPaid, sale.GrandTotal - sale.AmountPaid);
+        return new RecordPaymentResult(payment.Id, sale.AmountPaid, Math.Max(0m, sale.GrandTotal - sale.AmountPaid - sale.ExchangeCreditApplied));
     }
 }

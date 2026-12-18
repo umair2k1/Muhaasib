@@ -19,9 +19,9 @@ public record ExchangeSaleCommand(
     string? Description = null,
     Guid? BelowMspApprovalRequestId = null,
     Guid? ExcessDiscountApprovalRequestId = null
-) : IRequest<ExchangeSaleResult>, IRequiresPermission, ISerializableRequest, IIdempotentRequest
+) : IRequest<ExchangeSaleResult>, IHighImpactOperation, ISerializableRequest, IIdempotentRequest
 {
-    public string RequiredPermission => "pos:checkout";
+    public string RequiredPermission => "sales:refund";
     public string? IdempotencyKey { get; init; }
     public string IdempotencyScope => "pos.exchange";
     public bool IdempotencyRequired { get; init; } = true;

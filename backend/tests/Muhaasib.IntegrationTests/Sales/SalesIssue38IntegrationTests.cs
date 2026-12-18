@@ -295,7 +295,12 @@ public class SalesIssue38IntegrationTests : IAsyncLifetime
         replacement.Status.Should().Be(SaleStatus.Active);
         replacement.GrandTotal.Should().Be(1500m);
         replacement.AmountPaid.Should().Be(500m);
+        replacement.ExchangeCreditApplied.Should().Be(1000m);
         replacement.OriginalInvoiceNumber.Should().Be(orig.InvoiceNumber);
+
+        var replacementDetail = await new GetSaleByIdHandler(db).Handle(new GetSaleByIdQuery(exResult.ReplacementSaleId), CancellationToken.None);
+        replacementDetail.ExchangeCreditApplied.Should().Be(1000m);
+        replacementDetail.Balance.Should().Be(0m);
 
         // Stock: product1000 sold 1 (20->19), returned to damaged (damaged=1, sellable=19); product1500 sold 1 (20->19)
         var inv1 = await db.BranchInventories.AsNoTracking().FirstAsync(bi => bi.ProductId == _product1000Id);
@@ -312,6 +317,65 @@ public class SalesIssue38IntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Exchange_CustomerRefundable_PostsPayoutDebitAndPreservesUnrelatedDebt()
+    {
+        await using var db = await OpenScopedDbAsync();
+        var (checkout, exchange) = BuildHandlers(db);
+        var scope = new TestScope { TenantId = _tenantId, UserId = _userId, BranchIds = new HashSet<Guid> { _branchId } };
+        var ledger = new CustomerLedgerService(db, scope);
+
+        // Unrelated credit sale of ₹1,000
+        await checkout.Handle(new CheckoutCommand(
+            Lines: [new CheckoutCartLine(_product1000Id, 1, null, false, null)],
+            CustomerId: _customerId, WalkInCustomerName: null,
+            InvoiceDiscount: 0m, InvoiceType: InvoiceType.TaxInvoice,
+            Payments: [], Description: "Unrelated udhaar"), CancellationToken.None);
+
+        // Fully paid sale of ₹1,500
+        var paidSale = await checkout.Handle(new CheckoutCommand(
+            Lines: [new CheckoutCartLine(_product1500Id, 1, null, false, null)],
+            CustomerId: _customerId, WalkInCustomerName: null,
+            InvoiceDiscount: 0m, InvoiceType: InvoiceType.TaxInvoice,
+            Payments: [new CheckoutPayment(PaymentMode.Cash, 1500m)],
+            Description: "Paid 1500"), CancellationToken.None);
+        var paidDetail = await new GetSaleByIdHandler(db).Handle(new GetSaleByIdQuery(paidSale.SaleId), CancellationToken.None);
+
+        // Return ₹1,500, replace with ₹1,000, refund ₹500 cash
+        var ex = await exchange.Handle(new ExchangeSaleCommand(
+            OriginalSaleId: paidSale.SaleId,
+            ReturnSaleItemIds: [paidDetail.Items[0].Id],
+            ReplacementLines: [new CheckoutCartLine(_product1000Id, 1, null, false, null)],
+            Reason: "Downgrade to 3L",
+            RefundSettlementAmount: 500m,
+            RefundSettlementPaymentMode: PaymentMode.Cash), CancellationToken.None);
+
+        ex.Direction.Should().Be(ExchangeDirection.CustomerRefundable);
+        ex.SettlementAmount.Should().Be(500m);
+
+        var balance = await ledger.GetConsolidatedBalanceAsync(_customerId, CancellationToken.None);
+        balance.Should().Be(1000m);
+    }
+
+    [Fact]
+    public async Task FullLineDiscount_ZeroTotalInvoice_ForNamedCustomer_SucceedsWithoutZeroLedgerDebit()
+    {
+        await using var db = await OpenScopedDbAsync();
+        var (checkout, _) = BuildHandlers(db);
+
+        var result = await checkout.Handle(new CheckoutCommand(
+            Lines: [new CheckoutCartLine(_product1000Id, 1, null, false, null, DiscountPercent: 100m)],
+            CustomerId: _customerId, WalkInCustomerName: null,
+            InvoiceDiscount: 0m, InvoiceType: InvoiceType.TaxInvoice,
+            Payments: [], Description: "100% promo"), CancellationToken.None);
+
+        result.GrandTotal.Should().Be(0m);
+        result.Balance.Should().Be(0m);
+
+        var detail = await new GetSaleByIdHandler(db).Handle(new GetSaleByIdQuery(result.SaleId), CancellationToken.None);
+        detail.Items[0].LineTotal.Should().Be(0m);
+    }
+
+    [Fact]
     public async Task WhatsAppBillShare_ReturnsNormalizedPhoneAndPrefilledWaMeUrl()
     {
         await using var db = await OpenScopedDbAsync();
@@ -324,7 +388,8 @@ public class SalesIssue38IntegrationTests : IAsyncLifetime
             Payments: [new CheckoutPayment(PaymentMode.UPI, 600m)],
             Description: null), CancellationToken.None);
 
-        var share = await new GetWhatsAppBillShareHandler(db).Handle(new GetWhatsAppBillShareQuery(sale.SaleId), CancellationToken.None);
+        var share = await new GetWhatsAppBillShareHandler(db, new BusinessClock(TimeProvider.System))
+            .Handle(new GetWhatsAppBillShareQuery(sale.SaleId), CancellationToken.None);
 
         share.InvoiceNumber.Should().Be(sale.InvoiceNumber);
         share.CustomerName.Should().Be("Priya Sharma");
@@ -336,5 +401,8 @@ public class SalesIssue38IntegrationTests : IAsyncLifetime
         share.Message.Should().Contain(sale.InvoiceNumber);
         share.Message.Should().Contain("Balance Due: Rs. 400.00");
         share.InvoicePdfPath.Should().Be($"/api/sales/{sale.SaleId}/invoice.pdf");
+
+        GetWhatsAppBillShareHandler.NormalizeWhatsAppPhone("09876543210").Should().Be("919876543210");
+        GetWhatsAppBillShareHandler.NormalizeWhatsAppPhone("00000").Should().BeNull();
     }
 }

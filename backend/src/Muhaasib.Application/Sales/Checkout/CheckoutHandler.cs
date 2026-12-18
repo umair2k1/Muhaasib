@@ -315,14 +315,20 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
 
         if (customerId is not null && request.InvoiceType == InvoiceType.TaxInvoice)
         {
-            await _ledgerService.RecordInvoiceDebitAsync(customerId.Value, sale.Id, grandTotal, branchId, businessDate, ct);
-            if (totalPaid > 0)
+            if (grandTotal > 0m)
+            {
+                await _ledgerService.RecordInvoiceDebitAsync(customerId.Value, sale.Id, grandTotal, branchId, businessDate, ct);
+            }
+            if (totalPaid > 0m)
             {
                 await _ledgerService.RecordPaymentCreditAsync(customerId.Value, sale.Id, totalPaid, branchId, businessDate, ct);
             }
 
-            var customer = await _db.Set<Customer>().FirstAsync(c => c.Id == customerId.Value, ct);
-            customer.AddToTotalPurchases(grandTotal);
+            if (grandTotal > 0m)
+            {
+                var customer = await _db.Set<Customer>().FirstAsync(c => c.Id == customerId.Value, ct);
+                customer.AddToTotalPurchases(grandTotal);
+            }
         }
 
         // Step 9: Reserve invoice sequence immediately before commit

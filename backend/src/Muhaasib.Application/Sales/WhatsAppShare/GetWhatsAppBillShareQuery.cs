@@ -27,10 +27,12 @@ public record WhatsAppBillShareDto(
 public class GetWhatsAppBillShareHandler : IRequestHandler<GetWhatsAppBillShareQuery, WhatsAppBillShareDto>
 {
     private readonly IAppDbContext _db;
+    private readonly IBusinessClock? _clock;
 
-    public GetWhatsAppBillShareHandler(IAppDbContext db)
+    public GetWhatsAppBillShareHandler(IAppDbContext db, IBusinessClock? clock = null)
     {
         _db = db;
+        _clock = clock;
     }
 
     public async Task<WhatsAppBillShareDto> Handle(GetWhatsAppBillShareQuery request, CancellationToken ct)
@@ -58,8 +60,11 @@ public class GetWhatsAppBillShareHandler : IRequestHandler<GetWhatsAppBillShareQ
 
         var customerName = string.IsNullOrWhiteSpace(sale.CustomerName) ? "Customer" : sale.CustomerName.Trim();
         var shopName = string.IsNullOrWhiteSpace(branch?.Name) ? "Muhaasib" : branch!.Name.Trim();
-        var balance = Math.Max(0m, sale.GrandTotal - sale.AmountPaid);
-        var dateLabel = sale.SaleDate.ToString("dd MMM yyyy", CultureInfo.InvariantCulture);
+        var balance = Math.Max(0m, sale.GrandTotal - sale.AmountPaid - sale.ExchangeCreditApplied);
+        var localSaleDate = _clock is not null
+            ? TimeZoneInfo.ConvertTime(sale.SaleDate, _clock.BusinessTimeZone)
+            : sale.SaleDate;
+        var dateLabel = localSaleDate.ToString("dd MMM yyyy", CultureInfo.InvariantCulture);
 
         var sb = new StringBuilder();
         sb.AppendLine($"Hello {customerName},");
@@ -95,7 +100,7 @@ public class GetWhatsAppBillShareHandler : IRequestHandler<GetWhatsAppBillShareQ
     public static string? NormalizeWhatsAppPhone(string? rawPhone)
     {
         if (string.IsNullOrWhiteSpace(rawPhone)) return null;
-        var digits = new string(rawPhone.Where(char.IsDigit).ToArray());
+        var digits = new string(rawPhone.Where(char.IsDigit).ToArray()).TrimStart('0');
         if (digits.Length == 0) return null;
         if (digits.Length == 10) return $"91{digits}";
         return digits;

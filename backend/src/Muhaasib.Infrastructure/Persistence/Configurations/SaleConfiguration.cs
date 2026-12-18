@@ -77,6 +77,12 @@ public class SaleConfiguration : IEntityTypeConfiguration<Sale>
             .HasDefaultValue(0m)
             .IsRequired();
 
+        builder.Property(s => s.ExchangeCreditApplied)
+            .HasColumnName("exchange_credit_applied")
+            .HasPrecision(18, 2)
+            .HasDefaultValue(0m)
+            .IsRequired();
+
         builder.Property(s => s.Status)
             .HasColumnName("status")
             .HasDefaultValue(SaleStatus.Active)

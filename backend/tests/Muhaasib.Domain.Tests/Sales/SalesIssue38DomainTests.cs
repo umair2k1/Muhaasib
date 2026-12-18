@@ -107,4 +107,37 @@ public class SalesIssue38DomainTests
         evenWithSettlement.Should().Throw<DomainValidationException>()
             .Which.Code.Should().Be("settlement_not_required");
     }
+
+    [Fact]
+    public void SaleExchange_Create_PreservesMixedSettlementClassification()
+    {
+        var mixed = SaleExchange.Create(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            returnAmount: 1000m, replacementAmount: 1500m,
+            settlementAmount: 500m, settlementPaymentMode: "mixed",
+            reason: "Upgrade with split tender", createdBy: Guid.NewGuid());
+
+        mixed.SettlementPaymentMode.Should().Be("Mixed");
+        PaymentMode.All.Contains("Mixed").Should().BeFalse();
+    }
+
+    [Fact]
+    public void Sale_ApplyExchangeCredit_ReducesCollectibleBalanceAndBlocksOverpayment()
+    {
+        var sale = Sale.CreateTaxInvoice(
+            Guid.NewGuid(), Guid.NewGuid(), "INV-1",
+            new DateTimeOffset(2026, 12, 18, 10, 0, 0, TimeSpan.Zero),
+            Guid.NewGuid(), "Customer", null,
+            1271.19m, 114.41m, 114.40m, 1500m, 0m, 0m,
+            null, null, null, Guid.NewGuid());
+
+        sale.ApplyExchangeCredit(1000m);
+        sale.ApplyPayment(500m);
+        sale.ExchangeCreditApplied.Should().Be(1000m);
+        sale.AmountPaid.Should().Be(500m);
+
+        Action overpay = () => sale.ApplyPayment(1m);
+        overpay.Should().Throw<DomainValidationException>()
+            .Which.Code.Should().Be("payment_exceeds_balance");
+    }
 }

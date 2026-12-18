@@ -2863,6 +2863,13 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("excess_discount_approval_request_id");
 
+                    b.Property<decimal>("ExchangeCreditApplied")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("exchange_credit_applied");
+
                     b.Property<string>("GiftDetailsJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("gift_details");

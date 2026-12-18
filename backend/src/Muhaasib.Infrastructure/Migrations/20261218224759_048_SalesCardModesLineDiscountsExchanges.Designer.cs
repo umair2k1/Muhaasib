@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Muhaasib.Infrastructure.Migrations
 {
     [DbContext(typeof(MuhaasibDbContext))]
-    [Migration("20261218220411_048_SalesCardModesLineDiscountsExchanges")]
+    [Migration("20261218224759_048_SalesCardModesLineDiscountsExchanges")]
     partial class _048_SalesCardModesLineDiscountsExchanges
     {
         /// <inheritdoc />
@@ -2865,6 +2865,13 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.Property<Guid?>("ExcessDiscountApprovalRequestId")
                         .HasColumnType("uuid")
                         .HasColumnName("excess_discount_approval_request_id");
+
+                    b.Property<decimal>("ExchangeCreditApplied")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("exchange_credit_applied");
 
                     b.Property<string>("GiftDetailsJson")
                         .HasColumnType("jsonb")

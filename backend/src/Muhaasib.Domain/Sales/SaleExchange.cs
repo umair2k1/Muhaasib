@@ -75,8 +75,12 @@ public class SaleExchange
 
         var normalizedMode = string.IsNullOrWhiteSpace(settlementPaymentMode)
             ? null
-            : PaymentMode.Normalize(settlementPaymentMode);
-        if (normalizedMode is not null && !PaymentMode.All.Contains(normalizedMode))
+            : string.Equals(settlementPaymentMode.Trim(), "Mixed", StringComparison.OrdinalIgnoreCase)
+                ? "Mixed"
+                : PaymentMode.Normalize(settlementPaymentMode);
+        if (normalizedMode is not null
+            && !string.Equals(normalizedMode, "Mixed", StringComparison.Ordinal)
+            && !PaymentMode.All.Contains(normalizedMode))
             throw new DomainValidationException("invalid_payment_mode", $"Unknown payment mode '{settlementPaymentMode}'.");
 
         var roundedReturn = Money.Round2(returnAmount);
