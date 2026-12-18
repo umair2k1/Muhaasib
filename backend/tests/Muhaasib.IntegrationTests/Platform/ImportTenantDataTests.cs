@@ -215,6 +215,8 @@ public class ImportTenantDataTests : IAsyncLifetime
             "DELETE FROM idempotency_keys WHERE tenant_id = @tId; " +
             "DELETE FROM approval_requests WHERE tenant_id = @tId; " +
             "DELETE FROM invoice_sequences WHERE tenant_id = @tId; " +
+            "DELETE FROM inventory_transfer_discrepancies WHERE tenant_id = @tId; " +
+            "DELETE FROM inventory_transfer_receipts WHERE tenant_id = @tId; " +
             "DELETE FROM inventory_transfers WHERE tenant_id = @tId; " +
             "DELETE FROM import_batches WHERE tenant_id = @tId; " +
             "DELETE FROM inventory_movements WHERE tenant_id = @tId; " +

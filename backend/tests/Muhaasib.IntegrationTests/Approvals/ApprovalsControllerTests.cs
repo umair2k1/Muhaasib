@@ -95,6 +95,8 @@ public class ApprovalsControllerTests : IAsyncLifetime
                 DELETE FROM audit_log WHERE tenant_id = @t;
                 DELETE FROM idempotency_keys WHERE tenant_id = @t;
                 DELETE FROM invoice_sequences WHERE tenant_id = @t;
+                DELETE FROM inventory_transfer_discrepancies WHERE tenant_id = @t;
+                DELETE FROM inventory_transfer_receipts WHERE tenant_id = @t;
                 DELETE FROM inventory_transfers WHERE tenant_id = @t;
                 SELECT public.delete_tenant_data_for_restore(@t);
                 DELETE FROM tenants WHERE id = @t;", conn);

@@ -133,6 +133,8 @@ public class PricingGuardrailsIntegrationTests : IAsyncLifetime
                 DELETE FROM audit_log WHERE tenant_id = @tid;
                 DELETE FROM idempotency_keys WHERE tenant_id = @tid;
                 DELETE FROM invoice_sequences WHERE tenant_id = @tid;
+                DELETE FROM inventory_transfer_discrepancies WHERE tenant_id = @tid;
+                DELETE FROM inventory_transfer_receipts WHERE tenant_id = @tid;
                 DELETE FROM inventory_transfers WHERE tenant_id = @tid;
                 SELECT public.delete_tenant_data_for_restore(@tid);
                 DELETE FROM tenants WHERE id = @tid;", conn);
