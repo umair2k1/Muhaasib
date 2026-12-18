@@ -108,6 +108,17 @@ public class InventoryImei
             BranchId = branchId.Value;
     }
 
+    public void RestoreToDamaged(Guid? branchId = null)
+    {
+        if (Status != ImeiStatus.Sold)
+            throw new DomainValidationException("imei_not_sold", $"IMEI {Imei} is not currently sold (status: {Status}).");
+        Status = ImeiStatus.Damaged;
+        SaleId = null;
+        SaleItemId = null;
+        if (branchId.HasValue)
+            BranchId = branchId.Value;
+    }
+
     public void MarkReturnedToSupplier(Guid returnId)
     {
         if (Status != ImeiStatus.InStock)

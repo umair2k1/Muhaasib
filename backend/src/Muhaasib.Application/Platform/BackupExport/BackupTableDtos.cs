@@ -583,3 +583,33 @@ public record BackupTenantEncryptionKeyDto(
     DateTimeOffset? RevokedAt,
     string? RevocationReason
 );
+
+public record BackupStockCountSessionDto(
+    Guid Id,
+    Guid TenantId,
+    Guid BranchId,
+    string CountNumber,
+    string Status,
+    string? Notes,
+    DateTimeOffset CreatedAt,
+    Guid CreatedBy,
+    DateTimeOffset? ReconciledAt,
+    Guid? ReconciledBy,
+    DateTimeOffset? CancelledAt,
+    Guid? CancelledBy,
+    string? CancelReason,
+    string? DeviceId = null,
+    string? OperationId = null
+);
+
+public record BackupStockCountLineDto(
+    Guid Id,
+    Guid TenantId,
+    Guid SessionId,
+    Guid ProductId,
+    Guid? ProductVariantId,
+    int SystemQty,
+    int CountedQty,
+    decimal UnitCost,
+    string? Notes
+);

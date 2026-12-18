@@ -29,6 +29,8 @@ BEGIN
     DELETE FROM public.sale_items WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_ledger_entries WHERE tenant_id = p_tenant_id;
     DELETE FROM public.inventory_movements WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.stock_count_lines WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.stock_count_sessions WHERE tenant_id = p_tenant_id;
     DELETE FROM public.inventory_transfer_discrepancies WHERE tenant_id = p_tenant_id;
     DELETE FROM public.inventory_transfer_receipts WHERE tenant_id = p_tenant_id;
     DELETE FROM public.inventory_transfers WHERE tenant_id = p_tenant_id;

@@ -8,7 +8,8 @@ public record RefundSaleCommand(
     IReadOnlyList<Guid>? SaleItemIds,
     string Reason,
     decimal RefundAmount,
-    Guid? ReturnBranchId = null
+    Guid? ReturnBranchId = null,
+    IReadOnlyList<Guid>? DamagedSaleItemIds = null
 ) : IRequest, IHighImpactOperation, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => "sales:refund";

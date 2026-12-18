@@ -79,6 +79,29 @@ public class BranchInventory
         if (newCostPrice is not null && newCostPrice.Value > 0) CostPrice = newCostPrice.Value;
     }
 
+    public void DecreaseDamagedStock(int qty)
+    {
+        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
+        if (DamagedQty < qty) throw new DomainValidationException("insufficient_damaged_stock", "Not enough damaged stock available.");
+        DamagedQty -= qty;
+    }
+
+    public void MoveToDamaged(int qty)
+    {
+        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
+        if (StockQty < qty) throw new DomainValidationException("insufficient_stock", "Not enough stock available.");
+        StockQty -= qty;
+        DamagedQty += qty;
+    }
+
+    public void RestoreDamagedToSellable(int qty)
+    {
+        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
+        if (DamagedQty < qty) throw new DomainValidationException("insufficient_damaged_stock", "Not enough damaged stock available.");
+        DamagedQty -= qty;
+        StockQty += qty;
+    }
+
     public void SetSellPriceOverride(decimal? price)
     {
         if (price is not null && price < 0) throw new DomainValidationException("invalid_sell_price", "Sell price cannot be negative.");

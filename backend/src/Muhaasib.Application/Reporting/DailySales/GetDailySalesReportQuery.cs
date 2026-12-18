@@ -50,6 +50,15 @@ public record ItemizedSaleLineDto(
     string? Imei,
     string? PaymentMode);
 
+public record LowStockAlertDto(
+    Guid BranchId,
+    Guid ProductId,
+    Guid? ProductVariantId,
+    string ProductName,
+    int StockQty,
+    int LowStockThreshold,
+    string StockStatus);
+
 public record DailySalesReportDto(
     DateOnly Date,
     SalesSummaryDto Sales,
@@ -58,7 +67,8 @@ public record DailySalesReportDto(
     IReadOnlyList<CategorySalesDto> ByCategory,
     IReadOnlyList<ItemizedSaleLineDto> ItemizedLog,
     decimal CollectedAmount,
-    decimal OutstandingAmount);
+    decimal OutstandingAmount,
+    IReadOnlyList<LowStockAlertDto>? LowStockAlerts = null);
 
 public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQuery, DailySalesReportDto>
 {
@@ -138,6 +148,7 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
                            bi.BranchId,
                            bi.ProductId,
                            bi.ProductVariantId,
+                           ProductName = p.Name,
                            p.Category,
                            bi.StockQty,
                            bi.CostPrice,
@@ -292,6 +303,20 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
             })
             .ToList();
 
+        var lowStockAlerts = invRows
+            .Where(x => x.StockQty <= x.LowStockThreshold)
+            .OrderBy(x => x.StockQty)
+            .ThenBy(x => x.ProductName, StringComparer.OrdinalIgnoreCase)
+            .Select(x => new LowStockAlertDto(
+                x.BranchId,
+                x.ProductId,
+                x.ProductVariantId,
+                x.ProductName,
+                x.StockQty,
+                x.LowStockThreshold,
+                x.StockQty <= 0 ? "OutOfStock" : "LowStock"))
+            .ToList();
+
         return new DailySalesReportDto(
             Date: request.Date,
             Sales: salesSummary,
@@ -300,7 +325,8 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
             ByCategory: byCategory,
             ItemizedLog: itemizedLog,
             CollectedAmount: collectedAmount,
-            OutstandingAmount: outstandingAmount);
+            OutstandingAmount: outstandingAmount,
+            LowStockAlerts: lowStockAlerts);
     }
 
     private static TimeZoneInfo ResolveTimeZone(string timezoneId)

@@ -23,4 +23,6 @@ public record InventoryLineDto(
     string? HsnCode,
     string StockStatus,
     int InTransitQty = 0,
-    int DamagedQty = 0);
+    int DamagedQty = 0,
+    Guid? ProductVariantId = null,
+    int LowStockThreshold = 3);

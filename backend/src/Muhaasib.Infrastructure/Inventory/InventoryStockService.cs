@@ -194,7 +194,8 @@ public class InventoryStockService : IInventoryStockService
     }
 
     public async Task IncreaseDamagedStockAsync(Guid branchId, Guid productId, int qty, decimal? unitCost,
-        string refType, string refId, CancellationToken ct, Guid? productVariantId = null)
+        string refType, string refId, CancellationToken ct, Guid? productVariantId = null,
+        string movementType = MovementType.TransferDamaged)
     {
         if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
 
@@ -202,7 +203,97 @@ public class InventoryStockService : IInventoryStockService
         row.IncreaseDamagedStock(qty, unitCost);
 
         var movementCost = unitCost is > 0m ? unitCost.Value : row.CostPrice;
-        await RecordMovementAsync(branchId, productId, MovementType.TransferDamaged, qty, movementCost, refType, refId, productVariantId, ct);
+        await RecordMovementAsync(branchId, productId, movementType, qty, movementCost, refType, refId, productVariantId, ct);
+    }
+
+    public async Task MoveStockToDamagedAsync(Guid branchId, Guid productId, int qty,
+        string refType, string refId, CancellationToken ct, Guid? productVariantId = null)
+    {
+        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
+
+        var costPrice = await _db.Set<BranchInventory>()
+            .Where(bi => bi.TenantId == _scope.TenantId && bi.BranchId == branchId && bi.ProductId == productId
+                && bi.ProductVariantId == productVariantId)
+            .Select(bi => bi.CostPrice)
+            .FirstOrDefaultAsync(ct);
+
+        int affected;
+        if (productVariantId.HasValue)
+        {
+            var variantId = productVariantId.Value;
+            affected = await _db.Database.ExecuteSqlInterpolatedAsync($@"
+                UPDATE branch_inventory
+                SET stock_qty = stock_qty - {qty},
+                    damaged_qty = damaged_qty + {qty}
+                WHERE tenant_id = {_scope.TenantId} AND branch_id = {branchId} AND product_id = {productId}
+                  AND product_variant_id = {variantId} AND stock_qty >= {qty}", ct);
+        }
+        else
+        {
+            affected = await _db.Database.ExecuteSqlInterpolatedAsync($@"
+                UPDATE branch_inventory
+                SET stock_qty = stock_qty - {qty},
+                    damaged_qty = damaged_qty + {qty}
+                WHERE tenant_id = {_scope.TenantId} AND branch_id = {branchId} AND product_id = {productId}
+                  AND product_variant_id IS NULL AND stock_qty >= {qty}", ct);
+        }
+
+        if (affected == 0)
+            throw new DomainValidationException("insufficient_stock",
+                "Not enough sellable stock available at this branch to mark as damaged.");
+
+        var pooledCost = await FindPoolAverageCostAsync(productId, productVariantId, ct);
+        var movementCost = pooledCost ?? costPrice;
+        await RecordMovementAsync(branchId, productId, MovementType.DamagedAdjustment, -qty, movementCost, refType, refId, productVariantId, ct);
+    }
+
+    public async Task AdjustDamagedStockAsync(Guid branchId, Guid productId, int qtyDelta,
+        string refType, string refId, CancellationToken ct, Guid? productVariantId = null)
+    {
+        if (qtyDelta == 0) throw new DomainValidationException("invalid_quantity", "Quantity delta cannot be zero.");
+
+        if (qtyDelta > 0)
+        {
+            await IncreaseDamagedStockAsync(branchId, productId, qtyDelta, null, refType, refId, ct, productVariantId, MovementType.DamagedAdjustment);
+            await AdjustCostPoolQtyAsync(productId, productVariantId, qtyDelta, ct);
+            return;
+        }
+
+        var qty = -qtyDelta;
+        var costPrice = await _db.Set<BranchInventory>()
+            .Where(bi => bi.TenantId == _scope.TenantId && bi.BranchId == branchId && bi.ProductId == productId
+                && bi.ProductVariantId == productVariantId)
+            .Select(bi => bi.CostPrice)
+            .FirstOrDefaultAsync(ct);
+
+        int affected;
+        if (productVariantId.HasValue)
+        {
+            var variantId = productVariantId.Value;
+            affected = await _db.Database.ExecuteSqlInterpolatedAsync($@"
+                UPDATE branch_inventory
+                SET damaged_qty = damaged_qty - {qty}
+                WHERE tenant_id = {_scope.TenantId} AND branch_id = {branchId} AND product_id = {productId}
+                  AND product_variant_id = {variantId} AND damaged_qty >= {qty}", ct);
+        }
+        else
+        {
+            affected = await _db.Database.ExecuteSqlInterpolatedAsync($@"
+                UPDATE branch_inventory
+                SET damaged_qty = damaged_qty - {qty}
+                WHERE tenant_id = {_scope.TenantId} AND branch_id = {branchId} AND product_id = {productId}
+                  AND product_variant_id IS NULL AND damaged_qty >= {qty}", ct);
+        }
+
+        if (affected == 0)
+            throw new DomainValidationException("insufficient_damaged_stock",
+                "Not enough damaged stock available at this branch for the requested write-off.");
+
+        await AdjustCostPoolQtyAsync(productId, productVariantId, -qty, ct);
+
+        var pooledCost = await FindPoolAverageCostAsync(productId, productVariantId, ct);
+        var movementCost = pooledCost ?? costPrice;
+        await RecordMovementAsync(branchId, productId, MovementType.DamagedAdjustment, -qty, movementCost, refType, refId, productVariantId, ct);
     }
 
     public Task AdjustCostPoolQuantityOnlyAsync(Guid productId, Guid? productVariantId, int qtyDelta, CancellationToken ct) =>

@@ -1954,6 +1954,155 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.ToTable("inventory_transfer_receipts", "public");
                 });
 
+            modelBuilder.Entity("Muhaasib.Domain.Inventory.StockCountLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("CountedQty")
+                        .HasColumnType("integer")
+                        .HasColumnName("counted_qty");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("notes");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<Guid?>("ProductVariantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_variant_id");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
+
+                    b.Property<int>("SystemQty")
+                        .HasColumnType("integer")
+                        .HasColumnName("system_qty");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal>("UnitCost")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("unit_cost");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("ProductVariantId");
+
+                    b.HasIndex("SessionId");
+
+                    b.HasIndex("TenantId", "SessionId", "ProductId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_stock_count_lines_session_product_no_variant")
+                        .HasFilter("product_variant_id IS NULL");
+
+                    b.HasIndex("TenantId", "SessionId", "ProductVariantId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_stock_count_lines_session_variant")
+                        .HasFilter("product_variant_id IS NOT NULL");
+
+                    b.ToTable("stock_count_lines", "public");
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Inventory.StockCountSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("cancel_reason");
+
+                    b.Property<DateTimeOffset?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancelled_at");
+
+                    b.Property<Guid?>("CancelledBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cancelled_by");
+
+                    b.Property<string>("CountNumber")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("count_number");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("device_id");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation_id");
+
+                    b.Property<DateTimeOffset?>("ReconciledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reconciled_at");
+
+                    b.Property<Guid?>("ReconciledBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reconciled_by");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
+
+                    b.HasIndex("TenantId", "CountNumber")
+                        .IsUnique()
+                        .HasDatabaseName("ux_stock_count_sessions_tenant_number");
+
+                    b.HasIndex("TenantId", "BranchId", "Status")
+                        .HasDatabaseName("ix_stock_count_sessions_tenant_branch_status");
+
+                    b.ToTable("stock_count_sessions", "public");
+                });
+
             modelBuilder.Entity("Muhaasib.Domain.Platform.AuditLogEntry", b =>
                 {
                     b.Property<long>("Id")
@@ -4017,6 +4166,35 @@ namespace Muhaasib.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Muhaasib.Domain.Inventory.StockCountLine", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Catalog.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Catalog.ProductVariant", null)
+                        .WithMany()
+                        .HasForeignKey("ProductVariantId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Inventory.StockCountSession", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Inventory.StockCountSession", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Muhaasib.Domain.Platform.ImportBatch", b =>
                 {
                     b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
@@ -4254,6 +4432,11 @@ namespace Muhaasib.Infrastructure.Migrations
             modelBuilder.Entity("Muhaasib.Domain.Catalog.ProductCategory", b =>
                 {
                     b.Navigation("Attributes");
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Inventory.StockCountSession", b =>
+                {
+                    b.Navigation("Lines");
                 });
 
             modelBuilder.Entity("Muhaasib.Domain.Sales.Sale", b =>

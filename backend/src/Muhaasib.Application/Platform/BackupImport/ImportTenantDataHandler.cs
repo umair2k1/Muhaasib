@@ -213,6 +213,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         var transferDtos = DeserializeTable<BackupInventoryTransferDto>(request.Backup.InventoryTransfers);
         var transferReceiptDtos = DeserializeTable<BackupInventoryTransferReceiptDto>(request.Backup.InventoryTransferReceipts);
         var transferDiscrepancyDtos = DeserializeTable<BackupInventoryTransferDiscrepancyDto>(request.Backup.InventoryTransferDiscrepancies);
+        var stockCountSessionDtos = DeserializeTable<BackupStockCountSessionDto>(request.Backup.StockCountSessions);
+        var stockCountLineDtos = DeserializeTable<BackupStockCountLineDto>(request.Backup.StockCountLines);
         var movementDtos = DeserializeTable<BackupInventoryMovementDto>(request.Backup.InventoryMovements);
         var customerDtos = DeserializeTable<BackupCustomerDto>(request.Backup.Customers);
         var saleDtos = DeserializeTable<BackupSaleDto>(request.Backup.Sales);
@@ -245,6 +247,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             || HasForeignTenant(transferDtos, x => x.TenantId)
             || HasForeignTenant(transferReceiptDtos, x => x.TenantId)
             || HasForeignTenant(transferDiscrepancyDtos, x => x.TenantId)
+            || HasForeignTenant(stockCountSessionDtos, x => x.TenantId)
+            || HasForeignTenant(stockCountLineDtos, x => x.TenantId)
             || HasForeignTenant(movementDtos, x => x.TenantId)
             || HasForeignTenant(customerDtos, x => x.TenantId)
             || HasForeignTenant(saleDtos, x => x.TenantId)
@@ -344,6 +348,19 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 || (d.TransferReceiptId.HasValue && !snapshotIds.TransferReceipts.Contains(d.TransferReceiptId.Value))))
         {
             return new ImportResultDto(false, new(), "invalid_backup_reference: Transfer discrepancy references a record outside the restored tenant.");
+        }
+
+        var importedStockCountSessionIds = stockCountSessionDtos.Select(s => s.Id).ToHashSet();
+        if (stockCountSessionDtos.Any(s => !importedBranchIds.Contains(s.BranchId)))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Stock count session references a branch outside the restored tenant.");
+        }
+
+        if (stockCountLineDtos.Any(l =>
+                !importedStockCountSessionIds.Contains(l.SessionId)
+                || !snapshotIds.Products.Contains(l.ProductId)))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Stock count line references a record outside the restored tenant.");
         }
 
         if ((request.Backup.LocationTypes is not null && branchDtos.Any(b => b.LocationTypeId.HasValue && !importedLocationTypeIds.Contains(b.LocationTypeId.Value)))
@@ -756,6 +773,29 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             )).ToList();
             await _db.Set<InventoryTransferDiscrepancy>().AddRangeAsync(discrepancyEntities, ct);
             counts["inventory_transfer_discrepancies"] = discrepancyEntities.Count;
+        }
+
+        // StockCountSessions
+        if (stockCountSessionDtos.Count > 0)
+        {
+            var sessionEntities = stockCountSessionDtos.Select(s => StockCountSession.Rehydrate(
+                s.Id, s.TenantId, s.BranchId, s.CountNumber, s.Status, s.Notes,
+                s.CreatedAt, s.CreatedBy, s.ReconciledAt, s.ReconciledBy,
+                s.CancelledAt, s.CancelledBy, s.CancelReason, s.DeviceId, s.OperationId
+            )).ToList();
+            await _db.Set<StockCountSession>().AddRangeAsync(sessionEntities, ct);
+            counts["stock_count_sessions"] = sessionEntities.Count;
+        }
+
+        // StockCountLines
+        if (stockCountLineDtos.Count > 0)
+        {
+            var lineEntities = stockCountLineDtos.Select(l => StockCountLine.Rehydrate(
+                l.Id, l.TenantId, l.SessionId, l.ProductId, l.ProductVariantId,
+                l.SystemQty, l.CountedQty, l.UnitCost, l.Notes
+            )).ToList();
+            await _db.Set<StockCountLine>().AddRangeAsync(lineEntities, ct);
+            counts["stock_count_lines"] = lineEntities.Count;
         }
 
         // InventoryMovements

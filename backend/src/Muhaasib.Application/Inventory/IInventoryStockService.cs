@@ -18,6 +18,13 @@ public interface IInventoryStockService
         CancellationToken ct, Guid? productVariantId = null);
 
     Task IncreaseDamagedStockAsync(Guid branchId, Guid productId, int qty, decimal? unitCost,
+        string refType, string refId, CancellationToken ct, Guid? productVariantId = null,
+        string movementType = MovementType.TransferDamaged);
+
+    Task MoveStockToDamagedAsync(Guid branchId, Guid productId, int qty,
+        string refType, string refId, CancellationToken ct, Guid? productVariantId = null);
+
+    Task AdjustDamagedStockAsync(Guid branchId, Guid productId, int qtyDelta,
         string refType, string refId, CancellationToken ct, Guid? productVariantId = null);
 
     Task AdjustCostPoolQuantityOnlyAsync(Guid productId, Guid? productVariantId, int qtyDelta, CancellationToken ct);

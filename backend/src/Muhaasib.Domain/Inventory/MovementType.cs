@@ -12,9 +12,13 @@ public static class MovementType
     public const string TransferIn = "TransferIn";
     public const string TransferDamaged = "TransferDamaged";
     public const string TransferShortage = "TransferShortage";
+    public const string SaleRefundDamaged = "SaleRefundDamaged";
+    public const string StockCountAdjustment = "StockCountAdjustment";
+    public const string DamagedAdjustment = "DamagedAdjustment";
     public static readonly IReadOnlyList<string> All = new[]
     {
-        Purchase, Sale, SaleVoid, SaleRefund, SupplierReturn,
-        Adjustment, TransferOut, TransferIn, TransferDamaged, TransferShortage
+        Purchase, Sale, SaleVoid, SaleRefund, SaleRefundDamaged, SupplierReturn,
+        Adjustment, StockCountAdjustment, DamagedAdjustment,
+        TransferOut, TransferIn, TransferDamaged, TransferShortage
     };
 }

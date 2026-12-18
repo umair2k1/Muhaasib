@@ -22,6 +22,7 @@ public class GetInventoryHandler : IRequestHandler<GetInventoryQuery, PagedResul
                     select new
                     {
                         bi.ProductId,
+                        bi.ProductVariantId,
                         bi.BranchId,
                         ProductName = p.Name,
                         p.Category,
@@ -110,7 +111,9 @@ public class GetInventoryHandler : IRequestHandler<GetInventoryQuery, PagedResul
                 x.HsnCode,
                 status,
                 x.InTransitQty,
-                x.DamagedQty);
+                x.DamagedQty,
+                x.ProductVariantId,
+                x.LowStockThreshold);
         }).ToList();
 
         return new PagedResult<InventoryLineDto>(items, totalCount, page, pageSize);

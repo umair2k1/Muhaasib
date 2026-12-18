@@ -23,6 +23,7 @@ public class GetLowStockHandler : IRequestHandler<GetLowStockQuery, IReadOnlyLis
                     select new
                     {
                         bi.ProductId,
+                        bi.ProductVariantId,
                         bi.BranchId,
                         ProductName = p.Name,
                         p.Category,
@@ -64,7 +65,9 @@ public class GetLowStockHandler : IRequestHandler<GetLowStockQuery, IReadOnlyLis
                 x.HsnCode,
                 status,
                 x.InTransitQty,
-                x.DamagedQty);
+                x.DamagedQty,
+                x.ProductVariantId,
+                x.LowStockThreshold);
         }).ToList();
 
         return items;
