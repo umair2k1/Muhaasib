@@ -498,6 +498,10 @@ public class ImportTenantDataTests : IAsyncLifetime
             var seq = InvoiceSequence.Create(_tenantId, _branchAId, "FY26-27", 7);
             await db.InvoiceSequences.AddAsync(seq);
 
+            var invA = await db.BranchInventories.IgnoreQueryFilters()
+                .FirstAsync(bi => bi.TenantId == _tenantId && bi.BranchId == _branchAId && bi.ProductId == _productId);
+            invA.MoveToInTransit(1);
+
             var transfer = InventoryTransfer.CreatePending(
                 _tenantId, _branchAId, _branchBId, _productId, 1, null, _userId, DateTimeOffset.UtcNow);
             transferId = transfer.Id;
