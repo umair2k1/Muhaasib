@@ -137,7 +137,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .AsNoTracking()
             .Select(bi => new BackupBranchInventoryDto(
                 bi.Id, bi.TenantId, bi.BranchId, bi.ProductId, bi.StockQty, bi.CostPrice,
-                bi.SellPriceOverride, bi.LowStockThreshold, bi.InTransitQty, bi.DamagedQty
+                bi.SellPriceOverride, bi.LowStockThreshold, bi.InTransitQty, bi.DamagedQty,
+                bi.ProductVariantId
             ))
             .ToArrayAsync(ct);
 
@@ -427,6 +428,28 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             ))
             .ToArrayAsync(ct);
 
+        var pendingStockDiscrepancies = await _db.Set<PendingStockDiscrepancy>().IgnoreQueryFilters()
+            .Where(d => d.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(d => new BackupPendingStockDiscrepancyDto(
+                d.Id, d.TenantId, d.BranchId, d.SaleId, d.SaleItemId, d.InvoiceNumber,
+                d.ProductId, d.ProductVariantId, d.RequestedQty, d.AvailableQtyBeforeSale,
+                d.ShortageQty, d.UnitCost, d.Status, d.IsOfflineSync, d.CreatedBy, d.CreatedAt,
+                d.DeviceId, d.OperationId, d.ResolvedBy, d.ResolvedAt, d.ResolutionType,
+                d.ResolutionNotes, d.AdjustmentQty, d.AdjustmentReferenceId
+            ))
+            .ToArrayAsync(ct);
+
+        var productVariants = await _db.Set<ProductVariant>().IgnoreQueryFilters()
+            .Where(v => v.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(v => new BackupProductVariantDto(
+                v.Id, v.TenantId, v.ProductId, v.Sku, v.Name, v.SellPrice, v.PurchasePrice,
+                v.AttributeValues, v.IsDefault, v.IsActive, v.CreatedAt,
+                v.WholesalePrice, v.MinimumSellingPrice
+            ))
+            .ToArrayAsync(ct);
+
         var exportedAt = _clock.UtcNow;
         var dto = new TenantBackupDto(
             "2.0",
@@ -471,7 +494,9 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             inventoryTransferReceipts.Cast<object>().ToArray(),
             inventoryTransferDiscrepancies.Cast<object>().ToArray(),
             stockCountSessions.Cast<object>().ToArray(),
-            stockCountLines.Cast<object>().ToArray()
+            stockCountLines.Cast<object>().ToArray(),
+            pendingStockDiscrepancies.Cast<object>().ToArray(),
+            productVariants.Cast<object>().ToArray()
         );
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions

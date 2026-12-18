@@ -2,14 +2,25 @@ using Muhaasib.Domain.Inventory;
 
 namespace Muhaasib.Application.Inventory;
 
+public record StockDeductionResult(
+    int DeductedQty,
+    int AvailableQtyBefore,
+    int ShortageQty,
+    decimal UnitCost);
+
 public interface IInventoryStockService
 {
     Task ReserveAndDecrementStockAsync(Guid branchId, Guid productId, int qty, string movementType,
         string refType, string refId, CancellationToken ct, Guid? productVariantId = null,
         bool allowProductLevelFallback = false);
 
+    Task<StockDeductionResult> DeductStockOrClampAsync(Guid branchId, Guid productId, int qty, string movementType,
+        string refType, string refId, CancellationToken ct, Guid? productVariantId = null,
+        bool allowProductLevelFallback = false);
+
     Task IncreaseStockAsync(Guid branchId, Guid productId, int qty, decimal? newCostPrice,
-        string movementType, string refType, string refId, CancellationToken ct, Guid? productVariantId = null);
+        string movementType, string refType, string refId, CancellationToken ct, Guid? productVariantId = null,
+        bool applyCostOnlyIfNewRow = false);
 
     Task DispatchTransferStockAsync(Guid branchId, Guid productId, int qty,
         string refType, string refId, CancellationToken ct, Guid? productVariantId = null);

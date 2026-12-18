@@ -132,6 +132,7 @@ public class ConvertEstimateTests : IAsyncLifetime
         cmd.CommandText = @"
             DELETE FROM customer_payments WHERE tenant_id = @t;
             DELETE FROM customer_ledger_entries WHERE tenant_id = @t;
+            DELETE FROM pending_stock_discrepancies WHERE tenant_id = @t;
             DELETE FROM sale_items WHERE tenant_id = @t;
             DELETE FROM sales WHERE tenant_id = @t;
             DELETE FROM customers WHERE tenant_id = @t;
@@ -200,7 +201,8 @@ public class ConvertEstimateTests : IAsyncLifetime
         req.Headers.Add("X-Branch-Id", _branchId.ToString());
 
         var res = await _client.SendAsync(req);
-        res.StatusCode.Should().Be(HttpStatusCode.Created);
+        var resBody = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.Created, resBody);
         var json = await res.Content.ReadFromJsonAsync<JsonElement>();
         return json.GetProperty("saleId").GetGuid();
     }
@@ -224,7 +226,8 @@ public class ConvertEstimateTests : IAsyncLifetime
         using var req = CreateConvertRequest(estimateId, convertBody, key);
         var res = await _client.SendAsync(req);
 
-        res.StatusCode.Should().Be(HttpStatusCode.Created);
+        var resBody = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.Created, resBody);
         var json = await res.Content.ReadFromJsonAsync<JsonElement>();
         var newSaleId = json.GetProperty("saleId").GetGuid();
         var invoiceNumber = json.GetProperty("invoiceNumber").GetString();
@@ -291,7 +294,7 @@ public class ConvertEstimateTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task StockSoldOutBeforeConversion_ThrowsInsufficientStock_AndEstimateRemainsUnconverted()
+    public async Task StockSoldOutBeforeConversion_Succeeds_ClampsAtZero_AndCreatesPendingDiscrepancy()
     {
         var estimateId = await CreateEstimateAsync(
             new CheckoutCartLine(_accessoryProductId, 5, null, false, null)); // wants all 5
@@ -317,22 +320,30 @@ public class ConvertEstimateTests : IAsyncLifetime
         var checkoutRes = await _client.SendAsync(checkoutReq);
         checkoutRes.StatusCode.Should().Be(HttpStatusCode.Created);
 
-        // Now attempt to convert estimate -> must fail with insufficient_stock
+        // Now convert estimate at zero stock -> succeeds per req §5.7, clamps stock at 0, creates pending discrepancy
         var convertKey = Guid.NewGuid().ToString();
         using var req = CreateConvertRequest(estimateId, null, convertKey);
         var res = await _client.SendAsync(req);
 
-        res.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
-        var err = await res.Content.ReadFromJsonAsync<JsonElement>();
-        err.GetProperty("code").GetString().Should().Be("insufficient_stock");
+        var resBody = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.Created, resBody);
 
-        // Estimate remains unconverted
         var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
             .UseNpgsql(_fixture.OwnerConnectionString)
             .Options;
         await using var db = new MuhaasibDbContext(options, new NullAccessScope());
         var est = await db.Sales.IgnoreQueryFilters().FirstAsync(s => s.Id == estimateId);
-        est.LinkedTaxInvoiceId.Should().BeNull();
+        est.LinkedTaxInvoiceId.Should().NotBeNull();
+
+        var inv = await db.BranchInventories.IgnoreQueryFilters()
+            .FirstAsync(bi => bi.BranchId == _branchId && bi.ProductId == _accessoryProductId);
+        inv.StockQty.Should().Be(0);
+
+        var discrepancy = await db.PendingStockDiscrepancies.IgnoreQueryFilters()
+            .SingleAsync(d => d.SaleId == est.LinkedTaxInvoiceId!.Value);
+        discrepancy.ShortageQty.Should().Be(5);
+        discrepancy.AvailableQtyBeforeSale.Should().Be(0);
+        discrepancy.Status.Should().Be(Muhaasib.Domain.Inventory.StockDiscrepancyStatus.Pending);
     }
 
     [Fact]

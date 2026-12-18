@@ -74,6 +74,25 @@ internal static class SaleReturnStockHelper
         }
 
         var productId = item.ProductId!.Value;
+        var restoreQty = item.Qty;
+        if (string.Equals(movementType, MovementType.SaleVoid, StringComparison.Ordinal))
+        {
+            var shortageQty = await db.Set<PendingStockDiscrepancy>().AsNoTracking()
+                .Where(d => d.TenantId == sale.TenantId && d.SaleItemId == item.Id)
+                .Select(d => (int?)d.ShortageQty)
+                .FirstOrDefaultAsync(ct);
+
+            if (shortageQty.HasValue)
+            {
+                restoreQty = Math.Max(0, item.Qty - shortageQty.Value);
+            }
+        }
+
+        if (restoreQty == 0)
+        {
+            return;
+        }
+
         var restoreVariantId = item.ProductVariantId;
         if (restoreVariantId.HasValue)
         {
@@ -118,21 +137,21 @@ internal static class SaleReturnStockHelper
             await stockService.IncreaseDamagedStockAsync(
                 stockReturnBranchId,
                 productId,
-                item.Qty,
+                restoreQty,
                 seedCostPrice,
                 refType,
                 sale.Id.ToString(),
                 ct,
                 restoreVariantId,
                 MovementType.SaleRefundDamaged);
-            await stockService.AdjustCostPoolQuantityOnlyAsync(productId, restoreVariantId, item.Qty, ct);
+            await stockService.AdjustCostPoolQuantityOnlyAsync(productId, restoreVariantId, restoreQty, ct);
         }
         else
         {
             await stockService.IncreaseStockAsync(
                 stockReturnBranchId,
                 productId,
-                item.Qty,
+                restoreQty,
                 seedCostPrice,
                 movementType,
                 refType,

@@ -124,6 +124,7 @@ public class InventoryOperationsIntegrationTests : IAsyncLifetime
             DELETE FROM public.stock_count_lines WHERE tenant_id = @tid;
             DELETE FROM public.stock_count_sessions WHERE tenant_id = @tid;
             DELETE FROM public.customer_payments WHERE tenant_id = @tid;
+            DELETE FROM public.pending_stock_discrepancies WHERE tenant_id = @tid;
             DELETE FROM public.sale_items WHERE tenant_id = @tid;
             DELETE FROM public.sales WHERE tenant_id = @tid;
             DELETE FROM public.invoice_sequences WHERE tenant_id = @tid;
@@ -268,7 +269,13 @@ public class InventoryOperationsIntegrationTests : IAsyncLifetime
         moveResult!.NewStockQty.Should().Be(2);
         moveResult.NewDamagedQty.Should().Be(3);
 
-        // 2. POS checkout for 3 units must fail (damaged units cannot be sold)
+        var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+        await using var db = new MuhaasibDbContext(options, new NullAccessScope());
+
+        // 2. POS checkout for 3 units must NOT consume damaged stock:
+        //    per req §5.7, it clamps sellable stock at 0, leaves damaged_qty = 3 untouched, and records shortage = 1.
         using var oversellReq = new HttpRequestMessage(HttpMethod.Post, "/api/pos/checkout")
         {
             Content = JsonContent.Create(new CheckoutCommand(
@@ -282,7 +289,25 @@ public class InventoryOperationsIntegrationTests : IAsyncLifetime
         };
         oversellReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
         var oversellResp = await client.SendAsync(oversellReq);
-        oversellResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        oversellResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var oversellResult = await oversellResp.Content.ReadFromJsonAsync<CheckoutResult>();
+        oversellResult!.HasStockDiscrepancies.Should().BeTrue();
+        oversellResult.PendingStockDiscrepancies.Should().ContainSingle(d => d.ShortageQty == 1 && d.AvailableQtyBeforeSale == 2);
+
+        var invAfterOversell = await db.BranchInventories.IgnoreQueryFilters()
+            .AsNoTracking()
+            .FirstAsync(bi => bi.TenantId == _tenantId && bi.BranchId == _branchId && bi.ProductId == _productCId);
+        invAfterOversell.StockQty.Should().Be(0);
+        invAfterOversell.DamagedQty.Should().Be(3);
+
+        // Restore 2 sellable units via adjustment for step 3 (leaves 2 sellable, 3 damaged)
+        using var restoreReq = new HttpRequestMessage(HttpMethod.Post, "/api/inventory/adjustments")
+        {
+            Content = JsonContent.Create(new Muhaasib.Application.Inventory.Adjustments.AdjustStockCommand(_productCId, 2, "Restock for refund test"))
+        };
+        restoreReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var restoreResp = await client.SendAsync(restoreReq);
+        restoreResp.StatusCode.Should().Be(HttpStatusCode.OK);
 
         // 3. Sell 1 unit normally (leaves 1 sellable, 3 damaged)
         using var saleReq = new HttpRequestMessage(HttpMethod.Post, "/api/pos/checkout")
@@ -302,10 +327,6 @@ public class InventoryOperationsIntegrationTests : IAsyncLifetime
         var saleResult = await saleResp.Content.ReadFromJsonAsync<CheckoutResult>();
         var saleId = saleResult!.SaleId;
 
-        var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
-            .UseNpgsql(_fixture.OwnerConnectionString)
-            .Options;
-        await using var db = new MuhaasibDbContext(options, new NullAccessScope());
         var saleItemId = await db.SaleItems.IgnoreQueryFilters()
             .Where(si => si.SaleId == saleId)
             .Select(si => si.Id)

@@ -24,5 +24,7 @@ public record TenantBackupDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? InventoryTransferReceipts = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? InventoryTransferDiscrepancies = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? StockCountSessions = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? StockCountLines = null
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? StockCountLines = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? PendingStockDiscrepancies = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? ProductVariants = null
 );

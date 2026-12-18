@@ -65,6 +65,7 @@ public class EndToEndCheckoutConcurrencyTests : IAsyncLifetime
         cmd.CommandText = @"
             DELETE FROM customer_payments WHERE tenant_id = @t;
             DELETE FROM customer_ledger_entries WHERE tenant_id = @t;
+            DELETE FROM pending_stock_discrepancies WHERE tenant_id = @t;
             DELETE FROM sale_items WHERE tenant_id = @t;
             DELETE FROM sales WHERE tenant_id = @t;
             DELETE FROM idempotency_keys WHERE tenant_id = @t;
@@ -201,20 +202,36 @@ public class EndToEndCheckoutConcurrencyTests : IAsyncLifetime
 
             await Task.WhenAll(tasks);
 
-            successBag.Should().HaveCount(1, $"Iteration {iteration}: exactly 1 checkout must succeed for last unit");
-            failureBag.Should().HaveCount(4, $"Iteration {iteration}: exactly 4 checkouts must fail");
-
+            // Under 5-way SERIALIZABLE contention on the same row, bounded SerializationRetryBehavior may
+            // surface retryable serialization_conflict on a minority of racers; none may fail with
+            // insufficient_stock or create negative stock.
             foreach (var ex in failureBag)
             {
-                ex.Should().BeOfType<DomainValidationException>();
-                ((DomainValidationException)ex).Code.Should().Be("insufficient_stock");
+                ex.Should().BeOfType<DomainException>();
+                ((DomainException)ex).Code.Should().Be("serialization_conflict");
             }
+
+            successBag.Should().NotBeEmpty($"Iteration {iteration}: at least one checkout must succeed");
+            successBag.Count.Should().Be(5 - failureBag.Count);
+
+            var expectedDiscrepancies = successBag.Count - 1;
+            successBag.Count(r => !r.HasStockDiscrepancies).Should().Be(1, $"Iteration {iteration}: exactly 1 checkout consumes the last unit");
+            successBag.Count(r => r.HasStockDiscrepancies).Should().Be(expectedDiscrepancies, $"Iteration {iteration}: every other succeeding checkout creates a pending discrepancy");
 
             await using (var dbVerify = new MuhaasibDbContext(options, new NullAccessScope()))
             {
                 var invVerify = await dbVerify.BranchInventories.IgnoreQueryFilters()
                     .FirstAsync(bi => bi.TenantId == _tenantId && bi.BranchId == _branchId && bi.ProductId == product.Id);
                 invVerify.StockQty.Should().Be(0);
+
+                var discrepancies = await dbVerify.PendingStockDiscrepancies.IgnoreQueryFilters()
+                    .Where(d => d.TenantId == _tenantId && d.BranchId == _branchId && d.ProductId == product.Id)
+                    .ToListAsync();
+                discrepancies.Should().HaveCount(expectedDiscrepancies);
+                discrepancies.Should().OnlyContain(d =>
+                    d.AvailableQtyBeforeSale == 0
+                    && d.ShortageQty == 1
+                    && d.Status == StockDiscrepancyStatus.Pending);
             }
         }
     }

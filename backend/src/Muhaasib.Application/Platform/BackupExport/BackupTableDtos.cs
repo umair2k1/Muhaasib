@@ -104,7 +104,8 @@ public record BackupBranchInventoryDto(
     decimal? SellPriceOverride,
     int LowStockThreshold,
     int InTransitQty = 0,
-    int DamagedQty = 0
+    int DamagedQty = 0,
+    Guid? ProductVariantId = null
 );
 
 public record BackupPurchaseDto(
@@ -612,4 +613,47 @@ public record BackupStockCountLineDto(
     int CountedQty,
     decimal UnitCost,
     string? Notes
+);
+
+public record BackupPendingStockDiscrepancyDto(
+    Guid Id,
+    Guid TenantId,
+    Guid BranchId,
+    Guid SaleId,
+    Guid SaleItemId,
+    string InvoiceNumber,
+    Guid ProductId,
+    Guid? ProductVariantId,
+    int RequestedQty,
+    int AvailableQtyBeforeSale,
+    int ShortageQty,
+    decimal UnitCost,
+    string Status,
+    bool IsOfflineSync,
+    Guid CreatedBy,
+    DateTimeOffset CreatedAt,
+    string? DeviceId = null,
+    string? OperationId = null,
+    Guid? ResolvedBy = null,
+    DateTimeOffset? ResolvedAt = null,
+    string? ResolutionType = null,
+    string? ResolutionNotes = null,
+    int? AdjustmentQty = null,
+    string? AdjustmentReferenceId = null
+);
+
+public record BackupProductVariantDto(
+    Guid Id,
+    Guid TenantId,
+    Guid ProductId,
+    string Sku,
+    string Name,
+    decimal SellPrice,
+    decimal PurchasePrice,
+    Dictionary<string, string>? AttributeValues,
+    bool IsDefault,
+    bool IsActive,
+    DateTimeOffset CreatedAt,
+    decimal? WholesalePrice = null,
+    decimal? MinimumSellingPrice = null
 );

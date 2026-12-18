@@ -8,6 +8,7 @@ using Muhaasib.Application.Sales.Checkout;
 using Muhaasib.Application.Tenancy.LocationTypes;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.Exceptions;
+using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Sales;
 
 namespace Muhaasib.Application.Sales.ConvertEstimate;
@@ -72,28 +73,14 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
 
         var branch = await LocationTypeResolver.EnsurePosCheckoutAllowedAsync(_db, _scope.TenantId, branchId, ct);
 
-        // Step 3: verify current stock/IMEI availability for every product line
+        // Step 3: verify current IMEI availability for serialized lines.
+        // Non-serialized zero/short-stock lines are allowed per req §5.7 and clamped at 0 with a PendingStockDiscrepancy.
         foreach (var item in estimate.Items.Where(i => i.ProductId.HasValue))
         {
             var itemSerials = ParseEstimateSerials(item.Imei);
-            if (itemSerials.Length > 0)
+            foreach (var serial in itemSerials)
             {
-                foreach (var serial in itemSerials)
-                {
-                    await _stockService.LoadImeiForSaleAsync(branchId, serial, ct); // throws if unavailable / sold
-                }
-            }
-            else
-            {
-                var available = await _db.Set<Muhaasib.Domain.Inventory.BranchInventory>().AsNoTracking()
-                    .Where(bi => bi.TenantId == _scope.TenantId && bi.BranchId == branchId && bi.ProductId == item.ProductId)
-                    .Select(bi => bi.StockQty).FirstOrDefaultAsync(ct);
-
-                if (available < item.Qty)
-                {
-                    throw new DomainValidationException("insufficient_stock",
-                        $"Insufficient stock for '{item.ItemName}' to convert this estimate.");
-                }
+                await _stockService.LoadImeiForSaleAsync(branchId, serial, ct); // throws if unavailable / sold
             }
         }
 
@@ -140,6 +127,7 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
                 .ToDictionaryAsync(p => p.Id, ct)
             : new Dictionary<Guid, Muhaasib.Domain.Catalog.Product>();
 
+        var createdDiscrepancies = new List<CheckoutStockDiscrepancyDto>();
         foreach (var item in estimate.Items)
         {
             Muhaasib.Domain.Catalog.Product? product = null;
@@ -171,12 +159,60 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
             var soldImeiIds = new List<Guid>();
             if (item.ProductId.HasValue)
             {
-                if (!item.IsGift)
+                var deduction = await _stockService.DeductStockOrClampAsync(
+                    branchId, item.ProductId!.Value, item.Qty,
+                    MovementType.Sale, "Sale", newSale.Id.ToString(), ct,
+                    item.ProductVariantId, allowProductLevelFallback: true);
+
+                if (deduction.ShortageQty > 0)
                 {
-                    await _stockService.ReserveAndDecrementStockAsync(
-                        branchId, item.ProductId!.Value, item.Qty,
-                        Muhaasib.Domain.Inventory.MovementType.Sale, "Sale", newSale.Id.ToString(), ct,
-                        item.ProductVariantId, allowProductLevelFallback: true);
+                    var isOfflineSync = _clientContext?.IsOfflineSync == true;
+                    var discrepancy = PendingStockDiscrepancy.Create(
+                        _scope.TenantId,
+                        branchId,
+                        newSale.Id,
+                        newItem.Id,
+                        invoiceNumber,
+                        item.ProductId.Value,
+                        item.ProductVariantId,
+                        item.Qty,
+                        deduction.AvailableQtyBefore,
+                        deduction.UnitCost,
+                        isOfflineSync,
+                        _scope.UserId,
+                        now,
+                        deviceId,
+                        operationId);
+
+                    await _db.Set<PendingStockDiscrepancy>().AddAsync(discrepancy, ct);
+                    createdDiscrepancies.Add(new CheckoutStockDiscrepancyDto(
+                        discrepancy.Id,
+                        discrepancy.SaleItemId,
+                        discrepancy.ProductId,
+                        discrepancy.ProductVariantId,
+                        discrepancy.RequestedQty,
+                        discrepancy.AvailableQtyBeforeSale,
+                        discrepancy.ShortageQty,
+                        discrepancy.IsOfflineSync));
+
+                    await _audit.WriteAsync(
+                        branchId,
+                        "inventory.stock_discrepancy.created",
+                        "PendingStockDiscrepancy",
+                        discrepancy.Id.ToString(),
+                        new
+                        {
+                            saleId = newSale.Id,
+                            saleItemId = newItem.Id,
+                            invoiceNumber,
+                            productId = item.ProductId.Value,
+                            productVariantId = item.ProductVariantId,
+                            requestedQty = item.Qty,
+                            availableQtyBeforeSale = deduction.AvailableQtyBefore,
+                            shortageQty = deduction.ShortageQty,
+                            isOfflineSync
+                        },
+                        ct);
                 }
 
                 foreach (var serial in itemSerials)
@@ -258,7 +294,9 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
 
         return new ConvertEstimateResult(
             newSale.Id, invoiceNumber, estimate.GrandTotal, totalPaid,
-            Math.Max(0, estimate.GrandTotal - totalPaid));
+            Math.Max(0, estimate.GrandTotal - totalPaid),
+            HasStockDiscrepancies: createdDiscrepancies.Count > 0,
+            PendingStockDiscrepancies: createdDiscrepancies);
     }
 
     private static string[] ParseEstimateSerials(string? imei) =>

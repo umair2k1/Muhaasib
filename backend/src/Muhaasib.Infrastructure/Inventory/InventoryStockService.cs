@@ -121,13 +121,128 @@ public class InventoryStockService : IInventoryStockService
         }
     }
 
+    public async Task<StockDeductionResult> DeductStockOrClampAsync(Guid branchId, Guid productId, int qty,
+        string movementType, string refType, string refId, CancellationToken ct, Guid? productVariantId = null,
+        bool allowProductLevelFallback = false)
+    {
+        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
+
+        var candidate = await LockInventoryRowForDeductionAsync(branchId, productId, productVariantId, allowProductLevelFallback, ct);
+
+        Guid? effectiveVariantId = candidate is null ? productVariantId : candidate.ProductVariantId;
+        var availableBefore = candidate?.StockQty ?? 0;
+        var costPrice = candidate?.CostPrice ?? 0m;
+        var deductedQty = Math.Min(qty, Math.Max(0, availableBefore));
+        var shortageQty = qty - deductedQty;
+
+        var pooledCost = await FindPoolAverageCostAsync(productId, effectiveVariantId, ct);
+        if (!pooledCost.HasValue && candidate is null && productVariantId.HasValue)
+        {
+            pooledCost = await FindPoolAverageCostAsync(productId, null, ct);
+        }
+        var movementUnitCost = pooledCost ?? costPrice;
+
+        if (candidate is not null && deductedQty > 0)
+        {
+            await _db.Database.ExecuteSqlInterpolatedAsync($@"
+                UPDATE branch_inventory
+                SET stock_qty = stock_qty - {deductedQty}
+                WHERE id = {candidate.Id}
+                  AND tenant_id = {_scope.TenantId}
+                  AND stock_qty >= {deductedQty}", ct);
+
+            // Keep any tracked entity in sync with the atomic SQL update within this DbContext scope.
+            var tracked = _db.ChangeTracker.Entries<BranchInventory>()
+                .FirstOrDefault(e => e.Entity.Id == candidate.Id && e.State != EntityState.Deleted);
+            if (tracked is not null)
+            {
+                await tracked.ReloadAsync(ct);
+            }
+
+            if (!string.Equals(movementType, MovementType.TransferOut, StringComparison.Ordinal))
+            {
+                await AdjustCostPoolQtyAsync(productId, effectiveVariantId, -deductedQty, ct);
+            }
+
+            var movement = InventoryMovement.Create(
+                _scope.TenantId,
+                branchId,
+                productId,
+                null,
+                movementType,
+                -deductedQty,
+                movementUnitCost,
+                refType,
+                refId,
+                _scope.IsAuthenticated ? _scope.UserId : null,
+                deviceId: RequestAttribution.ResolveDeviceId(_scope, _clientContext),
+                operationId: RequestAttribution.ResolveOperationId(_operationContext, _clientContext),
+                productVariantId: productVariantId);
+            await _db.Set<InventoryMovement>().AddAsync(movement, ct);
+            if (_operationContext is OperationContext opCtx)
+            {
+                opCtx.RecordedMovements.Add(movement);
+            }
+        }
+
+        return new StockDeductionResult(
+            DeductedQty: deductedQty,
+            AvailableQtyBefore: Math.Max(0, availableBefore),
+            ShortageQty: shortageQty,
+            UnitCost: Money.Round2(movementUnitCost));
+    }
+
+    private sealed record LockedInventoryRow(Guid Id, Guid? ProductVariantId, int StockQty, decimal CostPrice);
+
+    private async Task<LockedInventoryRow?> LockInventoryRowForDeductionAsync(
+        Guid branchId, Guid productId, Guid? productVariantId, bool allowProductLevelFallback, CancellationToken ct)
+    {
+        if (productVariantId.HasValue)
+        {
+            var variantId = productVariantId.Value;
+            var variantRow = await _db.Database
+                .SqlQuery<LockedInventoryRow>($@"
+                    SELECT id AS ""Id"",
+                           product_variant_id AS ""ProductVariantId"",
+                           stock_qty AS ""StockQty"",
+                           cost_price AS ""CostPrice""
+                    FROM branch_inventory
+                    WHERE tenant_id = {_scope.TenantId}
+                      AND branch_id = {branchId}
+                      AND product_id = {productId}
+                      AND product_variant_id = {variantId}
+                    FOR UPDATE")
+                .FirstOrDefaultAsync(ct);
+
+            if (variantRow is not null || !allowProductLevelFallback)
+                return variantRow;
+        }
+
+        return await _db.Database
+            .SqlQuery<LockedInventoryRow>($@"
+                SELECT id AS ""Id"",
+                       product_variant_id AS ""ProductVariantId"",
+                       stock_qty AS ""StockQty"",
+                       cost_price AS ""CostPrice""
+                FROM branch_inventory
+                WHERE tenant_id = {_scope.TenantId}
+                  AND branch_id = {branchId}
+                  AND product_id = {productId}
+                  AND product_variant_id IS NULL
+                FOR UPDATE")
+            .FirstOrDefaultAsync(ct);
+    }
+
     public async Task IncreaseStockAsync(Guid branchId, Guid productId, int qty, decimal? newCostPrice,
-        string movementType, string refType, string refId, CancellationToken ct, Guid? productVariantId = null)
+        string movementType, string refType, string refId, CancellationToken ct, Guid? productVariantId = null,
+        bool applyCostOnlyIfNewRow = false)
     {
         if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
 
         var row = await FindOrCreateBranchInventoryAsync(branchId, productId, productVariantId, ct);
-        row.IncreaseStock(qty, newCostPrice);
+        var isNewRow = _db.Entry(row).State == EntityState.Added;
+        var effectiveCost = applyCostOnlyIfNewRow && !isNewRow ? null : newCostPrice;
+        row.IncreaseStock(qty, effectiveCost);
 
         if (!string.Equals(movementType, MovementType.Purchase, StringComparison.Ordinal)
             && !string.Equals(movementType, MovementType.TransferIn, StringComparison.Ordinal))

@@ -142,4 +142,46 @@ public class ProductVariant
 
         return dict;
     }
+
+    public static ProductVariant Rehydrate(
+        Guid id,
+        Guid tenantId,
+        Guid productId,
+        string sku,
+        string name,
+        decimal sellPrice,
+        decimal purchasePrice,
+        IReadOnlyDictionary<string, string>? attributeValues,
+        bool isDefault,
+        bool isActive,
+        DateTimeOffset createdAt,
+        decimal? wholesalePrice = null,
+        decimal? minimumSellingPrice = null)
+    {
+        if (sellPrice < 0)
+            throw new DomainValidationException("invalid_sell_price", "Sell price cannot be negative.");
+        if (wholesalePrice is < 0)
+            throw new DomainValidationException("invalid_wholesale_price", "Wholesale price cannot be negative.");
+        if (minimumSellingPrice is < 0)
+            throw new DomainValidationException("invalid_minimum_selling_price", "Minimum selling price cannot be negative.");
+        if (purchasePrice < 0)
+            throw new DomainValidationException("invalid_purchase_price", "Purchase price cannot be negative.");
+
+        return new ProductVariant
+        {
+            Id = id,
+            TenantId = tenantId,
+            ProductId = productId,
+            Sku = sku,
+            Name = name,
+            SellPrice = sellPrice,
+            WholesalePrice = wholesalePrice,
+            MinimumSellingPrice = minimumSellingPrice,
+            PurchasePrice = purchasePrice,
+            AttributeValues = CloneAttributes(attributeValues),
+            IsDefault = isDefault,
+            IsActive = isActive,
+            CreatedAt = createdAt
+        };
+    }
 }
