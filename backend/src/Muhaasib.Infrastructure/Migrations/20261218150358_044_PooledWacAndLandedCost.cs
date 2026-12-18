@@ -132,28 +132,28 @@ namespace Muhaasib.Infrastructure.Migrations
                         principalSchema: "public",
                         principalTable: "branches",
                         principalColumn: "id",
-                        onDelete: ReferentialAction.Restrict);
+                        onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
                         name: "FK_inventory_cost_history_product_variants_product_variant_id",
                         column: x => x.product_variant_id,
                         principalSchema: "public",
                         principalTable: "product_variants",
                         principalColumn: "id",
-                        onDelete: ReferentialAction.Restrict);
+                        onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
                         name: "FK_inventory_cost_history_products_product_id",
                         column: x => x.product_id,
                         principalSchema: "public",
                         principalTable: "products",
                         principalColumn: "id",
-                        onDelete: ReferentialAction.Restrict);
+                        onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
                         name: "FK_inventory_cost_history_purchases_purchase_id",
                         column: x => x.purchase_id,
                         principalSchema: "public",
                         principalTable: "purchases",
                         principalColumn: "id",
-                        onDelete: ReferentialAction.Restrict);
+                        onDelete: ReferentialAction.Cascade);
                 });
 
             migrationBuilder.CreateTable(
@@ -180,14 +180,14 @@ namespace Muhaasib.Infrastructure.Migrations
                         principalSchema: "public",
                         principalTable: "product_variants",
                         principalColumn: "id",
-                        onDelete: ReferentialAction.Restrict);
+                        onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
                         name: "FK_inventory_cost_pools_products_product_id",
                         column: x => x.product_id,
                         principalSchema: "public",
                         principalTable: "products",
                         principalColumn: "id",
-                        onDelete: ReferentialAction.Restrict);
+                        onDelete: ReferentialAction.Cascade);
                 });
 
             migrationBuilder.CreateIndex(

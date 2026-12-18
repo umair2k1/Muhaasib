@@ -68,11 +68,11 @@ public class InventoryCostPoolConfiguration : IEntityTypeConfiguration<Inventory
         builder.HasOne<Product>()
             .WithMany()
             .HasForeignKey(x => x.ProductId)
-            .OnDelete(DeleteBehavior.Restrict);
+            .OnDelete(DeleteBehavior.Cascade);
 
         builder.HasOne<ProductVariant>()
             .WithMany()
             .HasForeignKey(x => x.ProductVariantId)
-            .OnDelete(DeleteBehavior.Restrict);
+            .OnDelete(DeleteBehavior.Cascade);
     }
 }

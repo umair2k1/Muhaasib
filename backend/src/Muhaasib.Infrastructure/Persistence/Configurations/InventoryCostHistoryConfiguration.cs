@@ -123,21 +123,21 @@ public class InventoryCostHistoryConfiguration : IEntityTypeConfiguration<Invent
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(x => x.BranchId)
-            .OnDelete(DeleteBehavior.Restrict);
+            .OnDelete(DeleteBehavior.Cascade);
 
         builder.HasOne<Product>()
             .WithMany()
             .HasForeignKey(x => x.ProductId)
-            .OnDelete(DeleteBehavior.Restrict);
+            .OnDelete(DeleteBehavior.Cascade);
 
         builder.HasOne<ProductVariant>()
             .WithMany()
             .HasForeignKey(x => x.ProductVariantId)
-            .OnDelete(DeleteBehavior.Restrict);
+            .OnDelete(DeleteBehavior.Cascade);
 
         builder.HasOne<Purchase>()
             .WithMany()
             .HasForeignKey(x => x.PurchaseId)
-            .OnDelete(DeleteBehavior.Restrict);
+            .OnDelete(DeleteBehavior.Cascade);
     }
 }
