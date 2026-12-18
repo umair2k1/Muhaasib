@@ -60,8 +60,7 @@ jobs:
           dotnet ef database update \
             --project backend/src/Muhaasib.Infrastructure \
             --startup-project backend/src/Muhaasib.Api \
-            --context MuhaasibDbContext \
-            --connection "$STOREOS_MIGRATIONS_CONNECTION"
+            --context MuhaasibDbContext
 
       - name: Apply post-migrate grants and helper functions
         env:
@@ -71,5 +70,9 @@ jobs:
       - name: Trigger Render deploy hook (optional)
         env:
           RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
-        if: ${{ env.RENDER_DEPLOY_HOOK_URL != '' }}
-        run: curl -fsSL -X POST "$RENDER_DEPLOY_HOOK_URL" >/dev/null
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "RENDER_DEPLOY_HOOK_URL not configured; skipping Render deploy hook."
+            exit 0
+          fi
+          curl -fsSL -X POST "$RENDER_DEPLOY_HOOK_URL" >/dev/null
