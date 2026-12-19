@@ -1,12 +1,11 @@
 package com.muhaasib.app
 
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
@@ -14,13 +13,10 @@ import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PointOfSale
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -30,17 +26,21 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.muhaasib.app.core.diagnostics.ErrorDiagnosticContext
+import com.muhaasib.app.core.network.ApiError
+import com.muhaasib.app.ui.components.ApiErrorBanner
+import com.muhaasib.app.ui.components.LocalErrorDiagnosticContext
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.HasDefaultViewModelProviderFactory
 import androidx.lifecycle.ViewModel
@@ -160,22 +160,40 @@ internal fun MuhaasibRoot(
         }
     }
 
+    val deviceName = remember {
+        val mfg = Build.MANUFACTURER.orEmpty().trim()
+        val model = Build.MODEL.orEmpty().trim()
+        if (model.startsWith(mfg, ignoreCase = true)) model else "$mfg $model".trim()
+    }
+    val appVersionLabel = remember { "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})" }
+
     if (session == null) {
         val loginViewModel = bindings.loginViewModel()
         val loginState by loginViewModel.uiState.collectAsStateWithLifecycle()
-        Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
-            LoginScreen(
-                state = loginState,
-                onServerUrlChanged = loginViewModel::onServerUrlChanged,
-                onApplyServerUrl = loginViewModel::applyServerUrl,
-                onEmailChanged = loginViewModel::onEmailChanged,
-                onPasswordChanged = loginViewModel::onPasswordChanged,
-                onSignIn = loginViewModel::signIn,
-                onRequestEnrollment = loginViewModel::requestEnrollment,
-                cleanupError = shellState.signedOutCleanupError,
-                onRetryCleanup = sessionViewModel::retryPendingCleanup,
-                modifier = Modifier.padding(padding),
+        val loginDiagnosticContext = remember(loginState.serverUrl, loginState.deviceId, loginState.deviceFriendlyName) {
+            ErrorDiagnosticContext(
+                screenContext = "Login / Device Enrollment",
+                appVersion = appVersionLabel,
+                serverBaseUrl = loginState.serverUrl,
+                deviceName = loginState.deviceFriendlyName.ifBlank { deviceName },
+                deviceId = loginState.deviceId,
             )
+        }
+        CompositionLocalProvider(LocalErrorDiagnosticContext provides loginDiagnosticContext) {
+            Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
+                LoginScreen(
+                    state = loginState,
+                    onServerUrlChanged = loginViewModel::onServerUrlChanged,
+                    onApplyServerUrl = loginViewModel::applyServerUrl,
+                    onEmailChanged = loginViewModel::onEmailChanged,
+                    onPasswordChanged = loginViewModel::onPasswordChanged,
+                    onSignIn = loginViewModel::signIn,
+                    onRequestEnrollment = loginViewModel::requestEnrollment,
+                    cleanupError = shellState.signedOutCleanupError,
+                    onRetryCleanup = sessionViewModel::retryPendingCleanup,
+                    modifier = Modifier.padding(padding),
+                )
+            }
         }
         return
     }
@@ -189,7 +207,26 @@ internal fun MuhaasibRoot(
     }
     val syncQueueVm = bindings.syncQueueViewModel?.invoke(sessionStoreOwner)
     val syncQueueState = syncQueueVm?.uiState?.collectAsStateWithLifecycle()?.value
+    val activeScreenContext = if (showSyncQueue) "Sync Queue" else currentTab.name
+    val activeDiagnosticContext = remember(
+        activeScreenContext,
+        session.deviceId,
+        session.isOwner,
+        shellState.activeBranch?.id,
+        shellState.activeBranch?.code,
+    ) {
+        ErrorDiagnosticContext(
+            screenContext = activeScreenContext,
+            appVersion = appVersionLabel,
+            deviceName = deviceName,
+            deviceId = session.deviceId,
+            activeBranchId = shellState.activeBranch?.id,
+            activeBranchCode = shellState.activeBranch?.code,
+            userRole = if (session.isOwner) "Owner" else "Worker",
+        )
+    }
 
+    CompositionLocalProvider(LocalErrorDiagnosticContext provides activeDiagnosticContext) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
@@ -253,30 +290,18 @@ internal fun MuhaasibRoot(
                 )
             }
             if (shellState.branchLoadError != null || shellState.branches.isEmpty()) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = shellState.branchLoadError?.message
-                                ?: stringResource(R.string.session_branches_load_error),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = sessionViewModel::refreshProfileAndBranches) {
-                            Text(stringResource(R.string.action_retry))
-                        }
-                    }
-                }
+                val branchError = shellState.branchLoadError
+                    ?: ApiError(
+                        code = "branches_unavailable",
+                        message = stringResource(R.string.session_branches_load_error),
+                    )
+                ApiErrorBanner(
+                    error = branchError,
+                    actionLabel = stringResource(R.string.action_retry),
+                    onAction = sessionViewModel::refreshProfileAndBranches,
+                    screenContext = "Branch Loader",
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                )
             }
             if (showSyncQueue && syncQueueVm != null && syncQueueState != null) {
                 SyncQueueScreen(
@@ -411,5 +436,6 @@ internal fun MuhaasibRoot(
             }
             }
         }
+    }
     }
 }

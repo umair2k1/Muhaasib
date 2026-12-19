@@ -23,6 +23,12 @@ data class ApiError(
     val deviceId: String? = null,
     val enrollmentStatus: String? = null,
     val isNetworkError: Boolean = false,
+    val title: String? = null,
+    val traceId: String? = null,
+    val requestMethod: String? = null,
+    val requestPath: String? = null,
+    val exceptionSummary: String? = null,
+    val occurredAtUtc: String? = null,
 ) {
     fun isDefinitivePreCommitRejection(): Boolean =
         !isNetworkError
@@ -37,13 +43,22 @@ object ApiProblemParser {
         statusCode: Int,
         rawBody: String?,
         correlationIdHeader: String? = null,
+        traceIdHeader: String? = null,
+        requestMethod: String? = null,
+        requestPath: String? = null,
     ): ApiError {
+        val occurredAt = java.time.Instant.now().toString()
         if (rawBody.isNullOrBlank()) {
             return ApiError(
                 code = defaultCodeForStatus(statusCode),
                 message = defaultMessageForStatus(statusCode),
                 httpStatus = statusCode,
                 correlationId = correlationIdHeader,
+                title = defaultMessageForStatus(statusCode),
+                traceId = traceIdHeader,
+                requestMethod = requestMethod,
+                requestPath = requestPath,
+                occurredAtUtc = occurredAt,
             )
         }
 
@@ -54,6 +69,10 @@ object ApiProblemParser {
                 message = LogSanitizer.redact(rawBody.take(240)),
                 httpStatus = statusCode,
                 correlationId = correlationIdHeader,
+                traceId = traceIdHeader,
+                requestMethod = requestMethod,
+                requestPath = requestPath,
+                occurredAtUtc = occurredAt,
             )
         }
 
@@ -64,6 +83,7 @@ object ApiProblemParser {
             ?: defaultMessageForStatus(statusCode)
         val message = if (validationDetail != null) "$title ($validationDetail)" else title
         val correlationId = parsed.stringOrNull("correlationId") ?: correlationIdHeader
+        val traceId = parsed.stringOrNull("traceId") ?: traceIdHeader
         val deviceId = parsed.stringOrNull("deviceId")
         val enrollmentStatus = parsed.stringOrNull("enrollmentStatus")
 
@@ -74,23 +94,38 @@ object ApiProblemParser {
             correlationId = correlationId,
             deviceId = deviceId,
             enrollmentStatus = enrollmentStatus,
+            title = LogSanitizer.redact(title),
+            traceId = traceId,
+            requestMethod = requestMethod,
+            requestPath = requestPath,
+            occurredAtUtc = occurredAt,
         )
     }
 
     fun fromException(throwable: Throwable): ApiError {
+        val occurredAt = java.time.Instant.now().toString()
+        val summary = LogSanitizer.redact(
+            "${throwable::class.simpleName ?: "Exception"}: ${throwable.message.orEmpty()}".take(320),
+        )
         return when (throwable) {
             is SessionGenerationMismatchException -> ApiError(
                 code = "session_retired",
                 message = "Session changed before request could be dispatched.",
+                exceptionSummary = summary,
+                occurredAtUtc = occurredAt,
             )
             is IOException -> ApiError(
                 code = "network_unavailable",
                 message = "Unable to reach server. Check your internet connection.",
                 isNetworkError = true,
+                exceptionSummary = summary,
+                occurredAtUtc = occurredAt,
             )
             else -> ApiError(
                 code = "client_error",
                 message = LogSanitizer.redact(throwable.message ?: "Unexpected client error."),
+                exceptionSummary = summary,
+                occurredAtUtc = occurredAt,
             )
         }
     }
@@ -140,23 +175,32 @@ suspend fun <T> safeApiCall(block: suspend () -> Response<T>): AppResult<T> {
                 if (response.code() == 204) {
                     AppResult.Success(Unit as T)
                 } else {
+                    val rawReq = response.raw().request
                     AppResult.Failure(
                         ApiError(
                             code = "empty_response",
                             message = "Server returned an empty response.",
                             httpStatus = response.code(),
                             correlationId = response.headers()["X-Correlation-ID"],
+                            traceId = response.headers()["X-Trace-ID"] ?: response.headers()["traceparent"],
+                            requestMethod = rawReq.method,
+                            requestPath = rawReq.url.encodedPath,
+                            occurredAtUtc = java.time.Instant.now().toString(),
                         ),
                     )
                 }
             }
         } else {
+            val rawReq = response.raw().request
             val rawError = response.errorBody()?.string()
             AppResult.Failure(
                 ApiProblemParser.parseHttpError(
                     statusCode = response.code(),
                     rawBody = rawError,
                     correlationIdHeader = response.headers()["X-Correlation-ID"],
+                    traceIdHeader = response.headers()["X-Trace-ID"] ?: response.headers()["traceparent"],
+                    requestMethod = rawReq.method,
+                    requestPath = rawReq.url.encodedPath,
                 ),
             )
         }
