@@ -5207,6 +5207,127 @@
         }
       }
     },
+    "/api/sales/{id}/exchange": {
+      "post": {
+        "tags": [
+          "Sales"
+        ],
+        "operationId": "Sales_ExchangeSale",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 3
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExchangeSaleBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExchangeSaleResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sales/{id}/exchanges": {
+      "get": {
+        "tags": [
+          "Sales"
+        ],
+        "operationId": "Sales_GetSaleExchanges",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SaleExchangeDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sales/{id}/whatsapp-share": {
+      "get": {
+        "tags": [
+          "Sales"
+        ],
+        "operationId": "Sales_GetWhatsAppBillShare",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsAppBillShareDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/settings/{key}": {
       "get": {
         "tags": [
@@ -9741,6 +9862,16 @@
             "items": {
               "type": "string"
             }
+          },
+          "discountAmount": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "discountPercent": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
           }
         }
       },
@@ -10684,6 +10815,10 @@
           "branchId": {
             "type": "string",
             "format": "guid"
+          },
+          "exchangeCreditApplied": {
+            "type": "number",
+            "format": "decimal"
           }
         }
       },
@@ -10734,6 +10869,22 @@
           },
           "serialStatus": {
             "type": "string"
+          },
+          "listPricePerUnit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "discountAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "discountPercent": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "lineTotal": {
+            "type": "number",
+            "format": "decimal"
           }
         }
       },
@@ -10879,6 +11030,263 @@
               "type": "string",
               "format": "guid"
             }
+          }
+        }
+      },
+      "ExchangeSaleResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "exchangeId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "originalSaleId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "originalInvoiceNumber": {
+            "type": "string"
+          },
+          "replacementSaleId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "replacementInvoiceNumber": {
+            "type": "string"
+          },
+          "returnAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "replacementAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "netDifference": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "direction": {
+            "type": "string"
+          },
+          "settlementAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "settlementPaymentMode": {
+            "type": "string",
+            "nullable": true
+          },
+          "isWholeOriginalSaleReturned": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ExchangeSaleBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "returnSaleItemIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "guid"
+            }
+          },
+          "replacementLines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckoutCartLine"
+            }
+          },
+          "reason": {
+            "type": "string"
+          },
+          "returnAmount": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "damagedSaleItemIds": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "string",
+              "format": "guid"
+            }
+          },
+          "returnBranchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "replacementInvoiceDiscount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "settlementPayments": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "$ref": "#/components/schemas/CheckoutPayment"
+            }
+          },
+          "refundSettlementAmount": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "refundSettlementPaymentMode": {
+            "type": "string",
+            "nullable": true
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "belowMspApprovalRequestId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "excessDiscountApprovalRequestId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          }
+        }
+      },
+      "SaleExchangeDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "originalSaleId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "replacementSaleId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "returnBranchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "returnAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "replacementAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "netDifference": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "direction": {
+            "type": "string"
+          },
+          "settlementAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "settlementPaymentMode": {
+            "type": "string",
+            "nullable": true
+          },
+          "reason": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SaleExchangeItemDto"
+            }
+          }
+        }
+      },
+      "SaleExchangeItemDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "originalSaleItemId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "productId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "qty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "returnAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "isDamaged": {
+            "type": "boolean"
+          }
+        }
+      },
+      "WhatsAppBillShareDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "saleId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "invoiceNumber": {
+            "type": "string"
+          },
+          "customerName": {
+            "type": "string"
+          },
+          "customerPhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "grandTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "amountPaid": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "balance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "message": {
+            "type": "string"
+          },
+          "whatsAppUrl": {
+            "type": "string"
+          },
+          "invoicePdfPath": {
+            "type": "string"
           }
         }
       },

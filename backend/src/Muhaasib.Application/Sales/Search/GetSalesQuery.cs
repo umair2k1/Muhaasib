@@ -108,12 +108,12 @@ public class GetSalesHandler : IRequestHandler<GetSalesQuery, PagedResult<SaleSu
 
         if (request.PaidOnly == true)
         {
-            query = query.Where(s => s.AmountPaid >= s.GrandTotal);
+            query = query.Where(s => s.AmountPaid + s.ExchangeCreditApplied >= s.GrandTotal);
         }
 
         if (request.DueOnly == true)
         {
-            query = query.Where(s => s.AmountPaid < s.GrandTotal);
+            query = query.Where(s => s.AmountPaid + s.ExchangeCreditApplied < s.GrandTotal);
         }
 
         if (!string.IsNullOrWhiteSpace(request.Category))
@@ -144,8 +144,8 @@ public class GetSalesHandler : IRequestHandler<GetSalesQuery, PagedResult<SaleSu
             ("invoicenumber", false) => query.OrderByDescending(s => s.InvoiceNumber).ThenByDescending(s => s.Id),
             ("customername", true) => query.OrderBy(s => s.CustomerName).ThenBy(s => s.Id),
             ("customername", false) => query.OrderByDescending(s => s.CustomerName).ThenByDescending(s => s.Id),
-            ("balance", true) => query.OrderBy(s => s.GrandTotal - s.AmountPaid).ThenBy(s => s.Id),
-            ("balance", false) => query.OrderByDescending(s => s.GrandTotal - s.AmountPaid).ThenByDescending(s => s.Id),
+            ("balance", true) => query.OrderBy(s => s.GrandTotal - s.AmountPaid - s.ExchangeCreditApplied).ThenBy(s => s.Id),
+            ("balance", false) => query.OrderByDescending(s => s.GrandTotal - s.AmountPaid - s.ExchangeCreditApplied).ThenByDescending(s => s.Id),
             (_, true) => query.OrderBy(s => s.SaleDate).ThenBy(s => s.Id),
             (_, false) => query.OrderByDescending(s => s.SaleDate).ThenByDescending(s => s.Id),
         };
@@ -165,7 +165,7 @@ public class GetSalesHandler : IRequestHandler<GetSalesQuery, PagedResult<SaleSu
                 s.CustomerName ?? "",
                 s.GrandTotal,
                 s.AmountPaid,
-                s.GrandTotal - s.AmountPaid,
+                Math.Max(0m, s.GrandTotal - s.AmountPaid - s.ExchangeCreditApplied),
                 s.Status,
                 s.InvoiceType,
                 s.PaymentMode,

@@ -331,7 +331,7 @@ public class CheckoutHandlerTests : IAsyncLifetime
             var sale = await db.Sales.FirstOrDefaultAsync(s => s.Id == result.SaleId);
             sale!.Discount.Should().Be(200m);
             sale.GrandTotal.Should().Be(1800m);
-            sale.TotalTaxable.Should().Be(1525.43m);
+            sale.TotalTaxable.Should().Be(1525.42m);
             sale.TotalCgst.Should().Be(137.29m);
             sale.TotalSgst.Should().Be(137.29m);
         }

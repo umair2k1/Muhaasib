@@ -80,7 +80,8 @@ public class VoidSaleHandler : IRequestHandler<VoidSaleCommand>
         }
 
         if (sale.CustomerId is not null &&
-            sale.InvoiceType == InvoiceType.TaxInvoice)
+            sale.InvoiceType == InvoiceType.TaxInvoice &&
+            sale.GrandTotal > 0m)
         {
             await _ledgerService.RecordVoidReversalAsync(
                 sale.CustomerId.Value,

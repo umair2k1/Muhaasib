@@ -921,7 +921,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             var saleItemEntities = saleItemDtos.Select(si => SaleItem.Rehydrate(
                 si.Id, si.TenantId, si.SaleId, si.ProductId, si.ItemName, si.Category,
                 si.Qty, si.PricePerUnit, si.PurchasePriceSnapshot, si.HsnSnapshot,
-                si.IsGift, si.Taxable, si.Cgst, si.Sgst, si.Imei, serialStatus: si.SerialStatus
+                si.IsGift, si.Taxable, si.Cgst, si.Sgst, si.Imei, serialStatus: si.SerialStatus,
+                listPricePerUnit: si.ListPricePerUnit, discountAmount: si.DiscountAmount, discountPercent: si.DiscountPercent
             )).ToList();
             await _db.Set<SaleItem>().AddRangeAsync(saleItemEntities, ct);
             counts["sale_items"] = saleItemEntities.Count;

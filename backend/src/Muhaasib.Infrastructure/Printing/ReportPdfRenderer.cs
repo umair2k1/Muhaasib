@@ -129,6 +129,8 @@ public class ReportPdfRenderer
 
                             box.Item().Row(r => { r.RelativeItem().Text("Cash:").FontSize(7.5f).FontColor("#475569"); r.AutoItem().Text($"₹{dto.Payments.Cash:N2}").FontSize(8).Bold(); });
                             box.Item().Row(r => { r.RelativeItem().Text("UPI / Digital:").FontSize(7.5f).FontColor("#475569"); r.AutoItem().Text($"₹{dto.Payments.Upi:N2}").FontSize(8).Bold(); });
+                            box.Item().Row(r => { r.RelativeItem().Text("Debit Card:").FontSize(7.5f).FontColor("#475569"); r.AutoItem().Text($"₹{dto.Payments.DebitCard:N2}").FontSize(8).Bold(); });
+                            box.Item().Row(r => { r.RelativeItem().Text("Credit Card:").FontSize(7.5f).FontColor("#475569"); r.AutoItem().Text($"₹{dto.Payments.CreditCard:N2}").FontSize(8).Bold(); });
                             box.Item().Row(r => { r.RelativeItem().Text("Other:").FontSize(7.5f).FontColor("#475569"); r.AutoItem().Text($"₹{dto.Payments.Other:N2}").FontSize(8).Bold(); });
                             box.Item().Row(r => { r.RelativeItem().Text("TOTAL:").FontSize(8).Bold().FontColor("#0f172a"); r.AutoItem().Text($"₹{dto.Payments.Total:N2}").FontSize(8.5f).Bold().FontColor("#0f172a"); });
 

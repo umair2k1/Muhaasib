@@ -7,6 +7,9 @@ using Muhaasib.Application.Sales.GetSaleById;
 using Muhaasib.Application.Sales.ReconcilePayment;
 using Muhaasib.Application.Sales.VoidSale;
 using Muhaasib.Application.Sales.RefundSale;
+using Muhaasib.Application.Sales.ExchangeSale;
+using Muhaasib.Application.Sales.WhatsAppShare;
+using Muhaasib.Application.Sales.Checkout;
 using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.Sales.RecordPayment;
 
@@ -181,5 +184,70 @@ public class SalesController : ControllerBase
         }, ct);
         this.ApplyIdempotentReplayHeader(replayFlag);
         return Ok();
+    }
+
+    public record ExchangeSaleBody(
+        IReadOnlyList<Guid> ReturnSaleItemIds,
+        IReadOnlyList<CheckoutCartLine> ReplacementLines,
+        string Reason,
+        decimal? ReturnAmount = null,
+        IReadOnlyList<Guid>? DamagedSaleItemIds = null,
+        Guid? ReturnBranchId = null,
+        decimal ReplacementInvoiceDiscount = 0m,
+        IReadOnlyList<CheckoutPayment>? SettlementPayments = null,
+        decimal? RefundSettlementAmount = null,
+        string? RefundSettlementPaymentMode = null,
+        string? Description = null,
+        Guid? BelowMspApprovalRequestId = null,
+        Guid? ExcessDiscountApprovalRequestId = null);
+
+    [HttpPost("{id:guid}/exchange")]
+    public async Task<ActionResult<ExchangeSaleResult>> ExchangeSale(
+        Guid id,
+        [FromBody] ExchangeSaleBody body,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        CancellationToken ct)
+    {
+        var command = new ExchangeSaleCommand(
+            id,
+            body.ReturnSaleItemIds,
+            body.ReplacementLines,
+            body.Reason,
+            body.ReturnAmount,
+            body.DamagedSaleItemIds,
+            body.ReturnBranchId,
+            body.ReplacementInvoiceDiscount,
+            body.SettlementPayments,
+            body.RefundSettlementAmount,
+            body.RefundSettlementPaymentMode,
+            body.Description,
+            body.BelowMspApprovalRequestId,
+            body.ExcessDiscountApprovalRequestId)
+        {
+            IdempotencyKey = idempotencyKey
+        };
+
+        var result = await _mediator.Send(command, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
+        return Ok(result);
+    }
+
+    [HttpGet("{id:guid}/exchanges")]
+    public async Task<ActionResult<IReadOnlyList<SaleExchangeDto>>> GetSaleExchanges(
+        Guid id,
+        CancellationToken ct)
+    {
+        var result = await _mediator.Send(new GetSaleExchangesQuery(id), ct);
+        return Ok(result);
+    }
+
+    [HttpGet("{id:guid}/whatsapp-share")]
+    public async Task<ActionResult<WhatsAppBillShareDto>> GetWhatsAppBillShare(
+        Guid id,
+        CancellationToken ct)
+    {
+        var result = await _mediator.Send(new GetWhatsAppBillShareQuery(id), ct);
+        return Ok(result);
     }
 }

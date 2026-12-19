@@ -21,6 +21,7 @@ public class Sale
     public decimal GrandTotal { get; private set; }
     public decimal Discount { get; private set; }
     public decimal AmountPaid { get; private set; }
+    public decimal ExchangeCreditApplied { get; private set; }
     public string Status { get; private set; } = default!;
     public string? PaymentMode { get; private set; }
     public string? GiftDetailsJson { get; private set; }
@@ -111,7 +112,8 @@ public class Sale
         string? giftDetailsJson, string? description,
         string? irn, string? irnAckNo, string? irnQrData,
         Guid createdBy, DateTimeOffset createdAt, Guid? convertedFromEstimateId, Guid? linkedTaxInvoiceId,
-        string? originalInvoiceNumber = null, string? deviceId = null, string? operationId = null)
+        string? originalInvoiceNumber = null, string? deviceId = null, string? operationId = null,
+        decimal exchangeCreditApplied = 0m)
     {
         return new Sale
         {
@@ -130,6 +132,7 @@ public class Sale
             GrandTotal = grandTotal,
             Discount = discount,
             AmountPaid = amountPaid,
+            ExchangeCreditApplied = exchangeCreditApplied,
             Status = status,
             PaymentMode = paymentMode,
             GiftDetailsJson = giftDetailsJson,
@@ -244,12 +247,29 @@ public class Sale
             throw new DomainValidationException("invalid_payment_amount", "Payment amount must be greater than zero.");
         }
 
-        if (AmountPaid + amount > GrandTotal)
+        var remaining = GrandTotal - AmountPaid - ExchangeCreditApplied;
+        if (amount > remaining)
         {
-            throw new DomainValidationException("payment_exceeds_balance", $"Payment amount {amount} exceeds remaining balance {GrandTotal - AmountPaid}.");
+            throw new DomainValidationException("payment_exceeds_balance", $"Payment amount {amount} exceeds remaining balance {remaining}.");
         }
 
         AmountPaid += amount;
+    }
+
+    public void ApplyExchangeCredit(decimal amount)
+    {
+        if (amount < 0)
+        {
+            throw new DomainValidationException("invalid_exchange_credit", "Exchange credit applied cannot be negative.");
+        }
+
+        var remaining = GrandTotal - AmountPaid - ExchangeCreditApplied;
+        if (amount > remaining)
+        {
+            throw new DomainValidationException("exchange_credit_exceeds_balance", $"Exchange credit {amount} exceeds remaining balance {remaining}.");
+        }
+
+        ExchangeCreditApplied += amount;
     }
 
     public void SetIrn(string irn, string irnAckNo, string irnQrData)

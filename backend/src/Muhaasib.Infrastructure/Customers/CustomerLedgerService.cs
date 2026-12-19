@@ -49,6 +49,14 @@ public class CustomerLedgerService : ICustomerLedgerService
         await _db.Set<CustomerLedgerEntry>().AddAsync(entry, ct);
     }
 
+    public async Task RecordRefundPayoutDebitAsync(Guid customerId, Guid saleId, decimal amount,
+        Guid branchId, DateOnly entryDate, string refId, CancellationToken ct)
+    {
+        var entry = CustomerLedgerEntry.CreateDebit(_scope.TenantId, customerId, saleId,
+            CustomerLedgerEntryType.Refund, amount, branchId, entryDate, refId);
+        await _db.Set<CustomerLedgerEntry>().AddAsync(entry, ct);
+    }
+
     public async Task<decimal> GetConsolidatedBalanceAsync(Guid customerId, CancellationToken ct)
     {
         // Tenant-global by design (Requirements §17.5) — deliberately bypasses branch query

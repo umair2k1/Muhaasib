@@ -151,7 +151,10 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
                 _scope.TenantId, newSale.Id, item.ProductId, item.ItemName, item.Category,
                 item.Qty, item.PricePerUnit, item.PurchasePriceSnapshot, item.HsnSnapshot,
                 item.IsGift, item.Taxable, item.Cgst, item.Sgst, item.Imei,
-                item.ProductVariantId, item.PriceTier, serialStatus);
+                item.ProductVariantId, item.PriceTier, serialStatus,
+                listPricePerUnit: item.ListPricePerUnit,
+                discountAmount: item.DiscountAmount,
+                discountPercent: item.DiscountPercent);
 
             newSale.AddItem(newItem);
             await _db.Set<SaleItem>().AddAsync(newItem, ct);

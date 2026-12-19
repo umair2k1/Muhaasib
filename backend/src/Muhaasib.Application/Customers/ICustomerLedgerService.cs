@@ -10,5 +10,7 @@ public interface ICustomerLedgerService
         DateOnly entryDate, CancellationToken ct);
     Task RecordRefundCreditAsync(Guid customerId, Guid saleId, decimal amount, Guid branchId,
         DateOnly entryDate, CancellationToken ct);
+    Task RecordRefundPayoutDebitAsync(Guid customerId, Guid saleId, decimal amount, Guid branchId,
+        DateOnly entryDate, string refId, CancellationToken ct);
     Task<decimal> GetConsolidatedBalanceAsync(Guid customerId, CancellationToken ct);
 }

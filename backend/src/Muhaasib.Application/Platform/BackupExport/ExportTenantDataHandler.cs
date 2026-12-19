@@ -189,7 +189,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .Select(si => new BackupSaleItemDto(
                 si.Id, si.TenantId, si.SaleId, si.ProductId, si.ItemName, si.Category,
                 si.Qty, si.PricePerUnit, si.PurchasePriceSnapshot, si.HsnSnapshot,
-                si.IsGift, si.Taxable, si.Cgst, si.Sgst, si.Imei, si.SerialStatus
+                si.IsGift, si.Taxable, si.Cgst, si.Sgst, si.Imei, si.SerialStatus,
+                si.ListPricePerUnit, si.DiscountAmount, si.DiscountPercent
             ))
             .ToArrayAsync(ct);
 

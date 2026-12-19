@@ -76,7 +76,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         }
 
         var chargeableLines = resolvedLines.Where(l => !l.IsGift).ToList();
-        var subtotal = chargeableLines.Sum(l => l.PricePerUnit * l.Qty);
+        var subtotal = chargeableLines.Sum(l => l.NetLineTotal > 0m || l.DiscountAmount > 0m ? l.NetLineTotal : l.PricePerUnit * l.Qty);
         var taxableBeforeDiscount = chargeableLines.Sum(l => l.LineTaxable);
         var cgstBeforeDiscount = chargeableLines.Sum(l => l.LineCgst);
         var sgstBeforeDiscount = chargeableLines.Sum(l => l.LineSgst);
@@ -87,7 +87,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         if (request.InvoiceDiscount > 0)
         {
             var beforeAgg = new LineTax(taxableBeforeDiscount, cgstBeforeDiscount, sgstBeforeDiscount);
-            var afterAgg = DiscountEngine.ApplyProportionalDiscount(beforeAgg, subtotal, request.InvoiceDiscount);
+            var afterAgg = DiscountEngine.ApplyProportionalDiscount(beforeAgg, subtotal, request.InvoiceDiscount, reconcileRemainder: true);
             totalTaxable = afterAgg.Taxable;
             totalCgst = afterAgg.Cgst;
             totalSgst = afterAgg.Sgst;
@@ -95,8 +95,9 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         var grandTotal = Money.Round2(subtotal - request.InvoiceDiscount);
 
         // Step 2b: Enforce wholesale tier permission, MSP floor, and per-worker discount limits (req §5.2, §4.4)
-        var (belowMspApprovalId, excessDiscountApprovalId) = await ValidatePricingAndApprovalsAsync(
-            request, chargeableLines, subtotal, ct);
+        var (belowMspApprovalId, excessDiscountApprovalId) = await SalePricingApprovalHelper.ValidateAsync(
+            _db, _scope, chargeableLines, subtotal, request.InvoiceDiscount,
+            request.BelowMspApprovalRequestId, request.ExcessDiscountApprovalRequestId, ct);
 
         // Step 3: Credit validation
         Guid? customerId = request.CustomerId;
@@ -118,12 +119,10 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         string? customerGstin = null;
         if (customerId is not null)
         {
-            var customerEntity = await _db.Set<Customer>().AsNoTracking().FirstOrDefaultAsync(c => c.Id == customerId.Value, ct);
-            if (customerEntity != null)
-            {
-                customerName = customerEntity.Name;
-                customerGstin = customerEntity.Gstin;
-            }
+            var customerEntity = await _db.Set<Customer>().AsNoTracking().FirstOrDefaultAsync(c => c.Id == customerId.Value, ct)
+                ?? throw new DomainValidationException("customer_not_found", $"Customer '{customerId.Value}' not found.");
+            customerName = customerEntity.Name;
+            customerGstin = customerEntity.Gstin;
         }
 
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
@@ -235,7 +234,10 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
                 _scope.TenantId, sale.Id, line.ProductId, line.ProductName,
                 line.Category, line.Qty, line.PricePerUnit, line.PurchasePriceSnapshot, line.HsnCode,
                 line.IsGift, line.LineTaxable, line.LineCgst, line.LineSgst, line.Imei,
-                line.ProductVariantId, line.PriceTier, serialStatus);
+                line.ProductVariantId, line.PriceTier, serialStatus,
+                listPricePerUnit: line.ListPricePerUnit > 0m ? line.ListPricePerUnit : line.StandardPricePerUnit,
+                discountAmount: line.DiscountAmount,
+                discountPercent: line.DiscountPercent);
 
             sale.AddItem(item);
             await _db.Set<SaleItem>().AddAsync(item, ct);
@@ -311,14 +313,20 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
 
         if (customerId is not null && request.InvoiceType == InvoiceType.TaxInvoice)
         {
-            await _ledgerService.RecordInvoiceDebitAsync(customerId.Value, sale.Id, grandTotal, branchId, businessDate, ct);
-            if (totalPaid > 0)
+            if (grandTotal > 0m)
+            {
+                await _ledgerService.RecordInvoiceDebitAsync(customerId.Value, sale.Id, grandTotal, branchId, businessDate, ct);
+            }
+            if (totalPaid > 0m)
             {
                 await _ledgerService.RecordPaymentCreditAsync(customerId.Value, sale.Id, totalPaid, branchId, businessDate, ct);
             }
 
-            var customer = await _db.Set<Customer>().FirstAsync(c => c.Id == customerId.Value, ct);
-            customer.AddToTotalPurchases(grandTotal);
+            if (grandTotal > 0m)
+            {
+                var customer = await _db.Set<Customer>().FirstAsync(c => c.Id == customerId.Value, ct);
+                customer.AddToTotalPurchases(grandTotal);
+            }
         }
 
         // Step 9: Reserve invoice sequence immediately before commit
@@ -414,180 +422,5 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
             saleDate,
             HasStockDiscrepancies: createdDiscrepancies.Count > 0,
             PendingStockDiscrepancies: createdDiscrepancies);
-    }
-
-    private async Task<(Guid? BelowMspApprovalId, Guid? ExcessDiscountApprovalId)> ValidatePricingAndApprovalsAsync(
-        CheckoutCommand request,
-        IReadOnlyList<ResolvedCartLine> chargeableLines,
-        decimal subtotal,
-        CancellationToken ct)
-    {
-        var hasWholesale = chargeableLines.Any(l => l.PriceTier == PriceTier.Wholesale);
-        var mspLines = chargeableLines.Where(l => l.MinimumSellingPrice.HasValue).ToList();
-        var lineDiscountTotal = chargeableLines.Sum(l => Math.Max(0m, l.StandardPricePerUnit - l.PricePerUnit) * l.Qty);
-        var totalDiscountAmount = Money.Round2(lineDiscountTotal + request.InvoiceDiscount);
-
-        if (!hasWholesale && mspLines.Count == 0 && totalDiscountAmount <= 0m)
-        {
-            return (null, null);
-        }
-
-        var access = await UserAccessLoader.LoadAsync(_db, _scope.UserId, _scope.TenantId, ct);
-        var hasLiveRoles = access.AllBranches || access.Permissions.Count > 0;
-        var isOwner = hasLiveRoles ? access.IsOwner : _scope.IsOwner;
-        var permissions = hasLiveRoles ? access.Permissions : null;
-
-        bool HasPerm(string code) =>
-            isOwner || (permissions != null ? permissions.Contains(code) : _scope.HasPermission(code));
-
-        if (hasWholesale && !HasPerm(PermissionCatalog.SalesWholesaleApply))
-        {
-            throw new DomainException("forbidden", "You do not have permission to apply wholesale pricing.");
-        }
-
-        if (isOwner)
-        {
-            return (null, null);
-        }
-
-        Guid? belowMspApprovalId = null;
-        var belowMspLines = new List<ResolvedCartLine>();
-        var lowestBelowMspUnitPrice = decimal.MaxValue;
-        var hasInvoiceDiscount = request.InvoiceDiscount > 0m && subtotal > 0m;
-
-        foreach (var line in mspLines)
-        {
-            var msp = line.MinimumSellingPrice!.Value;
-            var effectiveUnitPrice = hasInvoiceDiscount
-                ? (line.PricePerUnit * (subtotal - request.InvoiceDiscount)) / subtotal
-                : line.PricePerUnit;
-
-            var belowBeforeDiscount = line.PricePerUnit < msp;
-            var belowAfterDiscount = hasInvoiceDiscount
-                && (line.PricePerUnit * line.Qty * (subtotal - request.InvoiceDiscount)) < (msp * line.Qty * subtotal);
-
-            if (belowBeforeDiscount || belowAfterDiscount)
-            {
-                belowMspLines.Add(line);
-                var minUnit = Math.Min(line.PricePerUnit, effectiveUnitPrice);
-                if (minUnit < lowestBelowMspUnitPrice)
-                {
-                    lowestBelowMspUnitPrice = minUnit;
-                }
-            }
-        }
-
-        if (belowMspLines.Count > 0)
-        {
-            if (!request.BelowMspApprovalRequestId.HasValue)
-            {
-                throw new DomainValidationException(
-                    "below_msp_approval_required",
-                    "Selling below minimum selling price requires owner approval.");
-            }
-
-            belowMspApprovalId = await VerifyPricingApprovalAsync(
-                request.BelowMspApprovalRequestId.Value,
-                ApprovalOperationTypes.BelowMspSale,
-                "below_msp_approval_required",
-                approval =>
-                {
-                    if (!approval.RequestedValue.HasValue || lowestBelowMspUnitPrice < approval.RequestedValue.Value)
-                        return false;
-
-                    if (!Guid.TryParse(approval.EntityId, out var approvedEntityId))
-                        return false;
-
-                    if (approval.EntityType.Equals("ProductVariant", StringComparison.OrdinalIgnoreCase))
-                        return belowMspLines.All(l => l.ProductVariantId == approvedEntityId);
-
-                    if (approval.EntityType.Equals("Product", StringComparison.OrdinalIgnoreCase))
-                        return belowMspLines.All(l => l.ProductId == approvedEntityId);
-
-                    return false;
-                },
-                "Approved price floor or target SKU does not cover the requested below-MSP sale.",
-                ct);
-        }
-
-        Guid? excessDiscountApprovalId = null;
-        if (totalDiscountAmount > 0m)
-        {
-            var worker = await _db.Set<Muhaasib.Domain.Identity.User>()
-                .AsNoTracking()
-                .FirstOrDefaultAsync(u => u.Id == _scope.UserId && u.TenantId == _scope.TenantId, ct);
-
-            var standardSubtotal = chargeableLines.Sum(l => Math.Max(l.StandardPricePerUnit, l.PricePerUnit) * l.Qty);
-            var exactDiscountPercent = standardSubtotal > 0m
-                ? totalDiscountAmount * 100m / standardSubtotal
-                : 0m;
-
-            var lacksDiscountPermission = !HasPerm(PermissionCatalog.SalesDiscountApply);
-            var exceedsPercent = worker?.MaxDiscountPercent.HasValue == true && exactDiscountPercent > worker.MaxDiscountPercent.Value;
-            var exceedsAmount = worker?.MaxDiscountAmount.HasValue == true && totalDiscountAmount > worker.MaxDiscountAmount.Value;
-
-            if (lacksDiscountPermission || exceedsPercent || exceedsAmount)
-            {
-                if (!request.ExcessDiscountApprovalRequestId.HasValue)
-                {
-                    throw new DomainValidationException(
-                        "excess_discount_approval_required",
-                        "Discount exceeds your configured limit and requires owner approval.");
-                }
-
-                excessDiscountApprovalId = await VerifyPricingApprovalAsync(
-                    request.ExcessDiscountApprovalRequestId.Value,
-                    ApprovalOperationTypes.ExcessDiscount,
-                    "excess_discount_approval_required",
-                    approval => approval.RequestedValue.HasValue && totalDiscountAmount <= approval.RequestedValue.Value,
-                    "Approved discount amount is missing or does not cover the requested discount.",
-                    ct);
-            }
-        }
-
-        return (belowMspApprovalId, excessDiscountApprovalId);
-    }
-
-    private async Task<Guid> VerifyPricingApprovalAsync(
-        Guid approvalRequestId,
-        string expectedOperationType,
-        string errorCode,
-        Func<ApprovalRequest, bool> valuePredicate,
-        string valueMismatchMessage,
-        CancellationToken ct)
-    {
-        var approval = await _db.Set<ApprovalRequest>()
-            .AsNoTracking()
-            .FirstOrDefaultAsync(a => a.Id == approvalRequestId && a.TenantId == _scope.TenantId, ct);
-
-        if (approval is null
-            || approval.OperationType != expectedOperationType
-            || approval.Decision != ApprovalDecision.Approved
-            || approval.RequesterUserId != _scope.UserId)
-        {
-            throw new DomainValidationException(
-                errorCode,
-                $"A valid owner-approved {expectedOperationType} request for the current user is required.");
-        }
-
-        var alreadyUsed = await _db.Set<Sale>()
-            .AsNoTracking()
-            .AnyAsync(s => s.TenantId == _scope.TenantId
-                && s.Status != SaleStatus.Voided
-                && (s.BelowMspApprovalRequestId == approvalRequestId || s.ExcessDiscountApprovalRequestId == approvalRequestId), ct);
-
-        if (alreadyUsed)
-        {
-            throw new DomainValidationException(
-                errorCode,
-                "This pricing approval request has already been used on a completed sale.");
-        }
-
-        if (!valuePredicate(approval))
-        {
-            throw new DomainValidationException(errorCode, valueMismatchMessage);
-        }
-
-        return approval.Id;
     }
 }

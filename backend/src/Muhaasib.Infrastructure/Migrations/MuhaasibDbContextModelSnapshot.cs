@@ -2863,6 +2863,13 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("excess_discount_approval_request_id");
 
+                    b.Property<decimal>("ExchangeCreditApplied")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("exchange_credit_applied");
+
                     b.Property<string>("GiftDetailsJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("gift_details");
@@ -2966,6 +2973,166 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.ToTable("sales", "public");
                 });
 
+            modelBuilder.Entity("Muhaasib.Domain.Sales.SaleExchange", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("device_id");
+
+                    b.Property<string>("Direction")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("direction");
+
+                    b.Property<decimal>("NetDifference")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("net_difference");
+
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation_id");
+
+                    b.Property<Guid>("OriginalSaleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("original_sale_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<decimal>("ReplacementAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("replacement_amount");
+
+                    b.Property<Guid>("ReplacementSaleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("replacement_sale_id");
+
+                    b.Property<decimal>("ReturnAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("return_amount");
+
+                    b.Property<Guid>("ReturnBranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("return_branch_id");
+
+                    b.Property<decimal>("SettlementAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("settlement_amount");
+
+                    b.Property<string>("SettlementPaymentMode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("settlement_payment_mode");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
+
+                    b.HasIndex("OriginalSaleId");
+
+                    b.HasIndex("ReplacementSaleId");
+
+                    b.HasIndex("ReturnBranchId");
+
+                    b.HasIndex("TenantId", "OriginalSaleId")
+                        .HasDatabaseName("ix_sale_exchanges_tenant_original_sale");
+
+                    b.HasIndex("TenantId", "ReplacementSaleId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_sale_exchanges_tenant_replacement_sale");
+
+                    b.HasIndex("TenantId", "BranchId", "CreatedAt")
+                        .HasDatabaseName("ix_sale_exchanges_tenant_branch_created");
+
+                    b.ToTable("sale_exchanges", "public");
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Sales.SaleExchangeItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("IsDamaged")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_damaged");
+
+                    b.Property<Guid>("OriginalSaleItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("original_sale_item_id");
+
+                    b.Property<Guid?>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<int>("Qty")
+                        .HasColumnType("integer")
+                        .HasColumnName("qty");
+
+                    b.Property<decimal>("ReturnAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("return_amount");
+
+                    b.Property<Guid>("SaleExchangeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sale_exchange_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OriginalSaleItemId");
+
+                    b.HasIndex("SaleExchangeId");
+
+                    b.HasIndex("TenantId", "OriginalSaleItemId")
+                        .HasDatabaseName("ix_sale_exchange_items_original_item");
+
+                    b.HasIndex("TenantId", "SaleExchangeId")
+                        .HasDatabaseName("ix_sale_exchange_items_exchange");
+
+                    b.ToTable("sale_exchange_items", "public");
+                });
+
             modelBuilder.Entity("Muhaasib.Domain.Sales.SaleItem", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2982,6 +3149,20 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("cgst");
+
+                    b.Property<decimal>("DiscountAmount")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("discount_amount");
+
+                    b.Property<decimal>("DiscountPercent")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("discount_percent");
 
                     b.Property<string>("HsnSnapshot")
                         .HasColumnType("text")
@@ -3001,6 +3182,13 @@ namespace Muhaasib.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("item_name");
+
+                    b.Property<decimal>("ListPricePerUnit")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("list_price_per_unit");
 
                     b.Property<decimal>("PricePerUnit")
                         .HasPrecision(18, 2)
@@ -4428,6 +4616,48 @@ namespace Muhaasib.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("Muhaasib.Domain.Sales.SaleExchange", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Sales.Sale", null)
+                        .WithMany()
+                        .HasForeignKey("OriginalSaleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Sales.Sale", null)
+                        .WithMany()
+                        .HasForeignKey("ReplacementSaleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("ReturnBranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Sales.SaleExchangeItem", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Sales.SaleItem", null)
+                        .WithMany()
+                        .HasForeignKey("OriginalSaleItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Sales.SaleExchange", null)
+                        .WithMany("Items")
+                        .HasForeignKey("SaleExchangeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Muhaasib.Domain.Sales.SaleItem", b =>
                 {
                     b.HasOne("Muhaasib.Domain.Catalog.Product", null)
@@ -4608,6 +4838,11 @@ namespace Muhaasib.Infrastructure.Migrations
                 });
 
             modelBuilder.Entity("Muhaasib.Domain.Sales.Sale", b =>
+                {
+                    b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Sales.SaleExchange", b =>
                 {
                     b.Navigation("Items");
                 });
