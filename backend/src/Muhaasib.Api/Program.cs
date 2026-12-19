@@ -231,7 +231,10 @@ builder.Services.AddSwaggerGen(c =>
         }
     });
 });
-builder.Services.AddOpenApiDocument();
+builder.Services.AddOpenApiDocument(doc =>
+{
+    doc.OperationProcessors.Add(new Muhaasib.Api.OpenApi.RequiredIdempotencyKeyOperationProcessor());
+});
 
 // Serilog Configuration (P-112, #41 §20.2 structured JSON logs)
 builder.Host.UseSerilog((context, services, configuration) =>

@@ -1090,6 +1090,25 @@
               "default": 50
             },
             "x-position": 3
+          },
+          {
+            "name": "branchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 4
+          },
+          {
+            "name": "unpaidOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "x-position": 5
           }
         ],
         "responses": {
@@ -1099,6 +1118,353 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PagedResultOfSaleSummaryDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/customers/{id}/balance-summary": {
+      "get": {
+        "tags": [
+          "Customers"
+        ],
+        "operationId": "Customers_GetCustomerBalanceSummary",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerBalanceSummaryDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/customers/{id}/payments": {
+      "get": {
+        "tags": [
+          "Customers"
+        ],
+        "operationId": "Customers_GetCustomerAccountPayments",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "branchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "unallocatedOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "x-position": 3
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            },
+            "x-position": 4
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50
+            },
+            "x-position": 5
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerPaymentsOverviewDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Customers"
+        ],
+        "operationId": "Customers_RecordCustomerAccountPayment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": false
+            },
+            "x-position": 3
+          }
+        ],
+        "requestBody": {
+          "x-name": "request",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordCustomerAccountPaymentRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordCustomerAccountPaymentResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/customers/{id}/payments/{paymentId}/allocate": {
+      "post": {
+        "tags": [
+          "Customers"
+        ],
+        "operationId": "Customers_AllocateCustomerPayment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 2
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": false
+            },
+            "x-position": 4
+          }
+        ],
+        "requestBody": {
+          "x-name": "request",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AllocateCustomerPaymentRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 3
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllocateCustomerPaymentResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/customers/{id}/payments/{paymentId}/allocate-fifo": {
+      "post": {
+        "tags": [
+          "Customers"
+        ],
+        "operationId": "Customers_AllocateCustomerPaymentFifo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 2
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": false
+            },
+            "x-position": 4
+          }
+        ],
+        "requestBody": {
+          "x-name": "request",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AllocateCustomerPaymentFifoRequest"
+              }
+            }
+          },
+          "x-position": 3
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllocateCustomerPaymentResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/customers/{id}/payments/allocate-fifo": {
+      "post": {
+        "tags": [
+          "Customers"
+        ],
+        "operationId": "Customers_AllocateAllCustomerPaymentsFifo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": false
+            },
+            "x-position": 3
+          }
+        ],
+        "requestBody": {
+          "x-name": "request",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AllocateAllCustomerPaymentsFifoRequest"
+              }
+            }
+          },
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllocateAllCustomerPaymentsFifoResult"
                 }
               }
             }
@@ -7703,6 +8069,16 @@
           "refId": {
             "type": "string",
             "nullable": true
+          },
+          "saleId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
           }
         }
       },
@@ -7773,6 +8149,500 @@
           "branchId": {
             "type": "string",
             "format": "guid"
+          }
+        }
+      },
+      "CustomerBalanceSummaryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "customerId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "totalDebits": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalCredits": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "netBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "outstandingBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "unpaidBillsBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "unallocatedPayments": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "creditLimit": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "availableCredit": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "isOverLimit": {
+            "type": "boolean"
+          },
+          "isReconciled": {
+            "type": "boolean"
+          },
+          "branchBalances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerBranchBalanceDto"
+            }
+          }
+        }
+      },
+      "CustomerBranchBalanceDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchName": {
+            "type": "string"
+          },
+          "totalDebits": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalCredits": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "netBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "outstandingBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "unpaidBillsBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "unallocatedPayments": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "CustomerPaymentsOverviewDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "customerId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "totalAccountPayments": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalAllocated": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalUnallocated": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "payments": {
+            "$ref": "#/components/schemas/PagedResultOfCustomerAccountPaymentDto"
+          }
+        }
+      },
+      "PagedResultOfCustomerAccountPaymentDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerAccountPaymentDto"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CustomerAccountPaymentDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "customerId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchName": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "allocatedAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "unallocatedAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "paymentMode": {
+            "type": "string"
+          },
+          "paymentDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "reference": {
+            "type": "string",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "receivedBy": {
+            "type": "string",
+            "format": "guid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "allocations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerPaymentAllocationDto"
+            }
+          }
+        }
+      },
+      "CustomerPaymentAllocationDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "allocationBatchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "customerAccountPaymentId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "saleId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "invoiceNumber": {
+            "type": "string"
+          },
+          "sourceBranchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "sourceBranchName": {
+            "type": "string"
+          },
+          "targetBranchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "targetBranchName": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "allocationType": {
+            "type": "string"
+          },
+          "allocationDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "allocatedBy": {
+            "type": "string",
+            "format": "guid"
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "isCrossShop": {
+            "type": "boolean"
+          },
+          "isReversed": {
+            "type": "boolean"
+          },
+          "reversedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "reversalReason": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "RecordCustomerAccountPaymentResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "paymentId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "customerId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "allocatedAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "unallocatedAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "consolidatedBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "allocationBatchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "allocations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerPaymentAllocationDto"
+            }
+          }
+        }
+      },
+      "RecordCustomerAccountPaymentRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "paymentMode": {
+            "type": "string"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "reference": {
+            "type": "string",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "allocations": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "$ref": "#/components/schemas/PaymentAllocationLineInput"
+            }
+          },
+          "autoAllocateFifo": {
+            "type": "boolean"
+          },
+          "fifoBranchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          }
+        }
+      },
+      "PaymentAllocationLineInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "saleId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "AllocateCustomerPaymentResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "allocationBatchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "paymentId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "allocatedAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "remainingUnallocated": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "consolidatedBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "allocations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerPaymentAllocationDto"
+            }
+          }
+        }
+      },
+      "AllocateCustomerPaymentRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "allocations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentAllocationLineInput"
+            }
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "AllocateCustomerPaymentFifoRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "AllocateAllCustomerPaymentsFifoResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "allocationBatchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "totalAllocatedAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "remainingTotalUnallocated": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "consolidatedBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "allocations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerPaymentAllocationDto"
+            }
+          }
+        }
+      },
+      "AllocateAllCustomerPaymentsFifoRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sourceBranchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "targetBranchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -9572,6 +10442,21 @@
             "items": {}
           },
           "productVariants": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "customerAccountPayments": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "customerPaymentAllocations": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "customerPaymentAllocationReversals": {
             "type": "array",
             "nullable": true,
             "items": {}

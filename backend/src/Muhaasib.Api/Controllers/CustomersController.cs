@@ -1,7 +1,15 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using Muhaasib.Api.OpenApi;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Behaviors;
+using Muhaasib.Application.Customers.AccountPayments;
+using Muhaasib.Application.Customers.AccountPayments.AllocateAllCustomerPaymentsFifo;
+using Muhaasib.Application.Customers.AccountPayments.AllocateCustomerPayment;
+using Muhaasib.Application.Customers.AccountPayments.AllocateCustomerPaymentFifo;
+using Muhaasib.Application.Customers.AccountPayments.GetCustomerAccountPayments;
+using Muhaasib.Application.Customers.AccountPayments.GetCustomerBalanceSummary;
+using Muhaasib.Application.Customers.AccountPayments.RecordCustomerAccountPayment;
 using Muhaasib.Application.Customers.Crud.CreateCustomer;
 using Muhaasib.Application.Customers.Crud.GetCustomerById;
 using Muhaasib.Application.Customers.Crud.GetCustomers;
@@ -109,9 +117,134 @@ public class CustomersController : ControllerBase
         Guid id,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 50,
+        [FromQuery] Guid? branchId = null,
+        [FromQuery] bool unpaidOnly = false,
         CancellationToken ct = default)
     {
-        var result = await _mediator.Send(new GetCustomerSalesQuery(id, page, pageSize), ct);
+        var result = await _mediator.Send(new GetCustomerSalesQuery(id, page, pageSize, branchId, unpaidOnly), ct);
+        return Ok(result);
+    }
+
+    [HttpGet("{id:guid}/balance-summary")]
+    public async Task<ActionResult<CustomerBalanceSummaryDto>> GetCustomerBalanceSummary(
+        Guid id,
+        CancellationToken ct)
+    {
+        var result = await _mediator.Send(new GetCustomerBalanceSummaryQuery(id), ct);
+        return Ok(result);
+    }
+
+    [HttpGet("{id:guid}/payments")]
+    public async Task<ActionResult<CustomerPaymentsOverviewDto>> GetCustomerAccountPayments(
+        Guid id,
+        [FromQuery] Guid? branchId = null,
+        [FromQuery] bool unallocatedOnly = false,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken ct = default)
+    {
+        var result = await _mediator.Send(
+            new GetCustomerAccountPaymentsQuery(id, branchId, unallocatedOnly, page, pageSize), ct);
+        return Ok(result);
+    }
+
+    [HttpPost("{id:guid}/payments")]
+    [RequiredIdempotencyKeyHeader]
+    [ProducesResponseType(typeof(RecordCustomerAccountPaymentResult), StatusCodes.Status201Created)]
+    public async Task<ActionResult<RecordCustomerAccountPaymentResult>> RecordCustomerAccountPayment(
+        Guid id,
+        [FromBody] RecordCustomerAccountPaymentRequest request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        CancellationToken ct)
+    {
+        var command = new RecordCustomerAccountPaymentCommand(
+            id,
+            request.Amount,
+            request.PaymentMode,
+            request.BranchId,
+            request.Reference,
+            request.Notes,
+            request.Allocations,
+            request.AutoAllocateFifo,
+            request.FifoBranchId)
+        {
+            IdempotencyKey = idempotencyKey
+        };
+
+        var result = await _mediator.Send(command, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
+        return StatusCode(StatusCodes.Status201Created, result);
+    }
+
+    [HttpPost("{id:guid}/payments/{paymentId:guid}/allocate")]
+    [RequiredIdempotencyKeyHeader]
+    public async Task<ActionResult<AllocateCustomerPaymentResult>> AllocateCustomerPayment(
+        Guid id,
+        Guid paymentId,
+        [FromBody] AllocateCustomerPaymentRequest request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        CancellationToken ct)
+    {
+        var command = new AllocateCustomerPaymentCommand(
+            id,
+            paymentId,
+            request.Allocations,
+            request.Notes)
+        {
+            IdempotencyKey = idempotencyKey
+        };
+
+        var result = await _mediator.Send(command, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
+        return Ok(result);
+    }
+
+    [HttpPost("{id:guid}/payments/{paymentId:guid}/allocate-fifo")]
+    [RequiredIdempotencyKeyHeader]
+    public async Task<ActionResult<AllocateCustomerPaymentResult>> AllocateCustomerPaymentFifo(
+        Guid id,
+        Guid paymentId,
+        [FromBody] AllocateCustomerPaymentFifoRequest? request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        CancellationToken ct)
+    {
+        var command = new AllocateCustomerPaymentFifoCommand(
+            id,
+            paymentId,
+            request?.BranchId,
+            request?.Notes)
+        {
+            IdempotencyKey = idempotencyKey
+        };
+
+        var result = await _mediator.Send(command, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
+        return Ok(result);
+    }
+
+    [HttpPost("{id:guid}/payments/allocate-fifo")]
+    [RequiredIdempotencyKeyHeader]
+    public async Task<ActionResult<AllocateAllCustomerPaymentsFifoResult>> AllocateAllCustomerPaymentsFifo(
+        Guid id,
+        [FromBody] AllocateAllCustomerPaymentsFifoRequest? request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        CancellationToken ct)
+    {
+        var command = new AllocateAllCustomerPaymentsFifoCommand(
+            id,
+            request?.SourceBranchId,
+            request?.TargetBranchId,
+            request?.Notes)
+        {
+            IdempotencyKey = idempotencyKey
+        };
+
+        var result = await _mediator.Send(command, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
         return Ok(result);
     }
 
@@ -137,3 +270,26 @@ public record UpdateCustomerProfileRequest(
     string? Address = null,
     IReadOnlyList<string>? Labels = null);
 public record SetCustomerCreditLimitRequest(decimal? CreditLimit);
+
+public record RecordCustomerAccountPaymentRequest(
+    decimal Amount,
+    string PaymentMode,
+    Guid? BranchId = null,
+    string? Reference = null,
+    string? Notes = null,
+    IReadOnlyList<PaymentAllocationLineInput>? Allocations = null,
+    bool AutoAllocateFifo = false,
+    Guid? FifoBranchId = null);
+
+public record AllocateCustomerPaymentRequest(
+    IReadOnlyList<PaymentAllocationLineInput> Allocations,
+    string? Notes = null);
+
+public record AllocateCustomerPaymentFifoRequest(
+    Guid? BranchId = null,
+    string? Notes = null);
+
+public record AllocateAllCustomerPaymentsFifoRequest(
+    Guid? SourceBranchId = null,
+    Guid? TargetBranchId = null,
+    string? Notes = null);

@@ -234,6 +234,33 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         var warrantyRegDtos = DeserializeTable<BackupWarrantyRegistrationDto>(request.Backup.WarrantyRegistrations);
         var pendingDiscrepancyDtos = DeserializeTable<BackupPendingStockDiscrepancyDto>(request.Backup.PendingStockDiscrepancies);
         var custPaymentDtos = DeserializeTable<BackupCustomerPaymentDto>(request.Backup.CustomerPayments);
+        if (!TryDeserializeTable<BackupCustomerAccountPaymentDto>(
+            request.Backup.CustomerAccountPayments,
+            out var custAccountPaymentDtos,
+            out var custAccountPaymentParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Customer account payment rows"))
+        {
+            return new ImportResultDto(false, new(), custAccountPaymentParseError);
+        }
+        if (!TryDeserializeTable<BackupCustomerPaymentAllocationDto>(
+            request.Backup.CustomerPaymentAllocations,
+            out var custPaymentAllocationDtos,
+            out var custPaymentAllocationParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Customer payment allocation rows"))
+        {
+            return new ImportResultDto(false, new(), custPaymentAllocationParseError);
+        }
+        if (!TryDeserializeTable<BackupCustomerPaymentAllocationReversalDto>(
+            request.Backup.CustomerPaymentAllocationReversals,
+            out var custPaymentAllocationReversalDtos,
+            out var custPaymentAllocationReversalParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Customer payment allocation reversal rows"))
+        {
+            return new ImportResultDto(false, new(), custPaymentAllocationReversalParseError);
+        }
         var custLedgerDtos = DeserializeTable<BackupCustomerLedgerEntryDto>(request.Backup.CustomerLedgerEntries);
         var supplierTxnDtos = DeserializeTable<BackupSupplierTransactionDto>(request.Backup.SupplierTransactions);
         var supplierLedgerDtos = DeserializeTable<BackupSupplierLedgerEntryDto>(request.Backup.SupplierLedgerEntries);
@@ -270,6 +297,9 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             || HasForeignTenant(warrantyRegDtos, x => x.TenantId)
             || HasForeignTenant(pendingDiscrepancyDtos, x => x.TenantId)
             || HasForeignTenant(custPaymentDtos, x => x.TenantId)
+            || HasForeignTenant(custAccountPaymentDtos, x => x.TenantId)
+            || HasForeignTenant(custPaymentAllocationDtos, x => x.TenantId)
+            || HasForeignTenant(custPaymentAllocationReversalDtos, x => x.TenantId)
             || HasForeignTenant(custLedgerDtos, x => x.TenantId)
             || HasForeignTenant(supplierTxnDtos, x => x.TenantId)
             || HasForeignTenant(supplierLedgerDtos, x => x.TenantId)
@@ -296,6 +326,55 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 customerEntities.Add(Customer.Rehydrate(
                     c.Id, c.TenantId, c.Name, c.Phone, c.Gstin, c.TotalPurchases, c.CreditLimit, c.CreatedAt,
                     address: c.Address, labels: c.Labels));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
+        var custAccountPaymentEntities = new List<CustomerAccountPayment>(custAccountPaymentDtos.Count);
+        foreach (var cap in custAccountPaymentDtos)
+        {
+            try
+            {
+                custAccountPaymentEntities.Add(CustomerAccountPayment.Rehydrate(
+                    cap.Id, cap.TenantId, cap.CustomerId, cap.BranchId, cap.Amount, cap.PaymentMode,
+                    cap.PaymentDate, cap.Reference, cap.Notes, cap.ReceivedBy, cap.CreatedAt,
+                    cap.DeviceId, cap.OperationId, cap.IdempotencyKey));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
+        var custPaymentAllocationEntities = new List<CustomerPaymentAllocation>(custPaymentAllocationDtos.Count);
+        foreach (var cpa in custPaymentAllocationDtos)
+        {
+            try
+            {
+                custPaymentAllocationEntities.Add(CustomerPaymentAllocation.Rehydrate(
+                    cpa.Id, cpa.TenantId, cpa.CustomerId, cpa.CustomerAccountPaymentId, cpa.SaleId,
+                    cpa.SourceBranchId, cpa.TargetBranchId, cpa.AllocationBatchId, cpa.Amount,
+                    cpa.AllocationType, cpa.AllocationDate, cpa.AllocatedBy, cpa.Notes, cpa.CreatedAt,
+                    cpa.DeviceId, cpa.OperationId, cpa.IdempotencyKey));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
+        var custPaymentAllocationReversalEntities = new List<CustomerPaymentAllocationReversal>(custPaymentAllocationReversalDtos.Count);
+        foreach (var rev in custPaymentAllocationReversalDtos)
+        {
+            try
+            {
+                custPaymentAllocationReversalEntities.Add(CustomerPaymentAllocationReversal.Rehydrate(
+                    rev.Id, rev.TenantId, rev.CustomerId, rev.CustomerPaymentAllocationId,
+                    rev.CustomerAccountPaymentId, rev.SaleId, rev.SourceBranchId, rev.TargetBranchId,
+                    rev.Amount, rev.ReversalDate, rev.Reason, rev.ReversedBy, rev.CreatedAt));
             }
             catch (DomainValidationException ex)
             {
@@ -330,6 +409,9 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 .Select(cl => Guid.Parse(cl.RefId!))
                 .ToHashSet(),
             CustomerPayments: custPaymentDtos.Select(cp => cp.Id).ToHashSet(),
+            CustomerAccountPayments: custAccountPaymentDtos.Select(cap => cap.Id).ToHashSet(),
+            CustomerPaymentAllocationBatches: custPaymentAllocationDtos.Select(cpa => cpa.AllocationBatchId).ToHashSet(),
+            Customers: customerDtos.Select(c => c.Id).ToHashSet(),
             SupplierTransactions: supplierTxnDtos.Select(st => st.Id).ToHashSet(),
             SupplierReturns: supplierReturnDtos.Select(sr => sr.Id).ToHashSet(),
             Expenses: expenseDtos.Select(e => e.Id).ToHashSet(),
@@ -405,6 +487,110 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                         || discVariantProductId != d.ProductId))))
         {
             return new ImportResultDto(false, new(), "invalid_backup_reference: Pending stock discrepancy references a record outside the restored tenant.");
+        }
+
+        if (custAccountPaymentDtos.GroupBy(p => p.Id).Any(g => g.Count() > 1))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Backup contains duplicate customer account payment IDs.");
+        }
+
+        if (custAccountPaymentEntities
+                .Where(p => p.IdempotencyKey != null)
+                .GroupBy(p => (p.CustomerId, p.ReceivedBy, Key: p.IdempotencyKey!))
+                .Any(g => g.Count() > 1))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Backup contains duplicate customer account payment idempotency keys.");
+        }
+
+        if (custPaymentAllocationDtos.GroupBy(a => a.Id).Any(g => g.Count() > 1))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Backup contains duplicate customer payment allocation IDs.");
+        }
+
+        if (custPaymentAllocationReversalDtos.GroupBy(r => r.Id).Any(g => g.Count() > 1)
+            || custPaymentAllocationReversalDtos.GroupBy(r => r.CustomerPaymentAllocationId).Any(g => g.Count() > 1))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Backup contains duplicate customer payment allocation reversal records.");
+        }
+
+        // Reject values with more than 2 decimal places before sum checks so numeric(18,2) rounding
+        // cannot push stored totals above the source payment or target sale balances.
+        if (custAccountPaymentDtos.Any(p => decimal.Round(p.Amount, 2) != p.Amount || p.Amount > CustomerAccountPayment.MaxAmount)
+            || custPaymentAllocationDtos.Any(a => decimal.Round(a.Amount, 2) != a.Amount || a.Amount > CustomerAccountPayment.MaxAmount)
+            || custPaymentAllocationReversalDtos.Any(r => decimal.Round(r.Amount, 2) != r.Amount || r.Amount > CustomerAccountPayment.MaxAmount))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Customer payment amounts must have at most 2 decimal places and fit numeric(18,2).");
+        }
+
+        if (custAccountPaymentDtos.Any(p =>
+                !importedCustomerIds.Contains(p.CustomerId)
+                || !importedBranchIds.Contains(p.BranchId)))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Customer account payment references a record outside the restored tenant.");
+        }
+
+        var custAccountPaymentsById = custAccountPaymentDtos.ToDictionary(p => p.Id);
+        var custPaymentAllocationsById = custPaymentAllocationDtos.ToDictionary(a => a.Id);
+        var salesByIdForBackup = saleDtos.GroupBy(s => s.Id).ToDictionary(g => g.Key, g => g.First());
+        if (custPaymentAllocationDtos.Any(a =>
+                !importedCustomerIds.Contains(a.CustomerId)
+                || !custAccountPaymentsById.TryGetValue(a.CustomerAccountPaymentId, out var acctPay)
+                || acctPay.CustomerId != a.CustomerId
+                || acctPay.BranchId != a.SourceBranchId
+                || !salesByIdForBackup.TryGetValue(a.SaleId, out var allocSale)
+                || allocSale.CustomerId != a.CustomerId
+                || allocSale.BranchId != a.TargetBranchId
+                || !importedBranchIds.Contains(a.SourceBranchId)
+                || !importedBranchIds.Contains(a.TargetBranchId)))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Customer payment allocation references an invalid or cross-tenant record.");
+        }
+
+        if (custPaymentAllocationReversalDtos.Any(r =>
+                !custPaymentAllocationsById.TryGetValue(r.CustomerPaymentAllocationId, out var origAlloc)
+                || origAlloc.CustomerId != r.CustomerId
+                || origAlloc.CustomerAccountPaymentId != r.CustomerAccountPaymentId
+                || origAlloc.SaleId != r.SaleId
+                || origAlloc.SourceBranchId != r.SourceBranchId
+                || origAlloc.TargetBranchId != r.TargetBranchId
+                || origAlloc.Amount != r.Amount))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Customer payment allocation reversal does not match its original allocation.");
+        }
+
+        var reversedAllocIdsForBackup = custPaymentAllocationReversalDtos
+            .Select(r => r.CustomerPaymentAllocationId)
+            .ToHashSet();
+
+        // Check active (unreversed) net allocations per payment against source payment amount without overflow.
+        foreach (var group in custPaymentAllocationDtos
+                     .Where(a => !reversedAllocIdsForBackup.Contains(a.Id))
+                     .GroupBy(a => a.CustomerAccountPaymentId))
+        {
+            var limit = custAccountPaymentsById[group.Key].Amount;
+            decimal running = 0m;
+            foreach (var alloc in group)
+            {
+                if (alloc.Amount > limit - running)
+                {
+                    return new ImportResultDto(false, new(), "invalid_backup_data: Customer payment allocations exceed the source account payment amount.");
+                }
+                running += alloc.Amount;
+            }
+        }
+
+        foreach (var group in custPaymentAllocationDtos.GroupBy(a => a.SaleId))
+        {
+            var limit = salesByIdForBackup[group.Key].AmountPaid;
+            decimal running = 0m;
+            foreach (var alloc in group)
+            {
+                if (alloc.Amount > limit - running)
+                {
+                    return new ImportResultDto(false, new(), "invalid_backup_data: Customer payment allocations exceed the target sale amount paid.");
+                }
+                running += alloc.Amount;
+            }
         }
 
         if (transferReceiptDtos.Any(r =>
@@ -988,6 +1174,27 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             counts["customer_payments"] = custPaymentEntities.Count;
         }
 
+        // CustomerAccountPayments
+        if (custAccountPaymentEntities.Count > 0)
+        {
+            await _db.Set<CustomerAccountPayment>().AddRangeAsync(custAccountPaymentEntities, ct);
+            counts["customer_account_payments"] = custAccountPaymentEntities.Count;
+        }
+
+        // CustomerPaymentAllocations
+        if (custPaymentAllocationEntities.Count > 0)
+        {
+            await _db.Set<CustomerPaymentAllocation>().AddRangeAsync(custPaymentAllocationEntities, ct);
+            counts["customer_payment_allocations"] = custPaymentAllocationEntities.Count;
+        }
+
+        // CustomerPaymentAllocationReversals
+        if (custPaymentAllocationReversalEntities.Count > 0)
+        {
+            await _db.Set<CustomerPaymentAllocationReversal>().AddRangeAsync(custPaymentAllocationReversalEntities, ct);
+            counts["customer_payment_allocation_reversals"] = custPaymentAllocationReversalEntities.Count;
+        }
+
         // CustomerLedgerEntries
         if (custLedgerDtos.Count > 0)
         {
@@ -1216,6 +1423,9 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         HashSet<(long MovementId, Guid SaleId)> SaleRefundMovements,
         HashSet<Guid> RefundLedgerSaleIds,
         HashSet<Guid> CustomerPayments,
+        HashSet<Guid> CustomerAccountPayments,
+        HashSet<Guid> CustomerPaymentAllocationBatches,
+        HashSet<Guid> Customers,
         HashSet<Guid> SupplierTransactions,
         HashSet<Guid> SupplierReturns,
         HashSet<Guid> Expenses,
@@ -1329,6 +1539,23 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
 
                 return TryReadGuidProperty(root, "paymentId", out var cpId) && ids.CustomerPayments.Contains(cpId);
             }
+
+            if (TryExtractSuffixGuid(endpoint, "customers.payment:", out var payCustId))
+                return ids.Customers.Contains(payCustId)
+                    && TryReadGuidProperty(root, "paymentId", out var capId)
+                    && ids.CustomerAccountPayments.Contains(capId);
+
+            if (TryExtractSuffixGuid(endpoint, "customers.payment.allocate:", out var allocPayId))
+                return ids.CustomerAccountPayments.Contains(allocPayId)
+                    && (!TryReadGuidProperty(root, "allocationBatchId", out var abId) || ids.CustomerPaymentAllocationBatches.Contains(abId));
+
+            if (TryExtractSuffixGuid(endpoint, "customers.payment.allocate_fifo:", out var fifoPayId))
+                return ids.CustomerAccountPayments.Contains(fifoPayId)
+                    && (!TryReadGuidProperty(root, "allocationBatchId", out var fabId) || ids.CustomerPaymentAllocationBatches.Contains(fabId));
+
+            if (TryExtractSuffixGuid(endpoint, "customers.payment.allocate_all_fifo:", out var allFifoCustId))
+                return ids.Customers.Contains(allFifoCustId)
+                    && (!TryReadGuidProperty(root, "allocationBatchId", out var afabId) || ids.CustomerPaymentAllocationBatches.Contains(afabId));
 
             if (TryExtractSuffixGuid(endpoint, "sales.refund:", out var refSaleId))
             {

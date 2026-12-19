@@ -109,7 +109,7 @@ public class ReconciliationJob
 
     public async Task ReconcileSalePaymentsAsync(Guid tenantId, MuhaasibDbContext db, IAuditWriter audit, CancellationToken ct)
     {
-        // Sweep 2: sales.amount_paid == SUM(customer_payments.amount) per sale
+        // Sweep 2: sales.amount_paid == SUM(customer_payments.amount) + SUM(customer_payment_allocations.amount) per sale
         var sales = await db.Sales.IgnoreQueryFilters()
             .Where(s => s.TenantId == tenantId)
             .ToListAsync(ct);
@@ -120,9 +120,17 @@ public class ReconciliationJob
             .Select(g => new { SaleId = g.Key, TotalPaid = g.Sum(cp => cp.Amount) })
             .ToDictionaryAsync(x => x.SaleId, x => x.TotalPaid, ct);
 
+        var allocationSums = await db.CustomerPaymentAllocations.IgnoreQueryFilters()
+            .Where(a => a.TenantId == tenantId)
+            .GroupBy(a => a.SaleId)
+            .Select(g => new { SaleId = g.Key, TotalAllocated = g.Sum(a => a.Amount) })
+            .ToDictionaryAsync(x => x.SaleId, x => x.TotalAllocated, ct);
+
         foreach (var sale in sales)
         {
-            var expectedAmountPaid = paymentSums.TryGetValue(sale.Id, out var sum) ? sum : 0m;
+            var expectedAmountPaid =
+                paymentSums.GetValueOrDefault(sale.Id, 0m) +
+                allocationSums.GetValueOrDefault(sale.Id, 0m);
             if (sale.AmountPaid != expectedAmountPaid)
             {
                 DriftCounter.Add(1,
@@ -177,18 +185,35 @@ public class ReconciliationJob
 
     public async Task ReconcileCustomerCreditAsync(Guid tenantId, MuhaasibDbContext db, IAuditWriter audit, CancellationToken ct)
     {
-        // Sweep 4: derived customer credit == SUM(customer_ledger_entries.debit - credit) per customer
-        // Unpaid sales balance derived from sales: SUM(sales.grand_total - sales.amount_paid) WHERE status = 'Active'
-        // Compared against ledger net: SUM(customer_ledger_entries.debit - customer_ledger_entries.credit)
+        // Sweep 4: SUM(sales unpaid on active tax invoices) - SUM(unallocated customer_account_payments)
+        //          == SUM(customer_ledger_entries.debit - customer_ledger_entries.credit) per customer
         var customers = await db.Customers.IgnoreQueryFilters()
             .Where(c => c.TenantId == tenantId)
             .ToListAsync(ct);
 
         var salesUnpaidSums = await db.Sales.IgnoreQueryFilters()
-            .Where(s => s.TenantId == tenantId && s.CustomerId != null && s.Status == SaleStatus.Active)
+            .Where(s => s.TenantId == tenantId && s.CustomerId != null && s.Status == SaleStatus.Active && s.InvoiceType == InvoiceType.TaxInvoice)
             .GroupBy(s => s.CustomerId!.Value)
-            .Select(g => new { CustomerId = g.Key, UnpaidSales = g.Sum(s => s.GrandTotal - s.AmountPaid) })
+            .Select(g => new { CustomerId = g.Key, UnpaidSales = g.Sum(s => s.GrandTotal - s.AmountPaid - s.ExchangeCreditApplied) })
             .ToDictionaryAsync(x => x.CustomerId, x => x.UnpaidSales, ct);
+
+        var accountPaymentSums = await db.CustomerAccountPayments.IgnoreQueryFilters()
+            .Where(p => p.TenantId == tenantId)
+            .GroupBy(p => p.CustomerId)
+            .Select(g => new { CustomerId = g.Key, Total = g.Sum(p => p.Amount) })
+            .ToDictionaryAsync(x => x.CustomerId, x => x.Total, ct);
+
+        var allocationSums = await db.CustomerPaymentAllocations.IgnoreQueryFilters()
+            .Where(a => a.TenantId == tenantId)
+            .GroupBy(a => a.CustomerId)
+            .Select(g => new { CustomerId = g.Key, Total = g.Sum(a => a.Amount) })
+            .ToDictionaryAsync(x => x.CustomerId, x => x.Total, ct);
+
+        var allocationReversalSums = await db.CustomerPaymentAllocationReversals.IgnoreQueryFilters()
+            .Where(r => r.TenantId == tenantId)
+            .GroupBy(r => r.CustomerId)
+            .Select(g => new { CustomerId = g.Key, Total = g.Sum(r => r.Amount) })
+            .ToDictionaryAsync(x => x.CustomerId, x => x.Total, ct);
 
         var ledgerSums = await db.CustomerLedgerEntries.IgnoreQueryFilters()
             .Where(cle => cle.TenantId == tenantId)
@@ -198,8 +223,12 @@ public class ReconciliationJob
 
         foreach (var customer in customers)
         {
-            var expectedCredit = salesUnpaidSums.TryGetValue(customer.Id, out var s) ? s : 0m;
-            var actualLedgerCredit = ledgerSums.TryGetValue(customer.Id, out var l) ? l : 0m;
+            var unpaidSales = salesUnpaidSums.GetValueOrDefault(customer.Id, 0m);
+            var unallocated = accountPaymentSums.GetValueOrDefault(customer.Id, 0m)
+                - allocationSums.GetValueOrDefault(customer.Id, 0m)
+                + allocationReversalSums.GetValueOrDefault(customer.Id, 0m);
+            var expectedCredit = unpaidSales - unallocated;
+            var actualLedgerCredit = ledgerSums.GetValueOrDefault(customer.Id, 0m);
 
             if (expectedCredit != actualLedgerCredit)
             {

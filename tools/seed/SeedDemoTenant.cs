@@ -389,6 +389,7 @@ public static class SeedDemoTenant
         var custPayment = CustomerPayment.Create(
             tenantId, creditSale.Id, 1500m, PaymentMode.UPI, DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-2)), ownerUserId);
         await db.CustomerPayments.AddAsync(custPayment, ct);
+        creditSale.ApplyPayment(1500m);
 
         var custPayLedger = CustomerLedgerEntry.CreateCredit(
             tenantId, laxman.Id, creditSale.Id, "Payment", 1500m, branchB01Id,

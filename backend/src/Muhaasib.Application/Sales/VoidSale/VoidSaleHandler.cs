@@ -79,6 +79,71 @@ public class VoidSaleHandler : IRequestHandler<VoidSaleCommand>
             wr.Void(voidActorId, now);
         }
 
+        // Release any unreversed account-payment allocations linked to this voided invoice
+        // via append-only reversals so the original payment's reusable balance is never stranded.
+        var saleAllocations = await _db.Set<Muhaasib.Domain.Customers.CustomerPaymentAllocation>()
+            .Where(a => a.SaleId == sale.Id)
+            .ToListAsync(ct);
+
+        if (saleAllocations.Count > 0)
+        {
+            var existingReversedIds = await _db.Set<Muhaasib.Domain.Customers.CustomerPaymentAllocationReversal>()
+                .Where(r => r.SaleId == sale.Id)
+                .Select(r => r.CustomerPaymentAllocationId)
+                .ToListAsync(ct);
+            var reversedSet = existingReversedIds.ToHashSet();
+
+            var reversalReason = string.IsNullOrWhiteSpace(request.Reason)
+                ? $"Invoice {sale.InvoiceNumber} voided"
+                : $"Invoice {sale.InvoiceNumber} voided: {request.Reason.Trim()}";
+            if (reversalReason.Length > Muhaasib.Domain.Customers.CustomerPaymentAllocationReversal.MaxReasonLength)
+            {
+                reversalReason = reversalReason[..Muhaasib.Domain.Customers.CustomerPaymentAllocationReversal.MaxReasonLength];
+            }
+
+            foreach (var allocation in saleAllocations.Where(a => !reversedSet.Contains(a.Id)))
+            {
+                var reversal = Muhaasib.Domain.Customers.CustomerPaymentAllocationReversal.Create(
+                    allocation,
+                    businessDate,
+                    reversalReason,
+                    voidActorId,
+                    now);
+                await _db.Set<Muhaasib.Domain.Customers.CustomerPaymentAllocationReversal>().AddAsync(reversal, ct);
+
+                if (allocation.SourceBranchId != allocation.TargetBranchId)
+                {
+                    await _ledgerService.RecordPaymentAllocationReversalTransferAsync(
+                        allocation.CustomerId,
+                        reversal.Id,
+                        allocation.SaleId,
+                        allocation.Amount,
+                        allocation.SourceBranchId,
+                        allocation.TargetBranchId,
+                        businessDate,
+                        now,
+                        ct);
+                }
+
+                await _audit.WriteAsync(
+                    sale.BranchId,
+                    "customer.payment_allocation_reversed",
+                    "CustomerPaymentAllocationReversal",
+                    reversal.Id.ToString(),
+                    new
+                    {
+                        allocationId = allocation.Id,
+                        paymentId = allocation.CustomerAccountPaymentId,
+                        saleId = sale.Id,
+                        amount = allocation.Amount,
+                        sourceBranchId = allocation.SourceBranchId,
+                        targetBranchId = allocation.TargetBranchId,
+                        reason = reversalReason
+                    },
+                    ct);
+            }
+        }
+
         if (sale.CustomerId is not null &&
             sale.InvoiceType == InvoiceType.TaxInvoice &&
             sale.GrandTotal > 0m)
