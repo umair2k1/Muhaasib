@@ -10,4 +10,6 @@ public record CreditBalanceDto(
     decimal ConsolidatedBalance,
     decimal? CreditLimit,
     decimal? AvailableCredit,
-    bool IsOverLimit);
+    bool IsOverLimit,
+    string? CreditLimitBreachMode = null,
+    string EffectiveCreditLimitBreachMode = Muhaasib.Domain.Customers.CreditLimitBreachMode.Default);

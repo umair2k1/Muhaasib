@@ -208,6 +208,7 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
 
         decimal settlementAmount = 0m;
         string? settlementPaymentMode = null;
+        var creditLimitCheck = CreditLimitCheckResult.None;
 
         if (direction == ExchangeDirection.CustomerPayable)
         {
@@ -223,7 +224,8 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
                 var additionalCredit = Math.Max(0m, netDifference - totalSettlementPaid);
                 if (additionalCredit > 0m)
                 {
-                    await _creditLimitChecker.CheckAsync(originalSale.CustomerId.Value, additionalCredit, ct);
+                    creditLimitCheck = await _creditLimitChecker.CheckAsync(
+                        originalSale.CustomerId.Value, additionalCredit, request.CreditLimitApprovalRequestId, ct);
                 }
             }
 
@@ -356,6 +358,10 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
         if (belowMspApprovalId.HasValue || excessDiscountApprovalId.HasValue)
         {
             replacementSale.AttachPricingApprovals(belowMspApprovalId, excessDiscountApprovalId);
+        }
+        if (creditLimitCheck.ApprovalRequestId.HasValue)
+        {
+            replacementSale.AttachCreditLimitApproval(creditLimitCheck.ApprovalRequestId.Value);
         }
         await _db.Set<Sale>().AddAsync(replacementSale, ct);
 
@@ -580,6 +586,8 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
 
         await _db.Set<SaleExchange>().AddAsync(exchange, ct);
 
+        await _creditLimitChecker.RecordAuditAsync(branchId, replacementSale.Id, replacementInvoiceNumber, creditLimitCheck, ct);
+
         await _audit.WriteAsync(
             branchId,
             "sale.exchanged",
@@ -599,6 +607,8 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
                 settlementPaymentMode,
                 isWholeSaleReturned,
                 damagedLineIds = damagedItemIdSet,
+                creditLimitBreachMode = creditLimitCheck.EffectiveMode,
+                creditLimitApprovalRequestId = creditLimitCheck.ApprovalRequestId,
                 request.Reason
             },
             ct);
@@ -618,7 +628,8 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
             settlementAmount,
             settlementPaymentMode,
             isWholeSaleReturned,
-            now);
+            now,
+            creditLimitCheck.Warning);
     }
 
     private async Task EnsureLiveRefundPermissionAtBranchAsync(Guid targetBranchId, CancellationToken ct)

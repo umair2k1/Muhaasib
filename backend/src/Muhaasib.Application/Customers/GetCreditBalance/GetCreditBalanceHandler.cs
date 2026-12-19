@@ -36,12 +36,16 @@ public class GetCreditBalanceHandler : IRequestHandler<GetCreditBalanceQuery, Cr
             : null;
 
         bool isOverLimit = customer.CreditLimit is not null && consolidatedBalance > customer.CreditLimit.Value;
+        var globalDefault = await CreditLimitPolicySupport.LoadDefaultModeAsync(_db, _scope.TenantId, ct);
+        var effectiveMode = CreditLimitBreachMode.ResolveEffective(customer.CreditLimitBreachMode, globalDefault);
 
         return new CreditBalanceDto(
             request.CustomerId,
             consolidatedBalance,
             customer.CreditLimit,
             availableCredit,
-            isOverLimit);
+            isOverLimit,
+            customer.CreditLimitBreachMode,
+            effectiveMode);
     }
 }

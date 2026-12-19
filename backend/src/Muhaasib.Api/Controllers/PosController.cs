@@ -122,7 +122,9 @@ public class PosController : ControllerBase
         return Created($"/api/sales/{result.SaleId}", result);
     }
 
-    public record ConvertEstimateBody(IReadOnlyList<Muhaasib.Application.Sales.Checkout.CheckoutPayment>? Payments);
+    public record ConvertEstimateBody(
+        IReadOnlyList<Muhaasib.Application.Sales.Checkout.CheckoutPayment>? Payments,
+        Guid? CreditLimitApprovalRequestId = null);
 
     [HttpPost("estimate/{id:guid}/convert")]
     [ProducesResponseType(typeof(ConvertEstimateResponse), StatusCodes.Status201Created)]
@@ -143,7 +145,10 @@ public class PosController : ControllerBase
         }
 
         var payments = body?.Payments ?? Array.Empty<Muhaasib.Application.Sales.Checkout.CheckoutPayment>();
-        var command = new Muhaasib.Application.Sales.ConvertEstimate.ConvertEstimateCommand(id, payments)
+        var command = new Muhaasib.Application.Sales.ConvertEstimate.ConvertEstimateCommand(
+            id,
+            payments,
+            body?.CreditLimitApprovalRequestId)
         {
             IdempotencyKey = idempotencyKey
         };
@@ -160,7 +165,8 @@ public class PosController : ControllerBase
             InvoiceNumber: result.InvoiceNumber,
             GrandTotal: result.GrandTotal,
             AmountPaid: result.AmountPaid,
-            Balance: result.Balance));
+            Balance: result.Balance,
+            CreditLimitWarning: result.CreditLimitWarning));
     }
 }
 
@@ -169,4 +175,5 @@ public record ConvertEstimateResponse(
     string InvoiceNumber,
     decimal GrandTotal,
     decimal AmountPaid,
-    decimal Balance);
+    decimal Balance,
+    Muhaasib.Application.Sales.Checkout.CreditLimitWarningDto? CreditLimitWarning = null);

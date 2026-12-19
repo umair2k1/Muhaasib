@@ -28,7 +28,8 @@ public record CheckoutCommand(
     IReadOnlyList<CheckoutPayment> Payments,
     string? Description,
     Guid? BelowMspApprovalRequestId = null,
-    Guid? ExcessDiscountApprovalRequestId = null
+    Guid? ExcessDiscountApprovalRequestId = null,
+    Guid? CreditLimitApprovalRequestId = null
 ) : IRequest<CheckoutResult>, IRequiresPermission, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => "pos:checkout";
@@ -55,4 +56,5 @@ public record CheckoutResult(
     decimal Balance,
     DateTimeOffset SaleDate,
     bool HasStockDiscrepancies = false,
-    IReadOnlyList<CheckoutStockDiscrepancyDto>? PendingStockDiscrepancies = null);
+    IReadOnlyList<CheckoutStockDiscrepancyDto>? PendingStockDiscrepancies = null,
+    CreditLimitWarningDto? CreditLimitWarning = null);

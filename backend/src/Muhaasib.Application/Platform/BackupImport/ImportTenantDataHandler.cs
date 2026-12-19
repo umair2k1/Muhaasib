@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Behaviors;
+using Muhaasib.Application.Customers;
 using Muhaasib.Application.Platform.BackupExport;
 using Muhaasib.Application.Security;
 using Muhaasib.Domain.Approvals;
@@ -325,7 +326,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             {
                 customerEntities.Add(Customer.Rehydrate(
                     c.Id, c.TenantId, c.Name, c.Phone, c.Gstin, c.TotalPurchases, c.CreditLimit, c.CreatedAt,
-                    address: c.Address, labels: c.Labels));
+                    address: c.Address, labels: c.Labels, creditLimitBreachMode: c.CreditLimitBreachMode));
             }
             catch (DomainValidationException ex)
             {
@@ -646,6 +647,45 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             return new ImportResultDto(false, new(), "cross_tenant_restore_not_allowed: Backup references entities outside the restored tenant.");
         }
 
+        var settingEntitiesToRestore = new List<Setting>(settingDtos.Count);
+        var hasCreditLimitPolicySetting = false;
+        foreach (var s in settingDtos)
+        {
+            if (string.Equals(s.Key.Trim(), CreditLimitPolicySupport.SettingKey, StringComparison.OrdinalIgnoreCase))
+            {
+                if (s.BranchId.HasValue)
+                {
+                    return new ImportResultDto(false, new(),
+                        "invalid_credit_limit_policy: Credit limit policy is tenant-wide and cannot be scoped to a branch.");
+                }
+
+                if (hasCreditLimitPolicySetting)
+                {
+                    return new ImportResultDto(false, new(),
+                        "invalid_credit_limit_policy: Backup contains duplicate credit limit policy settings.");
+                }
+
+                hasCreditLimitPolicySetting = true;
+                try
+                {
+                    var normalizedMode = CreditLimitPolicySupport.ParseAndValidateJson(s.ValueJson, isStored: false);
+                    settingEntitiesToRestore.Add(Setting.Create(
+                        s.TenantId,
+                        branchId: null,
+                        CreditLimitPolicySupport.SettingKey,
+                        CreditLimitPolicySupport.Serialize(normalizedMode)));
+                }
+                catch (DomainValidationException ex)
+                {
+                    return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+                }
+            }
+            else
+            {
+                settingEntitiesToRestore.Add(Setting.Create(s.TenantId, s.BranchId, s.Key, s.ValueJson));
+            }
+        }
+
         // 2. Lift RLS branch restriction for this transaction while keeping tenant_id strictly pinned
         await _db.ExecuteRawSqlAsync("SET LOCAL app.all_branches = 'true'", Array.Empty<object>(), ct);
 
@@ -809,14 +849,30 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             counts["branches"] = branchEntities.Count;
         }
 
-        // Settings
-        if (settingDtos.Count > 0)
+        // Settings (insert via raw SQL because Setting's logical EF PK treats BranchId as non-nullable while tenant-wide rows store branch_id IS NULL)
+        if (settingEntitiesToRestore.Count > 0)
         {
-            var settingEntities = settingDtos.Select(s => Setting.Create(
-                s.TenantId, s.BranchId, s.Key, s.ValueJson
-            )).ToList();
-            await _db.Set<Setting>().AddRangeAsync(settingEntities, ct);
-            counts["settings"] = settingEntities.Count;
+            await _db.SaveChangesAsync(ct);
+            foreach (var s in settingEntitiesToRestore)
+            {
+                if (s.BranchId.HasValue)
+                {
+                    await _db.ExecuteRawSqlAsync(@"
+                        INSERT INTO settings (tenant_id, branch_id, key, value)
+                        VALUES ({0}, {1}, {2}, {3}::jsonb)",
+                        new object[] { s.TenantId, s.BranchId.Value, s.Key, s.ValueJson },
+                        ct);
+                }
+                else
+                {
+                    await _db.ExecuteRawSqlAsync(@"
+                        INSERT INTO settings (tenant_id, branch_id, key, value)
+                        VALUES ({0}, NULL, {1}, {2}::jsonb)",
+                        new object[] { s.TenantId, s.Key, s.ValueJson },
+                        ct);
+                }
+            }
+            counts["settings"] = settingEntitiesToRestore.Count;
         }
 
         // RolePermissions & Roles
@@ -1102,6 +1158,10 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                     s.GiftDetailsJson, s.Description, s.Irn, s.IrnAckNo, s.IrnQrData, s.CreatedBy,
                     s.CreatedAt, s.ConvertedFromEstimateId, linkedTaxInvoiceId: null,
                     deviceId: s.DeviceId, operationId: s.OperationId);
+                if (s.CreditLimitApprovalRequestId.HasValue)
+                {
+                    entity.AttachCreditLimitApproval(s.CreditLimitApprovalRequestId.Value);
+                }
                 saleEntities.Add(entity);
                 if (s.LinkedTaxInvoiceId.HasValue)
                 {

@@ -147,6 +147,8 @@ public class GetCustomerBalanceSummaryHandler
             : null;
         var isOverLimit = customer.CreditLimit is not null && outstandingBalance > customer.CreditLimit.Value;
         var isReconciled = (totalUnpaidBills - totalUnallocated) == netBalance;
+        var globalDefault = await CreditLimitPolicySupport.LoadDefaultModeAsync(_db, _scope.TenantId, ct);
+        var effectiveMode = CreditLimitBreachMode.ResolveEffective(customer.CreditLimitBreachMode, globalDefault);
 
         return new CustomerBalanceSummaryDto(
             request.CustomerId,
@@ -160,6 +162,8 @@ public class GetCustomerBalanceSummaryHandler
             availableCredit,
             isOverLimit,
             isReconciled,
-            branchBalances);
+            branchBalances,
+            customer.CreditLimitBreachMode,
+            effectiveMode);
     }
 }

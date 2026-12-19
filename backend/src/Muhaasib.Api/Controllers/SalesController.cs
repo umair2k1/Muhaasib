@@ -199,7 +199,8 @@ public class SalesController : ControllerBase
         string? RefundSettlementPaymentMode = null,
         string? Description = null,
         Guid? BelowMspApprovalRequestId = null,
-        Guid? ExcessDiscountApprovalRequestId = null);
+        Guid? ExcessDiscountApprovalRequestId = null,
+        Guid? CreditLimitApprovalRequestId = null);
 
     [HttpPost("{id:guid}/exchange")]
     public async Task<ActionResult<ExchangeSaleResult>> ExchangeSale(
@@ -223,7 +224,8 @@ public class SalesController : ControllerBase
             body.RefundSettlementPaymentMode,
             body.Description,
             body.BelowMspApprovalRequestId,
-            body.ExcessDiscountApprovalRequestId)
+            body.ExcessDiscountApprovalRequestId,
+            body.CreditLimitApprovalRequestId)
         {
             IdempotencyKey = idempotencyKey
         };

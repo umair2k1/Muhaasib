@@ -290,7 +290,7 @@ public class CheckoutHandlerTests : IAsyncLifetime
 
             var act = () => handler.Handle(command, CancellationToken.None);
             await act.Should().ThrowAsync<DomainValidationException>()
-                .Where(e => e.Code == "credit_limit_exceeded");
+                .Where(e => e.Code == "credit_limit_approval_required");
 
             // Verify atomic non-persistence: no sale created
             var salesCount = await db.Sales.CountAsync();
