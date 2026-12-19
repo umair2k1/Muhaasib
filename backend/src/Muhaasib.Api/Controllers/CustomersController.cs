@@ -63,7 +63,13 @@ public class CustomersController : ControllerBase
         [FromBody] UpdateCustomerProfileRequest request,
         CancellationToken ct)
     {
-        await _mediator.Send(new UpdateCustomerProfileCommand(id, request.Name, request.Phone, request.Gstin), ct);
+        await _mediator.Send(new UpdateCustomerProfileCommand(
+            id,
+            request.Name,
+            request.Phone,
+            request.Gstin,
+            request.Address,
+            request.Labels), ct);
         return NoContent();
     }
 
@@ -119,5 +125,15 @@ public class CustomersController : ControllerBase
     }
 }
 
-public record UpdateCustomerProfileRequest(string Name, string? Phone = null, string? Gstin = null);
+/// <summary>
+/// Request body for updating a customer profile.
+/// For <paramref name="Address"/>: <c>null</c>/omitted preserves the existing address; an empty or whitespace string clears it.
+/// For <paramref name="Labels"/>: <c>null</c>/omitted preserves existing labels; an empty array (<c>[]</c>) clears all labels.
+/// </summary>
+public record UpdateCustomerProfileRequest(
+    string Name,
+    string? Phone = null,
+    string? Gstin = null,
+    string? Address = null,
+    IReadOnlyList<string>? Labels = null);
 public record SetCustomerCreditLimitRequest(decimal? CreditLimit);

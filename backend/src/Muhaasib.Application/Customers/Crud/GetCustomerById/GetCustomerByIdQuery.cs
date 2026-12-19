@@ -13,4 +13,6 @@ public record CustomerDetailDto(
     decimal TotalPurchases,
     decimal? CreditLimit,
     decimal CurrentCreditBalance,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    string? Address = null,
+    IReadOnlyList<string>? Labels = null);

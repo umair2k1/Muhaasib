@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Customers;
 
 namespace Muhaasib.Application.Abstractions;
 
@@ -13,4 +14,6 @@ public interface IAppDbContext
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
     Task<int> ExecuteRawSqlAsync(string sql, object[] parameters, CancellationToken ct = default);
     IQueryable<Product> FilterProductsByAttribute(IQueryable<Product> query, string key, string? value);
+    IQueryable<Customer> FilterCustomersByLabel(IQueryable<Customer> query, Guid tenantId, string label);
+    IQueryable<Customer> SearchCustomers(IQueryable<Customer> query, Guid tenantId, string term);
 }

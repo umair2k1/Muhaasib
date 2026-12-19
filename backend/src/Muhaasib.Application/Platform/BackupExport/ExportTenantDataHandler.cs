@@ -220,7 +220,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .Where(c => c.TenantId == tenantId)
             .AsNoTracking()
             .Select(c => new BackupCustomerDto(
-                c.Id, c.TenantId, c.Name, c.Phone, c.Gstin, c.TotalPurchases, c.CreditLimit, c.CreatedAt
+                c.Id, c.TenantId, c.Name, c.Phone, c.Gstin, c.TotalPurchases, c.CreditLimit, c.CreatedAt,
+                c.Address, c.Labels.ToArray()
             ))
             .ToArrayAsync(ct);
 

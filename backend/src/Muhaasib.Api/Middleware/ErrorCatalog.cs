@@ -166,6 +166,10 @@ public static class ErrorCatalog
         ["settlement_not_required"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_return_qty"] = HttpStatusCode.UnprocessableEntity,
         ["sale_item_already_refunded"] = HttpStatusCode.Conflict,
+        ["invalid_customer_address"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_customer_label"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_customer_labels"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_customer_search"] = HttpStatusCode.UnprocessableEntity,
     };
 
     public static HttpStatusCode StatusFor(string code)

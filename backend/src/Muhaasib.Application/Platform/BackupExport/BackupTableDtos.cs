@@ -267,7 +267,9 @@ public record BackupCustomerDto(
     string? Gstin,
     decimal TotalPurchases,
     decimal? CreditLimit,
-    DateTimeOffset CreatedAt
+    DateTimeOffset CreatedAt,
+    string? Address = null,
+    IReadOnlyList<string>? Labels = null
 );
 
 public record BackupCustomerLedgerEntryDto(

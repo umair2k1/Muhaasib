@@ -280,6 +280,21 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             return new ImportResultDto(false, new(), "cross_tenant_restore_not_allowed: Backup contains rows belonging to a different tenant.");
         }
 
+        var customerEntities = new List<Customer>(customerDtos.Count);
+        foreach (var c in customerDtos)
+        {
+            try
+            {
+                customerEntities.Add(Customer.Rehydrate(
+                    c.Id, c.TenantId, c.Name, c.Phone, c.Gstin, c.TotalPurchases, c.CreditLimit, c.CreatedAt,
+                    address: c.Address, labels: c.Labels));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
         var snapshotIds = new RestoredSnapshotIds(
             Products: productDtos.Select(p => p.Id).ToHashSet(),
             AdjustmentProductByMovementId: movementDtos
@@ -873,11 +888,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         }
 
         // Customers
-        if (customerDtos.Count > 0)
+        if (customerEntities.Count > 0)
         {
-            var customerEntities = customerDtos.Select(c => Customer.Rehydrate(
-                c.Id, c.TenantId, c.Name, c.Phone, c.Gstin, c.TotalPurchases, c.CreditLimit, c.CreatedAt
-            )).ToList();
             await _db.Set<Customer>().AddRangeAsync(customerEntities, ct);
             counts["customers"] = customerEntities.Count;
         }

@@ -152,7 +152,10 @@ public class ExportTenantDataTests : IAsyncLifetime
         db.BranchInventories.Add(invB);
 
         // 8. Customer
-        var customer = Customer.Create(_tenantId, "Customer Alice", "9876543210", null);
+        var customer = Customer.Create(
+            _tenantId, "Customer Alice", "9876543210", null,
+            address: "100 Brigade Road, Bengaluru",
+            labels: new[] { "VIP", "Corporate" });
         db.Customers.Add(customer);
 
         // 9. Sales across MULTIPLE branches (Branch A and Branch B)
@@ -295,6 +298,12 @@ public class ExportTenantDataTests : IAsyncLifetime
 
         var expenses = root.GetProperty("expenses");
         expenses.GetArrayLength().Should().Be(2);
+
+        var customers = root.GetProperty("customers");
+        customers.GetArrayLength().Should().Be(1);
+        customers[0].GetProperty("address").GetString().Should().Be("100 Brigade Road, Bengaluru");
+        customers[0].GetProperty("labels").EnumerateArray().Select(e => e.GetString())
+            .Should().Equal("VIP", "Corporate");
 
         // (c) password_hash values are present and Argon2 formatted, NEVER plaintext
         var users = root.GetProperty("users");

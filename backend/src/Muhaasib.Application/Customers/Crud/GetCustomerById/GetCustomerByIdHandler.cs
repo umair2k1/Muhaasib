@@ -45,6 +45,8 @@ public class GetCustomerByIdHandler : IRequestHandler<GetCustomerByIdQuery, Cust
             customer.TotalPurchases,
             customer.CreditLimit,
             balance,
-            customer.CreatedAt);
+            customer.CreatedAt,
+            customer.Address,
+            customer.Labels.ToArray());
     }
 }

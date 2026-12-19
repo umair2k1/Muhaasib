@@ -289,4 +289,164 @@ public class CustomersCrudTests : IAsyncLifetime
         var item = paged.Items.First(c => c.Id == customer.Id);
         item.CurrentCreditBalance.Should().Be(6000m);
     }
+
+    [Fact]
+    public async Task Create_Update_PreserveAndClear_AddressAndLabels_WorkCorrectly()
+    {
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _posToken);
+        _client.DefaultRequestHeaders.Remove("X-Branch-Id");
+        _client.DefaultRequestHeaders.Add("X-Branch-Id", _branchId.ToString());
+
+        var createCmd = new CreateCustomerCommand(
+            "Meera Nair",
+            "9820011223",
+            "27AAAAA1111A1Z5",
+            Address: "  12 Linking Road, Mumbai  ",
+            Labels: new[] { "VIP", " vip ", "Wholesale" });
+        var createResp = await _client.PostAsJsonAsync("/api/customers", createCmd);
+        createResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var location = createResp.Headers.Location!;
+
+        var detail = await _client.GetFromJsonAsync<CustomerDetailDto>(location);
+        detail.Should().NotBeNull();
+        detail!.Address.Should().Be("12 Linking Road, Mumbai");
+        detail.Labels.Should().Equal("VIP", "Wholesale");
+
+        var listResp = await _client.GetFromJsonAsync<PagedResult<CustomerListItemDto>>("/api/customers?search=Meera");
+        listResp!.Items.Should().ContainSingle(c => c.Id == detail.Id);
+        var listItem = listResp.Items.Single(c => c.Id == detail.Id);
+        listItem.Address.Should().Be("12 Linking Road, Mumbai");
+        listItem.Labels.Should().Equal("VIP", "Wholesale");
+
+        // PATCH omitting address and labels preserves both
+        var preserveResp = await _client.PatchAsJsonAsync(
+            $"/api/customers/{detail.Id}",
+            new { Name = "Meera N.", Phone = "9820011224", Gstin = "27AAAAA1111A1Z5" });
+        preserveResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var afterPreserve = await _client.GetFromJsonAsync<CustomerDetailDto>($"/api/customers/{detail.Id}");
+        afterPreserve!.Name.Should().Be("Meera N.");
+        afterPreserve.Address.Should().Be("12 Linking Road, Mumbai");
+        afterPreserve.Labels.Should().Equal("VIP", "Wholesale");
+
+        // PATCH explicit address and labels updates both
+        var updateBothResp = await _client.PatchAsJsonAsync(
+            $"/api/customers/{detail.Id}",
+            new { Name = "Meera N.", Phone = "9820011224", Gstin = "27AAAAA1111A1Z5", Address = "90 Hill Road", Labels = new[] { "Retail" } });
+        updateBothResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var afterUpdate = await _client.GetFromJsonAsync<CustomerDetailDto>($"/api/customers/{detail.Id}");
+        afterUpdate!.Address.Should().Be("90 Hill Road");
+        afterUpdate.Labels.Should().Equal("Retail");
+
+        // PATCH empty address clears address, omitting labels keeps labels
+        var clearAddrResp = await _client.PatchAsJsonAsync(
+            $"/api/customers/{detail.Id}",
+            new { Name = "Meera N.", Phone = "9820011224", Gstin = (string?)null, Address = "   " });
+        clearAddrResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var afterClearAddr = await _client.GetFromJsonAsync<CustomerDetailDto>($"/api/customers/{detail.Id}");
+        afterClearAddr!.Address.Should().BeNull();
+        afterClearAddr.Labels.Should().Equal("Retail");
+
+        // PATCH empty labels array clears all labels
+        var clearLabelsResp = await _client.PatchAsJsonAsync(
+            $"/api/customers/{detail.Id}",
+            new { Name = "Meera N.", Phone = "9820011224", Gstin = (string?)null, Labels = Array.Empty<string>() });
+        clearLabelsResp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var afterClearLabels = await _client.GetFromJsonAsync<CustomerDetailDto>($"/api/customers/{detail.Id}");
+        afterClearLabels!.Labels.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task FilterByLabel_And_SearchAddressOrLabels_WorkCaseInsensitivelyAndLiterally()
+    {
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _posToken);
+        _client.DefaultRequestHeaders.Remove("X-Branch-Id");
+        _client.DefaultRequestHeaders.Add("X-Branch-Id", _branchId.ToString());
+
+        await _client.PostAsJsonAsync("/api/customers", new CreateCustomerCommand(
+            "Ramesh Gupta", "9000000001", null, "Old Bazaar Lane 50%", new[] { "VIP", "Bulk" }));
+        await _client.PostAsJsonAsync("/api/customers", new CreateCustomerCommand(
+            "Suresh Verma", "9000000002", null, "Station Road", new[] { "VIP2", "Regular" }));
+        await _client.PostAsJsonAsync("/api/customers", new CreateCustomerCommand(
+            "Farhan Ali", "9000000003", null, "Old Bazaar Circle 500", new[] { "vip", "Walk-In" }));
+
+        // Exact case-insensitive label match: "vip" matches Ramesh & Farhan, NOT Suresh ("VIP2")
+        var byLabel = await _client.GetFromJsonAsync<PagedResult<CustomerListItemDto>>("/api/customers?label=vip");
+        byLabel!.Items.Select(c => c.Name).Should().BeEquivalentTo(new[] { "Ramesh Gupta", "Farhan Ali" });
+
+        // Search by address substring
+        var byAddress = await _client.GetFromJsonAsync<PagedResult<CustomerListItemDto>>("/api/customers?search=bazaar");
+        byAddress!.Items.Select(c => c.Name).Should().BeEquivalentTo(new[] { "Ramesh Gupta", "Farhan Ali" });
+
+        // Search by label substring
+        var bySearchLabel = await _client.GetFromJsonAsync<PagedResult<CustomerListItemDto>>("/api/customers?search=regular");
+        bySearchLabel!.Items.Select(c => c.Name).Should().Equal("Suresh Verma");
+
+        // Search literal '%' wildcard character
+        var byPercent = await _client.GetFromJsonAsync<PagedResult<CustomerListItemDto>>("/api/customers?search=" + Uri.EscapeDataString("50%"));
+        byPercent!.Items.Select(c => c.Name).Should().Equal("Ramesh Gupta");
+
+        // Combined search + label filter
+        var combined = await _client.GetFromJsonAsync<PagedResult<CustomerListItemDto>>("/api/customers?search=circle&label=VIP");
+        combined!.Items.Select(c => c.Name).Should().Equal("Farhan Ali");
+    }
+
+    [Fact]
+    public async Task Create_Update_And_Filter_WithMalformedAddressOrLabels_Return400()
+    {
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _posToken);
+        _client.DefaultRequestHeaders.Remove("X-Branch-Id");
+        _client.DefaultRequestHeaders.Add("X-Branch-Id", _branchId.ToString());
+
+        var badAddr = await _client.PostAsJsonAsync("/api/customers", new CreateCustomerCommand(
+            "Bad Addr", null, null, Address: new string('a', Customer.MaxAddressLength + 1)));
+        badAddr.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var nulAddr = await _client.PostAsJsonAsync("/api/customers", new CreateCustomerCommand(
+            "Nul Addr", null, null, Address: "bad\0addr"));
+        nulAddr.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var nullLabelElem = await _client.PostAsJsonAsync("/api/customers", new
+        {
+            Name = "Null Elem",
+            Labels = new string?[] { "VIP", null }
+        });
+        nullLabelElem.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var blankLabel = await _client.PostAsJsonAsync("/api/customers", new CreateCustomerCommand(
+            "Blank Label", null, null, Labels: new[] { "   " }));
+        blankLabel.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var tooManyLabels = await _client.PostAsJsonAsync("/api/customers", new CreateCustomerCommand(
+            "Too Many", null, null, Labels: Enumerable.Range(1, Customer.MaxLabelsCount + 1).Select(i => $"L{i}").ToArray()));
+        tooManyLabels.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // PATCH with malformed address/labels also returns 400
+        var validCreate = await _client.PostAsJsonAsync("/api/customers", new CreateCustomerCommand("Valid Target", "9123456780", null));
+        validCreate.StatusCode.Should().Be(HttpStatusCode.Created);
+        var target = await _client.GetFromJsonAsync<CustomerDetailDto>(validCreate.Headers.Location!);
+
+        var badPatchAddr = await _client.PatchAsJsonAsync($"/api/customers/{target!.Id}", new
+        {
+            Name = "Valid Target",
+            Address = new string('z', Customer.MaxAddressLength + 1)
+        });
+        badPatchAddr.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var badPatchLabel = await _client.PatchAsJsonAsync($"/api/customers/{target.Id}", new
+        {
+            Name = "Valid Target",
+            Labels = new[] { "bad\0label" }
+        });
+        badPatchLabel.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var badFilter = await _client.GetAsync("/api/customers?label=" + Uri.EscapeDataString("a\0b"));
+        badFilter.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var badSearch = await _client.GetAsync("/api/customers?search=" + Uri.EscapeDataString("a\0b"));
+        badSearch.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
 }

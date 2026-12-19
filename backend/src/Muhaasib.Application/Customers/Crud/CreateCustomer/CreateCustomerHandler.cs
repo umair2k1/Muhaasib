@@ -27,7 +27,9 @@ public class CreateCustomerHandler : IRequestHandler<CreateCustomerCommand, Guid
             _scope.TenantId,
             request.Name,
             request.Phone?.Trim(),
-            request.Gstin?.Trim());
+            request.Gstin?.Trim(),
+            address: request.Address,
+            labels: request.Labels);
 
         await _db.Set<Customer>().AddAsync(customer, ct);
         await _db.SaveChangesAsync(ct);
