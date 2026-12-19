@@ -2,6 +2,7 @@ package com.muhaasib.app.core.diagnostics
 
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.security.LogSanitizer
+import java.net.URI
 import java.time.Instant
 
 /**
@@ -42,7 +43,9 @@ object ErrorDiagnosticFormatter {
             lines += "- **App Version:** ${clean(context.appVersion)}"
         }
         if (!context.serverBaseUrl.isNullOrBlank()) {
-            lines += "- **Server URL:** ${clean(context.serverBaseUrl)}"
+            sanitizeServerUrl(context.serverBaseUrl)?.let { sanitized ->
+                lines += "- **Server URL:** $sanitized"
+            }
         }
         if (!context.deviceName.isNullOrBlank() || !effectiveDeviceId.isNullOrBlank()) {
             val deviceLabel = buildString {
@@ -97,6 +100,18 @@ object ErrorDiagnosticFormatter {
         }
 
         return lines.joinToString("\n")
+    }
+
+    internal fun sanitizeServerUrl(rawUrl: String): String? {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) return null
+        val uri = runCatching { URI(trimmed) }.getOrNull() ?: return null
+        val scheme = uri.scheme?.lowercase() ?: return null
+        if (scheme != "http" && scheme != "https") return null
+        val host = uri.host?.takeIf { it.isNotBlank() } ?: return null
+        val port = if (uri.port != -1) ":${uri.port}" else ""
+        val path = uri.rawPath.orEmpty().trimEnd('/')
+        return "$scheme://$host$port$path"
     }
 
     private fun clean(value: String): String =

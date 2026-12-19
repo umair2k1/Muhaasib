@@ -107,4 +107,56 @@ class ErrorDiagnosticFormatterTest {
         assertTrue(redacted.contains("[REDACTED]"))
         assertTrue(redacted.contains("[REDACTED_CARD]"))
     }
+
+    @Test
+    fun formatMarkdown_stripsCredentialsQueryAndFragmentFromServerUrl() {
+        val error = ApiError(code = "bad_url", message = "Connection failed")
+        val context = ErrorDiagnosticContext(
+            screenContext = "Login",
+            serverBaseUrl = "https://operator:secretpass@muhaasib.example.com:8443/api/?session=opaque#frag",
+        )
+
+        val output = ErrorDiagnosticFormatter.formatMarkdown(error = error, context = context)
+
+        assertTrue(output.contains("https://muhaasib.example.com:8443/api"))
+        assertFalse(output.contains("operator"))
+        assertFalse(output.contains("secretpass"))
+        assertFalse(output.contains("session=opaque"))
+        assertFalse(output.contains("#frag"))
+    }
+
+    @Test
+    fun formatMarkdown_omitsMalformedServerUrl() {
+        val error = ApiError(code = "bad_url", message = "Connection failed")
+        val context = ErrorDiagnosticContext(
+            screenContext = "Login",
+            serverBaseUrl = "not a valid url with secret=123",
+        )
+
+        val output = ErrorDiagnosticFormatter.formatMarkdown(error = error, context = context)
+
+        assertFalse(output.contains("Server URL"))
+        assertFalse(output.contains("secret=123"))
+    }
+
+    @Test
+    fun logSanitizer_redactsQuotedJsonSecretKeys() {
+        val raw = """Rejected payload: {"pin":"4829","password":"my-password","signingKey":"key-xyz"}"""
+        val redacted = LogSanitizer.redact(raw)
+
+        assertFalse(redacted.contains("4829"))
+        assertFalse(redacted.contains("my-password"))
+        assertFalse(redacted.contains("key-xyz"))
+        assertTrue(redacted.contains("[REDACTED]"))
+    }
+
+    @Test
+    fun fromException_redactsFullMessageBeforeTruncating() {
+        val padding = "x".repeat(295)
+        val ex = RuntimeException("""$padding password="correct horse battery staple"""")
+        val err = ApiProblemParser.fromException(ex)
+
+        assertFalse(err.exceptionSummary.orEmpty().contains("correct"))
+        assertFalse(err.exceptionSummary.orEmpty().contains("horse"))
+    }
 }

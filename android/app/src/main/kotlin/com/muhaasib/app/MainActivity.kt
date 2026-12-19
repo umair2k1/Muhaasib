@@ -210,6 +210,7 @@ internal fun MuhaasibRoot(
     val activeScreenContext = if (showSyncQueue) "Sync Queue" else currentTab.name
     val activeDiagnosticContext = remember(
         activeScreenContext,
+        session.serverBaseUrl,
         session.deviceId,
         session.isOwner,
         shellState.activeBranch?.id,
@@ -218,6 +219,7 @@ internal fun MuhaasibRoot(
         ErrorDiagnosticContext(
             screenContext = activeScreenContext,
             appVersion = appVersionLabel,
+            serverBaseUrl = session.serverBaseUrl,
             deviceName = deviceName,
             deviceId = session.deviceId,
             activeBranchId = shellState.activeBranch?.id,

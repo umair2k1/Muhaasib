@@ -66,7 +66,7 @@ object ApiProblemParser {
         if (parsed == null) {
             return ApiError(
                 code = defaultCodeForStatus(statusCode),
-                message = LogSanitizer.redact(rawBody.take(240)),
+                message = LogSanitizer.redact(rawBody).take(240),
                 httpStatus = statusCode,
                 correlationId = correlationIdHeader,
                 traceId = traceIdHeader,
@@ -105,8 +105,8 @@ object ApiProblemParser {
     fun fromException(throwable: Throwable): ApiError {
         val occurredAt = java.time.Instant.now().toString()
         val summary = LogSanitizer.redact(
-            "${throwable::class.simpleName ?: "Exception"}: ${throwable.message.orEmpty()}".take(320),
-        )
+            "${throwable::class.simpleName ?: "Exception"}: ${throwable.message.orEmpty()}",
+        ).take(320)
         return when (throwable) {
             is SessionGenerationMismatchException -> ApiError(
                 code = "session_retired",
