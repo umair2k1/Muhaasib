@@ -220,7 +220,15 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         var stockCountSessionDtos = DeserializeTable<BackupStockCountSessionDto>(request.Backup.StockCountSessions);
         var stockCountLineDtos = DeserializeTable<BackupStockCountLineDto>(request.Backup.StockCountLines);
         var movementDtos = DeserializeTable<BackupInventoryMovementDto>(request.Backup.InventoryMovements);
-        var customerDtos = DeserializeTable<BackupCustomerDto>(request.Backup.Customers);
+        if (!TryDeserializeTable<BackupCustomerDto>(
+            request.Backup.Customers,
+            out var customerDtos,
+            out var customerParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Customer rows"))
+        {
+            return new ImportResultDto(false, new(), customerParseError);
+        }
         var saleDtos = DeserializeTable<BackupSaleDto>(request.Backup.Sales);
         var saleItemDtos = DeserializeTable<BackupSaleItemDto>(request.Backup.SaleItems);
         var warrantyRegDtos = DeserializeTable<BackupWarrantyRegistrationDto>(request.Backup.WarrantyRegistrations);
@@ -1147,11 +1155,17 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         return JsonSerializer.Deserialize<T>(json, JsonOpts);
     }
 
-    private static bool TryDeserializeTable<T>(object? rawObjectOrArray, out List<T> rows, out string? error)
+    private static bool TryDeserializeTable<T>(
+        object? rawObjectOrArray,
+        out List<T> rows,
+        out string? error,
+        string errorCode = "idempotency_invalid_payload",
+        string tableLabel = "Backup idempotency keys")
     {
         rows = new List<T>();
         error = null;
-        if (rawObjectOrArray == null) return true;
+        if (rawObjectOrArray == null || rawObjectOrArray is JsonElement { ValueKind: JsonValueKind.Null })
+            return true;
 
         if (rawObjectOrArray is IEnumerable<T?> typedList)
         {
@@ -1159,7 +1173,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             {
                 if (item is null)
                 {
-                    error = "idempotency_invalid_payload: Backup idempotency keys cannot contain null entries.";
+                    error = $"{errorCode}: {tableLabel} cannot contain null entries.";
                     return false;
                 }
                 rows.Add(item);
@@ -1173,15 +1187,15 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             var parsed = JsonSerializer.Deserialize<List<T?>>(json, JsonOpts);
             if (parsed is null || parsed.Any(item => item is null))
             {
-                error = "idempotency_invalid_payload: Backup idempotency keys must be a valid non-null array of objects.";
+                error = $"{errorCode}: {tableLabel} must be a valid non-null array of objects.";
                 return false;
             }
             rows = parsed!;
             return true;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
-            error = "idempotency_invalid_payload: Backup idempotency keys contain malformed row shapes.";
+            error = $"{errorCode}: {tableLabel} contain malformed row shapes.";
             return false;
         }
     }

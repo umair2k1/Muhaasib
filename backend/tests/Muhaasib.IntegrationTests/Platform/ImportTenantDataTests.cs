@@ -818,4 +818,61 @@ public class ImportTenantDataTests : IAsyncLifetime
             bob.Labels.Should().BeEmpty();
         }
     }
+
+    [Theory]
+    [InlineData("""[{"id":"00000000-0000-0000-0000-000000000001","tenantId":"00000000-0000-0000-0000-000000000001","name":"X","totalPurchases":0,"createdAt":"2026-01-01T00:00:00Z","labels":"VIP"}]""")]
+    [InlineData("""[{"id":"00000000-0000-0000-0000-000000000001","tenantId":"00000000-0000-0000-0000-000000000001","name":"X","totalPurchases":0,"createdAt":"2026-01-01T00:00:00Z","labels":[42]}]""")]
+    [InlineData("""[{"id":"00000000-0000-0000-0000-000000000001","tenantId":"00000000-0000-0000-0000-000000000001","name":"X","totalPurchases":0,"createdAt":"2026-01-01T00:00:00Z","address":123}]""")]
+    [InlineData("[null]")]
+    public async Task Import_MalformedCustomerRowShapes_Returns400InvalidBackupDataPreDelete(string customersJson)
+    {
+        using var client = CreateClientForUser(_userId, _roleId, hasSettingsManage: true, _branchAId, isOwner: true);
+        var preCounts = await GetTableRowCountsAsync();
+
+        var exportResponse = await client.PostAsync("/api/tenant/export", null);
+        exportResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var backup = await exportResponse.Content.ReadFromJsonAsync<TenantBackupDto>();
+
+        var backupNode = System.Text.Json.JsonSerializer.SerializeToNode(backup!)!.AsObject();
+        backupNode["customers"] = System.Text.Json.Nodes.JsonNode.Parse(customersJson);
+
+        var importRequest = new HttpRequestMessage(HttpMethod.Post, "/api/tenant/import")
+        {
+            Content = JsonContent.Create(backupNode)
+        };
+        importRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+
+        var importResponse = await client.SendAsync(importRequest);
+        importResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var result = await importResponse.Content.ReadFromJsonAsync<ImportResultDto>();
+        result!.Success.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("invalid_backup_data");
+
+        (await GetTableRowCountsAsync()).Should().BeEquivalentTo(preCounts);
+    }
+
+    [Fact]
+    public async Task Import_NonArrayCustomersPayload_Returns400AndLeavesDatabaseUntouched()
+    {
+        using var client = CreateClientForUser(_userId, _roleId, hasSettingsManage: true, _branchAId, isOwner: true);
+        var preCounts = await GetTableRowCountsAsync();
+
+        var exportResponse = await client.PostAsync("/api/tenant/export", null);
+        exportResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var backup = await exportResponse.Content.ReadFromJsonAsync<TenantBackupDto>();
+
+        var backupNode = System.Text.Json.JsonSerializer.SerializeToNode(backup!)!.AsObject();
+        backupNode["customers"] = "not-an-array";
+
+        var importRequest = new HttpRequestMessage(HttpMethod.Post, "/api/tenant/import")
+        {
+            Content = JsonContent.Create(backupNode)
+        };
+        importRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+
+        var importResponse = await client.SendAsync(importRequest);
+        importResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        (await GetTableRowCountsAsync()).Should().BeEquivalentTo(preCounts);
+    }
 }
