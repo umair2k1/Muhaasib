@@ -216,6 +216,27 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             ))
             .ToArrayAsync(ct);
 
+        var customerAccountPayments = await _db.Set<CustomerAccountPayment>().IgnoreQueryFilters()
+            .Where(cap => cap.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(cap => new BackupCustomerAccountPaymentDto(
+                cap.Id, cap.TenantId, cap.CustomerId, cap.BranchId, cap.Amount, cap.PaymentMode,
+                cap.PaymentDate, cap.Reference, cap.Notes, cap.ReceivedBy, cap.CreatedAt,
+                cap.DeviceId, cap.OperationId, cap.IdempotencyKey
+            ))
+            .ToArrayAsync(ct);
+
+        var customerPaymentAllocations = await _db.Set<CustomerPaymentAllocation>().IgnoreQueryFilters()
+            .Where(cpa => cpa.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(cpa => new BackupCustomerPaymentAllocationDto(
+                cpa.Id, cpa.TenantId, cpa.CustomerId, cpa.CustomerAccountPaymentId, cpa.SaleId,
+                cpa.SourceBranchId, cpa.TargetBranchId, cpa.AllocationBatchId, cpa.Amount,
+                cpa.AllocationType, cpa.AllocationDate, cpa.AllocatedBy, cpa.Notes, cpa.CreatedAt,
+                cpa.DeviceId, cpa.OperationId, cpa.IdempotencyKey
+            ))
+            .ToArrayAsync(ct);
+
         var customers = await _db.Set<Customer>().IgnoreQueryFilters()
             .Where(c => c.TenantId == tenantId)
             .AsNoTracking()
@@ -498,7 +519,9 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             stockCountSessions.Cast<object>().ToArray(),
             stockCountLines.Cast<object>().ToArray(),
             pendingStockDiscrepancies.Cast<object>().ToArray(),
-            productVariants.Cast<object>().ToArray()
+            productVariants.Cast<object>().ToArray(),
+            customerAccountPayments.Cast<object>().ToArray(),
+            customerPaymentAllocations.Cast<object>().ToArray()
         );
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions

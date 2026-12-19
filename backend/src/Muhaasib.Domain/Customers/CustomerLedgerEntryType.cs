@@ -4,6 +4,7 @@ public static class CustomerLedgerEntryType
 {
     public const string Invoice = "Invoice";
     public const string Payment = "Payment";
+    public const string PaymentAllocation = "PaymentAllocation";
     public const string InvoiceVoid = "InvoiceVoid";
     public const string Refund = "Refund";
     public const string OpeningBalance = "OpeningBalance";
@@ -12,6 +13,7 @@ public static class CustomerLedgerEntryType
     {
         Invoice,
         Payment,
+        PaymentAllocation,
         InvoiceVoid,
         Refund,
         OpeningBalance

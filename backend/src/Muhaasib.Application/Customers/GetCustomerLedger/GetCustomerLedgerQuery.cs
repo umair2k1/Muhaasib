@@ -17,4 +17,6 @@ public record CustomerLedgerEntryDto(
     Guid? BranchId,
     string? BranchName,
     DateOnly EntryDate,
-    string? RefId);
+    string? RefId,
+    Guid? SaleId = null,
+    DateTimeOffset? CreatedAt = null);

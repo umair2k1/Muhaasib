@@ -259,6 +259,43 @@ public record BackupCustomerPaymentDto(
     string? IdempotencyKey = null
 );
 
+public record BackupCustomerAccountPaymentDto(
+    Guid Id,
+    Guid TenantId,
+    Guid CustomerId,
+    Guid BranchId,
+    decimal Amount,
+    string PaymentMode,
+    DateOnly PaymentDate,
+    string? Reference,
+    string? Notes,
+    Guid ReceivedBy,
+    DateTimeOffset CreatedAt,
+    string? DeviceId = null,
+    string? OperationId = null,
+    string? IdempotencyKey = null
+);
+
+public record BackupCustomerPaymentAllocationDto(
+    Guid Id,
+    Guid TenantId,
+    Guid CustomerId,
+    Guid CustomerAccountPaymentId,
+    Guid SaleId,
+    Guid SourceBranchId,
+    Guid TargetBranchId,
+    Guid AllocationBatchId,
+    decimal Amount,
+    string AllocationType,
+    DateOnly AllocationDate,
+    Guid AllocatedBy,
+    string? Notes,
+    DateTimeOffset CreatedAt,
+    string? DeviceId = null,
+    string? OperationId = null,
+    string? IdempotencyKey = null
+);
+
 public record BackupCustomerDto(
     Guid Id,
     Guid TenantId,
