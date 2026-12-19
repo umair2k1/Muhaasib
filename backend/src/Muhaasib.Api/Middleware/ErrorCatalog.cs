@@ -170,6 +170,23 @@ public static class ErrorCatalog
         ["invalid_customer_label"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_customer_labels"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_customer_search"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_customer_id"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_payment_amount"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_payment_mode"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_payment_reference"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_payment_notes"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_allocation_amount"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_allocation_type"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_allocation_batch"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_allocation_notes"] = HttpStatusCode.UnprocessableEntity,
+        ["allocation_lines_required"] = HttpStatusCode.UnprocessableEntity,
+        ["duplicate_allocation_sale"] = HttpStatusCode.UnprocessableEntity,
+        ["allocation_mode_conflict"] = HttpStatusCode.UnprocessableEntity,
+        ["allocation_exceeds_unallocated_balance"] = HttpStatusCode.UnprocessableEntity,
+        ["allocation_customer_mismatch"] = HttpStatusCode.UnprocessableEntity,
+        ["allocation_requires_tax_invoice"] = HttpStatusCode.UnprocessableEntity,
+        ["payment_not_found"] = HttpStatusCode.NotFound,
+        ["branch_not_found"] = HttpStatusCode.NotFound,
     };
 
     public static HttpStatusCode StatusFor(string code)

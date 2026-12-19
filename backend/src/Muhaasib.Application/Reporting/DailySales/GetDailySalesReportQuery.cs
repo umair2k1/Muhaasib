@@ -238,31 +238,55 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
 
         var paymentsToday = await paymentsQuery.ToListAsync(ct);
 
-        decimal cash = 0m, upi = 0m, debitCard = 0m, creditCard = 0m, other = 0m;
-        foreach (var p in paymentsToday)
+        // Account-level payments received on this Date count toward daily collections once
+        // (subsequent allocations only create CustomerPaymentAllocation rows, never duplicate receipts).
+        var accountPaymentsQuery = _db.Set<Muhaasib.Domain.Customers.CustomerAccountPayment>()
+            .AsNoTracking()
+            .Where(ap => ap.PaymentDate == request.Date)
+            .Select(ap => new { ap.BranchId, ap.Amount, ap.PaymentMode });
+
+        if (request.BranchIds != null && request.BranchIds.Length > 0)
         {
-            var mode = p.PaymentMode.Trim();
+            accountPaymentsQuery = accountPaymentsQuery.Where(x => request.BranchIds.Contains(x.BranchId));
+        }
+
+        var accountPaymentsToday = await accountPaymentsQuery.ToListAsync(ct);
+
+        decimal cash = 0m, upi = 0m, debitCard = 0m, creditCard = 0m, other = 0m;
+        void AccumulatePaymentMode(string paymentMode, decimal amount)
+        {
+            var mode = paymentMode.Trim();
             if (string.Equals(mode, PaymentMode.Cash, StringComparison.OrdinalIgnoreCase))
             {
-                cash += p.Amount;
+                cash += amount;
             }
             else if (string.Equals(mode, PaymentMode.UPI, StringComparison.OrdinalIgnoreCase))
             {
-                upi += p.Amount;
+                upi += amount;
             }
             else if (string.Equals(mode, PaymentMode.DebitCard, StringComparison.OrdinalIgnoreCase))
             {
-                debitCard += p.Amount;
+                debitCard += amount;
             }
             else if (string.Equals(mode, PaymentMode.CreditCard, StringComparison.OrdinalIgnoreCase))
             {
-                creditCard += p.Amount;
+                creditCard += amount;
             }
             else
             {
                 // Legacy Card, Credit, etc. bucket into Other
-                other += p.Amount;
+                other += amount;
             }
+        }
+
+        foreach (var p in paymentsToday)
+        {
+            AccumulatePaymentMode(p.PaymentMode, p.Amount);
+        }
+
+        foreach (var ap in accountPaymentsToday)
+        {
+            AccumulatePaymentMode(ap.PaymentMode, ap.Amount);
         }
 
         decimal totalPayments = cash + upi + debitCard + creditCard + other;

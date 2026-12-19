@@ -78,6 +78,8 @@ public static class QueryFilters
         ApplyFilter<WarrantyRegistration>(modelBuilder, scopeAccess, (wr, s) => wr.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(wr.BranchId)));
         ApplyFilter<Customer>(modelBuilder, scopeAccess, (c, s) => c.TenantId == s.TenantId);
         ApplyFilter<CustomerLedgerEntry>(modelBuilder, scopeAccess, (cle, s) => cle.TenantId == s.TenantId && (cle.BranchId == null || s.AllBranches || s.BranchIds.Contains(cle.BranchId.Value)));
+        ApplyFilter<CustomerAccountPayment>(modelBuilder, scopeAccess, (cap, s) => cap.TenantId == s.TenantId);
+        ApplyFilter<CustomerPaymentAllocation>(modelBuilder, scopeAccess, (cpa, s) => cpa.TenantId == s.TenantId);
         ApplyFilter<CustomerPayment>(modelBuilder, scopeAccess, (cp, s) => cp.TenantId == s.TenantId);
         ApplyFilter<SupplierTransaction>(modelBuilder, scopeAccess, (st, s) => st.TenantId == s.TenantId && (st.BranchId == null || s.AllBranches || s.BranchIds.Contains(st.BranchId.Value)));
         ApplyFilter<SupplierLedgerEntry>(modelBuilder, scopeAccess, (sle, s) => sle.TenantId == s.TenantId && (sle.BranchId == null || s.AllBranches || s.BranchIds.Contains(sle.BranchId.Value)));

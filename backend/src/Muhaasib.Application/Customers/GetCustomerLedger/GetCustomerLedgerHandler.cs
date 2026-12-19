@@ -57,7 +57,9 @@ public class GetCustomerLedgerHandler : IRequestHandler<GetCustomerLedgerQuery, 
                         e.BranchId,
                         b != null ? b.Name : null,
                         e.EntryDate,
-                        e.RefId);
+                        e.RefId,
+                        e.SaleId,
+                        e.CreatedAt);
 
         var items = await query
             .Skip((page - 1) * pageSize)

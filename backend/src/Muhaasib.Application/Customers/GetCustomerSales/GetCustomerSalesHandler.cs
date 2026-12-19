@@ -37,6 +37,19 @@ public class GetCustomerSalesHandler : IRequestHandler<GetCustomerSalesQuery, Pa
             .AsNoTracking()
             .Where(s => s.CustomerId == request.CustomerId);
 
+        if (request.BranchId.HasValue)
+        {
+            query = query.Where(s => s.BranchId == request.BranchId.Value);
+        }
+
+        if (request.UnpaidOnly)
+        {
+            query = query.Where(s =>
+                s.Status == SaleStatus.Active
+                && s.InvoiceType == InvoiceType.TaxInvoice
+                && (s.GrandTotal - s.AmountPaid - s.ExchangeCreditApplied) > 0m);
+        }
+
         var totalCount = await query.CountAsync(ct);
 
         var items = await query
@@ -51,7 +64,7 @@ public class GetCustomerSalesHandler : IRequestHandler<GetCustomerSalesQuery, Pa
                 s.CustomerName ?? "",
                 s.GrandTotal,
                 s.AmountPaid,
-                s.GrandTotal - s.AmountPaid,
+                Math.Max(0m, s.GrandTotal - s.AmountPaid - s.ExchangeCreditApplied),
                 s.Status,
                 s.InvoiceType,
                 s.PaymentMode,
