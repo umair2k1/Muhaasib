@@ -1,11 +1,16 @@
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using Muhaasib.Api.Middleware;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Platform;
 using Muhaasib.Application.Sales.Checkout;
+using Muhaasib.Domain.Approvals;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.Exceptions;
+using Muhaasib.Domain.Sales;
 using Muhaasib.Domain.Tenancy;
 using Muhaasib.Infrastructure.Customers;
 using Muhaasib.Infrastructure.Persistence;
@@ -82,6 +87,9 @@ public class CreditLimitCheckerTests : IAsyncLifetime
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = @"
+            DELETE FROM sales WHERE tenant_id = @t;
+            DELETE FROM approval_requests WHERE tenant_id = @t;
+            DELETE FROM users WHERE tenant_id = @t;
             DELETE FROM customer_ledger_entries WHERE tenant_id = @t;
             DELETE FROM customers WHERE tenant_id = @t;
             DELETE FROM branches WHERE tenant_id = @t;
@@ -237,6 +245,111 @@ public class CreditLimitCheckerTests : IAsyncLifetime
             audit.action.Should().Be("sales.credit_limit_overridden");
             audit.entityId.Should().Be(_customerLimitedId.ToString());
         }
+    }
+
+    [Fact]
+    public async Task CrossBranchApprovalReuse_UnderRestrictedRls_UniqueViolationMapsTo409Conflict()
+    {
+        var requesterId = Guid.NewGuid();
+        var approverId = Guid.NewGuid();
+        var approvalId = Guid.NewGuid();
+
+        // Seed a branchless approved CreditLimitBreach request already attached to a Sale in Branch A
+        await using (var conn = new NpgsqlConnection(_fixture.OwnerConnectionString))
+        {
+            await conn.OpenAsync();
+            await using var cmd = new NpgsqlCommand(@"
+                INSERT INTO users (id, tenant_id, email, password_hash, display_name, is_active, token_version, created_at)
+                VALUES
+                    (@req, @tid, @reqEmail, 'hash', 'Worker Req', true, 1, now()),
+                    (@app, @tid, @appEmail, 'hash', 'Owner App', true, 1, now());
+                INSERT INTO approval_requests (
+                    id, tenant_id, branch_id, operation_type, entity_type, entity_id,
+                    requester_user_id, requester_device_id, requested_at, requested_value, baseline_value,
+                    decision, approver_user_id, approver_device_id, decided_at
+                ) VALUES (
+                    @aid, @tid, NULL, @op, 'Customer', @cid,
+                    @req, 'dev-req', now(), 15000, 10000,
+                    'Approved', @app, 'dev-app', now()
+                );
+                INSERT INTO sales (
+                    id, tenant_id, branch_id, invoice_number, invoice_type, sale_date,
+                    customer_id, total_taxable, total_cgst, total_sgst, grand_total, discount, amount_paid,
+                    status, created_by, created_at, credit_limit_approval_request_id
+                ) VALUES (
+                    @sid, @tid, @ba, 'CA-RLS-1', 'TaxInvoice', now(),
+                    @cust, 100, 9, 9, 118, 0, 0,
+                    'Active', @req, now(), @aid
+                );", conn);
+            cmd.Parameters.AddWithValue("reqEmail", $"req-{requesterId:N}@test.local");
+            cmd.Parameters.AddWithValue("appEmail", $"app-{approverId:N}@test.local");
+            cmd.Parameters.AddWithValue("aid", approvalId);
+            cmd.Parameters.AddWithValue("tid", _tenantId);
+            cmd.Parameters.AddWithValue("op", ApprovalOperationTypes.CreditLimitBreach);
+            cmd.Parameters.AddWithValue("cid", _customerLimitedId.ToString());
+            cmd.Parameters.AddWithValue("cust", _customerLimitedId);
+            cmd.Parameters.AddWithValue("req", requesterId);
+            cmd.Parameters.AddWithValue("app", approverId);
+            cmd.Parameters.AddWithValue("sid", Guid.NewGuid());
+            cmd.Parameters.AddWithValue("ba", _branchAId);
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        // Open storeos_app restricted strictly to Branch B (AllBranches = false)
+        var restrictedScope = new TestAccessScope
+        {
+            TenantId = _tenantId,
+            UserId = requesterId,
+            BranchIds = new HashSet<Guid> { _branchBId }
+        };
+        var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.AppConnectionString)
+            .AddInterceptors(new RlsSessionInterceptor(restrictedScope))
+            .Options;
+
+        await using var db = new MuhaasibDbContext(options, restrictedScope);
+        await db.Database.BeginTransactionAsync();
+
+        var ledgerService = new CustomerLedgerService(db, restrictedScope);
+        var checker = new CreditLimitChecker(db, ledgerService, restrictedScope, new SpyAuditWriter());
+
+        // Pre-check misses the Branch A sale because PostgreSQL RLS hides it from Branch B-only storeos_app
+        var check = await checker.CheckAsync(_customerLimitedId, 3000m, approvalId, CancellationToken.None);
+        check.ApprovalRequestId.Should().Be(approvalId);
+
+        // Saving a Branch B sale reusing the same approval hits the tenant-global unique index
+        var saleB = Sale.CreateTaxInvoice(
+            _tenantId, _branchBId, "CB-RLS-2", DateTimeOffset.UtcNow,
+            _customerLimitedId, "Limited Customer", null,
+            100m, 9m, 9m, 118m, 0m, 0m,
+            null, null, null, requesterId, DateTimeOffset.UtcNow);
+        saleB.AttachCreditLimitApproval(approvalId);
+        db.Sales.Add(saleB);
+
+        var act = () => db.SaveChangesAsync(CancellationToken.None);
+        var dbEx = (await act.Should().ThrowAsync<DbUpdateException>()).Which;
+        dbEx.InnerException.Should().BeOfType<PostgresException>()
+            .Which.ConstraintName.Should().Be("ix_sales_tenant_credit_limit_approval");
+
+        // ExceptionHandlingMiddleware maps the named unique violation to 409 credit_limit_approval_already_used
+        var httpContext = new DefaultHttpContext();
+        var bodyStream = new MemoryStream();
+        httpContext.Response.Body = bodyStream;
+        var correlation = new TestCorrelationAccessor();
+        var middleware = new ExceptionHandlingMiddleware(_ => throw dbEx, NullLogger<ExceptionHandlingMiddleware>.Instance);
+
+        await middleware.InvokeAsync(httpContext, correlation);
+
+        httpContext.Response.StatusCode.Should().Be(StatusCodes.Status409Conflict);
+        bodyStream.Position = 0;
+        using var reader = new StreamReader(bodyStream);
+        var json = await reader.ReadToEndAsync();
+        json.Should().Contain("credit_limit_approval_already_used");
+    }
+
+    private sealed class TestCorrelationAccessor : ICorrelationContextAccessor
+    {
+        public string CorrelationId { get; set; } = "test-corr-id";
     }
 
     [Fact]

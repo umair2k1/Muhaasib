@@ -1,8 +1,10 @@
 using System.Net;
 using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Exceptions;
+using Npgsql;
 using Serilog.Context;
 
 namespace Muhaasib.Api.Middleware;
@@ -52,6 +54,22 @@ public class ExceptionHandlingMiddleware
             }
             await WriteProblemAsync(context, correlation.CorrelationId,
                 status, dex.Code, dex.Message, null);
+        }
+        catch (DbUpdateException dbEx) when (
+            dbEx.InnerException is PostgresException pgEx
+            && pgEx.SqlState == PostgresErrorCodes.UniqueViolation
+            && pgEx.ConstraintName == "ix_sales_tenant_credit_limit_approval")
+        {
+            const string code = "credit_limit_approval_already_used";
+            var status = ErrorCatalog.StatusFor(code);
+            context.Items["ErrorCode"] = code;
+            using (LogContext.PushProperty("ErrorCode", code))
+            using (LogContext.PushProperty("StatusCode", (int)status))
+            {
+                _logger.LogWarning(dbEx, "Credit-limit approval reuse rejected by unique index: {Constraint}", pgEx.ConstraintName);
+            }
+            await WriteProblemAsync(context, correlation.CorrelationId,
+                status, code, "This credit-limit approval request has already been used on a completed sale.", null);
         }
         catch (Exception ex)
         {
