@@ -15,4 +15,6 @@ public record CustomerDetailDto(
     decimal CurrentCreditBalance,
     DateTimeOffset CreatedAt,
     string? Address = null,
-    IReadOnlyList<string>? Labels = null);
+    IReadOnlyList<string>? Labels = null,
+    string? CreditLimitBreachMode = null,
+    string EffectiveCreditLimitBreachMode = Muhaasib.Domain.Customers.CreditLimitBreachMode.Default);

@@ -87,7 +87,10 @@ public class CustomersController : ControllerBase
         [FromBody] SetCustomerCreditLimitRequest request,
         CancellationToken ct)
     {
-        await _mediator.Send(new SetCustomerCreditLimitCommand(id, request.CreditLimit), ct);
+        await _mediator.Send(new SetCustomerCreditLimitCommand(
+            id,
+            request.CreditLimit,
+            request.CreditLimitBreachMode), ct);
         return NoContent();
     }
 
@@ -269,7 +272,16 @@ public record UpdateCustomerProfileRequest(
     string? Gstin = null,
     string? Address = null,
     IReadOnlyList<string>? Labels = null);
-public record SetCustomerCreditLimitRequest(decimal? CreditLimit);
+/// <summary>
+/// Request body for configuring a customer's credit limit and optional breach mode override.
+/// For <paramref name="CreditLimit"/>: <c>null</c> means unlimited credit.
+/// For <paramref name="CreditLimitBreachMode"/>: <c>null</c>/omitted preserves the existing override;
+/// an empty or whitespace string clears the override so the customer inherits the global default;
+/// otherwise must be <c>WARN_ONLY</c>, <c>REQUIRE_OWNER_APPROVAL</c>, or <c>HARD_BLOCK</c>.
+/// </summary>
+public record SetCustomerCreditLimitRequest(
+    decimal? CreditLimit,
+    string? CreditLimitBreachMode = null);
 
 public record RecordCustomerAccountPaymentRequest(
     decimal Amount,

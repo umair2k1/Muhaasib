@@ -107,9 +107,11 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
             throw new DomainValidationException("payment_exceeds_balance", "Payment amount cannot exceed grand total of 0.");
         }
         var newCreditAmount = Math.Max(0, grandTotal - requestedPaid);
+        var creditLimitCheck = CreditLimitCheckResult.None;
         if (customerId is not null && request.InvoiceType == InvoiceType.TaxInvoice)
         {
-            await _creditLimitChecker.CheckAsync(customerId.Value, newCreditAmount, ct);
+            creditLimitCheck = await _creditLimitChecker.CheckAsync(
+                customerId.Value, newCreditAmount, request.CreditLimitApprovalRequestId, ct);
         }
 
         var branch = await LocationTypeResolver.EnsurePosCheckoutAllowedAsync(_db, _scope.TenantId, branchId, ct);
@@ -211,6 +213,11 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         if (belowMspApprovalId.HasValue || excessDiscountApprovalId.HasValue)
         {
             sale.AttachPricingApprovals(belowMspApprovalId, excessDiscountApprovalId);
+        }
+
+        if (creditLimitCheck.ApprovalRequestId.HasValue)
+        {
+            sale.AttachCreditLimitApproval(creditLimitCheck.ApprovalRequestId.Value);
         }
 
         await _db.Set<Sale>().AddAsync(sale, ct);
@@ -395,6 +402,8 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         }
 
         // Step 10: Audit log
+        await _creditLimitChecker.RecordAuditAsync(branchId, sale.Id, invoiceNumber, creditLimitCheck, ct);
+
         await _audit.WriteAsync(
             branchId,
             "sale.checkout",
@@ -407,6 +416,8 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
                 totalPaid,
                 request.InvoiceType,
                 offlineDuplicateOverrideApprovalId,
+                creditLimitBreachMode = creditLimitCheck.EffectiveMode,
+                creditLimitApprovalRequestId = creditLimitCheck.ApprovalRequestId,
                 pendingStockDiscrepancyCount = createdDiscrepancies.Count
             },
             ct);
@@ -421,6 +432,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
             Math.Max(0, grandTotal - totalPaid),
             saleDate,
             HasStockDiscrepancies: createdDiscrepancies.Count > 0,
-            PendingStockDiscrepancies: createdDiscrepancies);
+            PendingStockDiscrepancies: createdDiscrepancies,
+            CreditLimitWarning: creditLimitCheck.Warning);
     }
 }

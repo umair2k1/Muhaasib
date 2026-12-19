@@ -5703,6 +5703,56 @@
         }
       }
     },
+    "/api/settings/credit-limit-policy": {
+      "get": {
+        "tags": [
+          "Settings"
+        ],
+        "operationId": "Settings_GetCreditLimitPolicy",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditLimitPolicyDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Settings"
+        ],
+        "operationId": "Settings_SetCreditLimitPolicy",
+        "requestBody": {
+          "x-name": "request",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetCreditLimitPolicyRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditLimitPolicyDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/settings/{key}": {
       "get": {
         "tags": [
@@ -7941,6 +7991,13 @@
             "items": {
               "type": "string"
             }
+          },
+          "creditLimitBreachMode": {
+            "type": "string",
+            "nullable": true
+          },
+          "effectiveCreditLimitBreachMode": {
+            "type": "string"
           }
         }
       },
@@ -7980,6 +8037,10 @@
             "type": "number",
             "format": "decimal",
             "nullable": true
+          },
+          "creditLimitBreachMode": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -8007,6 +8068,13 @@
           },
           "isOverLimit": {
             "type": "boolean"
+          },
+          "creditLimitBreachMode": {
+            "type": "string",
+            "nullable": true
+          },
+          "effectiveCreditLimitBreachMode": {
+            "type": "string"
           }
         }
       },
@@ -8205,6 +8273,13 @@
             "items": {
               "$ref": "#/components/schemas/CustomerBranchBalanceDto"
             }
+          },
+          "creditLimitBreachMode": {
+            "type": "string",
+            "nullable": true
+          },
+          "effectiveCreditLimitBreachMode": {
+            "type": "string"
           }
         }
       },
@@ -10659,6 +10734,14 @@
             "items": {
               "$ref": "#/components/schemas/CheckoutStockDiscrepancyDto"
             }
+          },
+          "creditLimitWarning": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CreditLimitWarningDto"
+              }
+            ]
           }
         }
       },
@@ -10697,6 +10780,41 @@
           },
           "isOfflineSync": {
             "type": "boolean"
+          }
+        }
+      },
+      "CreditLimitWarningDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "breachMode": {
+            "type": "string"
+          },
+          "creditLimit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "existingBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "newCreditAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "projectedBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "deviation": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "alreadyOverLimit": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
           }
         }
       },
@@ -10742,6 +10860,11 @@
             "nullable": true
           },
           "excessDiscountApprovalRequestId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "creditLimitApprovalRequestId": {
             "type": "string",
             "format": "guid",
             "nullable": true
@@ -10893,6 +11016,14 @@
           "balance": {
             "type": "number",
             "format": "decimal"
+          },
+          "creditLimitWarning": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CreditLimitWarningDto"
+              }
+            ]
           }
         }
       },
@@ -10906,6 +11037,11 @@
             "items": {
               "$ref": "#/components/schemas/CheckoutPayment"
             }
+          },
+          "creditLimitApprovalRequestId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
           }
         }
       },
@@ -12022,6 +12158,14 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "creditLimitWarning": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CreditLimitWarningDto"
+              }
+            ]
           }
         }
       },
@@ -12093,6 +12237,11 @@
             "nullable": true
           },
           "excessDiscountApprovalRequestId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "creditLimitApprovalRequestId": {
             "type": "string",
             "format": "guid",
             "nullable": true
@@ -12224,6 +12373,30 @@
             "type": "string"
           },
           "invoicePdfPath": {
+            "type": "string"
+          }
+        }
+      },
+      "CreditLimitPolicyDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "defaultBreachMode": {
+            "type": "string"
+          },
+          "allowedModes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SetCreditLimitPolicyRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "defaultBreachMode": {
             "type": "string"
           }
         }

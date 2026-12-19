@@ -38,6 +38,7 @@ public class Sale
     public string? OperationId { get; private set; }
     public Guid? BelowMspApprovalRequestId { get; private set; }
     public Guid? ExcessDiscountApprovalRequestId { get; private set; }
+    public Guid? CreditLimitApprovalRequestId { get; private set; }
 
     public IReadOnlyList<SaleItem> Items => _items.AsReadOnly();
 
@@ -156,6 +157,11 @@ public class Sale
     {
         BelowMspApprovalRequestId = belowMspApprovalRequestId;
         ExcessDiscountApprovalRequestId = excessDiscountApprovalRequestId;
+    }
+
+    public void AttachCreditLimitApproval(Guid? creditLimitApprovalRequestId)
+    {
+        CreditLimitApprovalRequestId = creditLimitApprovalRequestId;
     }
 
     public static Sale CreateTaxInvoice(

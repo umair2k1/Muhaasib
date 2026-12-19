@@ -36,6 +36,8 @@ public class GetCustomerByIdHandler : IRequestHandler<GetCustomerByIdQuery, Cust
         }
 
         var balance = await _ledgerService.GetConsolidatedBalanceAsync(customer.Id, ct);
+        var globalDefault = await CreditLimitPolicySupport.LoadDefaultModeAsync(_db, _scope.TenantId, ct);
+        var effectiveMode = CreditLimitBreachMode.ResolveEffective(customer.CreditLimitBreachMode, globalDefault);
 
         return new CustomerDetailDto(
             customer.Id,
@@ -47,6 +49,8 @@ public class GetCustomerByIdHandler : IRequestHandler<GetCustomerByIdQuery, Cust
             balance,
             customer.CreatedAt,
             customer.Address,
-            customer.Labels.ToArray());
+            customer.Labels.ToArray(),
+            customer.CreditLimitBreachMode,
+            effectiveMode);
     }
 }

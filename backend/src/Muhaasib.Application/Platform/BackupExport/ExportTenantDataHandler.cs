@@ -179,7 +179,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 s.CustomerId, s.CustomerName, s.CustomerGstin, s.TotalTaxable, s.TotalCgst,
                 s.TotalSgst, s.GrandTotal, s.Discount, s.AmountPaid, s.Status, s.PaymentMode,
                 s.GiftDetailsJson, s.Description, s.Irn, s.IrnAckNo, s.IrnQrData, s.CreatedBy,
-                s.CreatedAt, s.ConvertedFromEstimateId, s.LinkedTaxInvoiceId, s.DeviceId, s.OperationId
+                s.CreatedAt, s.ConvertedFromEstimateId, s.LinkedTaxInvoiceId, s.DeviceId, s.OperationId,
+                s.CreditLimitApprovalRequestId
             ))
             .ToArrayAsync(ct);
 
@@ -252,7 +253,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .AsNoTracking()
             .Select(c => new BackupCustomerDto(
                 c.Id, c.TenantId, c.Name, c.Phone, c.Gstin, c.TotalPurchases, c.CreditLimit, c.CreatedAt,
-                c.Address, c.Labels.ToArray()
+                c.Address, c.Labels.ToArray(), c.CreditLimitBreachMode
             ))
             .ToArrayAsync(ct);
 

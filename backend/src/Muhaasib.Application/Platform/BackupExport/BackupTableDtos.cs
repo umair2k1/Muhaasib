@@ -192,7 +192,8 @@ public record BackupSaleDto(
     Guid? ConvertedFromEstimateId,
     Guid? LinkedTaxInvoiceId,
     string? DeviceId = null,
-    string? OperationId = null
+    string? OperationId = null,
+    Guid? CreditLimitApprovalRequestId = null
 );
 
 public record BackupSaleItemDto(
@@ -322,7 +323,8 @@ public record BackupCustomerDto(
     decimal? CreditLimit,
     DateTimeOffset CreatedAt,
     string? Address = null,
-    IReadOnlyList<string>? Labels = null
+    IReadOnlyList<string>? Labels = null,
+    string? CreditLimitBreachMode = null
 );
 
 public record BackupCustomerLedgerEntryDto(

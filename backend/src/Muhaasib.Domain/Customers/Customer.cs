@@ -17,6 +17,7 @@ public class Customer
     public List<string> Labels { get; private set; } = new();
     public decimal TotalPurchases { get; private set; }
     public decimal? CreditLimit { get; private set; }
+    public string? CreditLimitBreachMode { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public string? DesktopId { get; private set; }
 
@@ -29,7 +30,8 @@ public class Customer
         string? gstin,
         DateTimeOffset? createdAt = null,
         string? address = null,
-        IEnumerable<string>? labels = null)
+        IEnumerable<string>? labels = null,
+        string? creditLimitBreachMode = null)
     {
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Customer name is required.", nameof(name));
         return new Customer
@@ -41,6 +43,7 @@ public class Customer
             Gstin = gstin,
             Address = NormalizeAddress(address),
             Labels = NormalizeLabels(labels),
+            CreditLimitBreachMode = Customers.CreditLimitBreachMode.NormalizeOptional(creditLimitBreachMode),
             CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow()
         };
     }
@@ -50,7 +53,8 @@ public class Customer
         decimal totalPurchases, decimal? creditLimit, DateTimeOffset createdAt,
         string? desktopId = null,
         string? address = null,
-        IEnumerable<string>? labels = null)
+        IEnumerable<string>? labels = null,
+        string? creditLimitBreachMode = null)
     {
         return new Customer
         {
@@ -63,6 +67,7 @@ public class Customer
             Labels = NormalizeLabels(labels),
             TotalPurchases = totalPurchases,
             CreditLimit = creditLimit,
+            CreditLimitBreachMode = Customers.CreditLimitBreachMode.NormalizeOptional(creditLimitBreachMode),
             CreatedAt = createdAt,
             DesktopId = desktopId
         };
@@ -162,6 +167,11 @@ public class Customer
         if (limit is not null && limit < 0)
             throw new DomainValidationException("invalid_credit_limit", "Credit limit cannot be negative.");
         CreditLimit = limit;
+    }
+
+    public void SetCreditLimitBreachMode(string? mode)
+    {
+        CreditLimitBreachMode = Customers.CreditLimitBreachMode.NormalizeOptional(mode);
     }
 
     public void Anonymize()

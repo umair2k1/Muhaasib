@@ -103,6 +103,7 @@ public class CreditLimitCheckerTests : IAsyncLifetime
 
         public bool HasBranchAccess(Guid branchId) => BranchIds.Contains(branchId);
         public bool HasPermission(string permissionCode) => Permissions.Contains(permissionCode);
+        public bool IsOwner { get; init; }
         public void UseAnonymousTenant(Guid tenantId) { }
         public void UseSystemContext(Guid tenantId) { }
     }
@@ -119,7 +120,7 @@ public class CreditLimitCheckerTests : IAsyncLifetime
     }
 
     private async Task<(MuhaasibDbContext db, CreditLimitChecker checker, SpyAuditWriter auditWriter)> CreateCheckerAsync(
-        Guid branchId, bool hasOverridePermission = false)
+        Guid branchId, bool hasOverridePermission = false, bool isOwner = false)
     {
         var permissions = hasOverridePermission
             ? new HashSet<string> { "sales:credit:override" }
@@ -129,7 +130,8 @@ public class CreditLimitCheckerTests : IAsyncLifetime
         {
             TenantId = _tenantId,
             BranchIds = new HashSet<Guid> { branchId },
-            Permissions = permissions
+            Permissions = permissions,
+            IsOwner = isOwner
         };
 
         var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
@@ -190,7 +192,7 @@ public class CreditLimitCheckerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task CheckAsync_WhenProjectedBalanceExceedsCreditLimit_WithoutOverridePermission_ThrowsCreditLimitExceeded()
+    public async Task CheckAsync_WhenProjectedBalanceExceedsCreditLimit_DefaultModeRequiresOwnerApproval()
     {
         // Limit: 10000, Existing: 8000. New credit: 3000 -> Projected: 11000 > 10000
         var (db, checker, _) = await CreateCheckerAsync(_branchAId, hasOverridePermission: false);
@@ -198,21 +200,38 @@ public class CreditLimitCheckerTests : IAsyncLifetime
         {
             var act = () => checker.CheckAsync(_customerLimitedId, 3000m, CancellationToken.None);
             var ex = await act.Should().ThrowAsync<DomainValidationException>();
-            ex.Which.Code.Should().Be("credit_limit_exceeded");
+            ex.Which.Code.Should().Be("credit_limit_approval_required");
+            ex.Which.Message.Should().Contain("REQUIRE_OWNER_APPROVAL");
             ex.Which.Message.Should().Contain("exceeding their credit limit of 10000.00");
         }
     }
 
     [Fact]
-    public async Task CheckAsync_WhenProjectedBalanceExceedsCreditLimit_WithOverridePermission_PassesAndAudits()
+    public async Task CheckAsync_WhenProjectedBalanceExceedsCreditLimit_NonOwnerWithOverridePermissionStillRequiresOwnerApproval()
     {
-        // Limit: 10000, Existing: 8000. New credit: 3000 -> Projected: 11000 > 10000
-        var (db, checker, auditWriter) = await CreateCheckerAsync(_branchAId, hasOverridePermission: true);
+        // Non-owner worker with legacy sales:credit:override cannot bypass REQUIRE_OWNER_APPROVAL
+        var (db, checker, _) = await CreateCheckerAsync(_branchAId, hasOverridePermission: true, isOwner: false);
         await using (db)
         {
             var act = () => checker.CheckAsync(_customerLimitedId, 3000m, CancellationToken.None);
-            await act.Should().NotThrowAsync();
+            var ex = await act.Should().ThrowAsync<DomainValidationException>();
+            ex.Which.Code.Should().Be("credit_limit_approval_required");
+        }
+    }
 
+    [Fact]
+    public async Task CheckAsync_WhenProjectedBalanceExceedsCreditLimit_OwnerDirectOverridePassesAndAudits()
+    {
+        // Limit: 10000, Existing: 8000. New credit: 3000 -> Projected: 11000 > 10000
+        var (db, checker, auditWriter) = await CreateCheckerAsync(_branchAId, hasOverridePermission: true, isOwner: true);
+        await using (db)
+        {
+            var result = await checker.CheckAsync(_customerLimitedId, 3000m, CancellationToken.None);
+            result.Breached.Should().BeTrue();
+            result.OwnerDirectOverride.Should().BeTrue();
+            result.Deviation.Should().Be(1000m);
+
+            await checker.RecordAuditAsync(_branchAId, Guid.NewGuid(), "INV-TEST", result, CancellationToken.None);
             auditWriter.WrittenEntries.Should().ContainSingle();
             var audit = auditWriter.WrittenEntries[0];
             audit.action.Should().Be("sales.credit_limit_overridden");
@@ -230,7 +249,7 @@ public class CreditLimitCheckerTests : IAsyncLifetime
         {
             var act = () => checker.CheckAsync(_customerLimitedId, 2500m, CancellationToken.None);
             var ex = await act.Should().ThrowAsync<DomainValidationException>();
-            ex.Which.Code.Should().Be("credit_limit_exceeded");
+            ex.Which.Code.Should().Be("credit_limit_approval_required");
             ex.Which.Message.Should().Contain("10500.00");
         }
     }

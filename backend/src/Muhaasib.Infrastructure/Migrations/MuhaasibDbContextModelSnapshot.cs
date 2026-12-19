@@ -591,6 +591,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("credit_limit");
 
+                    b.Property<string>("CreditLimitBreachMode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("credit_limit_breach_mode");
+
                     b.Property<string>("DesktopId")
                         .HasColumnType("text")
                         .HasColumnName("desktop_id");
@@ -637,6 +642,8 @@ namespace Muhaasib.Infrastructure.Migrations
 
                     b.ToTable("customers", "public", t =>
                         {
+                            t.HasCheckConstraint("ck_customers_credit_limit_breach_mode", "credit_limit_breach_mode IS NULL OR credit_limit_breach_mode IN ('WARN_ONLY', 'REQUIRE_OWNER_APPROVAL', 'HARD_BLOCK')");
+
                             t.HasCheckConstraint("ck_customers_labels_is_array", "jsonb_typeof(labels) = 'array'");
                         });
                 });
@@ -3130,6 +3137,10 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
 
+                    b.Property<Guid?>("CreditLimitApprovalRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("credit_limit_approval_request_id");
+
                     b.Property<string>("CustomerGstin")
                         .HasColumnType("text")
                         .HasColumnName("customer_gstin");
@@ -3254,6 +3265,11 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.HasIndex("ConvertedFromEstimateId");
 
                     b.HasIndex("LinkedTaxInvoiceId");
+
+                    b.HasIndex("TenantId", "CreditLimitApprovalRequestId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_sales_tenant_credit_limit_approval")
+                        .HasFilter("credit_limit_approval_request_id IS NOT NULL AND status <> 'Voided'");
 
                     b.HasIndex("TenantId", "InvoiceNumber")
                         .IsUnique()

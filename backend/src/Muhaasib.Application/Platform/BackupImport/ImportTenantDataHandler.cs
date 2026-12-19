@@ -325,7 +325,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             {
                 customerEntities.Add(Customer.Rehydrate(
                     c.Id, c.TenantId, c.Name, c.Phone, c.Gstin, c.TotalPurchases, c.CreditLimit, c.CreatedAt,
-                    address: c.Address, labels: c.Labels));
+                    address: c.Address, labels: c.Labels, creditLimitBreachMode: c.CreditLimitBreachMode));
             }
             catch (DomainValidationException ex)
             {
@@ -1102,6 +1102,10 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                     s.GiftDetailsJson, s.Description, s.Irn, s.IrnAckNo, s.IrnQrData, s.CreatedBy,
                     s.CreatedAt, s.ConvertedFromEstimateId, linkedTaxInvoiceId: null,
                     deviceId: s.DeviceId, operationId: s.OperationId);
+                if (s.CreditLimitApprovalRequestId.HasValue)
+                {
+                    entity.AttachCreditLimitApproval(s.CreditLimitApprovalRequestId.Value);
+                }
                 saleEntities.Add(entity);
                 if (s.LinkedTaxInvoiceId.HasValue)
                 {

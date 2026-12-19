@@ -139,6 +139,9 @@ public class SaleConfiguration : IEntityTypeConfiguration<Sale>
         builder.Property(s => s.ExcessDiscountApprovalRequestId)
             .HasColumnName("excess_discount_approval_request_id");
 
+        builder.Property(s => s.CreditLimitApprovalRequestId)
+            .HasColumnName("credit_limit_approval_request_id");
+
         builder.HasOne<Sale>()
             .WithMany()
             .HasForeignKey(s => s.ConvertedFromEstimateId)
@@ -162,6 +165,11 @@ public class SaleConfiguration : IEntityTypeConfiguration<Sale>
         builder.HasIndex(s => new { s.TenantId, s.Irn })
             .HasFilter("irn IS NOT NULL")
             .HasDatabaseName("ix_sales_tenant_irn");
+
+        builder.HasIndex(s => new { s.TenantId, s.CreditLimitApprovalRequestId })
+            .IsUnique()
+            .HasFilter("credit_limit_approval_request_id IS NOT NULL AND status <> 'Voided'")
+            .HasDatabaseName("ix_sales_tenant_credit_limit_approval");
 
         builder.HasOne<Branch>()
             .WithMany()

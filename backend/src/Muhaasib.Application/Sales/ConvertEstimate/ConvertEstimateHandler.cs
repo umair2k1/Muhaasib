@@ -87,9 +87,11 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
         // Step 4: credit validation if applicable
         var requestedPaid = request.Payments.Sum(p => p.Amount);
         var newCreditAmount = Math.Max(0, estimate.GrandTotal - requestedPaid);
+        var creditLimitCheck = CreditLimitCheckResult.None;
         if (estimate.CustomerId is not null)
         {
-            await _creditLimitChecker.CheckAsync(estimate.CustomerId.Value, newCreditAmount, ct);
+            creditLimitCheck = await _creditLimitChecker.CheckAsync(
+                estimate.CustomerId.Value, newCreditAmount, request.CreditLimitApprovalRequestId, ct);
         }
 
         // Step 5: reserve new tax invoice number
@@ -113,6 +115,10 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
             estimate.Description, _scope.UserId, now, deviceId, operationId);
 
         newSale.MarkConvertedFrom(estimate.Id);
+        if (creditLimitCheck.ApprovalRequestId.HasValue)
+        {
+            newSale.AttachCreditLimitApproval(creditLimitCheck.ApprovalRequestId.Value);
+        }
         await _db.Set<Sale>().AddAsync(newSale, ct);
 
         var productIds = estimate.Items
@@ -289,9 +295,17 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
         estimate.MarkConvertedToTaxInvoice(newSale.Id);
 
         // Step 11: audit
+        await _creditLimitChecker.RecordAuditAsync(branchId, newSale.Id, invoiceNumber, creditLimitCheck, ct);
+
         await _audit.WriteAsync(
             branchId, "estimate.converted", "Sale", newSale.Id.ToString(),
-            new { EstimateId = estimate.Id, invoiceNumber }, ct);
+            new
+            {
+                EstimateId = estimate.Id,
+                invoiceNumber,
+                creditLimitBreachMode = creditLimitCheck.EffectiveMode,
+                creditLimitApprovalRequestId = creditLimitCheck.ApprovalRequestId
+            }, ct);
 
         await _db.SaveChangesAsync(ct);
 
@@ -299,7 +313,8 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
             newSale.Id, invoiceNumber, estimate.GrandTotal, totalPaid,
             Math.Max(0, estimate.GrandTotal - totalPaid),
             HasStockDiscrepancies: createdDiscrepancies.Count > 0,
-            PendingStockDiscrepancies: createdDiscrepancies);
+            PendingStockDiscrepancies: createdDiscrepancies,
+            CreditLimitWarning: creditLimitCheck.Warning);
     }
 
     private static string[] ParseEstimateSerials(string? imei) =>

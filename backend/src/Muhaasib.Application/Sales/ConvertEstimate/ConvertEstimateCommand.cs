@@ -5,7 +5,8 @@ namespace Muhaasib.Application.Sales.ConvertEstimate;
 
 public record ConvertEstimateCommand(
     Guid EstimateId,
-    IReadOnlyList<Checkout.CheckoutPayment> Payments
+    IReadOnlyList<Checkout.CheckoutPayment> Payments,
+    Guid? CreditLimitApprovalRequestId = null
 ) : IRequest<ConvertEstimateResult>, IRequiresPermission, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => "pos:checkout";
@@ -21,4 +22,5 @@ public record ConvertEstimateResult(
     decimal AmountPaid,
     decimal Balance,
     bool HasStockDiscrepancies = false,
-    IReadOnlyList<Checkout.CheckoutStockDiscrepancyDto>? PendingStockDiscrepancies = null);
+    IReadOnlyList<Checkout.CheckoutStockDiscrepancyDto>? PendingStockDiscrepancies = null,
+    Checkout.CreditLimitWarningDto? CreditLimitWarning = null);

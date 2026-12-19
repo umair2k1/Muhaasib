@@ -18,7 +18,8 @@ public record ExchangeSaleCommand(
     string? RefundSettlementPaymentMode = null,
     string? Description = null,
     Guid? BelowMspApprovalRequestId = null,
-    Guid? ExcessDiscountApprovalRequestId = null
+    Guid? ExcessDiscountApprovalRequestId = null,
+    Guid? CreditLimitApprovalRequestId = null
 ) : IRequest<ExchangeSaleResult>, IHighImpactOperation, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => "sales:refund";
@@ -40,4 +41,5 @@ public record ExchangeSaleResult(
     decimal SettlementAmount,
     string? SettlementPaymentMode,
     bool IsWholeOriginalSaleReturned,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    CreditLimitWarningDto? CreditLimitWarning = null);

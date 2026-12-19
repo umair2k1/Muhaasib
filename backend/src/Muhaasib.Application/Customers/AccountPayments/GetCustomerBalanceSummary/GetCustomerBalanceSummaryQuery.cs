@@ -27,4 +27,6 @@ public record CustomerBalanceSummaryDto(
     decimal? AvailableCredit,
     bool IsOverLimit,
     bool IsReconciled,
-    IReadOnlyList<CustomerBranchBalanceDto> BranchBalances);
+    IReadOnlyList<CustomerBranchBalanceDto> BranchBalances,
+    string? CreditLimitBreachMode = null,
+    string EffectiveCreditLimitBreachMode = Muhaasib.Domain.Customers.CreditLimitBreachMode.Default);
