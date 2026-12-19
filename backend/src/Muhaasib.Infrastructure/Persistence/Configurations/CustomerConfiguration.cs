@@ -8,7 +8,8 @@ public class CustomerConfiguration : IEntityTypeConfiguration<Customer>
 {
     public void Configure(EntityTypeBuilder<Customer> builder)
     {
-        builder.ToTable("customers");
+        builder.ToTable("customers", t =>
+            t.HasCheckConstraint("ck_customers_labels_is_array", "jsonb_typeof(labels) = 'array'"));
 
         builder.HasKey(c => c.Id);
 
@@ -28,6 +29,12 @@ public class CustomerConfiguration : IEntityTypeConfiguration<Customer>
 
         builder.Property(c => c.Gstin)
             .HasColumnName("gstin");
+
+        builder.Property(c => c.Address)
+            .HasColumnName("address");
+
+        builder.Property(c => c.Labels)
+            .HasJsonbStringList("labels");
 
         builder.Property(c => c.TotalPurchases)
             .HasColumnName("total_purchases")

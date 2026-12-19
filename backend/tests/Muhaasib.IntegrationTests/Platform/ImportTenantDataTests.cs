@@ -154,7 +154,10 @@ public class ImportTenantDataTests : IAsyncLifetime
         db.BranchInventories.Add(invB);
 
         // 8. Customer & Supplier
-        var customer = Customer.Create(_tenantId, "Customer Bob", "9876543211", null);
+        var customer = Customer.Create(
+            _tenantId, "Customer Bob", "9876543211", null,
+            address: "22 Commercial Street",
+            labels: new[] { "VIP", "Wholesale" });
         db.Customers.Add(customer);
 
         var supplier = Supplier.Create(_tenantId, "Wholesaler Alpha", "9988776655", "Depot Road", "Cookware", null);
@@ -739,5 +742,137 @@ public class ImportTenantDataTests : IAsyncLifetime
 
         var postCounts = await GetTableRowCountsAsync();
         postCounts.Should().BeEquivalentTo(preCounts);
+    }
+
+    [Fact]
+    public async Task Import_CustomerAddressAndLabels_RoundTrips_LegacyDefaults_AndRejectsMalformedPreDelete()
+    {
+        using var client = CreateClientForUser(_userId, _roleId, hasSettingsManage: true, _branchAId, isOwner: true);
+        var preCounts = await GetTableRowCountsAsync();
+
+        var exportResponse = await client.PostAsync("/api/tenant/export", null);
+        exportResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var backup = await exportResponse.Content.ReadFromJsonAsync<TenantBackupDto>();
+
+        // 1. Malformed customer label fails pre-delete and leaves DB untouched
+        var badCustomer = new BackupCustomerDto(
+            Guid.NewGuid(), _tenantId, "Bad Customer", "9000000000", null, 0m, null,
+            DateTimeOffset.UtcNow, "Valid Addr", new[] { "bad\0label" });
+        var malformedBackup = backup! with { Customers = new object[] { badCustomer } };
+        var badReq = new HttpRequestMessage(HttpMethod.Post, "/api/tenant/import")
+        {
+            Content = JsonContent.Create(malformedBackup)
+        };
+        badReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var badResp = await client.SendAsync(badReq);
+        badResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var badResult = await badResp.Content.ReadFromJsonAsync<ImportResultDto>();
+        badResult!.Success.Should().BeFalse();
+        badResult.ErrorMessage.Should().Contain("invalid_customer_label");
+        (await GetTableRowCountsAsync()).Should().BeEquivalentTo(preCounts);
+
+        // 2. Valid round-trip preserves Address and Labels
+        var roundtripReq = new HttpRequestMessage(HttpMethod.Post, "/api/tenant/import")
+        {
+            Content = JsonContent.Create(backup)
+        };
+        roundtripReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var roundtripResp = await client.SendAsync(roundtripReq);
+        roundtripResp.StatusCode.Should().Be(HttpStatusCode.OK, await roundtripResp.Content.ReadAsStringAsync());
+
+        var opts = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+        await using (var db = new MuhaasibDbContext(opts, new NullAccessScope()))
+        {
+            var bob = await db.Customers.IgnoreQueryFilters().SingleAsync(c => c.TenantId == _tenantId && c.Name == "Customer Bob");
+            bob.Address.Should().Be("22 Commercial Street");
+            bob.Labels.Should().Equal("VIP", "Wholesale");
+        }
+
+        // 3. Legacy customer JSON without address/labels restores cleanly with null / []
+        var legacyCustomerJson = System.Text.Json.JsonSerializer.SerializeToElement(new
+        {
+            id = backup.Customers.Select(c => ((System.Text.Json.JsonElement)c).GetProperty("id").GetGuid()).First(),
+            tenantId = _tenantId,
+            name = "Customer Bob",
+            phone = "9876543211",
+            gstin = (string?)null,
+            totalPurchases = 0m,
+            creditLimit = (decimal?)null,
+            createdAt = DateTimeOffset.UtcNow
+        });
+        var legacyBackup = backup with { Customers = new object[] { legacyCustomerJson } };
+        var legacyReq = new HttpRequestMessage(HttpMethod.Post, "/api/tenant/import")
+        {
+            Content = JsonContent.Create(legacyBackup)
+        };
+        legacyReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var legacyResp = await client.SendAsync(legacyReq);
+        legacyResp.StatusCode.Should().Be(HttpStatusCode.OK, await legacyResp.Content.ReadAsStringAsync());
+
+        await using (var db2 = new MuhaasibDbContext(opts, new NullAccessScope()))
+        {
+            var bob = await db2.Customers.IgnoreQueryFilters().SingleAsync(c => c.TenantId == _tenantId && c.Name == "Customer Bob");
+            bob.Address.Should().BeNull();
+            bob.Labels.Should().BeEmpty();
+        }
+    }
+
+    [Theory]
+    [InlineData("""[{"id":"00000000-0000-0000-0000-000000000001","tenantId":"00000000-0000-0000-0000-000000000001","name":"X","totalPurchases":0,"createdAt":"2026-01-01T00:00:00Z","labels":"VIP"}]""")]
+    [InlineData("""[{"id":"00000000-0000-0000-0000-000000000001","tenantId":"00000000-0000-0000-0000-000000000001","name":"X","totalPurchases":0,"createdAt":"2026-01-01T00:00:00Z","labels":[42]}]""")]
+    [InlineData("""[{"id":"00000000-0000-0000-0000-000000000001","tenantId":"00000000-0000-0000-0000-000000000001","name":"X","totalPurchases":0,"createdAt":"2026-01-01T00:00:00Z","address":123}]""")]
+    [InlineData("[null]")]
+    public async Task Import_MalformedCustomerRowShapes_Returns400InvalidBackupDataPreDelete(string customersJson)
+    {
+        using var client = CreateClientForUser(_userId, _roleId, hasSettingsManage: true, _branchAId, isOwner: true);
+        var preCounts = await GetTableRowCountsAsync();
+
+        var exportResponse = await client.PostAsync("/api/tenant/export", null);
+        exportResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var backup = await exportResponse.Content.ReadFromJsonAsync<TenantBackupDto>();
+
+        var backupNode = System.Text.Json.JsonSerializer.SerializeToNode(backup!)!.AsObject();
+        backupNode["customers"] = System.Text.Json.Nodes.JsonNode.Parse(customersJson);
+
+        var importRequest = new HttpRequestMessage(HttpMethod.Post, "/api/tenant/import")
+        {
+            Content = JsonContent.Create(backupNode)
+        };
+        importRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+
+        var importResponse = await client.SendAsync(importRequest);
+        importResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var result = await importResponse.Content.ReadFromJsonAsync<ImportResultDto>();
+        result!.Success.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("invalid_backup_data");
+
+        (await GetTableRowCountsAsync()).Should().BeEquivalentTo(preCounts);
+    }
+
+    [Fact]
+    public async Task Import_NonArrayCustomersPayload_Returns400AndLeavesDatabaseUntouched()
+    {
+        using var client = CreateClientForUser(_userId, _roleId, hasSettingsManage: true, _branchAId, isOwner: true);
+        var preCounts = await GetTableRowCountsAsync();
+
+        var exportResponse = await client.PostAsync("/api/tenant/export", null);
+        exportResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var backup = await exportResponse.Content.ReadFromJsonAsync<TenantBackupDto>();
+
+        var backupNode = System.Text.Json.JsonSerializer.SerializeToNode(backup!)!.AsObject();
+        backupNode["customers"] = "not-an-array";
+
+        var importRequest = new HttpRequestMessage(HttpMethod.Post, "/api/tenant/import")
+        {
+            Content = JsonContent.Create(backupNode)
+        };
+        importRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+
+        var importResponse = await client.SendAsync(importRequest);
+        importResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        (await GetTableRowCountsAsync()).Should().BeEquivalentTo(preCounts);
     }
 }

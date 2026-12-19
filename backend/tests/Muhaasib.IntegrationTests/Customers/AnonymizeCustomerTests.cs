@@ -101,7 +101,10 @@ public class AnonymizeCustomerTests : IAsyncLifetime
         typeof(Product).GetProperty(nameof(Product.Id))!.SetValue(product, _productId);
         db.Products.Add(product);
 
-        var customer = Customer.Create(_tenantId, "John Doe", "9876543210", "29AAAAA0000A1Z5");
+        var customer = Customer.Create(
+            _tenantId, "John Doe", "9876543210", "29AAAAA0000A1Z5",
+            address: "123 Residency Road, Bengaluru",
+            labels: new[] { "VIP", "Old City" });
         typeof(Customer).GetProperty(nameof(Customer.Id))!.SetValue(customer, _customerId);
         customer.SetCreditLimit(100000m);
         db.Customers.Add(customer);
@@ -214,6 +217,8 @@ public class AnonymizeCustomerTests : IAsyncLifetime
             customer.Name.Should().Be("Anonymized Customer");
             customer.Phone.Should().BeNull();
             customer.Gstin.Should().BeNull();
+            customer.Address.Should().BeNull();
+            customer.Labels.Should().BeEmpty();
 
             // 4. Verify Sale: customer_name scrubbed, all fiscal fields byte-for-byte unchanged
             var sale = await dbPost.Sales.IgnoreQueryFilters().FirstAsync(s => s.Id == _saleId);

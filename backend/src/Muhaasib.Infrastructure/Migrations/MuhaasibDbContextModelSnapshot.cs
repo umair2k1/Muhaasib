@@ -576,6 +576,10 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("Address")
+                        .HasColumnType("text")
+                        .HasColumnName("address");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -594,6 +598,13 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.Property<string>("Gstin")
                         .HasColumnType("text")
                         .HasColumnName("gstin");
+
+                    b.Property<string>("Labels")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("labels")
+                        .HasDefaultValueSql("'[]'::jsonb");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -624,7 +635,10 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.HasIndex("TenantId", "Phone")
                         .HasDatabaseName("ix_customers_tenant_phone");
 
-                    b.ToTable("customers", "public");
+                    b.ToTable("customers", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_customers_labels_is_array", "jsonb_typeof(labels) = 'array'");
+                        });
                 });
 
             modelBuilder.Entity("Muhaasib.Domain.Customers.CustomerLedgerEntry", b =>

@@ -34,6 +34,14 @@ public class UpdateCustomerProfileHandler : IRequestHandler<UpdateCustomerProfil
         }
 
         customer.UpdateProfile(request.Name, request.Phone?.Trim(), request.Gstin?.Trim());
+        if (request.Address is not null)
+        {
+            customer.SetAddress(request.Address);
+        }
+        if (request.Labels is not null)
+        {
+            customer.SetLabels(request.Labels);
+        }
         await _db.SaveChangesAsync(ct);
     }
 }

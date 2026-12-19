@@ -34,10 +34,12 @@ public class GetCustomersHandler : IRequestHandler<GetCustomersQuery, PagedResul
 
         if (!string.IsNullOrWhiteSpace(request.Search))
         {
-            var term = request.Search.Trim().ToLower();
-            query = query.Where(c =>
-                c.Name.ToLower().Contains(term) ||
-                (c.Phone != null && c.Phone.ToLower().Contains(term)));
+            query = _db.SearchCustomers(query, _scope.TenantId, request.Search);
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Label))
+        {
+            query = _db.FilterCustomersByLabel(query, _scope.TenantId, request.Label);
         }
 
         var totalCount = await query.CountAsync(ct);
@@ -58,7 +60,9 @@ public class GetCustomersHandler : IRequestHandler<GetCustomersQuery, PagedResul
                 c.Name,
                 c.Phone,
                 c.TotalPurchases,
-                balance));
+                balance,
+                c.Address,
+                c.Labels.ToArray()));
         }
 
         return new PagedResult<CustomerListItemDto>(items, totalCount, page, pageSize);

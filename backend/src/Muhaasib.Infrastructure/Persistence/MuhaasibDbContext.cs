@@ -93,6 +93,64 @@ public class MuhaasibDbContext : DbContext, Muhaasib.Application.Abstractions.IA
             EF.Functions.JsonExists(p.AttributeValues, normalizedKey)
             || p.Variants.Any(v => v.IsActive && EF.Functions.JsonExists(v.AttributeValues, normalizedKey)));
     }
+
+    public IQueryable<Muhaasib.Domain.Customers.Customer> FilterCustomersByLabel(
+        IQueryable<Muhaasib.Domain.Customers.Customer> query,
+        Guid tenantId,
+        string label)
+    {
+        var normalizedLabel = label.Trim().ToLowerInvariant();
+        if (normalizedLabel.Length == 0)
+        {
+            return query;
+        }
+
+        var matchingIds = Customers
+            .FromSqlInterpolated($@"
+                SELECT * FROM public.customers
+                WHERE tenant_id = {tenantId}
+                  AND EXISTS (
+                      SELECT 1 FROM jsonb_array_elements_text(labels) AS lbl
+                      WHERE lower(lbl) = {normalizedLabel}
+                  )")
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Select(c => c.Id);
+
+        return query.Where(c => matchingIds.Contains(c.Id));
+    }
+
+    public IQueryable<Muhaasib.Domain.Customers.Customer> SearchCustomers(
+        IQueryable<Muhaasib.Domain.Customers.Customer> query,
+        Guid tenantId,
+        string term)
+    {
+        var normalizedTerm = term.Trim().ToLowerInvariant();
+        if (normalizedTerm.Length == 0)
+        {
+            return query;
+        }
+
+        // Uses strpos(lower(...)) rather than LIKE so '%', '_', and '\' match literally.
+        var matchingIds = Customers
+            .FromSqlInterpolated($@"
+                SELECT * FROM public.customers
+                WHERE tenant_id = {tenantId}
+                  AND (
+                      strpos(lower(name), {normalizedTerm}) > 0
+                      OR (phone IS NOT NULL AND strpos(lower(phone), {normalizedTerm}) > 0)
+                      OR (address IS NOT NULL AND strpos(lower(address), {normalizedTerm}) > 0)
+                      OR EXISTS (
+                          SELECT 1 FROM jsonb_array_elements_text(labels) AS lbl
+                          WHERE strpos(lower(lbl), {normalizedTerm}) > 0
+                      )
+                  )")
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Select(c => c.Id);
+
+        return query.Where(c => matchingIds.Contains(c.Id));
+    }
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
