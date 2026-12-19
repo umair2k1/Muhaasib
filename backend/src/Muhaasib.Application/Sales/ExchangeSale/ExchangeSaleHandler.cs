@@ -88,6 +88,13 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
             throw new DomainValidationException("exchange_requires_tax_invoice", "Only a TaxInvoice sale can be exchanged.");
         }
 
+        if (branchId != originalSale.BranchId)
+        {
+            throw new DomainValidationException(
+                "exchange_branch_mismatch",
+                "Sales exchanges must be processed at the original sale's branch.");
+        }
+
         var originalRemainingBalance = Math.Max(0m, originalSale.GrandTotal - originalSale.AmountPaid - originalSale.ExchangeCreditApplied);
         if (originalRemainingBalance > 0m)
         {
@@ -122,13 +129,26 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
                 "Damaged sale item IDs must be included in the returned sale lines.");
         }
 
+        var previouslyReturnedAmount = await _db.Set<SaleExchange>()
+            .AsNoTracking()
+            .Where(e => e.OriginalSaleId == originalSale.Id)
+            .SumAsync(e => (decimal?)e.ReturnAmount, ct) ?? 0m;
+        var remainingReturnable = Math.Max(0m, Money.Round2(originalSale.GrandTotal - previouslyReturnedAmount));
+
         // Compute return amount from returned lines (pro-rated for original bill-level discount) if not explicitly provided
         var allLinesGross = originalSale.Items.Sum(i => i.Taxable + i.Cgst + i.Sgst);
         var returnedLinesGross = linesToReturn.Sum(i => i.Taxable + i.Cgst + i.Sgst);
+        var isFinalUnreturnedExchange = originalSale.Items
+            .Where(i => !returnIdSet.Contains(i.Id))
+            .All(i => i.SerialStatus == SerialRegistrationStatus.Voided);
         decimal computedReturnAmount;
         if (request.ReturnAmount.HasValue)
         {
             computedReturnAmount = Money.Round2(request.ReturnAmount.Value);
+        }
+        else if (isFinalUnreturnedExchange)
+        {
+            computedReturnAmount = remainingReturnable;
         }
         else if (allLinesGross > 0m)
         {
@@ -138,12 +158,6 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
         {
             computedReturnAmount = 0m;
         }
-
-        var previouslyReturnedAmount = await _db.Set<SaleExchange>()
-            .AsNoTracking()
-            .Where(e => e.OriginalSaleId == originalSale.Id)
-            .SumAsync(e => (decimal?)e.ReturnAmount, ct) ?? 0m;
-        var remainingReturnable = Math.Max(0m, Money.Round2(originalSale.GrandTotal - previouslyReturnedAmount));
 
         if (computedReturnAmount <= 0m || computedReturnAmount > remainingReturnable)
         {

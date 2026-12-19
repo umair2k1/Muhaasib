@@ -128,12 +128,14 @@ public class PricingResolver
             }
         }
 
+        bool hasAppliedLineDiscount = !line.IsGift && lineDiscountAmount > 0m;
+        decimal effectiveLineGross = hasAppliedLineDiscount ? lineGross : rawLineGross;
         decimal netLineTotal = line.IsGift
             ? 0m
-            : hasLineDiscount
-                ? Muhaasib.Domain.Common.Money.Round2(lineGross - lineDiscountAmount)
+            : hasAppliedLineDiscount
+                ? Muhaasib.Domain.Common.Money.Round2(effectiveLineGross - lineDiscountAmount)
                 : rawLineGross;
-        decimal pricePerUnit = line.IsGift || !hasLineDiscount
+        decimal pricePerUnit = line.IsGift || !hasAppliedLineDiscount
             ? baseUnitPrice
             : (line.Qty > 0 ? Muhaasib.Domain.Common.Money.Round2(netLineTotal / line.Qty) : baseUnitPrice);
 

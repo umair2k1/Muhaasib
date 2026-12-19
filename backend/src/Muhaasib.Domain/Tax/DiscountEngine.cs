@@ -36,9 +36,23 @@ public static class DiscountEngine
         if (reconcileRemainder)
         {
             var remainder = Money.Round2(grand - (taxable + cgst + sgst));
-            if (remainder != 0m)
+            if (remainder > 0m)
             {
                 taxable = Money.Round2(taxable + remainder);
+            }
+            else if (remainder < 0m)
+            {
+                var toAbsorb = -remainder;
+                var fromTaxable = Math.Min(taxable, toAbsorb);
+                taxable = Money.Round2(taxable - fromTaxable);
+                toAbsorb = Money.Round2(toAbsorb - fromTaxable);
+
+                var fromCgst = Math.Min(cgst, toAbsorb);
+                cgst = Money.Round2(cgst - fromCgst);
+                toAbsorb = Money.Round2(toAbsorb - fromCgst);
+
+                var fromSgst = Math.Min(sgst, toAbsorb);
+                sgst = Money.Round2(sgst - fromSgst);
             }
         }
         return new LineTax(taxable, cgst, sgst);

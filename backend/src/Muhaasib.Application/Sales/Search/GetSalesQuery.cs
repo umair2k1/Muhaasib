@@ -108,12 +108,12 @@ public class GetSalesHandler : IRequestHandler<GetSalesQuery, PagedResult<SaleSu
 
         if (request.PaidOnly == true)
         {
-            query = query.Where(s => s.AmountPaid >= s.GrandTotal);
+            query = query.Where(s => s.AmountPaid + s.ExchangeCreditApplied >= s.GrandTotal);
         }
 
         if (request.DueOnly == true)
         {
-            query = query.Where(s => s.AmountPaid < s.GrandTotal);
+            query = query.Where(s => s.AmountPaid + s.ExchangeCreditApplied < s.GrandTotal);
         }
 
         if (!string.IsNullOrWhiteSpace(request.Category))

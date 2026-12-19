@@ -119,12 +119,10 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         string? customerGstin = null;
         if (customerId is not null)
         {
-            var customerEntity = await _db.Set<Customer>().AsNoTracking().FirstOrDefaultAsync(c => c.Id == customerId.Value, ct);
-            if (customerEntity != null)
-            {
-                customerName = customerEntity.Name;
-                customerGstin = customerEntity.Gstin;
-            }
+            var customerEntity = await _db.Set<Customer>().AsNoTracking().FirstOrDefaultAsync(c => c.Id == customerId.Value, ct)
+                ?? throw new DomainValidationException("customer_not_found", $"Customer '{customerId.Value}' not found.");
+            customerName = customerEntity.Name;
+            customerGstin = customerEntity.Gstin;
         }
 
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);

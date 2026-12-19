@@ -221,7 +221,7 @@ public class GiftAndDiscountCheckoutTests : IAsyncLifetime
             // GrandTotal = 1000 - 100 = 900 INR.
             // Discount factor is 100 / 1000 = 10% (not 100 / 1500 = 6.67%).
             // Pre-discount tax on 1000: Taxable = 847.46, CGST = 76.27, SGST = 76.27
-            // 10% reduction: Taxable = 847.46 * 0.9 = 762.71, CGST = 76.27 * 0.9 = 68.64, SGST = 68.64
+            // 10% reduction (reconciled to GrandTotal 900.00): Taxable = 762.72, CGST = 68.64, SGST = 68.64
             var command = new CheckoutCommand(
                 Lines: new List<CheckoutCartLine>
                 {
@@ -249,7 +249,7 @@ public class GiftAndDiscountCheckoutTests : IAsyncLifetime
             var sale = await db.Sales.FirstOrDefaultAsync(s => s.Id == result.SaleId);
             sale!.Discount.Should().Be(100m);
             sale.GrandTotal.Should().Be(900m);
-            sale.TotalTaxable.Should().Be(762.71m);
+            sale.TotalTaxable.Should().Be(762.72m);
             sale.TotalCgst.Should().Be(68.64m);
             sale.TotalSgst.Should().Be(68.64m);
         }

@@ -159,11 +159,17 @@ public class SalesIssue38IntegrationTests : IAsyncLifetime
         return db;
     }
 
+    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
+    }
+
+    private readonly IBusinessClock _testClock = new BusinessClock(new FixedTimeProvider(new DateTimeOffset(2026, 12, 18, 10, 0, 0, TimeSpan.Zero)));
+
     private (CheckoutHandler Checkout, ExchangeSaleHandler Exchange) BuildHandlers(MuhaasibDbContext db)
     {
         var scope = new TestScope { TenantId = _tenantId, UserId = _userId, BranchIds = new HashSet<Guid> { _branchId } };
         var branchCtx = new MutableBranchContext { CurrentBranchId = _branchId };
-        var clock = new BusinessClock(TimeProvider.System);
         var stock = new InventoryStockService(db, scope);
         var pricing = new PricingResolver(db, scope, stock);
         var ledger = new CustomerLedgerService(db, scope);
@@ -172,8 +178,8 @@ public class SalesIssue38IntegrationTests : IAsyncLifetime
         var seq = new InvoiceSequenceAllocator(db);
 
         return (
-            new CheckoutHandler(db, scope, branchCtx, pricing, stock, ledger, credit, seq, audit, clock),
-            new ExchangeSaleHandler(db, scope, branchCtx, pricing, stock, ledger, credit, seq, audit, clock)
+            new CheckoutHandler(db, scope, branchCtx, pricing, stock, ledger, credit, seq, audit, _testClock),
+            new ExchangeSaleHandler(db, scope, branchCtx, pricing, stock, ledger, credit, seq, audit, _testClock)
         );
     }
 
@@ -202,7 +208,7 @@ public class SalesIssue38IntegrationTests : IAsyncLifetime
         result.AmountPaid.Should().Be(1800m);
         result.Balance.Should().Be(200m);
 
-        var reportDate = new BusinessClock(TimeProvider.System).BusinessDate;
+        var reportDate = _testClock.BusinessDate;
         var scope = new TestScope { TenantId = _tenantId, UserId = _userId, BranchIds = new HashSet<Guid> { _branchId } };
         var reportHandler = new GetDailySalesReportHandler(new TestReportingDbContext(db), scope);
         var report = await reportHandler.Handle(new GetDailySalesReportQuery(reportDate, [_branchId]), CancellationToken.None);
@@ -449,6 +455,7 @@ public class SalesIssue38IntegrationTests : IAsyncLifetime
         share.InvoicePdfPath.Should().Be($"/api/sales/{sale.SaleId}/invoice.pdf");
 
         GetWhatsAppBillShareHandler.NormalizeWhatsAppPhone("09876543210").Should().Be("919876543210");
+        GetWhatsAppBillShareHandler.NormalizeWhatsAppPhone("+65 81234567").Should().Be("6581234567");
         GetWhatsAppBillShareHandler.NormalizeWhatsAppPhone("00000").Should().BeNull();
     }
 }

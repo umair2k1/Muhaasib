@@ -100,9 +100,12 @@ public class GetWhatsAppBillShareHandler : IRequestHandler<GetWhatsAppBillShareQ
     public static string? NormalizeWhatsAppPhone(string? rawPhone)
     {
         if (string.IsNullOrWhiteSpace(rawPhone)) return null;
-        var digits = new string(rawPhone.Where(char.IsDigit).ToArray()).TrimStart('0');
+        var trimmed = rawPhone.Trim();
+        var hasExplicitCountryCode = trimmed.StartsWith("+", StringComparison.Ordinal)
+            || trimmed.StartsWith("00", StringComparison.Ordinal);
+        var digits = new string(trimmed.Where(char.IsDigit).ToArray()).TrimStart('0');
         if (digits.Length == 0) return null;
-        if (digits.Length == 10) return $"91{digits}";
+        if (!hasExplicitCountryCode && digits.Length == 10) return $"91{digits}";
         return digits;
     }
 }

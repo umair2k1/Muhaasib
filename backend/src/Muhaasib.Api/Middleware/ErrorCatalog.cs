@@ -159,6 +159,7 @@ public static class ErrorCatalog
         ["invalid_replacement_amount"] = HttpStatusCode.UnprocessableEntity,
         ["exchange_reason_required"] = HttpStatusCode.UnprocessableEntity,
         ["exchange_requires_tax_invoice"] = HttpStatusCode.UnprocessableEntity,
+        ["exchange_branch_mismatch"] = HttpStatusCode.UnprocessableEntity,
         ["exchange_original_has_unpaid_balance"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_settlement_amount"] = HttpStatusCode.UnprocessableEntity,
         ["settlement_exceeds_difference"] = HttpStatusCode.UnprocessableEntity,
