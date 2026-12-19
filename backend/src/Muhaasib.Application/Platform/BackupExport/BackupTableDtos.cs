@@ -296,6 +296,22 @@ public record BackupCustomerPaymentAllocationDto(
     string? IdempotencyKey = null
 );
 
+public record BackupCustomerPaymentAllocationReversalDto(
+    Guid Id,
+    Guid TenantId,
+    Guid CustomerId,
+    Guid CustomerPaymentAllocationId,
+    Guid CustomerAccountPaymentId,
+    Guid SaleId,
+    Guid SourceBranchId,
+    Guid TargetBranchId,
+    decimal Amount,
+    DateOnly ReversalDate,
+    string Reason,
+    Guid? ReversedBy,
+    DateTimeOffset CreatedAt
+);
+
 public record BackupCustomerDto(
     Guid Id,
     Guid TenantId,

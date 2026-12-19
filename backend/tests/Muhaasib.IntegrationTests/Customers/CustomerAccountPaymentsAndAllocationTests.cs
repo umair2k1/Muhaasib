@@ -630,6 +630,161 @@ public class CustomerAccountPaymentsAndAllocationTests : IAsyncLifetime
         await tx.CommitAsync();
     }
 
+    [Fact]
+    public async Task Round1Fixes_VoidCrossShopAllocation_ReleasesReusableBalance_AndUpdatesDailySalesOutstanding()
+    {
+        DateTimeOffset now;
+        DateOnly today;
+        using (var clockScope = _factory.Services.CreateScope())
+        {
+            var clock = clockScope.ServiceProvider.GetRequiredService<IBusinessClock>();
+            now = clock.UtcNow;
+            today = clock.BusinessDate;
+        }
+
+        // Seed today's Shop B invoice (1000) and a newer Shop A invoice (700).
+        var saleBToday = await SeedInvoiceAsync(_customerId, _branchBId, "INV-VOID-B", 1000m, now);
+        var saleAToday = await SeedInvoiceAsync(_customerId, _branchAId, "INV-NEW-A", 700m, now.AddMinutes(5));
+
+        // 1. Account payment of 1000 at Shop A, allocated fully to Shop B's today invoice.
+        var payResp = await _client.SendAsync(AuthorizedRequest(
+            HttpMethod.Post,
+            $"/api/customers/{_customerId}/payments",
+            _ownerToken,
+            _branchAId,
+            Guid.NewGuid().ToString(),
+            new
+            {
+                Amount = 1000m,
+                PaymentMode = "UPI",
+                BranchId = _branchAId,
+                Allocations = new[] { new { SaleId = saleBToday, Amount = 1000m } }
+            }));
+        payResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var pay = (await payResp.Content.ReadFromJsonAsync<RecordCustomerAccountPaymentResult>())!;
+        pay.AllocatedAmount.Should().Be(1000m);
+        pay.UnallocatedAmount.Should().Be(0m);
+
+        // Daily sales report: CollectedAmount == 1000 (receipt counted once), OutstandingAmount == 700 (saleBToday is paid, saleAToday unpaid).
+        var reportBeforeVoid = await (await _client.SendAsync(AuthorizedRequest(
+            HttpMethod.Get, $"/api/reports/daily-sales?date={today:yyyy-MM-dd}", _ownerToken)))
+            .Content.ReadFromJsonAsync<DailySalesReportDto>();
+        reportBeforeVoid!.CollectedAmount.Should().Be(1000m);
+        reportBeforeVoid.OutstandingAmount.Should().Be(700m);
+
+        // MaxAmount overflow and multi-line decimal.MaxValue overflow rejected cleanly (400 / 422, never 500).
+        var hugeResp = await _client.SendAsync(AuthorizedRequest(
+            HttpMethod.Post,
+            $"/api/customers/{_customerId}/payments",
+            _ownerToken,
+            _branchAId,
+            Guid.NewGuid().ToString(),
+            new { Amount = CustomerAccountPayment.MaxAmount + 0.01m, PaymentMode = "Cash", BranchId = _branchAId }));
+        hugeResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // 2. Void Shop B invoice -> releases 1000 back to Shop A's payment via append-only reversal!
+        var voidResp = await _client.SendAsync(AuthorizedRequest(
+            HttpMethod.Post,
+            $"/api/sales/{saleBToday}/void",
+            _ownerToken,
+            _branchBId,
+            Guid.NewGuid().ToString(),
+            new { Reason = "Duplicate invoice entered" }));
+        voidResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var paymentsAfterVoid = await (await _client.SendAsync(AuthorizedRequest(
+            HttpMethod.Get, $"/api/customers/{_customerId}/payments", _ownerToken)))
+            .Content.ReadFromJsonAsync<CustomerPaymentsOverviewDto>();
+        paymentsAfterVoid!.TotalAllocated.Should().Be(0m);
+        paymentsAfterVoid.TotalUnallocated.Should().Be(1000m);
+        paymentsAfterVoid.Payments.Items.Single().Allocations.Single().IsReversed.Should().BeTrue();
+
+        var summaryAfterVoid = await (await _client.SendAsync(AuthorizedRequest(
+            HttpMethod.Get, $"/api/customers/{_customerId}/balance-summary", _ownerToken)))
+            .Content.ReadFromJsonAsync<CustomerBalanceSummaryDto>();
+        summaryAfterVoid!.IsReconciled.Should().BeTrue();
+        summaryAfterVoid.NetBalance.Should().Be(-300m); // saleAToday(700) - payment(1000)
+        summaryAfterVoid.BranchBalances.Single(b => b.BranchId == _branchAId).NetBalance.Should().Be(-300m);
+        summaryAfterVoid.BranchBalances.Single(b => b.BranchId == _branchBId).NetBalance.Should().Be(0m);
+
+        // 3. Two distinct MaxAmount lines must NOT throw OverflowException!
+        var overflowResp = await _client.SendAsync(AuthorizedRequest(
+            HttpMethod.Post,
+            $"/api/customers/{_customerId}/payments/{pay.PaymentId}/allocate",
+            _ownerToken,
+            _branchAId,
+            Guid.NewGuid().ToString(),
+            new
+            {
+                Allocations = new[]
+                {
+                    new { SaleId = saleAToday, Amount = CustomerAccountPayment.MaxAmount },
+                    new { SaleId = saleBToday, Amount = CustomerAccountPayment.MaxAmount }
+                }
+            }));
+        overflowResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await overflowResp.Content.ReadAsStringAsync()).Should().Contain("allocation_exceeds_unallocated_balance");
+
+        // 4. Reallocate released balance to saleAToday via FIFO (700 allocated, 300 stays unallocated).
+        var reallocResp = await _client.SendAsync(AuthorizedRequest(
+            HttpMethod.Post,
+            $"/api/customers/{_customerId}/payments/{pay.PaymentId}/allocate-fifo",
+            _ownerToken,
+            _branchAId,
+            Guid.NewGuid().ToString(),
+            new { Notes = "Reuse released payment" }));
+        reallocResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var realloc = (await reallocResp.Content.ReadFromJsonAsync<AllocateCustomerPaymentResult>())!;
+        realloc.AllocatedAmount.Should().Be(700m);
+        realloc.RemainingUnallocated.Should().Be(300m);
+
+        var drifts = await RunReconciliationAndGetDriftAsync();
+        drifts.Should().BeEmpty();
+
+        // 5. Export + verify reversal round-trip AND reject fractional-paise backup rows pre-delete.
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MuhaasibDbContext>();
+        var accessScope = scope.ServiceProvider.GetRequiredService<IAccessScope>();
+        accessScope.UseSystemContext(_tenantId);
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT set_config('app.tenant_id', {_tenantId.ToString()}, true), set_config('app.all_branches', 'true', true);");
+
+        var exporter = new ExportTenantDataHandler(db, accessScope, new NoOpObjectStorage(), scope.ServiceProvider.GetRequiredService<IBusinessClock>());
+        var backup = await exporter.Handle(new ExportTenantDataCommand(), CancellationToken.None);
+        backup.CustomerPaymentAllocationReversals.Should().HaveCount(1);
+
+        var badScaleAlloc = JsonSerializer.SerializeToElement(new
+        {
+            id = Guid.NewGuid(),
+            tenantId = _tenantId,
+            customerId = _customerId,
+            customerAccountPaymentId = pay.PaymentId,
+            saleId = saleAToday,
+            sourceBranchId = _branchAId,
+            targetBranchId = _branchAId,
+            allocationBatchId = Guid.NewGuid(),
+            amount = 0.016m,
+            allocationType = "Manual",
+            allocationDate = today,
+            allocatedBy = _ownerUserId,
+            notes = (string?)null,
+            createdAt = now
+        });
+        var badScaleBackup = backup with
+        {
+            CustomerPaymentAllocations = backup.CustomerPaymentAllocations!.Concat(new object[] { badScaleAlloc }).ToArray()
+        };
+        var importer = new ImportTenantDataHandler(db, accessScope, scope.ServiceProvider.GetRequiredService<IBusinessClock>());
+        var badScaleRes = await importer.Handle(new ImportTenantDataCommand(badScaleBackup), CancellationToken.None);
+        badScaleRes.Success.Should().BeFalse();
+        badScaleRes.ErrorMessage.Should().Contain("at most 2 decimal places");
+
+        var roundTripRes = await importer.Handle(new ImportTenantDataCommand(backup), CancellationToken.None);
+        roundTripRes.Success.Should().BeTrue();
+        roundTripRes.RecordCounts["customer_payment_allocation_reversals"].Should().Be(1);
+        await tx.CommitAsync();
+    }
+
     private sealed class NoOpObjectStorage : IObjectStorageService
     {
         public Task<string> UploadAsync(string bucket, string key, byte[] content, string contentType, CancellationToken ct)

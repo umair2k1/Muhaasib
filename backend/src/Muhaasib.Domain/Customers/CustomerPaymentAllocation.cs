@@ -143,6 +143,8 @@ public class CustomerPaymentAllocation
             throw new DomainValidationException("invalid_allocation_batch", "Allocation batch ID is required.");
         if (amount <= 0)
             throw new DomainValidationException("invalid_allocation_amount", "Allocation amount must be positive.");
+        if (amount > CustomerAccountPayment.MaxAmount)
+            throw new DomainValidationException("invalid_allocation_amount", $"Allocation amount must not exceed {CustomerAccountPayment.MaxAmount:F2}.");
     }
 
     public static string ValidateAllocationType(string? allocationType)

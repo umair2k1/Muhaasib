@@ -1247,9 +1247,12 @@
             "name": "Idempotency-Key",
             "x-originalName": "idempotencyKey",
             "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
             "schema": {
               "type": "string",
-              "nullable": true
+              "format": "uuid",
+              "nullable": false
             },
             "x-position": 3
           }
@@ -1311,9 +1314,12 @@
             "name": "Idempotency-Key",
             "x-originalName": "idempotencyKey",
             "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
             "schema": {
               "type": "string",
-              "nullable": true
+              "format": "uuid",
+              "nullable": false
             },
             "x-position": 4
           }
@@ -1375,9 +1381,12 @@
             "name": "Idempotency-Key",
             "x-originalName": "idempotencyKey",
             "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
             "schema": {
               "type": "string",
-              "nullable": true
+              "format": "uuid",
+              "nullable": false
             },
             "x-position": 4
           }
@@ -1428,9 +1437,12 @@
             "name": "Idempotency-Key",
             "x-originalName": "idempotencyKey",
             "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
             "schema": {
               "type": "string",
-              "nullable": true
+              "format": "uuid",
+              "nullable": false
             },
             "x-position": 3
           }
@@ -8406,6 +8418,18 @@
           },
           "isCrossShop": {
             "type": "boolean"
+          },
+          "isReversed": {
+            "type": "boolean"
+          },
+          "reversedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "reversalReason": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -10428,6 +10452,11 @@
             "items": {}
           },
           "customerPaymentAllocations": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "customerPaymentAllocationReversals": {
             "type": "array",
             "nullable": true,
             "items": {}

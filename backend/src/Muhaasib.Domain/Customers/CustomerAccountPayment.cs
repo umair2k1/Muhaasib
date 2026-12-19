@@ -14,6 +14,7 @@ public class CustomerAccountPayment
 {
     public const int MaxReferenceLength = 120;
     public const int MaxNotesLength = 500;
+    public const decimal MaxAmount = 9_999_999_999_999_999.99m;
 
     public Guid Id { get; private set; }
     public Guid TenantId { get; private set; }
@@ -53,6 +54,8 @@ public class CustomerAccountPayment
             throw new DomainValidationException("branch_context_required", "Receiving branch ID is required.");
         if (amount <= 0)
             throw new DomainValidationException("invalid_payment_amount", "Payment amount must be positive.");
+        if (amount > MaxAmount)
+            throw new DomainValidationException("invalid_payment_amount", $"Payment amount must not exceed {MaxAmount:F2}.");
 
         var normalizedMode = ValidatePaymentMode(paymentMode);
         var normalizedReference = NormalizeText(reference, MaxReferenceLength, "invalid_payment_reference", "Payment reference");
@@ -99,6 +102,8 @@ public class CustomerAccountPayment
             throw new DomainValidationException("branch_context_required", "Receiving branch ID is required.");
         if (amount <= 0)
             throw new DomainValidationException("invalid_payment_amount", "Payment amount must be positive.");
+        if (amount > MaxAmount)
+            throw new DomainValidationException("invalid_payment_amount", $"Payment amount must not exceed {MaxAmount:F2}.");
 
         var normalizedMode = ValidatePaymentMode(paymentMode);
         var normalizedReference = NormalizeText(reference, MaxReferenceLength, "invalid_payment_reference", "Payment reference");

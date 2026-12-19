@@ -209,6 +209,12 @@ public class ReconciliationJob
             .Select(g => new { CustomerId = g.Key, Total = g.Sum(a => a.Amount) })
             .ToDictionaryAsync(x => x.CustomerId, x => x.Total, ct);
 
+        var allocationReversalSums = await db.CustomerPaymentAllocationReversals.IgnoreQueryFilters()
+            .Where(r => r.TenantId == tenantId)
+            .GroupBy(r => r.CustomerId)
+            .Select(g => new { CustomerId = g.Key, Total = g.Sum(r => r.Amount) })
+            .ToDictionaryAsync(x => x.CustomerId, x => x.Total, ct);
+
         var ledgerSums = await db.CustomerLedgerEntries.IgnoreQueryFilters()
             .Where(cle => cle.TenantId == tenantId)
             .GroupBy(cle => cle.CustomerId)
@@ -219,7 +225,8 @@ public class ReconciliationJob
         {
             var unpaidSales = salesUnpaidSums.GetValueOrDefault(customer.Id, 0m);
             var unallocated = accountPaymentSums.GetValueOrDefault(customer.Id, 0m)
-                - allocationSums.GetValueOrDefault(customer.Id, 0m);
+                - allocationSums.GetValueOrDefault(customer.Id, 0m)
+                + allocationReversalSums.GetValueOrDefault(customer.Id, 0m);
             var expectedCredit = unpaidSales - unallocated;
             var actualLedgerCredit = ledgerSums.GetValueOrDefault(customer.Id, 0m);
 

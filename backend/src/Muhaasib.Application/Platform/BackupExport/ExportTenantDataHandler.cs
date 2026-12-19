@@ -237,6 +237,16 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             ))
             .ToArrayAsync(ct);
 
+        var customerPaymentAllocationReversals = await _db.Set<CustomerPaymentAllocationReversal>().IgnoreQueryFilters()
+            .Where(r => r.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(r => new BackupCustomerPaymentAllocationReversalDto(
+                r.Id, r.TenantId, r.CustomerId, r.CustomerPaymentAllocationId, r.CustomerAccountPaymentId,
+                r.SaleId, r.SourceBranchId, r.TargetBranchId, r.Amount, r.ReversalDate, r.Reason,
+                r.ReversedBy, r.CreatedAt
+            ))
+            .ToArrayAsync(ct);
+
         var customers = await _db.Set<Customer>().IgnoreQueryFilters()
             .Where(c => c.TenantId == tenantId)
             .AsNoTracking()
@@ -521,7 +531,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             pendingStockDiscrepancies.Cast<object>().ToArray(),
             productVariants.Cast<object>().ToArray(),
             customerAccountPayments.Cast<object>().ToArray(),
-            customerPaymentAllocations.Cast<object>().ToArray()
+            customerPaymentAllocations.Cast<object>().ToArray(),
+            customerPaymentAllocationReversals.Cast<object>().ToArray()
         );
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions

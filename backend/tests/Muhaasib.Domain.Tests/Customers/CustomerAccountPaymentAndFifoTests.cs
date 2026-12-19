@@ -171,4 +171,39 @@ public class CustomerAccountPaymentAndFifoTests
 
         CustomerPaymentFifoPlanner.PlanSinglePayment(zeroPay, new[] { paidInv }).Should().BeEmpty();
     }
+
+    [Fact]
+    public void AccountPayment_And_Allocation_RejectAmountsExceedingNumeric18_2()
+    {
+        var tooLarge = CustomerAccountPayment.MaxAmount + 0.01m;
+
+        var payAct = () => CustomerAccountPayment.Create(
+            _tenantId, _customerId, _shopAId, tooLarge, PaymentMode.Cash, _today, _userId, createdAt: _now);
+        payAct.Should().Throw<DomainValidationException>()
+            .Which.Code.Should().Be("invalid_payment_amount");
+
+        var allocAct = () => CustomerPaymentAllocation.Create(
+            _tenantId, _customerId, Guid.NewGuid(), Guid.NewGuid(), _shopAId, _shopBId,
+            Guid.NewGuid(), tooLarge, CustomerPaymentAllocationType.Manual, _today, _userId, createdAt: _now);
+        allocAct.Should().Throw<DomainValidationException>()
+            .Which.Code.Should().Be("invalid_allocation_amount");
+    }
+
+    [Fact]
+    public void AllocationReversal_Create_CopiesAllocationMetadataAndNormalizesReason()
+    {
+        var alloc = CustomerPaymentAllocation.Create(
+            _tenantId, _customerId, Guid.NewGuid(), Guid.NewGuid(), _shopAId, _shopBId,
+            Guid.NewGuid(), 450m, CustomerPaymentAllocationType.Manual, _today, _userId, createdAt: _now);
+
+        var reversal = CustomerPaymentAllocationReversal.Create(alloc, _today, "  Invoice voided  ", _userId, _now);
+
+        reversal.CustomerPaymentAllocationId.Should().Be(alloc.Id);
+        reversal.CustomerAccountPaymentId.Should().Be(alloc.CustomerAccountPaymentId);
+        reversal.SaleId.Should().Be(alloc.SaleId);
+        reversal.SourceBranchId.Should().Be(_shopAId);
+        reversal.TargetBranchId.Should().Be(_shopBId);
+        reversal.Amount.Should().Be(450m);
+        reversal.Reason.Should().Be("Invoice voided");
+    }
 }

@@ -3,7 +3,7 @@ using Muhaasib.Application.Abstractions;
 
 namespace Muhaasib.Application.Customers.AccountPayments.GetCustomerBalanceSummary;
 
-public record GetCustomerBalanceSummaryQuery(Guid CustomerId) : IRequest<CustomerBalanceSummaryDto>, IReadOnlyRequest;
+public record GetCustomerBalanceSummaryQuery(Guid CustomerId) : IRequest<CustomerBalanceSummaryDto>, IRepeatableReadRequest;
 
 public record CustomerBranchBalanceDto(
     Guid BranchId,

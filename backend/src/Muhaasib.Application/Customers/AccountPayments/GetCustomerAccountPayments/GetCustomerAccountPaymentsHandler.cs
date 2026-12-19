@@ -34,6 +34,8 @@ public class GetCustomerAccountPaymentsHandler
 
         if (request.BranchId.HasValue)
         {
+            CustomerPaymentAllocationHelper.EnsureBranchAccessible(
+                _scope, request.BranchId.Value, "You do not have access to view payments for the specified branch.");
             baseQuery = baseQuery.Where(p => p.BranchId == request.BranchId.Value);
         }
         else if (!_scope.AllBranches)
@@ -71,11 +73,20 @@ public class GetCustomerAccountPaymentsHandler
                 .Where(b => b.TenantId == _scope.TenantId && branchIds.Contains(b.Id))
                 .ToDictionaryAsync(b => b.Id, b => b.Name, ct);
 
+        var allocationIds = allocations.Select(a => a.Id).ToList();
+        var reversalsByAllocationId = allocationIds.Count == 0
+            ? new Dictionary<Guid, CustomerPaymentAllocationReversal>()
+            : await _db.Set<CustomerPaymentAllocationReversal>()
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(r => r.TenantId == _scope.TenantId && allocationIds.Contains(r.CustomerPaymentAllocationId))
+                .ToDictionaryAsync(r => r.CustomerPaymentAllocationId, ct);
+
         var saleIds = allocations.Select(a => a.SaleId).Distinct().ToList();
+        // Respect caller's branch scope when exposing linked target invoice numbers.
         var invoiceNumbers = saleIds.Count == 0
             ? new Dictionary<Guid, string>()
             : await _db.Set<Sale>()
-                .IgnoreQueryFilters()
                 .AsNoTracking()
                 .Where(s => s.TenantId == _scope.TenantId && saleIds.Contains(s.Id))
                 .ToDictionaryAsync(s => s.Id, s => s.InvoiceNumber, ct);
@@ -84,28 +95,36 @@ public class GetCustomerAccountPaymentsHandler
             .GroupBy(a => a.CustomerAccountPaymentId)
             .ToDictionary(
                 g => g.Key,
-                g => (IReadOnlyList<CustomerPaymentAllocationDto>)g.Select(a => new CustomerPaymentAllocationDto(
-                    a.Id,
-                    a.AllocationBatchId,
-                    a.CustomerAccountPaymentId,
-                    a.SaleId,
-                    invoiceNumbers.GetValueOrDefault(a.SaleId, string.Empty),
-                    a.SourceBranchId,
-                    branchNames.GetValueOrDefault(a.SourceBranchId, string.Empty),
-                    a.TargetBranchId,
-                    branchNames.GetValueOrDefault(a.TargetBranchId, string.Empty),
-                    a.Amount,
-                    a.AllocationType,
-                    a.AllocationDate,
-                    a.AllocatedBy,
-                    a.Notes,
-                    a.CreatedAt,
-                    a.SourceBranchId != a.TargetBranchId)).ToList());
+                g => (IReadOnlyList<CustomerPaymentAllocationDto>)g.Select(a =>
+                {
+                    var reversal = reversalsByAllocationId.GetValueOrDefault(a.Id);
+                    var canSeeTargetSale = _scope.AllBranches || _scope.BranchIds.Contains(a.TargetBranchId);
+                    return new CustomerPaymentAllocationDto(
+                        a.Id,
+                        a.AllocationBatchId,
+                        a.CustomerAccountPaymentId,
+                        a.SaleId,
+                        canSeeTargetSale ? invoiceNumbers.GetValueOrDefault(a.SaleId, string.Empty) : string.Empty,
+                        a.SourceBranchId,
+                        branchNames.GetValueOrDefault(a.SourceBranchId, string.Empty),
+                        a.TargetBranchId,
+                        branchNames.GetValueOrDefault(a.TargetBranchId, string.Empty),
+                        a.Amount,
+                        a.AllocationType,
+                        a.AllocationDate,
+                        a.AllocatedBy,
+                        a.Notes,
+                        a.CreatedAt,
+                        a.SourceBranchId != a.TargetBranchId,
+                        reversal is not null,
+                        reversal?.CreatedAt,
+                        reversal?.Reason);
+                }).ToList());
 
         var mappedAll = payments.Select(p =>
         {
             var paymentAllocs = allocsByPayment.GetValueOrDefault(p.Id, Array.Empty<CustomerPaymentAllocationDto>());
-            var allocated = paymentAllocs.Sum(a => a.Amount);
+            var allocated = paymentAllocs.Where(a => !a.IsReversed).Sum(a => a.Amount);
             return new CustomerAccountPaymentDto(
                 p.Id,
                 p.CustomerId,

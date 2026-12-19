@@ -25,7 +25,10 @@ public sealed record CustomerPaymentAllocationDto(
     Guid AllocatedBy,
     string? Notes,
     DateTimeOffset CreatedAt,
-    bool IsCrossShop);
+    bool IsCrossShop,
+    bool IsReversed = false,
+    DateTimeOffset? ReversedAt = null,
+    string? ReversalReason = null);
 
 public static class CustomerPaymentAllocationHelper
 {
@@ -69,13 +72,25 @@ public static class CustomerPaymentAllocationHelper
     {
         if (paymentIds.Count == 0) return new Dictionary<Guid, decimal>();
 
-        return await db.Set<CustomerPaymentAllocation>()
+        var gross = await db.Set<CustomerPaymentAllocation>()
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(a => a.TenantId == tenantId && paymentIds.Contains(a.CustomerAccountPaymentId))
             .GroupBy(a => a.CustomerAccountPaymentId)
             .Select(g => new { PaymentId = g.Key, Allocated = g.Sum(a => a.Amount) })
             .ToDictionaryAsync(x => x.PaymentId, x => x.Allocated, ct);
+
+        var reversed = await db.Set<CustomerPaymentAllocationReversal>()
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(r => r.TenantId == tenantId && paymentIds.Contains(r.CustomerAccountPaymentId))
+            .GroupBy(r => r.CustomerAccountPaymentId)
+            .Select(g => new { PaymentId = g.Key, Reversed = g.Sum(r => r.Amount) })
+            .ToDictionaryAsync(x => x.PaymentId, x => x.Reversed, ct);
+
+        return gross.ToDictionary(
+            kv => kv.Key,
+            kv => Math.Max(0m, kv.Value - reversed.GetValueOrDefault(kv.Key, 0m)));
     }
 
     public static decimal ComputeRemainingSaleBalance(Sale sale)
@@ -256,12 +271,22 @@ public static class CustomerPaymentAllocationHelper
             throw new DomainValidationException("duplicate_allocation_sale", "Each sale can only appear once in a single allocation request.");
         }
 
-        var totalRequested = requestedLines.Sum(l => l.Amount);
-        if (totalRequested > remainingUnallocated)
+        decimal totalRequested = 0m;
+        foreach (var line in requestedLines)
         {
-            throw new DomainValidationException(
-                "allocation_exceeds_unallocated_balance",
-                $"Total allocation {totalRequested:F2} exceeds remaining unallocated payment balance {remainingUnallocated:F2}.");
+            if (line.Amount <= 0m)
+            {
+                throw new DomainValidationException("invalid_allocation_amount", "Allocation amount must be greater than zero.");
+            }
+
+            if (line.Amount > remainingUnallocated - totalRequested)
+            {
+                throw new DomainValidationException(
+                    "allocation_exceeds_unallocated_balance",
+                    $"Total allocation exceeds remaining unallocated payment balance {remainingUnallocated:F2}.");
+            }
+
+            totalRequested += line.Amount;
         }
 
         var saleIds = requestedLines.Select(l => l.SaleId).ToList();

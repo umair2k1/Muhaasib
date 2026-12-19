@@ -18,6 +18,7 @@ public class AllocateCustomerPaymentValidator : AbstractValidator<AllocateCustom
             line.RuleFor(l => l.SaleId).NotEmpty().WithMessage("SaleId is required for each allocation.");
             line.RuleFor(l => l.Amount)
                 .GreaterThan(0m).WithMessage("Allocation amount must be greater than zero.")
+                .LessThanOrEqualTo(CustomerAccountPayment.MaxAmount).WithMessage($"Allocation amount must not exceed {CustomerAccountPayment.MaxAmount:F2}.")
                 .Must(a => decimal.Round(a, 2) == a).WithMessage("Allocation amount must have at most 2 decimal places.");
         });
 

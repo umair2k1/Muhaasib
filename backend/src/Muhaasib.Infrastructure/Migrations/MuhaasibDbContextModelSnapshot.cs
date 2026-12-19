@@ -908,6 +908,96 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.ToTable("customer_payment_allocations", "public");
                 });
 
+            modelBuilder.Entity("Muhaasib.Domain.Customers.CustomerPaymentAllocationReversal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("CustomerAccountPaymentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_account_payment_id");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<Guid>("CustomerPaymentAllocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_payment_allocation_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateOnly>("ReversalDate")
+                        .HasColumnType("date")
+                        .HasColumnName("reversal_date");
+
+                    b.Property<Guid?>("ReversedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reversed_by");
+
+                    b.Property<Guid>("SaleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sale_id");
+
+                    b.Property<Guid>("SourceBranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_branch_id");
+
+                    b.Property<Guid>("TargetBranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_branch_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CustomerAccountPaymentId");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("CustomerPaymentAllocationId");
+
+                    b.HasIndex("SaleId");
+
+                    b.HasIndex("SourceBranchId");
+
+                    b.HasIndex("TargetBranchId");
+
+                    b.HasIndex("TenantId", "CustomerAccountPaymentId")
+                        .HasDatabaseName("ix_custpayallocrev_payment");
+
+                    b.HasIndex("TenantId", "CustomerId")
+                        .HasDatabaseName("ix_custpayallocrev_customer");
+
+                    b.HasIndex("TenantId", "CustomerPaymentAllocationId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_custpayallocrev_allocation");
+
+                    b.HasIndex("TenantId", "SaleId")
+                        .HasDatabaseName("ix_custpayallocrev_sale");
+
+                    b.ToTable("customer_payment_allocation_reversals", "public");
+                });
+
             modelBuilder.Entity("Muhaasib.Domain.Devices.Device", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4457,6 +4547,45 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.HasOne("Muhaasib.Domain.Customers.Customer", null)
                         .WithMany()
                         .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Sales.Sale", null)
+                        .WithMany()
+                        .HasForeignKey("SaleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("SourceBranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("TargetBranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Customers.CustomerPaymentAllocationReversal", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Customers.CustomerAccountPayment", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerAccountPaymentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Customers.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Customers.CustomerPaymentAllocation", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerPaymentAllocationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 

@@ -1,5 +1,6 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using Muhaasib.Api.OpenApi;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.Customers.AccountPayments;
@@ -148,6 +149,7 @@ public class CustomersController : ControllerBase
     }
 
     [HttpPost("{id:guid}/payments")]
+    [RequiredIdempotencyKeyHeader]
     [ProducesResponseType(typeof(RecordCustomerAccountPaymentResult), StatusCodes.Status201Created)]
     public async Task<ActionResult<RecordCustomerAccountPaymentResult>> RecordCustomerAccountPayment(
         Guid id,
@@ -176,6 +178,7 @@ public class CustomersController : ControllerBase
     }
 
     [HttpPost("{id:guid}/payments/{paymentId:guid}/allocate")]
+    [RequiredIdempotencyKeyHeader]
     public async Task<ActionResult<AllocateCustomerPaymentResult>> AllocateCustomerPayment(
         Guid id,
         Guid paymentId,
@@ -199,6 +202,7 @@ public class CustomersController : ControllerBase
     }
 
     [HttpPost("{id:guid}/payments/{paymentId:guid}/allocate-fifo")]
+    [RequiredIdempotencyKeyHeader]
     public async Task<ActionResult<AllocateCustomerPaymentResult>> AllocateCustomerPaymentFifo(
         Guid id,
         Guid paymentId,
@@ -222,6 +226,7 @@ public class CustomersController : ControllerBase
     }
 
     [HttpPost("{id:guid}/payments/allocate-fifo")]
+    [RequiredIdempotencyKeyHeader]
     public async Task<ActionResult<AllocateAllCustomerPaymentsFifoResult>> AllocateAllCustomerPaymentsFifo(
         Guid id,
         [FromBody] AllocateAllCustomerPaymentsFifoRequest? request,

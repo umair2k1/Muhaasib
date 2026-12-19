@@ -242,15 +242,22 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
         // (subsequent allocations only create CustomerPaymentAllocation rows, never duplicate receipts).
         var accountPaymentsQuery = _db.Set<Muhaasib.Domain.Customers.CustomerAccountPayment>()
             .AsNoTracking()
-            .Where(ap => ap.PaymentDate == request.Date)
-            .Select(ap => new { ap.BranchId, ap.Amount, ap.PaymentMode });
+            .Where(ap => ap.PaymentDate == request.Date);
+
+        // CustomerAccountPayment has tenant-only RLS; enforce caller's branch access before caller filter.
+        if (!_scope.AllBranches)
+        {
+            accountPaymentsQuery = accountPaymentsQuery.Where(ap => _scope.BranchIds.Contains(ap.BranchId));
+        }
 
         if (request.BranchIds != null && request.BranchIds.Length > 0)
         {
-            accountPaymentsQuery = accountPaymentsQuery.Where(x => request.BranchIds.Contains(x.BranchId));
+            accountPaymentsQuery = accountPaymentsQuery.Where(ap => request.BranchIds.Contains(ap.BranchId));
         }
 
-        var accountPaymentsToday = await accountPaymentsQuery.ToListAsync(ct);
+        var accountPaymentsToday = await accountPaymentsQuery
+            .Select(ap => new { ap.BranchId, ap.Amount, ap.PaymentMode })
+            .ToListAsync(ct);
 
         decimal cash = 0m, upi = 0m, debitCard = 0m, creditCard = 0m, other = 0m;
         void AccumulatePaymentMode(string paymentMode, decimal amount)
@@ -299,7 +306,33 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
             .Where(p => todaySaleIdsSet.Contains(p.SaleId))
             .Sum(p => p.Amount);
 
-        decimal outstandingAmount = Math.Max(0m, revenue - collectedForTodaySales);
+        // Account-payment allocations update Sale.AmountPaid without creating CustomerPayment rows.
+        // Include unreversed allocations for today's invoices in outstanding calculation only
+        // (never in Payments/CollectedAmount, so original account receipts are counted once).
+        decimal allocatedForTodaySales = 0m;
+        if (todaySaleIdsSet.Count > 0)
+        {
+            var allocsForToday = await _db.Set<Muhaasib.Domain.Customers.CustomerPaymentAllocation>()
+                .AsNoTracking()
+                .Where(a => todaySaleIdsSet.Contains(a.SaleId))
+                .Select(a => new { a.Id, a.Amount })
+                .ToListAsync(ct);
+
+            if (allocsForToday.Count > 0)
+            {
+                var reversedAllocIds = await _db.Set<Muhaasib.Domain.Customers.CustomerPaymentAllocationReversal>()
+                    .AsNoTracking()
+                    .Where(r => todaySaleIdsSet.Contains(r.SaleId))
+                    .Select(r => r.CustomerPaymentAllocationId)
+                    .ToListAsync(ct);
+                var reversedSet = reversedAllocIds.ToHashSet();
+                allocatedForTodaySales = allocsForToday
+                    .Where(a => !reversedSet.Contains(a.Id))
+                    .Sum(a => a.Amount);
+            }
+        }
+
+        decimal outstandingAmount = Math.Max(0m, revenue - collectedForTodaySales - allocatedForTodaySales);
 
         // 4. Sales by Category (all tenant catalog + sold categories, zero-filled if no sales)
         var catalogCategories = await _db.Set<Product>()

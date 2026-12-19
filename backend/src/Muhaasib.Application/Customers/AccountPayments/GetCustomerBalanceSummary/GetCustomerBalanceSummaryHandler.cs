@@ -70,7 +70,8 @@ public class GetCustomerBalanceSummaryHandler
             .Select(g => new { BranchId = g.Key, Total = g.Sum(p => p.Amount) })
             .ToDictionaryAsync(x => x.BranchId, x => x.Total, ct);
 
-        // Allocations reduce the source (receiving) branch's unallocated payment pool.
+        // Allocations reduce the source (receiving) branch's unallocated payment pool;
+        // linked reversals (e.g. from voided invoices) restore it.
         var allocationsBySourceBranch = await _db.Set<CustomerPaymentAllocation>()
             .IgnoreQueryFilters()
             .AsNoTracking()
@@ -79,12 +80,21 @@ public class GetCustomerBalanceSummaryHandler
             .Select(g => new { BranchId = g.Key, Total = g.Sum(a => a.Amount) })
             .ToDictionaryAsync(x => x.BranchId, x => x.Total, ct);
 
+        var reversalsBySourceBranch = await _db.Set<CustomerPaymentAllocationReversal>()
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(r => r.TenantId == _scope.TenantId && r.CustomerId == request.CustomerId)
+            .GroupBy(r => r.SourceBranchId)
+            .Select(g => new { BranchId = g.Key, Total = g.Sum(r => r.Amount) })
+            .ToDictionaryAsync(x => x.BranchId, x => x.Total, ct);
+
         var ledgerDict = ledgerByBranch.ToDictionary(x => x.BranchId);
 
         var allBranchIds = ledgerDict.Keys
             .Union(unpaidSalesByBranch.Keys)
             .Union(paymentsByBranch.Keys)
             .Union(allocationsBySourceBranch.Keys)
+            .Union(reversalsBySourceBranch.Keys)
             .Distinct()
             .ToList();
 
@@ -104,8 +114,9 @@ public class GetCustomerBalanceSummaryHandler
                 var net = debits - credits;
                 var unpaid = unpaidSalesByBranch.GetValueOrDefault(branchId, 0m);
                 var unallocated = Math.Max(0m,
-                    paymentsByBranch.GetValueOrDefault(branchId, 0m) -
-                    allocationsBySourceBranch.GetValueOrDefault(branchId, 0m));
+                    paymentsByBranch.GetValueOrDefault(branchId, 0m)
+                    - allocationsBySourceBranch.GetValueOrDefault(branchId, 0m)
+                    + reversalsBySourceBranch.GetValueOrDefault(branchId, 0m));
 
                 return new CustomerBranchBalanceDto(
                     branchId,
@@ -127,7 +138,9 @@ public class GetCustomerBalanceSummaryHandler
         var outstandingBalance = Math.Max(0m, netBalance);
         var totalUnpaidBills = unpaidSalesByBranch.Values.Sum();
         var totalUnallocated = Math.Max(0m,
-            paymentsByBranch.Values.Sum() - allocationsBySourceBranch.Values.Sum());
+            paymentsByBranch.Values.Sum()
+            - allocationsBySourceBranch.Values.Sum()
+            + reversalsBySourceBranch.Values.Sum());
 
         decimal? availableCredit = customer.CreditLimit is not null
             ? customer.CreditLimit.Value - outstandingBalance

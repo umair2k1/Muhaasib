@@ -59,6 +59,25 @@ public class CustomerLedgerService : ICustomerLedgerService
         await _db.Set<CustomerLedgerEntry>().AddRangeAsync(new[] { sourceDebit, targetCredit }, ct);
     }
 
+    public async Task RecordPaymentAllocationReversalTransferAsync(Guid customerId, Guid reversalId, Guid saleId,
+        decimal amount, Guid sourceBranchId, Guid targetBranchId, DateOnly entryDate, DateTimeOffset createdAt,
+        CancellationToken ct)
+    {
+        if (sourceBranchId == targetBranchId)
+        {
+            return;
+        }
+
+        // Inverse of RecordPaymentAllocationTransferAsync: restore credit on sourceBranch and remove credit on targetBranch.
+        var refId = reversalId.ToString();
+        var sourceCredit = CustomerLedgerEntry.CreateCredit(_scope.TenantId, customerId, null,
+            CustomerLedgerEntryType.PaymentAllocation, amount, sourceBranchId, entryDate, refId, createdAt);
+        var targetDebit = CustomerLedgerEntry.CreateDebit(_scope.TenantId, customerId, saleId,
+            CustomerLedgerEntryType.PaymentAllocation, amount, targetBranchId, entryDate, refId, createdAt);
+
+        await _db.Set<CustomerLedgerEntry>().AddRangeAsync(new[] { sourceCredit, targetDebit }, ct);
+    }
+
     public async Task RecordVoidReversalAsync(Guid customerId, Guid saleId, decimal amount,
         Guid branchId, DateOnly entryDate, CancellationToken ct)
     {
