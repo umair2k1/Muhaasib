@@ -10,6 +10,8 @@ using Muhaasib.Application.Customers;
 using Muhaasib.Application.Customers.AccountPayments.GetCustomerBalanceSummary;
 using Muhaasib.Application.Customers.Crud.GetCustomerById;
 using Muhaasib.Application.Customers.GetCreditBalance;
+using Muhaasib.Application.Platform.BackupExport;
+using Muhaasib.Application.Platform.BackupImport;
 using Muhaasib.Application.Sales.Checkout;
 using Muhaasib.Application.Sales.ExchangeSale;
 using Muhaasib.Domain.Approvals;
@@ -591,6 +593,121 @@ public class CreditLimitBreachModesIntegrationTests : IAsyncLifetime
         var dupAct = () => InsertMinimalSaleAsync(conn, sale2Id, "CM1-DUP-2", SaleStatus.Active, sharedApprovalId);
         var dupEx = await dupAct.Should().ThrowAsync<PostgresException>();
         dupEx.Which.SqlState.Should().Be("23505");
+    }
+
+    [Fact]
+    public async Task BlankInvoiceType_StillEnforcesHardBlockAndWarnOnly_AndIssuesTaxInvoiceNumber()
+    {
+        var ownerToken = await LoginAsync(OwnerEmail, _ownerPassword, OwnerDeviceId);
+        var workerToken = await LoginAsync(WorkerEmail, SharedPassword, WorkerDeviceId);
+
+        var customerId = await CreateCustomerAsync(ownerToken, "Blank Invoice Type Customer");
+        await SetCustomerLimitAsync(ownerToken, customerId, 500m, CreditLimitBreachMode.HardBlock);
+
+        // Blank and whitespace invoiceType must NOT bypass HARD_BLOCK
+        foreach (var invoiceType in new[] { "", "   " })
+        {
+            var blocked = await SendAsync(HttpMethod.Post, "/api/pos/checkout", workerToken, WorkerDeviceId, new
+            {
+                lines = new[] { new { productId = _productId, qty = 1, isGift = false } },
+                customerId,
+                invoiceDiscount = 0m,
+                invoiceType,
+                payments = Array.Empty<object>(),
+                description = "Blank invoiceType hard-block test"
+            }, idempotencyKey: Guid.NewGuid().ToString());
+
+            blocked.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+            (await blocked.Content.ReadAsStringAsync()).Should().Contain("credit_limit_hard_blocked");
+        }
+
+        // Under WARN_ONLY, blank invoiceType emits a real TaxInvoice (not EST-) with creditLimitWarning
+        await SetCustomerLimitAsync(ownerToken, customerId, 500m, CreditLimitBreachMode.WarnOnly);
+        var warned = await SendAsync(HttpMethod.Post, "/api/pos/checkout", workerToken, WorkerDeviceId, new
+        {
+            lines = new[] { new { productId = _productId, qty = 1, isGift = false } },
+            customerId,
+            invoiceDiscount = 0m,
+            invoiceType = "",
+            payments = Array.Empty<object>(),
+            description = "Blank invoiceType warn-only test"
+        }, idempotencyKey: Guid.NewGuid().ToString());
+
+        warned.StatusCode.Should().Be(HttpStatusCode.Created);
+        var dto = await warned.Content.ReadFromJsonAsync<CheckoutResult>();
+        dto!.InvoiceNumber.Should().NotStartWith("EST-");
+        dto.CreditLimitWarning.Should().NotBeNull();
+        dto.CreditLimitWarning!.BreachMode.Should().Be(CreditLimitBreachMode.WarnOnly);
+    }
+
+    [Fact]
+    public async Task BackupRestore_RejectsInvalidOrBranchScopedOrDuplicateCreditLimitPolicy_AndNormalizesValid()
+    {
+        var ownerToken = await LoginAsync(OwnerEmail, _ownerPassword, OwnerDeviceId);
+        await SetGlobalPolicyAsync(ownerToken, CreditLimitBreachMode.HardBlock);
+
+        var exportRes = await SendAsync(HttpMethod.Post, "/api/tenant/export", ownerToken, OwnerDeviceId);
+        var exportBody = await exportRes.Content.ReadAsStringAsync();
+        exportRes.StatusCode.Should().Be(HttpStatusCode.OK, exportBody);
+        var backup = JsonSerializer.Deserialize<TenantBackupDto>(exportBody, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+
+        var existingSettings = (backup.Settings ?? Array.Empty<object>())
+            .Select(x => JsonSerializer.Deserialize<BackupSettingDto>(JsonSerializer.Serialize(x), new JsonSerializerOptions(JsonSerializerDefaults.Web))!)
+            .Where(s => !string.Equals(s.Key.Trim(), CreditLimitPolicySupport.SettingKey, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        // 1. Invalid mode rejected pre-delete
+        var badModeBackup = backup with
+        {
+            Settings = existingSettings.Append(new BackupSettingDto(_tenantId, null, "credit_limit_policy", "{\"defaultBreachMode\":\"BOGUS\"}")).Cast<object>().ToArray()
+        };
+        var badModeRes = await SendAsync(HttpMethod.Post, "/api/tenant/import", ownerToken, OwnerDeviceId, badModeBackup, idempotencyKey: Guid.NewGuid().ToString());
+        var badModeResult = await badModeRes.Content.ReadFromJsonAsync<ImportResultDto>();
+        badModeResult!.Success.Should().BeFalse();
+        badModeResult.ErrorMessage.Should().Contain("invalid_credit_limit_breach_mode");
+
+        // 2. Branch-scoped policy rejected pre-delete
+        var branchScopedBackup = backup with
+        {
+            Settings = existingSettings.Append(new BackupSettingDto(_tenantId, _branchId, "credit_limit_policy", "{\"defaultBreachMode\":\"WARN_ONLY\"}")).Cast<object>().ToArray()
+        };
+        var branchScopedRes = await SendAsync(HttpMethod.Post, "/api/tenant/import", ownerToken, OwnerDeviceId, branchScopedBackup, idempotencyKey: Guid.NewGuid().ToString());
+        var branchScopedResult = await branchScopedRes.Content.ReadFromJsonAsync<ImportResultDto>();
+        branchScopedResult!.Success.Should().BeFalse();
+        branchScopedResult.ErrorMessage.Should().Contain("invalid_credit_limit_policy");
+
+        // 3. Duplicate differing-case policy rejected pre-delete
+        var dupBackup = backup with
+        {
+            Settings = existingSettings
+                .Append(new BackupSettingDto(_tenantId, null, "credit_limit_policy", "{\"defaultBreachMode\":\"WARN_ONLY\"}"))
+                .Append(new BackupSettingDto(_tenantId, null, "CREDIT_LIMIT_POLICY", "{\"defaultBreachMode\":\"HARD_BLOCK\"}"))
+                .Cast<object>().ToArray()
+        };
+        var dupRes = await SendAsync(HttpMethod.Post, "/api/tenant/import", ownerToken, OwnerDeviceId, dupBackup, idempotencyKey: Guid.NewGuid().ToString());
+        var dupResult = await dupRes.Content.ReadFromJsonAsync<ImportResultDto>();
+        dupResult!.Success.Should().BeFalse();
+        dupResult.ErrorMessage.Should().Contain("invalid_credit_limit_policy");
+
+        // Existing policy remained untouched after rejected imports
+        var afterRejected = await SendGetAsync<CreditLimitPolicyDto>("/api/settings/credit-limit-policy", ownerToken, OwnerDeviceId);
+        afterRejected.DefaultBreachMode.Should().Be(CreditLimitBreachMode.HardBlock);
+
+        // 4. Valid mixed-case policy restores normalized under canonical key
+        var validMixedBackup = backup with
+        {
+            Settings = existingSettings.Append(new BackupSettingDto(_tenantId, null, " CREDIT_LIMIT_POLICY ", "{\"defaultBreachMode\":\" warn_only \"}")).Cast<object>().ToArray()
+        };
+        var validRes = await SendAsync(HttpMethod.Post, "/api/tenant/import", ownerToken, OwnerDeviceId, validMixedBackup, idempotencyKey: Guid.NewGuid().ToString());
+        validRes.StatusCode.Should().Be(HttpStatusCode.OK);
+        var validResult = await validRes.Content.ReadFromJsonAsync<ImportResultDto>();
+        validResult!.Success.Should().BeTrue();
+
+        var afterValid = await SendGetAsync<CreditLimitPolicyDto>("/api/settings/credit-limit-policy", ownerToken, OwnerDeviceId);
+        afterValid.DefaultBreachMode.Should().Be(CreditLimitBreachMode.WarnOnly);
+
+        // Restore default for isolation
+        await SetGlobalPolicyAsync(ownerToken, CreditLimitBreachMode.RequireOwnerApproval);
     }
 
     private async Task InsertMinimalSaleAsync(

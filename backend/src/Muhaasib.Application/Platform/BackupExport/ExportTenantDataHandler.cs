@@ -70,13 +70,20 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             ))
             .ToArrayAsync(ct);
 
-        var settings = await _db.Set<Setting>().IgnoreQueryFilters()
-            .Where(s => s.TenantId == tenantId)
-            .AsNoTracking()
-            .Select(s => new BackupSettingDto(
-                s.TenantId, s.BranchId, s.Key, s.ValueJson
-            ))
-            .ToArrayAsync(ct);
+        // Left-join branches because Setting's EF logical PK marks BranchId non-nullable even though tenant-wide rows have branch_id IS NULL.
+        var settings = await (
+            from s in _db.Set<Setting>().IgnoreQueryFilters().AsNoTracking()
+            join b in _db.Set<Branch>().IgnoreQueryFilters().AsNoTracking()
+                on s.BranchId equals b.Id into branchGroup
+            from b in branchGroup.DefaultIfEmpty()
+            where s.TenantId == tenantId
+            select new BackupSettingDto(
+                s.TenantId,
+                b == null ? null : (Guid?)b.Id,
+                s.Key,
+                s.ValueJson
+            )
+        ).ToArrayAsync(ct);
 
         var users = await _db.Set<User>().IgnoreQueryFilters()
             .Where(u => u.TenantId == tenantId)

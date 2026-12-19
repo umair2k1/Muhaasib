@@ -99,6 +99,10 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
             _db, _scope, chargeableLines, subtotal, request.InvoiceDiscount,
             request.BelowMspApprovalRequestId, request.ExcessDiscountApprovalRequestId, ct);
 
+        // Step 2c: Classify invoice type consistently across credit check, stock, ledger, numbering, and audit
+        var isTaxInvoice = string.IsNullOrWhiteSpace(request.InvoiceType)
+            || request.InvoiceType.Equals(InvoiceType.TaxInvoice, StringComparison.OrdinalIgnoreCase);
+
         // Step 3: Credit validation
         Guid? customerId = request.CustomerId;
         var requestedPaid = request.Payments.Sum(p => p.Amount);
@@ -108,7 +112,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         }
         var newCreditAmount = Math.Max(0, grandTotal - requestedPaid);
         var creditLimitCheck = CreditLimitCheckResult.None;
-        if (customerId is not null && request.InvoiceType == InvoiceType.TaxInvoice)
+        if (customerId is not null && isTaxInvoice)
         {
             creditLimitCheck = await _creditLimitChecker.CheckAsync(
                 customerId.Value, newCreditAmount, request.CreditLimitApprovalRequestId, ct);
@@ -129,8 +133,6 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
 
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
         var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext) ?? request.IdempotencyKey;
-
-        var isTaxInvoice = string.IsNullOrWhiteSpace(request.InvoiceType) || request.InvoiceType.Equals(InvoiceType.TaxInvoice, StringComparison.OrdinalIgnoreCase);
 
         // Offline duplicate detection (req §17.6): same customer + same product from a different device
         // in the same shop within a conservative recent window requires explicit owner resolution.
@@ -253,7 +255,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
 
         // Step 5: Stock, IMEI & Warranty registration (skipped entirely for Estimate per P-517)
         var pendingDiscrepancyDrafts = new List<(SaleItem Item, ResolvedCartLine Line, StockDeductionResult Deduction)>();
-        if (request.InvoiceType == InvoiceType.TaxInvoice)
+        if (isTaxInvoice)
         {
             foreach (var (item, line) in itemsWithLines)
             {
@@ -318,7 +320,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
             sale.ApplyPayment(totalPaid);
         }
 
-        if (customerId is not null && request.InvoiceType == InvoiceType.TaxInvoice)
+        if (customerId is not null && isTaxInvoice)
         {
             if (grandTotal > 0m)
             {
@@ -339,11 +341,11 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         // Step 9: Reserve invoice sequence immediately before commit
         // DECISIONS D-07: Estimate uses separate series_key ("EST-FYxx-xx") so tax invoice consecutive series is never burned/gapped
         var fyLabel = InvoiceNumberFormatter.FinancialYearLabel(businessDate);
-        var seriesKey = request.InvoiceType == InvoiceType.TaxInvoice
+        var seriesKey = isTaxInvoice
             ? $"FY{fyLabel}"
             : $"EST-FY{fyLabel}";
         var seq = await _sequenceAllocator.AllocateNextAsync(_scope.TenantId, branchId, seriesKey, ct);
-        var invoiceNumber = request.InvoiceType == InvoiceType.TaxInvoice
+        var invoiceNumber = isTaxInvoice
             ? InvoiceNumberFormatter.FormatFyConsecutive(branch.Code, fyLabel, seq)
             : InvoiceNumberFormatter.FormatEstimate(branch.Code, fyLabel, seq);
         typeof(Sale).GetProperty(nameof(Sale.InvoiceNumber))!.SetValue(sale, invoiceNumber);
@@ -414,7 +416,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
                 invoiceNumber,
                 grandTotal,
                 totalPaid,
-                request.InvoiceType,
+                InvoiceType = isTaxInvoice ? InvoiceType.TaxInvoice : InvoiceType.Estimate,
                 offlineDuplicateOverrideApprovalId,
                 creditLimitBreachMode = creditLimitCheck.EffectiveMode,
                 creditLimitApprovalRequestId = creditLimitCheck.ApprovalRequestId,

@@ -345,6 +345,7 @@ public class CreditLimitChecker
         }
 
         var alreadyUsed = await _db.Set<Sale>()
+            .IgnoreQueryFilters()
             .AsNoTracking()
             .AnyAsync(s => s.TenantId == _scope.TenantId
                 && s.Status != SaleStatus.Voided
