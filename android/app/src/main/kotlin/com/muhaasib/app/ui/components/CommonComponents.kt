@@ -1,15 +1,22 @@
 package com.muhaasib.app.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
@@ -20,13 +27,23 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.muhaasib.app.R
+import com.muhaasib.app.core.diagnostics.ErrorDiagnosticContext
+import com.muhaasib.app.core.diagnostics.ErrorDiagnosticFormatter
 import com.muhaasib.app.core.network.ApiError
+import kotlinx.coroutines.delay
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.NumberFormat
@@ -110,14 +127,28 @@ fun SyncFreshnessBar(
     }
 }
 
+val LocalErrorDiagnosticContext = compositionLocalOf { ErrorDiagnosticContext() }
+
 @Composable
 fun ApiErrorBanner(
     error: ApiError,
     onDismiss: (() -> Unit)? = null,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    screenContext: String? = null,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val diagnosticContext = LocalErrorDiagnosticContext.current
+    var copied by remember(error) { mutableStateOf(false) }
+
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(2000)
+            copied = false
+        }
+    }
+
     Card(
         modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
@@ -136,17 +167,42 @@ fun ApiErrorBanner(
                     style = MaterialTheme.typography.labelSmall,
                 )
             }
-            if (onDismiss != null || (actionLabel != null && onAction != null)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    if (actionLabel != null && onAction != null) {
-                        TextButton(onClick = onAction) {
-                            Text(actionLabel)
-                        }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = {
+                        val payload = ErrorDiagnosticFormatter.formatMarkdown(
+                            error = error,
+                            context = diagnosticContext,
+                            screenOverride = screenContext,
+                        )
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("Muhaasib Error Details", payload))
+                        copied = true
+                        Toast.makeText(context, context.getString(R.string.error_copied), Toast.LENGTH_SHORT).show()
+                    },
+                ) {
+                    Icon(
+                        imageVector = if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(if (copied) R.string.error_copied else R.string.error_copy_details),
+                    )
+                }
+                if (actionLabel != null && onAction != null) {
+                    TextButton(onClick = onAction) {
+                        Text(actionLabel)
                     }
-                    if (onDismiss != null) {
-                        TextButton(onClick = onDismiss) {
-                            Text(stringResource(R.string.action_close))
-                        }
+                }
+                if (onDismiss != null) {
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.action_close))
                     }
                 }
             }

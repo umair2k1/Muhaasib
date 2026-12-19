@@ -23,6 +23,8 @@
     <string name="action_cancel">Cancel</string>
     <string name="action_save">Save</string>
     <string name="error_correlation_id">Correlation ID: %1$s</string>
+    <string name="error_copy_details">Copy details</string>
+    <string name="error_copied">Copied</string>
 
     <!-- Login & Device Enrollment -->
     <string name="login_title">Muhaasib POS</string>
