@@ -49,20 +49,20 @@ object ErrorDiagnosticFormatter {
         }
         if (!context.deviceName.isNullOrBlank() || !effectiveDeviceId.isNullOrBlank()) {
             val deviceLabel = buildString {
-                if (!context.deviceName.isNullOrBlank()) append(clean(context.deviceName))
+                if (!context.deviceName.isNullOrBlank()) append(clean(context.deviceName, redactCards = false))
                 if (!effectiveDeviceId.isNullOrBlank()) {
                     if (isNotEmpty()) append(" ")
-                    append("(${clean(effectiveDeviceId)})")
+                    append("(${clean(effectiveDeviceId, redactCards = false)})")
                 }
             }
             lines += "- **Device:** $deviceLabel"
         }
         if (!context.activeBranchId.isNullOrBlank() || !context.activeBranchCode.isNullOrBlank()) {
             val branchLabel = buildString {
-                if (!context.activeBranchCode.isNullOrBlank()) append(clean(context.activeBranchCode))
+                if (!context.activeBranchCode.isNullOrBlank()) append(clean(context.activeBranchCode, redactCards = false))
                 if (!context.activeBranchId.isNullOrBlank()) {
                     if (isNotEmpty()) append(" ")
-                    append("(${clean(context.activeBranchId)})")
+                    append("(${clean(context.activeBranchId, redactCards = false)})")
                 }
             }
             lines += "- **Branch:** $branchLabel"
@@ -79,17 +79,17 @@ object ErrorDiagnosticFormatter {
         }
         lines += "- **Message:** ${clean(error.message)}"
         if (!error.correlationId.isNullOrBlank()) {
-            lines += "- **Correlation ID:** `${clean(error.correlationId)}`"
+            lines += "- **Correlation ID:** `${clean(error.correlationId, redactCards = false)}`"
         }
         if (!error.traceId.isNullOrBlank()) {
-            lines += "- **Trace ID:** `${clean(error.traceId)}`"
+            lines += "- **Trace ID:** `${clean(error.traceId, redactCards = false)}`"
         }
         if (!error.enrollmentStatus.isNullOrBlank()) {
             lines += "- **Enrollment Status:** `${clean(error.enrollmentStatus)}`"
         }
         if (!error.requestMethod.isNullOrBlank() || !error.requestPath.isNullOrBlank()) {
-            val method = clean(error.requestMethod ?: "?")
-            val path = clean(error.requestPath ?: "?")
+            val method = clean(error.requestMethod ?: "?", redactCards = false)
+            val path = clean(error.requestPath ?: "?", redactCards = false)
             lines += "- **Request:** `$method $path`"
         }
         if (error.isNetworkError) {
@@ -111,9 +111,9 @@ object ErrorDiagnosticFormatter {
         val host = uri.host?.takeIf { it.isNotBlank() } ?: return null
         val port = if (uri.port != -1) ":${uri.port}" else ""
         val path = uri.rawPath.orEmpty().trimEnd('/')
-        return "$scheme://$host$port$path"
+        return clean("$scheme://$host$port$path", redactCards = false)
     }
 
-    private fun clean(value: String): String =
-        LogSanitizer.redact(value).replace("\r", " ").replace("\n", " ").trim()
+    private fun clean(value: String, redactCards: Boolean = true): String =
+        LogSanitizer.redact(value, redactCards = redactCards).replace("\r", " ").replace("\n", " ").trim()
 }

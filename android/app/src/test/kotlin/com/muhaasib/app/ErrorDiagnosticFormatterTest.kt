@@ -159,4 +159,51 @@ class ErrorDiagnosticFormatterTest {
         assertFalse(err.exceptionSummary.orEmpty().contains("correct"))
         assertFalse(err.exceptionSummary.orEmpty().contains("horse"))
     }
+
+    @Test
+    fun formatMarkdown_redactsSecretsInServerUrlPath() {
+        val error = ApiError(code = "bad_url", message = "Connection failed")
+        val context = ErrorDiagnosticContext(
+            screenContext = "Login",
+            serverBaseUrl = "https://muhaasib.example.com/apiKey=operator-secret/",
+        )
+
+        val output = ErrorDiagnosticFormatter.formatMarkdown(error = error, context = context)
+
+        assertFalse(output.contains("operator-secret"))
+        assertTrue(output.contains("apiKey=[REDACTED]"))
+    }
+
+    @Test
+    fun logSanitizer_redactsEscapedQuotesInsideQuotedSecretValues() {
+        val raw = """{"password":"a\"b c"}"""
+        val redacted = LogSanitizer.redact(raw)
+
+        assertFalse(redacted.contains("b c"))
+        assertTrue(redacted.contains("[REDACTED]"))
+
+        val httpErr = ApiProblemParser.parseHttpError(
+            statusCode = 400,
+            rawBody = """{"code":"bad_request","title":"Bad input: {\"password\":\"a\\\"b c\"}"}""",
+        )
+        assertFalse(httpErr.message.contains("b c"))
+        assertTrue(httpErr.message.contains("[REDACTED]"))
+    }
+
+    @Test
+    fun formatMarkdown_preservesGuidCorrelationAndTraceIdsWithManyDigits() {
+        val guid = "12345678-1234-5678-9abc-def012345678"
+        val error = ApiError(
+            code = "internal_error",
+            message = "Failure",
+            correlationId = guid,
+            traceId = guid,
+            deviceId = "dev-$guid",
+        )
+
+        val output = ErrorDiagnosticFormatter.formatMarkdown(error = error)
+
+        assertTrue(output.contains("`$guid`"))
+        assertFalse(output.contains("[REDACTED_CARD]"))
+    }
 }
