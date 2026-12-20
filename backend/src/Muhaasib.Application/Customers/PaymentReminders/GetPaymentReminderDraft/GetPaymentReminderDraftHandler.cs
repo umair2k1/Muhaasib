@@ -14,17 +14,20 @@ public class GetPaymentReminderDraftHandler : IRequestHandler<GetPaymentReminder
     private readonly IAccessScope _scope;
     private readonly IBranchContext _branchContext;
     private readonly IBusinessClock _clock;
+    private readonly ICustomerLedgerService _ledgerService;
 
     public GetPaymentReminderDraftHandler(
         IAppDbContext db,
         IAccessScope scope,
         IBranchContext branchContext,
-        IBusinessClock clock)
+        IBusinessClock clock,
+        ICustomerLedgerService ledgerService)
     {
         _db = db;
         _scope = scope;
         _branchContext = branchContext;
         _clock = clock;
+        _ledgerService = ledgerService;
     }
 
     public async Task<PaymentReminderDraftDto> Handle(GetPaymentReminderDraftQuery request, CancellationToken ct)
@@ -93,7 +96,8 @@ public class GetPaymentReminderDraftHandler : IRequestHandler<GetPaymentReminder
                 })
                 .ToListAsync(ct);
 
-            amountDue = openSales.Sum(s => Math.Max(0m, s.Balance));
+            var consolidatedBalance = await _ledgerService.GetConsolidatedBalanceAsync(customer.Id, ct);
+            amountDue = Math.Max(0m, consolidatedBalance);
             dueDate = openSales
                 .Where(s => s.DueDate.HasValue)
                 .OrderBy(s => s.DueDate!.Value)

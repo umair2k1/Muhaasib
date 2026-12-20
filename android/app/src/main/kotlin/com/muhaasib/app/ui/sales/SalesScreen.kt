@@ -174,7 +174,12 @@ fun SalesScreen(
                                 color = MaterialTheme.colorScheme.secondary,
                             )
                         }
-                        if (!detail.customerId.isNullOrBlank() && detail.status.equals("Active", ignoreCase = true) && due > BigDecimal.ZERO && !saleId.isNullOrBlank()) {
+                        if (!detail.customerId.isNullOrBlank()
+                            && detail.invoiceType.equals("TaxInvoice", ignoreCase = true)
+                            && detail.status.equals("Active", ignoreCase = true)
+                            && due > BigDecimal.ZERO
+                            && !saleId.isNullOrBlank()
+                        ) {
                             TextButton(onClick = { showDueDateDialog = true }) {
                                 Text(stringResource(R.string.due_date_set_button))
                             }

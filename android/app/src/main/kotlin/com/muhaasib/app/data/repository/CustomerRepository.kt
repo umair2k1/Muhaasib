@@ -163,6 +163,7 @@ class CustomerRepository @Inject constructor(
         search: String? = null,
         sortBy: String = "daysOverdue",
         sortDirection: String = "desc",
+        page: Int = 1,
     ): AppResult<OverdueBillsReportDto> = withContext(ioDispatcher) {
         safeApiCall {
             apiProvider.customersApi().customersGetOverdueBills(
@@ -172,7 +173,7 @@ class CustomerRepository @Inject constructor(
                 search = search?.trim()?.takeIf { it.isNotEmpty() },
                 sortBy = sortBy,
                 sortDirection = sortDirection,
-                page = 1,
+                page = page,
                 pageSize = PAGE_SIZE,
             )
         }

@@ -36,14 +36,17 @@ public class GetCustomerPaymentRemindersHandler
             .AsNoTracking()
             .Where(r => r.TenantId == _scope.TenantId && r.CustomerId == request.CustomerId);
 
+        if (!_scope.AllBranches)
+        {
+            query = query.Where(r => r.BranchId == null || _scope.BranchIds.Contains(r.BranchId.Value));
+        }
+
         if (request.SaleId.HasValue)
         {
             query = query.Where(r => r.SaleId == request.SaleId.Value);
         }
 
-        var totalCount = await query.CountAsync(ct);
-
-        var items = await (
+        var joinedQuery =
             from r in query
             join u in _db.Set<User>().IgnoreQueryFilters().AsNoTracking()
                 on r.SentByUserId equals u.Id
@@ -55,25 +58,31 @@ public class GetCustomerPaymentRemindersHandler
             from sale in sJoin.DefaultIfEmpty()
             where u.TenantId == _scope.TenantId
                 && (branch == null || branch.TenantId == _scope.TenantId)
-                && (sale == null || sale.TenantId == _scope.TenantId)
-            orderby r.SentAt descending, r.Id descending
-            select new PaymentReminderDto(
-                r.Id,
-                r.CustomerId,
-                r.BranchId,
-                branch != null ? branch.Name : null,
-                r.SaleId,
-                sale != null ? sale.InvoiceNumber : null,
-                r.Channel,
-                r.AmountDueSnapshot,
-                r.DueDateSnapshot,
-                r.Notes,
-                r.SentByUserId,
-                u.DisplayName,
-                r.SentDate,
-                r.SentAt,
-                r.DeviceId,
-                r.OperationId))
+                && (sale == null || (sale.TenantId == _scope.TenantId && (_scope.AllBranches || _scope.BranchIds.Contains(sale.BranchId))))
+            select new { r, u, branch, sale };
+
+        var totalCount = await joinedQuery.CountAsync(ct);
+
+        var items = await joinedQuery
+            .OrderByDescending(x => x.r.SentAt)
+            .ThenByDescending(x => x.r.Id)
+            .Select(x => new PaymentReminderDto(
+                x.r.Id,
+                x.r.CustomerId,
+                x.r.BranchId,
+                x.branch != null ? x.branch.Name : null,
+                x.r.SaleId,
+                x.sale != null ? x.sale.InvoiceNumber : null,
+                x.r.Channel,
+                x.r.AmountDueSnapshot,
+                x.r.DueDateSnapshot,
+                x.r.Notes,
+                x.r.SentByUserId,
+                x.u.DisplayName,
+                x.r.SentDate,
+                x.r.SentAt,
+                x.r.DeviceId,
+                x.r.OperationId))
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(ct);

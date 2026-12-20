@@ -438,6 +438,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             CustomerPayments: custPaymentDtos.Select(cp => cp.Id).ToHashSet(),
             CustomerAccountPayments: custAccountPaymentDtos.Select(cap => cap.Id).ToHashSet(),
             CustomerPaymentAllocationBatches: custPaymentAllocationDtos.Select(cpa => cpa.AllocationBatchId).ToHashSet(),
+            PaymentReminders: paymentReminderDtos.Select(pr => pr.Id).ToHashSet(),
             Customers: customerDtos.Select(c => c.Id).ToHashSet(),
             SupplierTransactions: supplierTxnDtos.Select(st => st.Id).ToHashSet(),
             SupplierReturns: supplierReturnDtos.Select(sr => sr.Id).ToHashSet(),
@@ -1541,6 +1542,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         HashSet<Guid> CustomerPayments,
         HashSet<Guid> CustomerAccountPayments,
         HashSet<Guid> CustomerPaymentAllocationBatches,
+        HashSet<Guid> PaymentReminders,
         HashSet<Guid> Customers,
         HashSet<Guid> SupplierTransactions,
         HashSet<Guid> SupplierReturns,
@@ -1684,6 +1686,12 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
 
             if (TryExtractSuffixGuid(endpoint, "sales.void:", out var voidSaleId))
                 return ids.VoidedSales.Contains(voidSaleId);
+
+            if (endpoint == "sales.set_due_date")
+                return TryReadGuidProperty(root, "saleId", out var dueSaleId) && ids.Sales.Contains(dueSaleId);
+
+            if (endpoint == "customers.log_payment_reminder")
+                return TryReadGuidProperty(root, "id", out var remId) && ids.PaymentReminders.Contains(remId);
 
             if (TryExtractSuffixGuid(endpoint, "suppliers.return:", out _))
                 return TryReadGuidProperty(root, "returnId", out var retId) && ids.SupplierReturns.Contains(retId);

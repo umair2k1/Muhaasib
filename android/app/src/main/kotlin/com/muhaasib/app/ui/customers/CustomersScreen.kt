@@ -62,6 +62,7 @@ fun CustomersScreen(
     onSelectOverdueTab: (Boolean) -> Unit = {},
     onSetOverdueFilters: (includeUpcoming: Boolean, includeWithoutDueDate: Boolean) -> Unit = { _, _ -> },
     onRefreshOverdue: () -> Unit = {},
+    onLoadMoreOverdue: () -> Unit = {},
     onOpenReminderComposer: (
         customerId: String,
         customerName: String,
@@ -275,6 +276,18 @@ fun CustomersScreen(
                                             }
                                         }
                                     }
+                                }
+                            }
+                        }
+                        val totalOverdueCount = state.overdueReport?.totalCount ?: itemsList.size
+                        if (itemsList.size < totalOverdueCount) {
+                            item(key = "overdue_load_more") {
+                                OutlinedButton(
+                                    onClick = onLoadMoreOverdue,
+                                    enabled = !state.isLoadingOverdue,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(stringResource(R.string.overdue_load_more, itemsList.size, totalOverdueCount))
                                 }
                             }
                         }
@@ -497,7 +510,9 @@ fun CustomersScreen(
                                         )
                                     }
                                 }
-                                if (canOfferNewPayment) {
+                                val canManageDueDateAndReminder = canOfferNewPayment
+                                    && sale.invoiceType.equals("TaxInvoice", ignoreCase = true)
+                                if (canManageDueDateAndReminder) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         TextButton(
                                             onClick = { dueDateTarget = Triple(customerId, saleId, sale.dueDate) },
@@ -585,7 +600,8 @@ fun CustomersScreen(
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
-                    } else if (account.reminders.isEmpty()) {
+                    }
+                    if (account.reminders.isEmpty() && account.remindersError == null) {
                         item {
                             Text(
                                 text = stringResource(R.string.reminder_history_empty),
@@ -593,7 +609,7 @@ fun CustomersScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                    } else {
+                    } else if (account.reminders.isNotEmpty()) {
                         items(account.reminders.take(10), key = { it.id ?: "${it.channel}_${it.sentAt}" }) { rem ->
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 Text(
@@ -661,20 +677,26 @@ fun CustomersScreen(
                 PaymentReminderHelper.copyToClipboard(context, "Payment Reminder", composer.message)
             },
             onSend = { channel ->
-                val opened = PaymentReminderHelper.launchReminder(
-                    context = context,
-                    channel = channel,
-                    rawPhone = composer.customerPhone,
-                    message = composer.message,
-                )
-                if (!opened) {
-                    android.widget.Toast.makeText(
-                        context,
-                        context.getString(R.string.reminder_app_unavailable_copied),
-                        android.widget.Toast.LENGTH_SHORT,
-                    ).show()
+                if (composer.handoffAttempted) {
+                    // Retry logging with the preserved idempotency key without re-launching external app.
+                    onSendReminder(composer, channel)
+                } else {
+                    val opened = PaymentReminderHelper.launchReminder(
+                        context = context,
+                        channel = channel,
+                        rawPhone = composer.customerPhone,
+                        message = composer.message,
+                    )
+                    if (!opened) {
+                        android.widget.Toast.makeText(
+                            context,
+                            context.getString(R.string.reminder_app_unavailable_copied),
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                        return@PaymentReminderDialog
+                    }
+                    onSendReminder(composer, channel)
                 }
-                onSendReminder(composer, channel)
             },
             onDismiss = onCloseReminderComposer,
         )
@@ -769,10 +791,10 @@ fun PaymentReminderDialog(
                 ) {
                     Text(
                         stringResource(
-                            if (state.channel == PaymentReminderChannels.SMS) {
-                                R.string.reminder_send_sms
-                            } else {
-                                R.string.reminder_send_whatsapp
+                            when {
+                                state.handoffAttempted -> R.string.reminder_retry_log
+                                state.channel == PaymentReminderChannels.SMS -> R.string.reminder_send_sms
+                                else -> R.string.reminder_send_whatsapp
                             },
                         ),
                     )
@@ -794,7 +816,7 @@ fun SetDueDateDialog(
     onSave: (String?) -> Unit,
 ) {
     var dateText by remember(initialDueDate) { mutableStateOf(initialDueDate) }
-    val today = java.time.LocalDate.now()
+    val today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"))
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.due_date_dialog_title)) },

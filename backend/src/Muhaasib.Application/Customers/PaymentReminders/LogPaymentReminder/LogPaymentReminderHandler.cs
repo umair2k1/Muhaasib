@@ -18,6 +18,7 @@ public class LogPaymentReminderHandler : IRequestHandler<LogPaymentReminderComma
     private readonly IBranchContext _branchContext;
     private readonly IAuditWriter _audit;
     private readonly IBusinessClock _clock;
+    private readonly ICustomerLedgerService _ledgerService;
     private readonly IClientRequestContext? _clientContext;
     private readonly IOperationContext? _operationContext;
 
@@ -27,6 +28,7 @@ public class LogPaymentReminderHandler : IRequestHandler<LogPaymentReminderComma
         IBranchContext branchContext,
         IAuditWriter audit,
         IBusinessClock clock,
+        ICustomerLedgerService ledgerService,
         IClientRequestContext? clientContext = null,
         IOperationContext? operationContext = null)
     {
@@ -35,6 +37,7 @@ public class LogPaymentReminderHandler : IRequestHandler<LogPaymentReminderComma
         _branchContext = branchContext;
         _audit = audit;
         _clock = clock;
+        _ledgerService = ledgerService;
         _clientContext = clientContext;
         _operationContext = operationContext;
     }
@@ -106,7 +109,8 @@ public class LogPaymentReminderHandler : IRequestHandler<LogPaymentReminderComma
                 })
                 .ToListAsync(ct);
 
-            amountDueSnapshot = decimal.Round(openSales.Sum(s => Math.Max(0m, s.Balance)), 2);
+            var consolidatedBalance = await _ledgerService.GetConsolidatedBalanceAsync(customer.Id, ct);
+            amountDueSnapshot = Math.Max(0m, decimal.Round(consolidatedBalance, 2));
             dueDateSnapshot = openSales
                 .Where(s => s.DueDate.HasValue)
                 .OrderBy(s => s.DueDate!.Value)

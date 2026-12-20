@@ -362,6 +362,7 @@ internal fun MuhaasibRoot(
                         onSelectOverdueTab = vm::selectOverdueTab,
                         onSetOverdueFilters = vm::setOverdueFilters,
                         onRefreshOverdue = vm::loadOverdueBills,
+                        onLoadMoreOverdue = vm::loadMoreOverdueBills,
                         onOpenReminderComposer = { cId, cName, cPhone, sId, inv, prefilled ->
                             vm.openReminderComposer(cId, cName, cPhone, sId, inv, prefilled)
                         },

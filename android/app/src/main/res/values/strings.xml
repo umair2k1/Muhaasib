@@ -221,7 +221,10 @@
     <string name="overdue_due_on">Due: %1$s</string>
     <string name="overdue_no_due_date">No due date</string>
     <string name="overdue_last_reminded">Last reminded via %1$s (%2$d sent)</string>
+    <string name="overdue_load_more">Load more (%1$d of %2$d)</string>
     <string name="reminder_button">Remind</string>
+    <string name="reminder_retry_log">Retry Log</string>
+    <string name="reminder_log_manual_button">Mark Sent</string>
     <string name="reminder_consolidated_button">Send Reminder</string>
     <string name="reminder_dialog_title">Send Payment Reminder</string>
     <string name="reminder_channel_whatsapp">WhatsApp</string>

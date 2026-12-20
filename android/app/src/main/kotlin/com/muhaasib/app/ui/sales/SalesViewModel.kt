@@ -655,19 +655,23 @@ class SalesViewModel @Inject constructor(
             }
             return
         }
+        val capturedGen = ++detailRequestGeneration
         viewModelScope.launch {
             localState.update { it.copy(isLoadingDetail = true, detailError = null) }
             when (val res = posAndSalesRepository.setSaleDueDate(saleId, cleaned)) {
                 is AppResult.Success -> {
                     _messages.trySend("Due date updated.")
+                    if (capturedGen != detailRequestGeneration) return@launch
                     localState.update { current ->
+                        val matching = current.selectedSale?.takeIf { it.id == saleId }
                         current.copy(
                             isLoadingDetail = false,
-                            selectedSale = current.selectedSale?.takeIf { it.id == saleId }?.copy(dueDate = res.value.dueDate),
+                            selectedSale = if (matching != null) matching.copy(dueDate = res.value.dueDate) else current.selectedSale,
                         )
                     }
                 }
                 is AppResult.Failure -> {
+                    if (capturedGen != detailRequestGeneration) return@launch
                     localState.update { it.copy(isLoadingDetail = false, detailError = res.error) }
                 }
             }

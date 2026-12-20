@@ -254,10 +254,11 @@ public class PaymentRemindersIntegrationTests : IAsyncLifetime
         var saleUpcoming = await SeedUdhaarSaleAsync(_branchAId, _customerId, "SA/26-27/0030", 500m, 0m, _today.AddDays(5));
         var saleUndated = await SeedUdhaarSaleAsync(_branchAId, _customerId, "SA/26-27/0040", 300m, 0m, null);
 
-        // PATCH due date: set on undated sale, update, then clear
+        // PATCH due date: set on undated sale, update, then clear (with idempotency key to verify backup receipt preservation)
+        var dueDateIdemKey = Guid.NewGuid().ToString();
         var setResp = await _client.SendAsync(BuildRequest(
             HttpMethod.Patch, $"/api/sales/{saleUndated}/due-date", _ownerToken, _branchAId,
-            new { DueDate = _today.AddDays(-1) }));
+            new { DueDate = _today.AddDays(-1) }, dueDateIdemKey));
         setResp.StatusCode.Should().Be(HttpStatusCode.OK);
         var setResult = (await setResp.Content.ReadFromJsonAsync<SaleDueDateResult>())!;
         setResult.DueDate.Should().Be(_today.AddDays(-1));
@@ -322,6 +323,39 @@ public class PaymentRemindersIntegrationTests : IAsyncLifetime
         consolidated.AmountDue.Should().Be(1800m);
         consolidated.InvoiceNumber.Should().BeNull();
         consolidated.Message.Should().Contain("1800.00");
+
+        // Record an unallocated account payment of 300 -> customer-level reminder must reflect net outstanding 1500 (not 1800)
+        var unallocPayResp = await _client.SendAsync(BuildRequest(
+            HttpMethod.Post,
+            $"/api/customers/{_customerId}/payments",
+            _ownerToken,
+            _branchAId,
+            new { Amount = 300m, PaymentMode = PaymentMode.Cash, BranchId = _branchAId },
+            Guid.NewGuid().ToString()));
+        unallocPayResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var consolidatedAfterPayResp = await _client.SendAsync(BuildRequest(
+            HttpMethod.Get,
+            $"/api/customers/{_customerId}/payment-reminder-draft",
+            _ownerToken,
+            _branchAId));
+        consolidatedAfterPayResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var consolidatedAfterPay = (await consolidatedAfterPayResp.Content.ReadFromJsonAsync<PaymentReminderDraftDto>())!;
+        consolidatedAfterPay.AmountDue.Should().Be(1500m);
+        consolidatedAfterPay.Message.Should().Contain("1500.00");
+
+        // CheckoutCommand omits dueDate when null so pre-feature idempotency hashes stay identical
+        var serializedCheckout = JsonSerializer.Serialize(
+            new CheckoutCommand(
+                Array.Empty<CheckoutCartLine>(),
+                _customerId,
+                null,
+                0m,
+                InvoiceType.TaxInvoice,
+                Array.Empty<CheckoutPayment>(),
+                null),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        serializedCheckout.Should().NotContain("dueDate");
 
         // Reject cross-customer draft/log
         var mismatchDraft = await _client.SendAsync(BuildRequest(
@@ -459,6 +493,19 @@ public class PaymentRemindersIntegrationTests : IAsyncLifetime
         var reloadedSale = await verifyDb.Set<Sale>().IgnoreQueryFilters().AsNoTracking()
             .FirstAsync(s => s.Id == sale10DaysOverdue);
         reloadedSale.DueDate.Should().Be(_today.AddDays(-10));
+
+        // Backup restore must preserve completed idempotency receipts for both new scopes
+        var preservedReminderReceipt = await verifyDb.IdempotencyRecords.IgnoreQueryFilters().AsNoTracking()
+            .AnyAsync(ik => ik.TenantId == _tenantId
+                && ik.Endpoint == "customers.log_payment_reminder"
+                && ik.Key == idemKey);
+        preservedReminderReceipt.Should().BeTrue();
+
+        var preservedDueDateReceipt = await verifyDb.IdempotencyRecords.IgnoreQueryFilters().AsNoTracking()
+            .AnyAsync(ik => ik.TenantId == _tenantId
+                && ik.Endpoint == "sales.set_due_date"
+                && ik.Key == dueDateIdemKey);
+        preservedDueDateReceipt.Should().BeTrue();
         _ = saleUpcoming;
     }
 
@@ -480,6 +527,15 @@ public class PaymentRemindersIntegrationTests : IAsyncLifetime
             sale.SetDueDate(dueDate.Value);
         }
         db.Sales.Add(sale);
+        db.CustomerLedgerEntries.Add(CustomerLedgerEntry.CreateDebit(
+            _tenantId, customerId, sale.Id, CustomerLedgerEntryType.Invoice,
+            grandTotal, branchId, _today, invoiceNo, _now));
+        if (amountPaid > 0m)
+        {
+            db.CustomerLedgerEntries.Add(CustomerLedgerEntry.CreateCredit(
+                _tenantId, customerId, sale.Id, CustomerLedgerEntryType.Payment,
+                amountPaid, branchId, _today, invoiceNo, _now));
+        }
         await db.SaveChangesAsync();
         return sale.Id;
     }

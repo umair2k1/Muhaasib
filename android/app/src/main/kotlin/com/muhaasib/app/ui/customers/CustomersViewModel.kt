@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -71,6 +72,8 @@ data class ReminderComposerState(
     val notes: String = "",
     val isLoading: Boolean = false,
     val isLogging: Boolean = false,
+    val handoffAttempted: Boolean = false,
+    val logIdempotencyKey: UUID = UUID.randomUUID(),
     val error: ApiError? = null,
 )
 
@@ -116,6 +119,9 @@ class CustomersViewModel @Inject constructor(
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
     private var accountRequestGeneration: Long = 0L
+    private var overdueRequestGeneration: Long = 0L
+    private var composerRequestGeneration: Long = 0L
+    private val dueDateEditGenerations = mutableMapOf<String, Long>()
     private var listSyncSequence: Long = 0L
     private val activeListSyncCount = AtomicInteger(0)
 
@@ -193,6 +199,9 @@ class CustomersViewModel @Inject constructor(
 
     fun onSearchQueryChanged(query: String) {
         searchQuery.value = query
+        if (localState.value.showOverdueTab) {
+            loadOverdueBills()
+        }
     }
 
     fun syncCustomers() {
@@ -760,6 +769,7 @@ class CustomersViewModel @Inject constructor(
         val snapshot = localState.value
         val activeBranchId = authRepository.session.value?.activeBranchId
         val search = searchQuery.value
+        val capturedGen = ++overdueRequestGeneration
         viewModelScope.launch {
             localState.update { it.copy(isLoadingOverdue = true, overdueError = null) }
             when (
@@ -768,9 +778,11 @@ class CustomersViewModel @Inject constructor(
                     includeUpcoming = snapshot.includeUpcoming,
                     includeWithoutDueDate = snapshot.includeWithoutDueDate,
                     search = search,
+                    page = 1,
                 )
             ) {
                 is AppResult.Success -> {
+                    if (capturedGen != overdueRequestGeneration) return@launch
                     localState.update {
                         it.copy(
                             isLoadingOverdue = false,
@@ -780,6 +792,56 @@ class CustomersViewModel @Inject constructor(
                     }
                 }
                 is AppResult.Failure -> {
+                    if (capturedGen != overdueRequestGeneration) return@launch
+                    localState.update {
+                        it.copy(
+                            isLoadingOverdue = false,
+                            overdueError = res.error,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun loadMoreOverdueBills() {
+        val snapshot = localState.value
+        val currentReport = snapshot.overdueReport ?: return
+        val loadedItems = currentReport.items.orEmpty()
+        val total = currentReport.totalCount ?: loadedItems.size
+        if (snapshot.isLoadingOverdue || loadedItems.size >= total) return
+        val nextPage = (currentReport.page ?: 1) + 1
+        val activeBranchId = authRepository.session.value?.activeBranchId
+        val search = searchQuery.value
+        val capturedGen = ++overdueRequestGeneration
+        viewModelScope.launch {
+            localState.update { it.copy(isLoadingOverdue = true, overdueError = null) }
+            when (
+                val res = customerRepository.getOverdueBills(
+                    branchId = activeBranchId,
+                    includeUpcoming = snapshot.includeUpcoming,
+                    includeWithoutDueDate = snapshot.includeWithoutDueDate,
+                    search = search,
+                    page = nextPage,
+                )
+            ) {
+                is AppResult.Success -> {
+                    if (capturedGen != overdueRequestGeneration) return@launch
+                    val seen = loadedItems.mapNotNull { it.saleId }.toMutableSet()
+                    val appended = res.value.items.orEmpty().filter { item ->
+                        val id = item.saleId
+                        id == null || seen.add(id)
+                    }
+                    localState.update {
+                        it.copy(
+                            isLoadingOverdue = false,
+                            overdueReport = res.value.copy(items = loadedItems + appended),
+                            overdueError = null,
+                        )
+                    }
+                }
+                is AppResult.Failure -> {
+                    if (capturedGen != overdueRequestGeneration) return@launch
                     localState.update {
                         it.copy(
                             isLoadingOverdue = false,
@@ -800,6 +862,7 @@ class CustomersViewModel @Inject constructor(
         prefilledMessage: String? = null,
         initialChannel: String = PaymentReminderChannels.WHATSAPP,
     ) {
+        val capturedGen = ++composerRequestGeneration
         val initial = ReminderComposerState(
             customerId = customerId,
             customerName = customerName,
@@ -809,6 +872,7 @@ class CustomersViewModel @Inject constructor(
             message = prefilledMessage.orEmpty(),
             channel = initialChannel,
             isLoading = prefilledMessage.isNullOrBlank(),
+            logIdempotencyKey = UUID.randomUUID(),
         )
         localState.update { it.copy(reminderComposer = initial) }
         if (!prefilledMessage.isNullOrBlank()) return
@@ -816,10 +880,10 @@ class CustomersViewModel @Inject constructor(
         viewModelScope.launch {
             when (val res = customerRepository.getPaymentReminderDraft(customerId, saleId)) {
                 is AppResult.Success -> {
+                    if (capturedGen != composerRequestGeneration) return@launch
                     val draft: PaymentReminderDraftDto = res.value
                     localState.update { cur ->
                         val active = cur.reminderComposer ?: return@update cur
-                        if (active.customerId != customerId || active.saleId != saleId) return@update cur
                         cur.copy(
                             reminderComposer = active.copy(
                                 customerName = draft.customerName ?: active.customerName,
@@ -833,6 +897,7 @@ class CustomersViewModel @Inject constructor(
                     }
                 }
                 is AppResult.Failure -> {
+                    if (capturedGen != composerRequestGeneration) return@launch
                     localState.update { cur ->
                         val active = cur.reminderComposer ?: return@update cur
                         cur.copy(
@@ -850,11 +915,17 @@ class CustomersViewModel @Inject constructor(
     fun updateReminderComposer(channel: String? = null, message: String? = null, notes: String? = null) {
         localState.update { cur ->
             val active = cur.reminderComposer ?: return@update cur
+            val nextChannel = channel ?: active.channel
+            val nextNotes = notes ?: active.notes
+            // Changing log payload after a failed attempt starts a fresh logical log key.
+            val payloadChanged = nextChannel != active.channel || nextNotes != active.notes
             cur.copy(
                 reminderComposer = active.copy(
-                    channel = channel ?: active.channel,
+                    channel = nextChannel,
                     message = message ?: active.message,
-                    notes = notes ?: active.notes,
+                    notes = nextNotes,
+                    handoffAttempted = if (payloadChanged) false else active.handoffAttempted,
+                    logIdempotencyKey = if (payloadChanged) UUID.randomUUID() else active.logIdempotencyKey,
                     error = null,
                 ),
             )
@@ -864,13 +935,18 @@ class CustomersViewModel @Inject constructor(
     fun logSentReminder(composer: ReminderComposerState, channel: String) {
         if (!networkMonitor.isOnline.value) {
             _messages.trySend("Opened app. Connect online to log reminder history.")
-            localState.update { it.copy(reminderComposer = null) }
+            localState.update { cur ->
+                val active = cur.reminderComposer ?: return@update cur
+                cur.copy(reminderComposer = active.copy(handoffAttempted = true, error = ApiError("offline", "Connect online to log this reminder.")))
+            }
             return
         }
+        val capturedGen = composerRequestGeneration
+        val idempotencyKey = composer.logIdempotencyKey
         viewModelScope.launch {
             localState.update { cur ->
                 val active = cur.reminderComposer ?: return@update cur
-                cur.copy(reminderComposer = active.copy(isLogging = true, error = null))
+                cur.copy(reminderComposer = active.copy(isLogging = true, handoffAttempted = true, error = null))
             }
             when (
                 val res = customerRepository.logPaymentReminder(
@@ -878,6 +954,7 @@ class CustomersViewModel @Inject constructor(
                     channel = channel,
                     saleId = composer.saleId,
                     notes = composer.notes,
+                    idempotencyKey = idempotencyKey,
                 )
             ) {
                 is AppResult.Success -> {
@@ -885,14 +962,17 @@ class CustomersViewModel @Inject constructor(
                     localState.update { cur ->
                         val updatedAccount = cur.selectedAccount?.let { acc ->
                             if (acc.detail.id == composer.customerId) {
-                                acc.copy(reminders = listOf(res.value) + acc.reminders)
+                                val existing = acc.reminders
+                                val nextList = if (existing.any { it.id == res.value.id }) existing else listOf(res.value) + existing
+                                acc.copy(reminders = nextList)
                             } else {
                                 acc
                             }
                         }
+                        val nextComposer = if (capturedGen == composerRequestGeneration) null else cur.reminderComposer
                         cur.copy(
                             selectedAccount = updatedAccount,
-                            reminderComposer = null,
+                            reminderComposer = nextComposer,
                         )
                     }
                     if (localState.value.showOverdueTab) {
@@ -900,9 +980,10 @@ class CustomersViewModel @Inject constructor(
                     }
                 }
                 is AppResult.Failure -> {
+                    if (capturedGen != composerRequestGeneration) return@launch
                     localState.update { cur ->
                         val active = cur.reminderComposer ?: return@update cur
-                        cur.copy(reminderComposer = active.copy(isLogging = false, error = res.error))
+                        cur.copy(reminderComposer = active.copy(isLogging = false, handoffAttempted = true, error = res.error))
                     }
                 }
             }
@@ -910,6 +991,7 @@ class CustomersViewModel @Inject constructor(
     }
 
     fun closeReminderComposer() {
+        composerRequestGeneration++
         localState.update { it.copy(reminderComposer = null) }
     }
 
@@ -919,9 +1001,12 @@ class CustomersViewModel @Inject constructor(
             _messages.trySend("Enter due date in YYYY-MM-DD format.")
             return
         }
+        val editGen = (dueDateEditGenerations[saleId] ?: 0L) + 1L
+        dueDateEditGenerations[saleId] = editGen
         viewModelScope.launch {
             when (val res = posAndSalesRepository.setSaleDueDate(saleId, cleaned)) {
                 is AppResult.Success -> {
+                    if (dueDateEditGenerations[saleId] != editGen) return@launch
                     _messages.trySend("Due date updated.")
                     localState.update { cur ->
                         val updatedAccount = cur.selectedAccount?.let { acc ->
@@ -942,6 +1027,7 @@ class CustomersViewModel @Inject constructor(
                     }
                 }
                 is AppResult.Failure -> {
+                    if (dueDateEditGenerations[saleId] != editGen) return@launch
                     _messages.trySend(res.error.message)
                 }
             }

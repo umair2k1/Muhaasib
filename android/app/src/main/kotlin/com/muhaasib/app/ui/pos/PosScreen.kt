@@ -391,7 +391,7 @@ fun PosScreen(
                         state.amountPaidText.trim().toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO
                     }
                     if (state.selectedCustomer != null && state.estimatedNetTotal > paidPreview) {
-                        val today = java.time.LocalDate.now()
+                        val today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"))
                         val quickOffsets = listOf(
                             "" to stringResource(R.string.pos_due_date_none),
                             today.plusDays(7).toString() to stringResource(R.string.pos_due_date_7d),

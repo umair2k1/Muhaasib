@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using MediatR;
 using Muhaasib.Application.Abstractions;
 
@@ -30,7 +31,7 @@ public record CheckoutCommand(
     Guid? BelowMspApprovalRequestId = null,
     Guid? ExcessDiscountApprovalRequestId = null,
     Guid? CreditLimitApprovalRequestId = null,
-    DateOnly? DueDate = null
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? DueDate = null
 ) : IRequest<CheckoutResult>, IRequiresPermission, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => "pos:checkout";

@@ -229,6 +229,7 @@ class PosViewModel @Inject constructor(
             invoiceDiscountText = local.invoiceDiscountText,
             paymentMode = local.paymentMode,
             amountPaidText = local.amountPaidText,
+            dueDateText = local.dueDateText,
             receipt = local.receipt,
             offlineReceiptInfo = local.offlineReceiptInfo,
             queueLimitPrompt = local.queueLimitPrompt,
