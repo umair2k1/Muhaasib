@@ -12,6 +12,7 @@ using Muhaasib.Application.Sales.WhatsAppShare;
 using Muhaasib.Application.Sales.Checkout;
 using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.Sales.RecordPayment;
+using Muhaasib.Application.Sales.SetSaleDueDate;
 
 using Muhaasib.Infrastructure.Printing;
 
@@ -250,6 +251,24 @@ public class SalesController : ControllerBase
         CancellationToken ct)
     {
         var result = await _mediator.Send(new GetWhatsAppBillShareQuery(id), ct);
+        return Ok(result);
+    }
+
+    public record SetSaleDueDateBody(DateOnly? DueDate);
+
+    [HttpPatch("{id:guid}/due-date")]
+    public async Task<ActionResult<SaleDueDateResult>> SetSaleDueDate(
+        Guid id,
+        [FromBody] SetSaleDueDateBody body,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        CancellationToken ct)
+    {
+        var result = await _mediator.Send(new SetSaleDueDateCommand(id, body.DueDate)
+        {
+            IdempotencyKey = idempotencyKey
+        }, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
         return Ok(result);
     }
 }

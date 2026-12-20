@@ -142,6 +142,9 @@ public class SaleConfiguration : IEntityTypeConfiguration<Sale>
         builder.Property(s => s.CreditLimitApprovalRequestId)
             .HasColumnName("credit_limit_approval_request_id");
 
+        builder.Property(s => s.DueDate)
+            .HasColumnName("due_date");
+
         builder.HasOne<Sale>()
             .WithMany()
             .HasForeignKey(s => s.ConvertedFromEstimateId)
@@ -170,6 +173,10 @@ public class SaleConfiguration : IEntityTypeConfiguration<Sale>
             .IsUnique()
             .HasFilter("credit_limit_approval_request_id IS NOT NULL AND status <> 'Voided'")
             .HasDatabaseName("ix_sales_tenant_credit_limit_approval");
+
+        builder.HasIndex(s => new { s.TenantId, s.DueDate })
+            .HasFilter("due_date IS NOT NULL AND status = 'Active' AND invoice_type = 'TaxInvoice'")
+            .HasDatabaseName("ix_sales_tenant_due_date");
 
         builder.HasOne<Branch>()
             .WithMany()

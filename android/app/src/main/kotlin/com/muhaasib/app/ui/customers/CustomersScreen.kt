@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -58,14 +59,31 @@ fun CustomersScreen(
     onRecordPayment: (customerId: String, saleId: String, amountText: String, mode: String) -> Unit,
     onReconcilePendingRetry: (customerId: String, saleId: String) -> Unit = { _, _ -> },
     onCloseCustomerAccount: () -> Unit,
+    onSelectOverdueTab: (Boolean) -> Unit = {},
+    onSetOverdueFilters: (includeUpcoming: Boolean, includeWithoutDueDate: Boolean) -> Unit = { _, _ -> },
+    onRefreshOverdue: () -> Unit = {},
+    onOpenReminderComposer: (
+        customerId: String,
+        customerName: String,
+        customerPhone: String?,
+        saleId: String?,
+        invoiceNumber: String?,
+        prefilledMessage: String?,
+    ) -> Unit = { _, _, _, _, _, _ -> },
+    onUpdateReminderComposer: (channel: String?, message: String?, notes: String?) -> Unit = { _, _, _ -> },
+    onSendReminder: (ReminderComposerState, String) -> Unit = { _, _ -> },
+    onCloseReminderComposer: () -> Unit = {},
+    onUpdateSaleDueDate: (customerId: String, saleId: String, dueDate: String?) -> Unit = { _, _, _ -> },
     onDismissPaymentError: () -> Unit = {},
     onDismissListRefreshError: () -> Unit = {},
     onDismissCreateError: () -> Unit = {},
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     var showCreateDialog by remember { mutableStateOf(false) }
     var paymentTargetSaleId by remember { mutableStateOf<String?>(null) }
+    var dueDateTarget by remember { mutableStateOf<Triple<String, String, String?>?>(null) }
 
     LaunchedEffect(state.selectedAccount?.detail?.id) {
         paymentTargetSaleId = null
@@ -118,6 +136,22 @@ fun CustomersScreen(
                 )
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = !state.showOverdueTab,
+                    onClick = { onSelectOverdueTab(false) },
+                    label = { Text(stringResource(R.string.customers_tab_all)) },
+                )
+                FilterChip(
+                    selected = state.showOverdueTab,
+                    onClick = { onSelectOverdueTab(true) },
+                    label = { Text(stringResource(R.string.customers_tab_overdue)) },
+                )
+            }
+
             OutlinedTextField(
                 value = state.searchQuery,
                 onValueChange = onSearchQueryChanged,
@@ -127,6 +161,126 @@ fun CustomersScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
 
+            if (state.showOverdueTab) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = state.includeUpcoming,
+                        onClick = { onSetOverdueFilters(!state.includeUpcoming, state.includeWithoutDueDate) },
+                        label = { Text(stringResource(R.string.overdue_include_upcoming)) },
+                    )
+                    FilterChip(
+                        selected = state.includeWithoutDueDate,
+                        onClick = { onSetOverdueFilters(state.includeUpcoming, !state.includeWithoutDueDate) },
+                        label = { Text(stringResource(R.string.overdue_include_undated)) },
+                    )
+                    TextButton(onClick = onRefreshOverdue, enabled = !state.isLoadingOverdue) {
+                        Text(stringResource(R.string.action_refresh))
+                    }
+                }
+                if (state.overdueError != null) {
+                    ApiErrorBanner(error = state.overdueError, onDismiss = onRefreshOverdue)
+                }
+                state.overdueReport?.let { report ->
+                    Text(
+                        text = stringResource(
+                            R.string.overdue_summary,
+                            Formatters.currency(report.totalOverdueAmount ?: BigDecimal.ZERO),
+                            report.overdueCustomerCount ?: 0,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val itemsList = state.overdueReport?.items.orEmpty()
+                    if (itemsList.isEmpty()) {
+                        item {
+                            Text(
+                                text = stringResource(R.string.overdue_none_found),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    } else {
+                        items(itemsList, key = { it.saleId ?: it.invoiceNumber.orEmpty() }) { bill ->
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(bill.customerName.orEmpty(), fontWeight = FontWeight.SemiBold)
+                                            Text(
+                                                text = "${bill.invoiceNumber.orEmpty()} • ${bill.branchName.orEmpty()}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                            )
+                                            val dueText = if (!bill.dueDate.isNullOrBlank()) {
+                                                stringResource(R.string.overdue_due_on, bill.dueDate)
+                                            } else {
+                                                stringResource(R.string.overdue_no_due_date)
+                                            }
+                                            Text(dueText, style = MaterialTheme.typography.bodySmall)
+                                            if ((bill.daysOverdue ?: 0) > 0) {
+                                                Text(
+                                                    text = stringResource(R.string.overdue_days_badge, bill.daysOverdue ?: 0),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.error,
+                                                    fontWeight = FontWeight.Medium,
+                                                )
+                                            }
+                                            if ((bill.reminderCount ?: 0) > 0 && !bill.lastReminderChannel.isNullOrBlank()) {
+                                                Text(
+                                                    text = stringResource(
+                                                        R.string.overdue_last_reminded,
+                                                        bill.lastReminderChannel,
+                                                        bill.reminderCount ?: 0,
+                                                    ),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                        Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+                                            Text(
+                                                text = Formatters.currency(bill.amountDue ?: BigDecimal.ZERO),
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.error,
+                                            )
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val cId = bill.customerId ?: return@OutlinedButton
+                                                    onOpenReminderComposer(
+                                                        cId,
+                                                        bill.customerName.orEmpty(),
+                                                        bill.customerPhone,
+                                                        bill.saleId,
+                                                        bill.invoiceNumber,
+                                                        bill.suggestedMessage,
+                                                    )
+                                                },
+                                            ) {
+                                                Text(stringResource(R.string.reminder_button))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -181,6 +335,7 @@ fun CustomersScreen(
                     }
                 }
             }
+            }
         }
     }
 
@@ -232,6 +387,23 @@ fun CustomersScreen(
                                 text = stringResource(R.string.customer_credit_limit, Formatters.currency(it)),
                                 style = MaterialTheme.typography.bodySmall,
                             )
+                        }
+                        if ((account.creditBalance?.consolidatedBalance ?: account.detail.currentCreditBalance ?: BigDecimal.ZERO) > BigDecimal.ZERO && customerId.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = {
+                                    onOpenReminderComposer(
+                                        customerId,
+                                        account.detail.name.orEmpty(),
+                                        account.detail.phone,
+                                        null,
+                                        null,
+                                        null,
+                                    )
+                                },
+                                modifier = Modifier.padding(top = 4.dp),
+                            ) {
+                                Text(stringResource(R.string.reminder_consolidated_button))
+                            }
                         }
                         val dialogError = account.accountRefreshError ?: state.error
                         if (dialogError != null) {
@@ -291,6 +463,13 @@ fun CustomersScreen(
                                         ),
                                         style = MaterialTheme.typography.bodySmall,
                                     )
+                                    if (!sale.dueDate.isNullOrBlank()) {
+                                        Text(
+                                            text = stringResource(R.string.sales_due_date_label, sale.dueDate),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.secondary,
+                                        )
+                                    }
                                 }
                                 val saleId = sale.id
                                 val pendingDraft = if (!saleId.isNullOrBlank()) state.pendingPayments[saleId] else null
@@ -299,6 +478,7 @@ fun CustomersScreen(
                                 val canOfferNewPayment = sale.status.equals("Active", ignoreCase = true)
                                     && due > BigDecimal.ZERO
                                     && !saleId.isNullOrBlank()
+                                Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
                                 if (hasPendingRetry || canOfferNewPayment) {
                                     OutlinedButton(
                                         onClick = {
@@ -316,6 +496,30 @@ fun CustomersScreen(
                                             ),
                                         )
                                     }
+                                }
+                                if (canOfferNewPayment) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        TextButton(
+                                            onClick = { dueDateTarget = Triple(customerId, saleId, sale.dueDate) },
+                                        ) {
+                                            Text(stringResource(R.string.due_date_set_button))
+                                        }
+                                        TextButton(
+                                            onClick = {
+                                                onOpenReminderComposer(
+                                                    customerId,
+                                                    account.detail.name.orEmpty(),
+                                                    account.detail.phone,
+                                                    saleId,
+                                                    sale.invoiceNumber,
+                                                    null,
+                                                )
+                                            },
+                                        ) {
+                                            Text(stringResource(R.string.reminder_button))
+                                        }
+                                    }
+                                }
                                 }
                             }
                         }
@@ -369,6 +573,52 @@ fun CustomersScreen(
                             }
                         }
                     }
+                    item {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                        Text(stringResource(R.string.reminder_history_header), fontWeight = FontWeight.SemiBold)
+                    }
+                    if (account.remindersError != null) {
+                        item {
+                            Text(
+                                text = stringResource(R.string.customer_section_load_error, account.remindersError.message),
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    } else if (account.reminders.isEmpty()) {
+                        item {
+                            Text(
+                                text = stringResource(R.string.reminder_history_empty),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        items(account.reminders.take(10), key = { it.id ?: "${it.channel}_${it.sentAt}" }) { rem ->
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.reminder_history_row,
+                                        rem.channel.orEmpty(),
+                                        rem.sentDate.orEmpty(),
+                                        rem.sentByUserName.orEmpty(),
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                val detailParts = buildList {
+                                    if (!rem.invoiceNumber.isNullOrBlank()) add(rem.invoiceNumber)
+                                    add(Formatters.currency(rem.amountDueSnapshot ?: BigDecimal.ZERO))
+                                    if (!rem.notes.isNullOrBlank()) add(rem.notes)
+                                }
+                                Text(
+                                    text = detailParts.joinToString(" • "),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -399,6 +649,192 @@ fun CustomersScreen(
             )
         }
     }
+
+    val composer = state.reminderComposer
+    if (composer != null) {
+        PaymentReminderDialog(
+            state = composer,
+            onChannelChanged = { onUpdateReminderComposer(it, null, null) },
+            onMessageChanged = { onUpdateReminderComposer(null, it, null) },
+            onNotesChanged = { onUpdateReminderComposer(null, null, it) },
+            onCopy = {
+                PaymentReminderHelper.copyToClipboard(context, "Payment Reminder", composer.message)
+            },
+            onSend = { channel ->
+                val opened = PaymentReminderHelper.launchReminder(
+                    context = context,
+                    channel = channel,
+                    rawPhone = composer.customerPhone,
+                    message = composer.message,
+                )
+                if (!opened) {
+                    android.widget.Toast.makeText(
+                        context,
+                        context.getString(R.string.reminder_app_unavailable_copied),
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                onSendReminder(composer, channel)
+            },
+            onDismiss = onCloseReminderComposer,
+        )
+    }
+
+    val dueTarget = dueDateTarget
+    if (dueTarget != null) {
+        SetDueDateDialog(
+            initialDueDate = dueTarget.third.orEmpty(),
+            onDismiss = { dueDateTarget = null },
+            onSave = { newDue ->
+                onUpdateSaleDueDate(dueTarget.first, dueTarget.second, newDue)
+                dueDateTarget = null
+            },
+        )
+    }
+}
+
+@Composable
+fun PaymentReminderDialog(
+    state: ReminderComposerState,
+    onChannelChanged: (String) -> Unit,
+    onMessageChanged: (String) -> Unit,
+    onNotesChanged: (String) -> Unit,
+    onCopy: () -> Unit,
+    onSend: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = { if (!state.isLogging) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .padding(horizontal = 20.dp)
+            .widthIn(max = 460.dp)
+            .fillMaxWidth(),
+        title = { Text(stringResource(R.string.reminder_dialog_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = listOfNotNull(state.customerName, state.invoiceNumber, state.customerPhone)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" • "),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = state.channel == PaymentReminderChannels.WHATSAPP,
+                        onClick = { onChannelChanged(PaymentReminderChannels.WHATSAPP) },
+                        label = { Text(stringResource(R.string.reminder_channel_whatsapp)) },
+                    )
+                    FilterChip(
+                        selected = state.channel == PaymentReminderChannels.SMS,
+                        onClick = { onChannelChanged(PaymentReminderChannels.SMS) },
+                        label = { Text(stringResource(R.string.reminder_channel_sms)) },
+                    )
+                }
+                if (state.error != null) {
+                    Text(
+                        text = state.error.message,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                OutlinedTextField(
+                    value = state.message,
+                    onValueChange = onMessageChanged,
+                    enabled = !state.isLoading && !state.isLogging,
+                    label = { Text(stringResource(R.string.reminder_message_label)) },
+                    minLines = 4,
+                    maxLines = 8,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = state.notes,
+                    onValueChange = onNotesChanged,
+                    enabled = !state.isLogging,
+                    label = { Text(stringResource(R.string.reminder_notes_label)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onCopy, enabled = state.message.isNotBlank()) {
+                    Text(stringResource(R.string.reminder_copy_message))
+                }
+                Button(
+                    onClick = { onSend(state.channel) },
+                    enabled = !state.isLoading && !state.isLogging && state.message.isNotBlank(),
+                ) {
+                    Text(
+                        stringResource(
+                            if (state.channel == PaymentReminderChannels.SMS) {
+                                R.string.reminder_send_sms
+                            } else {
+                                R.string.reminder_send_whatsapp
+                            },
+                        ),
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !state.isLogging) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
+}
+
+@Composable
+fun SetDueDateDialog(
+    initialDueDate: String,
+    onDismiss: () -> Unit,
+    onSave: (String?) -> Unit,
+) {
+    var dateText by remember(initialDueDate) { mutableStateOf(initialDueDate) }
+    val today = java.time.LocalDate.now()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.due_date_dialog_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(7L to R.string.pos_due_date_7d, 15L to R.string.pos_due_date_15d, 30L to R.string.pos_due_date_30d)
+                        .forEach { (days, labelRes) ->
+                            FilterChip(
+                                selected = dateText.trim() == today.plusDays(days).toString(),
+                                onClick = { dateText = today.plusDays(days).toString() },
+                                label = { Text(stringResource(labelRes)) },
+                            )
+                        }
+                }
+                OutlinedTextField(
+                    value = dateText,
+                    onValueChange = { dateText = it },
+                    label = { Text(stringResource(R.string.due_date_field_label)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(onClick = { onSave(null) }) {
+                    Text(stringResource(R.string.due_date_clear_button))
+                }
+                Button(onClick = { onSave(dateText.trim().ifEmpty { null }) }) {
+                    Text(stringResource(R.string.action_save))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
 }
 
 @Composable

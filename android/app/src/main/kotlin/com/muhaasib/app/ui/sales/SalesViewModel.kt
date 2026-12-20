@@ -647,6 +647,33 @@ class SalesViewModel @Inject constructor(
         }
     }
 
+    fun updateSaleDueDate(saleId: String, dueDate: String?) {
+        val cleaned = dueDate?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleaned != null && !com.muhaasib.app.ui.customers.PaymentReminderHelper.isValidIsoDate(cleaned)) {
+            localState.update {
+                it.copy(detailError = ApiError(code = "validation_error", message = "Enter due date in YYYY-MM-DD format."))
+            }
+            return
+        }
+        viewModelScope.launch {
+            localState.update { it.copy(isLoadingDetail = true, detailError = null) }
+            when (val res = posAndSalesRepository.setSaleDueDate(saleId, cleaned)) {
+                is AppResult.Success -> {
+                    _messages.trySend("Due date updated.")
+                    localState.update { current ->
+                        current.copy(
+                            isLoadingDetail = false,
+                            selectedSale = current.selectedSale?.takeIf { it.id == saleId }?.copy(dueDate = res.value.dueDate),
+                        )
+                    }
+                }
+                is AppResult.Failure -> {
+                    localState.update { it.copy(isLoadingDetail = false, detailError = res.error) }
+                }
+            }
+        }
+    }
+
     fun dismissPaymentDialogError() {
         localState.update { it.copy(paymentDialogError = null) }
     }

@@ -193,6 +193,15 @@ public static class ErrorCatalog
         ["allocation_requires_tax_invoice"] = HttpStatusCode.UnprocessableEntity,
         ["payment_not_found"] = HttpStatusCode.NotFound,
         ["branch_not_found"] = HttpStatusCode.NotFound,
+        ["due_date_requires_tax_invoice"] = HttpStatusCode.UnprocessableEntity,
+        ["due_date_requires_customer"] = HttpStatusCode.UnprocessableEntity,
+        ["due_date_requires_unpaid_balance"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_reminder_channel"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_reminder_amount"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_reminder_notes"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_reminder_id"] = HttpStatusCode.UnprocessableEntity,
+        ["reminder_customer_mismatch"] = HttpStatusCode.UnprocessableEntity,
+        ["reminder_requires_tax_invoice"] = HttpStatusCode.UnprocessableEntity,
     };
 
     public static HttpStatusCode StatusFor(string code)

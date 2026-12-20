@@ -75,6 +75,7 @@ fun PosScreen(
     onDiscountChanged: (String) -> Unit,
     onPaymentModeSelected: (String) -> Unit,
     onAmountPaidChanged: (String) -> Unit,
+    onDueDateChanged: (String) -> Unit = {},
     onSubmitCheckout: () -> Unit,
     onDismissReceipt: () -> Unit,
     onDismissError: () -> Unit,
@@ -382,6 +383,39 @@ fun PosScreen(
                                 label = { Text(label) },
                             )
                         }
+                    }
+
+                    val paidPreview = if (state.paymentMode == "Credit") {
+                        java.math.BigDecimal.ZERO
+                    } else {
+                        state.amountPaidText.trim().toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO
+                    }
+                    if (state.selectedCustomer != null && state.estimatedNetTotal > paidPreview) {
+                        val today = java.time.LocalDate.now()
+                        val quickOffsets = listOf(
+                            "" to stringResource(R.string.pos_due_date_none),
+                            today.plusDays(7).toString() to stringResource(R.string.pos_due_date_7d),
+                            today.plusDays(15).toString() to stringResource(R.string.pos_due_date_15d),
+                            today.plusDays(30).toString() to stringResource(R.string.pos_due_date_30d),
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(quickOffsets) { (iso, label) ->
+                                FilterChip(
+                                    selected = state.dueDateText.trim() == iso,
+                                    enabled = !state.isSubmittingCheckout,
+                                    onClick = { onDueDateChanged(iso) },
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
+                        OutlinedTextField(
+                            value = state.dueDateText,
+                            onValueChange = onDueDateChanged,
+                            enabled = !state.isSubmittingCheckout,
+                            label = { Text(stringResource(R.string.pos_due_date_label)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
 
                     Row(

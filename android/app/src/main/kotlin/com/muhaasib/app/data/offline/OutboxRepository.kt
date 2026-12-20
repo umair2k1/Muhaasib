@@ -153,6 +153,7 @@ class OutboxRepository @Inject constructor(
         description: String?,
         estimatedGrandTotal: BigDecimal,
         saveWithOwnerReview: Boolean = false,
+        dueDate: String? = null,
     ): OfflineEnqueueOutcome = withContext(ioDispatcher) {
         val session = apiProvider.sessionVault.getSession()
             ?: return@withContext OfflineEnqueueOutcome.Error(
@@ -217,6 +218,7 @@ class OutboxRepository @Inject constructor(
             description = description?.takeIf { it.isNotBlank() },
             estimatedGrandTotal = estimatedGrandTotal,
             totalPaid = totalPaid,
+            dueDate = dueDate?.trim()?.takeIf { it.isNotEmpty() },
         )
 
         val customerNameForDisplay = when {

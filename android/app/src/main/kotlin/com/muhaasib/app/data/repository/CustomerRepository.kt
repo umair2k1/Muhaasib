@@ -5,6 +5,10 @@ import com.muhaasib.app.api.generated.models.CreatedIdResponse
 import com.muhaasib.app.api.generated.models.CreditBalanceDto
 import com.muhaasib.app.api.generated.models.CustomerDetailDto
 import com.muhaasib.app.api.generated.models.CustomerLedgerEntryDto
+import com.muhaasib.app.api.generated.models.LogPaymentReminderRequest
+import com.muhaasib.app.api.generated.models.OverdueBillsReportDto
+import com.muhaasib.app.api.generated.models.PaymentReminderDraftDto
+import com.muhaasib.app.api.generated.models.PaymentReminderDto
 import com.muhaasib.app.api.generated.models.SaleSummaryDto
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.ApiProblemParser
@@ -23,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import java.math.BigDecimal
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -148,6 +153,79 @@ class CustomerRepository @Inject constructor(
         when (val res = safeApiCall { apiProvider.customersApi().customersGetCustomerSales(id = id, page = 1, pageSize = 50) }) {
             is AppResult.Failure -> res
             is AppResult.Success -> AppResult.Success(res.value.items.orEmpty())
+        }
+    }
+
+    suspend fun getOverdueBills(
+        branchId: String? = null,
+        includeUpcoming: Boolean = false,
+        includeWithoutDueDate: Boolean = false,
+        search: String? = null,
+        sortBy: String = "daysOverdue",
+        sortDirection: String = "desc",
+    ): AppResult<OverdueBillsReportDto> = withContext(ioDispatcher) {
+        safeApiCall {
+            apiProvider.customersApi().customersGetOverdueBills(
+                branchId = branchId,
+                includeUpcoming = includeUpcoming,
+                includeWithoutDueDate = includeWithoutDueDate,
+                search = search?.trim()?.takeIf { it.isNotEmpty() },
+                sortBy = sortBy,
+                sortDirection = sortDirection,
+                page = 1,
+                pageSize = PAGE_SIZE,
+            )
+        }
+    }
+
+    suspend fun getPaymentReminderDraft(
+        customerId: String,
+        saleId: String? = null,
+    ): AppResult<PaymentReminderDraftDto> = withContext(ioDispatcher) {
+        safeApiCall {
+            apiProvider.customersApi().customersGetPaymentReminderDraft(
+                id = customerId,
+                saleId = saleId,
+            )
+        }
+    }
+
+    suspend fun getCustomerPaymentReminders(
+        customerId: String,
+        saleId: String? = null,
+    ): AppResult<List<PaymentReminderDto>> = withContext(ioDispatcher) {
+        when (
+            val res = safeApiCall {
+                apiProvider.customersApi().customersGetCustomerPaymentReminders(
+                    id = customerId,
+                    saleId = saleId,
+                    page = 1,
+                    pageSize = 50,
+                )
+            }
+        ) {
+            is AppResult.Failure -> res
+            is AppResult.Success -> AppResult.Success(res.value.items.orEmpty())
+        }
+    }
+
+    suspend fun logPaymentReminder(
+        customerId: String,
+        channel: String,
+        saleId: String? = null,
+        notes: String? = null,
+        idempotencyKey: UUID = UUID.randomUUID(),
+    ): AppResult<PaymentReminderDto> = withContext(ioDispatcher) {
+        safeApiCall {
+            apiProvider.customersApi().customersLogPaymentReminder(
+                id = customerId,
+                idempotencyKey = idempotencyKey,
+                logPaymentReminderRequest = LogPaymentReminderRequest(
+                    channel = channel,
+                    saleId = saleId,
+                    notes = notes?.trim()?.takeIf { it.isNotEmpty() },
+                ),
+            )
         }
     }
 

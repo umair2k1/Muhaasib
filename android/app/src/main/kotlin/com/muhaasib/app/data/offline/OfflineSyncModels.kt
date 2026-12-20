@@ -31,6 +31,7 @@ data class OfflineCheckoutPayload(
     val description: String? = null,
     @Contextual val estimatedGrandTotal: BigDecimal = BigDecimal.ZERO,
     @Contextual val totalPaid: BigDecimal = BigDecimal.ZERO,
+    val dueDate: String? = null,
 )
 
 @Serializable

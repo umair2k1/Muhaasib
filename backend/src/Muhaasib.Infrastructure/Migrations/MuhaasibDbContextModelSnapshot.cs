@@ -1005,6 +1005,108 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.ToTable("customer_payment_allocation_reversals", "public");
                 });
 
+            modelBuilder.Entity("Muhaasib.Domain.Customers.PaymentReminder", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("AmountDueSnapshot")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount_due_snapshot");
+
+                    b.Property<Guid?>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("channel");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("device_id");
+
+                    b.Property<DateOnly?>("DueDateSnapshot")
+                        .HasColumnType("date")
+                        .HasColumnName("due_date_snapshot");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation_id");
+
+                    b.Property<Guid?>("SaleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sale_id");
+
+                    b.Property<DateTimeOffset>("SentAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("SentByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sent_by_user_id");
+
+                    b.Property<DateOnly>("SentDate")
+                        .HasColumnType("date")
+                        .HasColumnName("sent_date");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("SaleId");
+
+                    b.HasIndex("SentByUserId");
+
+                    b.HasIndex("TenantId", "CustomerId", "SentAt")
+                        .HasDatabaseName("ix_payrem_tenant_customer_sent_at");
+
+                    b.HasIndex("TenantId", "SaleId", "SentAt")
+                        .HasDatabaseName("ix_payrem_tenant_sale_sent_at")
+                        .HasFilter("sale_id IS NOT NULL");
+
+                    b.HasIndex("TenantId", "CustomerId", "SentByUserId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_payrem_customer_idem")
+                        .HasFilter("idempotency_key IS NOT NULL");
+
+                    b.ToTable("payment_reminders", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_payment_reminders_amount_due", "amount_due_snapshot >= 0");
+
+                            t.HasCheckConstraint("ck_payment_reminders_channel", "channel IN ('WHATSAPP', 'SMS')");
+                        });
+                });
+
             modelBuilder.Entity("Muhaasib.Domain.Devices.Device", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3169,6 +3271,10 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasDefaultValue(0m)
                         .HasColumnName("discount");
 
+                    b.Property<DateOnly?>("DueDate")
+                        .HasColumnType("date")
+                        .HasColumnName("due_date");
+
                     b.Property<Guid?>("ExcessDiscountApprovalRequestId")
                         .HasColumnType("uuid")
                         .HasColumnName("excess_discount_approval_request_id");
@@ -3270,6 +3376,10 @@ namespace Muhaasib.Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_sales_tenant_credit_limit_approval")
                         .HasFilter("credit_limit_approval_request_id IS NOT NULL AND status <> 'Voided'");
+
+                    b.HasIndex("TenantId", "DueDate")
+                        .HasDatabaseName("ix_sales_tenant_due_date")
+                        .HasFilter("due_date IS NOT NULL AND status = 'Active' AND invoice_type = 'TaxInvoice'");
 
                     b.HasIndex("TenantId", "InvoiceNumber")
                         .IsUnique()
@@ -4620,6 +4730,31 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
                         .WithMany()
                         .HasForeignKey("TargetBranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Customers.PaymentReminder", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Customers.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Sales.Sale", null)
+                        .WithMany()
+                        .HasForeignKey("SaleId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("SentByUserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

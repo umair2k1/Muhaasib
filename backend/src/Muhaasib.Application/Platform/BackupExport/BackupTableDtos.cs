@@ -193,7 +193,8 @@ public record BackupSaleDto(
     Guid? LinkedTaxInvoiceId,
     string? DeviceId = null,
     string? OperationId = null,
-    Guid? CreditLimitApprovalRequestId = null
+    Guid? CreditLimitApprovalRequestId = null,
+    DateOnly? DueDate = null
 );
 
 public record BackupSaleItemDto(
@@ -311,6 +312,24 @@ public record BackupCustomerPaymentAllocationReversalDto(
     string Reason,
     Guid? ReversedBy,
     DateTimeOffset CreatedAt
+);
+
+public record BackupPaymentReminderDto(
+    Guid Id,
+    Guid TenantId,
+    Guid CustomerId,
+    Guid? BranchId,
+    Guid? SaleId,
+    string Channel,
+    decimal AmountDueSnapshot,
+    DateOnly? DueDateSnapshot,
+    string? Notes,
+    Guid SentByUserId,
+    DateOnly SentDate,
+    DateTimeOffset SentAt,
+    string? DeviceId = null,
+    string? OperationId = null,
+    string? IdempotencyKey = null
 );
 
 public record BackupCustomerDto(

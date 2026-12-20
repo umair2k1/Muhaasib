@@ -9,6 +9,8 @@ import com.muhaasib.app.api.generated.models.ReconcilePaymentResult
 import com.muhaasib.app.api.generated.models.RecordPaymentBody
 import com.muhaasib.app.api.generated.models.RecordPaymentResult
 import com.muhaasib.app.api.generated.models.SaleDetailDto
+import com.muhaasib.app.api.generated.models.SaleDueDateResult
+import com.muhaasib.app.api.generated.models.SetSaleDueDateBody
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.ApiProblemParser
 import com.muhaasib.app.core.network.AppResult
@@ -73,6 +75,7 @@ class PosAndSalesRepository @Inject constructor(
         description: String?,
         branchId: String? = null,
         expectedGeneration: Long? = null,
+        dueDate: String? = null,
     ): AppResult<CheckoutResult> = withContext(ioDispatcher) {
         val command = CheckoutCommand(
             lines = lines.map {
@@ -91,6 +94,7 @@ class PosAndSalesRepository @Inject constructor(
             invoiceType = "TaxInvoice",
             payments = payments.map { CheckoutPayment(paymentMode = it.paymentMode, amount = it.amount) },
             description = description?.takeIf { it.isNotBlank() },
+            dueDate = dueDate?.trim()?.takeIf { it.isNotEmpty() },
         )
         val pinnedBranchId = branchId?.takeIf { it.isNotBlank() }
         safeApiCall {
@@ -180,6 +184,20 @@ class PosAndSalesRepository @Inject constructor(
 
     suspend fun getSaleDetail(saleId: String): AppResult<SaleDetailDto> = withContext(ioDispatcher) {
         safeApiCall { apiProvider.salesApi().salesGetSaleById(saleId) }
+    }
+
+    suspend fun setSaleDueDate(
+        saleId: String,
+        dueDate: String?,
+    ): AppResult<SaleDueDateResult> = withContext(ioDispatcher) {
+        safeApiCall {
+            apiProvider.salesApi().salesSetSaleDueDate(
+                id = saleId,
+                setSaleDueDateBody = SetSaleDueDateBody(
+                    dueDate = dueDate?.trim()?.takeIf { it.isNotEmpty() },
+                ),
+            )
+        }
     }
 
     suspend fun reconcileBillPayment(

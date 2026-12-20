@@ -39,6 +39,7 @@ public class Sale
     public Guid? BelowMspApprovalRequestId { get; private set; }
     public Guid? ExcessDiscountApprovalRequestId { get; private set; }
     public Guid? CreditLimitApprovalRequestId { get; private set; }
+    public DateOnly? DueDate { get; private set; }
 
     public IReadOnlyList<SaleItem> Items => _items.AsReadOnly();
 
@@ -114,7 +115,8 @@ public class Sale
         string? irn, string? irnAckNo, string? irnQrData,
         Guid createdBy, DateTimeOffset createdAt, Guid? convertedFromEstimateId, Guid? linkedTaxInvoiceId,
         string? originalInvoiceNumber = null, string? deviceId = null, string? operationId = null,
-        decimal exchangeCreditApplied = 0m)
+        decimal exchangeCreditApplied = 0m,
+        DateOnly? dueDate = null)
     {
         return new Sale
         {
@@ -147,7 +149,8 @@ public class Sale
             LinkedTaxInvoiceId = linkedTaxInvoiceId,
             OriginalInvoiceNumber = originalInvoiceNumber,
             DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
-            OperationId = Common.AttributionNormalizer.Normalize(operationId)
+            OperationId = Common.AttributionNormalizer.Normalize(operationId),
+            DueDate = dueDate
         };
     }
 
@@ -162,6 +165,46 @@ public class Sale
     public void AttachCreditLimitApproval(Guid? creditLimitApprovalRequestId)
     {
         CreditLimitApprovalRequestId = creditLimitApprovalRequestId;
+    }
+
+    public void SetDueDate(DateOnly? dueDate)
+    {
+        if (dueDate is null)
+        {
+            DueDate = null;
+            return;
+        }
+
+        if (InvoiceType != Muhaasib.Domain.Sales.InvoiceType.TaxInvoice)
+        {
+            throw new DomainValidationException(
+                "due_date_requires_tax_invoice",
+                "Due dates can only be set on tax invoices.");
+        }
+
+        if (Status != SaleStatus.Active)
+        {
+            throw new DomainValidationException(
+                "sale_not_active",
+                $"Cannot set due date on sale with status '{Status}'.");
+        }
+
+        if (CustomerId is null)
+        {
+            throw new DomainValidationException(
+                "due_date_requires_customer",
+                "Due dates can only be set on customer credit (udhaar) sales.");
+        }
+
+        var remaining = GrandTotal - AmountPaid - ExchangeCreditApplied;
+        if (remaining <= 0m)
+        {
+            throw new DomainValidationException(
+                "due_date_requires_unpaid_balance",
+                "Due dates can only be set on sales with an outstanding balance.");
+        }
+
+        DueDate = dueDate;
     }
 
     public static Sale CreateTaxInvoice(

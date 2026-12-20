@@ -38,7 +38,8 @@ public record SaleSummaryDto(
     string Status,
     string InvoiceType,
     string? PaymentMode,
-    Guid BranchId = default
+    Guid BranchId = default,
+    DateOnly? DueDate = null
 );
 
 public class GetSalesHandler : IRequestHandler<GetSalesQuery, PagedResult<SaleSummaryDto>>
@@ -169,7 +170,8 @@ public class GetSalesHandler : IRequestHandler<GetSalesQuery, PagedResult<SaleSu
                 s.Status,
                 s.InvoiceType,
                 s.PaymentMode,
-                s.BranchId
+                s.BranchId,
+                s.DueDate
             ))
             .ToListAsync(ct);
 

@@ -187,7 +187,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 s.TotalSgst, s.GrandTotal, s.Discount, s.AmountPaid, s.Status, s.PaymentMode,
                 s.GiftDetailsJson, s.Description, s.Irn, s.IrnAckNo, s.IrnQrData, s.CreatedBy,
                 s.CreatedAt, s.ConvertedFromEstimateId, s.LinkedTaxInvoiceId, s.DeviceId, s.OperationId,
-                s.CreditLimitApprovalRequestId
+                s.CreditLimitApprovalRequestId, s.DueDate
             ))
             .ToArrayAsync(ct);
 
@@ -252,6 +252,16 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 r.Id, r.TenantId, r.CustomerId, r.CustomerPaymentAllocationId, r.CustomerAccountPaymentId,
                 r.SaleId, r.SourceBranchId, r.TargetBranchId, r.Amount, r.ReversalDate, r.Reason,
                 r.ReversedBy, r.CreatedAt
+            ))
+            .ToArrayAsync(ct);
+
+        var paymentReminders = await _db.Set<PaymentReminder>().IgnoreQueryFilters()
+            .Where(r => r.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(r => new BackupPaymentReminderDto(
+                r.Id, r.TenantId, r.CustomerId, r.BranchId, r.SaleId, r.Channel,
+                r.AmountDueSnapshot, r.DueDateSnapshot, r.Notes, r.SentByUserId,
+                r.SentDate, r.SentAt, r.DeviceId, r.OperationId, r.IdempotencyKey
             ))
             .ToArrayAsync(ct);
 
@@ -540,7 +550,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             productVariants.Cast<object>().ToArray(),
             customerAccountPayments.Cast<object>().ToArray(),
             customerPaymentAllocations.Cast<object>().ToArray(),
-            customerPaymentAllocationReversals.Cast<object>().ToArray()
+            customerPaymentAllocationReversals.Cast<object>().ToArray(),
+            paymentReminders.Cast<object>().ToArray()
         );
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions

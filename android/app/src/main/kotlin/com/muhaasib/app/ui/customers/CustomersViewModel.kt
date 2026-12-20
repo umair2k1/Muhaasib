@@ -5,6 +5,9 @@ import androidx.lifecycle.viewModelScope
 import com.muhaasib.app.api.generated.models.CreditBalanceDto
 import com.muhaasib.app.api.generated.models.CustomerDetailDto
 import com.muhaasib.app.api.generated.models.CustomerLedgerEntryDto
+import com.muhaasib.app.api.generated.models.OverdueBillsReportDto
+import com.muhaasib.app.api.generated.models.PaymentReminderDraftDto
+import com.muhaasib.app.api.generated.models.PaymentReminderDto
 import com.muhaasib.app.api.generated.models.SaleSummaryDto
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.AppResult
@@ -48,23 +51,46 @@ data class CustomerAccountView(
     val creditBalance: CreditBalanceDto?,
     val sales: List<SaleSummaryDto>,
     val ledger: List<CustomerLedgerEntryDto>,
+    val reminders: List<PaymentReminderDto> = emptyList(),
     val balanceError: ApiError? = null,
     val salesError: ApiError? = null,
     val ledgerError: ApiError? = null,
+    val remindersError: ApiError? = null,
     val requiresBalanceRefresh: Boolean = false,
     val accountRefreshError: ApiError? = null,
+)
+
+data class ReminderComposerState(
+    val customerId: String,
+    val customerName: String,
+    val customerPhone: String?,
+    val saleId: String?,
+    val invoiceNumber: String?,
+    val message: String,
+    val channel: String = PaymentReminderChannels.WHATSAPP,
+    val notes: String = "",
+    val isLoading: Boolean = false,
+    val isLogging: Boolean = false,
+    val error: ApiError? = null,
 )
 
 data class CustomersUiState(
     val isOnline: Boolean = true,
     val isSyncing: Boolean = false,
     val searchQuery: String = "",
+    val showOverdueTab: Boolean = false,
+    val includeUpcoming: Boolean = false,
+    val includeWithoutDueDate: Boolean = false,
+    val isLoadingOverdue: Boolean = false,
+    val overdueReport: OverdueBillsReportDto? = null,
+    val overdueError: ApiError? = null,
     val customers: List<CustomerCacheEntity> = emptyList(),
     val lastSyncedMs: Long? = null,
     val selectedAccount: CustomerAccountView? = null,
     val isLoadingAccount: Boolean = false,
     val isSubmittingPayment: Boolean = false,
     val pendingPayments: Map<String, PendingPaymentDraft> = emptyMap(),
+    val reminderComposer: ReminderComposerState? = null,
     val listRefreshError: ApiError? = null,
     val createError: ApiError? = null,
     val paymentDialogError: ApiError? = null,
@@ -97,7 +123,14 @@ class CustomersViewModel @Inject constructor(
         val isSyncing: Boolean = false,
         val isLoadingAccount: Boolean = false,
         val isSubmittingPayment: Boolean = false,
+        val showOverdueTab: Boolean = false,
+        val includeUpcoming: Boolean = false,
+        val includeWithoutDueDate: Boolean = false,
+        val isLoadingOverdue: Boolean = false,
+        val overdueReport: OverdueBillsReportDto? = null,
+        val overdueError: ApiError? = null,
         val selectedAccount: CustomerAccountView? = null,
+        val reminderComposer: ReminderComposerState? = null,
         val listRefreshError: ApiError? = null,
         val createError: ApiError? = null,
         val paymentDialogError: ApiError? = null,
@@ -132,12 +165,19 @@ class CustomersViewModel @Inject constructor(
             isOnline = isOnline,
             isSyncing = local.isSyncing,
             searchQuery = q,
+            showOverdueTab = local.showOverdueTab,
+            includeUpcoming = local.includeUpcoming,
+            includeWithoutDueDate = local.includeWithoutDueDate,
+            isLoadingOverdue = local.isLoadingOverdue,
+            overdueReport = local.overdueReport,
+            overdueError = local.overdueError,
             customers = customers,
             lastSyncedMs = syncMeta?.lastSyncedAtEpochMs,
             selectedAccount = local.selectedAccount,
             isLoadingAccount = local.isLoadingAccount,
             isSubmittingPayment = local.isSubmittingPayment,
             pendingPayments = pendingPayments,
+            reminderComposer = local.reminderComposer,
             listRefreshError = local.listRefreshError,
             createError = local.createError,
             paymentDialogError = local.paymentDialogError,
@@ -249,6 +289,7 @@ class CustomersViewModel @Inject constructor(
                 val salesRes = customerRepository.getCustomerSales(customerId)
                 val activeBranchId = authRepository.session.value?.activeBranchId
                 val ledgerRes = customerRepository.getCustomerLedger(customerId, activeBranchId)
+                val remindersRes = customerRepository.getCustomerPaymentReminders(customerId)
                 if (requestGen != accountRequestGeneration) return
 
                 val previousOpen = localState.value.selectedAccount?.takeIf { it.detail.id == customerId }
@@ -267,9 +308,11 @@ class CustomersViewModel @Inject constructor(
                             creditBalance = (balanceRes as? AppResult.Success)?.value,
                             sales = (salesRes as? AppResult.Success)?.value.orEmpty(),
                             ledger = (ledgerRes as? AppResult.Success)?.value.orEmpty(),
+                            reminders = (remindersRes as? AppResult.Success)?.value.orEmpty(),
                             balanceError = (balanceRes as? AppResult.Failure)?.error,
                             salesError = (salesRes as? AppResult.Failure)?.error,
                             ledgerError = (ledgerRes as? AppResult.Failure)?.error,
+                            remindersError = (remindersRes as? AppResult.Failure)?.error,
                             requiresBalanceRefresh = mustKeepStaleLock,
                             accountRefreshError = refreshError,
                         ),
@@ -693,6 +736,215 @@ class CustomersViewModel @Inject constructor(
                 isLoadingAccount = false,
                 paymentDialogError = null,
             )
+        }
+    }
+
+    fun selectOverdueTab(showOverdue: Boolean) {
+        localState.update { it.copy(showOverdueTab = showOverdue) }
+        if (showOverdue) {
+            loadOverdueBills()
+        }
+    }
+
+    fun setOverdueFilters(includeUpcoming: Boolean, includeWithoutDueDate: Boolean) {
+        localState.update {
+            it.copy(
+                includeUpcoming = includeUpcoming,
+                includeWithoutDueDate = includeWithoutDueDate,
+            )
+        }
+        loadOverdueBills()
+    }
+
+    fun loadOverdueBills() {
+        val snapshot = localState.value
+        val activeBranchId = authRepository.session.value?.activeBranchId
+        val search = searchQuery.value
+        viewModelScope.launch {
+            localState.update { it.copy(isLoadingOverdue = true, overdueError = null) }
+            when (
+                val res = customerRepository.getOverdueBills(
+                    branchId = activeBranchId,
+                    includeUpcoming = snapshot.includeUpcoming,
+                    includeWithoutDueDate = snapshot.includeWithoutDueDate,
+                    search = search,
+                )
+            ) {
+                is AppResult.Success -> {
+                    localState.update {
+                        it.copy(
+                            isLoadingOverdue = false,
+                            overdueReport = res.value,
+                            overdueError = null,
+                        )
+                    }
+                }
+                is AppResult.Failure -> {
+                    localState.update {
+                        it.copy(
+                            isLoadingOverdue = false,
+                            overdueError = res.error,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun openReminderComposer(
+        customerId: String,
+        customerName: String,
+        customerPhone: String?,
+        saleId: String? = null,
+        invoiceNumber: String? = null,
+        prefilledMessage: String? = null,
+        initialChannel: String = PaymentReminderChannels.WHATSAPP,
+    ) {
+        val initial = ReminderComposerState(
+            customerId = customerId,
+            customerName = customerName,
+            customerPhone = customerPhone,
+            saleId = saleId,
+            invoiceNumber = invoiceNumber,
+            message = prefilledMessage.orEmpty(),
+            channel = initialChannel,
+            isLoading = prefilledMessage.isNullOrBlank(),
+        )
+        localState.update { it.copy(reminderComposer = initial) }
+        if (!prefilledMessage.isNullOrBlank()) return
+
+        viewModelScope.launch {
+            when (val res = customerRepository.getPaymentReminderDraft(customerId, saleId)) {
+                is AppResult.Success -> {
+                    val draft: PaymentReminderDraftDto = res.value
+                    localState.update { cur ->
+                        val active = cur.reminderComposer ?: return@update cur
+                        if (active.customerId != customerId || active.saleId != saleId) return@update cur
+                        cur.copy(
+                            reminderComposer = active.copy(
+                                customerName = draft.customerName ?: active.customerName,
+                                customerPhone = draft.customerPhone ?: active.customerPhone,
+                                invoiceNumber = draft.invoiceNumber ?: active.invoiceNumber,
+                                message = draft.message.orEmpty(),
+                                isLoading = false,
+                                error = null,
+                            ),
+                        )
+                    }
+                }
+                is AppResult.Failure -> {
+                    localState.update { cur ->
+                        val active = cur.reminderComposer ?: return@update cur
+                        cur.copy(
+                            reminderComposer = active.copy(
+                                isLoading = false,
+                                error = res.error,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun updateReminderComposer(channel: String? = null, message: String? = null, notes: String? = null) {
+        localState.update { cur ->
+            val active = cur.reminderComposer ?: return@update cur
+            cur.copy(
+                reminderComposer = active.copy(
+                    channel = channel ?: active.channel,
+                    message = message ?: active.message,
+                    notes = notes ?: active.notes,
+                    error = null,
+                ),
+            )
+        }
+    }
+
+    fun logSentReminder(composer: ReminderComposerState, channel: String) {
+        if (!networkMonitor.isOnline.value) {
+            _messages.trySend("Opened app. Connect online to log reminder history.")
+            localState.update { it.copy(reminderComposer = null) }
+            return
+        }
+        viewModelScope.launch {
+            localState.update { cur ->
+                val active = cur.reminderComposer ?: return@update cur
+                cur.copy(reminderComposer = active.copy(isLogging = true, error = null))
+            }
+            when (
+                val res = customerRepository.logPaymentReminder(
+                    customerId = composer.customerId,
+                    channel = channel,
+                    saleId = composer.saleId,
+                    notes = composer.notes,
+                )
+            ) {
+                is AppResult.Success -> {
+                    _messages.trySend("Reminder sent and logged ($channel).")
+                    localState.update { cur ->
+                        val updatedAccount = cur.selectedAccount?.let { acc ->
+                            if (acc.detail.id == composer.customerId) {
+                                acc.copy(reminders = listOf(res.value) + acc.reminders)
+                            } else {
+                                acc
+                            }
+                        }
+                        cur.copy(
+                            selectedAccount = updatedAccount,
+                            reminderComposer = null,
+                        )
+                    }
+                    if (localState.value.showOverdueTab) {
+                        loadOverdueBills()
+                    }
+                }
+                is AppResult.Failure -> {
+                    localState.update { cur ->
+                        val active = cur.reminderComposer ?: return@update cur
+                        cur.copy(reminderComposer = active.copy(isLogging = false, error = res.error))
+                    }
+                }
+            }
+        }
+    }
+
+    fun closeReminderComposer() {
+        localState.update { it.copy(reminderComposer = null) }
+    }
+
+    fun updateSaleDueDate(customerId: String, saleId: String, dueDate: String?) {
+        val cleaned = dueDate?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleaned != null && !PaymentReminderHelper.isValidIsoDate(cleaned)) {
+            _messages.trySend("Enter due date in YYYY-MM-DD format.")
+            return
+        }
+        viewModelScope.launch {
+            when (val res = posAndSalesRepository.setSaleDueDate(saleId, cleaned)) {
+                is AppResult.Success -> {
+                    _messages.trySend("Due date updated.")
+                    localState.update { cur ->
+                        val updatedAccount = cur.selectedAccount?.let { acc ->
+                            if (acc.detail.id == customerId) {
+                                acc.copy(
+                                    sales = acc.sales.map { s ->
+                                        if (s.id == saleId) s.copy(dueDate = res.value.dueDate) else s
+                                    },
+                                )
+                            } else {
+                                acc
+                            }
+                        }
+                        cur.copy(selectedAccount = updatedAccount)
+                    }
+                    if (localState.value.showOverdueTab) {
+                        loadOverdueBills()
+                    }
+                }
+                is AppResult.Failure -> {
+                    _messages.trySend(res.error.message)
+                }
+            }
         }
     }
 

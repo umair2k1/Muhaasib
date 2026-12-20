@@ -57,7 +57,8 @@ public record SaleDetailDto(
     IReadOnlyList<SaleLineDto> Items,
     IReadOnlyList<PaymentRecordDto> Payments,
     Guid BranchId = default,
-    decimal ExchangeCreditApplied = 0m);
+    decimal ExchangeCreditApplied = 0m,
+    DateOnly? DueDate = null);
 
 public class GetSaleByIdHandler : IRequestHandler<GetSaleByIdQuery, SaleDetailDto>
 {
@@ -99,6 +100,7 @@ public class GetSaleByIdHandler : IRequestHandler<GetSaleByIdQuery, SaleDetailDt
                 s.ConvertedFromEstimateId,
                 s.LinkedTaxInvoiceId,
                 s.BranchId,
+                s.DueDate,
                 Items = s.Items.Select(i => new SaleLineDto(
                     i.Id,
                     i.ItemName,
@@ -153,7 +155,8 @@ public class GetSaleByIdHandler : IRequestHandler<GetSaleByIdQuery, SaleDetailDt
             row.Items,
             row.Payments,
             row.BranchId,
-            row.ExchangeCreditApplied
+            row.ExchangeCreditApplied,
+            row.DueDate
         );
     }
 }
