@@ -18,6 +18,10 @@ using Muhaasib.Application.Customers.Crud.UpdateCustomerProfile;
 using Muhaasib.Application.Customers.GetCreditBalance;
 using Muhaasib.Application.Customers.GetCustomerLedger;
 using Muhaasib.Application.Customers.GetCustomerSales;
+using Muhaasib.Application.Customers.PaymentReminders.GetCustomerPaymentReminders;
+using Muhaasib.Application.Customers.PaymentReminders.GetOverdueBills;
+using Muhaasib.Application.Customers.PaymentReminders.GetPaymentReminderDraft;
+using Muhaasib.Application.Customers.PaymentReminders.LogPaymentReminder;
 using Muhaasib.Application.Sales.Search;
 
 using Muhaasib.Application.Customers.Anonymize;
@@ -40,6 +44,34 @@ public class CustomersController : ControllerBase
         CancellationToken ct)
     {
         var result = await _mediator.Send(query, ct);
+        return Ok(result);
+    }
+
+    [HttpGet("overdue")]
+    public async Task<ActionResult<OverdueBillsReportDto>> GetOverdueBills(
+        [FromQuery] Guid? branchId = null,
+        [FromQuery] int? minDaysOverdue = null,
+        [FromQuery] bool includeUpcoming = false,
+        [FromQuery] bool includeWithoutDueDate = false,
+        [FromQuery] string? search = null,
+        [FromQuery] string sortBy = "daysOverdue",
+        [FromQuery] string sortDirection = "desc",
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken ct = default)
+    {
+        var result = await _mediator.Send(
+            new GetOverdueBillsQuery(
+                branchId,
+                minDaysOverdue,
+                includeUpcoming,
+                includeWithoutDueDate,
+                search,
+                sortBy,
+                sortDirection,
+                page,
+                pageSize),
+            ct);
         return Ok(result);
     }
 
@@ -259,7 +291,60 @@ public class CustomersController : ControllerBase
         await _mediator.Send(new AnonymizeCustomerCommand(id), ct);
         return NoContent();
     }
+
+    [HttpGet("{id:guid}/payment-reminder-draft")]
+    public async Task<ActionResult<PaymentReminderDraftDto>> GetPaymentReminderDraft(
+        Guid id,
+        [FromQuery] Guid? saleId = null,
+        CancellationToken ct = default)
+    {
+        var result = await _mediator.Send(new GetPaymentReminderDraftQuery(id, saleId), ct);
+        return Ok(result);
+    }
+
+    [HttpGet("{id:guid}/payment-reminders")]
+    public async Task<ActionResult<PagedResult<PaymentReminderDto>>> GetCustomerPaymentReminders(
+        Guid id,
+        [FromQuery] Guid? saleId = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken ct = default)
+    {
+        var result = await _mediator.Send(
+            new GetCustomerPaymentRemindersQuery(id, saleId, page, pageSize),
+            ct);
+        return Ok(result);
+    }
+
+    [HttpPost("{id:guid}/payment-reminders")]
+    [RequiredIdempotencyKeyHeader]
+    [ProducesResponseType(typeof(PaymentReminderDto), StatusCodes.Status201Created)]
+    public async Task<ActionResult<PaymentReminderDto>> LogPaymentReminder(
+        Guid id,
+        [FromBody] LogPaymentReminderRequest request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        CancellationToken ct)
+    {
+        var command = new LogPaymentReminderCommand(
+            id,
+            request.Channel,
+            request.SaleId,
+            request.Notes)
+        {
+            IdempotencyKey = idempotencyKey
+        };
+
+        var result = await _mediator.Send(command, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
+        return StatusCode(StatusCodes.Status201Created, result);
+    }
 }
+
+public record LogPaymentReminderRequest(
+    string Channel,
+    Guid? SaleId = null,
+    string? Notes = null);
 
 /// <summary>
 /// Request body for updating a customer profile.

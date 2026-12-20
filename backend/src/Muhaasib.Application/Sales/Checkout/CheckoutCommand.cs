@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using MediatR;
 using Muhaasib.Application.Abstractions;
 
@@ -29,7 +30,8 @@ public record CheckoutCommand(
     string? Description,
     Guid? BelowMspApprovalRequestId = null,
     Guid? ExcessDiscountApprovalRequestId = null,
-    Guid? CreditLimitApprovalRequestId = null
+    Guid? CreditLimitApprovalRequestId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? DueDate = null
 ) : IRequest<CheckoutResult>, IRequiresPermission, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => "pos:checkout";
@@ -57,4 +59,5 @@ public record CheckoutResult(
     DateTimeOffset SaleDate,
     bool HasStockDiscrepancies = false,
     IReadOnlyList<CheckoutStockDiscrepancyDto>? PendingStockDiscrepancies = null,
-    CreditLimitWarningDto? CreditLimitWarning = null);
+    CreditLimitWarningDto? CreditLimitWarning = null,
+    DateOnly? DueDate = null);

@@ -411,6 +411,7 @@ class OfflineSyncEngine @Inject constructor(
             invoiceType = payload.invoiceType,
             payments = payload.payments.map { CheckoutPayment(paymentMode = it.paymentMode, amount = it.amount) },
             description = payload.description,
+            dueDate = payload.dueDate?.trim()?.takeIf { it.isNotEmpty() },
         )
 
         val response = apiProvider.offlineSyncWriteApi(expectedGeneration).syncPosCheckout(

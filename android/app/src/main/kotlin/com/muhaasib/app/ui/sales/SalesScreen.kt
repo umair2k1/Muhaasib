@@ -38,6 +38,7 @@ import com.muhaasib.app.ui.components.Formatters
 import com.muhaasib.app.ui.components.SyncFreshnessBar
 import com.muhaasib.app.ui.components.dialogDefaultsFor
 import com.muhaasib.app.ui.customers.RecordBillPaymentDialog
+import com.muhaasib.app.ui.customers.SetDueDateDialog
 import java.math.BigDecimal
 
 @Composable
@@ -49,6 +50,7 @@ fun SalesScreen(
     onOpenSale: (String) -> Unit,
     onRecordPayment: (saleId: String, amountText: String, paymentMode: String) -> Unit,
     onReconcilePendingRetry: (saleId: String) -> Unit = {},
+    onUpdateSaleDueDate: (saleId: String, dueDate: String?) -> Unit = { _, _ -> },
     onCloseSaleDetail: () -> Unit,
     onDismissPaymentError: () -> Unit = {},
     onDismissListRefreshError: () -> Unit = {},
@@ -56,9 +58,11 @@ fun SalesScreen(
     modifier: Modifier = Modifier,
 ) {
     var showPaymentDialog by remember { mutableStateOf(false) }
+    var showDueDateDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.selectedSale?.id) {
         showPaymentDialog = false
+        showDueDateDialog = false
     }
 
     LaunchedEffect(state.lastPaymentSuccessSeq) {
@@ -163,6 +167,23 @@ fun SalesScreen(
                         Text(stringResource(R.string.pos_receipt_total, Formatters.currency(detail.grandTotal)))
                         Text(stringResource(R.string.pos_receipt_paid, Formatters.currency(detail.amountPaid)))
                         Text(stringResource(R.string.pos_receipt_balance, Formatters.currency(due)), fontWeight = FontWeight.Bold)
+                        if (!detail.dueDate.isNullOrBlank()) {
+                            Text(
+                                text = stringResource(R.string.sales_due_date_label, detail.dueDate),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.secondary,
+                            )
+                        }
+                        if (!detail.customerId.isNullOrBlank()
+                            && detail.invoiceType.equals("TaxInvoice", ignoreCase = true)
+                            && detail.status.equals("Active", ignoreCase = true)
+                            && due > BigDecimal.ZERO
+                            && !saleId.isNullOrBlank()
+                        ) {
+                            TextButton(onClick = { showDueDateDialog = true }) {
+                                Text(stringResource(R.string.due_date_set_button))
+                            }
+                        }
                         val detailErr = state.detailError ?: state.error
                         if (detailErr != null) {
                             Text(
@@ -252,6 +273,16 @@ fun SalesScreen(
                 },
                 onSubmit = { amountText, mode ->
                     onRecordPayment(saleId, amountText, mode)
+                },
+            )
+        }
+        if (showDueDateDialog && !saleId.isNullOrBlank()) {
+            SetDueDateDialog(
+                initialDueDate = detail.dueDate.orEmpty(),
+                onDismiss = { showDueDateDialog = false },
+                onSave = { newDue ->
+                    onUpdateSaleDueDate(saleId, newDue)
+                    showDueDateDialog = false
                 },
             )
         }

@@ -5,7 +5,7 @@ DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['audit_log','client_diagnostic_reports','customer_ledger_entries','supplier_ledger_entries',
       'inventory_movements','inventory_transfer_receipts','inventory_transfer_discrepancies','customer_payments',
-      'customer_account_payments','customer_payment_allocations','customer_payment_allocation_reversals','liability_payments'] LOOP
+      'customer_account_payments','customer_payment_allocations','customer_payment_allocation_reversals','payment_reminders','liability_payments'] LOOP
     IF to_regclass('public.' || t) IS NOT NULL THEN
       EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON public.%I FROM storeos_app', t);
     END IF;
@@ -28,6 +28,7 @@ BEGIN
     DELETE FROM public.customer_payment_allocation_reversals WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_payment_allocations WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_account_payments WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.payment_reminders WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_payments WHERE tenant_id = p_tenant_id;
     DELETE FROM public.sale_exchange_items WHERE tenant_id = p_tenant_id;
     DELETE FROM public.sale_exchanges WHERE tenant_id = p_tenant_id;

@@ -320,6 +320,11 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
             sale.ApplyPayment(totalPaid);
         }
 
+        if (request.DueDate.HasValue)
+        {
+            sale.SetDueDate(request.DueDate.Value);
+        }
+
         if (customerId is not null && isTaxInvoice)
         {
             if (grandTotal > 0m)
@@ -420,7 +425,8 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
                 offlineDuplicateOverrideApprovalId,
                 creditLimitBreachMode = creditLimitCheck.EffectiveMode,
                 creditLimitApprovalRequestId = creditLimitCheck.ApprovalRequestId,
-                pendingStockDiscrepancyCount = createdDiscrepancies.Count
+                pendingStockDiscrepancyCount = createdDiscrepancies.Count,
+                dueDate = sale.DueDate
             },
             ct);
 
@@ -435,6 +441,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
             saleDate,
             HasStockDiscrepancies: createdDiscrepancies.Count > 0,
             PendingStockDiscrepancies: createdDiscrepancies,
-            CreditLimitWarning: creditLimitCheck.Warning);
+            CreditLimitWarning: creditLimitCheck.Warning,
+            DueDate: sale.DueDate);
     }
 }

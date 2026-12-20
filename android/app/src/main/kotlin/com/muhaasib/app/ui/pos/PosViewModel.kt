@@ -99,6 +99,7 @@ data class PosUiState(
     val invoiceDiscountText: String = "0",
     val paymentMode: String = "Cash",
     val amountPaidText: String = "",
+    val dueDateText: String = "",
     val receipt: CheckoutResult? = null,
     val offlineReceiptInfo: OfflineQueuedReceiptInfo? = null,
     val queueLimitPrompt: QueueLimitPromptState? = null,
@@ -144,6 +145,7 @@ class PosViewModel @Inject constructor(
         val walkInCustomerName: String?,
         val discount: BigDecimal,
         val payments: List<Pair<String, BigDecimal>>,
+        val dueDate: String?,
     )
 
     private data class MutablePosData(
@@ -156,6 +158,7 @@ class PosViewModel @Inject constructor(
         val invoiceDiscountText: String = "0",
         val paymentMode: String = "Cash",
         val amountPaidText: String = "",
+        val dueDateText: String = "",
         val receipt: CheckoutResult? = null,
         val offlineReceiptInfo: OfflineQueuedReceiptInfo? = null,
         val queueLimitPrompt: QueueLimitPromptState? = null,
@@ -226,6 +229,7 @@ class PosViewModel @Inject constructor(
             invoiceDiscountText = local.invoiceDiscountText,
             paymentMode = local.paymentMode,
             amountPaidText = local.amountPaidText,
+            dueDateText = local.dueDateText,
             receipt = local.receipt,
             offlineReceiptInfo = local.offlineReceiptInfo,
             queueLimitPrompt = local.queueLimitPrompt,
@@ -527,6 +531,12 @@ class PosViewModel @Inject constructor(
         mutableState.update { it.copy(amountPaidText = value, error = null) }
     }
 
+    fun onDueDateChanged(value: String) {
+        val current = mutableState.value
+        if (current.isSubmittingCheckout || current.dueDateText == value) return
+        mutableState.update { it.copy(dueDateText = value, error = null) }
+    }
+
     fun submitOnlineCheckout() {
         submitCheckout(saveWithOwnerReview = false)
     }
@@ -642,6 +652,19 @@ class PosViewModel @Inject constructor(
         }
         val submittedCustomerId = draft.selectedCustomer?.id
         val walkInCustomerName = if (submittedCustomerId == null) "Walk-in Customer" else null
+        val estimatedBalance = netEstimate.subtract(paidAmount).max(BigDecimal.ZERO)
+        val rawDueDate = draft.dueDateText.trim()
+        val effectiveDueDate = if (submittedCustomerId != null && estimatedBalance > BigDecimal.ZERO && rawDueDate.isNotEmpty()) {
+            if (!com.muhaasib.app.ui.customers.PaymentReminderHelper.isValidIsoDate(rawDueDate)) {
+                mutableState.update {
+                    it.copy(error = ApiError(code = "validation_error", message = "Enter due date in YYYY-MM-DD format."))
+                }
+                return
+            }
+            rawDueDate
+        } else {
+            null
+        }
         val fingerprint = CheckoutPayloadFingerprint(
             branchId = submittedBranchId,
             lines = linesToSend,
@@ -649,6 +672,7 @@ class PosViewModel @Inject constructor(
             walkInCustomerName = walkInCustomerName,
             discount = discount,
             payments = payments.map { it.paymentMode to it.amount },
+            dueDate = effectiveDueDate,
         )
         val operationId = if (pendingCheckoutFingerprint == fingerprint) {
             pendingCheckoutOperationId
@@ -694,6 +718,7 @@ class PosViewModel @Inject constructor(
                         description = null,
                         estimatedGrandTotal = netEstimate,
                         saveWithOwnerReview = saveWithOwnerReview,
+                        dueDate = effectiveDueDate,
                     )
                 ) {
                     is OfflineEnqueueOutcome.Enqueued -> {
@@ -705,6 +730,7 @@ class PosViewModel @Inject constructor(
                                 cart = emptyList(),
                                 invoiceDiscountText = "0",
                                 amountPaidText = "",
+                                dueDateText = "",
                                 offlineReceiptInfo = OfflineQueuedReceiptInfo(
                                     operationId = res.operationId,
                                     localInvoiceNumber = res.localReference,
@@ -750,6 +776,7 @@ class PosViewModel @Inject constructor(
                 description = null,
                 branchId = submittedBranchId,
                 expectedGeneration = submittedGeneration,
+                dueDate = effectiveDueDate,
             )
             when (result) {
                 is AppResult.Success -> {
@@ -762,6 +789,7 @@ class PosViewModel @Inject constructor(
                             cart = emptyList(),
                             invoiceDiscountText = "0",
                             amountPaidText = "",
+                            dueDateText = "",
                             receipt = result.value,
                             error = null,
                         )

@@ -204,4 +204,46 @@
     <string name="inventory_barcode_generate_internal">Generate Internal Barcode</string>
     <string name="inventory_barcode_print_label">Print label</string>
     <string name="inventory_barcode_delete">Remove barcode</string>
+
+    <!-- Payment Reminders & Due Dates (Issue #23) -->
+    <string name="pos_due_date_label">Due Date (optional, YYYY-MM-DD)</string>
+    <string name="pos_due_date_none">No due date</string>
+    <string name="pos_due_date_7d">+7d</string>
+    <string name="pos_due_date_15d">+15d</string>
+    <string name="pos_due_date_30d">+30d</string>
+    <string name="customers_tab_all">All Customers</string>
+    <string name="customers_tab_overdue">Overdue Bills</string>
+    <string name="overdue_include_upcoming">Include upcoming</string>
+    <string name="overdue_include_undated">Include no due date</string>
+    <string name="overdue_none_found">No overdue bills found.</string>
+    <string name="overdue_summary">Overdue: %1$s across %2$d customer(s)</string>
+    <string name="overdue_days_badge">%1$d day(s) overdue</string>
+    <string name="overdue_due_on">Due: %1$s</string>
+    <string name="overdue_no_due_date">No due date</string>
+    <string name="overdue_last_reminded">Last reminded via %1$s (%2$d sent)</string>
+    <string name="overdue_load_more">Load more (%1$d of %2$d)</string>
+    <string name="reminder_button">Remind</string>
+    <string name="reminder_retry_log">Retry Log</string>
+    <string name="reminder_log_manual_button">Mark Sent</string>
+    <string name="reminder_consolidated_button">Send Reminder</string>
+    <string name="reminder_dialog_title">Send Payment Reminder</string>
+    <string name="reminder_channel_whatsapp">WhatsApp</string>
+    <string name="reminder_channel_sms">SMS</string>
+    <string name="reminder_message_label">Message (editable)</string>
+    <string name="reminder_notes_label">Follow-up note (optional)</string>
+    <string name="reminder_send_whatsapp">Open WhatsApp</string>
+    <string name="reminder_send_sms">Open SMS</string>
+    <string name="reminder_copy_message">Copy</string>
+    <string name="reminder_history_header">Reminder History</string>
+    <string name="reminder_history_empty">No payment reminders logged yet.</string>
+    <string name="reminder_history_row">%1$s • %2$s by %3$s</string>
+    <string name="reminder_logged_success">Reminder sent and logged (%1$s).</string>
+    <string name="reminder_app_unavailable_copied">App not available — reminder message copied to clipboard.</string>
+    <string name="reminder_log_requires_online">Opened app. Connect online to log reminder history.</string>
+    <string name="due_date_set_button">Due Date</string>
+    <string name="due_date_dialog_title">Set Bill Due Date</string>
+    <string name="due_date_field_label">Due Date (YYYY-MM-DD)</string>
+    <string name="due_date_clear_button">Clear</string>
+    <string name="due_date_updated_success">Due date updated.</string>
+    <string name="sales_due_date_label">Due Date: %1$s</string>
 </resources>

@@ -68,7 +68,8 @@ public class GetCustomerSalesHandler : IRequestHandler<GetCustomerSalesQuery, Pa
                 s.Status,
                 s.InvoiceType,
                 s.PaymentMode,
-                s.BranchId))
+                s.BranchId,
+                s.DueDate))
             .ToListAsync(ct);
 
         return new PagedResult<SaleSummaryDto>(items, totalCount, page, pageSize);

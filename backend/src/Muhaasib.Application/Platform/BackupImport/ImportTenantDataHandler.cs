@@ -262,6 +262,15 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             return new ImportResultDto(false, new(), custPaymentAllocationReversalParseError);
         }
+        if (!TryDeserializeTable<BackupPaymentReminderDto>(
+            request.Backup.PaymentReminders,
+            out var paymentReminderDtos,
+            out var paymentReminderParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Payment reminder rows"))
+        {
+            return new ImportResultDto(false, new(), paymentReminderParseError);
+        }
         var custLedgerDtos = DeserializeTable<BackupCustomerLedgerEntryDto>(request.Backup.CustomerLedgerEntries);
         var supplierTxnDtos = DeserializeTable<BackupSupplierTransactionDto>(request.Backup.SupplierTransactions);
         var supplierLedgerDtos = DeserializeTable<BackupSupplierLedgerEntryDto>(request.Backup.SupplierLedgerEntries);
@@ -301,6 +310,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             || HasForeignTenant(custAccountPaymentDtos, x => x.TenantId)
             || HasForeignTenant(custPaymentAllocationDtos, x => x.TenantId)
             || HasForeignTenant(custPaymentAllocationReversalDtos, x => x.TenantId)
+            || HasForeignTenant(paymentReminderDtos, x => x.TenantId)
             || HasForeignTenant(custLedgerDtos, x => x.TenantId)
             || HasForeignTenant(supplierTxnDtos, x => x.TenantId)
             || HasForeignTenant(supplierLedgerDtos, x => x.TenantId)
@@ -383,6 +393,22 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             }
         }
 
+        var paymentReminderEntities = new List<PaymentReminder>(paymentReminderDtos.Count);
+        foreach (var pr in paymentReminderDtos)
+        {
+            try
+            {
+                paymentReminderEntities.Add(PaymentReminder.Rehydrate(
+                    pr.Id, pr.TenantId, pr.CustomerId, pr.BranchId, pr.SaleId, pr.Channel,
+                    pr.AmountDueSnapshot, pr.DueDateSnapshot, pr.Notes, pr.SentByUserId,
+                    pr.SentDate, pr.SentAt, pr.DeviceId, pr.OperationId, pr.IdempotencyKey));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
         var snapshotIds = new RestoredSnapshotIds(
             Products: productDtos.Select(p => p.Id).ToHashSet(),
             AdjustmentProductByMovementId: movementDtos
@@ -412,6 +438,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             CustomerPayments: custPaymentDtos.Select(cp => cp.Id).ToHashSet(),
             CustomerAccountPayments: custAccountPaymentDtos.Select(cap => cap.Id).ToHashSet(),
             CustomerPaymentAllocationBatches: custPaymentAllocationDtos.Select(cpa => cpa.AllocationBatchId).ToHashSet(),
+            PaymentReminders: paymentReminderDtos.Select(pr => pr.Id).ToHashSet(),
             Customers: customerDtos.Select(c => c.Id).ToHashSet(),
             SupplierTransactions: supplierTxnDtos.Select(st => st.Id).ToHashSet(),
             SupplierReturns: supplierReturnDtos.Select(sr => sr.Id).ToHashSet(),
@@ -514,6 +541,19 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             return new ImportResultDto(false, new(), "invalid_backup_data: Backup contains duplicate customer payment allocation reversal records.");
         }
 
+        if (paymentReminderDtos.GroupBy(r => r.Id).Any(g => g.Count() > 1))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Backup contains duplicate payment reminder IDs.");
+        }
+
+        if (paymentReminderEntities
+            .Where(r => r.IdempotencyKey is not null)
+            .GroupBy(r => (r.CustomerId, r.SentByUserId, r.IdempotencyKey))
+            .Any(g => g.Count() > 1))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Backup contains duplicate payment reminder idempotency keys.");
+        }
+
         // Reject values with more than 2 decimal places before sum checks so numeric(18,2) rounding
         // cannot push stored totals above the source payment or target sale balances.
         if (custAccountPaymentDtos.Any(p => decimal.Round(p.Amount, 2) != p.Amount || p.Amount > CustomerAccountPayment.MaxAmount)
@@ -557,6 +597,15 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 || origAlloc.Amount != r.Amount))
         {
             return new ImportResultDto(false, new(), "invalid_backup_reference: Customer payment allocation reversal does not match its original allocation.");
+        }
+
+        if (paymentReminderDtos.Any(pr =>
+                !importedCustomerIds.Contains(pr.CustomerId)
+                || !importedUserIds.Contains(pr.SentByUserId)
+                || (pr.BranchId.HasValue && !importedBranchIds.Contains(pr.BranchId.Value))
+                || (pr.SaleId.HasValue && (!salesByIdForBackup.TryGetValue(pr.SaleId.Value, out var prSale) || prSale.CustomerId != pr.CustomerId))))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Payment reminder references an invalid or cross-tenant record.");
         }
 
         var reversedAllocIdsForBackup = custPaymentAllocationReversalDtos
@@ -1157,7 +1206,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                     s.TotalSgst, s.GrandTotal, s.Discount, s.AmountPaid, s.Status, s.PaymentMode,
                     s.GiftDetailsJson, s.Description, s.Irn, s.IrnAckNo, s.IrnQrData, s.CreatedBy,
                     s.CreatedAt, s.ConvertedFromEstimateId, linkedTaxInvoiceId: null,
-                    deviceId: s.DeviceId, operationId: s.OperationId);
+                    deviceId: s.DeviceId, operationId: s.OperationId,
+                    dueDate: s.DueDate);
                 if (s.CreditLimitApprovalRequestId.HasValue)
                 {
                     entity.AttachCreditLimitApproval(s.CreditLimitApprovalRequestId.Value);
@@ -1253,6 +1303,13 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             await _db.Set<CustomerPaymentAllocationReversal>().AddRangeAsync(custPaymentAllocationReversalEntities, ct);
             counts["customer_payment_allocation_reversals"] = custPaymentAllocationReversalEntities.Count;
+        }
+
+        // PaymentReminders
+        if (paymentReminderEntities.Count > 0)
+        {
+            await _db.Set<PaymentReminder>().AddRangeAsync(paymentReminderEntities, ct);
+            counts["payment_reminders"] = paymentReminderEntities.Count;
         }
 
         // CustomerLedgerEntries
@@ -1485,6 +1542,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         HashSet<Guid> CustomerPayments,
         HashSet<Guid> CustomerAccountPayments,
         HashSet<Guid> CustomerPaymentAllocationBatches,
+        HashSet<Guid> PaymentReminders,
         HashSet<Guid> Customers,
         HashSet<Guid> SupplierTransactions,
         HashSet<Guid> SupplierReturns,
@@ -1628,6 +1686,12 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
 
             if (TryExtractSuffixGuid(endpoint, "sales.void:", out var voidSaleId))
                 return ids.VoidedSales.Contains(voidSaleId);
+
+            if (endpoint == "sales.set_due_date")
+                return TryReadGuidProperty(root, "saleId", out var dueSaleId) && ids.Sales.Contains(dueSaleId);
+
+            if (endpoint == "customers.log_payment_reminder")
+                return TryReadGuidProperty(root, "id", out var remId) && ids.PaymentReminders.Contains(remId);
 
             if (TryExtractSuffixGuid(endpoint, "suppliers.return:", out _))
                 return TryReadGuidProperty(root, "returnId", out var retId) && ids.SupplierReturns.Contains(retId);
