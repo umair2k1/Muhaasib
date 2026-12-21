@@ -159,7 +159,8 @@ internal static class DocumentStorageHelper
         string originalFileName,
         string declaredContentType,
         string? operationId,
-        CancellationToken ct)
+        CancellationToken ct,
+        Muhaasib.Application.Behaviors.TransactionPostCommitContext? postCommit = null)
     {
         var maxBytes = options.MaxAttachmentSizeBytes > 0
             ? options.MaxAttachmentSizeBytes
@@ -171,6 +172,20 @@ internal static class DocumentStorageHelper
 
         var activeKey = await db.Set<TenantEncryptionKey>()
             .FirstOrDefaultAsync(k => k.TenantId == scope.TenantId && k.Status == EncryptionKeyStatus.Active, ct);
+
+        if (activeKey is null)
+        {
+            // Serialize first-time tenant key creation with a transaction-scoped advisory lock.
+            // Paired with IReadCommittedWriteRequest on upload/archive/replace commands, a racing
+            // transaction immediately observes the winner's committed key and never hits SQLSTATE 23505.
+            await db.ExecuteRawSqlAsync(
+                "SELECT pg_advisory_xact_lock(hashtextextended('tenant_enc_key_init:' || {0}, 0))",
+                new object[] { scope.TenantId.ToString("D") },
+                ct);
+
+            activeKey = await db.Set<TenantEncryptionKey>()
+                .FirstOrDefaultAsync(k => k.TenantId == scope.TenantId && k.Status == EncryptionKeyStatus.Active, ct);
+        }
 
         if (activeKey is null)
         {
@@ -228,6 +243,7 @@ internal static class DocumentStorageHelper
         var deviceId = RequestAttribution.ResolveDeviceId(scope, clientContext);
 
         await storage.UploadAsync(bucket, storageKey, storedBytes, "application/json", ct);
+        postCommit?.EnqueueRollback(() => TryCleanupUncommittedBlobAsync(storage, bucket, storageKey));
 
         var entity = DocumentAttachment.Create(
             attachmentId,

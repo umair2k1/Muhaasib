@@ -97,18 +97,34 @@ public static class DocumentFileValidator
             sb.Append(ch);
         }
 
-        var cleaned = sb.ToString().Trim().Trim('.');
+        var cleaned = TrimBoundaryWhitespaceAndDots(sb.ToString());
         if (string.IsNullOrWhiteSpace(cleaned))
             return fallback;
 
         if (cleaned.Length > DocumentAttachment.MaxFileNameLength)
         {
             var ext = ExtensionForContentType(canonicalContentType);
-            var maxBase = DocumentAttachment.MaxFileNameLength - ext.Length;
-            cleaned = cleaned[..Math.Max(1, maxBase)].TrimEnd('.') + ext;
+            var maxBase = Math.Max(1, DocumentAttachment.MaxFileNameLength - ext.Length);
+            if (maxBase < cleaned.Length && char.IsHighSurrogate(cleaned[maxBase - 1]))
+            {
+                maxBase = Math.Max(1, maxBase - 1);
+            }
+            var basePart = TrimBoundaryWhitespaceAndDots(cleaned[..maxBase]);
+            cleaned = string.IsNullOrWhiteSpace(basePart) ? fallback : basePart + ext;
         }
 
         return cleaned;
+    }
+
+    private static string TrimBoundaryWhitespaceAndDots(string value)
+    {
+        var start = 0;
+        var end = value.Length;
+        while (start < end && (char.IsWhiteSpace(value[start]) || value[start] == '.'))
+            start++;
+        while (end > start && (char.IsWhiteSpace(value[end - 1]) || value[end - 1] == '.'))
+            end--;
+        return start == 0 && end == value.Length ? value : value[start..end];
     }
 
     public static string ExtensionForContentType(string canonicalContentType) =>

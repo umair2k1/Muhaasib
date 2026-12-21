@@ -53,10 +53,11 @@ public class SalesController : ControllerBase
         [FromServices] IAppDbContext db,
         [FromServices] IObjectStorageService storage,
         [FromServices] IAccessScope scope,
+        [FromServices] Microsoft.Extensions.Options.IOptions<ObjectStorageOptions> storageOptions,
         CancellationToken ct)
     {
         var detail = await _mediator.Send(new GetSaleByIdQuery(id), ct);
-        var dto = await MapToInvoicePdfDto(detail, db, storage, scope.TenantId, ct);
+        var dto = await MapToInvoicePdfDto(detail, db, storage, scope.TenantId, storageOptions.Value.MediaBucket, ct);
         var bytes = renderer.Render(dto);
         return File(bytes, "application/pdf", $"{detail.InvoiceNumber}.pdf");
     }
@@ -71,10 +72,11 @@ public class SalesController : ControllerBase
         [FromServices] IAppDbContext db,
         [FromServices] IObjectStorageService storage,
         [FromServices] IAccessScope scope,
+        [FromServices] Microsoft.Extensions.Options.IOptions<ObjectStorageOptions> storageOptions,
         CancellationToken ct)
     {
         var detail = await _mediator.Send(new GetSaleByIdQuery(id), ct);
-        var dto = await MapToInvoicePdfDto(detail, db, storage, scope.TenantId, ct);
+        var dto = await MapToInvoicePdfDto(detail, db, storage, scope.TenantId, storageOptions.Value.MediaBucket, ct);
         var bytes = renderer.Render(dto);
         var sha256 = Muhaasib.Domain.Documents.DocumentFileValidator.ComputeSha256Hex(bytes);
         var result = await _mediator.Send(
@@ -98,9 +100,10 @@ public class SalesController : ControllerBase
         IAppDbContext db,
         IObjectStorageService storage,
         Guid tenantId,
+        string? mediaBucket,
         CancellationToken ct)
     {
-        var branding = await ShopBrandingHelper.ResolveAsync(detail.BranchId, db, ct, storage, tenantId);
+        var branding = await ShopBrandingHelper.ResolveAsync(detail.BranchId, db, ct, storage, tenantId, mediaBucket);
 
         var lines = detail.Items.Select(item => new InvoicePdfLineDto(
             ItemName: item.ItemName,

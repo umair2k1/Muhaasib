@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using MediatR;
+using Microsoft.Extensions.Options;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Processing;
 using Muhaasib.Application.Abstractions;
@@ -19,12 +20,18 @@ public class UploadLogoHandler : IRequestHandler<UploadLogoCommand, UploadLogoRe
     private readonly IObjectStorageService _storage;
     private readonly IAccessScope _scope;
     private readonly IAppDbContext _db;
+    private readonly ObjectStorageOptions _storageOptions;
 
-    public UploadLogoHandler(IObjectStorageService storage, IAccessScope scope, IAppDbContext db)
+    public UploadLogoHandler(
+        IObjectStorageService storage,
+        IAccessScope scope,
+        IAppDbContext db,
+        IOptions<ObjectStorageOptions>? storageOptions = null)
     {
         _storage = storage;
         _scope = scope;
         _db = db;
+        _storageOptions = storageOptions?.Value ?? new ObjectStorageOptions();
     }
 
     public async Task<UploadLogoResult> Handle(UploadLogoCommand request, CancellationToken ct)
@@ -53,7 +60,10 @@ public class UploadLogoHandler : IRequestHandler<UploadLogoCommand, UploadLogoRe
         var hash = Convert.ToHexString(SHA256.HashData(processedBytes))[..16].ToLowerInvariant();
 
         var key = $"tenants/{_scope.TenantId}/branding/logo_{hash}.webp";
-        var url = await _storage.UploadAsync("muhaasib-media", key, processedBytes, "image/webp", ct);
+        var mediaBucket = string.IsNullOrWhiteSpace(_storageOptions.MediaBucket)
+            ? "muhaasib-media"
+            : _storageOptions.MediaBucket;
+        var url = await _storage.UploadAsync(mediaBucket, key, processedBytes, "image/webp", ct);
 
         // Revision Note v2: persist object key in settings table under 'branding.logo_key'
         var jsonValue = JsonSerializer.Serialize(key);

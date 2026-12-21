@@ -23,7 +23,8 @@ public static class ShopBrandingHelper
         IAppDbContext db,
         CancellationToken ct,
         IObjectStorageService? storage = null,
-        Guid? tenantId = null)
+        Guid? tenantId = null,
+        string? mediaBucket = null)
     {
         var tx = db.Database.CurrentTransaction == null
             ? await db.Database.BeginTransactionAsync(ct)
@@ -182,13 +183,19 @@ public static class ShopBrandingHelper
                             if (doc.RootElement.TryGetProperty("logoUrl", out var lu))
                             {
                                 var luStr = lu.GetString();
+                                var resolvedMediaBucket = string.IsNullOrWhiteSpace(mediaBucket)
+                                    ? "muhaasib-media"
+                                    : mediaBucket;
+                                var resolvedMediaPrefix = $"{resolvedMediaBucket}/";
                                 if (!string.IsNullOrWhiteSpace(luStr))
                                 {
-                                    logoKey = luStr.StartsWith("muhaasib-media/", StringComparison.OrdinalIgnoreCase)
-                                        ? luStr["muhaasib-media/".Length..]
-                                        : luStr.StartsWith("storeos-media/", StringComparison.OrdinalIgnoreCase)
-                                            ? luStr["storeos-media/".Length..]
-                                            : luStr;
+                                    logoKey = luStr.StartsWith(resolvedMediaPrefix, StringComparison.OrdinalIgnoreCase)
+                                        ? luStr[resolvedMediaPrefix.Length..]
+                                        : luStr.StartsWith("muhaasib-media/", StringComparison.OrdinalIgnoreCase)
+                                            ? luStr["muhaasib-media/".Length..]
+                                            : luStr.StartsWith("storeos-media/", StringComparison.OrdinalIgnoreCase)
+                                                ? luStr["storeos-media/".Length..]
+                                                : luStr;
                                 }
                             }
                         }
@@ -200,8 +207,15 @@ public static class ShopBrandingHelper
 
                     if (!string.IsNullOrWhiteSpace(logoKey))
                     {
-                        var stored = await storage.GetAsync("muhaasib-media", logoKey, ct)
-                            ?? await storage.GetAsync("storeos-media", logoKey, ct);
+                        var resolvedMediaBucket = string.IsNullOrWhiteSpace(mediaBucket)
+                            ? "muhaasib-media"
+                            : mediaBucket;
+                        var stored = await storage.GetAsync(resolvedMediaBucket, logoKey, ct);
+                        if (stored is null && !string.Equals(resolvedMediaBucket, "muhaasib-media", StringComparison.OrdinalIgnoreCase))
+                        {
+                            stored = await storage.GetAsync("muhaasib-media", logoKey, ct);
+                        }
+                        stored ??= await storage.GetAsync("storeos-media", logoKey, ct);
                         if (stored != null && stored.Content.Length > 0)
                         {
                             using var img = Image.Load(stored.Content);

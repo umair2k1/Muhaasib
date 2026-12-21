@@ -51,12 +51,26 @@ public class DocumentAttachmentTests
     [Theory]
     [InlineData("../../etc/passwd.pdf", "application/pdf", "passwd.pdf")]
     [InlineData("C:\\temp\\inv:001*.jpg", "image/jpeg", "inv001.jpg")]
+    [InlineData(". foo .", "application/pdf", "foo")]
     [InlineData("", "image/png", "document.png")]
     [InlineData("   ", "image/webp", "document.webp")]
     [InlineData("...", "application/pdf", "document.pdf")]
-    public void SanitizeFileName_Strips_Paths_And_Unsafe_Characters(string raw, string mime, string expected)
+    public void SanitizeFileName_Strips_Paths_And_Unsafe_Characters_Idempotently(string raw, string mime, string expected)
     {
-        DocumentFileValidator.SanitizeFileName(raw, mime).Should().Be(expected);
+        var once = DocumentFileValidator.SanitizeFileName(raw, mime);
+        once.Should().Be(expected);
+        DocumentFileValidator.SanitizeFileName(once, mime).Should().Be(once);
+    }
+
+    [Fact]
+    public void SanitizeFileName_Does_Not_Split_Surrogate_Pair_On_Truncation()
+    {
+        var raw = new string('a', 195) + "😀.pdf";
+        var sanitized = DocumentFileValidator.SanitizeFileName(raw, "application/pdf");
+        sanitized.Length.Should().BeLessOrEqualTo(DocumentAttachment.MaxFileNameLength);
+        sanitized.EndsWith(".pdf", StringComparison.Ordinal).Should().BeTrue();
+        char.IsHighSurrogate(sanitized[^5]).Should().BeFalse("truncation must not leave a lone high surrogate");
+        DocumentFileValidator.SanitizeFileName(sanitized, "application/pdf").Should().Be(sanitized);
     }
 
     [Fact]

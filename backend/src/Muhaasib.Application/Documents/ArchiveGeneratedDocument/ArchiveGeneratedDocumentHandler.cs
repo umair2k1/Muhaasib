@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.Extensions.Options;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.Platform;
 using Muhaasib.Domain.Documents;
 using Muhaasib.Domain.Exceptions;
@@ -19,6 +20,7 @@ public sealed class ArchiveGeneratedDocumentHandler
     private readonly IOperationContext _operationContext;
     private readonly IBusinessClock _clock;
     private readonly IAuditWriter _audit;
+    private readonly TransactionPostCommitContext? _postCommit;
 
     public ArchiveGeneratedDocumentHandler(
         IAppDbContext db,
@@ -29,7 +31,8 @@ public sealed class ArchiveGeneratedDocumentHandler
         IClientRequestContext clientContext,
         IOperationContext operationContext,
         IBusinessClock clock,
-        IAuditWriter audit)
+        IAuditWriter audit,
+        TransactionPostCommitContext? postCommit = null)
     {
         _db = db;
         _storage = storage;
@@ -40,6 +43,7 @@ public sealed class ArchiveGeneratedDocumentHandler
         _operationContext = operationContext;
         _clock = clock;
         _audit = audit;
+        _postCommit = postCommit;
     }
 
     public async Task<DocumentAttachmentDto> Handle(ArchiveGeneratedDocumentCommand request, CancellationToken ct)
@@ -75,7 +79,8 @@ public sealed class ArchiveGeneratedDocumentHandler
             request.OriginalFileName,
             request.DeclaredContentType,
             operationId,
-            ct);
+            ct,
+            _postCommit);
 
         try
         {

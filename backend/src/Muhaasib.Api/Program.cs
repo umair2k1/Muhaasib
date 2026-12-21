@@ -118,8 +118,13 @@ var s3Config = new AmazonS3Config
 if (!string.IsNullOrWhiteSpace(objectStorageOptions.ServiceUrl))
 {
     s3Config.ServiceURL = objectStorageOptions.ServiceUrl;
+    if (!string.IsNullOrWhiteSpace(objectStorageOptions.Region))
+    {
+        // Setting RegionEndpoint clears ServiceURL in AWS SDK; use AuthenticationRegion for custom S3 endpoints.
+        s3Config.AuthenticationRegion = objectStorageOptions.Region.Trim();
+    }
 }
-if (!string.IsNullOrWhiteSpace(objectStorageOptions.Region))
+else if (!string.IsNullOrWhiteSpace(objectStorageOptions.Region))
 {
     s3Config.RegionEndpoint = Amazon.RegionEndpoint.GetBySystemName(objectStorageOptions.Region.Trim());
 }
@@ -538,7 +543,8 @@ public partial class Program
                 var accessScope = new DrillAccessScope(tenant.Id);
                 var storage = scope.ServiceProvider.GetRequiredService<IObjectStorageService>();
                 var clock = scope.ServiceProvider.GetRequiredService<IBusinessClock>();
-                var handler = new ExportTenantDataHandler(db, accessScope, storage, clock);
+                var storageOpts = scope.ServiceProvider.GetService<Microsoft.Extensions.Options.IOptions<ObjectStorageOptions>>();
+                var handler = new ExportTenantDataHandler(db, accessScope, storage, clock, storageOpts);
 
                 await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
                 var backup = await handler.Handle(new ExportTenantDataCommand(), CancellationToken.None);
@@ -569,7 +575,8 @@ public partial class Program
                 }
 
                 var accessScope = new DrillAccessScope(backup.TenantId);
-                var handler = new ImportTenantDataHandler(db, accessScope);
+                var storage = scope.ServiceProvider.GetRequiredService<IObjectStorageService>();
+                var handler = new ImportTenantDataHandler(db, accessScope, objectStorage: storage);
 
                 await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
                 var result = await handler.Handle(new ImportTenantDataCommand(backup), CancellationToken.None);

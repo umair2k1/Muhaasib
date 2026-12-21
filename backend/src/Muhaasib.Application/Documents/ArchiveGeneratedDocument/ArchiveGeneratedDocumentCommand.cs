@@ -10,7 +10,7 @@ public sealed record ArchiveGeneratedDocumentCommand(
     [property: JsonIgnore] byte[] FileBytes,
     string FileSha256,
     string OriginalFileName,
-    string DeclaredContentType = "application/pdf") : IRequest<DocumentAttachmentDto>, IIdempotentRequest
+    string DeclaredContentType = "application/pdf") : IRequest<DocumentAttachmentDto>, IIdempotentRequest, IReadCommittedWriteRequest
 {
     public string? IdempotencyKey { get; init; }
     public string IdempotencyScope => "documents.archive";

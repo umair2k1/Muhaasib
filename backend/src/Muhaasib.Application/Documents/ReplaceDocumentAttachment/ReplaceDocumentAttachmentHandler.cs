@@ -4,6 +4,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.Platform;
 using Muhaasib.Domain.Documents;
 using Muhaasib.Domain.Exceptions;
@@ -17,7 +18,7 @@ public sealed record ReplaceDocumentAttachmentCommand(
     string FileSha256,
     string OriginalFileName,
     string DeclaredContentType,
-    string Reason) : IRequest<DocumentAttachmentDto>, IRequiresOwner, IHighImpactOperation, IIdempotentRequest
+    string Reason) : IRequest<DocumentAttachmentDto>, IRequiresOwner, IHighImpactOperation, IIdempotentRequest, IReadCommittedWriteRequest
 {
     public string RequiredPermission => PermissionCatalog.SettingsManage;
     public string? IdempotencyKey { get; init; }
@@ -55,6 +56,7 @@ public sealed class ReplaceDocumentAttachmentHandler
     private readonly IOperationContext _operationContext;
     private readonly IBusinessClock _clock;
     private readonly IAuditWriter _audit;
+    private readonly TransactionPostCommitContext? _postCommit;
 
     public ReplaceDocumentAttachmentHandler(
         IAppDbContext db,
@@ -65,7 +67,8 @@ public sealed class ReplaceDocumentAttachmentHandler
         IClientRequestContext clientContext,
         IOperationContext operationContext,
         IBusinessClock clock,
-        IAuditWriter audit)
+        IAuditWriter audit,
+        TransactionPostCommitContext? postCommit = null)
     {
         _db = db;
         _storage = storage;
@@ -76,6 +79,7 @@ public sealed class ReplaceDocumentAttachmentHandler
         _operationContext = operationContext;
         _clock = clock;
         _audit = audit;
+        _postCommit = postCommit;
     }
 
     public async Task<DocumentAttachmentDto> Handle(ReplaceDocumentAttachmentCommand request, CancellationToken ct)
@@ -106,7 +110,8 @@ public sealed class ReplaceDocumentAttachmentHandler
             request.OriginalFileName,
             request.DeclaredContentType,
             operationId,
-            ct);
+            ct,
+            _postCommit);
 
         try
         {

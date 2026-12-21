@@ -146,21 +146,51 @@ public sealed class DeviceStatusCacheCoordinator
 public sealed class TransactionPostCommitContext
 {
     private readonly List<Action> _callbacks = new();
+    private readonly List<Func<Task>> _rollbackCallbacks = new();
 
     public long? TokenVersionSnapshotEpoch { get; set; }
     public (Guid TenantId, string DeviceId, long Epoch)? DeviceStatusSnapshotEpoch { get; set; }
 
     public void Enqueue(Action callback) => _callbacks.Add(callback);
 
+    /// <summary>
+    /// Registers an asynchronous compensation callback (e.g. deleting an uncommitted S3 blob)
+    /// that executes strictly when TransactionBehavior confirms a rollback before commit is attempted.
+    /// </summary>
+    public void EnqueueRollback(Func<Task> callback) => _rollbackCallbacks.Add(callback);
+
     public void FlushAfterCommit()
     {
         var pending = _callbacks.ToArray();
         _callbacks.Clear();
+        _rollbackCallbacks.Clear();
         foreach (var callback in pending)
         {
             callback();
         }
     }
 
-    public void Clear() => _callbacks.Clear();
+    public async Task FlushAfterConfirmedRollbackAsync()
+    {
+        var pending = _rollbackCallbacks.ToArray();
+        _callbacks.Clear();
+        _rollbackCallbacks.Clear();
+        foreach (var callback in pending)
+        {
+            try
+            {
+                await callback();
+            }
+            catch
+            {
+                // Best-effort cleanup must never mask the original transaction failure.
+            }
+        }
+    }
+
+    public void Clear()
+    {
+        _callbacks.Clear();
+        _rollbackCallbacks.Clear();
+    }
 }

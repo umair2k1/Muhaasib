@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using SixLabors.ImageSharp.Processing;
@@ -14,11 +15,16 @@ public class GetTenantLogoHandler : IRequestHandler<GetTenantLogoQuery, LogoImag
 {
     private readonly IObjectStorageService _storage;
     private readonly IAppDbContext _db;
+    private readonly ObjectStorageOptions _storageOptions;
 
-    public GetTenantLogoHandler(IObjectStorageService storage, IAppDbContext db)
+    public GetTenantLogoHandler(
+        IObjectStorageService storage,
+        IAppDbContext db,
+        IOptions<ObjectStorageOptions>? storageOptions = null)
     {
         _storage = storage;
         _db = db;
+        _storageOptions = storageOptions?.Value ?? new ObjectStorageOptions();
     }
 
     public async Task<LogoImage> Handle(GetTenantLogoQuery request, CancellationToken ct)
@@ -68,13 +74,19 @@ public class GetTenantLogoHandler : IRequestHandler<GetTenantLogoQuery, LogoImag
                     if (doc.RootElement.TryGetProperty("logoUrl", out var lu))
                     {
                         var luStr = lu.GetString();
+                        var mediaBucket = string.IsNullOrWhiteSpace(_storageOptions.MediaBucket)
+                            ? "muhaasib-media"
+                            : _storageOptions.MediaBucket;
+                        var mediaPrefix = $"{mediaBucket}/";
                         if (!string.IsNullOrWhiteSpace(luStr))
                         {
-                            logoKey = luStr.StartsWith("muhaasib-media/", StringComparison.OrdinalIgnoreCase)
-                                ? luStr["muhaasib-media/".Length..]
-                                : luStr.StartsWith("storeos-media/", StringComparison.OrdinalIgnoreCase)
-                                    ? luStr["storeos-media/".Length..]
-                                    : luStr;
+                            logoKey = luStr.StartsWith(mediaPrefix, StringComparison.OrdinalIgnoreCase)
+                                ? luStr[mediaPrefix.Length..]
+                                : luStr.StartsWith("muhaasib-media/", StringComparison.OrdinalIgnoreCase)
+                                    ? luStr["muhaasib-media/".Length..]
+                                    : luStr.StartsWith("storeos-media/", StringComparison.OrdinalIgnoreCase)
+                                        ? luStr["storeos-media/".Length..]
+                                        : luStr;
                         }
                     }
                 }
@@ -88,8 +100,15 @@ public class GetTenantLogoHandler : IRequestHandler<GetTenantLogoQuery, LogoImag
         StoredObject? stored = null;
         if (!string.IsNullOrWhiteSpace(logoKey))
         {
-            stored = await _storage.GetAsync("muhaasib-media", logoKey, ct)
-                ?? await _storage.GetAsync("storeos-media", logoKey, ct);
+            var mediaBucket = string.IsNullOrWhiteSpace(_storageOptions.MediaBucket)
+                ? "muhaasib-media"
+                : _storageOptions.MediaBucket;
+            stored = await _storage.GetAsync(mediaBucket, logoKey, ct);
+            if (stored is null && !string.Equals(mediaBucket, "muhaasib-media", StringComparison.OrdinalIgnoreCase))
+            {
+                stored = await _storage.GetAsync("muhaasib-media", logoKey, ct);
+            }
+            stored ??= await _storage.GetAsync("storeos-media", logoKey, ct);
         }
 
         if (stored != null && stored.Content.Length > 0)

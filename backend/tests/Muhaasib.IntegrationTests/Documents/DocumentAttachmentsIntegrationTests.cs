@@ -572,11 +572,67 @@ public class DocumentAttachmentsIntegrationTests : IAsyncLifetime
             backup.DocumentAttachments.Should().NotBeNull();
             backup.DocumentAttachments!.Length.Should().BeGreaterOrEqualTo(2);
 
-            var importer = new ImportTenantDataHandler(db, accessScope);
+            var importer = new ImportTenantDataHandler(db, accessScope, objectStorage: _storage);
             var importRes = await importer.Handle(new ImportTenantDataCommand(backup), CancellationToken.None);
             importRes.Success.Should().BeTrue(importRes.ErrorMessage);
             importRes.RecordCounts.Should().ContainKey("document_attachments");
             await tx.CommitAsync();
+        }
+
+        // 3b. Import rejects backups with missing encryption key version, foreign owner ID, or missing S3 blob
+        using (var negScope = _factory.Services.CreateScope())
+        {
+            var negDb = negScope.ServiceProvider.GetRequiredService<MuhaasibDbContext>();
+            var negAccess = negScope.ServiceProvider.GetRequiredService<IAccessScope>();
+            var negClock = negScope.ServiceProvider.GetRequiredService<IBusinessClock>();
+            negAccess.UseAnonymousTenant(_tenantId);
+            await using var negTx = await negDb.Database.BeginTransactionAsync();
+            var exporter = new ExportTenantDataHandler(negDb, negAccess, _storage, negClock);
+            var validBackup = await exporter.Handle(new ExportTenantDataCommand(), CancellationToken.None);
+
+            // Missing encryption key version (backup retains active key v1, but attachment references absent key v99)
+            var docJson = JsonSerializer.SerializeToElement(validBackup.DocumentAttachments![0]);
+            var missingKeyDoc = JsonSerializer.Deserialize<Dictionary<string, object?>>(docJson.GetRawText())!;
+            missingKeyDoc["encryptionKeyVersion"] = 99;
+            var missingKeyBackup = validBackup with { DocumentAttachments = [missingKeyDoc] };
+            var importer = new ImportTenantDataHandler(negDb, negAccess, objectStorage: _storage);
+            var missingKeyRes = await importer.Handle(new ImportTenantDataCommand(missingKeyBackup), CancellationToken.None);
+            missingKeyRes.Success.Should().BeFalse();
+            missingKeyRes.ErrorMessage.Should().Contain("encryption_key_not_found");
+
+            // Missing owner entity
+            var badDoc = JsonSerializer.Deserialize<Dictionary<string, object?>>(docJson.GetRawText())!;
+            badDoc["ownerId"] = Guid.NewGuid();
+            var badOwnerBackup = validBackup with { DocumentAttachments = [badDoc] };
+            var badOwnerRes = await importer.Handle(new ImportTenantDataCommand(badOwnerBackup), CancellationToken.None);
+            badOwnerRes.Success.Should().BeFalse();
+            badOwnerRes.ErrorMessage.Should().Contain("invalid_backup_reference");
+
+            // Foreign branch ID
+            var badBranchDoc = JsonSerializer.Deserialize<Dictionary<string, object?>>(docJson.GetRawText())!;
+            badBranchDoc["branchId"] = _otherBranchId;
+            var badBranchBackup = validBackup with { DocumentAttachments = [badBranchDoc] };
+            var badBranchRes = await importer.Handle(new ImportTenantDataCommand(badBranchBackup), CancellationToken.None);
+            badBranchRes.Success.Should().BeFalse();
+            badBranchRes.ErrorMessage.Should().Contain("cross_tenant_restore_not_allowed");
+
+            // Foreign uploadedByUserId
+            var badUserDoc = JsonSerializer.Deserialize<Dictionary<string, object?>>(docJson.GetRawText())!;
+            badUserDoc["uploadedByUserId"] = Guid.NewGuid();
+            var badUserBackup = validBackup with { DocumentAttachments = [badUserDoc] };
+            var badUserRes = await importer.Handle(new ImportTenantDataCommand(badUserBackup), CancellationToken.None);
+            badUserRes.Success.Should().BeFalse();
+            badUserRes.ErrorMessage.Should().Contain("cross_tenant_restore_not_allowed");
+
+            // Missing archived blob in S3
+            var missingBlobDoc = JsonSerializer.Deserialize<Dictionary<string, object?>>(docJson.GetRawText())!;
+            missingBlobDoc["storageKey"] = $"tenants/{_tenantId:D}/missing/does-not-exist.enc.json";
+            var missingBlobBackup = validBackup with { DocumentAttachments = [missingBlobDoc] };
+            var missingBlobRes = await importer.Handle(new ImportTenantDataCommand(missingBlobBackup), CancellationToken.None);
+            missingBlobRes.Success.Should().BeFalse();
+            missingBlobRes.ErrorMessage.Should().Contain("attachment_storage_missing");
+
+            await negTx.RollbackAsync();
         }
 
         // 4. Tamper ciphertext in S3 -> download & verify-integrity fail loudly
@@ -620,6 +676,35 @@ public class DocumentAttachmentsIntegrationTests : IAsyncLifetime
             var dlRes = await _client.SendAsync(dlReq);
             dlRes.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
             (await dlRes.Content.ReadAsStringAsync()).Should().Contain("encryption_key_revoked");
+        }
+    }
+
+    [Fact]
+    public async Task Concurrent_First_Uploads_Serialize_Initial_Key_Without_500()
+    {
+        var req1 = CreateMultipartRequest($"/api/purchases/{_purchaseAId}/attachments", _buyerToken, _branchAId,
+            ValidPdf, "concurrent-1.pdf", "application/pdf", Guid.NewGuid().ToString("D"));
+        var req2 = CreateMultipartRequest($"/api/purchases/{_purchaseAId}/attachments", _buyerToken, _branchAId,
+            ValidPng, "concurrent-2.png", "image/png", Guid.NewGuid().ToString("D"));
+
+        var responses = await Task.WhenAll(_client.SendAsync(req1), _client.SendAsync(req2));
+        try
+        {
+            foreach (var r in responses)
+            {
+                r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
+            }
+
+            var doc1 = (await responses[0].Content.ReadFromJsonAsync<DocumentAttachmentDto>())!;
+            var doc2 = (await responses[1].Content.ReadFromJsonAsync<DocumentAttachmentDto>())!;
+            doc1.EncryptionKeyVersion.Should().Be(1);
+            doc2.EncryptionKeyVersion.Should().Be(1);
+        }
+        finally
+        {
+            foreach (var r in responses) r.Dispose();
+            req1.Dispose();
+            req2.Dispose();
         }
     }
 

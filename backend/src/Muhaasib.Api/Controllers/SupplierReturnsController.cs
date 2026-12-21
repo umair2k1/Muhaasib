@@ -36,10 +36,11 @@ public class SupplierReturnsController : ControllerBase
         [FromServices] IAppDbContext db,
         [FromServices] IObjectStorageService storage,
         [FromServices] IAccessScope scope,
+        [FromServices] Microsoft.Extensions.Options.IOptions<ObjectStorageOptions> storageOptions,
         CancellationToken ct)
     {
         var ret = await _mediator.Send(new GetSupplierReturnByIdQuery(id), ct);
-        var dto = await MapToSupplierReturnPdfDto(ret, db, storage, scope.TenantId, ct);
+        var dto = await MapToSupplierReturnPdfDto(ret, db, storage, scope.TenantId, storageOptions.Value.MediaBucket, ct);
         var bytes = renderer.Render(dto);
         return File(bytes, "application/pdf", $"return-{ret.ReturnNumber}.pdf");
     }
@@ -54,10 +55,11 @@ public class SupplierReturnsController : ControllerBase
         [FromServices] IAppDbContext db,
         [FromServices] IObjectStorageService storage,
         [FromServices] IAccessScope scope,
+        [FromServices] Microsoft.Extensions.Options.IOptions<ObjectStorageOptions> storageOptions,
         CancellationToken ct)
     {
         var ret = await _mediator.Send(new GetSupplierReturnByIdQuery(id), ct);
-        var dto = await MapToSupplierReturnPdfDto(ret, db, storage, scope.TenantId, ct);
+        var dto = await MapToSupplierReturnPdfDto(ret, db, storage, scope.TenantId, storageOptions.Value.MediaBucket, ct);
         var bytes = renderer.Render(dto);
         var sha256 = Muhaasib.Domain.Documents.DocumentFileValidator.ComputeSha256Hex(bytes);
         var result = await _mediator.Send(
@@ -81,9 +83,10 @@ public class SupplierReturnsController : ControllerBase
         IAppDbContext db,
         IObjectStorageService storage,
         Guid tenantId,
+        string? mediaBucket,
         CancellationToken ct)
     {
-        var branding = await ShopBrandingHelper.ResolveAsync(ret.BranchId, db, ct, storage, tenantId);
+        var branding = await ShopBrandingHelper.ResolveAsync(ret.BranchId, db, ct, storage, tenantId, mediaBucket);
 
         var lines = ret.Items.Select(i => new SupplierReturnLineDto(
             ItemName: i.ItemName,

@@ -10,7 +10,7 @@ public sealed record UploadDocumentAttachmentCommand(
     [property: JsonIgnore] byte[] FileBytes,
     string FileSha256,
     string OriginalFileName,
-    string DeclaredContentType) : IRequest<DocumentAttachmentDto>, IIdempotentRequest
+    string DeclaredContentType) : IRequest<DocumentAttachmentDto>, IIdempotentRequest, IReadCommittedWriteRequest
 {
     public string? IdempotencyKey { get; init; }
     public string IdempotencyScope => "documents.upload";
