@@ -791,6 +791,8 @@ public class CustomerAccountPaymentsAndAllocationTests : IAsyncLifetime
             => Task.FromResult(key);
         public Task<StoredObject?> GetAsync(string bucket, string key, CancellationToken ct)
             => Task.FromResult<StoredObject?>(null);
+        public Task DeleteAsync(string bucket, string key, CancellationToken ct)
+            => Task.CompletedTask;
         public Task EnsureBucketsAsync(CancellationToken ct = default)
             => Task.CompletedTask;
     }

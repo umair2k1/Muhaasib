@@ -11,6 +11,7 @@ using Muhaasib.Domain.Approvals;
 using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.Devices;
+using Muhaasib.Domain.Documents;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.FinanceOps;
 using Muhaasib.Domain.Identity;
@@ -138,6 +139,81 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         if (encryptionKeyEntities.GroupBy(k => k.KeyVersion).Any(g => g.Count() > 1))
         {
             return new ImportResultDto(false, new(), "invalid_encryption_key_record: Backup cannot contain duplicate encryption key versions.");
+        }
+
+        if (!TryDeserializeTable<BackupDocumentAttachmentDto>(
+                request.Backup.DocumentAttachments,
+                out var documentAttachmentDtos,
+                out var docParseError,
+                "invalid_attachment_record",
+                "Backup document attachments"))
+        {
+            return new ImportResultDto(false, new(), docParseError);
+        }
+
+        var documentAttachmentEntities = new List<DocumentAttachment>(documentAttachmentDtos.Count);
+        foreach (var doc in documentAttachmentDtos)
+        {
+            if (doc.TenantId != tenantId)
+            {
+                return new ImportResultDto(false, new(), "cross_tenant_restore_not_allowed: Backup contains document attachments belonging to a different tenant.");
+            }
+            try
+            {
+                documentAttachmentEntities.Add(DocumentAttachment.Rehydrate(
+                    doc.Id, tenantId, doc.BranchId, doc.OwnerType, doc.OwnerId, doc.DocumentKind,
+                    doc.OriginalFileName, doc.ContentType, doc.SizeBytes, doc.PlaintextSha256,
+                    doc.StorageBucket, doc.StorageKey, doc.StorageSha256,
+                    doc.IsEncrypted, doc.EncryptionKeyVersion, doc.EncryptionEnvelopeVersion,
+                    doc.UploadedByUserId, doc.UploadedByDeviceId, doc.OperationId, doc.UploadedAt,
+                    doc.Status, doc.RemovedByUserId, doc.RemovedByDeviceId, doc.RemovedAt,
+                    doc.RemovalReason, doc.ReplacedByAttachmentId));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+            catch (ArgumentException ex)
+            {
+                return new ImportResultDto(false, new(), $"invalid_attachment_record: {ex.Message}");
+            }
+        }
+        var docIdsInBackup = documentAttachmentEntities.Select(d => d.Id).ToHashSet();
+        if (docIdsInBackup.Count != documentAttachmentEntities.Count)
+        {
+            return new ImportResultDto(false, new(), "invalid_attachment_record: Backup contains duplicate document attachment IDs.");
+        }
+        if (documentAttachmentEntities.Any(d => d.ReplacedByAttachmentId.HasValue && !docIdsInBackup.Contains(d.ReplacedByAttachmentId.Value)))
+        {
+            return new ImportResultDto(false, new(), "invalid_attachment_record: Backup contains a document attachment referencing a missing replacement.");
+        }
+        if (documentAttachmentEntities
+                .GroupBy(d => (d.StorageBucket, d.StorageKey))
+                .Any(g => g.Count() > 1))
+        {
+            return new ImportResultDto(false, new(), "invalid_attachment_record: Backup contains duplicate document storage keys.");
+        }
+        var orderedDocumentAttachments = new List<DocumentAttachment>(documentAttachmentEntities.Count);
+        if (documentAttachmentEntities.Count > 0)
+        {
+            var remaining = documentAttachmentEntities.ToList();
+            var inserted = new HashSet<Guid>();
+            while (remaining.Count > 0)
+            {
+                var ready = remaining
+                    .Where(d => !d.ReplacedByAttachmentId.HasValue || inserted.Contains(d.ReplacedByAttachmentId.Value))
+                    .ToList();
+                if (ready.Count == 0)
+                {
+                    return new ImportResultDto(false, new(), "invalid_attachment_record: Backup contains a cycle in document attachment replacement links.");
+                }
+                foreach (var item in ready)
+                {
+                    orderedDocumentAttachments.Add(item);
+                    inserted.Add(item.Id);
+                    remaining.Remove(item);
+                }
+            }
         }
 
         var diagDtos = DeserializeTable<BackupClientDiagnosticReportDto>(request.Backup.ClientDiagnosticReports);
@@ -1457,6 +1533,13 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             )).ToList();
             await _db.Set<InvoiceSequence>().AddRangeAsync(sequenceEntities, ct);
             counts["invoice_sequences"] = sequenceEntities.Count;
+        }
+
+        // DocumentAttachments (depends on Branches, Users, and self-referencing replacement links)
+        if (orderedDocumentAttachments.Count > 0)
+        {
+            await _db.Set<DocumentAttachment>().AddRangeAsync(orderedDocumentAttachments, ct);
+            counts["document_attachments"] = orderedDocumentAttachments.Count;
         }
 
         await _db.SaveChangesAsync(ct);

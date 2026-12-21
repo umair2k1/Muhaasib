@@ -44,6 +44,38 @@ public class SupplierReturnsController : ControllerBase
         return File(bytes, "application/pdf", $"return-{ret.ReturnNumber}.pdf");
     }
 
+    [HttpPost("{id:guid}/note/archive")]
+    [ProducesResponseType(typeof(Muhaasib.Application.Documents.DocumentAttachmentDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<Muhaasib.Application.Documents.DocumentAttachmentDto>> ArchiveReturnNotePdf(
+        Guid id,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        [FromServices] SupplierReturnPdfRenderer renderer,
+        [FromServices] IAppDbContext db,
+        [FromServices] IObjectStorageService storage,
+        [FromServices] IAccessScope scope,
+        CancellationToken ct)
+    {
+        var ret = await _mediator.Send(new GetSupplierReturnByIdQuery(id), ct);
+        var dto = await MapToSupplierReturnPdfDto(ret, db, storage, scope.TenantId, ct);
+        var bytes = renderer.Render(dto);
+        var sha256 = Muhaasib.Domain.Documents.DocumentFileValidator.ComputeSha256Hex(bytes);
+        var result = await _mediator.Send(
+            new Muhaasib.Application.Documents.ArchiveGeneratedDocument.ArchiveGeneratedDocumentCommand(
+                Muhaasib.Domain.Documents.DocumentOwnerType.SupplierReturn,
+                id,
+                bytes,
+                sha256,
+                $"return-{ret.ReturnNumber}.pdf",
+                "application/pdf")
+            {
+                IdempotencyKey = idempotencyKey
+            },
+            ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
+        return Ok(result);
+    }
+
     private static async Task<SupplierReturnPdfDto> MapToSupplierReturnPdfDto(
         SupplierReturnDto ret,
         IAppDbContext db,
