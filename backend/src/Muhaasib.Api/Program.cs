@@ -103,17 +103,34 @@ builder.Services.AddSingleton<Muhaasib.Infrastructure.Printing.SupplierReturnPdf
 builder.Services.AddSingleton<Muhaasib.Infrastructure.Printing.ReportPdfRenderer>();
 builder.Services.AddSingleton<Muhaasib.Application.Catalog.Barcodes.IBarcodeLabelPdfRenderer, Muhaasib.Infrastructure.Printing.BarcodeLabelPdfRenderer>();
 
-// Object Storage (P-901)
+// Object Storage (P-901, §16.1 provider-agnostic S3-compatible config)
+builder.Services.Configure<Muhaasib.Application.Abstractions.ObjectStorageOptions>(
+    builder.Configuration.GetSection(Muhaasib.Application.Abstractions.ObjectStorageOptions.SectionName));
+var objectStorageOptions = builder.Configuration
+    .GetSection(Muhaasib.Application.Abstractions.ObjectStorageOptions.SectionName)
+    .Get<Muhaasib.Application.Abstractions.ObjectStorageOptions>() ?? new();
 var s3Config = new AmazonS3Config
 {
-    ServiceURL = builder.Configuration["ObjectStorage:ServiceUrl"] ?? "http://localhost:9000",
-    ForcePathStyle = true,
-    Timeout = TimeSpan.FromSeconds(3),
-    MaxErrorRetry = 1
+    ForcePathStyle = objectStorageOptions.ForcePathStyle,
+    Timeout = TimeSpan.FromSeconds(Math.Clamp(objectStorageOptions.TimeoutSeconds, 1, 120)),
+    MaxErrorRetry = Math.Clamp(objectStorageOptions.MaxErrorRetry, 0, 5)
 };
+if (!string.IsNullOrWhiteSpace(objectStorageOptions.ServiceUrl))
+{
+    s3Config.ServiceURL = objectStorageOptions.ServiceUrl;
+    if (!string.IsNullOrWhiteSpace(objectStorageOptions.Region))
+    {
+        // Setting RegionEndpoint clears ServiceURL in AWS SDK; use AuthenticationRegion for custom S3 endpoints.
+        s3Config.AuthenticationRegion = objectStorageOptions.Region.Trim();
+    }
+}
+else if (!string.IsNullOrWhiteSpace(objectStorageOptions.Region))
+{
+    s3Config.RegionEndpoint = Amazon.RegionEndpoint.GetBySystemName(objectStorageOptions.Region.Trim());
+}
 var s3Client = new AmazonS3Client(
-    builder.Configuration["ObjectStorage:AccessKey"] ?? "storeos_minio",
-    builder.Configuration["ObjectStorage:SecretKey"] ?? "storeos_minio_password",
+    objectStorageOptions.AccessKey,
+    objectStorageOptions.SecretKey,
     s3Config);
 builder.Services.AddSingleton<IAmazonS3>(s3Client);
 builder.Services.AddScoped<Muhaasib.Application.Abstractions.IObjectStorageService, Muhaasib.Infrastructure.Platform.MinioObjectStorageService>();
@@ -526,7 +543,8 @@ public partial class Program
                 var accessScope = new DrillAccessScope(tenant.Id);
                 var storage = scope.ServiceProvider.GetRequiredService<IObjectStorageService>();
                 var clock = scope.ServiceProvider.GetRequiredService<IBusinessClock>();
-                var handler = new ExportTenantDataHandler(db, accessScope, storage, clock);
+                var storageOpts = scope.ServiceProvider.GetService<Microsoft.Extensions.Options.IOptions<ObjectStorageOptions>>();
+                var handler = new ExportTenantDataHandler(db, accessScope, storage, clock, storageOpts);
 
                 await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
                 var backup = await handler.Handle(new ExportTenantDataCommand(), CancellationToken.None);
@@ -557,7 +575,8 @@ public partial class Program
                 }
 
                 var accessScope = new DrillAccessScope(backup.TenantId);
-                var handler = new ImportTenantDataHandler(db, accessScope);
+                var storage = scope.ServiceProvider.GetRequiredService<IObjectStorageService>();
+                var handler = new ImportTenantDataHandler(db, accessScope, objectStorage: storage);
 
                 await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
                 var result = await handler.Handle(new ImportTenantDataCommand(backup), CancellationToken.None);

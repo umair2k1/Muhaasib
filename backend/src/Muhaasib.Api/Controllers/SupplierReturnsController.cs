@@ -36,12 +36,46 @@ public class SupplierReturnsController : ControllerBase
         [FromServices] IAppDbContext db,
         [FromServices] IObjectStorageService storage,
         [FromServices] IAccessScope scope,
+        [FromServices] Microsoft.Extensions.Options.IOptions<ObjectStorageOptions> storageOptions,
         CancellationToken ct)
     {
         var ret = await _mediator.Send(new GetSupplierReturnByIdQuery(id), ct);
-        var dto = await MapToSupplierReturnPdfDto(ret, db, storage, scope.TenantId, ct);
+        var dto = await MapToSupplierReturnPdfDto(ret, db, storage, scope.TenantId, storageOptions.Value.MediaBucket, ct);
         var bytes = renderer.Render(dto);
         return File(bytes, "application/pdf", $"return-{ret.ReturnNumber}.pdf");
+    }
+
+    [HttpPost("{id:guid}/note/archive")]
+    [ProducesResponseType(typeof(Muhaasib.Application.Documents.DocumentAttachmentDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<Muhaasib.Application.Documents.DocumentAttachmentDto>> ArchiveReturnNotePdf(
+        Guid id,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        [FromServices] SupplierReturnPdfRenderer renderer,
+        [FromServices] IAppDbContext db,
+        [FromServices] IObjectStorageService storage,
+        [FromServices] IAccessScope scope,
+        [FromServices] Microsoft.Extensions.Options.IOptions<ObjectStorageOptions> storageOptions,
+        CancellationToken ct)
+    {
+        var ret = await _mediator.Send(new GetSupplierReturnByIdQuery(id), ct);
+        var dto = await MapToSupplierReturnPdfDto(ret, db, storage, scope.TenantId, storageOptions.Value.MediaBucket, ct);
+        var bytes = renderer.Render(dto);
+        var sha256 = Muhaasib.Domain.Documents.DocumentFileValidator.ComputeSha256Hex(bytes);
+        var result = await _mediator.Send(
+            new Muhaasib.Application.Documents.ArchiveGeneratedDocument.ArchiveGeneratedDocumentCommand(
+                Muhaasib.Domain.Documents.DocumentOwnerType.SupplierReturn,
+                id,
+                bytes,
+                sha256,
+                $"return-{ret.ReturnNumber}.pdf",
+                "application/pdf")
+            {
+                IdempotencyKey = idempotencyKey
+            },
+            ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
+        return Ok(result);
     }
 
     private static async Task<SupplierReturnPdfDto> MapToSupplierReturnPdfDto(
@@ -49,9 +83,10 @@ public class SupplierReturnsController : ControllerBase
         IAppDbContext db,
         IObjectStorageService storage,
         Guid tenantId,
+        string? mediaBucket,
         CancellationToken ct)
     {
-        var branding = await ShopBrandingHelper.ResolveAsync(ret.BranchId, db, ct, storage, tenantId);
+        var branding = await ShopBrandingHelper.ResolveAsync(ret.BranchId, db, ct, storage, tenantId, mediaBucket);
 
         var lines = ret.Items.Select(i => new SupplierReturnLineDto(
             ItemName: i.ItemName,

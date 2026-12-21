@@ -1,11 +1,13 @@
 using System.Text.Json;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Approvals;
 using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.Devices;
+using Muhaasib.Domain.Documents;
 using Muhaasib.Domain.FinanceOps;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Inventory;
@@ -24,17 +26,20 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
     private readonly IAccessScope _scope;
     private readonly IObjectStorageService _objectStorage;
     private readonly IBusinessClock _clock;
+    private readonly ObjectStorageOptions _storageOptions;
 
     public ExportTenantDataHandler(
         IAppDbContext db,
         IAccessScope scope,
         IObjectStorageService objectStorage,
-        IBusinessClock clock)
+        IBusinessClock clock,
+        IOptions<ObjectStorageOptions>? storageOptions = null)
     {
         _db = db;
         _scope = scope;
         _objectStorage = objectStorage;
         _clock = clock;
+        _storageOptions = storageOptions?.Value ?? new ObjectStorageOptions();
     }
 
     public async Task<TenantBackupDto> Handle(ExportTenantDataCommand request, CancellationToken ct)
@@ -501,6 +506,21 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             ))
             .ToArrayAsync(ct);
 
+        var documentAttachments = await _db.Set<DocumentAttachment>().IgnoreQueryFilters()
+            .Where(d => d.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(d => d.UploadedAt)
+            .Select(d => new BackupDocumentAttachmentDto(
+                d.Id, d.TenantId, d.BranchId, d.OwnerType, d.OwnerId, d.DocumentKind,
+                d.OriginalFileName, d.ContentType, d.SizeBytes, d.PlaintextSha256,
+                d.StorageBucket, d.StorageKey, d.StorageSha256,
+                d.IsEncrypted, d.EncryptionKeyVersion, d.EncryptionEnvelopeVersion,
+                d.UploadedByUserId, d.UploadedByDeviceId, d.OperationId, d.UploadedAt,
+                d.Status, d.RemovedByUserId, d.RemovedByDeviceId, d.RemovedAt,
+                d.RemovalReason, d.ReplacedByAttachmentId
+            ))
+            .ToArrayAsync(ct);
+
         var exportedAt = _clock.UtcNow;
         var dto = new TenantBackupDto(
             "2.0",
@@ -551,7 +571,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             customerAccountPayments.Cast<object>().ToArray(),
             customerPaymentAllocations.Cast<object>().ToArray(),
             customerPaymentAllocationReversals.Cast<object>().ToArray(),
-            paymentReminders.Cast<object>().ToArray()
+            paymentReminders.Cast<object>().ToArray(),
+            documentAttachments.Cast<object>().ToArray()
         );
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions
@@ -562,8 +583,11 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
 
         var timestamp = exportedAt.ToString("yyyyMMddHHmmss");
         var key = $"{tenantId}/backup-{timestamp}.json";
+        var backupsBucket = string.IsNullOrWhiteSpace(_storageOptions.BackupsBucket)
+            ? "muhaasib-backups"
+            : _storageOptions.BackupsBucket;
 
-        await _objectStorage.UploadAsync("muhaasib-backups", key, jsonBytes, "application/json", ct);
+        await _objectStorage.UploadAsync(backupsBucket, key, jsonBytes, "application/json", ct);
 
         return dto;
     }

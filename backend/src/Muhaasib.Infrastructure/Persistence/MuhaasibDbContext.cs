@@ -28,6 +28,7 @@ public class MuhaasibDbContext : DbContext, Muhaasib.Application.Abstractions.IA
     public DbSet<ApprovalRequest> ApprovalRequests => Set<ApprovalRequest>();
     public DbSet<Device> Devices => Set<Device>();
     public DbSet<TenantEncryptionKey> TenantEncryptionKeys => Set<TenantEncryptionKey>();
+    public DbSet<Muhaasib.Domain.Documents.DocumentAttachment> DocumentAttachments => Set<Muhaasib.Domain.Documents.DocumentAttachment>();
     public DbSet<User> Users => Set<User>();
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<RolePermission> RolePermissions => Set<RolePermission>();

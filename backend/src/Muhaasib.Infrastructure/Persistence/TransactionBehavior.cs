@@ -98,18 +98,19 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
             }
         }
 
+        var commitAttempted = false;
         try
         {
             if (readOnly) await db.Database.ExecuteSqlRawAsync("SET LOCAL transaction_read_only = on", ct);
             var response = await next();
             if (writeTx != null) await writeTx.CommitAsync(ct);
+            commitAttempted = true;
             await tx.CommitAsync(ct);
             _postCommit?.FlushAfterCommit();
             return response;
         }
         catch
         {
-            _postCommit?.Clear();
             if (!isReporting)
             {
                 (_operationContext as OperationContext)?.RecordedMovements.Clear();
@@ -119,8 +120,27 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
                 try { await writeTx.RollbackAsync(CancellationToken.None); }
                 catch { }
             }
-            try { await tx.RollbackAsync(CancellationToken.None); }
-            catch (Exception rollbackEx) { _logger.LogDebug(rollbackEx, "Rollback after failure was not possible (transaction already aborted)."); }
+            var rollbackConfirmed = false;
+            if (!commitAttempted)
+            {
+                try
+                {
+                    await tx.RollbackAsync(CancellationToken.None);
+                    rollbackConfirmed = true;
+                }
+                catch (Exception rollbackEx)
+                {
+                    _logger.LogDebug(rollbackEx, "Rollback after failure was not possible (transaction already aborted).");
+                }
+            }
+            if (rollbackConfirmed && _postCommit is not null)
+            {
+                await _postCommit.FlushAfterConfirmedRollbackAsync();
+            }
+            else
+            {
+                _postCommit?.Clear();
+            }
             db.ChangeTracker.Clear(); // a retry (P-511) must never see entities from the failed attempt
             throw;
         }

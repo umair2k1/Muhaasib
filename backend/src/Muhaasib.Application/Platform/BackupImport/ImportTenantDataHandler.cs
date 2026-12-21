@@ -11,6 +11,7 @@ using Muhaasib.Domain.Approvals;
 using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.Devices;
+using Muhaasib.Domain.Documents;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.FinanceOps;
 using Muhaasib.Domain.Identity;
@@ -37,6 +38,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
     private readonly IMemoryCache? _cache;
     private readonly DeviceStatusCacheCoordinator? _deviceCoordinator;
     private readonly TransactionPostCommitContext? _postCommit;
+    private readonly IObjectStorageService? _objectStorage;
 
     public ImportTenantDataHandler(
         IAppDbContext db,
@@ -44,7 +46,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         IBusinessClock? clock = null,
         IMemoryCache? cache = null,
         DeviceStatusCacheCoordinator? deviceCoordinator = null,
-        TransactionPostCommitContext? postCommit = null)
+        TransactionPostCommitContext? postCommit = null,
+        IObjectStorageService? objectStorage = null)
     {
         _db = db;
         _scope = scope;
@@ -52,6 +55,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         _cache = cache;
         _deviceCoordinator = deviceCoordinator;
         _postCommit = postCommit;
+        _objectStorage = objectStorage;
     }
 
     public async Task<ImportResultDto> Handle(ImportTenantDataCommand request, CancellationToken ct)
@@ -138,6 +142,81 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         if (encryptionKeyEntities.GroupBy(k => k.KeyVersion).Any(g => g.Count() > 1))
         {
             return new ImportResultDto(false, new(), "invalid_encryption_key_record: Backup cannot contain duplicate encryption key versions.");
+        }
+
+        if (!TryDeserializeTable<BackupDocumentAttachmentDto>(
+                request.Backup.DocumentAttachments,
+                out var documentAttachmentDtos,
+                out var docParseError,
+                "invalid_attachment_record",
+                "Backup document attachments"))
+        {
+            return new ImportResultDto(false, new(), docParseError);
+        }
+
+        var documentAttachmentEntities = new List<DocumentAttachment>(documentAttachmentDtos.Count);
+        foreach (var doc in documentAttachmentDtos)
+        {
+            if (doc.TenantId != tenantId)
+            {
+                return new ImportResultDto(false, new(), "cross_tenant_restore_not_allowed: Backup contains document attachments belonging to a different tenant.");
+            }
+            try
+            {
+                documentAttachmentEntities.Add(DocumentAttachment.Rehydrate(
+                    doc.Id, tenantId, doc.BranchId, doc.OwnerType, doc.OwnerId, doc.DocumentKind,
+                    doc.OriginalFileName, doc.ContentType, doc.SizeBytes, doc.PlaintextSha256,
+                    doc.StorageBucket, doc.StorageKey, doc.StorageSha256,
+                    doc.IsEncrypted, doc.EncryptionKeyVersion, doc.EncryptionEnvelopeVersion,
+                    doc.UploadedByUserId, doc.UploadedByDeviceId, doc.OperationId, doc.UploadedAt,
+                    doc.Status, doc.RemovedByUserId, doc.RemovedByDeviceId, doc.RemovedAt,
+                    doc.RemovalReason, doc.ReplacedByAttachmentId));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+            catch (ArgumentException ex)
+            {
+                return new ImportResultDto(false, new(), $"invalid_attachment_record: {ex.Message}");
+            }
+        }
+        var docIdsInBackup = documentAttachmentEntities.Select(d => d.Id).ToHashSet();
+        if (docIdsInBackup.Count != documentAttachmentEntities.Count)
+        {
+            return new ImportResultDto(false, new(), "invalid_attachment_record: Backup contains duplicate document attachment IDs.");
+        }
+        if (documentAttachmentEntities.Any(d => d.ReplacedByAttachmentId.HasValue && !docIdsInBackup.Contains(d.ReplacedByAttachmentId.Value)))
+        {
+            return new ImportResultDto(false, new(), "invalid_attachment_record: Backup contains a document attachment referencing a missing replacement.");
+        }
+        if (documentAttachmentEntities
+                .GroupBy(d => (d.StorageBucket, d.StorageKey))
+                .Any(g => g.Count() > 1))
+        {
+            return new ImportResultDto(false, new(), "invalid_attachment_record: Backup contains duplicate document storage keys.");
+        }
+        var orderedDocumentAttachments = new List<DocumentAttachment>(documentAttachmentEntities.Count);
+        if (documentAttachmentEntities.Count > 0)
+        {
+            var remaining = documentAttachmentEntities.ToList();
+            var inserted = new HashSet<Guid>();
+            while (remaining.Count > 0)
+            {
+                var ready = remaining
+                    .Where(d => !d.ReplacedByAttachmentId.HasValue || inserted.Contains(d.ReplacedByAttachmentId.Value))
+                    .ToList();
+                if (ready.Count == 0)
+                {
+                    return new ImportResultDto(false, new(), "invalid_attachment_record: Backup contains a cycle in document attachment replacement links.");
+                }
+                foreach (var item in ready)
+                {
+                    orderedDocumentAttachments.Add(item);
+                    inserted.Add(item.Id);
+                    remaining.Remove(item);
+                }
+            }
         }
 
         var diagDtos = DeserializeTable<BackupClientDiagnosticReportDto>(request.Backup.ClientDiagnosticReports);
@@ -456,6 +535,10 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 .Select(s => s.Id).ToHashSet(),
             ResolvedPendingStockDiscrepancies: pendingDiscrepancyDtos
                 .Where(d => string.Equals(d.Status, StockDiscrepancyStatus.Resolved, StringComparison.OrdinalIgnoreCase))
+                .Select(d => d.Id).ToHashSet(),
+            DocumentAttachments: orderedDocumentAttachments.Select(d => d.Id).ToHashSet(),
+            RemovedDocumentAttachments: orderedDocumentAttachments
+                .Where(d => d.Status == DocumentAttachmentStatus.Removed)
                 .Select(d => d.Id).ToHashSet());
 
         var idempotencyEntities = hasExplicitIdempotencyKeys
@@ -689,11 +772,28 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             || encryptionKeyDtos.Any(k => !importedUserIds.Contains(k.CreatedByUserId)
                                 || (k.RotatedByUserId.HasValue && !importedUserIds.Contains(k.RotatedByUserId.Value))
                                 || (k.RevokedByUserId.HasValue && !importedUserIds.Contains(k.RevokedByUserId.Value)))
+            || orderedDocumentAttachments.Any(d =>
+                                   (d.BranchId.HasValue && !importedBranchIds.Contains(d.BranchId.Value))
+                                || !importedUserIds.Contains(d.UploadedByUserId)
+                                || (d.RemovedByUserId.HasValue && !importedUserIds.Contains(d.RemovedByUserId.Value)))
             || diagDtos.Any(dr => (dr.BranchId.HasValue && !importedBranchIds.Contains(dr.BranchId.Value))
                                || (dr.UserId.HasValue && !importedUserIds.Contains(dr.UserId.Value)))
             || idempotencyKeyDtos.Any(ik => !importedUserIds.Contains(ik.UserId)))
         {
             return new ImportResultDto(false, new(), "cross_tenant_restore_not_allowed: Backup references entities outside the restored tenant.");
+        }
+
+        if (orderedDocumentAttachments.Any(d => d.OwnerType switch
+            {
+                DocumentOwnerType.Purchase => !snapshotIds.Purchases.Contains(d.OwnerId),
+                DocumentOwnerType.Expense => !snapshotIds.Expenses.Contains(d.OwnerId),
+                DocumentOwnerType.SaleInvoice => !snapshotIds.Sales.Contains(d.OwnerId),
+                DocumentOwnerType.SupplierReturn => !snapshotIds.SupplierReturns.Contains(d.OwnerId),
+                DocumentOwnerType.Report => false,
+                _ => true
+            }))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Document attachment references an owner record outside the restored tenant.");
         }
 
         var settingEntitiesToRestore = new List<Setting>(settingDtos.Count);
@@ -758,6 +858,40 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             .ToHashSet();
 
         var snapshotKeyByVersion = encryptionKeyEntities.ToDictionary(k => k.KeyVersion);
+        if (orderedDocumentAttachments.Any(d =>
+                d.IsEncrypted
+                && (!d.EncryptionKeyVersion.HasValue || !snapshotKeyByVersion.ContainsKey(d.EncryptionKeyVersion.Value))))
+        {
+            return new ImportResultDto(
+                false,
+                new(),
+                "encryption_key_not_found: Backup contains encrypted document attachments referencing encryption key versions absent from the backup.");
+        }
+
+        if (_objectStorage is not null && orderedDocumentAttachments.Count > 0)
+        {
+            foreach (var doc in orderedDocumentAttachments)
+            {
+                var storedObj = await _objectStorage.GetAsync(doc.StorageBucket, doc.StorageKey, ct);
+                if (storedObj is null || storedObj.Content.Length == 0)
+                {
+                    return new ImportResultDto(
+                        false,
+                        new(),
+                        $"attachment_storage_missing: Archived object '{doc.StorageBucket}/{doc.StorageKey}' for attachment '{doc.Id}' is missing from object storage.");
+                }
+
+                var actualHash = DocumentFileValidator.ComputeSha256Hex(storedObj.Content);
+                if (!string.Equals(actualHash, doc.StorageSha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    return new ImportResultDto(
+                        false,
+                        new(),
+                        $"attachment_integrity_failed: Archived object '{doc.StorageBucket}/{doc.StorageKey}' for attachment '{doc.Id}' failed SHA-256 checksum verification.");
+                }
+            }
+        }
+
         if (liveRevokedVersions.Any(v =>
                 !snapshotKeyByVersion.TryGetValue(v, out var restoredKey)
                 || restoredKey.Status != EncryptionKeyStatus.Revoked))
@@ -1459,6 +1593,13 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             counts["invoice_sequences"] = sequenceEntities.Count;
         }
 
+        // DocumentAttachments (depends on Branches, Users, and self-referencing replacement links)
+        if (orderedDocumentAttachments.Count > 0)
+        {
+            await _db.Set<DocumentAttachment>().AddRangeAsync(orderedDocumentAttachments, ct);
+            counts["document_attachments"] = orderedDocumentAttachments.Count;
+        }
+
         await _db.SaveChangesAsync(ct);
         return new ImportResultDto(true, counts, null);
     }
@@ -1554,7 +1695,9 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         HashSet<Guid> StockCountSessions,
         HashSet<Guid> ReconciledStockCountSessions,
         HashSet<Guid> CancelledStockCountSessions,
-        HashSet<Guid> ResolvedPendingStockDiscrepancies);
+        HashSet<Guid> ResolvedPendingStockDiscrepancies,
+        HashSet<Guid> DocumentAttachments,
+        HashSet<Guid> RemovedDocumentAttachments);
 
     private static bool TryParseMovementEffectIds(string? effectRef, out List<long> movementIds)
     {
@@ -1739,6 +1882,12 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
 
                 return true;
             }
+
+            if (endpoint is "documents.upload" or "documents.archive" or "documents.replace")
+                return TryReadGuidProperty(root, "id", out var docId) && ids.DocumentAttachments.Contains(docId);
+
+            if (endpoint == "documents.remove")
+                return TryReadGuidProperty(root, "id", out var remDocId) && ids.RemovedDocumentAttachments.Contains(remDocId);
 
             return false;
         }

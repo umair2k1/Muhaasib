@@ -10,6 +10,9 @@ BEGIN
       EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON public.%I FROM storeos_app', t);
     END IF;
   END LOOP;
+  IF to_regclass('public.document_attachments') IS NOT NULL THEN
+    REVOKE DELETE, TRUNCATE ON public.document_attachments FROM storeos_app;
+  END IF;
   IF to_regclass('public."__EFMigrationsHistory"') IS NOT NULL THEN
     REVOKE ALL ON public."__EFMigrationsHistory" FROM storeos_app;
   END IF;
@@ -25,6 +28,7 @@ BEGIN
        AND NULLIF(current_setting('app.tenant_id', true), '')::uuid IS DISTINCT FROM p_tenant_id THEN
         RAISE EXCEPTION 'Tenant mismatch for delete_tenant_data_for_restore' USING ERRCODE = '42501';
     END IF;
+    DELETE FROM public.document_attachments WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_payment_allocation_reversals WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_payment_allocations WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_account_payments WHERE tenant_id = p_tenant_id;

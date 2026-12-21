@@ -202,6 +202,20 @@ public static class ErrorCatalog
         ["invalid_reminder_id"] = HttpStatusCode.UnprocessableEntity,
         ["reminder_customer_mismatch"] = HttpStatusCode.UnprocessableEntity,
         ["reminder_requires_tax_invoice"] = HttpStatusCode.UnprocessableEntity,
+        ["attachment_not_found"] = HttpStatusCode.NotFound,
+        ["attachment_owner_not_found"] = HttpStatusCode.NotFound,
+        ["attachment_already_removed"] = HttpStatusCode.Conflict,
+        ["attachment_invalid_type"] = HttpStatusCode.UnprocessableEntity,
+        ["attachment_too_large"] = HttpStatusCode.UnprocessableEntity,
+        ["attachment_empty"] = HttpStatusCode.UnprocessableEntity,
+        ["attachment_magic_bytes_mismatch"] = HttpStatusCode.UnprocessableEntity,
+        ["attachment_invalid_owner_type"] = HttpStatusCode.UnprocessableEntity,
+        ["attachment_invalid_owner"] = HttpStatusCode.UnprocessableEntity,
+        ["attachment_invalid_kind"] = HttpStatusCode.UnprocessableEntity,
+        ["attachment_removal_reason_required"] = HttpStatusCode.UnprocessableEntity,
+        ["attachment_integrity_failed"] = HttpStatusCode.UnprocessableEntity,
+        ["attachment_storage_missing"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_attachment_record"] = HttpStatusCode.UnprocessableEntity,
     };
 
     public static HttpStatusCode StatusFor(string code)

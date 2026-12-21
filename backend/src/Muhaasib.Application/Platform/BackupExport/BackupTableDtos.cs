@@ -736,3 +736,32 @@ public record BackupProductVariantDto(
     decimal? WholesalePrice = null,
     decimal? MinimumSellingPrice = null
 );
+
+public record BackupDocumentAttachmentDto(
+    Guid Id,
+    Guid TenantId,
+    Guid? BranchId,
+    string OwnerType,
+    Guid OwnerId,
+    string DocumentKind,
+    string OriginalFileName,
+    string ContentType,
+    long SizeBytes,
+    string PlaintextSha256,
+    string StorageBucket,
+    string StorageKey,
+    string StorageSha256,
+    bool IsEncrypted,
+    int? EncryptionKeyVersion,
+    string? EncryptionEnvelopeVersion,
+    Guid UploadedByUserId,
+    string? UploadedByDeviceId,
+    string? OperationId,
+    DateTimeOffset UploadedAt,
+    string Status,
+    Guid? RemovedByUserId = null,
+    string? RemovedByDeviceId = null,
+    DateTimeOffset? RemovedAt = null,
+    string? RemovalReason = null,
+    Guid? ReplacedByAttachmentId = null
+);
