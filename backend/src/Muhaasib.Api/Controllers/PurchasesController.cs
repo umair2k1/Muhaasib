@@ -7,8 +7,10 @@ using Muhaasib.Application.Documents;
 using Muhaasib.Application.Documents.GetDocumentAttachments;
 using Muhaasib.Application.Documents.UploadDocumentAttachment;
 using Muhaasib.Application.Purchasing.GetPurchases;
+using Muhaasib.Application.Purchasing.ReclassifyDocument;
 using Muhaasib.Application.Purchasing.StockIn;
 using Muhaasib.Domain.Documents;
+using Muhaasib.Domain.Purchasing;
 
 namespace Muhaasib.Api.Controllers;
 
@@ -36,6 +38,40 @@ public class PurchasesController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] GetPurchasesQuery query, CancellationToken ct) =>
         Ok(await _mediator.Send(query, ct));
+
+    [HttpGet("unbilled")]
+    [ProducesResponseType(typeof(PagedResult<PurchaseDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PagedResult<PurchaseDto>>> ListUnbilled(
+        [FromQuery] Guid? productId = null,
+        [FromQuery] Guid? branchId = null,
+        [FromQuery] DateOnly? fromDate = null,
+        [FromQuery] DateOnly? toDate = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken ct = default)
+        => Ok(await _mediator.Send(new GetPurchasesQuery(
+            productId, branchId, fromDate, toDate, PurchaseDocumentClassification.Unbilled, page, pageSize), ct));
+
+    [HttpPost("{id:guid}/reclassify-document")]
+    [ProducesResponseType(typeof(PurchaseDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PurchaseDto>> ReclassifyDocument(
+        Guid id,
+        [FromBody] ReclassifyPurchaseDocumentBody body,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        CancellationToken ct = default)
+    {
+        var result = await _mediator.Send(new ReclassifyPurchaseDocumentCommand(
+            id,
+            body.SupplierInvoiceNo,
+            body.Reason,
+            body.ExpectedRowVersion)
+        {
+            IdempotencyKey = idempotencyKey
+        }, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
+        return Ok(result);
+    }
 
     [HttpPost("{id:guid}/attachments")]
     [Consumes("multipart/form-data")]
@@ -68,3 +104,8 @@ public class PurchasesController : ControllerBase
         CancellationToken ct = default)
         => Ok(await _mediator.Send(new GetDocumentAttachmentsQuery(DocumentOwnerType.Purchase, id, includeRemoved), ct));
 }
+
+public record ReclassifyPurchaseDocumentBody(
+    string SupplierInvoiceNo,
+    string Reason,
+    uint? ExpectedRowVersion = null);

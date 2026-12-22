@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Muhaasib.Domain.Approvals;
 using Muhaasib.Domain.FinanceOps;
 using Muhaasib.Domain.Tenancy;
 
@@ -76,8 +77,16 @@ public class ExpenseConfiguration : IEntityTypeConfiguration<Expense>
             .HasColumnName("operation_id")
             .HasMaxLength(128);
 
+        builder.Property(e => e.ApprovalRequestId)
+            .HasColumnName("approval_request_id");
+
         builder.HasIndex(e => new { e.TenantId, e.BranchId, e.ExpenseDate })
             .HasDatabaseName("ix_expenses_tenant_branch_date");
+
+        builder.HasIndex(e => e.ApprovalRequestId)
+            .IsUnique()
+            .HasFilter("approval_request_id IS NOT NULL")
+            .HasDatabaseName("ux_expenses_approval_request_id");
 
         builder.HasOne<Branch>()
             .WithMany()
@@ -87,6 +96,11 @@ public class ExpenseConfiguration : IEntityTypeConfiguration<Expense>
         builder.HasOne<ExpenseCategory>()
             .WithMany()
             .HasForeignKey(e => e.CategoryId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<ApprovalRequest>()
+            .WithMany()
+            .HasForeignKey(e => e.ApprovalRequestId)
             .OnDelete(DeleteBehavior.Restrict);
     }
 }

@@ -223,6 +223,22 @@ public static class ErrorCatalog
         ["invalid_payment_account_id"] = HttpStatusCode.UnprocessableEntity,
         ["payment_exceeds_total"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_outstanding_amount"] = HttpStatusCode.UnprocessableEntity,
+        ["approval_threshold_not_found"] = HttpStatusCode.NotFound,
+        ["purchase_not_found"] = HttpStatusCode.NotFound,
+        ["invalid_approval_threshold"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_approval_threshold_operation"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_worker_user_id"] = HttpStatusCode.UnprocessableEntity,
+        ["expense_approval_required"] = HttpStatusCode.UnprocessableEntity,
+        ["expense_approval_already_used"] = HttpStatusCode.Conflict,
+        ["supplier_payment_approval_required"] = HttpStatusCode.UnprocessableEntity,
+        ["supplier_payment_approval_already_used"] = HttpStatusCode.Conflict,
+        ["invalid_document_classification"] = HttpStatusCode.UnprocessableEntity,
+        ["purchase_already_invoiced"] = HttpStatusCode.Conflict,
+        ["purchase_stale_state"] = HttpStatusCode.Conflict,
+        ["supplier_invoice_no_required"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_supplier_invoice_no"] = HttpStatusCode.UnprocessableEntity,
+        ["reclassification_reason_required"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_reclassification_reason"] = HttpStatusCode.UnprocessableEntity,
     };
 
     public static HttpStatusCode StatusFor(string code)

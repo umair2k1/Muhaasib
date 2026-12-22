@@ -2,6 +2,7 @@ using FluentValidation;
 using Muhaasib.Domain.Common;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Inventory;
+using Muhaasib.Domain.Purchasing;
 using Muhaasib.Domain.Suppliers;
 
 namespace Muhaasib.Application.Purchasing.StockIn;
@@ -48,6 +49,29 @@ public class StockInValidator : AbstractValidator<StockInCommand>
             .Must(id => !id.HasValue || id.Value != Guid.Empty)
             .WithErrorCode("invalid_payment_account_id")
             .WithMessage("Payment account ID cannot be empty.");
+
+        RuleFor(x => x.DocumentClassification)
+            .Must(dc => string.IsNullOrWhiteSpace(dc) || PurchaseDocumentClassification.IsValid(dc))
+            .WithErrorCode("invalid_document_classification")
+            .WithMessage("DocumentClassification must be INVOICED, UNBILLED, or NO_FORMAL_INVOICE.");
+
+        RuleFor(x => x.SupplierInvoiceNo)
+            .NotEmpty()
+            .When(x => !string.IsNullOrWhiteSpace(x.DocumentClassification)
+                && PurchaseDocumentClassification.TryNormalize(x.DocumentClassification, out var dc)
+                && string.Equals(dc, PurchaseDocumentClassification.Invoiced, StringComparison.Ordinal))
+            .WithErrorCode("supplier_invoice_no_required")
+            .WithMessage("Supplier invoice number is required when classifying a purchase as INVOICED.");
+
+        RuleFor(x => x.SupplierInvoiceNo)
+            .Must(s => s is null || !s.Contains('\0'))
+            .WithErrorCode("invalid_supplier_invoice_no")
+            .WithMessage("Supplier invoice number cannot contain NUL characters.");
+
+        RuleFor(x => x.SupplierPaymentApprovalRequestId)
+            .Must(id => !id.HasValue || id.Value != Guid.Empty)
+            .WithErrorCode("invalid_approval_record")
+            .WithMessage("SupplierPaymentApprovalRequestId cannot be empty.");
 
         RuleFor(x => x)
             .Must(x =>

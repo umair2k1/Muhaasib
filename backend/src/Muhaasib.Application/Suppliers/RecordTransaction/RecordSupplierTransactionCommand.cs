@@ -11,7 +11,8 @@ public record RecordSupplierTransactionCommand(
     string? ReferenceNo = null,
     DateOnly TxnDate = default,
     string? Notes = null,
-    Guid? PaymentAccountId = null) : IRequest<Guid>, IRequiresPermission, IIdempotentRequest
+    Guid? PaymentAccountId = null,
+    Guid? ApprovalRequestId = null) : IRequest<Guid>, IRequiresPermission, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => "purchases:manage";
     public string? IdempotencyKey { get; init; }

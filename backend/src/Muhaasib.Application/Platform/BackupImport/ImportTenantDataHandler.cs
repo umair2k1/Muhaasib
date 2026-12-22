@@ -91,6 +91,40 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             }
         }
 
+        if (!TryDeserializeTable<BackupApprovalThresholdDto>(
+                request.Backup.ApprovalThresholds,
+                out var approvalThresholdDtos,
+                out var approvalThresholdParseError,
+                errorCode: "invalid_approval_threshold",
+                tableLabel: "Backup approval thresholds"))
+        {
+            return new ImportResultDto(false, new(), approvalThresholdParseError);
+        }
+        var approvalThresholdEntities = new List<ApprovalThreshold>(approvalThresholdDtos.Count);
+        var seenThresholdScopes = new HashSet<(string OperationType, Guid? WorkerUserId)>();
+        foreach (var at in approvalThresholdDtos)
+        {
+            if (at.TenantId != tenantId)
+            {
+                return new ImportResultDto(false, new(), "cross_tenant_restore_not_allowed: Backup contains rows belonging to a different tenant.");
+            }
+            try
+            {
+                var entity = ApprovalThreshold.Rehydrate(
+                    at.Id, at.TenantId, at.OperationType, at.WorkerUserId, at.ThresholdAmount, at.UpdatedByUserId, at.UpdatedAt);
+                if (!seenThresholdScopes.Add((entity.OperationType, entity.WorkerUserId)))
+                {
+                    return new ImportResultDto(false, new(), "invalid_approval_threshold: Backup contains duplicate approval threshold entries for the same scope.");
+                }
+                approvalThresholdEntities.Add(entity);
+            }
+            catch (Exception ex) when (ex is DomainValidationException or ArgumentException)
+            {
+                var code = ex is DomainValidationException dve ? dve.Code : "invalid_approval_threshold";
+                return new ImportResultDto(false, new(), $"{code}: {ex.Message}");
+            }
+        }
+
         var deviceDtos = DeserializeTable<BackupDeviceDto>(request.Backup.Devices);
         var deviceEntities = new List<Device>(deviceDtos.Count);
         foreach (var dev in deviceDtos)
@@ -776,6 +810,9 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             || approvalDtos.Any(ar => (ar.BranchId.HasValue && !importedBranchIds.Contains(ar.BranchId.Value))
                                    || !importedUserIds.Contains(ar.RequesterUserId)
                                    || (ar.ApproverUserId.HasValue && !importedUserIds.Contains(ar.ApproverUserId.Value)))
+            || approvalThresholdDtos.Any(at => !importedUserIds.Contains(at.UpdatedByUserId)
+                                            || (at.WorkerUserId.HasValue && !importedUserIds.Contains(at.WorkerUserId.Value)))
+            || purchaseDtos.Any(p => p.ReclassifiedByUserId.HasValue && !importedUserIds.Contains(p.ReclassifiedByUserId.Value))
             || deviceDtos.Any(d => !importedUserIds.Contains(d.RequestedByUserId)
                                 || (d.ApprovedByUserId.HasValue && !importedUserIds.Contains(d.ApprovedByUserId.Value))
                                 || (d.RevokedByUserId.HasValue && !importedUserIds.Contains(d.RevokedByUserId.Value)))
@@ -799,6 +836,33 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 && !importedExpenseCategoryIds.Contains(e.CategoryId.Value)))
         {
             return new ImportResultDto(false, new(), "invalid_backup_reference: Expense references a category outside the restored tenant.");
+        }
+
+        var importedApprovalIds = approvalDtos.Select(a => a.Id).ToHashSet();
+        if (expenseDtos.Any(e => e.ApprovalRequestId.HasValue && !importedApprovalIds.Contains(e.ApprovalRequestId.Value))
+            || supplierTxnDtos.Any(st => st.ApprovalRequestId.HasValue && !importedApprovalIds.Contains(st.ApprovalRequestId.Value))
+            || purchaseDtos.Any(p => p.SupplierPaymentApprovalRequestId.HasValue && !importedApprovalIds.Contains(p.SupplierPaymentApprovalRequestId.Value)))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Record references an approval request outside the restored tenant.");
+        }
+
+        if (expenseDtos.Where(e => e.ApprovalRequestId.HasValue).GroupBy(e => e.ApprovalRequestId!.Value).Any(g => g.Count() > 1)
+            || supplierTxnDtos.Where(st => st.ApprovalRequestId.HasValue).GroupBy(st => st.ApprovalRequestId!.Value).Any(g => g.Count() > 1)
+            || purchaseDtos.Where(p => p.SupplierPaymentApprovalRequestId.HasValue).GroupBy(p => p.SupplierPaymentApprovalRequestId!.Value).Any(g => g.Count() > 1))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Multiple records reference the same approval request within a table.");
+        }
+
+        if (purchaseDtos.Any(p =>
+                p.ReclassificationReason is not null
+                && (p.ReclassificationReason.Trim().Length > 500 || p.ReclassificationReason.Contains('\0'))))
+        {
+            return new ImportResultDto(false, new(), "invalid_reclassification_reason: Purchase reclassification reason must not exceed 500 characters or contain NUL characters.");
+        }
+
+        if (purchaseDtos.Any(p => p.SupplierInvoiceNo is not null && p.SupplierInvoiceNo.Contains('\0')))
+        {
+            return new ImportResultDto(false, new(), "invalid_supplier_invoice_no: Purchase supplier invoice number must not contain NUL characters.");
         }
 
         if (orderedDocumentAttachments.Any(d => d.OwnerType switch
@@ -1149,6 +1213,20 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             counts["user_role_assignments"] = userRoleDtos.Count;
         }
 
+        // ApprovalRequests & ApprovalThresholds (must precede purchases, sales, supplier_transactions,
+        // and expenses so intermediate flushes like converted estimates satisfy FK constraints).
+        if (approvalEntities.Count > 0)
+        {
+            await _db.Set<ApprovalRequest>().AddRangeAsync(approvalEntities, ct);
+            counts["approval_requests"] = approvalEntities.Count;
+        }
+
+        if (approvalThresholdEntities.Count > 0)
+        {
+            await _db.Set<ApprovalThreshold>().AddRangeAsync(approvalThresholdEntities, ct);
+            counts["approval_thresholds"] = approvalThresholdEntities.Count;
+        }
+
         // Products
         if (productDtos.Count > 0)
         {
@@ -1231,7 +1309,12 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 p.SellerAddress, p.SupplierInvoiceNo, p.ImportBatchId, p.PurchaseDate, p.CreatedBy, p.CreatedAt,
                 p.DeviceId, p.OperationId,
                 totalAmount: p.TotalAmount, amountPaid: p.AmountPaid, outstandingAmount: p.OutstandingAmount,
-                paymentMode: p.PaymentMode, paymentAccountId: p.PaymentAccountId
+                paymentMode: p.PaymentMode, paymentAccountId: p.PaymentAccountId,
+                documentClassification: p.DocumentClassification,
+                reclassifiedByUserId: p.ReclassifiedByUserId,
+                reclassifiedAt: p.ReclassifiedAt,
+                reclassificationReason: p.ReclassificationReason,
+                supplierPaymentApprovalRequestId: p.SupplierPaymentApprovalRequestId
             )).ToList();
             await _db.Set<Purchase>().AddRangeAsync(purchaseEntities, ct);
             counts["purchases"] = purchaseEntities.Count;
@@ -1483,7 +1566,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             var supplierTxnEntities = supplierTxnDtos.Select(st => SupplierTransaction.Rehydrate(
                 st.Id, st.TenantId, st.SupplierId, st.BranchId, st.Type, st.Amount,
                 st.PaymentMode, st.ReferenceNo, st.TxnDate, st.Notes, st.CreatedBy, st.CreatedAt,
-                st.DeviceId, st.OperationId, st.PaymentAccountId
+                st.DeviceId, st.OperationId, st.PaymentAccountId, st.ApprovalRequestId
             )).ToList();
             await _db.Set<SupplierTransaction>().AddRangeAsync(supplierTxnEntities, ct);
             counts["supplier_transactions"] = supplierTxnEntities.Count;
@@ -1598,7 +1681,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 return Expense.Rehydrate(
                     e.Id, e.TenantId, e.BranchId, e.Description, e.Amount, categoryName,
                     e.ExpenseDate, e.Notes, e.CreatedBy, e.CreatedAt, e.DeviceId, e.OperationId,
-                    resolvedCategoryId, e.PaymentMode, e.PaymentAccountId);
+                    resolvedCategoryId, e.PaymentMode, e.PaymentAccountId, e.ApprovalRequestId);
             }).ToList();
             await _db.Set<Expense>().AddRangeAsync(expenseEntities, ct);
             counts["expenses"] = expenseEntities.Count;
@@ -1624,13 +1707,6 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             )).ToList();
             await _db.Set<LiabilityPayment>().AddRangeAsync(liabilityPaymentEntities, ct);
             counts["liability_payments"] = liabilityPaymentEntities.Count;
-        }
-
-        // ApprovalRequests (already validated pre-delete)
-        if (approvalEntities.Count > 0)
-        {
-            await _db.Set<ApprovalRequest>().AddRangeAsync(approvalEntities, ct);
-            counts["approval_requests"] = approvalEntities.Count;
         }
 
         // Devices (already validated pre-delete)

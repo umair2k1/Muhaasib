@@ -1,7 +1,12 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Approvals;
+using Muhaasib.Application.Platform;
+using Muhaasib.Domain.Approvals;
+using Muhaasib.Domain.Common;
 using Muhaasib.Domain.Exceptions;
+using Muhaasib.Domain.Purchasing;
 using Muhaasib.Domain.Suppliers;
 
 namespace Muhaasib.Application.Suppliers.RecordTransaction;
@@ -13,6 +18,7 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
     private readonly IBranchContext _branchContext;
     private readonly ISupplierLedgerService _ledgerService;
     private readonly IBusinessClock _clock;
+    private readonly IAuditWriter _audit;
     private readonly IClientRequestContext? _clientContext;
     private readonly IOperationContext? _operationContext;
 
@@ -22,6 +28,7 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
         IBranchContext branchContext,
         ISupplierLedgerService ledgerService,
         IBusinessClock clock,
+        IAuditWriter audit,
         IClientRequestContext? clientContext = null,
         IOperationContext? operationContext = null)
     {
@@ -30,6 +37,7 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
         _branchContext = branchContext;
         _ledgerService = ledgerService;
         _clock = clock;
+        _audit = audit;
         _clientContext = clientContext;
         _operationContext = operationContext;
     }
@@ -46,13 +54,40 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
         var txnDate = request.TxnDate == default ? _clock.BusinessDate : request.TxnDate;
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
         var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext);
+        var normalizedAmount = Money.Round2(request.Amount);
+
+        ApprovedThresholdCheckResult? approvedCheck = null;
+        if (string.Equals(request.Type, SupplierTransactionType.Payment, StringComparison.Ordinal))
+        {
+            approvedCheck = await ApprovalThresholdHelper.EnsureThresholdSatisfiedAsync(
+                _db,
+                _scope,
+                ApprovalOperationTypes.SupplierPaymentThreshold,
+                normalizedAmount,
+                _branchContext.CurrentBranchId,
+                expectedEntityType: "Supplier",
+                expectedEntityId: request.SupplierId.ToString(),
+                request.ApprovalRequestId,
+                isAlreadyUsedAsync: async approvalId =>
+                    await _db.Set<SupplierTransaction>()
+                        .IgnoreQueryFilters()
+                        .AsNoTracking()
+                        .AnyAsync(t => t.TenantId == _scope.TenantId && t.ApprovalRequestId == approvalId, ct)
+                    || await _db.Set<Purchase>()
+                        .IgnoreQueryFilters()
+                        .AsNoTracking()
+                        .AnyAsync(p => p.TenantId == _scope.TenantId && p.SupplierPaymentApprovalRequestId == approvalId, ct),
+                requiredErrorCode: "supplier_payment_approval_required",
+                alreadyUsedErrorCode: "supplier_payment_approval_already_used",
+                ct);
+        }
 
         var transaction = SupplierTransaction.Create(
             _scope.TenantId,
             request.SupplierId,
             _branchContext.CurrentBranchId,
             request.Type,
-            request.Amount,
+            normalizedAmount,
             request.PaymentMode,
             request.ReferenceNo,
             txnDate,
@@ -60,7 +95,8 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
             _scope.UserId,
             deviceId: deviceId,
             operationId: operationId,
-            paymentAccountId: request.PaymentAccountId);
+            paymentAccountId: request.PaymentAccountId,
+            approvalRequestId: approvedCheck?.Approval.Id);
 
         await _db.Set<SupplierTransaction>().AddAsync(transaction, ct);
 
@@ -69,7 +105,7 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
             case SupplierTransactionType.Bill:
                 await _ledgerService.RecordBillAsync(
                     request.SupplierId,
-                    request.Amount,
+                    normalizedAmount,
                     _branchContext.CurrentBranchId,
                     txnDate,
                     transaction.Id.ToString(),
@@ -78,7 +114,7 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
             case SupplierTransactionType.Payment:
                 await _ledgerService.RecordPaymentAsync(
                     request.SupplierId,
-                    request.Amount,
+                    normalizedAmount,
                     _branchContext.CurrentBranchId,
                     txnDate,
                     transaction.Id.ToString(),
@@ -87,7 +123,7 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
             case SupplierTransactionType.OpeningBalance:
                 await _ledgerService.RecordOpeningBalanceAsync(
                     request.SupplierId,
-                    request.Amount,
+                    normalizedAmount,
                     txnDate,
                     ct);
                 break;
@@ -95,7 +131,27 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
                 throw new DomainValidationException("invalid_transaction_type", $"Unknown transaction type '{request.Type}'.");
         }
 
-        await _db.SaveChangesAsync(ct);
+        if (approvedCheck is not null)
+        {
+            await _audit.WriteAsync(
+                branchId: _branchContext.CurrentBranchId,
+                action: "supplier_payment.threshold_approval_used",
+                entityType: "SupplierTransaction",
+                entityId: transaction.Id.ToString(),
+                changes: ApprovalThresholdHelper.BuildApprovalAuditPayload("SupplierTransaction", transaction.Id, transaction.Amount, approvedCheck),
+                ct: ct);
+        }
+
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ApprovalThresholdHelper.IsUniqueViolationFor(ex, "ux_supplier_transactions_approval_request_id"))
+        {
+            throw new DomainValidationException(
+                "supplier_payment_approval_already_used",
+                "This SupplierPaymentThreshold approval request has already been used.");
+        }
 
         return transaction.Id;
     }

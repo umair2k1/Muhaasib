@@ -13,7 +13,9 @@ public record StockInCommand(Guid ProductId, int Qty, decimal PurchaseRate,
     decimal OtherAdjustments = 0m,
     decimal AmountPaid = 0m,
     string? PaymentMode = null,
-    Guid? PaymentAccountId = null)
+    Guid? PaymentAccountId = null,
+    string? DocumentClassification = null,
+    Guid? SupplierPaymentApprovalRequestId = null)
     : IRequest<StockInResult>, IRequiresPermission, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => "purchases:manage";
@@ -32,4 +34,6 @@ public record StockInResult(
     decimal AmountPaid = 0m,
     decimal OutstandingAmount = 0m,
     string PaymentMode = "Credit",
-    Guid? PaymentAccountId = null);
+    Guid? PaymentAccountId = null,
+    string DocumentClassification = "UNBILLED",
+    Guid? SupplierPaymentApprovalRequestId = null);

@@ -47,6 +47,7 @@ public static class QueryFilters
         ApplyFilter<LocationTypeDefinition>(modelBuilder, scopeAccess, (lt, s) => lt.TenantId == s.TenantId);
         ApplyFilter<Setting>(modelBuilder, scopeAccess, (s, scope) => s.TenantId == scope.TenantId);
         ApplyFilter<ApprovalRequest>(modelBuilder, scopeAccess, (ar, s) => ar.TenantId == s.TenantId && (ar.BranchId == null || s.AllBranches || s.BranchIds.Contains(ar.BranchId.Value)));
+        ApplyFilter<ApprovalThreshold>(modelBuilder, scopeAccess, (at, s) => at.TenantId == s.TenantId);
         ApplyFilter<Device>(modelBuilder, scopeAccess, (d, s) => d.TenantId == s.TenantId);
         ApplyFilter<TenantEncryptionKey>(modelBuilder, scopeAccess, (k, s) => k.TenantId == s.TenantId);
         ApplyFilter<Muhaasib.Domain.Documents.DocumentAttachment>(modelBuilder, scopeAccess, (d, s) => d.TenantId == s.TenantId && (d.BranchId == null || s.AllBranches || s.BranchIds.Contains(d.BranchId.Value)));

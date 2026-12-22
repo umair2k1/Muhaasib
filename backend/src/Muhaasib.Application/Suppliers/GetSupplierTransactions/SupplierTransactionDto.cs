@@ -15,4 +15,5 @@ public record SupplierTransactionDto(
     decimal Debit = 0m,
     decimal Credit = 0m,
     Guid? PaymentAccountId = null,
-    string? RefId = null);
+    string? RefId = null,
+    Guid? ApprovalRequestId = null);

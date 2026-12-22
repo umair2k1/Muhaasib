@@ -62,6 +62,7 @@ BEGIN
     DELETE FROM public.expense_categories WHERE tenant_id = p_tenant_id;
     DELETE FROM public.branch_inventory WHERE tenant_id = p_tenant_id;
     DELETE FROM public.products WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.approval_thresholds WHERE tenant_id = p_tenant_id;
     DELETE FROM public.approval_requests WHERE tenant_id = p_tenant_id;
     DELETE FROM public.tenant_encryption_keys WHERE tenant_id = p_tenant_id;
     DELETE FROM public.devices WHERE tenant_id = p_tenant_id;

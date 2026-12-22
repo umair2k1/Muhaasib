@@ -19,6 +19,7 @@ public class Expense
     public DateTimeOffset CreatedAt { get; private set; }
     public string? DeviceId { get; private set; }
     public string? OperationId { get; private set; }
+    public Guid? ApprovalRequestId { get; private set; }
 
     private Expense() { }
 
@@ -36,7 +37,8 @@ public class Expense
         string? operationId = null,
         Guid? categoryId = null,
         string? paymentMode = ExpensePaymentMode.Cash,
-        Guid? paymentAccountId = null)
+        Guid? paymentAccountId = null,
+        Guid? approvalRequestId = null)
     {
         if (string.IsNullOrWhiteSpace(description))
             throw new DomainValidationException("expense_description_required", "Description is required.");
@@ -56,6 +58,9 @@ public class Expense
         if (paymentAccountId == Guid.Empty)
             throw new DomainValidationException("invalid_payment_account_id", "Payment account ID cannot be empty.");
 
+        if (approvalRequestId == Guid.Empty)
+            throw new DomainValidationException("invalid_approval_record", "Approval request ID cannot be empty.");
+
         var normalizedPaymentMode = ExpensePaymentMode.ValidateOrThrow(paymentMode);
 
         return new Expense
@@ -74,7 +79,8 @@ public class Expense
             CreatedBy = createdBy,
             CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow(),
             DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
-            OperationId = Common.AttributionNormalizer.Normalize(operationId)
+            OperationId = Common.AttributionNormalizer.Normalize(operationId),
+            ApprovalRequestId = approvalRequestId
         };
     }
 
@@ -84,13 +90,16 @@ public class Expense
         Guid createdBy, DateTimeOffset createdAt,
         string? deviceId = null, string? operationId = null,
         Guid? categoryId = null, string? paymentMode = ExpensePaymentMode.Cash,
-        Guid? paymentAccountId = null)
+        Guid? paymentAccountId = null, Guid? approvalRequestId = null)
     {
         if (categoryId == Guid.Empty)
             throw new DomainValidationException("invalid_expense_category", "Category ID cannot be empty.");
 
         if (paymentAccountId == Guid.Empty)
             throw new DomainValidationException("invalid_payment_account_id", "Payment account ID cannot be empty.");
+
+        if (approvalRequestId == Guid.Empty)
+            throw new DomainValidationException("invalid_approval_record", "Approval request ID cannot be empty.");
 
         var normalizedPaymentMode = ExpensePaymentMode.ValidateOrThrow(paymentMode ?? ExpensePaymentMode.Cash);
 
@@ -110,7 +119,8 @@ public class Expense
             CreatedBy = createdBy,
             CreatedAt = createdAt,
             DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
-            OperationId = Common.AttributionNormalizer.Normalize(operationId)
+            OperationId = Common.AttributionNormalizer.Normalize(operationId),
+            ApprovalRequestId = approvalRequestId
         };
     }
 }

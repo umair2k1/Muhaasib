@@ -34,11 +34,17 @@ public class Purchase
     public string? SellerAddress { get; private set; }
     public string? SupplierInvoiceNo { get; private set; }
     public Guid? ImportBatchId { get; private set; }
+    public string DocumentClassification { get; private set; } = PurchaseDocumentClassification.Unbilled;
+    public Guid? ReclassifiedByUserId { get; private set; }
+    public DateTimeOffset? ReclassifiedAt { get; private set; }
+    public string? ReclassificationReason { get; private set; }
+    public Guid? SupplierPaymentApprovalRequestId { get; private set; }
     public DateOnly PurchaseDate { get; private set; }
     public Guid CreatedBy { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public string? DeviceId { get; private set; }
     public string? OperationId { get; private set; }
+    public uint RowVersion { get; private set; }
 
     private Purchase() { }
 
@@ -50,8 +56,32 @@ public class Purchase
         DateTimeOffset? createdAt = null, string? deviceId = null, string? operationId = null,
         Guid? productVariantId = null, decimal freight = 0m, decimal purchaseDiscount = 0m,
         decimal nonCreditableTax = 0m, decimal otherAdjustments = 0m,
-        decimal amountPaid = 0m, string? paymentMode = null, Guid? paymentAccountId = null)
+        decimal amountPaid = 0m, string? paymentMode = null, Guid? paymentAccountId = null,
+        string? documentClassification = null, Guid? supplierPaymentApprovalRequestId = null)
     {
+        if (supplierPaymentApprovalRequestId == Guid.Empty)
+            throw new DomainValidationException("invalid_approval_record", "Supplier payment approval request ID cannot be empty.");
+
+        var normalizedInvoiceNo = string.IsNullOrWhiteSpace(supplierInvoiceNo) ? null : supplierInvoiceNo.Trim();
+        if (normalizedInvoiceNo is not null && normalizedInvoiceNo.Contains('\0'))
+        {
+            throw new DomainValidationException(
+                "invalid_supplier_invoice_no",
+                "Supplier invoice number cannot contain NUL characters.");
+        }
+
+        var resolvedClassification = string.IsNullOrWhiteSpace(documentClassification)
+            ? PurchaseDocumentClassification.DefaultForInvoiceNo(normalizedInvoiceNo)
+            : PurchaseDocumentClassification.NormalizeOrThrow(documentClassification);
+
+        if (string.Equals(resolvedClassification, PurchaseDocumentClassification.Invoiced, StringComparison.Ordinal)
+            && normalizedInvoiceNo is null)
+        {
+            throw new DomainValidationException(
+                "supplier_invoice_no_required",
+                "Supplier invoice number is required when classifying a purchase as INVOICED.");
+        }
+
         var landedBreakdown = new LandedCostBreakdown(freight, purchaseDiscount, nonCreditableTax, otherAdjustments);
         var allocation = landedBreakdown.Allocate(qty, purchaseRate);
 
@@ -85,8 +115,10 @@ public class Purchase
             SellerName = sellerName,
             SellerPhone = sellerPhone,
             SellerAddress = sellerAddress,
-            SupplierInvoiceNo = supplierInvoiceNo,
+            SupplierInvoiceNo = normalizedInvoiceNo,
             ImportBatchId = importBatchId,
+            DocumentClassification = resolvedClassification,
+            SupplierPaymentApprovalRequestId = supplierPaymentApprovalRequestId,
             PurchaseDate = purchaseDate,
             CreatedBy = createdBy,
             CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow(),
@@ -105,8 +137,26 @@ public class Purchase
         decimal nonCreditableTax = 0m, decimal otherAdjustments = 0m,
         decimal? totalLandedCost = null, decimal? recognizedUnitCost = null,
         decimal? totalAmount = null, decimal? amountPaid = null, decimal? outstandingAmount = null,
-        string? paymentMode = null, Guid? paymentAccountId = null)
+        string? paymentMode = null, Guid? paymentAccountId = null,
+        string? documentClassification = null, Guid? reclassifiedByUserId = null,
+        DateTimeOffset? reclassifiedAt = null, string? reclassificationReason = null,
+        Guid? supplierPaymentApprovalRequestId = null)
     {
+        if (supplierPaymentApprovalRequestId == Guid.Empty)
+            throw new DomainValidationException("invalid_approval_record", "Supplier payment approval request ID cannot be empty.");
+
+        var resolvedClassification = string.IsNullOrWhiteSpace(documentClassification)
+            ? PurchaseDocumentClassification.DefaultForInvoiceNo(supplierInvoiceNo)
+            : PurchaseDocumentClassification.NormalizeOrThrow(documentClassification);
+
+        if (string.Equals(resolvedClassification, PurchaseDocumentClassification.Invoiced, StringComparison.Ordinal)
+            && string.IsNullOrWhiteSpace(supplierInvoiceNo))
+        {
+            throw new DomainValidationException(
+                "supplier_invoice_no_required",
+                "Supplier invoice number is required when classifying a purchase as INVOICED.");
+        }
+
         var allocation = new LandedCostBreakdown(freight, purchaseDiscount, nonCreditableTax, otherAdjustments)
             .Allocate(qty, purchaseRate);
 
@@ -152,12 +202,81 @@ public class Purchase
             SellerAddress = sellerAddress,
             SupplierInvoiceNo = supplierInvoiceNo,
             ImportBatchId = importBatchId,
+            DocumentClassification = resolvedClassification,
+            ReclassifiedByUserId = reclassifiedByUserId,
+            ReclassifiedAt = reclassifiedAt,
+            ReclassificationReason = string.IsNullOrWhiteSpace(reclassificationReason) ? null : reclassificationReason.Trim(),
+            SupplierPaymentApprovalRequestId = supplierPaymentApprovalRequestId,
             PurchaseDate = purchaseDate,
             CreatedBy = createdBy,
             CreatedAt = createdAt,
             DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
             OperationId = Common.AttributionNormalizer.Normalize(operationId)
         };
+    }
+
+    /// <summary>
+    /// Reclassifies an <c>UNBILLED</c> purchase to <c>INVOICED</c> without altering any financial, quantity, or cost fields.
+    /// Downgrading <c>INVOICED</c> to <c>UNBILLED</c> is intentionally disallowed to preserve GST/audit integrity.
+    /// </summary>
+    public void ReclassifyToInvoiced(
+        string supplierInvoiceNo,
+        Guid reclassifiedByUserId,
+        DateTimeOffset reclassifiedAt,
+        string reason)
+    {
+        if (string.Equals(DocumentClassification, PurchaseDocumentClassification.Invoiced, StringComparison.Ordinal))
+        {
+            throw new DomainValidationException(
+                "purchase_already_invoiced",
+                "This purchase is already classified as INVOICED.");
+        }
+
+        if (string.IsNullOrWhiteSpace(supplierInvoiceNo))
+        {
+            throw new DomainValidationException(
+                "supplier_invoice_no_required",
+                "Supplier invoice number is required when reclassifying an UNBILLED purchase to INVOICED.");
+        }
+
+        if (reclassifiedByUserId == Guid.Empty)
+            throw new ArgumentException("ReclassifiedByUserId is required.", nameof(reclassifiedByUserId));
+
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            throw new DomainValidationException(
+                "reclassification_reason_required",
+                "A reason is required when reclassifying a purchase document.");
+        }
+
+        var trimmedInvoiceNo = supplierInvoiceNo.Trim();
+        if (trimmedInvoiceNo.Contains('\0'))
+        {
+            throw new DomainValidationException(
+                "invalid_supplier_invoice_no",
+                "Supplier invoice number cannot contain NUL characters.");
+        }
+
+        var trimmedReason = reason.Trim();
+        if (trimmedReason.Contains('\0'))
+        {
+            throw new DomainValidationException(
+                "invalid_reclassification_reason",
+                "Reclassification reason cannot contain NUL characters.");
+        }
+
+        if (trimmedReason.Length > 500)
+        {
+            throw new DomainValidationException(
+                "invalid_reclassification_reason",
+                "Reclassification reason cannot exceed 500 characters.");
+        }
+
+        SupplierInvoiceNo = trimmedInvoiceNo;
+        DocumentClassification = PurchaseDocumentClassification.Invoiced;
+        ReclassifiedByUserId = reclassifiedByUserId;
+        ReclassifiedAt = reclassifiedAt;
+        ReclassificationReason = trimmedReason;
     }
 
     private static (decimal TotalAmount, decimal AmountPaid, decimal OutstandingAmount, string PaymentMode)

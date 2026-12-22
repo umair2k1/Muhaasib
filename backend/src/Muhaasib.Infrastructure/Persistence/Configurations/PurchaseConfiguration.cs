@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Muhaasib.Domain.Approvals;
 using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Purchasing;
 using Muhaasib.Domain.Tenancy;
 
@@ -18,6 +20,8 @@ public class PurchaseConfiguration : IEntityTypeConfiguration<Purchase>
                 "payment_mode IN ('Cash', 'UPI', 'BankTransfer', 'Cheque', 'Credit')");
             t.HasCheckConstraint("ck_purchases_payment_mode_consistency",
                 "(amount_paid = 0 AND payment_mode = 'Credit') OR (amount_paid > 0 AND payment_mode <> 'Credit')");
+            t.HasCheckConstraint("ck_purchases_document_classification",
+                "document_classification IN ('INVOICED', 'UNBILLED')");
         });
 
         builder.HasKey(x => x.Id);
@@ -139,6 +143,25 @@ public class PurchaseConfiguration : IEntityTypeConfiguration<Purchase>
         builder.Property(x => x.ImportBatchId)
             .HasColumnName("import_batch_id");
 
+        builder.Property(x => x.DocumentClassification)
+            .HasColumnName("document_classification")
+            .HasMaxLength(32)
+            .HasDefaultValue(PurchaseDocumentClassification.Unbilled)
+            .IsRequired();
+
+        builder.Property(x => x.ReclassifiedByUserId)
+            .HasColumnName("reclassified_by_user_id");
+
+        builder.Property(x => x.ReclassifiedAt)
+            .HasColumnName("reclassified_at");
+
+        builder.Property(x => x.ReclassificationReason)
+            .HasColumnName("reclassification_reason")
+            .HasMaxLength(500);
+
+        builder.Property(x => x.SupplierPaymentApprovalRequestId)
+            .HasColumnName("supplier_payment_approval_request_id");
+
         builder.Property(x => x.PurchaseDate)
             .HasColumnName("purchase_date")
             .IsRequired();
@@ -160,11 +183,23 @@ public class PurchaseConfiguration : IEntityTypeConfiguration<Purchase>
             .HasColumnName("operation_id")
             .HasMaxLength(128);
 
+        builder.Property(x => x.RowVersion)
+            .HasColumnName("xmin")
+            .IsRowVersion();
+
         builder.HasIndex(x => new { x.TenantId, x.BranchId, x.ProductId })
             .HasDatabaseName("ix_purchases_tenant_branch_product");
 
         builder.HasIndex(x => new { x.TenantId, x.BranchId, x.PurchaseDate })
             .HasDatabaseName("ix_purchases_tenant_branch_date");
+
+        builder.HasIndex(x => new { x.TenantId, x.DocumentClassification, x.PurchaseDate })
+            .HasDatabaseName("ix_purchases_tenant_doc_class_date");
+
+        builder.HasIndex(x => x.SupplierPaymentApprovalRequestId)
+            .IsUnique()
+            .HasFilter("supplier_payment_approval_request_id IS NOT NULL")
+            .HasDatabaseName("ux_purchases_supplier_payment_approval_request_id");
 
         builder.HasOne<Branch>()
             .WithMany()
@@ -179,6 +214,16 @@ public class PurchaseConfiguration : IEntityTypeConfiguration<Purchase>
         builder.HasOne<ProductVariant>()
             .WithMany()
             .HasForeignKey(x => x.ProductVariantId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<User>()
+            .WithMany()
+            .HasForeignKey(x => x.ReclassifiedByUserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<ApprovalRequest>()
+            .WithMany()
+            .HasForeignKey(x => x.SupplierPaymentApprovalRequestId)
             .OnDelete(DeleteBehavior.Restrict);
     }
 }

@@ -26,6 +26,7 @@ public class MuhaasibDbContext : DbContext, Muhaasib.Application.Abstractions.IA
     public DbSet<LocationTypeDefinition> LocationTypes => Set<LocationTypeDefinition>();
     public DbSet<Setting> Settings => Set<Setting>();
     public DbSet<ApprovalRequest> ApprovalRequests => Set<ApprovalRequest>();
+    public DbSet<ApprovalThreshold> ApprovalThresholds => Set<ApprovalThreshold>();
     public DbSet<Device> Devices => Set<Device>();
     public DbSet<TenantEncryptionKey> TenantEncryptionKeys => Set<TenantEncryptionKey>();
     public DbSet<Muhaasib.Domain.Documents.DocumentAttachment> DocumentAttachments => Set<Muhaasib.Domain.Documents.DocumentAttachment>();

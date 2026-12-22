@@ -133,7 +133,12 @@ public record BackupPurchaseDto(
     decimal? AmountPaid = null,
     decimal? OutstandingAmount = null,
     string? PaymentMode = null,
-    Guid? PaymentAccountId = null
+    Guid? PaymentAccountId = null,
+    string? DocumentClassification = null,
+    Guid? ReclassifiedByUserId = null,
+    DateTimeOffset? ReclassifiedAt = null,
+    string? ReclassificationReason = null,
+    Guid? SupplierPaymentApprovalRequestId = null
 );
 
 public record BackupInventoryImeiDto(
@@ -391,7 +396,8 @@ public record BackupSupplierTransactionDto(
     DateTimeOffset CreatedAt,
     string? DeviceId = null,
     string? OperationId = null,
-    Guid? PaymentAccountId = null
+    Guid? PaymentAccountId = null,
+    Guid? ApprovalRequestId = null
 );
 
 public record BackupSupplierLedgerEntryDto(
@@ -464,7 +470,8 @@ public record BackupExpenseDto(
     string? OperationId = null,
     Guid? CategoryId = null,
     string? PaymentMode = null,
-    Guid? PaymentAccountId = null
+    Guid? PaymentAccountId = null,
+    Guid? ApprovalRequestId = null
 );
 
 public record BackupLiabilityDto(
@@ -524,6 +531,16 @@ public record BackupApprovalRequestDto(
     string? ApproverDeviceId,
     DateTimeOffset? DecidedAt,
     string? DecisionComment
+);
+
+public record BackupApprovalThresholdDto(
+    Guid Id,
+    Guid TenantId,
+    string OperationType,
+    Guid? WorkerUserId,
+    decimal ThresholdAmount,
+    Guid UpdatedByUserId,
+    DateTimeOffset UpdatedAt
 );
 
 public record BackupInvoiceSequenceDto(

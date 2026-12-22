@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Muhaasib.Domain.Approvals;
 using Muhaasib.Domain.Suppliers;
 using Muhaasib.Domain.Tenancy;
 
@@ -77,8 +78,16 @@ public class SupplierTransactionConfiguration : IEntityTypeConfiguration<Supplie
             .HasColumnName("operation_id")
             .HasMaxLength(128);
 
+        builder.Property(t => t.ApprovalRequestId)
+            .HasColumnName("approval_request_id");
+
         builder.HasIndex(t => new { t.TenantId, t.SupplierId })
             .HasDatabaseName("ix_suppliertxn_supplier");
+
+        builder.HasIndex(t => t.ApprovalRequestId)
+            .IsUnique()
+            .HasFilter("approval_request_id IS NOT NULL")
+            .HasDatabaseName("ux_supplier_transactions_approval_request_id");
 
         builder.HasOne<Supplier>()
             .WithMany()
@@ -88,6 +97,11 @@ public class SupplierTransactionConfiguration : IEntityTypeConfiguration<Supplie
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(t => t.BranchId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<ApprovalRequest>()
+            .WithMany()
+            .HasForeignKey(t => t.ApprovalRequestId)
             .OnDelete(DeleteBehavior.Restrict);
     }
 }
