@@ -93,6 +93,10 @@ public class MuhaasibDbContext : DbContext, Muhaasib.Application.Abstractions.IA
     public DbSet<Muhaasib.Domain.Cash.FinancialAccountLedgerEntry> FinancialAccountLedgerEntries => Set<Muhaasib.Domain.Cash.FinancialAccountLedgerEntry>();
     public DbSet<Muhaasib.Domain.Cash.DailyCashSession> DailyCashSessions => Set<Muhaasib.Domain.Cash.DailyCashSession>();
     public DbSet<Muhaasib.Domain.Cash.DailyCashSessionEvent> DailyCashSessionEvents => Set<Muhaasib.Domain.Cash.DailyCashSessionEvent>();
+    public DbSet<Muhaasib.Domain.OpeningBalances.OpeningBalanceMigrationSession> OpeningBalanceMigrationSessions => Set<Muhaasib.Domain.OpeningBalances.OpeningBalanceMigrationSession>();
+    public DbSet<Muhaasib.Domain.OpeningBalances.OpeningBalanceBatch> OpeningBalanceBatches => Set<Muhaasib.Domain.OpeningBalances.OpeningBalanceBatch>();
+    public DbSet<Muhaasib.Domain.OpeningBalances.OpeningBalanceStagedLine> OpeningBalanceStagedLines => Set<Muhaasib.Domain.OpeningBalances.OpeningBalanceStagedLine>();
+    public DbSet<Muhaasib.Domain.OpeningBalances.OpeningBalanceJournalEntry> OpeningBalanceJournalEntries => Set<Muhaasib.Domain.OpeningBalances.OpeningBalanceJournalEntry>();
     public Task<int> ExecuteRawSqlAsync(string sql, object[] parameters, CancellationToken ct = default)
         => Database.ExecuteSqlRawAsync(sql, parameters, ct);
 

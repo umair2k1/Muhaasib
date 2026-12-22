@@ -12,6 +12,7 @@ using Muhaasib.Domain.Documents;
 using Muhaasib.Domain.FinanceOps;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Inventory;
+using Muhaasib.Domain.OpeningBalances;
 using Muhaasib.Domain.Platform;
 using Muhaasib.Domain.Purchasing;
 using Muhaasib.Domain.Sales;
@@ -717,6 +718,70 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 e.Reason, e.ActorUserId, e.DeviceId, e.OperationId, e.CreatedAt))
             .ToArrayAsync(ct);
 
+        var openingBalanceSessions = await _db.Set<OpeningBalanceMigrationSession>().IgnoreQueryFilters()
+            .Where(s => s.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(s => s.CreatedAt)
+            .Select(s => new BackupOpeningBalanceSessionDto(
+                s.Id, s.TenantId, s.AsOfDate, s.Status, s.ControlTotalsJson,
+                s.SignedOffByUserId, s.SignedOffByDeviceId, s.SignedOffAt, s.SignOffNotes,
+                s.CreatedByUserId, s.CreatedAt, s.UpdatedAt))
+            .ToArrayAsync(ct);
+
+        var openingBalanceBatches = await _db.Set<OpeningBalanceBatch>().IgnoreQueryFilters()
+            .Where(b => b.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(b => b.CreatedAt)
+            .Select(b => new BackupOpeningBalanceBatchDto(
+                b.Id, b.TenantId, b.SessionId, b.BatchNumber, b.Category, b.SourceFormat, b.FileName,
+                b.Status, b.AsOfDate, b.PayloadHash, b.TotalRows, b.ValidRows, b.InvalidRows, b.DuplicateRows,
+                b.TotalAmount, b.SubmittedByUserId, b.SubmittedByDeviceId, b.OperationId,
+                b.PostedByUserId, b.PostedByDeviceId, b.PostedAt, b.CreatedAt, b.UpdatedAt))
+            .ToArrayAsync(ct);
+
+        var openingBalanceStagedLines = await _db.Set<OpeningBalanceStagedLine>().IgnoreQueryFilters()
+            .Where(l => l.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(l => l.BatchId)
+            .ThenBy(l => l.LineNumber)
+            .Select(l => new BackupOpeningBalanceStagedLineDto(
+                l.Id, l.TenantId, l.BatchId, l.LineNumber, l.ExternalRef, l.EntityKey,
+                l.Amount, l.Quantity, l.UnitCost, l.NormalizedDataJson, l.IsValid, l.IsDuplicate,
+                l.ValidationErrorsJson, l.PostedRefType, l.PostedRefId, l.CreatedAt))
+            .ToArrayAsync(ct);
+
+        var openingBalanceJournalEntries = await _db.Set<OpeningBalanceJournalEntry>().IgnoreQueryFilters()
+            .Where(e => e.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(e => e.Id)
+            .Select(e => new BackupOpeningBalanceJournalEntryDto(
+                e.Id, e.TenantId, e.SessionId, e.BatchId, e.Category, e.AccountCode, e.AccountName,
+                e.AccountSide, e.Debit, e.Credit, e.EntryDate, e.SubLedgerType, e.SubLedgerRefId,
+                e.EntityId, e.BranchId, e.Notes, e.RecordedByUserId, e.DeviceId, e.OperationId, e.CreatedAt))
+            .ToArrayAsync(ct);
+
+        var inventoryCostPools = await _db.Set<InventoryCostPool>().IgnoreQueryFilters()
+            .Where(p => p.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(p => p.ProductId)
+            .ThenBy(p => p.ProductVariantId)
+            .Select(p => new BackupInventoryCostPoolDto(
+                p.Id, p.TenantId, p.ProductId, p.ProductVariantId,
+                p.TotalQty, p.AverageUnitCost, p.LastRecognizedUnitCost, p.UpdatedAt))
+            .ToArrayAsync(ct);
+
+        var inventoryCostHistories = await _db.Set<InventoryCostHistory>().IgnoreQueryFilters()
+            .Where(h => h.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(h => h.CreatedAt)
+            .Select(h => new BackupInventoryCostHistoryDto(
+                h.Id, h.TenantId, h.BranchId, h.ProductId, h.ProductVariantId, h.PurchaseId,
+                h.PreviousAvgCost, h.NewAvgCost, h.PreviousTotalQty, h.AddedQty, h.NewTotalQty,
+                h.BasePurchaseRate, h.Freight, h.PurchaseDiscount, h.NonCreditableTax,
+                h.OtherAdjustments, h.TotalLandedCost, h.RecognizedUnitCost,
+                h.CreatedAt, h.CreatedBy, h.DeviceId, h.OperationId))
+            .ToArrayAsync(ct);
+
         var exportedAt = _clock.UtcNow;
         var dto = new TenantBackupDto(
             "2.0",
@@ -784,7 +849,13 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             internalTransfers.Cast<object>().ToArray(),
             financialAccountLedgerEntries.Cast<object>().ToArray(),
             dailyCashSessions.Cast<object>().ToArray(),
-            dailyCashSessionEvents.Cast<object>().ToArray()
+            dailyCashSessionEvents.Cast<object>().ToArray(),
+            openingBalanceSessions.Cast<object>().ToArray(),
+            openingBalanceBatches.Cast<object>().ToArray(),
+            openingBalanceStagedLines.Cast<object>().ToArray(),
+            openingBalanceJournalEntries.Cast<object>().ToArray(),
+            inventoryCostPools.Cast<object>().ToArray(),
+            inventoryCostHistories.Cast<object>().ToArray()
         );
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions

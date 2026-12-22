@@ -47,5 +47,11 @@ public record TenantBackupDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? InternalTransfers = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? FinancialAccountLedgerEntries = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? DailyCashSessions = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? DailyCashSessionEvents = null
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? DailyCashSessionEvents = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? OpeningBalanceSessions = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? OpeningBalanceBatches = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? OpeningBalanceStagedLines = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? OpeningBalanceJournalEntries = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? InventoryCostPools = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? InventoryCostHistories = null
 );

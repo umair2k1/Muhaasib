@@ -3916,6 +3916,473 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.ToTable("stock_count_sessions", "public");
                 });
 
+            modelBuilder.Entity("Muhaasib.Domain.OpeningBalances.OpeningBalanceBatch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly>("AsOfDate")
+                        .HasColumnType("date")
+                        .HasColumnName("as_of_date");
+
+                    b.Property<string>("BatchNumber")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("character varying(48)")
+                        .HasColumnName("batch_number");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("category");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int>("DuplicateRows")
+                        .HasColumnType("integer")
+                        .HasColumnName("duplicate_rows");
+
+                    b.Property<string>("FileName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("file_name");
+
+                    b.Property<int>("InvalidRows")
+                        .HasColumnType("integer")
+                        .HasColumnName("invalid_rows");
+
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation_id");
+
+                    b.Property<string>("PayloadHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("payload_hash");
+
+                    b.Property<DateTimeOffset?>("PostedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("posted_at");
+
+                    b.Property<string>("PostedByDeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("posted_by_device_id");
+
+                    b.Property<Guid?>("PostedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("posted_by_user_id");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
+
+                    b.Property<string>("SourceFormat")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("source_format");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("SubmittedByDeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("submitted_by_device_id");
+
+                    b.Property<Guid>("SubmittedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("submitted_by_user_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal>("TotalAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("total_amount");
+
+                    b.Property<int>("TotalRows")
+                        .HasColumnType("integer")
+                        .HasColumnName("total_rows");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int>("ValidRows")
+                        .HasColumnType("integer")
+                        .HasColumnName("valid_rows");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PostedByUserId");
+
+                    b.HasIndex("SessionId");
+
+                    b.HasIndex("SubmittedByUserId");
+
+                    b.HasIndex("TenantId", "BatchNumber")
+                        .IsUnique()
+                        .HasDatabaseName("ux_opening_balance_batches_tenant_number");
+
+                    b.HasIndex("TenantId", "Category", "Status")
+                        .HasDatabaseName("ix_opening_balance_batches_tenant_category_status");
+
+                    b.HasIndex("TenantId", "SessionId", "Category", "PayloadHash")
+                        .IsUnique()
+                        .HasDatabaseName("ux_opening_balance_batches_active_payload")
+                        .HasFilter("status <> 'Discarded'");
+
+                    b.ToTable("opening_balance_batches", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_opening_balance_batches_category", "category IN ('Customers', 'Suppliers', 'Savings', 'Inventory', 'ShopCash', 'WorkerCash', 'Bank', 'Upi', 'CardClearing', 'PendingVerificationClearing')");
+
+                            t.HasCheckConstraint("ck_opening_balance_batches_counts", "total_rows >= 0 AND valid_rows >= 0 AND invalid_rows >= 0 AND duplicate_rows >= 0 AND total_amount >= 0");
+
+                            t.HasCheckConstraint("ck_opening_balance_batches_format", "source_format IN ('Manual', 'Csv', 'Xlsx')");
+
+                            t.HasCheckConstraint("ck_opening_balance_batches_status", "status IN ('Staged', 'Posted', 'Discarded')");
+                        });
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.OpeningBalances.OpeningBalanceJournalEntry", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("AccountCode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("account_code");
+
+                    b.Property<string>("AccountName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("account_name");
+
+                    b.Property<string>("AccountSide")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("account_side");
+
+                    b.Property<Guid>("BatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("batch_id");
+
+                    b.Property<Guid?>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("category");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<decimal>("Credit")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("credit");
+
+                    b.Property<decimal>("Debit")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("debit");
+
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("device_id");
+
+                    b.Property<Guid?>("EntityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("entity_id");
+
+                    b.Property<DateOnly>("EntryDate")
+                        .HasColumnType("date")
+                        .HasColumnName("entry_date");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation_id");
+
+                    b.Property<Guid>("RecordedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recorded_by_user_id");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
+
+                    b.Property<string>("SubLedgerRefId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("sub_ledger_ref_id");
+
+                    b.Property<string>("SubLedgerType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("sub_ledger_type");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BatchId");
+
+                    b.HasIndex("BranchId");
+
+                    b.HasIndex("RecordedByUserId");
+
+                    b.HasIndex("SessionId");
+
+                    b.HasIndex("TenantId", "BatchId")
+                        .HasDatabaseName("ix_opening_balance_journal_tenant_batch");
+
+                    b.HasIndex("TenantId", "SessionId", "Category", "Id")
+                        .HasDatabaseName("ix_opening_balance_journal_tenant_session_cat");
+
+                    b.ToTable("opening_balance_journal_entries", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_opening_balance_journal_category", "category IN ('Customers', 'Suppliers', 'Savings', 'Inventory', 'ShopCash', 'WorkerCash', 'Bank', 'Upi', 'CardClearing', 'PendingVerificationClearing')");
+
+                            t.HasCheckConstraint("ck_opening_balance_journal_debit_credit", "debit >= 0 AND credit >= 0 AND ((debit > 0 AND credit = 0) OR (credit > 0 AND debit = 0))");
+
+                            t.HasCheckConstraint("ck_opening_balance_journal_side", "account_side IN ('Asset', 'Liability', 'Equity')");
+                        });
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.OpeningBalances.OpeningBalanceMigrationSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly>("AsOfDate")
+                        .HasColumnType("date")
+                        .HasColumnName("as_of_date");
+
+                    b.Property<string>("ControlTotalsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("control_totals_json")
+                        .HasDefaultValueSql("'{}'::jsonb");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<string>("SignOffNotes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("sign_off_notes");
+
+                    b.Property<DateTimeOffset?>("SignedOffAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("signed_off_at");
+
+                    b.Property<string>("SignedOffByDeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("signed_off_by_device_id");
+
+                    b.Property<Guid?>("SignedOffByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("signed_off_by_user_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("SignedOffByUserId");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_opening_balance_sessions_tenant");
+
+                    b.ToTable("opening_balance_sessions", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_opening_balance_sessions_signoff", "status <> 'Completed' OR (signed_off_by_user_id IS NOT NULL AND signed_off_at IS NOT NULL AND signed_off_by_device_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_opening_balance_sessions_status", "status IN ('Draft', 'Completed')");
+                        });
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.OpeningBalances.OpeningBalanceStagedLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<Guid>("BatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("batch_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("EntityKey")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("entity_key");
+
+                    b.Property<string>("ExternalRef")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("external_ref");
+
+                    b.Property<bool>("IsDuplicate")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_duplicate");
+
+                    b.Property<bool>("IsValid")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_valid");
+
+                    b.Property<int>("LineNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("line_number");
+
+                    b.Property<string>("NormalizedDataJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("normalized_data_json")
+                        .HasDefaultValueSql("'{}'::jsonb");
+
+                    b.Property<string>("PostedRefId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("posted_ref_id");
+
+                    b.Property<string>("PostedRefType")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("posted_ref_type");
+
+                    b.Property<int?>("Quantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("quantity");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal?>("UnitCost")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("unit_cost");
+
+                    b.Property<string>("ValidationErrorsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("validation_errors_json")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BatchId");
+
+                    b.HasIndex("TenantId", "EntityKey")
+                        .HasDatabaseName("ix_opening_balance_staged_lines_entity_key")
+                        .HasFilter("entity_key IS NOT NULL");
+
+                    b.HasIndex("TenantId", "BatchId", "LineNumber")
+                        .IsUnique()
+                        .HasDatabaseName("ux_opening_balance_staged_lines_batch_line");
+
+                    b.ToTable("opening_balance_staged_lines", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_opening_balance_staged_lines_values", "line_number > 0 AND amount >= 0 AND (quantity IS NULL OR quantity >= 0) AND (unit_cost IS NULL OR unit_cost >= 0)");
+                        });
+                });
+
             modelBuilder.Entity("Muhaasib.Domain.Platform.AuditLogEntry", b =>
                 {
                     b.Property<long>("Id")
@@ -5580,11 +6047,11 @@ namespace Muhaasib.Infrastructure.Migrations
 
                             t.HasCheckConstraint("ck_customer_savings_ledger_debit_credit", "debit >= 0 AND credit >= 0 AND ((debit > 0 AND credit = 0) OR (credit > 0 AND debit = 0))");
 
-                            t.HasCheckConstraint("ck_customer_savings_ledger_direction", "(entry_type IN ('Deposit', 'RedemptionReversal', 'TransferIn', 'Bonus') AND credit > 0 AND debit = 0) OR (entry_type IN ('Redemption', 'Withdrawal', 'TransferOut', 'UdhaarSettlement') AND debit > 0 AND credit = 0)");
+                            t.HasCheckConstraint("ck_customer_savings_ledger_direction", "(entry_type IN ('Deposit', 'RedemptionReversal', 'TransferIn', 'Bonus', 'OpeningBalance') AND credit > 0 AND debit = 0) OR (entry_type IN ('Redemption', 'Withdrawal', 'TransferOut', 'UdhaarSettlement') AND debit > 0 AND credit = 0)");
 
-                            t.HasCheckConstraint("ck_customer_savings_ledger_entry_type", "entry_type IN ('Deposit', 'Redemption', 'RedemptionReversal', 'Withdrawal', 'TransferOut', 'TransferIn', 'UdhaarSettlement', 'Bonus')");
+                            t.HasCheckConstraint("ck_customer_savings_ledger_entry_type", "entry_type IN ('Deposit', 'Redemption', 'RedemptionReversal', 'Withdrawal', 'TransferOut', 'TransferIn', 'UdhaarSettlement', 'Bonus', 'OpeningBalance')");
 
-                            t.HasCheckConstraint("ck_customer_savings_ledger_mode_required", "(entry_type IN ('Deposit', 'Withdrawal') AND payment_mode IS NOT NULL) OR (entry_type = 'UdhaarSettlement' AND payment_mode IS NULL) OR (entry_type NOT IN ('Deposit', 'Withdrawal', 'UdhaarSettlement'))");
+                            t.HasCheckConstraint("ck_customer_savings_ledger_mode_required", "(entry_type IN ('Deposit', 'Withdrawal') AND payment_mode IS NOT NULL) OR (entry_type IN ('UdhaarSettlement', 'OpeningBalance') AND payment_mode IS NULL) OR (entry_type NOT IN ('Deposit', 'Withdrawal', 'UdhaarSettlement', 'OpeningBalance'))");
 
                             t.HasCheckConstraint("ck_customer_savings_ledger_payment_mode", "payment_mode IS NULL OR payment_mode IN ('Cash', 'UPI', 'BankTransfer', 'DebitCard', 'CreditCard', 'Cheque')");
 
@@ -6795,7 +7262,7 @@ namespace Muhaasib.Infrastructure.Migrations
 
                     b.ToTable("wasooli_worker_cash_ledger_entries", "public", t =>
                         {
-                            t.HasCheckConstraint("ck_worker_cash_ledger_entry_type", "entry_type IN ('CollectionDeclared', 'OwnerDirectEntryIn', 'DepositVerified', 'OwnerDirectDepositOut')");
+                            t.HasCheckConstraint("ck_worker_cash_ledger_entry_type", "entry_type IN ('CollectionDeclared', 'OwnerDirectEntryIn', 'DepositVerified', 'OwnerDirectDepositOut', 'OpeningBalance')");
 
                             t.HasCheckConstraint("ck_worker_cash_ledger_one_side", "(debit > 0 AND credit = 0) OR (credit > 0 AND debit = 0)");
                         });
@@ -7637,6 +8104,99 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
                         .WithMany()
                         .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.OpeningBalances.OpeningBalanceBatch", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("PostedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.OpeningBalances.OpeningBalanceMigrationSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("SubmittedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.OpeningBalances.OpeningBalanceJournalEntry", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.OpeningBalances.OpeningBalanceBatch", null)
+                        .WithMany()
+                        .HasForeignKey("BatchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("RecordedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.OpeningBalances.OpeningBalanceMigrationSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.OpeningBalances.OpeningBalanceMigrationSession", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("SignedOffByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.OpeningBalances.OpeningBalanceStagedLine", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.OpeningBalances.OpeningBalanceBatch", null)
+                        .WithMany()
+                        .HasForeignKey("BatchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

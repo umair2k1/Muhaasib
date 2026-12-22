@@ -16,10 +16,11 @@ public static class MovementType
     public const string StockCountAdjustment = "StockCountAdjustment";
     public const string DamagedAdjustment = "DamagedAdjustment";
     public const string GiftOut = "GiftOut";
+    public const string OpeningBalance = "OpeningBalance";
     public static readonly IReadOnlyList<string> All = new[]
     {
         Purchase, Sale, SaleVoid, SaleRefund, SaleRefundDamaged, SupplierReturn,
-        Adjustment, StockCountAdjustment, DamagedAdjustment, GiftOut,
+        Adjustment, StockCountAdjustment, DamagedAdjustment, GiftOut, OpeningBalance,
         TransferOut, TransferIn, TransferDamaged, TransferShortage
     };
 }

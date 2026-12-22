@@ -14,7 +14,7 @@ public class WorkerCashLedgerEntryConfiguration : IEntityTypeConfiguration<Worke
         {
             t.HasCheckConstraint(
                 "ck_worker_cash_ledger_entry_type",
-                "entry_type IN ('CollectionDeclared', 'OwnerDirectEntryIn', 'DepositVerified', 'OwnerDirectDepositOut')");
+                "entry_type IN ('CollectionDeclared', 'OwnerDirectEntryIn', 'DepositVerified', 'OwnerDirectDepositOut', 'OpeningBalance')");
             t.HasCheckConstraint(
                 "ck_worker_cash_ledger_one_side",
                 "(debit > 0 AND credit = 0) OR (credit > 0 AND debit = 0)");
