@@ -26,6 +26,27 @@ public class CreateApprovalRequestValidator : AbstractValidator<CreateApprovalRe
                 return op == ApprovalOperationTypes.BelowMspSale || op == ApprovalOperationTypes.ExcessDiscount;
             })
             .WithMessage("RequestedValue is required and must be non-negative for BelowMspSale and ExcessDiscount approvals.");
+        RuleFor(x => x.RequestedValue)
+            .NotNull()
+            .GreaterThan(0m)
+            .When(x =>
+            {
+                var op = x.OperationType?.Trim();
+                return op == ApprovalOperationTypes.ExpenseThreshold || op == ApprovalOperationTypes.SupplierPaymentThreshold;
+            })
+            .WithMessage("RequestedValue is required and must be greater than zero for ExpenseThreshold and SupplierPaymentThreshold approvals.");
+        RuleFor(x => x.EntityType)
+            .Must(et => string.Equals(et?.Trim(), "Expense", StringComparison.OrdinalIgnoreCase))
+            .When(x => string.Equals(x.OperationType?.Trim(), ApprovalOperationTypes.ExpenseThreshold, StringComparison.Ordinal))
+            .WithMessage("EntityType must be 'Expense' for ExpenseThreshold approval requests.");
+        RuleFor(x => x.EntityType)
+            .Must(et => string.Equals(et?.Trim(), "Supplier", StringComparison.OrdinalIgnoreCase))
+            .When(x => string.Equals(x.OperationType?.Trim(), ApprovalOperationTypes.SupplierPaymentThreshold, StringComparison.Ordinal))
+            .WithMessage("EntityType must be 'Supplier' for SupplierPaymentThreshold approval requests.");
+        RuleFor(x => x.EntityId)
+            .Must(id => string.IsNullOrWhiteSpace(id) || (Guid.TryParse(id.Trim(), out var parsed) && parsed != Guid.Empty))
+            .When(x => string.Equals(x.OperationType?.Trim(), ApprovalOperationTypes.SupplierPaymentThreshold, StringComparison.Ordinal))
+            .WithMessage("EntityId must be a valid non-empty supplier GUID when provided for SupplierPaymentThreshold approval requests.");
         RuleFor(x => x.BaselineValue)
             .Must(BeWithinNumeric18Scale2)
             .WithMessage("BaselineValue exceeds the supported numeric(18,2) range.");

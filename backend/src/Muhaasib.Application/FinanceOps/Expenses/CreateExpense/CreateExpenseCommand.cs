@@ -12,7 +12,8 @@ public record CreateExpenseCommand(
     string? Notes = null,
     string? PaymentMode = null,
     Guid? PaymentAccountId = null,
-    Guid? CategoryId = null) : IRequest<Guid>, IRequiresPermission, IIdempotentRequest
+    Guid? CategoryId = null,
+    Guid? ApprovalRequestId = null) : IRequest<Guid>, IRequiresPermission, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => "expenses:manage";
     public string? IdempotencyKey { get; init; }

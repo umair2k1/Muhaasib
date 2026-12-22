@@ -38,6 +38,12 @@ public class GetPurchasesHandler : IRequestHandler<GetPurchasesQuery, PagedResul
             query = query.Where(p => p.PurchaseDate <= request.ToDate.Value);
         }
 
+        if (!string.IsNullOrWhiteSpace(request.DocumentClassification))
+        {
+            var canonicalClassification = PurchaseDocumentClassification.NormalizeOrThrow(request.DocumentClassification);
+            query = query.Where(p => p.DocumentClassification == canonicalClassification);
+        }
+
         var totalCount = await query.CountAsync(ct);
 
         var page = request.Page < 1 ? 1 : request.Page;
@@ -76,7 +82,13 @@ public class GetPurchasesHandler : IRequestHandler<GetPurchasesQuery, PagedResul
                 p.AmountPaid,
                 p.OutstandingAmount,
                 p.PaymentMode,
-                p.PaymentAccountId))
+                p.PaymentAccountId,
+                p.DocumentClassification,
+                p.ReclassifiedByUserId,
+                p.ReclassifiedAt,
+                p.ReclassificationReason,
+                p.SupplierPaymentApprovalRequestId,
+                p.RowVersion))
             .ToListAsync(ct);
 
         return new PagedResult<PurchaseDto>(items, totalCount, page, pageSize);

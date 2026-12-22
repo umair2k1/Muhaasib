@@ -187,7 +187,8 @@ public class GetSupplierTransactionsHandler : IRequestHandler<GetSupplierTransac
                     entry.Debit,
                     entry.Credit,
                     matchedTxn.PaymentAccountId,
-                    entry.RefId));
+                    entry.RefId,
+                    matchedTxn.ApprovalRequestId));
             }
             else
             {

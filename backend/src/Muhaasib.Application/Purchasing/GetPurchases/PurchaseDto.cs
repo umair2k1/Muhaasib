@@ -28,4 +28,10 @@ public record PurchaseDto(
     decimal AmountPaid = 0m,
     decimal OutstandingAmount = 0m,
     string PaymentMode = "Credit",
-    Guid? PaymentAccountId = null);
+    Guid? PaymentAccountId = null,
+    string DocumentClassification = "UNBILLED",
+    Guid? ReclassifiedByUserId = null,
+    DateTimeOffset? ReclassifiedAt = null,
+    string? ReclassificationReason = null,
+    Guid? SupplierPaymentApprovalRequestId = null,
+    uint RowVersion = 0);

@@ -19,6 +19,7 @@ public class SupplierTransaction
     public DateTimeOffset CreatedAt { get; private set; }
     public string? DeviceId { get; private set; }
     public string? OperationId { get; private set; }
+    public Guid? ApprovalRequestId { get; private set; }
 
     private SupplierTransaction() { }
 
@@ -36,7 +37,8 @@ public class SupplierTransaction
         DateTimeOffset? createdAt = null,
         string? deviceId = null,
         string? operationId = null,
-        Guid? paymentAccountId = null)
+        Guid? paymentAccountId = null,
+        Guid? approvalRequestId = null)
     {
         if (amount <= 0)
             throw new DomainValidationException("invalid_amount", "Transaction amount must be positive.");
@@ -46,6 +48,9 @@ public class SupplierTransaction
 
         if (paymentAccountId == Guid.Empty)
             throw new DomainValidationException("invalid_payment_account_id", "Payment account ID cannot be empty.");
+
+        if (approvalRequestId == Guid.Empty)
+            throw new DomainValidationException("invalid_approval_record", "Approval request ID cannot be empty.");
 
         string? normalizedPaymentMode = null;
         if (type == SupplierTransactionType.Payment)
@@ -77,7 +82,8 @@ public class SupplierTransaction
             CreatedBy = createdBy,
             CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow(),
             DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
-            OperationId = Common.AttributionNormalizer.Normalize(operationId)
+            OperationId = Common.AttributionNormalizer.Normalize(operationId),
+            ApprovalRequestId = approvalRequestId
         };
     }
 
@@ -86,10 +92,13 @@ public class SupplierTransaction
         decimal amount, string? paymentMode, string? referenceNo, DateOnly txnDate,
         string? notes, Guid createdBy, DateTimeOffset createdAt,
         string? deviceId = null, string? operationId = null,
-        Guid? paymentAccountId = null)
+        Guid? paymentAccountId = null, Guid? approvalRequestId = null)
     {
         if (paymentAccountId == Guid.Empty)
             throw new DomainValidationException("invalid_payment_account_id", "Payment account ID cannot be empty.");
+
+        if (approvalRequestId == Guid.Empty)
+            throw new DomainValidationException("invalid_approval_record", "Approval request ID cannot be empty.");
 
         var normalizedPaymentMode = paymentMode is null ? null : SupplierPaymentMode.Normalize(paymentMode);
 
@@ -109,7 +118,8 @@ public class SupplierTransaction
             CreatedBy = createdBy,
             CreatedAt = createdAt,
             DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
-            OperationId = Common.AttributionNormalizer.Normalize(operationId)
+            OperationId = Common.AttributionNormalizer.Normalize(operationId),
+            ApprovalRequestId = approvalRequestId
         };
     }
 }

@@ -161,7 +161,9 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 p.Id, p.TenantId, p.BranchId, p.ProductId, p.Qty, p.PurchaseRate, p.SupplierId,
                 p.SupplierName, p.SupplierPhone, p.SupplierAddress, p.SellerName, p.SellerPhone,
                 p.SellerAddress, p.SupplierInvoiceNo, p.ImportBatchId, p.PurchaseDate, p.CreatedBy, p.CreatedAt,
-                p.DeviceId, p.OperationId, p.TotalAmount, p.AmountPaid, p.OutstandingAmount, p.PaymentMode, p.PaymentAccountId
+                p.DeviceId, p.OperationId, p.TotalAmount, p.AmountPaid, p.OutstandingAmount, p.PaymentMode, p.PaymentAccountId,
+                p.DocumentClassification, p.ReclassifiedByUserId, p.ReclassifiedAt, p.ReclassificationReason,
+                p.SupplierPaymentApprovalRequestId
             ))
             .ToArrayAsync(ct);
 
@@ -302,7 +304,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .Select(st => new BackupSupplierTransactionDto(
                 st.Id, st.TenantId, st.SupplierId, st.BranchId, st.Type, st.Amount,
                 st.PaymentMode, st.ReferenceNo, st.TxnDate, st.Notes, st.CreatedBy, st.CreatedAt,
-                st.DeviceId, st.OperationId, st.PaymentAccountId
+                st.DeviceId, st.OperationId, st.PaymentAccountId, st.ApprovalRequestId
             ))
             .ToArrayAsync(ct);
 
@@ -349,7 +351,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .Select(e => new BackupExpenseDto(
                 e.Id, e.TenantId, e.BranchId, e.Description, e.Amount, e.Category,
                 e.ExpenseDate, e.Notes, e.CreatedBy, e.CreatedAt, e.DeviceId, e.OperationId,
-                e.CategoryId, e.PaymentMode, e.PaymentAccountId
+                e.CategoryId, e.PaymentMode, e.PaymentAccountId, e.ApprovalRequestId
             ))
             .ToArrayAsync(ct);
 
@@ -379,6 +381,14 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 ar.RequesterUserId, ar.RequesterDeviceId, ar.RequestedAt, ar.RequestedValue, ar.BaselineValue,
                 ar.RequestReason, ar.MetadataJson, ar.Decision, ar.ApproverUserId, ar.ApproverDeviceId,
                 ar.DecidedAt, ar.DecisionComment
+            ))
+            .ToArrayAsync(ct);
+
+        var approvalThresholds = await _db.Set<ApprovalThreshold>().IgnoreQueryFilters()
+            .Where(t => t.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(t => new BackupApprovalThresholdDto(
+                t.Id, t.TenantId, t.OperationType, t.WorkerUserId, t.ThresholdAmount, t.UpdatedByUserId, t.UpdatedAt
             ))
             .ToArrayAsync(ct);
 
@@ -582,7 +592,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             customerPaymentAllocationReversals.Cast<object>().ToArray(),
             paymentReminders.Cast<object>().ToArray(),
             documentAttachments.Cast<object>().ToArray(),
-            expenseCategories.Cast<object>().ToArray()
+            expenseCategories.Cast<object>().ToArray(),
+            approvalThresholds.Cast<object>().ToArray()
         );
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions

@@ -8,5 +8,6 @@ public record GetPurchasesQuery(
     Guid? BranchId = null,
     DateOnly? FromDate = null,
     DateOnly? ToDate = null,
+    string? DocumentClassification = null,
     int Page = 1,
     int PageSize = 50) : IRequest<PagedResult<PurchaseDto>>, IReadOnlyRequest;

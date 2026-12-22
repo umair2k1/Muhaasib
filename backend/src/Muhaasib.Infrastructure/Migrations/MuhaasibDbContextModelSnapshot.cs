@@ -150,6 +150,65 @@ namespace Muhaasib.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Muhaasib.Domain.Approvals.ApprovalThreshold", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("OperationType")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("operation_type");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal>("ThresholdAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("threshold_amount");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("UpdatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by_user_id");
+
+                    b.Property<Guid?>("WorkerUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("worker_user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UpdatedByUserId");
+
+                    b.HasIndex("WorkerUserId");
+
+                    b.HasIndex("TenantId", "OperationType")
+                        .HasDatabaseName("ix_approval_thresholds_tenant_op");
+
+                    b.ToTable("approval_thresholds", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_approval_thresholds_amount", "threshold_amount >= 0");
+
+                            t.HasCheckConstraint("ck_approval_thresholds_operation_type", "operation_type IN ('ExpenseThreshold', 'SupplierPaymentThreshold')");
+                        });
+                });
+
             modelBuilder.Entity("Muhaasib.Domain.Catalog.CategoryAttribute", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1402,6 +1461,10 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("amount");
 
+                    b.Property<Guid?>("ApprovalRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approval_request_id");
+
                     b.Property<Guid?>("BranchId")
                         .HasColumnType("uuid")
                         .HasColumnName("branch_id");
@@ -1465,6 +1528,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnName("tenant_id");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ApprovalRequestId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_expenses_approval_request_id")
+                        .HasFilter("approval_request_id IS NOT NULL");
 
                     b.HasIndex("BranchId");
 
@@ -3245,6 +3313,14 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("character varying(128)")
                         .HasColumnName("device_id");
 
+                    b.Property<string>("DocumentClassification")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("UNBILLED")
+                        .HasColumnName("document_classification");
+
                     b.Property<decimal>("Freight")
                         .ValueGeneratedOnAdd()
                         .HasPrecision(18, 2)
@@ -3322,12 +3398,31 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("qty");
 
+                    b.Property<string>("ReclassificationReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reclassification_reason");
+
+                    b.Property<DateTimeOffset?>("ReclassifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reclassified_at");
+
+                    b.Property<Guid?>("ReclassifiedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reclassified_by_user_id");
+
                     b.Property<decimal>("RecognizedUnitCost")
                         .ValueGeneratedOnAdd()
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
                         .HasDefaultValue(0m)
                         .HasColumnName("recognized_unit_cost");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.Property<string>("SellerAddress")
                         .HasColumnType("text")
@@ -3356,6 +3451,10 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.Property<string>("SupplierName")
                         .HasColumnType("text")
                         .HasColumnName("supplier_name");
+
+                    b.Property<Guid?>("SupplierPaymentApprovalRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("supplier_payment_approval_request_id");
 
                     b.Property<string>("SupplierPhone")
                         .HasColumnType("text")
@@ -3387,14 +3486,26 @@ namespace Muhaasib.Infrastructure.Migrations
 
                     b.HasIndex("ProductVariantId");
 
+                    b.HasIndex("ReclassifiedByUserId");
+
+                    b.HasIndex("SupplierPaymentApprovalRequestId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_purchases_supplier_payment_approval_request_id")
+                        .HasFilter("supplier_payment_approval_request_id IS NOT NULL");
+
                     b.HasIndex("TenantId", "BranchId", "ProductId")
                         .HasDatabaseName("ix_purchases_tenant_branch_product");
 
                     b.HasIndex("TenantId", "BranchId", "PurchaseDate")
                         .HasDatabaseName("ix_purchases_tenant_branch_date");
 
+                    b.HasIndex("TenantId", "DocumentClassification", "PurchaseDate")
+                        .HasDatabaseName("ix_purchases_tenant_doc_class_date");
+
                     b.ToTable("purchases", "public", t =>
                         {
+                            t.HasCheckConstraint("ck_purchases_document_classification", "document_classification IN ('INVOICED', 'UNBILLED')");
+
                             t.HasCheckConstraint("ck_purchases_payment_amounts", "total_amount >= 0 AND amount_paid >= 0 AND outstanding_amount >= 0 AND amount_paid <= total_amount AND outstanding_amount = total_amount - amount_paid");
 
                             t.HasCheckConstraint("ck_purchases_payment_mode", "payment_mode IN ('Cash', 'UPI', 'BankTransfer', 'Cheque', 'Credit')");
@@ -4543,6 +4654,10 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("amount");
 
+                    b.Property<Guid?>("ApprovalRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approval_request_id");
+
                     b.Property<Guid?>("BranchId")
                         .HasColumnType("uuid")
                         .HasColumnName("branch_id");
@@ -4601,6 +4716,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnName("type");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ApprovalRequestId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_supplier_transactions_approval_request_id")
+                        .HasFilter("approval_request_id IS NOT NULL");
 
                     b.HasIndex("BranchId");
 
@@ -4885,6 +5005,26 @@ namespace Muhaasib.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Muhaasib.Domain.Approvals.ApprovalThreshold", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("WorkerUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("Muhaasib.Domain.Catalog.CategoryAttribute", b =>
                 {
                     b.HasOne("Muhaasib.Domain.Catalog.ProductCategory", null)
@@ -5114,6 +5254,11 @@ namespace Muhaasib.Infrastructure.Migrations
 
             modelBuilder.Entity("Muhaasib.Domain.FinanceOps.Expense", b =>
                 {
+                    b.HasOne("Muhaasib.Domain.Approvals.ApprovalRequest", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovalRequestId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
                         .WithMany()
                         .HasForeignKey("BranchId")
@@ -5456,6 +5601,16 @@ namespace Muhaasib.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("ProductVariantId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("ReclassifiedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Approvals.ApprovalRequest", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierPaymentApprovalRequestId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Muhaasib.Domain.Sales.CustomerPayment", b =>
@@ -5658,6 +5813,11 @@ namespace Muhaasib.Infrastructure.Migrations
 
             modelBuilder.Entity("Muhaasib.Domain.Suppliers.SupplierTransaction", b =>
                 {
+                    b.HasOne("Muhaasib.Domain.Approvals.ApprovalRequest", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovalRequestId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
                         .WithMany()
                         .HasForeignKey("BranchId")

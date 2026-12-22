@@ -2,10 +2,12 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using System.Data.Common;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Approvals;
 using Muhaasib.Application.Inventory;
 using Muhaasib.Application.Platform;
 using Muhaasib.Application.Suppliers;
 using Muhaasib.Application.Tenancy.LocationTypes;
+using Muhaasib.Domain.Approvals;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Purchasing;
@@ -65,6 +67,34 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
         var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext);
 
+        // Enforce owner-approval threshold on upfront supplier payments (requirements §9.3) before persisting
+        // the purchase, mutating stock/WAC, or posting supplier ledger entries.
+        ApprovedThresholdCheckResult? approvedPaymentCheck = null;
+        if (request.AmountPaid > 0m)
+        {
+            approvedPaymentCheck = await ApprovalThresholdHelper.EnsureThresholdSatisfiedAsync(
+                _db,
+                _scope,
+                ApprovalOperationTypes.SupplierPaymentThreshold,
+                request.AmountPaid,
+                branchId,
+                expectedEntityType: "Supplier",
+                expectedEntityId: request.SupplierId?.ToString(),
+                request.SupplierPaymentApprovalRequestId,
+                isAlreadyUsedAsync: async approvalId =>
+                    await _db.Set<SupplierTransaction>()
+                        .IgnoreQueryFilters()
+                        .AsNoTracking()
+                        .AnyAsync(t => t.TenantId == _scope.TenantId && t.ApprovalRequestId == approvalId, ct)
+                    || await _db.Set<Purchase>()
+                        .IgnoreQueryFilters()
+                        .AsNoTracking()
+                        .AnyAsync(p => p.TenantId == _scope.TenantId && p.SupplierPaymentApprovalRequestId == approvalId, ct),
+                requiredErrorCode: "supplier_payment_approval_required",
+                alreadyUsedErrorCode: "supplier_payment_approval_already_used",
+                ct);
+        }
+
         var now = _clock.UtcNow;
         var purchase = Purchase.Create(_scope.TenantId, branchId, request.ProductId, request.Qty,
             request.PurchaseRate, request.SupplierId, request.SupplierName, request.SupplierPhone,
@@ -77,11 +107,19 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
             otherAdjustments: request.OtherAdjustments,
             amountPaid: request.AmountPaid,
             paymentMode: request.PaymentMode,
-            paymentAccountId: request.PaymentAccountId);
+            paymentAccountId: request.PaymentAccountId,
+            documentClassification: request.DocumentClassification,
+            supplierPaymentApprovalRequestId: approvedPaymentCheck?.Approval.Id);
         await _db.Set<Purchase>().AddAsync(purchase, ct);
         try
         {
             await _db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ApprovalThresholdHelper.IsUniqueViolationFor(ex, "ux_purchases_supplier_payment_approval_request_id"))
+        {
+            throw new DomainValidationException(
+                "supplier_payment_approval_already_used",
+                "This SupplierPaymentThreshold approval request has already been used.");
         }
         catch (DbUpdateException ex) when (IsForeignKeyViolation(ex))
         {
@@ -167,7 +205,8 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
                     createdAt: now,
                     deviceId: deviceId,
                     operationId: operationId,
-                    paymentAccountId: purchase.PaymentAccountId);
+                    paymentAccountId: purchase.PaymentAccountId,
+                    approvalRequestId: approvedPaymentCheck?.Approval.Id);
 
                 await _db.Set<SupplierTransaction>().AddAsync(paymentTxn, ct);
                 await _supplierLedger.RecordPaymentAsync(
@@ -194,13 +233,32 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
                 purchase.OutstandingAmount,
                 purchase.PaymentMode,
                 purchase.PaymentAccountId,
+                purchase.DocumentClassification,
+                purchase.SupplierPaymentApprovalRequestId,
                 recalculation.NewAvgCost,
                 ImeiCount = request.Imeis?.Count ?? 0
             }, ct);
 
+        if (approvedPaymentCheck is not null)
+        {
+            await _audit.WriteAsync(
+                branchId: branchId,
+                action: "supplier_payment.threshold_approval_used",
+                entityType: "Purchase",
+                entityId: purchase.Id.ToString(),
+                changes: ApprovalThresholdHelper.BuildApprovalAuditPayload("Purchase", purchase.Id, purchase.AmountPaid, approvedPaymentCheck),
+                ct: ct);
+        }
+
         try
         {
             await _db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ApprovalThresholdHelper.IsUniqueViolationFor(ex, "ux_supplier_transactions_approval_request_id"))
+        {
+            throw new DomainValidationException(
+                "supplier_payment_approval_already_used",
+                "This SupplierPaymentThreshold approval request has already been used.");
         }
         catch (DbUpdateException ex) when (IsImeiUniqueViolation(ex))
         {
@@ -226,7 +284,9 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
             purchase.AmountPaid,
             purchase.OutstandingAmount,
             purchase.PaymentMode,
-            purchase.PaymentAccountId);
+            purchase.PaymentAccountId,
+            purchase.DocumentClassification,
+            purchase.SupplierPaymentApprovalRequestId);
     }
 
     private static bool IsImeiUniqueViolation(DbUpdateException ex)

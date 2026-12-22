@@ -12,4 +12,5 @@ public record ExpenseDto(
     DateTimeOffset CreatedAt,
     Guid? CategoryId = null,
     string PaymentMode = "Cash",
-    Guid? PaymentAccountId = null);
+    Guid? PaymentAccountId = null,
+    Guid? ApprovalRequestId = null);
