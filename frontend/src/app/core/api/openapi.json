@@ -12500,6 +12500,10 @@
           "expectedClosingCash": {
             "type": "number",
             "format": "decimal"
+          },
+          "cashLiabilityRepaymentsOut": {
+            "type": "number",
+            "format": "decimal"
           }
         }
       },
