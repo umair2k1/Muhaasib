@@ -59,7 +59,8 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
             request.Notes,
             _scope.UserId,
             deviceId: deviceId,
-            operationId: operationId);
+            operationId: operationId,
+            paymentAccountId: request.PaymentAccountId);
 
         await _db.Set<SupplierTransaction>().AddAsync(transaction, ct);
 
@@ -71,7 +72,7 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
                     request.Amount,
                     _branchContext.CurrentBranchId,
                     txnDate,
-                    request.ReferenceNo ?? transaction.Id.ToString(),
+                    transaction.Id.ToString(),
                     ct);
                 break;
             case SupplierTransactionType.Payment:
@@ -80,7 +81,7 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
                     request.Amount,
                     _branchContext.CurrentBranchId,
                     txnDate,
-                    request.ReferenceNo ?? transaction.Id.ToString(),
+                    transaction.Id.ToString(),
                     ct);
                 break;
             case SupplierTransactionType.OpeningBalance:

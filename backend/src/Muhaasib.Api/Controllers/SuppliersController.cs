@@ -62,7 +62,8 @@ public class SuppliersController : ControllerBase
             body.PaymentMode,
             body.ReferenceNo,
             body.TxnDate,
-            body.Notes)
+            body.Notes,
+            body.PaymentAccountId)
         {
             IdempotencyKey = idempotencyKey
         }, ct);
@@ -109,4 +110,5 @@ public record RecordSupplierTransactionBody(
     string? PaymentMode = null,
     string? ReferenceNo = null,
     DateOnly TxnDate = default,
-    string? Notes = null);
+    string? Notes = null,
+    Guid? PaymentAccountId = null);

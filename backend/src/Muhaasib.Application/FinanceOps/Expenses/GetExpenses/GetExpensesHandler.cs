@@ -69,7 +69,10 @@ public class GetExpensesHandler : IRequestHandler<GetExpensesQuery, PagedResult<
                 e.ExpenseDate,
                 e.Notes,
                 e.CreatedBy,
-                e.CreatedAt))
+                e.CreatedAt,
+                e.CategoryId,
+                e.PaymentMode,
+                e.PaymentAccountId))
             .ToListAsync(ct);
 
         return new PagedResult<ExpenseDto>(items, totalCount, page, pageSize);

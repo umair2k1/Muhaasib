@@ -11,6 +11,7 @@ public class SupplierTransaction
     public string Type { get; private set; } = default!;
     public decimal Amount { get; private set; }
     public string? PaymentMode { get; private set; }
+    public Guid? PaymentAccountId { get; private set; }
     public string? ReferenceNo { get; private set; }
     public DateOnly TxnDate { get; private set; }
     public string? Notes { get; private set; }
@@ -34,7 +35,8 @@ public class SupplierTransaction
         Guid createdBy,
         DateTimeOffset? createdAt = null,
         string? deviceId = null,
-        string? operationId = null)
+        string? operationId = null,
+        Guid? paymentAccountId = null)
     {
         if (amount <= 0)
             throw new DomainValidationException("invalid_amount", "Transaction amount must be positive.");
@@ -42,14 +44,21 @@ public class SupplierTransaction
         if (!SupplierTransactionType.IsValid(type))
             throw new DomainValidationException("invalid_transaction_type", $"Unknown transaction type '{type}'.");
 
+        if (paymentAccountId == Guid.Empty)
+            throw new DomainValidationException("invalid_payment_account_id", "Payment account ID cannot be empty.");
+
+        string? normalizedPaymentMode = null;
         if (type == SupplierTransactionType.Payment)
         {
             if (string.IsNullOrWhiteSpace(paymentMode) || !SupplierPaymentMode.IsValid(paymentMode))
                 throw new DomainValidationException("invalid_payment_mode", "Payment mode is required and must be valid for Payment transactions.");
+            normalizedPaymentMode = SupplierPaymentMode.Normalize(paymentMode);
         }
-        else if (paymentMode != null && !SupplierPaymentMode.IsValid(paymentMode))
+        else if (paymentMode != null)
         {
-            throw new DomainValidationException("invalid_payment_mode", $"Unknown payment mode '{paymentMode}'.");
+            if (!SupplierPaymentMode.IsValid(paymentMode))
+                throw new DomainValidationException("invalid_payment_mode", $"Unknown payment mode '{paymentMode}'.");
+            normalizedPaymentMode = SupplierPaymentMode.Normalize(paymentMode);
         }
 
         return new SupplierTransaction
@@ -60,7 +69,8 @@ public class SupplierTransaction
             BranchId = branchId,
             Type = type,
             Amount = amount,
-            PaymentMode = paymentMode,
+            PaymentMode = normalizedPaymentMode,
+            PaymentAccountId = paymentAccountId,
             ReferenceNo = referenceNo,
             TxnDate = txnDate,
             Notes = notes,
@@ -75,8 +85,14 @@ public class SupplierTransaction
         Guid id, Guid tenantId, Guid supplierId, Guid? branchId, string type,
         decimal amount, string? paymentMode, string? referenceNo, DateOnly txnDate,
         string? notes, Guid createdBy, DateTimeOffset createdAt,
-        string? deviceId = null, string? operationId = null)
+        string? deviceId = null, string? operationId = null,
+        Guid? paymentAccountId = null)
     {
+        if (paymentAccountId == Guid.Empty)
+            throw new DomainValidationException("invalid_payment_account_id", "Payment account ID cannot be empty.");
+
+        var normalizedPaymentMode = paymentMode is null ? null : SupplierPaymentMode.Normalize(paymentMode);
+
         return new SupplierTransaction
         {
             Id = id,
@@ -85,7 +101,8 @@ public class SupplierTransaction
             BranchId = branchId,
             Type = type,
             Amount = amount,
-            PaymentMode = paymentMode,
+            PaymentMode = normalizedPaymentMode,
+            PaymentAccountId = paymentAccountId,
             ReferenceNo = referenceNo,
             TxnDate = txnDate,
             Notes = notes,

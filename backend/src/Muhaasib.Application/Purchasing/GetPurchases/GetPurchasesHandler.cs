@@ -71,7 +71,12 @@ public class GetPurchasesHandler : IRequestHandler<GetPurchasesQuery, PagedResul
                 p.NonCreditableTax,
                 p.OtherAdjustments,
                 p.TotalLandedCost,
-                p.RecognizedUnitCost))
+                p.RecognizedUnitCost,
+                p.TotalAmount,
+                p.AmountPaid,
+                p.OutstandingAmount,
+                p.PaymentMode,
+                p.PaymentAccountId))
             .ToListAsync(ct);
 
         return new PagedResult<PurchaseDto>(items, totalCount, page, pageSize);

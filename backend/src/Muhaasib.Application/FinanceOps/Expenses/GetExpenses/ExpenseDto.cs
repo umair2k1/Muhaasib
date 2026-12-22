@@ -9,4 +9,7 @@ public record ExpenseDto(
     DateOnly ExpenseDate,
     string? Notes,
     Guid CreatedBy,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    Guid? CategoryId = null,
+    string PaymentMode = "Cash",
+    Guid? PaymentAccountId = null);

@@ -10,7 +10,15 @@ public class PurchaseConfiguration : IEntityTypeConfiguration<Purchase>
 {
     public void Configure(EntityTypeBuilder<Purchase> builder)
     {
-        builder.ToTable("purchases");
+        builder.ToTable("purchases", t =>
+        {
+            t.HasCheckConstraint("ck_purchases_payment_amounts",
+                "total_amount >= 0 AND amount_paid >= 0 AND outstanding_amount >= 0 AND amount_paid <= total_amount AND outstanding_amount = total_amount - amount_paid");
+            t.HasCheckConstraint("ck_purchases_payment_mode",
+                "payment_mode IN ('Cash', 'UPI', 'BankTransfer', 'Cheque', 'Credit')");
+            t.HasCheckConstraint("ck_purchases_payment_mode_consistency",
+                "(amount_paid = 0 AND payment_mode = 'Credit') OR (amount_paid > 0 AND payment_mode <> 'Credit')");
+        });
 
         builder.HasKey(x => x.Id);
 
@@ -76,6 +84,33 @@ public class PurchaseConfiguration : IEntityTypeConfiguration<Purchase>
             .HasPrecision(18, 2)
             .HasDefaultValue(0m)
             .IsRequired();
+
+        builder.Property(x => x.TotalAmount)
+            .HasColumnName("total_amount")
+            .HasPrecision(18, 2)
+            .HasDefaultValue(0m)
+            .IsRequired();
+
+        builder.Property(x => x.AmountPaid)
+            .HasColumnName("amount_paid")
+            .HasPrecision(18, 2)
+            .HasDefaultValue(0m)
+            .IsRequired();
+
+        builder.Property(x => x.OutstandingAmount)
+            .HasColumnName("outstanding_amount")
+            .HasPrecision(18, 2)
+            .HasDefaultValue(0m)
+            .IsRequired();
+
+        builder.Property(x => x.PaymentMode)
+            .HasColumnName("payment_mode")
+            .HasMaxLength(32)
+            .HasDefaultValue(Muhaasib.Domain.Suppliers.SupplierPaymentMode.Credit)
+            .IsRequired();
+
+        builder.Property(x => x.PaymentAccountId)
+            .HasColumnName("payment_account_id");
 
         builder.Property(x => x.SupplierId)
             .HasColumnName("supplier_id");

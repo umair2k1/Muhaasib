@@ -355,6 +355,15 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         var supplierLedgerDtos = DeserializeTable<BackupSupplierLedgerEntryDto>(request.Backup.SupplierLedgerEntries);
         var supplierReturnDtos = DeserializeTable<BackupSupplierReturnDto>(request.Backup.SupplierReturns);
         var supplierReturnItemDtos = DeserializeTable<BackupSupplierReturnItemDto>(request.Backup.SupplierReturnItems);
+        if (!TryDeserializeTable<BackupExpenseCategoryDto>(
+            request.Backup.ExpenseCategories,
+            out var expenseCategoryDtos,
+            out var expenseCategoryParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Expense category rows"))
+        {
+            return new ImportResultDto(false, new(), expenseCategoryParseError);
+        }
         var expenseDtos = DeserializeTable<BackupExpenseDto>(request.Backup.Expenses);
         var liabilityDtos = DeserializeTable<BackupLiabilityDto>(request.Backup.Liabilities);
         var liabilityPaymentDtos = DeserializeTable<BackupLiabilityPaymentDto>(request.Backup.LiabilityPayments);
@@ -395,6 +404,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             || HasForeignTenant(supplierLedgerDtos, x => x.TenantId)
             || HasForeignTenant(supplierReturnDtos, x => x.TenantId)
             || HasForeignTenant(supplierReturnItemDtos, x => x.TenantId)
+            || HasForeignTenant(expenseCategoryDtos, x => x.TenantId)
             || HasForeignTenant(expenseDtos, x => x.TenantId)
             || HasForeignTenant(liabilityDtos, x => x.TenantId)
             || HasForeignTenant(liabilityPaymentDtos, x => x.TenantId)
@@ -781,6 +791,14 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             || idempotencyKeyDtos.Any(ik => !importedUserIds.Contains(ik.UserId)))
         {
             return new ImportResultDto(false, new(), "cross_tenant_restore_not_allowed: Backup references entities outside the restored tenant.");
+        }
+
+        var importedExpenseCategoryIds = expenseCategoryDtos.Select(ec => ec.Id).ToHashSet();
+        if (expenseDtos.Any(e => e.CategoryId.HasValue
+                && request.Backup.ExpenseCategories is not null
+                && !importedExpenseCategoryIds.Contains(e.CategoryId.Value)))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Expense references a category outside the restored tenant.");
         }
 
         if (orderedDocumentAttachments.Any(d => d.OwnerType switch
@@ -1211,7 +1229,9 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 p.Id, p.TenantId, p.BranchId, p.ProductId, p.Qty, p.PurchaseRate, p.SupplierId,
                 p.SupplierName, p.SupplierPhone, p.SupplierAddress, p.SellerName, p.SellerPhone,
                 p.SellerAddress, p.SupplierInvoiceNo, p.ImportBatchId, p.PurchaseDate, p.CreatedBy, p.CreatedAt,
-                p.DeviceId, p.OperationId
+                p.DeviceId, p.OperationId,
+                totalAmount: p.TotalAmount, amountPaid: p.AmountPaid, outstandingAmount: p.OutstandingAmount,
+                paymentMode: p.PaymentMode, paymentAccountId: p.PaymentAccountId
             )).ToList();
             await _db.Set<Purchase>().AddRangeAsync(purchaseEntities, ct);
             counts["purchases"] = purchaseEntities.Count;
@@ -1463,7 +1483,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             var supplierTxnEntities = supplierTxnDtos.Select(st => SupplierTransaction.Rehydrate(
                 st.Id, st.TenantId, st.SupplierId, st.BranchId, st.Type, st.Amount,
                 st.PaymentMode, st.ReferenceNo, st.TxnDate, st.Notes, st.CreatedBy, st.CreatedAt,
-                st.DeviceId, st.OperationId
+                st.DeviceId, st.OperationId, st.PaymentAccountId
             )).ToList();
             await _db.Set<SupplierTransaction>().AddRangeAsync(supplierTxnEntities, ct);
             counts["supplier_transactions"] = supplierTxnEntities.Count;
@@ -1504,13 +1524,82 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             counts["supplier_return_items"] = supplierReturnItemEntities.Count;
         }
 
+        // ExpenseCategories (must precede Expenses because expenses.category_id references expense_categories.id).
+        // Legacy backups omitting ExpenseCategories seed defaults and backfill any distinct expense category names.
+        var expenseCategoryIdByName = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+        var restoredExpenseCategoryIds = new HashSet<Guid>();
+        if (request.Backup.ExpenseCategories is null)
+        {
+            var now = _clock?.UtcNow ?? request.Backup.ExportedAt;
+            var toSeed = new List<ExpenseCategory>();
+            var namesSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var defName in ExpenseCategory.Suggested)
+            {
+                if (namesSeen.Add(defName))
+                {
+                    var cat = ExpenseCategory.Create(tenantId, defName, now);
+                    toSeed.Add(cat);
+                    expenseCategoryIdByName[cat.Name] = cat.Id;
+                    restoredExpenseCategoryIds.Add(cat.Id);
+                }
+            }
+
+            foreach (var exp in expenseDtos)
+            {
+                var safeName = NormalizeLegacyExpenseCategoryName(exp.Category);
+                if (safeName is null || !namesSeen.Add(safeName))
+                    continue;
+
+                var cat = ExpenseCategory.Create(tenantId, safeName, now);
+                toSeed.Add(cat);
+                expenseCategoryIdByName[cat.Name] = cat.Id;
+                restoredExpenseCategoryIds.Add(cat.Id);
+            }
+
+            if (toSeed.Count > 0)
+            {
+                await _db.Set<ExpenseCategory>().AddRangeAsync(toSeed, ct);
+                counts["expense_categories"] = toSeed.Count;
+            }
+        }
+        else if (expenseCategoryDtos.Count > 0)
+        {
+            var expenseCategoryEntities = expenseCategoryDtos.Select(ec => ExpenseCategory.Rehydrate(
+                ec.Id, ec.TenantId, ec.Name, ec.IsActive, ec.CreatedAt, ec.UpdatedAt
+            )).ToList();
+            await _db.Set<ExpenseCategory>().AddRangeAsync(expenseCategoryEntities, ct);
+            foreach (var cat in expenseCategoryEntities)
+            {
+                expenseCategoryIdByName[cat.Name] = cat.Id;
+                restoredExpenseCategoryIds.Add(cat.Id);
+            }
+            counts["expense_categories"] = expenseCategoryEntities.Count;
+        }
+
         // Expenses
         if (expenseDtos.Count > 0)
         {
-            var expenseEntities = expenseDtos.Select(e => Expense.Rehydrate(
-                e.Id, e.TenantId, e.BranchId, e.Description, e.Amount, e.Category,
-                e.ExpenseDate, e.Notes, e.CreatedBy, e.CreatedAt, e.DeviceId, e.OperationId
-            )).ToList();
+            var expenseEntities = expenseDtos.Select(e =>
+            {
+                Guid? resolvedCategoryId = e.CategoryId.HasValue && restoredExpenseCategoryIds.Contains(e.CategoryId.Value)
+                    ? e.CategoryId.Value
+                    : null;
+                if (resolvedCategoryId is null)
+                {
+                    var normalizedKey = NormalizeLegacyExpenseCategoryName(e.Category);
+                    if (normalizedKey is not null && expenseCategoryIdByName.TryGetValue(normalizedKey, out var mappedId))
+                    {
+                        resolvedCategoryId = mappedId;
+                    }
+                }
+
+                var categoryName = e.Category ?? string.Empty;
+                return Expense.Rehydrate(
+                    e.Id, e.TenantId, e.BranchId, e.Description, e.Amount, categoryName,
+                    e.ExpenseDate, e.Notes, e.CreatedBy, e.CreatedAt, e.DeviceId, e.OperationId,
+                    resolvedCategoryId, e.PaymentMode, e.PaymentAccountId);
+            }).ToList();
             await _db.Set<Expense>().AddRangeAsync(expenseEntities, ct);
             counts["expenses"] = expenseEntities.Count;
         }
@@ -1931,5 +2020,55 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             }
         }
         return false;
+    }
+
+    private static string? NormalizeLegacyExpenseCategoryName(string? rawName)
+    {
+        if (string.IsNullOrWhiteSpace(rawName))
+            return null;
+
+        var cleaned = new System.Text.StringBuilder(Math.Min(rawName.Length, ExpenseCategory.MaxNameLength));
+        var started = false;
+
+        foreach (var ch in rawName)
+        {
+            if (char.IsControl(ch))
+                continue;
+
+            if (!started)
+            {
+                if (char.IsWhiteSpace(ch))
+                    continue;
+                started = true;
+            }
+
+            if (char.IsHighSurrogate(ch))
+            {
+                if (cleaned.Length + 2 > ExpenseCategory.MaxNameLength)
+                    break;
+                cleaned.Append(ch);
+                continue;
+            }
+
+            if (char.IsLowSurrogate(ch))
+            {
+                if (cleaned.Length == 0 || !char.IsHighSurrogate(cleaned[^1]))
+                    continue;
+                cleaned.Append(ch);
+                continue;
+            }
+
+            if (cleaned.Length + 1 > ExpenseCategory.MaxNameLength)
+                break;
+
+            cleaned.Append(ch);
+        }
+
+        // Guard against a trailing dangling high surrogate and trim trailing whitespace after truncation.
+        if (cleaned.Length > 0 && char.IsHighSurrogate(cleaned[^1]))
+            cleaned.Length--;
+
+        var result = cleaned.ToString().Trim();
+        return result.Length == 0 ? null : result;
     }
 }

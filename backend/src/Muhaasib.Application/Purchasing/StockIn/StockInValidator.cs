@@ -1,4 +1,8 @@
 using FluentValidation;
+using Muhaasib.Domain.Common;
+using Muhaasib.Domain.Exceptions;
+using Muhaasib.Domain.Inventory;
+using Muhaasib.Domain.Suppliers;
 
 namespace Muhaasib.Application.Purchasing.StockIn;
 
@@ -25,8 +29,45 @@ public class StockInValidator : AbstractValidator<StockInCommand>
             .GreaterThanOrEqualTo(0).WithMessage("Non-creditable tax cannot be negative.");
 
         RuleFor(x => x)
-            .Must(x => (x.Qty * x.PurchaseRate + x.Freight - x.PurchaseDiscount + x.NonCreditableTax + x.OtherAdjustments) >= 0m)
-            .WithMessage("Total landed purchase cost cannot be negative.");
+            .Must(x => TryComputeAllocatedTotal(x, out _))
+            .WithErrorCode("invalid_landed_cost")
+            .WithMessage("Total landed purchase cost cannot be negative.")
+            .When(x => x.Qty > 0 && x.PurchaseRate >= 0m && x.Freight >= 0m && x.PurchaseDiscount >= 0m && x.NonCreditableTax >= 0m);
+
+        RuleFor(x => x.AmountPaid)
+            .GreaterThanOrEqualTo(0m)
+            .WithErrorCode("invalid_payment_amount")
+            .WithMessage("Amount paid cannot be negative.");
+
+        RuleFor(x => x)
+            .Must(x => !TryComputeAllocatedTotal(x, out var total) || Money.Round2(x.AmountPaid) <= total)
+            .WithErrorCode("payment_exceeds_total")
+            .WithMessage("Amount paid cannot exceed total purchase amount.");
+
+        RuleFor(x => x.PaymentAccountId)
+            .Must(id => !id.HasValue || id.Value != Guid.Empty)
+            .WithErrorCode("invalid_payment_account_id")
+            .WithMessage("Payment account ID cannot be empty.");
+
+        RuleFor(x => x)
+            .Must(x =>
+            {
+                var paid = Money.Round2(x.AmountPaid);
+                if (paid > 0m)
+                {
+                    if (string.IsNullOrWhiteSpace(x.PaymentMode) || !SupplierPaymentMode.IsValid(x.PaymentMode))
+                        return false;
+                    return !string.Equals(SupplierPaymentMode.Normalize(x.PaymentMode), SupplierPaymentMode.Credit, StringComparison.Ordinal);
+                }
+
+                if (string.IsNullOrWhiteSpace(x.PaymentMode))
+                    return true;
+
+                return SupplierPaymentMode.IsValid(x.PaymentMode)
+                    && string.Equals(SupplierPaymentMode.Normalize(x.PaymentMode), SupplierPaymentMode.Credit, StringComparison.Ordinal);
+            })
+            .WithErrorCode("invalid_payment_mode")
+            .WithMessage("Payment mode must be a valid non-Credit mode when amount paid > 0, and Credit (or omitted) when amount paid = 0.");
 
         When(x => x.Imeis != null && x.Imeis.Count > 0, () =>
         {
@@ -41,5 +82,25 @@ public class StockInValidator : AbstractValidator<StockInCommand>
                 .Must(imeis => imeis == null || imeis.Distinct(StringComparer.OrdinalIgnoreCase).Count() == imeis.Count)
                 .WithMessage("Duplicate IMEI submitted in the same request.");
         });
+    }
+
+    private static bool TryComputeAllocatedTotal(StockInCommand cmd, out decimal totalLandedCost)
+    {
+        try
+        {
+            var allocation = new LandedCostBreakdown(
+                    cmd.Freight,
+                    cmd.PurchaseDiscount,
+                    cmd.NonCreditableTax,
+                    cmd.OtherAdjustments)
+                .Allocate(cmd.Qty, cmd.PurchaseRate);
+            totalLandedCost = allocation.TotalLandedCost;
+            return true;
+        }
+        catch (DomainValidationException)
+        {
+            totalLandedCost = 0m;
+            return false;
+        }
     }
 }

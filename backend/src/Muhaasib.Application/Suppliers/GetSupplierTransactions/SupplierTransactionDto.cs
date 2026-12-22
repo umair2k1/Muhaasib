@@ -11,4 +11,8 @@ public record SupplierTransactionDto(
     DateOnly TxnDate,
     string? Notes,
     Guid CreatedBy,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    decimal Debit = 0m,
+    decimal Credit = 0m,
+    Guid? PaymentAccountId = null,
+    string? RefId = null);

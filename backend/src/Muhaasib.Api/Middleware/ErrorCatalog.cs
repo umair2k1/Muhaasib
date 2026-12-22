@@ -216,6 +216,13 @@ public static class ErrorCatalog
         ["attachment_integrity_failed"] = HttpStatusCode.UnprocessableEntity,
         ["attachment_storage_missing"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_attachment_record"] = HttpStatusCode.UnprocessableEntity,
+        ["expense_category_not_found"] = HttpStatusCode.NotFound,
+        ["expense_category_name_taken"] = HttpStatusCode.Conflict,
+        ["expense_category_inactive"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_expense_category"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_payment_account_id"] = HttpStatusCode.UnprocessableEntity,
+        ["payment_exceeds_total"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_outstanding_amount"] = HttpStatusCode.UnprocessableEntity,
     };
 
     public static HttpStatusCode StatusFor(string code)

@@ -23,4 +23,9 @@ public record PurchaseDto(
     decimal NonCreditableTax = 0m,
     decimal OtherAdjustments = 0m,
     decimal TotalLandedCost = 0m,
-    decimal RecognizedUnitCost = 0m);
+    decimal RecognizedUnitCost = 0m,
+    decimal TotalAmount = 0m,
+    decimal AmountPaid = 0m,
+    decimal OutstandingAmount = 0m,
+    string PaymentMode = "Credit",
+    Guid? PaymentAccountId = null);

@@ -12,6 +12,7 @@ public class ExpenseConfiguration : IEntityTypeConfiguration<Expense>
         builder.ToTable("expenses", t =>
         {
             t.HasCheckConstraint("CK_expenses_amount", "amount > 0");
+            t.HasCheckConstraint("ck_expenses_payment_mode", "payment_mode IN ('Cash', 'UPI', 'BankTransfer', 'Cheque')");
         });
 
         builder.HasKey(e => e.Id);
@@ -38,6 +39,18 @@ public class ExpenseConfiguration : IEntityTypeConfiguration<Expense>
         builder.Property(e => e.Category)
             .HasColumnName("category")
             .IsRequired();
+
+        builder.Property(e => e.CategoryId)
+            .HasColumnName("category_id");
+
+        builder.Property(e => e.PaymentMode)
+            .HasColumnName("payment_mode")
+            .HasMaxLength(32)
+            .HasDefaultValue(ExpensePaymentMode.Cash)
+            .IsRequired();
+
+        builder.Property(e => e.PaymentAccountId)
+            .HasColumnName("payment_account_id");
 
         builder.Property(e => e.ExpenseDate)
             .HasColumnName("expense_date")
@@ -69,6 +82,11 @@ public class ExpenseConfiguration : IEntityTypeConfiguration<Expense>
         builder.HasOne<Branch>()
             .WithMany()
             .HasForeignKey(e => e.BranchId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<ExpenseCategory>()
+            .WithMany()
+            .HasForeignKey(e => e.CategoryId)
             .OnDelete(DeleteBehavior.Restrict);
     }
 }

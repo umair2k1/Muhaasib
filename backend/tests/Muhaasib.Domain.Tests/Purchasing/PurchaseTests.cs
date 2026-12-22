@@ -1,5 +1,6 @@
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Purchasing;
+using Muhaasib.Domain.Suppliers;
 
 namespace Muhaasib.Domain.Tests.Purchasing;
 
@@ -32,12 +33,96 @@ public class PurchaseTests
         Assert.Equal(ProductId, purchase.ProductId);
         Assert.Equal(10, purchase.Qty);
         Assert.Equal(1500m, purchase.PurchaseRate);
+        Assert.Equal(15000m, purchase.TotalAmount);
+        Assert.Equal(0m, purchase.AmountPaid);
+        Assert.Equal(15000m, purchase.OutstandingAmount);
+        Assert.Equal(SupplierPaymentMode.Credit, purchase.PaymentMode);
+        Assert.Null(purchase.PaymentAccountId);
         Assert.Equal(PurchaseDate, purchase.PurchaseDate);
         Assert.Equal(CreatedBy, purchase.CreatedBy);
         Assert.Null(purchase.SupplierId);
         Assert.Null(purchase.SupplierName);
         Assert.Null(purchase.SupplierInvoiceNo);
         Assert.Null(purchase.SellerName);
+    }
+
+    [Fact]
+    public void Create_PartiallyPaidWithLandedCosts_ComputesTotalsAndNormalizesMode()
+    {
+        var accountId = Guid.NewGuid();
+        var purchase = Purchase.Create(
+            TenantId, BranchId, ProductId, qty: 4, purchaseRate: 1000m,
+            supplierId: Guid.NewGuid(), supplierName: "Apex", supplierPhone: null, supplierAddress: null,
+            purchaseDate: PurchaseDate, createdBy: CreatedBy,
+            freight: 500m, purchaseDiscount: 200m, nonCreditableTax: 100m, otherAdjustments: 0m,
+            amountPaid: 1500m, paymentMode: "banktransfer", paymentAccountId: accountId);
+
+        Assert.Equal(4400m, purchase.TotalLandedCost);
+        Assert.Equal(4400m, purchase.TotalAmount);
+        Assert.Equal(1500m, purchase.AmountPaid);
+        Assert.Equal(2900m, purchase.OutstandingAmount);
+        Assert.Equal(SupplierPaymentMode.BankTransfer, purchase.PaymentMode);
+        Assert.Equal(accountId, purchase.PaymentAccountId);
+    }
+
+    [Fact]
+    public void Create_AmountPaidExceedsTotal_ThrowsPaymentExceedsTotal()
+    {
+        var ex = Assert.Throws<DomainValidationException>(() =>
+            Purchase.Create(
+                TenantId, BranchId, ProductId, 2, 1000m, null, null, null, null, PurchaseDate, CreatedBy,
+                amountPaid: 2000.01m, paymentMode: SupplierPaymentMode.Cash));
+
+        Assert.Equal("payment_exceeds_total", ex.Code);
+    }
+
+    [Fact]
+    public void Create_NegativeAmountPaid_ThrowsInvalidPaymentAmount()
+    {
+        var ex = Assert.Throws<DomainValidationException>(() =>
+            Purchase.Create(
+                TenantId, BranchId, ProductId, 2, 1000m, null, null, null, null, PurchaseDate, CreatedBy,
+                amountPaid: -10m, paymentMode: SupplierPaymentMode.Cash));
+
+        Assert.Equal("invalid_payment_amount", ex.Code);
+    }
+
+    [Theory]
+    [InlineData(500, null)]
+    [InlineData(500, "Credit")]
+    [InlineData(0, "Cash")]
+    [InlineData(500, "Crypto")]
+    public void Create_InconsistentPaymentMode_ThrowsInvalidPaymentMode(decimal amountPaid, string? mode)
+    {
+        var ex = Assert.Throws<DomainValidationException>(() =>
+            Purchase.Create(
+                TenantId, BranchId, ProductId, 2, 1000m, null, null, null, null, PurchaseDate, CreatedBy,
+                amountPaid: amountPaid, paymentMode: mode));
+
+        Assert.Equal("invalid_payment_mode", ex.Code);
+    }
+
+    [Fact]
+    public void Create_EmptyPaymentAccountId_ThrowsInvalidPaymentAccountId()
+    {
+        var ex = Assert.Throws<DomainValidationException>(() =>
+            Purchase.Create(
+                TenantId, BranchId, ProductId, 2, 1000m, null, null, null, null, PurchaseDate, CreatedBy,
+                amountPaid: 500m, paymentMode: SupplierPaymentMode.UPI, paymentAccountId: Guid.Empty));
+
+        Assert.Equal("invalid_payment_account_id", ex.Code);
+    }
+
+    [Fact]
+    public void Rehydrate_MismatchedOutstandingAmount_ThrowsInvalidOutstandingAmount()
+    {
+        var ex = Assert.Throws<DomainValidationException>(() =>
+            Purchase.Rehydrate(
+                Guid.NewGuid(), TenantId, BranchId, ProductId, 2, 1000m,
+                null, null, null, null, null, null, null, null, null, PurchaseDate, CreatedBy, DateTimeOffset.UtcNow,
+                totalAmount: 2000m, amountPaid: 500m, outstandingAmount: 1000m, paymentMode: SupplierPaymentMode.Cash));
+
+        Assert.Equal("invalid_outstanding_amount", ex.Code);
     }
 
     [Theory]
