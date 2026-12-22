@@ -131,6 +131,7 @@ public class ExpensesTests : IAsyncLifetime
             "DELETE FROM user_role_assignments WHERE user_id = @ownerId OR user_id = @workerId; " +
             "DELETE FROM user_branches WHERE user_id = @ownerId OR user_id = @workerId; " +
             "DELETE FROM devices WHERE tenant_id = @tId; " +
+            "DELETE FROM financial_account_ledger_entries WHERE tenant_id = @tId; " +
             "DELETE FROM financial_accounts WHERE tenant_id = @tId; " +
             "DELETE FROM users WHERE id = @ownerId OR id = @workerId; " +
             "DELETE FROM role_permissions WHERE role_id = @ownerRoleId OR role_id = @workerRoleId; " +
