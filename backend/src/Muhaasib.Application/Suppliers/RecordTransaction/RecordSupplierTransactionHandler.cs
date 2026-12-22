@@ -72,7 +72,7 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
                     request.Amount,
                     _branchContext.CurrentBranchId,
                     txnDate,
-                    request.ReferenceNo ?? transaction.Id.ToString(),
+                    transaction.Id.ToString(),
                     ct);
                 break;
             case SupplierTransactionType.Payment:
@@ -81,7 +81,7 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
                     request.Amount,
                     _branchContext.CurrentBranchId,
                     txnDate,
-                    request.ReferenceNo ?? transaction.Id.ToString(),
+                    transaction.Id.ToString(),
                     ct);
                 break;
             case SupplierTransactionType.OpeningBalance:

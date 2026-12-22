@@ -266,6 +266,21 @@ public class ExpensesTests : IAsyncLifetime
         var afterRenameResp = await workerClient.PostAsJsonAsync("/api/expenses", new CreateExpenseCommand(
             "Followup Fixture", 1200m, "", today, PaymentMode: ExpensePaymentMode.UPI, CategoryId: createdCat.Id));
         afterRenameResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 9. Omitting `category` completely from JSON works when `categoryId` is supplied (ASP.NET Core 10 binding).
+        var idOnlyJson = $$"""
+        {
+            "description": "CategoryId-only Expense",
+            "amount": 350,
+            "categoryId": "{{createdCat.Id}}",
+            "paymentMode": "Cash",
+            "expenseDate": "{{today:yyyy-MM-dd}}"
+        }
+        """;
+        var idOnlyResp = await workerClient.PostAsync(
+            "/api/expenses",
+            new StringContent(idOnlyJson, System.Text.Encoding.UTF8, "application/json"));
+        idOnlyResp.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]

@@ -47,44 +47,34 @@ public class GetSupplierTransactionsHandler : IRequestHandler<GetSupplierTransac
             query = query.Where(e => e.EntryType == requestedType);
         }
 
-        var totalCount = await query.CountAsync(ct);
-
         var page = request.Page < 1 ? 1 : request.Page;
         var pageSize = request.PageSize < 1 ? 50 : Math.Min(request.PageSize, 100);
 
-        var entries = await query
+        // Fetch ordered filtered entries before association so legacy rows with duplicate
+        // references/dates/amounts keep stable 1:1 transaction identities across pages.
+        var allEntries = await query
             .OrderByDescending(e => e.EntryDate)
             .ThenByDescending(e => e.CreatedAt)
             .ThenByDescending(e => e.Id)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
             .ToListAsync(ct);
 
-        if (entries.Count == 0)
+        var totalCount = allEntries.Count;
+        var skip = (page - 1) * pageSize;
+        if (totalCount == 0 || skip >= totalCount)
         {
             return new PagedResult<SupplierTransactionDto>(Array.Empty<SupplierTransactionDto>(), totalCount, page, pageSize);
         }
 
-        var refGuids = new List<Guid>();
-        var refStrings = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var entry in entries)
-        {
-            if (string.IsNullOrWhiteSpace(entry.RefId)) continue;
-            refStrings.Add(entry.RefId);
-            if (Guid.TryParse(entry.RefId, out var parsed))
-                refGuids.Add(parsed);
-        }
-
-        var entryDates = entries.Select(e => e.EntryDate).Distinct().ToList();
+        var entryDates = allEntries.Select(e => e.EntryDate).Distinct().ToList();
         var txns = await _db.Set<SupplierTransaction>()
             .AsNoTracking()
-            .Where(t => t.SupplierId == request.SupplierId
-                && (refGuids.Contains(t.Id)
-                    || (t.ReferenceNo != null && refStrings.Contains(t.ReferenceNo))
-                    || entryDates.Contains(t.TxnDate)))
+            .Where(t => t.SupplierId == request.SupplierId && entryDates.Contains(t.TxnDate))
+            .OrderByDescending(t => t.TxnDate)
+            .ThenByDescending(t => t.CreatedAt)
+            .ThenByDescending(t => t.Id)
             .ToListAsync(ct);
 
-        var returnIds = entries
+        var returnIds = allEntries
             .Where(e => e.EntryType == SupplierLedgerEntryType.ReturnCredit && Guid.TryParse(e.RefId, out _))
             .Select(e => Guid.Parse(e.RefId!))
             .Distinct()
@@ -99,10 +89,61 @@ public class GetSupplierTransactionsHandler : IRequestHandler<GetSupplierTransac
 
         var txnsById = txns.ToDictionary(t => t.Id);
         var usedTxnIds = new HashSet<Guid>();
-        var items = new List<SupplierTransactionDto>(entries.Count);
+        var matchedByEntryId = new Dictionary<long, SupplierTransaction>(allEntries.Count);
+
+        // Pass 1: exact, compatibility-validated transaction ID links (StockIn + new manual postings).
+        foreach (var entry in allEntries)
+        {
+            if (entry.EntryType == SupplierLedgerEntryType.ReturnCredit) continue;
+            if (!Guid.TryParse(entry.RefId, out var txnId)) continue;
+            if (!txnsById.TryGetValue(txnId, out var candidate)) continue;
+            if (usedTxnIds.Contains(candidate.Id)) continue;
+
+            var amount = entry.Credit > 0m ? entry.Credit : entry.Debit;
+            if (!IsCompatible(entry, amount, candidate)) continue;
+
+            usedTxnIds.Add(candidate.Id);
+            matchedByEntryId[entry.Id] = candidate;
+        }
+
+        // Pass 2: legacy reference/blank-reference/opening-balance matching in deterministic order
+        // across ALL entries (before pagination) so identical siblings bind stably across pages.
+        foreach (var entry in allEntries)
+        {
+            if (entry.EntryType == SupplierLedgerEntryType.ReturnCredit) continue;
+            if (matchedByEntryId.ContainsKey(entry.Id)) continue;
+
+            var amount = entry.Credit > 0m ? entry.Credit : entry.Debit;
+            SupplierTransaction? match = null;
+
+            if (!string.IsNullOrWhiteSpace(entry.RefId))
+            {
+                match = txns.FirstOrDefault(t =>
+                    !usedTxnIds.Contains(t.Id)
+                    && IsCompatible(entry, amount, t)
+                    && string.Equals(t.ReferenceNo, entry.RefId, StringComparison.Ordinal));
+            }
+            else
+            {
+                match = txns.FirstOrDefault(t =>
+                    !usedTxnIds.Contains(t.Id)
+                    && IsCompatible(entry, amount, t)
+                    && (entry.EntryType == SupplierLedgerEntryType.OpeningBalance
+                        || string.IsNullOrWhiteSpace(t.ReferenceNo)));
+            }
+
+            if (match is not null)
+            {
+                usedTxnIds.Add(match.Id);
+                matchedByEntryId[entry.Id] = match;
+            }
+        }
+
+        var pageEntries = allEntries.Skip(skip).Take(pageSize).ToList();
+        var items = new List<SupplierTransactionDto>(pageEntries.Count);
         Span<byte> syntheticIdBytes = stackalloc byte[8];
 
-        foreach (var entry in entries)
+        foreach (var entry in pageEntries)
         {
             var amount = entry.Credit > 0m ? entry.Credit : entry.Debit;
 
@@ -129,34 +170,8 @@ public class GetSupplierTransactionsHandler : IRequestHandler<GetSupplierTransac
                 continue;
             }
 
-            SupplierTransaction? matchedTxn = null;
-            if (Guid.TryParse(entry.RefId, out var txnId)
-                && txnsById.TryGetValue(txnId, out var byId)
-                && !usedTxnIds.Contains(byId.Id))
+            if (matchedByEntryId.TryGetValue(entry.Id, out var matchedTxn))
             {
-                matchedTxn = byId;
-            }
-            else if (!string.IsNullOrWhiteSpace(entry.RefId))
-            {
-                matchedTxn = txns.FirstOrDefault(t =>
-                    !usedTxnIds.Contains(t.Id)
-                    && t.Type == entry.EntryType
-                    && t.Amount == amount
-                    && t.TxnDate == entry.EntryDate
-                    && string.Equals(t.ReferenceNo, entry.RefId, StringComparison.Ordinal));
-            }
-            else if (entry.EntryType == SupplierLedgerEntryType.OpeningBalance)
-            {
-                matchedTxn = txns.FirstOrDefault(t =>
-                    !usedTxnIds.Contains(t.Id)
-                    && t.Type == SupplierTransactionType.OpeningBalance
-                    && t.Amount == amount
-                    && t.TxnDate == entry.EntryDate);
-            }
-
-            if (matchedTxn is not null)
-            {
-                usedTxnIds.Add(matchedTxn.Id);
                 items.Add(new SupplierTransactionDto(
                     matchedTxn.Id,
                     entry.SupplierId,
@@ -199,4 +214,10 @@ public class GetSupplierTransactionsHandler : IRequestHandler<GetSupplierTransac
 
         return new PagedResult<SupplierTransactionDto>(items, totalCount, page, pageSize);
     }
+
+    private static bool IsCompatible(SupplierLedgerEntry entry, decimal amount, SupplierTransaction txn) =>
+        string.Equals(txn.Type, entry.EntryType, StringComparison.Ordinal)
+        && txn.Amount == amount
+        && txn.TxnDate == entry.EntryDate
+        && txn.BranchId == entry.BranchId;
 }

@@ -355,7 +355,15 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         var supplierLedgerDtos = DeserializeTable<BackupSupplierLedgerEntryDto>(request.Backup.SupplierLedgerEntries);
         var supplierReturnDtos = DeserializeTable<BackupSupplierReturnDto>(request.Backup.SupplierReturns);
         var supplierReturnItemDtos = DeserializeTable<BackupSupplierReturnItemDto>(request.Backup.SupplierReturnItems);
-        var expenseCategoryDtos = DeserializeTable<BackupExpenseCategoryDto>(request.Backup.ExpenseCategories);
+        if (!TryDeserializeTable<BackupExpenseCategoryDto>(
+            request.Backup.ExpenseCategories,
+            out var expenseCategoryDtos,
+            out var expenseCategoryParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Expense category rows"))
+        {
+            return new ImportResultDto(false, new(), expenseCategoryParseError);
+        }
         var expenseDtos = DeserializeTable<BackupExpenseDto>(request.Backup.Expenses);
         var liabilityDtos = DeserializeTable<BackupLiabilityDto>(request.Backup.Liabilities);
         var liabilityPaymentDtos = DeserializeTable<BackupLiabilityPaymentDto>(request.Backup.LiabilityPayments);
@@ -1539,20 +1547,14 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
 
             foreach (var exp in expenseDtos)
             {
-                var catName = exp.Category?.Trim();
-                if (!string.IsNullOrEmpty(catName) && namesSeen.Add(catName))
-                {
-                    var safeName = catName.Length > ExpenseCategory.MaxNameLength
-                        ? catName[..ExpenseCategory.MaxNameLength]
-                        : catName;
-                    if (expenseCategoryIdByName.ContainsKey(safeName))
-                        continue;
+                var safeName = NormalizeLegacyExpenseCategoryName(exp.Category);
+                if (safeName is null || !namesSeen.Add(safeName))
+                    continue;
 
-                    var cat = ExpenseCategory.Create(tenantId, safeName, now);
-                    toSeed.Add(cat);
-                    expenseCategoryIdByName[cat.Name] = cat.Id;
-                    restoredExpenseCategoryIds.Add(cat.Id);
-                }
+                var cat = ExpenseCategory.Create(tenantId, safeName, now);
+                toSeed.Add(cat);
+                expenseCategoryIdByName[cat.Name] = cat.Id;
+                restoredExpenseCategoryIds.Add(cat.Id);
             }
 
             if (toSeed.Count > 0)
@@ -1582,16 +1584,14 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             {
                 Guid? resolvedCategoryId = e.CategoryId.HasValue && restoredExpenseCategoryIds.Contains(e.CategoryId.Value)
                     ? e.CategoryId.Value
-                    : (e.Category is not null && expenseCategoryIdByName.TryGetValue(e.Category.Trim(), out var mappedId)
-                        ? mappedId
-                        : null);
-                if (resolvedCategoryId is null && !string.IsNullOrWhiteSpace(e.Category))
+                    : null;
+                if (resolvedCategoryId is null)
                 {
-                    var truncated = e.Category.Trim();
-                    if (truncated.Length > ExpenseCategory.MaxNameLength)
-                        truncated = truncated[..ExpenseCategory.MaxNameLength];
-                    if (expenseCategoryIdByName.TryGetValue(truncated, out var truncId))
-                        resolvedCategoryId = truncId;
+                    var normalizedKey = NormalizeLegacyExpenseCategoryName(e.Category);
+                    if (normalizedKey is not null && expenseCategoryIdByName.TryGetValue(normalizedKey, out var mappedId))
+                    {
+                        resolvedCategoryId = mappedId;
+                    }
                 }
 
                 var categoryName = e.Category ?? string.Empty;
@@ -2020,5 +2020,55 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             }
         }
         return false;
+    }
+
+    private static string? NormalizeLegacyExpenseCategoryName(string? rawName)
+    {
+        if (string.IsNullOrWhiteSpace(rawName))
+            return null;
+
+        var cleaned = new System.Text.StringBuilder(Math.Min(rawName.Length, ExpenseCategory.MaxNameLength));
+        var started = false;
+
+        foreach (var ch in rawName)
+        {
+            if (char.IsControl(ch))
+                continue;
+
+            if (!started)
+            {
+                if (char.IsWhiteSpace(ch))
+                    continue;
+                started = true;
+            }
+
+            if (char.IsHighSurrogate(ch))
+            {
+                if (cleaned.Length + 2 > ExpenseCategory.MaxNameLength)
+                    break;
+                cleaned.Append(ch);
+                continue;
+            }
+
+            if (char.IsLowSurrogate(ch))
+            {
+                if (cleaned.Length == 0 || !char.IsHighSurrogate(cleaned[^1]))
+                    continue;
+                cleaned.Append(ch);
+                continue;
+            }
+
+            if (cleaned.Length + 1 > ExpenseCategory.MaxNameLength)
+                break;
+
+            cleaned.Append(ch);
+        }
+
+        // Guard against a trailing dangling high surrogate and trim trailing whitespace after truncation.
+        if (cleaned.Length > 0 && char.IsHighSurrogate(cleaned[^1]))
+            cleaned.Length--;
+
+        var result = cleaned.ToString().Trim();
+        return result.Length == 0 ? null : result;
     }
 }

@@ -53,6 +53,15 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
                 "non_inventory_location_not_allowed",
                 $"Location '{branchCaps.Branch.Name}' ({branchCaps.Branch.LocationType}) is not configured to hold inventory.");
 
+        if (request.SupplierId.HasValue)
+        {
+            var supplierExists = await _db.Set<Supplier>()
+                .AsNoTracking()
+                .AnyAsync(s => s.TenantId == _scope.TenantId && s.Id == request.SupplierId.Value, ct);
+            if (!supplierExists)
+                throw new DomainValidationException("supplier_not_found", "The specified supplier was not found.");
+        }
+
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
         var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext);
 

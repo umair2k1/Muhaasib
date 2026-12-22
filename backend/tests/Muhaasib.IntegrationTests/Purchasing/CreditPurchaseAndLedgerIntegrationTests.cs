@@ -248,5 +248,107 @@ public class CreditPurchaseAndLedgerIntegrationTests : IAsyncLifetime
             $"/api/suppliers/{_supplierId}/transactions?type=ReturnCredit", JsonOpts))!;
         returnsOnly.TotalCount.Should().Be(1);
         returnsOnly.Items.Single().Debit.Should().Be(1000m);
+
+        // 9. Component-rounded landed cost (1.005 + 0.005 => 1.01 + 0.01 = 1.02) matches StockInValidator & Purchase.Create
+        var roundingResp = await client.PostAsJsonAsync("/api/purchases", new StockInCommand(
+            _productId, 1, 1.005m, null, null, null, null,
+            new DateOnly(2026, 12, 14), null, null,
+            Freight: 0.005m,
+            AmountPaid: 1.02m, PaymentMode: SupplierPaymentMode.Cash));
+        roundingResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var roundingRes = (await roundingResp.Content.ReadFromJsonAsync<StockInResult>(JsonOpts))!;
+        roundingRes.TotalAmount.Should().Be(1.02m);
+        roundingRes.AmountPaid.Should().Be(1.02m);
+        roundingRes.OutstandingAmount.Should().Be(0m);
+
+        // 10. Manual payment referencing an existing bill's transaction ID never collides with the bill,
+        //     and duplicate blank-reference payments preserve distinct transaction IDs across pageSize=1 pages.
+        var billTxn = history.Items.First(t => t.Type == SupplierLedgerEntryType.Bill && t.ReferenceNo == "INV-CR-01");
+        var refGuidPayResp = await client.PostAsJsonAsync($"/api/suppliers/{_supplierId}/transactions", new
+        {
+            Type = SupplierTransactionType.Payment,
+            Amount = 500m,
+            PaymentMode = SupplierPaymentMode.UPI,
+            ReferenceNo = billTxn.Id.ToString(),
+            TxnDate = new DateOnly(2026, 12, 15),
+            Notes = "Payment citing bill txn id"
+        });
+        refGuidPayResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var refGuidPayId = (await refGuidPayResp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts)).GetProperty("id").GetGuid();
+
+        var blankPay1Resp = await client.PostAsJsonAsync($"/api/suppliers/{_supplierId}/transactions", new
+        {
+            Type = SupplierTransactionType.Payment,
+            Amount = 250m,
+            PaymentMode = SupplierPaymentMode.Cash,
+            ReferenceNo = "   ",
+            TxnDate = new DateOnly(2026, 12, 16),
+            Notes = "Blank ref payment A"
+        });
+        blankPay1Resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var blankPay1Id = (await blankPay1Resp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts)).GetProperty("id").GetGuid();
+
+        var blankPay2Resp = await client.PostAsJsonAsync($"/api/suppliers/{_supplierId}/transactions", new
+        {
+            Type = SupplierTransactionType.Payment,
+            Amount = 250m,
+            PaymentMode = SupplierPaymentMode.BankTransfer,
+            ReferenceNo = "   ",
+            TxnDate = new DateOnly(2026, 12, 16),
+            Notes = "Blank ref payment B"
+        });
+        blankPay2Resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var blankPay2Id = (await blankPay2Resp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts)).GetProperty("id").GetGuid();
+
+        var refCheckPage = (await client.GetFromJsonAsync<PagedResult<SupplierTransactionDto>>(
+            $"/api/suppliers/{_supplierId}/transactions?fromDate=2026-12-15&toDate=2026-12-15", JsonOpts))!;
+        refCheckPage.Items.Single().Id.Should().Be(refGuidPayId);
+        refCheckPage.Items.Single().Notes.Should().Be("Payment citing bill txn id");
+
+        var blankPage1 = (await client.GetFromJsonAsync<PagedResult<SupplierTransactionDto>>(
+            $"/api/suppliers/{_supplierId}/transactions?fromDate=2026-12-16&toDate=2026-12-16&page=1&pageSize=1", JsonOpts))!;
+        var blankPage2 = (await client.GetFromJsonAsync<PagedResult<SupplierTransactionDto>>(
+            $"/api/suppliers/{_supplierId}/transactions?fromDate=2026-12-16&toDate=2026-12-16&page=2&pageSize=1", JsonOpts))!;
+        new[] { blankPage1.Items.Single().Id, blankPage2.Items.Single().Id }
+            .Should().BeEquivalentTo(new[] { blankPay1Id, blankPay2Id });
+        new[] { blankPage1.Items.Single().Notes, blankPage2.Items.Single().Notes }
+            .Should().BeEquivalentTo(new[] { "Blank ref payment A", "Blank ref payment B" });
+
+        // 11. Cross-tenant supplier ID rejected before creating purchase/stock/ledger rows.
+        var foreignTenantId = Guid.NewGuid();
+        var foreignSupplierId = Guid.NewGuid();
+        var ownerOptions = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+        await using (var ownerDb = new MuhaasibDbContext(ownerOptions, new NullAccessScope()))
+        {
+            var foreignTenant = Tenant.Create("Foreign Supplier Tenant", subdomain: "fs-" + foreignTenantId.ToString("N")[..8]);
+            foreignTenant.Deactivate();
+            typeof(Tenant).GetProperty(nameof(Tenant.Id))!.SetValue(foreignTenant, foreignTenantId);
+            ownerDb.Tenants.Add(foreignTenant);
+
+            var foreignSupplier = Supplier.Create(foreignTenantId, "Other Tenant Vendor", "9999999999", null, null, null);
+            typeof(Supplier).GetProperty(nameof(Supplier.Id))!.SetValue(foreignSupplier, foreignSupplierId);
+            ownerDb.Suppliers.Add(foreignSupplier);
+            await ownerDb.SaveChangesAsync();
+        }
+        try
+        {
+            var crossTenantResp = await client.PostAsJsonAsync("/api/purchases", new StockInCommand(
+                _productId, 2, 500m, foreignSupplierId, "Other Tenant Vendor", null, null,
+                new DateOnly(2026, 12, 17), "INV-CROSS", null,
+                AmountPaid: 200m, PaymentMode: SupplierPaymentMode.Cash));
+            crossTenantResp.StatusCode.Should().Be(HttpStatusCode.NotFound);
+            (await crossTenantResp.Content.ReadAsStringAsync()).Should().Contain("supplier_not_found");
+        }
+        finally
+        {
+            await using var conn = new NpgsqlConnection(_fixture.OwnerConnectionString);
+            await conn.OpenAsync();
+            await using var cleanup = new NpgsqlCommand(
+                "DELETE FROM suppliers WHERE tenant_id = @ft; DELETE FROM tenants WHERE id = @ft;", conn);
+            cleanup.Parameters.AddWithValue("ft", foreignTenantId);
+            await cleanup.ExecuteNonQueryAsync();
+        }
     }
 }

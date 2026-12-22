@@ -878,4 +878,86 @@ public class ImportTenantDataTests : IAsyncLifetime
 
         (await GetTableRowCountsAsync()).Should().BeEquivalentTo(preCounts);
     }
+
+    [Fact]
+    public async Task Import_LegacyExpenseCategories_NormalizesControlCharsAndTruncation_AndRejectsNullCategoryRow()
+    {
+        using var client = CreateClientForUser(_userId, _roleId, hasSettingsManage: true, _branchAId, isOwner: true);
+        var preCounts = await GetTableRowCountsAsync();
+
+        var exportResponse = await client.PostAsync("/api/tenant/export", null);
+        exportResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var backup = await exportResponse.Content.ReadFromJsonAsync<TenantBackupDto>();
+
+        var webJson = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+
+        // 1. [null] expenseCategories rejected cleanly pre-delete with 400 invalid_backup_data
+        var nullCatNode = System.Text.Json.JsonSerializer.SerializeToNode(backup!, webJson)!.AsObject();
+        nullCatNode["expenseCategories"] = System.Text.Json.Nodes.JsonNode.Parse("[null]");
+
+        var badReq = new HttpRequestMessage(HttpMethod.Post, "/api/tenant/import")
+        {
+            Content = JsonContent.Create(nullCatNode)
+        };
+        badReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var badResp = await client.SendAsync(badReq);
+        badResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await badResp.Content.ReadAsStringAsync()).Should().Contain("invalid_backup_data");
+        (await GetTableRowCountsAsync()).Should().BeEquivalentTo(preCounts);
+
+        // 2. Legacy backup omitting expenseCategories with control chars & equivalent 99-'a'+" x"/" y" truncated names restores cleanly
+        var legacyNode = System.Text.Json.JsonSerializer.SerializeToNode(backup!, webJson)!.AsObject();
+        legacyNode.Remove("expenseCategories");
+        var expenses = legacyNode["expenses"]!.AsArray();
+        var prefix99 = new string('a', 99);
+        var expDate = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
+        var tabCatExpId = Guid.NewGuid();
+        var trunc1ExpId = Guid.NewGuid();
+        var trunc2ExpId = Guid.NewGuid();
+
+        foreach (var (id, cat) in new[]
+        {
+            (tabCatExpId, "Repairs\tTravel"),
+            (trunc1ExpId, $"{prefix99} x"),
+            (trunc2ExpId, $"{prefix99} y")
+        })
+        {
+            var expObj = new System.Text.Json.Nodes.JsonObject
+            {
+                ["id"] = id.ToString(),
+                ["tenantId"] = _tenantId.ToString(),
+                ["branchId"] = _branchAId.ToString(),
+                ["description"] = "Legacy expense",
+                ["amount"] = 100m,
+                ["category"] = cat,
+                ["expenseDate"] = expDate,
+                ["notes"] = null,
+                ["createdBy"] = _userId.ToString(),
+                ["createdAt"] = DateTimeOffset.UtcNow.ToString("O")
+            };
+            expenses.Add(expObj);
+        }
+
+        var okReq = new HttpRequestMessage(HttpMethod.Post, "/api/tenant/import")
+        {
+            Content = JsonContent.Create(legacyNode)
+        };
+        okReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var okResp = await client.SendAsync(okReq);
+        okResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var okResult = await okResp.Content.ReadFromJsonAsync<ImportResultDto>();
+        okResult!.Success.Should().BeTrue(okResult.ErrorMessage);
+
+        var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+        await using var db = new MuhaasibDbContext(options, new NullAccessScope());
+        var restoredTab = await db.Expenses.IgnoreQueryFilters().FirstAsync(e => e.Id == tabCatExpId);
+        var restored1 = await db.Expenses.IgnoreQueryFilters().FirstAsync(e => e.Id == trunc1ExpId);
+        var restored2 = await db.Expenses.IgnoreQueryFilters().FirstAsync(e => e.Id == trunc2ExpId);
+        restoredTab.Category.Should().Be("Repairs\tTravel");
+        restoredTab.CategoryId.Should().NotBeNull();
+        restored1.CategoryId.Should().NotBeNull();
+        restored2.CategoryId.Should().Be(restored1.CategoryId);
+    }
 }

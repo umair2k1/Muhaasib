@@ -31,7 +31,7 @@ internal static class ExpenseCategoryResolver
             var normalized = categoryName.Trim().ToLowerInvariant();
             category = await db.Set<ExpenseCategory>()
                 .AsNoTracking()
-                .FirstOrDefaultAsync(c => c.TenantId == tenantId && c.Name.ToLower() == normalized, ct);
+                .FirstOrDefaultAsync(c => c.TenantId == tenantId && c.Name.Trim().ToLower() == normalized, ct);
         }
         else
         {

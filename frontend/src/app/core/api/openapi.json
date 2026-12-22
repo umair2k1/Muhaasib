@@ -10541,7 +10541,8 @@
             "format": "decimal"
           },
           "category": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "expenseDate": {
             "type": "string",
