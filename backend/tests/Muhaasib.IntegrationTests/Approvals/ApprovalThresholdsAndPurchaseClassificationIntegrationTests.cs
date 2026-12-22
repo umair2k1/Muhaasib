@@ -612,6 +612,25 @@ public class ApprovalThresholdsAndPurchaseClassificationIntegrationTests : IAsyn
         var nullRowImportResp = await owner.SendAsync(nullRowImportReq);
         nullRowImportResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await nullRowImportResp.Content.ReadAsStringAsync()).Should().Contain("invalid_approval_threshold");
+
+        // Overlong ReclassificationReason (501 chars) in backup JSON must fail pre-delete with 400, never 500
+        var purchaseListForReason = JsonSerializer.Deserialize<List<BackupPurchaseDto>>(
+            JsonSerializer.Serialize(backup.Purchases, JsonOpts), JsonOpts)!;
+        var overlongPurchases = purchaseListForReason
+            .Select(p => p.Id == unbilled.PurchaseId
+                ? p with { ReclassificationReason = new string('R', 501) }
+                : p)
+            .Cast<object>()
+            .ToArray();
+        var overlongBackup = backup with { Purchases = overlongPurchases };
+        using var overlongImportReq = new HttpRequestMessage(HttpMethod.Post, "/api/tenant/import")
+        {
+            Content = JsonContent.Create(overlongBackup)
+        };
+        overlongImportReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("D"));
+        var overlongImportResp = await owner.SendAsync(overlongImportReq);
+        overlongImportResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await overlongImportResp.Content.ReadAsStringAsync()).Should().Contain("invalid_reclassification_reason");
     }
 
     [Fact]

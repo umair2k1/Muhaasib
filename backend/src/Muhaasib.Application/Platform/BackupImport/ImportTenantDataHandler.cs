@@ -853,6 +853,18 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             return new ImportResultDto(false, new(), "invalid_backup_reference: Multiple records reference the same approval request within a table.");
         }
 
+        if (purchaseDtos.Any(p =>
+                p.ReclassificationReason is not null
+                && (p.ReclassificationReason.Trim().Length > 500 || p.ReclassificationReason.Contains('\0'))))
+        {
+            return new ImportResultDto(false, new(), "invalid_reclassification_reason: Purchase reclassification reason must not exceed 500 characters or contain NUL characters.");
+        }
+
+        if (purchaseDtos.Any(p => p.SupplierInvoiceNo is not null && p.SupplierInvoiceNo.Contains('\0')))
+        {
+            return new ImportResultDto(false, new(), "invalid_supplier_invoice_no: Purchase supplier invoice number must not contain NUL characters.");
+        }
+
         if (orderedDocumentAttachments.Any(d => d.OwnerType switch
             {
                 DocumentOwnerType.Purchase => !snapshotIds.Purchases.Contains(d.OwnerId),
