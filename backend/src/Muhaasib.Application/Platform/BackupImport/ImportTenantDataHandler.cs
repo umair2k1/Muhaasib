@@ -91,7 +91,15 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             }
         }
 
-        var approvalThresholdDtos = DeserializeTable<BackupApprovalThresholdDto>(request.Backup.ApprovalThresholds);
+        if (!TryDeserializeTable<BackupApprovalThresholdDto>(
+                request.Backup.ApprovalThresholds,
+                out var approvalThresholdDtos,
+                out var approvalThresholdParseError,
+                errorCode: "invalid_approval_threshold",
+                tableLabel: "Backup approval thresholds"))
+        {
+            return new ImportResultDto(false, new(), approvalThresholdParseError);
+        }
         var approvalThresholdEntities = new List<ApprovalThreshold>(approvalThresholdDtos.Count);
         var seenThresholdScopes = new HashSet<(string OperationType, Guid? WorkerUserId)>();
         foreach (var at in approvalThresholdDtos)
@@ -1193,6 +1201,20 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             counts["user_role_assignments"] = userRoleDtos.Count;
         }
 
+        // ApprovalRequests & ApprovalThresholds (must precede purchases, sales, supplier_transactions,
+        // and expenses so intermediate flushes like converted estimates satisfy FK constraints).
+        if (approvalEntities.Count > 0)
+        {
+            await _db.Set<ApprovalRequest>().AddRangeAsync(approvalEntities, ct);
+            counts["approval_requests"] = approvalEntities.Count;
+        }
+
+        if (approvalThresholdEntities.Count > 0)
+        {
+            await _db.Set<ApprovalThreshold>().AddRangeAsync(approvalThresholdEntities, ct);
+            counts["approval_thresholds"] = approvalThresholdEntities.Count;
+        }
+
         // Products
         if (productDtos.Count > 0)
         {
@@ -1673,20 +1695,6 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             )).ToList();
             await _db.Set<LiabilityPayment>().AddRangeAsync(liabilityPaymentEntities, ct);
             counts["liability_payments"] = liabilityPaymentEntities.Count;
-        }
-
-        // ApprovalRequests (already validated pre-delete)
-        if (approvalEntities.Count > 0)
-        {
-            await _db.Set<ApprovalRequest>().AddRangeAsync(approvalEntities, ct);
-            counts["approval_requests"] = approvalEntities.Count;
-        }
-
-        // ApprovalThresholds (already validated pre-delete)
-        if (approvalThresholdEntities.Count > 0)
-        {
-            await _db.Set<ApprovalThreshold>().AddRangeAsync(approvalThresholdEntities, ct);
-            counts["approval_thresholds"] = approvalThresholdEntities.Count;
         }
 
         // Devices (already validated pre-delete)

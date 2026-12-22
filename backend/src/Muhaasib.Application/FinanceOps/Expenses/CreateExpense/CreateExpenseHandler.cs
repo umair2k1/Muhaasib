@@ -5,6 +5,7 @@ using Muhaasib.Application.Approvals;
 using Muhaasib.Application.FinanceOps.ExpenseCategories;
 using Muhaasib.Application.Platform;
 using Muhaasib.Domain.Approvals;
+using Muhaasib.Domain.Common;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.FinanceOps;
 
@@ -50,12 +51,13 @@ public class CreateExpenseHandler : IRequestHandler<CreateExpenseCommand, Guid>
         var branchId = request.BranchId ?? _branchContext.CurrentBranchId;
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
         var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext);
+        var normalizedAmount = Money.Round2(request.Amount);
 
         var approvedCheck = await ApprovalThresholdHelper.EnsureThresholdSatisfiedAsync(
             _db,
             _scope,
             ApprovalOperationTypes.ExpenseThreshold,
-            request.Amount,
+            normalizedAmount,
             branchId,
             expectedEntityType: "Expense",
             expectedEntityId: null,
@@ -72,7 +74,7 @@ public class CreateExpenseHandler : IRequestHandler<CreateExpenseCommand, Guid>
             _scope.TenantId,
             branchId,
             request.Description,
-            request.Amount,
+            normalizedAmount,
             category.Name,
             request.ExpenseDate,
             request.Notes,

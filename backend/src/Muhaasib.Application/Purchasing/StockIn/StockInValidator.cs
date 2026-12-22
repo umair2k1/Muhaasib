@@ -63,6 +63,11 @@ public class StockInValidator : AbstractValidator<StockInCommand>
             .WithErrorCode("supplier_invoice_no_required")
             .WithMessage("Supplier invoice number is required when classifying a purchase as INVOICED.");
 
+        RuleFor(x => x.SupplierInvoiceNo)
+            .Must(s => s is null || !s.Contains('\0'))
+            .WithErrorCode("invalid_supplier_invoice_no")
+            .WithMessage("Supplier invoice number cannot contain NUL characters.");
+
         RuleFor(x => x.SupplierPaymentApprovalRequestId)
             .Must(id => !id.HasValue || id.Value != Guid.Empty)
             .WithErrorCode("invalid_approval_record")

@@ -236,6 +236,7 @@ public static class ErrorCatalog
         ["purchase_already_invoiced"] = HttpStatusCode.Conflict,
         ["purchase_stale_state"] = HttpStatusCode.Conflict,
         ["supplier_invoice_no_required"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_supplier_invoice_no"] = HttpStatusCode.UnprocessableEntity,
         ["reclassification_reason_required"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_reclassification_reason"] = HttpStatusCode.UnprocessableEntity,
     };

@@ -113,8 +113,13 @@ internal static class ApprovalThresholdHelper
 
         if (expectedEntityId is not null)
         {
-            if (string.IsNullOrWhiteSpace(approval.EntityId)
-                || !string.Equals(approval.EntityId.Trim(), expectedEntityId.Trim(), StringComparison.OrdinalIgnoreCase))
+            var matched = !string.IsNullOrWhiteSpace(approval.EntityId)
+                && (Guid.TryParse(expectedEntityId.Trim(), out var expectedGuid)
+                    && Guid.TryParse(approval.EntityId.Trim(), out var approvedGuid)
+                        ? expectedGuid == approvedGuid
+                        : string.Equals(approval.EntityId.Trim(), expectedEntityId.Trim(), StringComparison.OrdinalIgnoreCase));
+
+            if (!matched)
             {
                 throw new DomainValidationException(
                     requiredErrorCode,

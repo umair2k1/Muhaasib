@@ -4,6 +4,7 @@ using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Approvals;
 using Muhaasib.Application.Platform;
 using Muhaasib.Domain.Approvals;
+using Muhaasib.Domain.Common;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Purchasing;
 using Muhaasib.Domain.Suppliers;
@@ -53,6 +54,7 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
         var txnDate = request.TxnDate == default ? _clock.BusinessDate : request.TxnDate;
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
         var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext);
+        var normalizedAmount = Money.Round2(request.Amount);
 
         ApprovedThresholdCheckResult? approvedCheck = null;
         if (string.Equals(request.Type, SupplierTransactionType.Payment, StringComparison.Ordinal))
@@ -61,7 +63,7 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
                 _db,
                 _scope,
                 ApprovalOperationTypes.SupplierPaymentThreshold,
-                request.Amount,
+                normalizedAmount,
                 _branchContext.CurrentBranchId,
                 expectedEntityType: "Supplier",
                 expectedEntityId: request.SupplierId.ToString(),
@@ -85,7 +87,7 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
             request.SupplierId,
             _branchContext.CurrentBranchId,
             request.Type,
-            request.Amount,
+            normalizedAmount,
             request.PaymentMode,
             request.ReferenceNo,
             txnDate,
@@ -103,7 +105,7 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
             case SupplierTransactionType.Bill:
                 await _ledgerService.RecordBillAsync(
                     request.SupplierId,
-                    request.Amount,
+                    normalizedAmount,
                     _branchContext.CurrentBranchId,
                     txnDate,
                     transaction.Id.ToString(),
@@ -112,7 +114,7 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
             case SupplierTransactionType.Payment:
                 await _ledgerService.RecordPaymentAsync(
                     request.SupplierId,
-                    request.Amount,
+                    normalizedAmount,
                     _branchContext.CurrentBranchId,
                     txnDate,
                     transaction.Id.ToString(),
@@ -121,7 +123,7 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
             case SupplierTransactionType.OpeningBalance:
                 await _ledgerService.RecordOpeningBalanceAsync(
                     request.SupplierId,
-                    request.Amount,
+                    normalizedAmount,
                     txnDate,
                     ct);
                 break;

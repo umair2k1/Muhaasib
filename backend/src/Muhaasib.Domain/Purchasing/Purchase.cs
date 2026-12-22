@@ -63,6 +63,13 @@ public class Purchase
             throw new DomainValidationException("invalid_approval_record", "Supplier payment approval request ID cannot be empty.");
 
         var normalizedInvoiceNo = string.IsNullOrWhiteSpace(supplierInvoiceNo) ? null : supplierInvoiceNo.Trim();
+        if (normalizedInvoiceNo is not null && normalizedInvoiceNo.Contains('\0'))
+        {
+            throw new DomainValidationException(
+                "invalid_supplier_invoice_no",
+                "Supplier invoice number cannot contain NUL characters.");
+        }
+
         var resolvedClassification = string.IsNullOrWhiteSpace(documentClassification)
             ? PurchaseDocumentClassification.DefaultForInvoiceNo(normalizedInvoiceNo)
             : PurchaseDocumentClassification.NormalizeOrThrow(documentClassification);
@@ -141,6 +148,14 @@ public class Purchase
         var resolvedClassification = string.IsNullOrWhiteSpace(documentClassification)
             ? PurchaseDocumentClassification.DefaultForInvoiceNo(supplierInvoiceNo)
             : PurchaseDocumentClassification.NormalizeOrThrow(documentClassification);
+
+        if (string.Equals(resolvedClassification, PurchaseDocumentClassification.Invoiced, StringComparison.Ordinal)
+            && string.IsNullOrWhiteSpace(supplierInvoiceNo))
+        {
+            throw new DomainValidationException(
+                "supplier_invoice_no_required",
+                "Supplier invoice number is required when classifying a purchase as INVOICED.");
+        }
 
         var allocation = new LandedCostBreakdown(freight, purchaseDiscount, nonCreditableTax, otherAdjustments)
             .Allocate(qty, purchaseRate);
@@ -235,7 +250,21 @@ public class Purchase
         }
 
         var trimmedInvoiceNo = supplierInvoiceNo.Trim();
+        if (trimmedInvoiceNo.Contains('\0'))
+        {
+            throw new DomainValidationException(
+                "invalid_supplier_invoice_no",
+                "Supplier invoice number cannot contain NUL characters.");
+        }
+
         var trimmedReason = reason.Trim();
+        if (trimmedReason.Contains('\0'))
+        {
+            throw new DomainValidationException(
+                "invalid_reclassification_reason",
+                "Reclassification reason cannot contain NUL characters.");
+        }
+
         if (trimmedReason.Length > 500)
         {
             throw new DomainValidationException(

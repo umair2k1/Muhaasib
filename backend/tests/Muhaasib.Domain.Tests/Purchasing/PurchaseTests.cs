@@ -207,4 +207,36 @@ public class PurchaseTests
             purchase.ReclassifyToInvoiced("GST-2026-43", actorId, now, "Retry"));
         Assert.Equal("purchase_already_invoiced", again.Code);
     }
+
+    [Fact]
+    public void Rehydrate_ExplicitInvoicedWithoutInvoiceNo_Throws()
+    {
+        var ex = Assert.Throws<DomainValidationException>(() =>
+            Purchase.Rehydrate(
+                Guid.NewGuid(), TenantId, BranchId, ProductId, 2, 100m,
+                null, null, null, null, null, null, null, null, null, PurchaseDate, CreatedBy, DateTimeOffset.UtcNow,
+                documentClassification: PurchaseDocumentClassification.Invoiced));
+
+        Assert.Equal("supplier_invoice_no_required", ex.Code);
+    }
+
+    [Fact]
+    public void Create_AndReclassify_WithNulCharacters_Throw()
+    {
+        var createEx = Assert.Throws<DomainValidationException>(() =>
+            Purchase.Create(
+                TenantId, BranchId, ProductId, 1, 100m, null, null, null, null, PurchaseDate, CreatedBy,
+                supplierInvoiceNo: "INV\0X"));
+        Assert.Equal("invalid_supplier_invoice_no", createEx.Code);
+
+        var purchase = Purchase.Create(
+            TenantId, BranchId, ProductId, 1, 100m, null, null, null, null, PurchaseDate, CreatedBy);
+        var invEx = Assert.Throws<DomainValidationException>(() =>
+            purchase.ReclassifyToInvoiced("INV\0X", Guid.NewGuid(), DateTimeOffset.UtcNow, "Valid reason"));
+        Assert.Equal("invalid_supplier_invoice_no", invEx.Code);
+
+        var reasonEx = Assert.Throws<DomainValidationException>(() =>
+            purchase.ReclassifyToInvoiced("INV-1", Guid.NewGuid(), DateTimeOffset.UtcNow, "Bad\0reason"));
+        Assert.Equal("invalid_reclassification_reason", reasonEx.Code);
+    }
 }

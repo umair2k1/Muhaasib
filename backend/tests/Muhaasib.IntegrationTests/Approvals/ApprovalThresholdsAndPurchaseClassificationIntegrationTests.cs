@@ -25,6 +25,7 @@ using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.FinanceOps;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Purchasing;
+using Muhaasib.Domain.Sales;
 using Muhaasib.Domain.Suppliers;
 using Muhaasib.Domain.Tenancy;
 using Muhaasib.Infrastructure.Identity;
@@ -155,6 +156,7 @@ public class ApprovalThresholdsAndPurchaseClassificationIntegrationTests : IAsyn
             "DELETE FROM audit_log WHERE tenant_id = @tId; " +
             "DELETE FROM idempotency_keys WHERE tenant_id = @tId; " +
             "DELETE FROM invoice_sequences WHERE tenant_id = @tId; " +
+            "DELETE FROM sales WHERE tenant_id = @tId; " +
             "DELETE FROM expenses WHERE tenant_id = @tId; " +
             "DELETE FROM expense_categories WHERE tenant_id = @tId; " +
             "DELETE FROM supplier_return_items WHERE tenant_id = @tId; " +
@@ -176,7 +178,7 @@ public class ApprovalThresholdsAndPurchaseClassificationIntegrationTests : IAsyn
             "DELETE FROM users WHERE tenant_id = @tId; " +
             "DELETE FROM role_permissions WHERE role_id IN (@oRole, @wRole); " +
             "DELETE FROM roles WHERE tenant_id = @tId; " +
-            "DELETE FROM branches WHERE id = @bId; " +
+            "DELETE FROM branches WHERE tenant_id = @tId; " +
             "DELETE FROM tenants WHERE id = @tId;", conn);
         cmd.Parameters.AddWithValue("tId", _tenantId);
         cmd.Parameters.AddWithValue("bId", _branchId);
@@ -330,9 +332,9 @@ public class ApprovalThresholdsAndPurchaseClassificationIntegrationTests : IAsyn
         usingRejected.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
         (await ReadErrorCodeAsync(usingRejected)).Should().Be("expense_approval_required");
 
-        // Worker posts expense with approved request ID -> succeeds
+        // Worker posts expense with approved request ID using 749.999m -> rounded consistently to 750.00 in both DB and audit
         var postedResp = await worker.PostAsJsonAsync("/api/expenses",
-            new CreateExpenseCommand("Electrician repair", 750m, "Utilities", today,
+            new CreateExpenseCommand("Electrician repair", 749.999m, "Utilities", today,
                 PaymentMode: ExpensePaymentMode.Cash, ApprovalRequestId: approval.Id));
         postedResp.StatusCode.Should().Be(HttpStatusCode.OK);
 
@@ -343,19 +345,19 @@ public class ApprovalThresholdsAndPurchaseClassificationIntegrationTests : IAsyn
         replayResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await ReadErrorCodeAsync(replayResp)).Should().Be("expense_approval_already_used");
 
-        // Verify expense list exposes approval linkage & audit row recorded
+        // Verify expense list exposes approval linkage & audit row recorded with rounded amount matching DB
         var listResp = await owner.GetFromJsonAsync<PagedResult<ExpenseDto>>($"/api/expenses?from={today:yyyy-MM-dd}&to={today:yyyy-MM-dd}", JsonOpts);
-        listResp!.Items.Should().Contain(e => e.Description == "Electrician repair" && e.ApprovalRequestId == approval.Id);
+        listResp!.Items.Should().Contain(e => e.Description == "Electrician repair" && e.ApprovalRequestId == approval.Id && e.Amount == 750.00m);
 
         await using (var auditConn = new NpgsqlConnection(_fixture.OwnerConnectionString))
         {
             await auditConn.OpenAsync();
             await using var auditCmd = new NpgsqlCommand(
-                "SELECT COUNT(*) FROM audit_log WHERE tenant_id = @tId AND action = 'expense.threshold_approval_used';",
+                "SELECT (changes->>'Amount')::numeric FROM audit_log WHERE tenant_id = @tId AND action = 'expense.threshold_approval_used';",
                 auditConn);
             auditCmd.Parameters.AddWithValue("tId", _tenantId);
-            var auditCount = (long)(await auditCmd.ExecuteScalarAsync())!;
-            auditCount.Should().Be(1);
+            var auditedAmount = (decimal)(await auditCmd.ExecuteScalarAsync())!;
+            auditedAmount.Should().Be(750.00m);
         }
 
         // Deleting per-worker override reverts otherWorker to global threshold (500)
@@ -397,12 +399,12 @@ public class ApprovalThresholdsAndPurchaseClassificationIntegrationTests : IAsyn
         var payableBefore = await owner.GetFromJsonAsync<SupplierPayableDto>($"/api/suppliers/{_supplierId}/payable", JsonOpts);
         payableBefore!.Balance.Should().Be(4000m);
 
-        // Request & approve SupplierPaymentThreshold for StockIn upfront payment
+        // Request & approve SupplierPaymentThreshold using N-format supplier GUID (must match D-format SupplierId)
         var stockInApprovalResp = await worker.PostAsJsonAsync("/api/approvals",
             new CreateApprovalBody(
                 ApprovalOperationTypes.SupplierPaymentThreshold,
                 "Supplier",
-                _supplierId.ToString(),
+                _supplierId.ToString("N"),
                 _branchId,
                 RequestedValue: 1500m,
                 BaselineValue: 1000m,
@@ -538,6 +540,14 @@ public class ApprovalThresholdsAndPurchaseClassificationIntegrationTests : IAsyn
             new ReclassifyPurchaseDocumentBody("TAX-901", "  "));
         missingReason.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
+        var nulInvoice = await owner.PostAsJsonAsync($"/api/purchases/{unbilled.PurchaseId}/reclassify-document",
+            new ReclassifyPurchaseDocumentBody("INV\0X", "Received invoice"));
+        nulInvoice.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var nulReason = await owner.PostAsJsonAsync($"/api/purchases/{unbilled.PurchaseId}/reclassify-document",
+            new ReclassifyPurchaseDocumentBody("TAX-901", "received\0invoice"));
+        nulReason.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
         // Reclassify UNBILLED -> INVOICED with audit trail
         var reclassifyResp = await owner.PostAsJsonAsync($"/api/purchases/{unbilled.PurchaseId}/reclassify-document",
             new ReclassifyPurchaseDocumentBody("TAX-901", "Physical tax invoice received from courier"));
@@ -591,5 +601,129 @@ public class ApprovalThresholdsAndPurchaseClassificationIntegrationTests : IAsyn
             && p.SupplierInvoiceNo == "TAX-901"
             && p.ReclassifiedByUserId == _ownerId
             && p.ReclassificationReason == "Physical tax invoice received from courier");
+
+        // Null threshold row in backup JSON must return 400 validation error, never 500
+        var nullRowBackup = backup with { ApprovalThresholds = new object?[] { null }! };
+        using var nullRowImportReq = new HttpRequestMessage(HttpMethod.Post, "/api/tenant/import")
+        {
+            Content = JsonContent.Create(nullRowBackup)
+        };
+        nullRowImportReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("D"));
+        var nullRowImportResp = await owner.SendAsync(nullRowImportReq);
+        nullRowImportResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await nullRowImportResp.Content.ReadAsStringAsync()).Should().Contain("invalid_approval_threshold");
+    }
+
+    [Fact]
+    public async Task ReclassifyPurchaseDocument_DeniesCrossBranchPermissionEscalation()
+    {
+        var owner = CreateClient(_ownerId, true, "owner-dev");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var branchBId = Guid.NewGuid();
+
+        var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+        await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
+        {
+            var branchB = Branch.Create(_tenantId, "B26", "Other Shop");
+            typeof(Branch).GetProperty(nameof(Branch.Id))!.SetValue(branchB, branchBId);
+            db.Branches.Add(branchB);
+            await db.SaveChangesAsync();
+        }
+
+        // Create unbilled purchase in Branch B as owner
+        var ownerBranchB = CreateClient(_ownerId, true, "owner-dev");
+        ownerBranchB.DefaultRequestHeaders.Remove(BranchContextMiddleware.HeaderName);
+        ownerBranchB.DefaultRequestHeaders.Add(BranchContextMiddleware.HeaderName, branchBId.ToString());
+        var stockResp = await ownerBranchB.PostAsJsonAsync("/api/purchases", new StockInCommand(
+            _productId, 1, 1800m, _supplierId, null, null, null, today, null, null));
+        stockResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var purchaseB = (await stockResp.Content.ReadFromJsonAsync<StockInResult>(JsonOpts))!;
+
+        // Worker has purchases:manage only on _branchId (Branch A), NOT Branch B — sending X-Branch-Id: Branch A must fail!
+        var workerOnBranchA = CreateClient(_workerId, false, "worker-dev");
+        var bypassResp = await workerOnBranchA.PostAsJsonAsync(
+            $"/api/purchases/{purchaseB.PurchaseId}/reclassify-document",
+            new ReclassifyPurchaseDocumentBody("TAX-B1", "Attempted cross-branch reclassification"));
+        bypassResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // Owner can still reclassify Branch B purchase cleanly
+        var ownerOk = await ownerBranchB.PostAsJsonAsync(
+            $"/api/purchases/{purchaseB.PurchaseId}/reclassify-document",
+            new ReclassifyPurchaseDocumentBody("TAX-B1", "Owner verified invoice"));
+        ownerOk.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task BackupRoundtrip_WithConvertedEstimateAndApprovalLinkedUpfrontPurchase_Succeeds()
+    {
+        var owner = CreateClient(_ownerId, true, "owner-dev");
+        var worker = CreateClient(_workerId, false, "worker-dev");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+
+        (await owner.PutAsJsonAsync("/api/approvals/thresholds",
+            new SetApprovalThresholdBody(ApprovalOperationTypes.SupplierPaymentThreshold, 1000m)))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var reqResp = await worker.PostAsJsonAsync("/api/approvals",
+            new CreateApprovalBody(
+                ApprovalOperationTypes.SupplierPaymentThreshold,
+                "Supplier",
+                _supplierId.ToString(),
+                _branchId,
+                RequestedValue: 2000m,
+                BaselineValue: 1000m,
+                RequestReason: "Upfront purchase before restore"));
+        var approval = (await reqResp.Content.ReadFromJsonAsync<ApprovalRequestDto>(JsonOpts))!;
+        (await owner.PostAsJsonAsync($"/api/approvals/{approval.Id}/approve",
+            new DecideApprovalBody("Approved")))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var stockResp = await worker.PostAsJsonAsync("/api/purchases", new StockInCommand(
+            _productId, 1, 2000m, _supplierId, null, null, null, today, "INV-EST-1", null,
+            AmountPaid: 1500m, PaymentMode: SupplierPaymentMode.UPI,
+            SupplierPaymentApprovalRequestId: approval.Id));
+        stockResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Seed a converted estimate -> tax invoice pair directly so import triggers the intermediate sale flush
+        var estimateId = Guid.NewGuid();
+        var invoiceId = Guid.NewGuid();
+        await using (var db = new MuhaasibDbContext(
+            new DbContextOptionsBuilder<MuhaasibDbContext>().UseNpgsql(_fixture.OwnerConnectionString).Options,
+            new NullAccessScope()))
+        {
+            var estimate = Sale.Rehydrate(
+                estimateId, _tenantId, _branchId, "A26/E/2627/000001", InvoiceType.Estimate, DateTimeOffset.UtcNow,
+                null, "Walk-in", null, 100m, 9m, 9m, 118m, 0m, 0m, SaleStatus.Active, null,
+                null, null, null, null, null, _ownerId, DateTimeOffset.UtcNow,
+                convertedFromEstimateId: null, linkedTaxInvoiceId: null);
+            var taxInvoice = Sale.Rehydrate(
+                invoiceId, _tenantId, _branchId, "A26/2627/000001", InvoiceType.TaxInvoice, DateTimeOffset.UtcNow,
+                null, "Walk-in", null, 100m, 9m, 9m, 118m, 0m, 118m, SaleStatus.Active, "Cash",
+                null, null, null, null, null, _ownerId, DateTimeOffset.UtcNow,
+                convertedFromEstimateId: estimateId, linkedTaxInvoiceId: null);
+            db.Sales.Add(estimate);
+            await db.SaveChangesAsync();
+            db.Sales.Add(taxInvoice);
+            await db.SaveChangesAsync();
+            estimate.MarkConvertedToTaxInvoice(invoiceId);
+            await db.SaveChangesAsync();
+        }
+
+        var exportResp = await owner.PostAsync("/api/tenant/export", null);
+        exportResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var backup = (await exportResp.Content.ReadFromJsonAsync<TenantBackupDto>(JsonOpts))!;
+
+        using var importReq = new HttpRequestMessage(HttpMethod.Post, "/api/tenant/import")
+        {
+            Content = JsonContent.Create(backup)
+        };
+        importReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("D"));
+        var importResp = await owner.SendAsync(importReq);
+        var importBody = await importResp.Content.ReadAsStringAsync();
+        importResp.StatusCode.Should().Be(HttpStatusCode.OK, importBody);
+        var importResult = JsonSerializer.Deserialize<ImportResultDto>(importBody, JsonOpts);
+        importResult!.Success.Should().BeTrue(importResult.ErrorMessage);
     }
 }

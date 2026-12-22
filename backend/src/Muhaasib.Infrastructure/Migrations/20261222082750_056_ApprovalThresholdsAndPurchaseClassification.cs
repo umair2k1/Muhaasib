@@ -145,7 +145,7 @@ namespace Muhaasib.Infrastructure.Migrations
             migrationBuilder.Sql(@"
                 UPDATE public.purchases
                 SET document_classification = CASE
-                    WHEN supplier_invoice_no IS NOT NULL AND btrim(supplier_invoice_no) <> '' THEN 'INVOICED'
+                    WHEN supplier_invoice_no IS NOT NULL AND supplier_invoice_no ~ '\S' THEN 'INVOICED'
                     ELSE 'UNBILLED'
                 END;
             ");

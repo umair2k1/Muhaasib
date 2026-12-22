@@ -7,6 +7,7 @@ using Muhaasib.Application.Purchasing.GetPurchases;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Purchasing;
+using Muhaasib.Domain.Tenancy;
 
 namespace Muhaasib.Application.Purchasing.ReclassifyDocument;
 
@@ -33,7 +34,10 @@ public class ReclassifyPurchaseDocumentValidator : AbstractValidator<ReclassifyP
         RuleFor(x => x.SupplierInvoiceNo)
             .NotEmpty()
             .WithErrorCode("supplier_invoice_no_required")
-            .WithMessage("Supplier invoice number is required to reclassify a purchase to INVOICED.");
+            .WithMessage("Supplier invoice number is required to reclassify a purchase to INVOICED.")
+            .Must(s => s is null || !s.Contains('\0'))
+            .WithErrorCode("invalid_supplier_invoice_no")
+            .WithMessage("Supplier invoice number cannot contain NUL characters.");
 
         RuleFor(x => x.Reason)
             .NotEmpty()
@@ -41,7 +45,10 @@ public class ReclassifyPurchaseDocumentValidator : AbstractValidator<ReclassifyP
             .WithMessage("Reason is required when reclassifying a purchase document.")
             .MaximumLength(500)
             .WithErrorCode("invalid_reclassification_reason")
-            .WithMessage("Reclassification reason cannot exceed 500 characters.");
+            .WithMessage("Reclassification reason cannot exceed 500 characters.")
+            .Must(s => s is null || !s.Contains('\0'))
+            .WithErrorCode("invalid_reclassification_reason")
+            .WithMessage("Reclassification reason cannot contain NUL characters.");
     }
 }
 
@@ -74,6 +81,36 @@ public class ReclassifyPurchaseDocumentHandler : IRequestHandler<ReclassifyPurch
 
         if (!_scope.HasBranchAccess(purchase.BranchId))
             throw new DomainException("forbidden", "You do not have access to this purchase's location.");
+
+        // Enforce live purchases:manage specifically for purchase.BranchId so X-Branch-Id cannot escalate
+        // permission from another branch (CWE-863).
+        var assignedRoles = await (
+            from a in _db.Set<UserRoleAssignment>().IgnoreQueryFilters()
+            join r in _db.Set<Role>().IgnoreQueryFilters() on a.RoleId equals r.Id
+            join b in _db.Set<Branch>().IgnoreQueryFilters() on a.BranchId equals b.Id into branchGroup
+            from b in branchGroup.DefaultIfEmpty()
+            where a.UserId == _scope.UserId && r.TenantId == _scope.TenantId
+            select new { r.Id, r.IsOwner, BranchId = (Guid?)b.Id }
+        ).Distinct().ToListAsync(ct);
+
+        var isLiveOwner = assignedRoles.Any(r => r.IsOwner && r.BranchId == null);
+        if (!isLiveOwner)
+        {
+            var eligibleRoleIds = assignedRoles
+                .Where(r => r.BranchId == null || r.BranchId == purchase.BranchId)
+                .Select(r => r.Id)
+                .Distinct()
+                .ToList();
+            var hasPermissionForBranch = eligibleRoleIds.Count > 0 && await _db.Set<RolePermission>().IgnoreQueryFilters()
+                .AnyAsync(rp => eligibleRoleIds.Contains(rp.RoleId)
+                    && rp.PermissionCode == PermissionCatalog.PurchasesManage, ct);
+            if (!hasPermissionForBranch)
+            {
+                throw new DomainException(
+                    "forbidden",
+                    $"Missing required permission '{PermissionCatalog.PurchasesManage}' for this purchase's location.");
+            }
+        }
 
         if (request.ExpectedRowVersion.HasValue && purchase.RowVersion != request.ExpectedRowVersion.Value)
         {
