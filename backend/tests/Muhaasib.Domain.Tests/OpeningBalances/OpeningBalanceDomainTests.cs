@@ -213,17 +213,75 @@ public class OpeningBalanceDomainTests
     }
 
     [Fact]
+    public void InventoryCostPool_ApplyOpeningBalance_RejectsQuantityOverflow()
+    {
+        var pool = InventoryCostPool.Create(Guid.NewGuid(), Guid.NewGuid(), null, 0m, 1, FixedNow);
+        var act = () => pool.ApplyOpeningBalance(int.MaxValue, 10m, FixedNow);
+        act.Should().Throw<DomainValidationException>().Which.Code.Should().Be("invalid_quantity");
+    }
+
+    [Fact]
+    public void JournalEntry_Rehydrate_CanonicalizesAccountSide()
+    {
+        var entry = OpeningBalanceJournalEntry.Rehydrate(
+            1, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            OpeningBalanceCategory.Customers, "OB-AR-CUST", "Opening Customer Receivables",
+            "asset", 100m, 0m, CutoverDate, "CustomerLedger", "ref-1", null, null, null,
+            Guid.NewGuid(), "dev-1", null, FixedNow);
+
+        entry.AccountSide.Should().Be(OpeningBalanceAccountSide.Asset);
+    }
+
+    [Fact]
+    public void CsvCodec_RejectsExcessFieldsAndGarbageAfterClosingQuote()
+    {
+        var excess = Encoding.UTF8.GetBytes("name,opening_balance\nAsha,1,234.00\n");
+        var actExcess = () => OpeningBalanceCsvCodec.ReadUtf8(excess);
+        actExcess.Should().Throw<DomainValidationException>()
+            .Which.Code.Should().Be("invalid_opening_balance_file");
+
+        var quotedOk = Encoding.UTF8.GetBytes("name,opening_balance\nAsha,\"1,234.00\"\n");
+        var parsedOk = OpeningBalanceCsvCodec.ReadUtf8(quotedOk);
+        parsedOk.Rows[0].Cells["opening_balance"].Should().Be("1,234.00");
+
+        var trailingGarbage = Encoding.UTF8.GetBytes("name,opening_balance\nAsha,\"10\"00\n");
+        var actTrailing = () => OpeningBalanceCsvCodec.ReadUtf8(trailingGarbage);
+        actTrailing.Should().Throw<DomainValidationException>()
+            .Which.Code.Should().Be("invalid_opening_balance_file");
+    }
+
+    [Fact]
+    public void XlsxCodec_MultiSheetWorkbook_RejectsMissingCategorySheet()
+    {
+        var bytes = OpeningBalanceXlsxCodec.WriteWorkbook(new[]
+        {
+            new OpeningBalanceXlsxCodec.SheetSpec("Customers", new[] { "name", "opening_balance" }, new IReadOnlyList<string>[] { new[] { "Asha", "100" } }),
+            new OpeningBalanceXlsxCodec.SheetSpec("Inventory", new[] { "branch_code", "qty" }, new IReadOnlyList<string>[] { new[] { "S1", "5" } })
+        });
+
+        var act = () => OpeningBalanceXlsxCodec.ReadSheet(bytes, "Suppliers");
+        act.Should().Throw<DomainValidationException>()
+            .Which.Code.Should().Be("invalid_opening_balance_file");
+    }
+
+    [Fact]
     public void XlsxCodec_RejectsMacroWorkbookAndDtdEntities()
     {
+        var (validBytes, _, _) = OpeningBalanceTemplates.BuildCategoryTemplate("Customers", "xlsx");
+        // Confirm baseline workbook parses cleanly before injecting macro entry.
+        OpeningBalanceXlsxCodec.ReadSheet(validBytes, "Customers").Rows.Should().NotBeEmpty();
+
         using var macroMs = new MemoryStream();
-        using (var zip = new ZipArchive(macroMs, ZipArchiveMode.Create, leaveOpen: true))
+        macroMs.Write(validBytes, 0, validBytes.Length);
+        using (var zip = new ZipArchive(macroMs, ZipArchiveMode.Update, leaveOpen: true))
         {
             using var s = zip.CreateEntry("xl/vbaProject.bin").Open();
             s.Write(new byte[] { 1, 2, 3 });
         }
 
-        var actMacro = () => OpeningBalanceXlsxCodec.ReadSheet(macroMs.ToArray());
+        var actMacro = () => OpeningBalanceXlsxCodec.ReadSheet(macroMs.ToArray(), "Customers");
         actMacro.Should().Throw<DomainValidationException>()
+            .WithMessage("*Macro*")
             .Which.Code.Should().Be("invalid_opening_balance_file");
 
         using var dtdMs = new MemoryStream();

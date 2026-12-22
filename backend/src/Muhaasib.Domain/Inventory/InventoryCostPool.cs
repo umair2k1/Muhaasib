@@ -89,6 +89,40 @@ public class InventoryCostPool
         UpdatedAt = updatedAt ?? TimeProvider.System.GetUtcNow();
     }
 
+    public static InventoryCostPool Rehydrate(
+        Guid id,
+        Guid tenantId,
+        Guid productId,
+        Guid? productVariantId,
+        int totalQty,
+        decimal averageUnitCost,
+        decimal lastRecognizedUnitCost,
+        DateTimeOffset updatedAt)
+    {
+        if (id == Guid.Empty)
+            throw new DomainValidationException("invalid_cost_pool", "Cost pool ID is required.");
+        if (tenantId == Guid.Empty)
+            throw new DomainValidationException("invalid_tenant_id", "Tenant ID is required.");
+        if (productId == Guid.Empty)
+            throw new DomainValidationException("invalid_product_id", "Product ID is required.");
+        if (totalQty < 0)
+            throw new DomainValidationException("invalid_quantity", "Total quantity cannot be negative.");
+        if (averageUnitCost < 0m || lastRecognizedUnitCost < 0m)
+            throw new DomainValidationException("invalid_cost", "Cost pool unit costs cannot be negative.");
+
+        return new InventoryCostPool
+        {
+            Id = id,
+            TenantId = tenantId,
+            ProductId = productId,
+            ProductVariantId = productVariantId,
+            TotalQty = totalQty,
+            AverageUnitCost = Money.Round2(averageUnitCost),
+            LastRecognizedUnitCost = Money.Round2(lastRecognizedUnitCost),
+            UpdatedAt = updatedAt
+        };
+    }
+
     /// <summary>
     /// Applies an opening-balance stock migration entry into the pooled WAC without fabricating a purchase.
     /// Reuses <see cref="ValuationCalculator.RecalculatePooledWac"/> so multi-location opening stock blends accurately.
@@ -102,8 +136,19 @@ public class InventoryCostPool
             throw new DomainValidationException("invalid_quantity", "Opening stock quantity must be positive.");
         if (openingUnitCost < 0m)
             throw new DomainValidationException("invalid_cost", "Opening unit cost cannot be negative.");
+        if ((long)TotalQty + openingQty > int.MaxValue)
+            throw new DomainValidationException("invalid_quantity", "Combined inventory quantity exceeds maximum supported limit.");
 
-        var addedTotalCost = Money.Round2(openingQty * openingUnitCost);
+        decimal addedTotalCost;
+        try
+        {
+            addedTotalCost = Money.Round2(checked(openingQty * openingUnitCost));
+        }
+        catch (OverflowException)
+        {
+            throw new DomainValidationException("invalid_opening_balance_amount", "Opening stock value exceeds supported decimal range.");
+        }
+
         return ApplyPurchase(openingQty, addedTotalCost, updatedAt);
     }
 }

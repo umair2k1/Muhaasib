@@ -760,6 +760,28 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 e.EntityId, e.BranchId, e.Notes, e.RecordedByUserId, e.DeviceId, e.OperationId, e.CreatedAt))
             .ToArrayAsync(ct);
 
+        var inventoryCostPools = await _db.Set<InventoryCostPool>().IgnoreQueryFilters()
+            .Where(p => p.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(p => p.ProductId)
+            .ThenBy(p => p.ProductVariantId)
+            .Select(p => new BackupInventoryCostPoolDto(
+                p.Id, p.TenantId, p.ProductId, p.ProductVariantId,
+                p.TotalQty, p.AverageUnitCost, p.LastRecognizedUnitCost, p.UpdatedAt))
+            .ToArrayAsync(ct);
+
+        var inventoryCostHistories = await _db.Set<InventoryCostHistory>().IgnoreQueryFilters()
+            .Where(h => h.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(h => h.CreatedAt)
+            .Select(h => new BackupInventoryCostHistoryDto(
+                h.Id, h.TenantId, h.BranchId, h.ProductId, h.ProductVariantId, h.PurchaseId,
+                h.PreviousAvgCost, h.NewAvgCost, h.PreviousTotalQty, h.AddedQty, h.NewTotalQty,
+                h.BasePurchaseRate, h.Freight, h.PurchaseDiscount, h.NonCreditableTax,
+                h.OtherAdjustments, h.TotalLandedCost, h.RecognizedUnitCost,
+                h.CreatedAt, h.CreatedBy, h.DeviceId, h.OperationId))
+            .ToArrayAsync(ct);
+
         var exportedAt = _clock.UtcNow;
         var dto = new TenantBackupDto(
             "2.0",
@@ -831,7 +853,9 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             openingBalanceSessions.Cast<object>().ToArray(),
             openingBalanceBatches.Cast<object>().ToArray(),
             openingBalanceStagedLines.Cast<object>().ToArray(),
-            openingBalanceJournalEntries.Cast<object>().ToArray()
+            openingBalanceJournalEntries.Cast<object>().ToArray(),
+            inventoryCostPools.Cast<object>().ToArray(),
+            inventoryCostHistories.Cast<object>().ToArray()
         );
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions

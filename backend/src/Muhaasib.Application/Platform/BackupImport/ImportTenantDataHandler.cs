@@ -550,6 +550,24 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             return new ImportResultDto(false, new(), obJournalParseError);
         }
+        if (!TryDeserializeTable<BackupInventoryCostPoolDto>(
+            request.Backup.InventoryCostPools,
+            out var costPoolDtos,
+            out var costPoolParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Inventory cost pool rows"))
+        {
+            return new ImportResultDto(false, new(), costPoolParseError);
+        }
+        if (!TryDeserializeTable<BackupInventoryCostHistoryDto>(
+            request.Backup.InventoryCostHistories,
+            out var costHistoryDtos,
+            out var costHistoryParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Inventory cost history rows"))
+        {
+            return new ImportResultDto(false, new(), costHistoryParseError);
+        }
         var custLedgerDtos = DeserializeTable<BackupCustomerLedgerEntryDto>(request.Backup.CustomerLedgerEntries);
         var supplierTxnDtos = DeserializeTable<BackupSupplierTransactionDto>(request.Backup.SupplierTransactions);
         var supplierLedgerDtos = DeserializeTable<BackupSupplierLedgerEntryDto>(request.Backup.SupplierLedgerEntries);
@@ -986,6 +1004,32 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             }
         }
 
+        var costPoolEntities = new List<InventoryCostPool>(costPoolDtos.Count);
+        foreach (var cp in costPoolDtos)
+        {
+            try
+            {
+                costPoolEntities.Add(InventoryCostPool.Rehydrate(
+                    cp.Id, cp.TenantId, cp.ProductId, cp.ProductVariantId,
+                    cp.TotalQty, cp.AverageUnitCost, cp.LastRecognizedUnitCost, cp.UpdatedAt));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
+        var costHistoryEntities = new List<InventoryCostHistory>(costHistoryDtos.Count);
+        foreach (var ch in costHistoryDtos)
+        {
+            costHistoryEntities.Add(InventoryCostHistory.Rehydrate(
+                ch.Id, ch.TenantId, ch.BranchId, ch.ProductId, ch.ProductVariantId, ch.PurchaseId,
+                ch.PreviousAvgCost, ch.NewAvgCost, ch.PreviousTotalQty, ch.AddedQty, ch.NewTotalQty,
+                ch.BasePurchaseRate, ch.Freight, ch.PurchaseDiscount, ch.NonCreditableTax,
+                ch.OtherAdjustments, ch.TotalLandedCost, ch.RecognizedUnitCost,
+                ch.CreatedAt, ch.CreatedBy, ch.DeviceId, ch.OperationId));
+        }
+
         var employeeAdvanceEntities = new List<EmployeeAdvance>(employeeAdvanceDtos.Count);
         foreach (var ea in employeeAdvanceDtos)
         {
@@ -1096,7 +1140,15 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             DocumentAttachments: orderedDocumentAttachments.Select(d => d.Id).ToHashSet(),
             RemovedDocumentAttachments: orderedDocumentAttachments
                 .Where(d => d.Status == DocumentAttachmentStatus.Removed)
-                .Select(d => d.Id).ToHashSet());
+                .Select(d => d.Id).ToHashSet(),
+            OpeningBalanceSessions: obSessionEntities.Select(s => s.Id).ToHashSet(),
+            CompletedOpeningBalanceSessions: obSessionEntities
+                .Where(s => s.IsCompleted)
+                .Select(s => s.Id).ToHashSet(),
+            OpeningBalanceBatches: obBatchEntities.Select(b => b.Id).ToHashSet(),
+            PostedOpeningBalanceBatches: obBatchEntities
+                .Where(b => b.Status == OpeningBalanceBatchStatus.Posted)
+                .Select(b => b.Id).ToHashSet());
 
         var idempotencyEntities = hasExplicitIdempotencyKeys
             ? rawIdempotencyEntities
@@ -1620,6 +1672,57 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         if (obJournalEntities.Count > 0 && obJournalEntities.Sum(j => j.Debit) != obJournalEntities.Sum(j => j.Credit))
         {
             return new ImportResultDto(false, new(), "invalid_backup_data: Opening-balance journal entries are out of balance.");
+        }
+
+        // Verify per-batch journal coverage & amounts for every posted batch (zero-value batches may have 0 entries).
+        var obBatchById = obBatchEntities.ToDictionary(b => b.Id);
+        var obJournalByBatch = obJournalEntities.GroupBy(j => j.BatchId).ToDictionary(g => g.Key, g => g.ToList());
+        foreach (var oj in obJournalEntities)
+        {
+            if (!obBatchById.TryGetValue(oj.BatchId, out var linkedBatch)
+                || linkedBatch.Status != OpeningBalanceBatchStatus.Posted
+                || !string.Equals(linkedBatch.Category, oj.Category, StringComparison.OrdinalIgnoreCase))
+            {
+                return new ImportResultDto(false, new(), "invalid_backup_data: Opening-balance journal entry references a non-posted or mismatched batch.");
+            }
+        }
+        foreach (var batch in obBatchEntities.Where(b => b.Status == OpeningBalanceBatchStatus.Posted))
+        {
+            var entries = obJournalByBatch.GetValueOrDefault(batch.Id) ?? new List<OpeningBalanceJournalEntry>();
+            if (batch.TotalAmount == 0m)
+            {
+                if (entries.Count > 0)
+                    return new ImportResultDto(false, new(), "invalid_backup_data: Zero-value opening-balance batch must not have journal entries.");
+                continue;
+            }
+            if (entries.Count == 0)
+                return new ImportResultDto(false, new(), $"invalid_backup_data: Posted opening-balance batch '{batch.BatchNumber}' is missing journal entries.");
+
+            var isAsset = OpeningBalanceCategory.IsAsset(batch.Category);
+            var subEntries = entries.Where(e => e.AccountSide != OpeningBalanceAccountSide.Equity).ToList();
+            var eqEntries = entries.Where(e => e.AccountSide == OpeningBalanceAccountSide.Equity).ToList();
+            var subTotal = isAsset ? subEntries.Sum(e => e.Debit - e.Credit) : subEntries.Sum(e => e.Credit - e.Debit);
+            var eqTotal = isAsset ? eqEntries.Sum(e => e.Credit - e.Debit) : eqEntries.Sum(e => e.Debit - e.Credit);
+            if (subTotal != batch.TotalAmount || eqTotal != batch.TotalAmount || entries.Sum(e => e.Debit) != entries.Sum(e => e.Credit))
+                return new ImportResultDto(false, new(), $"invalid_backup_data: Posted opening-balance batch '{batch.BatchNumber}' journal totals do not match batch amount.");
+        }
+
+        // Pre-validate InventoryCostPools and InventoryCostHistory before deletion.
+        var importedPurchaseIdsForCost = purchaseDtos.Select(p => p.Id).ToHashSet();
+        if (costPoolEntities.Any(p => p.TenantId != tenantId || !snapshotIds.Products.Contains(p.ProductId)
+                || (p.ProductVariantId.HasValue && (!variantProductById.TryGetValue(p.ProductVariantId.Value, out var vProd) || vProd != p.ProductId)))
+            || costPoolEntities.GroupBy(p => p.Id).Any(g => g.Count() > 1)
+            || costPoolEntities.GroupBy(p => (p.ProductId, p.ProductVariantId)).Any(g => g.Count() > 1))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Inventory cost pool contains duplicate or cross-tenant records.");
+        }
+        if (costHistoryEntities.Any(h => h.TenantId != tenantId || !importedBranchIds.Contains(h.BranchId)
+                || !snapshotIds.Products.Contains(h.ProductId)
+                || (h.ProductVariantId.HasValue && (!variantProductById.TryGetValue(h.ProductVariantId.Value, out var hProd) || hProd != h.ProductId))
+                || (h.PurchaseId.HasValue && !importedPurchaseIdsForCost.Contains(h.PurchaseId.Value)))
+            || costHistoryEntities.GroupBy(h => h.Id).Any(g => g.Count() > 1))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Inventory cost history contains duplicate or cross-tenant records.");
         }
 
         if (request.Backup.FinancialAccounts is not null)
@@ -2919,6 +3022,16 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             await _db.Set<OpeningBalanceJournalEntry>().AddRangeAsync(obJournalEntities, ct);
             counts["opening_balance_journal_entries"] = obJournalEntities.Count;
         }
+        if (costPoolEntities.Count > 0)
+        {
+            await _db.Set<InventoryCostPool>().AddRangeAsync(costPoolEntities, ct);
+            counts["inventory_cost_pools"] = costPoolEntities.Count;
+        }
+        if (costHistoryEntities.Count > 0)
+        {
+            await _db.Set<InventoryCostHistory>().AddRangeAsync(costHistoryEntities, ct);
+            counts["inventory_cost_histories"] = costHistoryEntities.Count;
+        }
 
         // Devices (already validated pre-delete)
         if (deviceEntities.Count > 0)
@@ -3086,7 +3199,11 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         HashSet<Guid> CancelledStockCountSessions,
         HashSet<Guid> ResolvedPendingStockDiscrepancies,
         HashSet<Guid> DocumentAttachments,
-        HashSet<Guid> RemovedDocumentAttachments);
+        HashSet<Guid> RemovedDocumentAttachments,
+        HashSet<Guid> OpeningBalanceSessions,
+        HashSet<Guid> CompletedOpeningBalanceSessions,
+        HashSet<Guid> OpeningBalanceBatches,
+        HashSet<Guid> PostedOpeningBalanceBatches);
 
     private static bool TryParseMovementEffectIds(string? effectRef, out List<long> movementIds)
     {
@@ -3342,6 +3459,25 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
 
             if (endpoint == "cash.transfers.create" || endpoint.StartsWith("cash.transfers.reverse:", StringComparison.Ordinal))
                 return TryReadGuidProperty(root, "id", out var trId) && ids.InternalTransfers.Contains(trId);
+
+            if (endpoint == "opening_balances.session.configure")
+                return TryReadGuidProperty(root, "id", out var obSessId) && ids.OpeningBalanceSessions.Contains(obSessId);
+
+            if (endpoint == "opening_balances.batch.stage")
+                return TryReadPropertyIgnoreCase(root, "summary", out var obSum)
+                    && obSum.ValueKind == JsonValueKind.Object
+                    && TryReadGuidProperty(obSum, "id", out var obBatchId)
+                    && ids.OpeningBalanceBatches.Contains(obBatchId);
+
+            if (endpoint == "opening_balances.batch.commit")
+                return TryReadPropertyIgnoreCase(root, "summary", out var obCommitSum)
+                    && obCommitSum.ValueKind == JsonValueKind.Object
+                    && TryReadGuidProperty(obCommitSum, "id", out var obPostedId)
+                    && ids.PostedOpeningBalanceBatches.Contains(obPostedId);
+
+            if (endpoint == "opening_balances.sign_off")
+                return TryReadGuidProperty(root, "sessionId", out var obSignedSessId)
+                    && ids.CompletedOpeningBalanceSessions.Contains(obSignedSessId);
 
             if (endpoint == "cash.sessions.open"
                 || endpoint.StartsWith("cash.sessions.submit:", StringComparison.Ordinal)

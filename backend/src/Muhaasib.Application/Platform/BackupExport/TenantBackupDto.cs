@@ -51,5 +51,7 @@ public record TenantBackupDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? OpeningBalanceSessions = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? OpeningBalanceBatches = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? OpeningBalanceStagedLines = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? OpeningBalanceJournalEntries = null
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? OpeningBalanceJournalEntries = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? InventoryCostPools = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? InventoryCostHistories = null
 );

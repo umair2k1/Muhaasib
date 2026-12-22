@@ -1196,3 +1196,39 @@ public record BackupOpeningBalanceJournalEntryDto(
     string? OperationId,
     DateTimeOffset CreatedAt
 );
+
+public record BackupInventoryCostPoolDto(
+    Guid Id,
+    Guid TenantId,
+    Guid ProductId,
+    Guid? ProductVariantId,
+    int TotalQty,
+    decimal AverageUnitCost,
+    decimal LastRecognizedUnitCost,
+    DateTimeOffset UpdatedAt
+);
+
+public record BackupInventoryCostHistoryDto(
+    Guid Id,
+    Guid TenantId,
+    Guid BranchId,
+    Guid ProductId,
+    Guid? ProductVariantId,
+    Guid? PurchaseId,
+    decimal PreviousAvgCost,
+    decimal NewAvgCost,
+    int PreviousTotalQty,
+    int AddedQty,
+    int NewTotalQty,
+    decimal BasePurchaseRate,
+    decimal Freight,
+    decimal PurchaseDiscount,
+    decimal NonCreditableTax,
+    decimal OtherAdjustments,
+    decimal TotalLandedCost,
+    decimal RecognizedUnitCost,
+    DateTimeOffset CreatedAt,
+    Guid CreatedBy,
+    string? DeviceId,
+    string? OperationId
+);

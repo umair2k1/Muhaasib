@@ -125,6 +125,22 @@ public static class OpeningBalanceAccountSide
         Liability,
         Equity
     };
+
+    public static bool TryNormalize(string? value, out string canonical)
+    {
+        canonical = string.Empty;
+        if (string.IsNullOrWhiteSpace(value)) return false;
+        var trimmed = value.Trim();
+        foreach (var candidate in new[] { Asset, Liability, Equity })
+        {
+            if (string.Equals(trimmed, candidate, StringComparison.OrdinalIgnoreCase))
+            {
+                canonical = candidate;
+                return true;
+            }
+        }
+        return false;
+    }
 }
 
 public static class OpeningBalanceEquityAccount

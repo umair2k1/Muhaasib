@@ -140,11 +140,17 @@ internal static class OpeningBalanceHelper
     }
 
     public static OpeningBalanceSessionDto MapSessionDto(OpeningBalanceMigrationSession s)
-        => new(
+    {
+        var totals = ParseControlTotals(s.ControlTotalsJson);
+        var list = OpeningBalanceCategory.Ordered
+            .Select(cat => new OpeningBalanceCategoryControlTotalDto(cat, totals.GetValueOrDefault(cat, 0m)))
+            .ToList();
+
+        return new(
             s.Id,
             s.AsOfDate,
             s.Status,
-            ParseControlTotals(s.ControlTotalsJson),
+            list,
             s.SignedOffByUserId,
             s.SignedOffByDeviceId,
             s.SignedOffAt,
@@ -152,6 +158,7 @@ internal static class OpeningBalanceHelper
             s.CreatedAt,
             s.UpdatedAt,
             s.RowVersion);
+    }
 
     public static OpeningBalanceBatchSummaryDto MapBatchSummary(OpeningBalanceBatch b, bool idempotentReplay = false)
         => new(

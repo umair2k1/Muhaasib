@@ -71,6 +71,13 @@ public static class OpeningBalanceCsvCodec
             if (record.Fields.All(string.IsNullOrWhiteSpace))
                 continue;
 
+            if (record.Fields.Count > headers.Count)
+            {
+                throw new DomainValidationException(
+                    "invalid_opening_balance_file",
+                    $"CSV line {record.StartLine} has {record.Fields.Count} fields, expected at most {headers.Count}. Quote values containing commas.");
+            }
+
             var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             for (var c = 0; c < headers.Count; c++)
             {
@@ -150,6 +157,7 @@ public static class OpeningBalanceCsvCodec
         var currentFields = new List<string>();
         var field = new StringBuilder();
         var inQuotes = false;
+        var justClosedQuote = false;
         var line = 1;
         var recordStartLine = 1;
 
@@ -169,6 +177,7 @@ public static class OpeningBalanceCsvCodec
                     else
                     {
                         inQuotes = false;
+                        justClosedQuote = true;
                     }
                 }
                 else
@@ -188,6 +197,34 @@ public static class OpeningBalanceCsvCodec
                     {
                         field.Append(ch);
                     }
+                }
+                continue;
+            }
+
+            if (justClosedQuote)
+            {
+                if (ch == ',')
+                {
+                    currentFields.Add(field.ToString());
+                    field.Clear();
+                    justClosedQuote = false;
+                }
+                else if (ch is '\r' or '\n')
+                {
+                    currentFields.Add(field.ToString());
+                    field.Clear();
+                    justClosedQuote = false;
+                    result.Add((recordStartLine, currentFields));
+                    currentFields = new List<string>();
+                    if (ch == '\r' && i + 1 < content.Length && content[i + 1] == '\n') i++;
+                    line++;
+                    recordStartLine = line;
+                }
+                else
+                {
+                    throw new DomainValidationException(
+                        "invalid_opening_balance_file",
+                        $"Unexpected character '{ch}' after closing quote on CSV line {line}.");
                 }
                 continue;
             }

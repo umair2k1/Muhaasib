@@ -144,7 +144,7 @@ public class OpeningBalanceJournalEntry
             throw new DomainValidationException("invalid_entry_date", "Entry date is required.");
 
         var canonicalCategory = OpeningBalanceCategory.NormalizeOrThrow(category);
-        if (!OpeningBalanceAccountSide.All.Contains(accountSide))
+        if (!OpeningBalanceAccountSide.TryNormalize(accountSide, out var canonicalSide))
             throw new DomainValidationException("invalid_opening_balance_journal", $"Unknown account side '{accountSide}'.");
 
         if (decimal.Round(debit, 2) != debit || decimal.Round(credit, 2) != credit)
@@ -172,7 +172,7 @@ public class OpeningBalanceJournalEntry
             Category = canonicalCategory,
             AccountCode = normalizedCode,
             AccountName = normalizedName,
-            AccountSide = accountSide,
+            AccountSide = canonicalSide,
             Debit = debit,
             Credit = credit,
             EntryDate = entryDate,

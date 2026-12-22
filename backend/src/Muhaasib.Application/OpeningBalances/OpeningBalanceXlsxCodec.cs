@@ -318,10 +318,22 @@ public static class OpeningBalanceXlsxCodec
             }
         }
 
-        // Fall back to first non-README sheet when uploading a single-category file or template workbook.
-        selected ??= sheets.FirstOrDefault(s =>
-            !string.Equals(s.Attribute("name")?.Value?.Trim(), "README", StringComparison.OrdinalIgnoreCase))
-            ?? sheets[0];
+        var dataSheets = sheets
+            .Where(s => !string.Equals(s.Attribute("name")?.Value?.Trim(), "README", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        if (selected is null)
+        {
+            if (!string.IsNullOrWhiteSpace(preferredSheetName) && dataSheets.Count > 1)
+            {
+                throw new DomainValidationException(
+                    "invalid_opening_balance_file",
+                    $"Excel workbook has multiple sheets but none matches category '{preferredSheetName}'.");
+            }
+
+            // Fall back to first non-README sheet only for single-sheet category uploads.
+            selected = dataSheets.FirstOrDefault() ?? sheets[0];
+        }
 
         var relId = selected.Attribute(RelNs + "id")?.Value;
         if (relId is not null && relTargets.TryGetValue(relId, out var path))

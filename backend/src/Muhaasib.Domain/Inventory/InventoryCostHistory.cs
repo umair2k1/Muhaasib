@@ -67,4 +67,55 @@ public class InventoryCostHistory
             OperationId = Common.AttributionNormalizer.Normalize(operationId)
         };
     }
+
+    public static InventoryCostHistory Rehydrate(
+        Guid id,
+        Guid tenantId,
+        Guid branchId,
+        Guid productId,
+        Guid? productVariantId,
+        Guid? purchaseId,
+        decimal previousAvgCost,
+        decimal newAvgCost,
+        int previousTotalQty,
+        int addedQty,
+        int newTotalQty,
+        decimal basePurchaseRate,
+        decimal freight,
+        decimal purchaseDiscount,
+        decimal nonCreditableTax,
+        decimal otherAdjustments,
+        decimal totalLandedCost,
+        decimal recognizedUnitCost,
+        DateTimeOffset createdAt,
+        Guid createdBy,
+        string? deviceId,
+        string? operationId)
+    {
+        return new InventoryCostHistory
+        {
+            Id = id,
+            TenantId = tenantId,
+            BranchId = branchId,
+            ProductId = productId,
+            ProductVariantId = productVariantId,
+            PurchaseId = purchaseId,
+            PreviousAvgCost = previousAvgCost,
+            NewAvgCost = newAvgCost,
+            PreviousTotalQty = previousTotalQty,
+            AddedQty = addedQty,
+            NewTotalQty = newTotalQty,
+            BasePurchaseRate = basePurchaseRate,
+            Freight = freight,
+            PurchaseDiscount = purchaseDiscount,
+            NonCreditableTax = nonCreditableTax,
+            OtherAdjustments = otherAdjustments,
+            TotalLandedCost = totalLandedCost,
+            RecognizedUnitCost = recognizedUnitCost,
+            CreatedAt = createdAt,
+            CreatedBy = createdBy,
+            DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
+            OperationId = Common.AttributionNormalizer.Normalize(operationId)
+        };
+    }
 }

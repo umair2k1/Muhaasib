@@ -4,6 +4,10 @@ public record OpeningBalanceCategoryControlTotalInput(
     string Category,
     decimal EnteredTotal);
 
+public record OpeningBalanceCategoryControlTotalDto(
+    string Category,
+    decimal EnteredTotal);
+
 public record OpeningBalanceReadinessDto(
     int ActiveBranchCount,
     int ActiveShopCount,
@@ -20,7 +24,7 @@ public record OpeningBalanceSessionDto(
     Guid Id,
     DateOnly AsOfDate,
     string Status,
-    IReadOnlyDictionary<string, decimal> EnteredControlTotals,
+    IReadOnlyList<OpeningBalanceCategoryControlTotalDto> EnteredControlTotals,
     Guid? SignedOffByUserId,
     string? SignedOffByDeviceId,
     DateTimeOffset? SignedOffAt,

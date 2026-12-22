@@ -16818,10 +16818,9 @@
             "type": "string"
           },
           "enteredControlTotals": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "number",
-              "format": "decimal"
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpeningBalanceCategoryControlTotalDto"
             }
           },
           "signedOffByUserId": {
@@ -16852,6 +16851,19 @@
           },
           "rowVersion": {
             "type": "integer"
+          }
+        }
+      },
+      "OpeningBalanceCategoryControlTotalDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "enteredTotal": {
+            "type": "number",
+            "format": "decimal"
           }
         }
       },
@@ -17667,6 +17679,16 @@
             "items": {}
           },
           "openingBalanceJournalEntries": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "inventoryCostPools": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "inventoryCostHistories": {
             "type": "array",
             "nullable": true,
             "items": {}

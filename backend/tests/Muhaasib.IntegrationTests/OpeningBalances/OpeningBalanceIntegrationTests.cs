@@ -320,8 +320,9 @@ public class OpeningBalanceIntegrationTests : IAsyncLifetime
         recon.Categories.Should().OnlyContain(c => c.Matches);
         recon.CanSignOff.Should().BeTrue();
 
-        // 11. Zero-difference sign-off closes onboarding
-        var signOffResp = await owner.SendAsync(WithIdem(HttpMethod.Post, "/api/opening-balances/sign-off", new { notes = "Matched legacy register" }));
+        // 11. Zero-difference sign-off closes onboarding (keep idempotency key to verify replay after backup restore!)
+        var signOffKey = Guid.NewGuid().ToString();
+        var signOffResp = await owner.SendAsync(WithIdem(HttpMethod.Post, "/api/opening-balances/sign-off", new { notes = "Matched legacy register" }, signOffKey));
         signOffResp.StatusCode.Should().Be(HttpStatusCode.OK, await signOffResp.Content.ReadAsStringAsync());
         var signedOff = (await signOffResp.Content.ReadFromJsonAsync<OpeningBalanceReconciliationReportDto>(JsonOpts))!;
         signedOff.Status.Should().Be(OpeningBalanceSessionStatus.Completed);
@@ -390,7 +391,7 @@ public class OpeningBalanceIntegrationTests : IAsyncLifetime
                 .Where(ex => ex.SqlState == "42501");
         }
 
-        // 13. Full Backup Export + Import roundtrip preserves all opening balance state
+        // 13. Full Backup Export + Import roundtrip preserves all opening balance state AND InventoryCostPool/History
         var exportResp = await owner.PostAsync("/api/tenant/export", null);
         exportResp.StatusCode.Should().Be(HttpStatusCode.OK, await exportResp.Content.ReadAsStringAsync());
         var backup = (await exportResp.Content.ReadFromJsonAsync<TenantBackupDto>(JsonOpts))!;
@@ -398,9 +399,30 @@ public class OpeningBalanceIntegrationTests : IAsyncLifetime
         backup.OpeningBalanceBatches.Should().NotBeNullOrEmpty();
         backup.OpeningBalanceStagedLines.Should().NotBeNullOrEmpty();
         backup.OpeningBalanceJournalEntries.Should().NotBeNullOrEmpty();
+        backup.InventoryCostPools.Should().NotBeNullOrEmpty();
+        backup.InventoryCostHistories.Should().NotBeNullOrEmpty();
+
+        // Tampered backup dropping journal entries for posted batches MUST be rejected before deleting data.
+        var tamperedBackup = backup with { OpeningBalanceJournalEntries = Array.Empty<object>() };
+        var tamperedResp = await owner.SendAsync(WithIdem(HttpMethod.Post, "/api/tenant/import", tamperedBackup));
+        tamperedResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await tamperedResp.Content.ReadAsStringAsync()).Should().Contain("missing journal entries");
 
         var importResp = await owner.SendAsync(WithIdem(HttpMethod.Post, "/api/tenant/import", backup));
         importResp.StatusCode.Should().Be(HttpStatusCode.OK, await importResp.Content.ReadAsStringAsync());
+
+        // Verify InventoryCostPool and InventoryCostHistory survived restore cleanly
+        await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
+        {
+            var poolAfter = await db.InventoryCostPools.IgnoreQueryFilters().SingleAsync(p => p.TenantId == _tenantId);
+            poolAfter.TotalQty.Should().Be(20);
+            poolAfter.AverageUnitCost.Should().Be(150.00m);
+            (await db.InventoryCostHistories.IgnoreQueryFilters().CountAsync(h => h.TenantId == _tenantId)).Should().Be(2);
+        }
+
+        // Retrying the signed-off request with the same Idempotency-Key after restore replays the saved response!
+        var replaySignOff = await owner.SendAsync(WithIdem(HttpMethod.Post, "/api/opening-balances/sign-off", new { notes = "Matched legacy register" }, signOffKey));
+        replaySignOff.StatusCode.Should().Be(HttpStatusCode.OK, await replaySignOff.Content.ReadAsStringAsync());
 
         // Re-read reconciliation after restore to confirm exact equality
         var postRestoreReconResp = await owner.GetAsync("/api/opening-balances/reconciliation");
@@ -411,6 +433,68 @@ public class OpeningBalanceIntegrationTests : IAsyncLifetime
         postRestoreRecon.TrialBalance.TotalLiabilities.Should().Be(12500.00m);
         postRestoreRecon.TrialBalance.NetOpeningEquity.Should().Be(36000.00m);
         postRestoreRecon.TrialBalance.IsBalanced.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task StagingDiagnostics_OversizedRef_InvalidAddress_InventoryOverflow_And_ResolvedEntityDuplicates()
+    {
+        using var owner = await LoginAsync("owner@ob15.test", "dev-owner-15");
+
+        // Pre-create one customer to test resolved-entity duplicate detection (phone vs blank phone matching same customer)
+        var seedResp = await owner.SendAsync(WithIdem(HttpMethod.Post, "/api/opening-balances/batches/manual", new
+        {
+            category = "Customers",
+            rows = new[]
+            {
+                new Dictionary<string, string> { ["external_ref"] = "SEED-1", ["name"] = "Asha", ["phone"] = "9811199999", ["opening_balance"] = "0" }
+            }
+        }));
+        var seedBatch = (await seedResp.Content.ReadFromJsonAsync<OpeningBalanceBatchDetailDto>(JsonOpts))!;
+        (await owner.SendAsync(WithIdem(HttpMethod.Post, $"/api/opening-balances/batches/{seedBatch.Summary.Id}/commit")))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Oversized external_ref (>128), oversized address (>500), and duplicate resolved entity (different keys!) must stage cleanly with row issues
+        var diagResp = await owner.SendAsync(WithIdem(HttpMethod.Post, "/api/opening-balances/batches/manual", new
+        {
+            category = "Customers",
+            rows = new[]
+            {
+                new Dictionary<string, string> { ["external_ref"] = new string('R', 140), ["name"] = "Long Ref Cust", ["phone"] = "9100000001", ["address"] = new string('A', 510), ["opening_balance"] = "100" },
+                new Dictionary<string, string> { ["external_ref"] = "DUP-A", ["name"] = "Asha", ["phone"] = "9811199999", ["opening_balance"] = "100" },
+                new Dictionary<string, string> { ["external_ref"] = "DUP-B", ["name"] = "Asha", ["phone"] = "", ["opening_balance"] = "200" }
+            }
+        }));
+        diagResp.StatusCode.Should().Be(HttpStatusCode.Created, await diagResp.Content.ReadAsStringAsync());
+        var diagBatch = (await diagResp.Content.ReadFromJsonAsync<OpeningBalanceBatchDetailDto>(JsonOpts))!;
+        diagBatch.Summary.CanCommit.Should().BeFalse();
+        diagBatch.Lines[0].Issues.Should().Contain(i => i.Field == "external_ref");
+        diagBatch.Lines[0].Issues.Should().Contain(i => i.Field == "address");
+        diagBatch.Lines[2].IsDuplicate.Should().BeTrue();
+        await owner.PostAsync($"/api/opening-balances/batches/{diagBatch.Summary.Id}/discard", null);
+
+        // Inventory qty * unit_cost overflow stages cleanly with row diagnostic instead of throwing
+        var overflowResp = await owner.SendAsync(WithIdem(HttpMethod.Post, "/api/opening-balances/batches/manual", new
+        {
+            category = "Inventory",
+            rows = new[]
+            {
+                new Dictionary<string, string>
+                {
+                    ["external_ref"] = "OVF-1",
+                    ["branch_code"] = "S1",
+                    ["product_name"] = "Huge Item",
+                    ["category"] = "Accessories",
+                    ["sell_price"] = "100",
+                    ["qty"] = "2",
+                    ["unit_cost"] = OpeningBalanceLimits.MaxAmount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)
+                }
+            }
+        }));
+        overflowResp.StatusCode.Should().Be(HttpStatusCode.Created, await overflowResp.Content.ReadAsStringAsync());
+        var overflowBatch = (await overflowResp.Content.ReadFromJsonAsync<OpeningBalanceBatchDetailDto>(JsonOpts))!;
+        overflowBatch.Summary.CanCommit.Should().BeFalse();
+        overflowBatch.Lines[0].Issues.Should().Contain(i => i.Field == "opening_balance");
+        await owner.PostAsync($"/api/opening-balances/batches/{overflowBatch.Summary.Id}/discard", null);
     }
 
     [Fact]

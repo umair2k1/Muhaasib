@@ -267,6 +267,7 @@ public class StageOpeningBalanceImportHandler
         var batchId = Guid.NewGuid();
         var seenInBatchKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var seenInBatchRefs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenResolvedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var stagedLines = new List<OpeningBalanceStagedLine>(parsedRows.Count);
         int validCount = 0, invalidCount = 0, dupCount = 0;
         decimal totalAmount = 0m;
@@ -274,7 +275,7 @@ public class StageOpeningBalanceImportHandler
         foreach (var row in parsedRows)
         {
             var (normalized, externalRef, entityKey, amount, qty, unitCost, issues, isDup) =
-                ValidateRow(category, row.Cells, ctx, seenInBatchKeys, seenInBatchRefs, priorKeys, priorRefs);
+                ValidateRow(category, row.Cells, ctx, seenInBatchKeys, seenInBatchRefs, seenResolvedIds, priorKeys, priorRefs);
 
             var isValid = issues.Count == 0 && !isDup;
             if (isDup) dupCount++;
@@ -288,13 +289,18 @@ public class StageOpeningBalanceImportHandler
                 invalidCount++;
             }
 
+            // Keep raw oversized values in NormalizedDataJson while bounding column values so staging returns diagnostics instead of throwing.
+            var safeExternalRef = externalRef is not null && externalRef.Length <= OpeningBalanceLimits.MaxRefLength ? externalRef : null;
+            var safeEntityKey = entityKey is not null && entityKey.Length <= OpeningBalanceLimits.MaxEntityKeyLength ? entityKey : null;
+            var safeAmount = amount is >= 0m and <= OpeningBalanceLimits.MaxAmount ? amount : 0m;
+
             stagedLines.Add(OpeningBalanceStagedLine.Create(
                 _scope.TenantId,
                 batchId,
                 row.LineNumber,
-                externalRef,
-                entityKey,
-                amount,
+                safeExternalRef,
+                safeEntityKey,
+                safeAmount,
                 qty,
                 unitCost,
                 OpeningBalanceHelper.SerializeJson(normalized),
@@ -363,6 +369,7 @@ public class StageOpeningBalanceImportHandler
         public HashSet<Guid> WorkersWithOpeningBalance { get; init; } = new();
         public HashSet<Guid> AccountsWithOpeningBalance { get; init; } = new();
         public HashSet<(Guid BranchId, Guid ProductId, Guid? VariantId)> InventoryWithOpeningBalance { get; init; } = new();
+        public Dictionary<(Guid ProductId, Guid? VariantId), int> CostPoolQtyByKey { get; init; } = new();
     }
 
     private async Task<ValidationContext> LoadValidationContextAsync(Guid tenantId, string category, CancellationToken ct)
@@ -434,6 +441,14 @@ public class StageOpeningBalanceImportHandler
                 .ToHashSet()
             : new HashSet<(Guid, Guid, Guid?)>();
 
+        var poolQtys = category == OpeningBalanceCategory.Inventory
+            ? (await _db.Set<InventoryCostPool>().IgnoreQueryFilters().AsNoTracking()
+                .Where(p => p.TenantId == tenantId)
+                .Select(p => new { p.ProductId, p.ProductVariantId, p.TotalQty })
+                .ToListAsync(ct))
+                .ToDictionary(x => (x.ProductId, x.ProductVariantId), x => x.TotalQty)
+            : new Dictionary<(Guid, Guid?), int>();
+
         return new ValidationContext
         {
             BranchesByCode = branches.ToDictionary(b => b.Code, StringComparer.OrdinalIgnoreCase),
@@ -448,7 +463,8 @@ public class StageOpeningBalanceImportHandler
             SavingsWithOpeningBalance = savObs,
             WorkersWithOpeningBalance = workerObs,
             AccountsWithOpeningBalance = acctObs,
-            InventoryWithOpeningBalance = invObs
+            InventoryWithOpeningBalance = invObs,
+            CostPoolQtyByKey = poolQtys
         };
     }
 
@@ -467,6 +483,7 @@ public class StageOpeningBalanceImportHandler
             ValidationContext ctx,
             HashSet<string> seenKeys,
             HashSet<string> seenRefs,
+            HashSet<string> seenResolvedIds,
             HashSet<string> priorKeys,
             HashSet<string> priorRefs)
     {
@@ -503,10 +520,36 @@ public class StageOpeningBalanceImportHandler
                 var matched = MatchCustomers(ctx.Customers, phone, name);
                 if (matched.Count > 1)
                     issues.Add(new("customer", "ambiguous_customer_match", "Multiple existing customers match this phone/name.", true));
-                else if (matched.Count == 1 && ctx.CustomersWithOpeningBalance.Contains(matched[0].Id))
+                else if (matched.Count == 1)
                 {
-                    isDuplicate = true;
-                    issues.Add(new("customer", "duplicate_opening_balance", $"Customer '{matched[0].Name}' already has a posted opening balance.", true));
+                    if (ctx.CustomersWithOpeningBalance.Contains(matched[0].Id))
+                    {
+                        isDuplicate = true;
+                        issues.Add(new("customer", "duplicate_opening_balance", $"Customer '{matched[0].Name}' already has a posted opening balance.", true));
+                    }
+                    else if (!seenResolvedIds.Add($"cust:{matched[0].Id}"))
+                    {
+                        isDuplicate = true;
+                        issues.Add(new("customer", "duplicate_in_batch", $"Customer '{matched[0].Name}' appears multiple times in this import.", true));
+                    }
+                }
+
+                var address = OpeningBalanceHelper.GetCell(row, "address");
+                if (!string.IsNullOrEmpty(address))
+                {
+                    try { Customer.NormalizeAddress(address); }
+                    catch (DomainValidationException ex) { issues.Add(new("address", ex.Code, ex.Message, false)); }
+                }
+
+                var labelsRaw = OpeningBalanceHelper.GetCell(row, "labels");
+                if (!string.IsNullOrEmpty(labelsRaw))
+                {
+                    try
+                    {
+                        var labelList = labelsRaw.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                        Customer.NormalizeLabels(labelList);
+                    }
+                    catch (DomainValidationException ex) { issues.Add(new("labels", ex.Code, ex.Message, false)); }
                 }
 
                 norm["name"] = name;
@@ -526,10 +569,18 @@ public class StageOpeningBalanceImportHandler
                 var matched = MatchSuppliers(ctx.Suppliers, phone, name);
                 if (matched.Count > 1)
                     issues.Add(new("supplier", "ambiguous_supplier_match", "Multiple existing suppliers match this phone/name.", true));
-                else if (matched.Count == 1 && ctx.SuppliersWithOpeningBalance.Contains(matched[0].Id))
+                else if (matched.Count == 1)
                 {
-                    isDuplicate = true;
-                    issues.Add(new("supplier", "duplicate_opening_balance", $"Supplier '{matched[0].Name}' already has a posted opening balance.", true));
+                    if (ctx.SuppliersWithOpeningBalance.Contains(matched[0].Id))
+                    {
+                        isDuplicate = true;
+                        issues.Add(new("supplier", "duplicate_opening_balance", $"Supplier '{matched[0].Name}' already has a posted opening balance.", true));
+                    }
+                    else if (!seenResolvedIds.Add($"supp:{matched[0].Id}"))
+                    {
+                        isDuplicate = true;
+                        issues.Add(new("supplier", "duplicate_in_batch", $"Supplier '{matched[0].Name}' appears multiple times in this import.", true));
+                    }
                 }
 
                 norm["name"] = name;
@@ -553,10 +604,18 @@ public class StageOpeningBalanceImportHandler
                     issues.Add(new("customer", "customer_not_found", "Customer not found. Import/create the customer before posting savings opening balance.", false));
                 else if (matched.Count > 1)
                     issues.Add(new("customer", "ambiguous_customer_match", "Multiple customers match this phone/name.", true));
-                else if (matched.Count == 1 && ctx.SavingsWithOpeningBalance.Contains(matched[0].Id))
+                else if (matched.Count == 1)
                 {
-                    isDuplicate = true;
-                    issues.Add(new("customer", "duplicate_opening_balance", $"Customer '{matched[0].Name}' already has a posted savings opening balance.", true));
+                    if (ctx.SavingsWithOpeningBalance.Contains(matched[0].Id))
+                    {
+                        isDuplicate = true;
+                        issues.Add(new("customer", "duplicate_opening_balance", $"Customer '{matched[0].Name}' already has a posted savings opening balance.", true));
+                    }
+                    else if (!seenResolvedIds.Add($"sav:{matched[0].Id}"))
+                    {
+                        isDuplicate = true;
+                        issues.Add(new("customer", "duplicate_in_batch", $"Customer '{matched[0].Name}' savings opening balance appears multiple times in this import.", true));
+                    }
                 }
 
                 norm["customer_phone"] = phone;
@@ -594,11 +653,31 @@ public class StageOpeningBalanceImportHandler
                     unitCost = parsedCost;
 
                 if (qty.HasValue && unitCost.HasValue)
-                    amount = Money.Round2(qty.Value * unitCost.Value);
+                {
+                    try
+                    {
+                        var derived = Money.Round2(checked(qty.Value * unitCost.Value));
+                        if (derived > OpeningBalanceLimits.MaxAmount)
+                        {
+                            issues.Add(new("opening_balance", "invalid_opening_balance_amount", "Computed inventory value (qty * unit_cost) exceeds numeric(18,2) limit.", false));
+                            amount = 0m;
+                        }
+                        else
+                        {
+                            amount = derived;
+                        }
+                    }
+                    catch (OverflowException)
+                    {
+                        issues.Add(new("opening_balance", "invalid_opening_balance_amount", "Computed inventory value (qty * unit_cost) overflows supported decimal range.", false));
+                        amount = 0m;
+                    }
+                }
 
                 Product? existingProduct = null;
                 ProductVariant? existingVariant = null;
-                if (!string.IsNullOrWhiteSpace(sku) && ctx.VariantsBySku.TryGetValue(sku, out var v))
+                var skuProvided = !string.IsNullOrWhiteSpace(sku);
+                if (skuProvided && ctx.VariantsBySku.TryGetValue(sku, out var v))
                 {
                     existingVariant = v;
                     existingProduct = ctx.Products.FirstOrDefault(p => p.Id == v.ProductId);
@@ -606,13 +685,18 @@ public class StageOpeningBalanceImportHandler
                 else if (!string.IsNullOrWhiteSpace(productName))
                 {
                     var matchingProds = ctx.Products.Where(p => string.Equals(p.Name, productName, StringComparison.OrdinalIgnoreCase)).ToList();
-                    if (matchingProds.Count > 1)
+                    if (skuProvided && matchingProds.Count > 0)
+                    {
+                        // Never discard an explicit unknown SKU by falling back to the base product.
+                        issues.Add(new("sku", "variant_not_found", $"SKU '{sku}' does not exist for product '{productName}'. Leave SKU blank for base-product stock or create the variant first.", false));
+                    }
+                    else if (matchingProds.Count > 1)
                         issues.Add(new("product_name", "ambiguous_product_match", $"Multiple products named '{productName}' exist; specify SKU.", true));
                     else if (matchingProds.Count == 1)
                         existingProduct = matchingProds[0];
                 }
 
-                if (existingProduct is null)
+                if (existingProduct is null && !issues.Any(i => i.Field == "sku"))
                 {
                     if (string.IsNullOrWhiteSpace(productName) || string.IsNullOrWhiteSpace(prodCategory) || string.IsNullOrWhiteSpace(sellPriceRaw))
                     {
@@ -629,11 +713,30 @@ public class StageOpeningBalanceImportHandler
                             issues.Add(new("gst_rate", "invalid_gst_rate", "GST rate cannot exceed 100%.", false));
                     }
                 }
-                else if (branch is not null && ctx.InventoryWithOpeningBalance.Contains((branch.Id, existingProduct.Id, existingVariant?.Id)))
+                else if (existingProduct is not null)
                 {
-                    isDuplicate = true;
-                    issues.Add(new("inventory", "duplicate_opening_balance",
-                        $"Opening stock already posted for '{existingProduct.Name}' at '{branch.Code}'.", true));
+                    if (branch is not null && ctx.InventoryWithOpeningBalance.Contains((branch.Id, existingProduct.Id, existingVariant?.Id)))
+                    {
+                        isDuplicate = true;
+                        issues.Add(new("inventory", "duplicate_opening_balance",
+                            $"Opening stock already posted for '{existingProduct.Name}' at '{branch.Code}'.", true));
+                    }
+                    else if (branch is not null && !seenResolvedIds.Add($"inv:{branch.Id}:{existingProduct.Id}:{existingVariant?.Id}"))
+                    {
+                        isDuplicate = true;
+                        issues.Add(new("inventory", "duplicate_in_batch",
+                            $"Opening stock for '{existingProduct.Name}' at '{branch.Code}' appears multiple times in this import.", true));
+                    }
+
+                    if (qty.HasValue)
+                    {
+                        var poolKey = (existingProduct.Id, existingVariant?.Id);
+                        var existingPoolQty = ctx.CostPoolQtyByKey.GetValueOrDefault(poolKey, 0);
+                        if ((long)existingPoolQty + qty.Value > int.MaxValue)
+                        {
+                            issues.Add(new("qty", "invalid_quantity", "Combined inventory pool quantity exceeds maximum supported limit.", false));
+                        }
+                    }
                 }
 
                 norm["branch_code"] = branchCode;
@@ -894,12 +997,13 @@ public class CommitOpeningBalanceBatchHandler
         }
 
         var now = _clock.UtcNow;
+        var commitCtx = await LoadCommitContextAsync(batch.Category, ct);
         decimal postedTotal = 0m;
 
         foreach (var line in lines)
         {
             var data = OpeningBalanceHelper.ParseNormalizedData(line.NormalizedDataJson);
-            var posted = await PostLineAsync(session, batch, line, data, deviceId, operationId, now, ct);
+            var posted = await PostLineAsync(session, batch, line, data, commitCtx, deviceId, operationId, now, ct);
             line.MarkPosted(posted.RefType, posted.RefId);
             postedTotal = Money.Round2(postedTotal + posted.PostedAmount);
         }
@@ -921,11 +1025,114 @@ public class CommitOpeningBalanceBatchHandler
             lines.Select(OpeningBalanceHelper.MapLineDto).ToList());
     }
 
+    private sealed class CommitContext
+    {
+        public Dictionary<string, List<Customer>> CustomersByPhone { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, List<Customer>> CustomersByName { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, List<Supplier>> SuppliersByPhone { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, List<Supplier>> SuppliersByName { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<Guid> CustomersWithOpeningBalance { get; } = new();
+        public HashSet<Guid> SuppliersWithOpeningBalance { get; } = new();
+        public HashSet<Guid> SavingsWithOpeningBalance { get; } = new();
+        public HashSet<Guid> WorkersWithOpeningBalance { get; } = new();
+
+        public void IndexCustomer(Customer c)
+        {
+            var phone = OpeningBalanceHelper.NormalizePhone(c.Phone);
+            if (!string.IsNullOrEmpty(phone))
+            {
+                if (!CustomersByPhone.TryGetValue(phone, out var list)) CustomersByPhone[phone] = list = new();
+                if (!list.Any(x => x.Id == c.Id)) list.Add(c);
+            }
+            var name = c.Name.Trim().ToLowerInvariant();
+            if (!CustomersByName.TryGetValue(name, out var nameList)) CustomersByName[name] = nameList = new();
+            if (!nameList.Any(x => x.Id == c.Id)) nameList.Add(c);
+        }
+
+        public void IndexSupplier(Supplier s)
+        {
+            var phone = OpeningBalanceHelper.NormalizePhone(s.Phone);
+            if (!string.IsNullOrEmpty(phone))
+            {
+                if (!SuppliersByPhone.TryGetValue(phone, out var list)) SuppliersByPhone[phone] = list = new();
+                if (!list.Any(x => x.Id == s.Id)) list.Add(s);
+            }
+            var name = s.Name.Trim().ToLowerInvariant();
+            if (!SuppliersByName.TryGetValue(name, out var nameList)) SuppliersByName[name] = nameList = new();
+            if (!nameList.Any(x => x.Id == s.Id)) nameList.Add(s);
+        }
+
+        public Customer? FindCustomer(string? phone, string? name)
+        {
+            var normPhone = OpeningBalanceHelper.NormalizePhone(phone);
+            if (!string.IsNullOrEmpty(normPhone) && CustomersByPhone.TryGetValue(normPhone, out var byPhone))
+                return byPhone.Count == 1 ? byPhone[0] : null;
+            if (!string.IsNullOrWhiteSpace(name) && CustomersByName.TryGetValue(name.Trim().ToLowerInvariant(), out var byName))
+                return byName.Count == 1 ? byName[0] : null;
+            return null;
+        }
+
+        public Supplier? FindSupplier(string? phone, string? name)
+        {
+            var normPhone = OpeningBalanceHelper.NormalizePhone(phone);
+            if (!string.IsNullOrEmpty(normPhone) && SuppliersByPhone.TryGetValue(normPhone, out var byPhone))
+                return byPhone.Count == 1 ? byPhone[0] : null;
+            if (!string.IsNullOrWhiteSpace(name) && SuppliersByName.TryGetValue(name.Trim().ToLowerInvariant(), out var byName))
+                return byName.Count == 1 ? byName[0] : null;
+            return null;
+        }
+    }
+
+    private async Task<CommitContext> LoadCommitContextAsync(string category, CancellationToken ct)
+    {
+        var ctx = new CommitContext();
+        if (category is OpeningBalanceCategory.Customers or OpeningBalanceCategory.Savings)
+        {
+            var customers = await _db.Set<Customer>().IgnoreQueryFilters()
+                .Where(c => c.TenantId == _scope.TenantId).ToListAsync(ct);
+            foreach (var c in customers) ctx.IndexCustomer(c);
+        }
+        if (category == OpeningBalanceCategory.Customers)
+        {
+            var existing = await _db.Set<CustomerLedgerEntry>().IgnoreQueryFilters().AsNoTracking()
+                .Where(e => e.TenantId == _scope.TenantId && e.EntryType == CustomerLedgerEntryType.OpeningBalance)
+                .Select(e => e.CustomerId).Distinct().ToListAsync(ct);
+            foreach (var id in existing) ctx.CustomersWithOpeningBalance.Add(id);
+        }
+        if (category == OpeningBalanceCategory.Suppliers)
+        {
+            var suppliers = await _db.Set<Supplier>().IgnoreQueryFilters()
+                .Where(s => s.TenantId == _scope.TenantId).ToListAsync(ct);
+            foreach (var s in suppliers) ctx.IndexSupplier(s);
+
+            var existing = await _db.Set<SupplierLedgerEntry>().IgnoreQueryFilters().AsNoTracking()
+                .Where(e => e.TenantId == _scope.TenantId && e.EntryType == SupplierLedgerEntryType.OpeningBalance)
+                .Select(e => e.SupplierId).Distinct().ToListAsync(ct);
+            foreach (var id in existing) ctx.SuppliersWithOpeningBalance.Add(id);
+        }
+        if (category == OpeningBalanceCategory.Savings)
+        {
+            var existing = await _db.Set<CustomerSavingsLedgerEntry>().IgnoreQueryFilters().AsNoTracking()
+                .Where(e => e.TenantId == _scope.TenantId && e.EntryType == SavingsLedgerEntryType.OpeningBalance)
+                .Select(e => e.CustomerId).Distinct().ToListAsync(ct);
+            foreach (var id in existing) ctx.SavingsWithOpeningBalance.Add(id);
+        }
+        if (category == OpeningBalanceCategory.WorkerCash)
+        {
+            var existing = await _db.Set<WorkerCashLedgerEntry>().IgnoreQueryFilters().AsNoTracking()
+                .Where(e => e.TenantId == _scope.TenantId && e.EntryType == WorkerCashLedgerEntryType.OpeningBalance)
+                .Select(e => e.WorkerUserId).Distinct().ToListAsync(ct);
+            foreach (var id in existing) ctx.WorkersWithOpeningBalance.Add(id);
+        }
+        return ctx;
+    }
+
     private async Task<(string RefType, string RefId, decimal PostedAmount)> PostLineAsync(
         OpeningBalanceMigrationSession session,
         OpeningBalanceBatch batch,
         OpeningBalanceStagedLine line,
         IReadOnlyDictionary<string, string> data,
+        CommitContext commitCtx,
         string deviceId,
         string? operationId,
         DateTimeOffset now,
@@ -947,13 +1154,11 @@ public class CommitOpeningBalanceBatchHandler
                     ? null
                     : labelsRaw.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-                var customer = await FindOrCreateCustomerAsync(name, phone, gstin, address, labels, data, now, ct);
+                var customer = await FindOrCreateCustomerAsync(commitCtx, name, phone, gstin, address, labels, data, now, ct);
                 if (line.Amount <= 0m)
                     return ("Customer", customer.Id.ToString(), 0m);
 
-                var alreadyHasOb = await _db.Set<CustomerLedgerEntry>().IgnoreQueryFilters().AsNoTracking()
-                    .AnyAsync(e => e.TenantId == _scope.TenantId && e.CustomerId == customer.Id && e.EntryType == CustomerLedgerEntryType.OpeningBalance, ct);
-                if (alreadyHasOb)
+                if (!commitCtx.CustomersWithOpeningBalance.Add(customer.Id))
                     throw new DomainValidationException("duplicate_opening_balance", $"Customer '{customer.Name}' already has a posted opening balance.");
 
                 var entry = CustomerLedgerEntry.CreateDebit(
@@ -971,13 +1176,11 @@ public class CommitOpeningBalanceBatchHandler
                 var address = OpeningBalanceHelper.GetCell(data, "address");
                 var brand = OpeningBalanceHelper.GetCell(data, "brand_or_category");
 
-                var supplier = await FindOrCreateSupplierAsync(name, phone, address, brand, notes, now, ct);
+                var supplier = await FindOrCreateSupplierAsync(commitCtx, name, phone, address, brand, notes, now, ct);
                 if (line.Amount <= 0m)
                     return ("Supplier", supplier.Id.ToString(), 0m);
 
-                var alreadyHasOb = await _db.Set<SupplierLedgerEntry>().IgnoreQueryFilters().AsNoTracking()
-                    .AnyAsync(e => e.TenantId == _scope.TenantId && e.SupplierId == supplier.Id && e.EntryType == SupplierLedgerEntryType.OpeningBalance, ct);
-                if (alreadyHasOb)
+                if (!commitCtx.SuppliersWithOpeningBalance.Add(supplier.Id))
                     throw new DomainValidationException("duplicate_opening_balance", $"Supplier '{supplier.Name}' already has a posted opening balance.");
 
                 var entry = SupplierLedgerEntry.CreateCredit(
@@ -992,12 +1195,10 @@ public class CommitOpeningBalanceBatchHandler
             {
                 var phone = OpeningBalanceHelper.GetCell(data, "customer_phone", "phone");
                 var name = OpeningBalanceHelper.GetCell(data, "customer_name", "name");
-                var customer = await OpeningBalanceHelper.FindCustomerAsync(_db, _scope.TenantId, phone, name, ct)
+                var customer = commitCtx.FindCustomer(phone, name)
                     ?? throw new DomainValidationException("customer_not_found", $"Customer '{name}' ({phone}) was not found.");
 
-                var alreadyHasOb = await _db.Set<CustomerSavingsLedgerEntry>().IgnoreQueryFilters().AsNoTracking()
-                    .AnyAsync(e => e.TenantId == _scope.TenantId && e.CustomerId == customer.Id && e.EntryType == SavingsLedgerEntryType.OpeningBalance, ct);
-                if (alreadyHasOb)
+                if (!commitCtx.SavingsWithOpeningBalance.Add(customer.Id))
                     throw new DomainValidationException("duplicate_opening_balance", $"Customer '{customer.Name}' already has a posted savings opening balance.");
 
                 var savingsAccount = await GetOrCreateSavingsAccountAsync(customer.Id, deviceId, now, ct);
@@ -1103,9 +1304,7 @@ public class CommitOpeningBalanceBatchHandler
                 var branch = await OpeningBalanceHelper.FindBranchByCodeAsync(_db, _scope.TenantId, branchCode, ct)
                     ?? throw new DomainValidationException("branch_not_found", $"Branch '{branchCode}' was not found.");
 
-                var alreadyHasOb = await _db.Set<WorkerCashLedgerEntry>().IgnoreQueryFilters().AsNoTracking()
-                    .AnyAsync(e => e.TenantId == _scope.TenantId && e.WorkerUserId == worker.Id && e.EntryType == WorkerCashLedgerEntryType.OpeningBalance, ct);
-                if (alreadyHasOb)
+                if (!commitCtx.WorkersWithOpeningBalance.Add(worker.Id))
                     throw new DomainValidationException("duplicate_opening_balance", $"Worker '{worker.DisplayName}' already has a posted opening cash balance.");
 
                 var entry = WorkerCashLedgerEntry.CreateOpeningBalance(
@@ -1182,10 +1381,11 @@ public class CommitOpeningBalanceBatchHandler
     }
 
     private async Task<Customer> FindOrCreateCustomerAsync(
+        CommitContext commitCtx,
         string name, string phone, string gstin, string address, IEnumerable<string>? labels,
         IReadOnlyDictionary<string, string> data, DateTimeOffset now, CancellationToken ct)
     {
-        var existing = await OpeningBalanceHelper.FindCustomerAsync(_db, _scope.TenantId, phone, name, ct);
+        var existing = commitCtx.FindCustomer(phone, name);
         if (existing is not null) return existing;
 
         var customer = Customer.Create(
@@ -1201,29 +1401,16 @@ public class CommitOpeningBalanceBatchHandler
             customer.SetCreditLimit(cl);
 
         await _db.Set<Customer>().AddAsync(customer, ct);
+        commitCtx.IndexCustomer(customer);
         return customer;
     }
 
     private async Task<Supplier> FindOrCreateSupplierAsync(
+        CommitContext commitCtx,
         string name, string phone, string address, string brand, string notes, DateTimeOffset now, CancellationToken ct)
     {
-        var normPhone = OpeningBalanceHelper.NormalizePhone(phone);
-        if (!string.IsNullOrEmpty(normPhone))
-        {
-            var candidates = await _db.Set<Supplier>().IgnoreQueryFilters()
-                .Where(s => s.TenantId == _scope.TenantId && s.Phone != null).ToListAsync(ct);
-            var match = candidates.FirstOrDefault(s => OpeningBalanceHelper.NormalizePhone(s.Phone) == normPhone);
-            if (match is not null) return match;
-        }
-
-        var lower = name.Trim().ToLowerInvariant();
-        var tracked = _db.ChangeTracker.Entries<Supplier>()
-            .FirstOrDefault(e => e.Entity.TenantId == _scope.TenantId && e.Entity.Name.ToLowerInvariant() == lower);
-        if (tracked is not null) return tracked.Entity;
-
-        var byName = await _db.Set<Supplier>().IgnoreQueryFilters()
-            .FirstOrDefaultAsync(s => s.TenantId == _scope.TenantId && s.Name.ToLower() == lower, ct);
-        if (byName is not null) return byName;
+        var existing = commitCtx.FindSupplier(phone, name);
+        if (existing is not null) return existing;
 
         var supplier = Supplier.Create(
             _scope.TenantId, name,
@@ -1233,6 +1420,7 @@ public class CommitOpeningBalanceBatchHandler
             string.IsNullOrWhiteSpace(notes) ? null : notes,
             now);
         await _db.Set<Supplier>().AddAsync(supplier, ct);
+        commitCtx.IndexSupplier(supplier);
         return supplier;
     }
 
@@ -1284,11 +1472,21 @@ public class CommitOpeningBalanceBatchHandler
             var lower = productName.ToLowerInvariant();
             var trackedProd = _db.ChangeTracker.Entries<Product>()
                 .FirstOrDefault(e => e.Entity.TenantId == _scope.TenantId && e.Entity.Name.ToLowerInvariant() == lower);
-            if (trackedProd is not null) return (trackedProd.Entity, null);
+            if (trackedProd is not null)
+            {
+                if (!string.IsNullOrWhiteSpace(sku))
+                    throw new DomainValidationException("variant_not_found", $"SKU '{sku}' does not exist for product '{productName}'.");
+                return (trackedProd.Entity, null);
+            }
 
             var existingProd = await _db.Set<Product>().IgnoreQueryFilters()
                 .FirstOrDefaultAsync(p => p.TenantId == _scope.TenantId && p.Name.ToLower() == lower, ct);
-            if (existingProd is not null) return (existingProd, null);
+            if (existingProd is not null)
+            {
+                if (!string.IsNullOrWhiteSpace(sku))
+                    throw new DomainValidationException("variant_not_found", $"SKU '{sku}' does not exist for product '{productName}'.");
+                return (existingProd, null);
+            }
         }
 
         var categoryName = OpeningBalanceHelper.GetCell(data, "category");
