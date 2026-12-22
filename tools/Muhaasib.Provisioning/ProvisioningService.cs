@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using Muhaasib.Domain.FinanceOps;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Platform;
 using Muhaasib.Domain.Tenancy;
@@ -119,6 +120,12 @@ public class ProvisioningService
                     tenant.Id, d.Code, d.Name, d.MaintainsCashBalance, d.HoldsInventory, isBuiltIn: true))
                 .ToList();
             await db.LocationTypes.AddRangeAsync(locationTypes, ct);
+
+            // Default business expense categories per req §11.1
+            var expenseCategories = ExpenseCategory.Suggested
+                .Select(name => ExpenseCategory.Create(tenant.Id, name))
+                .ToList();
+            await db.ExpenseCategories.AddRangeAsync(expenseCategories, ct);
 
             var shopType = locationTypes.First(lt => lt.Code == LocationTypeCodes.Shop);
             var branch = Branch.Create(

@@ -450,13 +450,24 @@ public static class SeedDemoTenant
         await db.SaveChangesAsync(ct);
 
         // 10. Expenses
+        var expenseCats = await db.ExpenseCategories.IgnoreQueryFilters()
+            .Where(c => c.TenantId == tenantId)
+            .ToDictionaryAsync(c => c.Name, StringComparer.OrdinalIgnoreCase, ct);
+        if (!expenseCats.TryGetValue("Office", out var officeCat))
+        {
+            officeCat = ExpenseCategory.Create(tenantId, "Office");
+            await db.ExpenseCategories.AddAsync(officeCat, ct);
+            expenseCats["Office"] = officeCat;
+            await db.SaveChangesAsync(ct);
+        }
+
         var expenses = new List<Expense>
         {
-            Expense.Create(tenantId, branchB01Id, "Store Rent - Main Branch", 45000m, "Rent", DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-15)), "Monthly lease", ownerUserId),
-            Expense.Create(tenantId, branchB01Id, "Electricity Bill - Main Branch", 6500m, "Utilities", DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-12)), "BESCOM power bill", ownerUserId),
-            Expense.Create(tenantId, branchB01Id, "Staff Tea & Coffee", 1800m, "Office", DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-5)), "Pantry supplies", ownerUserId),
-            Expense.Create(tenantId, branchB02Id, "Store Rent - Mall Branch", 60000m, "Rent", DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-15)), "Mall lease", ownerUserId),
-            Expense.Create(tenantId, branchB02Id, "Fiber Broadband - Mall Branch", 2400m, "Utilities", DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-8)), "Internet bill", ownerUserId)
+            Expense.Create(tenantId, branchB01Id, "Store Rent - Main Branch", 45000m, "Rent", DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-15)), "Monthly lease", ownerUserId, categoryId: expenseCats["Rent"].Id, paymentMode: ExpensePaymentMode.BankTransfer),
+            Expense.Create(tenantId, branchB01Id, "Electricity Bill - Main Branch", 6500m, "Utilities", DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-12)), "BESCOM power bill", ownerUserId, categoryId: expenseCats["Utilities"].Id, paymentMode: ExpensePaymentMode.UPI),
+            Expense.Create(tenantId, branchB01Id, "Staff Tea & Coffee", 1800m, "Office", DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-5)), "Pantry supplies", ownerUserId, categoryId: officeCat.Id, paymentMode: ExpensePaymentMode.Cash),
+            Expense.Create(tenantId, branchB02Id, "Store Rent - Mall Branch", 60000m, "Rent", DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-15)), "Mall lease", ownerUserId, categoryId: expenseCats["Rent"].Id, paymentMode: ExpensePaymentMode.BankTransfer),
+            Expense.Create(tenantId, branchB02Id, "Fiber Broadband - Mall Branch", 2400m, "Utilities", DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-8)), "Internet bill", ownerUserId, categoryId: expenseCats["Utilities"].Id, paymentMode: ExpensePaymentMode.UPI)
         };
         await db.Expenses.AddRangeAsync(expenses, ct);
 

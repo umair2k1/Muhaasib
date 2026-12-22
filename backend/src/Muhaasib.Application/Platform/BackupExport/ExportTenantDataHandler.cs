@@ -161,7 +161,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 p.Id, p.TenantId, p.BranchId, p.ProductId, p.Qty, p.PurchaseRate, p.SupplierId,
                 p.SupplierName, p.SupplierPhone, p.SupplierAddress, p.SellerName, p.SellerPhone,
                 p.SellerAddress, p.SupplierInvoiceNo, p.ImportBatchId, p.PurchaseDate, p.CreatedBy, p.CreatedAt,
-                p.DeviceId, p.OperationId
+                p.DeviceId, p.OperationId, p.TotalAmount, p.AmountPaid, p.OutstandingAmount, p.PaymentMode, p.PaymentAccountId
             ))
             .ToArrayAsync(ct);
 
@@ -302,7 +302,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .Select(st => new BackupSupplierTransactionDto(
                 st.Id, st.TenantId, st.SupplierId, st.BranchId, st.Type, st.Amount,
                 st.PaymentMode, st.ReferenceNo, st.TxnDate, st.Notes, st.CreatedBy, st.CreatedAt,
-                st.DeviceId, st.OperationId
+                st.DeviceId, st.OperationId, st.PaymentAccountId
             ))
             .ToArrayAsync(ct);
 
@@ -335,12 +335,21 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             ))
             .ToArrayAsync(ct);
 
+        var expenseCategories = await _db.Set<ExpenseCategory>().IgnoreQueryFilters()
+            .Where(ec => ec.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(ec => new BackupExpenseCategoryDto(
+                ec.Id, ec.TenantId, ec.Name, ec.IsActive, ec.CreatedAt, ec.UpdatedAt
+            ))
+            .ToArrayAsync(ct);
+
         var expenses = await _db.Set<Expense>().IgnoreQueryFilters()
             .Where(e => e.TenantId == tenantId)
             .AsNoTracking()
             .Select(e => new BackupExpenseDto(
                 e.Id, e.TenantId, e.BranchId, e.Description, e.Amount, e.Category,
-                e.ExpenseDate, e.Notes, e.CreatedBy, e.CreatedAt, e.DeviceId, e.OperationId
+                e.ExpenseDate, e.Notes, e.CreatedBy, e.CreatedAt, e.DeviceId, e.OperationId,
+                e.CategoryId, e.PaymentMode, e.PaymentAccountId
             ))
             .ToArrayAsync(ct);
 
@@ -572,7 +581,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             customerPaymentAllocations.Cast<object>().ToArray(),
             customerPaymentAllocationReversals.Cast<object>().ToArray(),
             paymentReminders.Cast<object>().ToArray(),
-            documentAttachments.Cast<object>().ToArray()
+            documentAttachments.Cast<object>().ToArray(),
+            expenseCategories.Cast<object>().ToArray()
         );
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions

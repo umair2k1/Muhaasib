@@ -10,6 +10,9 @@ public class Expense
     public string Description { get; private set; } = default!;
     public decimal Amount { get; private set; }
     public string Category { get; private set; } = default!;
+    public Guid? CategoryId { get; private set; }
+    public string PaymentMode { get; private set; } = ExpensePaymentMode.Cash;
+    public Guid? PaymentAccountId { get; private set; }
     public DateOnly ExpenseDate { get; private set; }
     public string? Notes { get; private set; }
     public Guid CreatedBy { get; private set; }
@@ -30,7 +33,10 @@ public class Expense
         Guid createdBy,
         DateTimeOffset? createdAt = null,
         string? deviceId = null,
-        string? operationId = null)
+        string? operationId = null,
+        Guid? categoryId = null,
+        string? paymentMode = ExpensePaymentMode.Cash,
+        Guid? paymentAccountId = null)
     {
         if (string.IsNullOrWhiteSpace(description))
             throw new DomainValidationException("expense_description_required", "Description is required.");
@@ -44,6 +50,14 @@ public class Expense
         if (expenseDate == default)
             throw new DomainValidationException("expense_date_required", "Expense date is required.");
 
+        if (categoryId == Guid.Empty)
+            throw new DomainValidationException("invalid_expense_category", "Category ID cannot be empty.");
+
+        if (paymentAccountId == Guid.Empty)
+            throw new DomainValidationException("invalid_payment_account_id", "Payment account ID cannot be empty.");
+
+        var normalizedPaymentMode = ExpensePaymentMode.ValidateOrThrow(paymentMode);
+
         return new Expense
         {
             Id = Guid.NewGuid(),
@@ -52,6 +66,9 @@ public class Expense
             Description = description.Trim(),
             Amount = amount,
             Category = category.Trim(),
+            CategoryId = categoryId,
+            PaymentMode = normalizedPaymentMode,
+            PaymentAccountId = paymentAccountId,
             ExpenseDate = expenseDate,
             Notes = notes,
             CreatedBy = createdBy,
@@ -65,8 +82,18 @@ public class Expense
         Guid id, Guid tenantId, Guid? branchId, string description,
         decimal amount, string category, DateOnly expenseDate, string? notes,
         Guid createdBy, DateTimeOffset createdAt,
-        string? deviceId = null, string? operationId = null)
+        string? deviceId = null, string? operationId = null,
+        Guid? categoryId = null, string? paymentMode = ExpensePaymentMode.Cash,
+        Guid? paymentAccountId = null)
     {
+        if (categoryId == Guid.Empty)
+            throw new DomainValidationException("invalid_expense_category", "Category ID cannot be empty.");
+
+        if (paymentAccountId == Guid.Empty)
+            throw new DomainValidationException("invalid_payment_account_id", "Payment account ID cannot be empty.");
+
+        var normalizedPaymentMode = ExpensePaymentMode.ValidateOrThrow(paymentMode ?? ExpensePaymentMode.Cash);
+
         return new Expense
         {
             Id = id,
@@ -75,6 +102,9 @@ public class Expense
             Description = description,
             Amount = amount,
             Category = category,
+            CategoryId = categoryId,
+            PaymentMode = normalizedPaymentMode,
+            PaymentAccountId = paymentAccountId,
             ExpenseDate = expenseDate,
             Notes = notes,
             CreatedBy = createdBy,

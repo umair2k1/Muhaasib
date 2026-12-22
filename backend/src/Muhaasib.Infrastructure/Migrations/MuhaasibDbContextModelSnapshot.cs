@@ -1411,6 +1411,10 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("category");
 
+                    b.Property<Guid?>("CategoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("category_id");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -1444,6 +1448,18 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("character varying(128)")
                         .HasColumnName("operation_id");
 
+                    b.Property<Guid?>("PaymentAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_account_id");
+
+                    b.Property<string>("PaymentMode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("Cash")
+                        .HasColumnName("payment_mode");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -1452,12 +1468,68 @@ namespace Muhaasib.Infrastructure.Migrations
 
                     b.HasIndex("BranchId");
 
+                    b.HasIndex("CategoryId");
+
                     b.HasIndex("TenantId", "BranchId", "ExpenseDate")
                         .HasDatabaseName("ix_expenses_tenant_branch_date");
 
                     b.ToTable("expenses", "public", t =>
                         {
                             t.HasCheckConstraint("CK_expenses_amount", "amount > 0");
+
+                            t.HasCheckConstraint("ck_expenses_payment_mode", "payment_mode IN ('Cash', 'UPI', 'BankTransfer', 'Cheque')");
+                        });
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.FinanceOps.ExpenseCategory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Name")
+                        .HasDatabaseName("ix_expense_categories_tenant_name");
+
+                    b.ToTable("expense_categories", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_expense_categories_name", "char_length(btrim(name)) > 0");
                         });
                 });
 
@@ -3147,6 +3219,13 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<decimal>("AmountPaid")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("amount_paid");
+
                     b.Property<Guid>("BranchId")
                         .HasColumnType("uuid")
                         .HasColumnName("branch_id");
@@ -3195,6 +3274,25 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasDefaultValue(0m)
                         .HasColumnName("other_adjustments");
+
+                    b.Property<decimal>("OutstandingAmount")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("outstanding_amount");
+
+                    b.Property<Guid?>("PaymentAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_account_id");
+
+                    b.Property<string>("PaymentMode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("Credit")
+                        .HasColumnName("payment_mode");
 
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uuid")
@@ -3267,6 +3365,13 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
 
+                    b.Property<decimal>("TotalAmount")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("total_amount");
+
                     b.Property<decimal>("TotalLandedCost")
                         .ValueGeneratedOnAdd()
                         .HasPrecision(18, 2)
@@ -3288,7 +3393,14 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.HasIndex("TenantId", "BranchId", "PurchaseDate")
                         .HasDatabaseName("ix_purchases_tenant_branch_date");
 
-                    b.ToTable("purchases", "public");
+                    b.ToTable("purchases", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_purchases_payment_amounts", "total_amount >= 0 AND amount_paid >= 0 AND outstanding_amount >= 0 AND amount_paid <= total_amount AND outstanding_amount = total_amount - amount_paid");
+
+                            t.HasCheckConstraint("ck_purchases_payment_mode", "payment_mode IN ('Cash', 'UPI', 'BankTransfer', 'Cheque', 'Credit')");
+
+                            t.HasCheckConstraint("ck_purchases_payment_mode_consistency", "(amount_paid = 0 AND payment_mode = 'Credit') OR (amount_paid > 0 AND payment_mode <> 'Credit')");
+                        });
                 });
 
             modelBuilder.Entity("Muhaasib.Domain.Sales.CustomerPayment", b =>
@@ -4459,6 +4571,10 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("character varying(128)")
                         .HasColumnName("operation_id");
 
+                    b.Property<Guid?>("PaymentAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_account_id");
+
                     b.Property<string>("PaymentMode")
                         .HasColumnType("text")
                         .HasColumnName("payment_mode");
@@ -5002,6 +5118,20 @@ namespace Muhaasib.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("BranchId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.FinanceOps.ExpenseCategory", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.FinanceOps.ExpenseCategory", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Muhaasib.Domain.FinanceOps.LiabilityPayment", b =>

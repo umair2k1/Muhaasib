@@ -128,7 +128,12 @@ public record BackupPurchaseDto(
     Guid CreatedBy,
     DateTimeOffset CreatedAt,
     string? DeviceId = null,
-    string? OperationId = null
+    string? OperationId = null,
+    decimal? TotalAmount = null,
+    decimal? AmountPaid = null,
+    decimal? OutstandingAmount = null,
+    string? PaymentMode = null,
+    Guid? PaymentAccountId = null
 );
 
 public record BackupInventoryImeiDto(
@@ -385,7 +390,8 @@ public record BackupSupplierTransactionDto(
     Guid CreatedBy,
     DateTimeOffset CreatedAt,
     string? DeviceId = null,
-    string? OperationId = null
+    string? OperationId = null,
+    Guid? PaymentAccountId = null
 );
 
 public record BackupSupplierLedgerEntryDto(
@@ -434,6 +440,15 @@ public record BackupSupplierReturnItemDto(
     string[]? ImeiNumbers
 );
 
+public record BackupExpenseCategoryDto(
+    Guid Id,
+    Guid TenantId,
+    string Name,
+    bool IsActive,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt
+);
+
 public record BackupExpenseDto(
     Guid Id,
     Guid TenantId,
@@ -446,7 +461,10 @@ public record BackupExpenseDto(
     Guid CreatedBy,
     DateTimeOffset CreatedAt,
     string? DeviceId = null,
-    string? OperationId = null
+    string? OperationId = null,
+    Guid? CategoryId = null,
+    string? PaymentMode = null,
+    Guid? PaymentAccountId = null
 );
 
 public record BackupLiabilityDto(

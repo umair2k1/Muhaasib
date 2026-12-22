@@ -4,10 +4,12 @@ using System.Data.Common;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Inventory;
 using Muhaasib.Application.Platform;
+using Muhaasib.Application.Suppliers;
 using Muhaasib.Application.Tenancy.LocationTypes;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Purchasing;
+using Muhaasib.Domain.Suppliers;
 
 namespace Muhaasib.Application.Purchasing.StockIn;
 
@@ -17,13 +19,14 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
     private readonly IAccessScope _scope;
     private readonly IBranchContext _branchContext;
     private readonly IInventoryStockService _stockService;
+    private readonly ISupplierLedgerService _supplierLedger;
     private readonly IAuditWriter _audit;
     private readonly IClientRequestContext? _clientContext;
     private readonly IOperationContext? _operationContext;
     private readonly IBusinessClock _clock;
 
     public StockInHandler(IAppDbContext db, IAccessScope scope, IBranchContext branchContext,
-        IInventoryStockService stockService, IAuditWriter audit,
+        IInventoryStockService stockService, ISupplierLedgerService supplierLedger, IAuditWriter audit,
         IBusinessClock clock,
         IClientRequestContext? clientContext = null, IOperationContext? operationContext = null)
     {
@@ -31,6 +34,7 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
         _scope = scope;
         _branchContext = branchContext;
         _stockService = stockService;
+        _supplierLedger = supplierLedger;
         _audit = audit;
         _clock = clock;
         _clientContext = clientContext;
@@ -61,7 +65,10 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
             freight: request.Freight,
             purchaseDiscount: request.PurchaseDiscount,
             nonCreditableTax: request.NonCreditableTax,
-            otherAdjustments: request.OtherAdjustments);
+            otherAdjustments: request.OtherAdjustments,
+            amountPaid: request.AmountPaid,
+            paymentMode: request.PaymentMode,
+            paymentAccountId: request.PaymentAccountId);
         await _db.Set<Purchase>().AddAsync(purchase, ct);
         try
         {
@@ -105,6 +112,65 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
             }
         }
 
+        if (request.SupplierId.HasValue && purchase.TotalAmount > 0m)
+        {
+            var referenceNo = string.IsNullOrWhiteSpace(request.SupplierInvoiceNo)
+                ? purchase.Id.ToString()
+                : request.SupplierInvoiceNo.Trim();
+
+            var billTxn = SupplierTransaction.Create(
+                _scope.TenantId,
+                request.SupplierId.Value,
+                branchId,
+                SupplierTransactionType.Bill,
+                purchase.TotalAmount,
+                purchase.AmountPaid == 0m ? SupplierPaymentMode.Credit : null,
+                referenceNo,
+                request.PurchaseDate,
+                $"Purchase bill {purchase.Id}",
+                _scope.UserId,
+                createdAt: now,
+                deviceId: deviceId,
+                operationId: operationId);
+
+            await _db.Set<SupplierTransaction>().AddAsync(billTxn, ct);
+            await _supplierLedger.RecordBillAsync(
+                request.SupplierId.Value,
+                purchase.TotalAmount,
+                branchId,
+                request.PurchaseDate,
+                billTxn.Id.ToString(),
+                ct);
+
+            if (purchase.AmountPaid > 0m)
+            {
+                var paymentTxn = SupplierTransaction.Create(
+                    _scope.TenantId,
+                    request.SupplierId.Value,
+                    branchId,
+                    SupplierTransactionType.Payment,
+                    purchase.AmountPaid,
+                    purchase.PaymentMode,
+                    referenceNo,
+                    request.PurchaseDate,
+                    $"Upfront payment for purchase {purchase.Id}",
+                    _scope.UserId,
+                    createdAt: now,
+                    deviceId: deviceId,
+                    operationId: operationId,
+                    paymentAccountId: purchase.PaymentAccountId);
+
+                await _db.Set<SupplierTransaction>().AddAsync(paymentTxn, ct);
+                await _supplierLedger.RecordPaymentAsync(
+                    request.SupplierId.Value,
+                    purchase.AmountPaid,
+                    branchId,
+                    request.PurchaseDate,
+                    paymentTxn.Id.ToString(),
+                    ct);
+            }
+        }
+
         await _audit.WriteAsync(branchId, "purchase.stock_in", "Purchase", purchase.Id.ToString(),
             new
             {
@@ -114,6 +180,11 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
                 request.PurchaseRate,
                 allocation.TotalLandedCost,
                 allocation.RecognizedUnitCost,
+                purchase.TotalAmount,
+                purchase.AmountPaid,
+                purchase.OutstandingAmount,
+                purchase.PaymentMode,
+                purchase.PaymentAccountId,
                 recalculation.NewAvgCost,
                 ImeiCount = request.Imeis?.Count ?? 0
             }, ct);
@@ -141,7 +212,12 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
             newQty,
             createdImeiIds,
             recalculation.NewAvgCost,
-            allocation.RecognizedUnitCost);
+            allocation.RecognizedUnitCost,
+            purchase.TotalAmount,
+            purchase.AmountPaid,
+            purchase.OutstandingAmount,
+            purchase.PaymentMode,
+            purchase.PaymentAccountId);
     }
 
     private static bool IsImeiUniqueViolation(DbUpdateException ex)

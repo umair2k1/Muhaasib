@@ -59,6 +59,7 @@ BEGIN
     DELETE FROM public.liability_payments WHERE tenant_id = p_tenant_id;
     DELETE FROM public.liabilities WHERE tenant_id = p_tenant_id;
     DELETE FROM public.expenses WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.expense_categories WHERE tenant_id = p_tenant_id;
     DELETE FROM public.branch_inventory WHERE tenant_id = p_tenant_id;
     DELETE FROM public.products WHERE tenant_id = p_tenant_id;
     DELETE FROM public.approval_requests WHERE tenant_id = p_tenant_id;

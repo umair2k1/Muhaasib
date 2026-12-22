@@ -47,6 +47,9 @@ public class SupplierTransactionConfiguration : IEntityTypeConfiguration<Supplie
         builder.Property(t => t.PaymentMode)
             .HasColumnName("payment_mode");
 
+        builder.Property(t => t.PaymentAccountId)
+            .HasColumnName("payment_account_id");
+
         builder.Property(t => t.ReferenceNo)
             .HasColumnName("reference_no");
 

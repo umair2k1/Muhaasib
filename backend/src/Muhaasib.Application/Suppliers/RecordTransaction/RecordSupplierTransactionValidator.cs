@@ -23,5 +23,10 @@ public class RecordSupplierTransactionValidator : AbstractValidator<RecordSuppli
 
         RuleFor(x => x.PaymentMode)
             .Must(m => m == null || SupplierPaymentMode.IsValid(m)).WithMessage("Invalid payment mode.");
+
+        RuleFor(x => x.PaymentAccountId)
+            .Must(id => !id.HasValue || id.Value != Guid.Empty)
+            .WithErrorCode("invalid_payment_account_id")
+            .WithMessage("Payment account ID cannot be empty.");
     }
 }

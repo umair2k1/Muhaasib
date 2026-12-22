@@ -226,9 +226,12 @@ public class ImportTenantDataTests : IAsyncLifetime
             "DELETE FROM customer_payments WHERE tenant_id = @tId; " +
             "DELETE FROM sale_items WHERE tenant_id = @tId; " +
             "DELETE FROM sales WHERE tenant_id = @tId; " +
+            "DELETE FROM supplier_ledger_entries WHERE tenant_id = @tId; " +
+            "DELETE FROM supplier_transactions WHERE tenant_id = @tId; " +
             "DELETE FROM purchases WHERE tenant_id = @tId; " +
             "DELETE FROM suppliers WHERE tenant_id = @tId; " +
             "DELETE FROM expenses WHERE tenant_id = @tId; " +
+            "DELETE FROM expense_categories WHERE tenant_id = @tId; " +
             "DELETE FROM customers WHERE tenant_id = @tId; " +
             "DELETE FROM branch_inventory WHERE tenant_id = @tId; " +
             "DELETE FROM products WHERE tenant_id = @tId; " +

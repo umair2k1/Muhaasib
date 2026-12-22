@@ -125,6 +125,11 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
         typeof(Supplier).GetProperty(nameof(Supplier.Id))!.SetValue(supplier, _supplierAId);
         db.Suppliers.Add(supplier);
 
+        foreach (var catName in new[] { "Rent", "Utilities", "Salaries", "Miscellaneous", "Logistics", "Misc" })
+        {
+            db.ExpenseCategories.Add(Muhaasib.Domain.FinanceOps.ExpenseCategory.Create(_tenantAId, catName));
+        }
+
         var role = Role.Create(_tenantAId, "ObsOwner", isOwner: true);
         typeof(Role).GetProperty(nameof(Role.Id))!.SetValue(role, _roleAId);
         db.Roles.Add(role);
@@ -354,7 +359,7 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
 
         // 2. CreateExpense
         var expenseKey = Guid.NewGuid().ToString();
-        var expenseCmd = new CreateExpenseCommand("Shop Electricity", 1200m, "Utilities", new DateOnly(2026, 12, 15));
+        var expenseCmd = new CreateExpenseCommand("Shop Electricity", 1200m, "Utilities", new DateOnly(2026, 12, 15), PaymentMode: "Cash");
         Guid expenseId;
         using (var req1 = NewAuthedRequest(HttpMethod.Post, "/api/expenses", expenseCmd, expenseKey))
         {
@@ -569,7 +574,7 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
         // 10. Payload mismatch with same key returns 409 idempotency_key_reuse
         using (var mismatchReq = NewAuthedRequest(
             HttpMethod.Post, "/api/expenses",
-            new CreateExpenseCommand("Different Expense", 999m, "Rent", new DateOnly(2026, 12, 15)),
+            new CreateExpenseCommand("Different Expense", 999m, "Rent", new DateOnly(2026, 12, 15), PaymentMode: "Cash"),
             expenseKey))
         {
             var mismatchResp = await _client.SendAsync(mismatchReq);
@@ -987,7 +992,7 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
     {
         // 1. Pre-backup expense + diagnostic report
         var expKey1 = Guid.NewGuid().ToString();
-        var expCmd1 = new CreateExpenseCommand("Pre-Backup Electricity", 1200m, "Utilities", new DateOnly(2026, 12, 15));
+        var expCmd1 = new CreateExpenseCommand("Pre-Backup Electricity", 1200m, "Utilities", new DateOnly(2026, 12, 15), PaymentMode: "Cash");
         Guid exp1Id;
         using (var req = NewAuthedRequest(HttpMethod.Post, "/api/expenses", expCmd1, expKey1))
         {
@@ -1020,7 +1025,7 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
 
         // 3. Post-backup expense + diagnostic report (must NOT survive valid restore, nor replay afterward)
         var expKey2 = Guid.NewGuid().ToString();
-        var expCmd2 = new CreateExpenseCommand("Post-Backup Courier", 450m, "Logistics", new DateOnly(2026, 12, 15));
+        var expCmd2 = new CreateExpenseCommand("Post-Backup Courier", 450m, "Logistics", new DateOnly(2026, 12, 15), PaymentMode: "Cash");
         Guid exp2Id;
         using (var req = NewAuthedRequest(HttpMethod.Post, "/api/expenses", expCmd2, expKey2))
         {
@@ -1339,7 +1344,7 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
         // Including post-backup adjustment/refund keys that SHARE the same X-Operation-Id as pre-backup operations
         var postExpKey = Guid.NewGuid().ToString();
         using (var postReq = NewAuthedRequest(HttpMethod.Post, "/api/expenses",
-            new CreateExpenseCommand("Post-Backup", 50m, "Misc", new DateOnly(2026, 12, 15)), postExpKey))
+            new CreateExpenseCommand("Post-Backup", 50m, "Misc", new DateOnly(2026, 12, 15), PaymentMode: "Cash"), postExpKey))
         {
             (await _client.SendAsync(postReq)).StatusCode.Should().Be(HttpStatusCode.OK);
         }
