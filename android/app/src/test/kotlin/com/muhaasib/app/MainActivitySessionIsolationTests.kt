@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.room.Room
 import androidx.test.core.app.ActivityScenario
@@ -80,6 +81,7 @@ import com.muhaasib.app.ui.sync.SyncQueueViewModel
 import com.muhaasib.app.ui.theme.MuhaasibTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
@@ -193,11 +195,22 @@ class MainActivitySessionIsolationTests {
         syncScheduler = OfflineSyncScheduler(context, networkMonitor, syncEngine)
     }
 
+    private val createdViewModels = mutableListOf<ViewModel>()
+
     @After
     fun tearDown() {
-        db.close()
-        server.shutdown()
-        Dispatchers.resetMain()
+        try {
+            createdViewModels.forEach { it.viewModelScope.cancel() }
+            createdViewModels.clear()
+            if (::db.isInitialized) {
+                db.close()
+            }
+            if (::server.isInitialized) {
+                server.shutdown()
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 
     private fun testVmFactory(): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
@@ -212,7 +225,7 @@ class MainActivitySessionIsolationTests {
             SettingsViewModel::class.java -> SettingsViewModel(authRepo, deviceRepo, BusinessSettingsRepository(apiProvider, authRepo), databaseKeyManager) as T
             SyncQueueViewModel::class.java -> SyncQueueViewModel(authRepo, outboxRepo, syncScheduler) as T
             else -> throw IllegalArgumentException("Unexpected ViewModel: ${modelClass.name}")
-        }
+        }.also { createdViewModels += it }
     }
 
     @Test

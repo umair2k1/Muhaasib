@@ -46,6 +46,7 @@ import com.muhaasib.app.ui.sales.SalesViewModel
 import com.muhaasib.app.ui.session.SessionViewModel
 import com.muhaasib.app.ui.settings.SettingsViewModel
 import kotlinx.coroutines.CompletableDeferred
+import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -174,11 +175,21 @@ class ViewModelsEndToEndTests {
         syncScheduler = OfflineSyncScheduler(context, networkMonitor, syncEngine)
     }
 
+    private val createdViewModels = mutableListOf<ViewModel>()
+
+    private fun <T : ViewModel> track(vm: T): T = vm.also { createdViewModels += it }
+
     @After
     fun tearDown() {
         try {
-            db.close()
-            server.shutdown()
+            createdViewModels.forEach { it.viewModelScope.cancel() }
+            createdViewModels.clear()
+            if (::db.isInitialized) {
+                db.close()
+            }
+            if (::server.isInitialized) {
+                server.shutdown()
+            }
         } finally {
             Dispatchers.resetMain()
         }
@@ -219,7 +230,7 @@ class ViewModelsEndToEndTests {
             }
         }
 
-        val vm = LoginViewModel(authRepo)
+        val vm = track(LoginViewModel(authRepo))
         vm.onEmailChanged("worker@apex.com")
         vm.onPasswordChanged("Pass123!")
         vm.signIn()
@@ -288,7 +299,7 @@ class ViewModelsEndToEndTests {
         server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}"""))
 
-        val vm = PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler, barcodeRepo)
+        val vm = track(PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler, barcodeRepo))
         val loadedState = vm.uiState.awaitState { it.cachedCatalogue.isNotEmpty() && !it.isSyncing }
         val cachedItem = loadedState.cachedCatalogue.single()
         vm.addCachedItemToCart(cachedItem)
@@ -374,14 +385,14 @@ class ViewModelsEndToEndTests {
                 """{"items":[{"productId":"p1","branchId":"shop-1","productName":"Steel Pot","category":"Cookware","stockQty":4,"costPrice":100,"effectiveSellPrice":150,"gstRate":12,"stockStatus":"LowStock"}],"totalCount":1,"page":1,"pageSize":100}""",
             ),
         )
-        val invVm = InventoryViewModel(authRepo, catalogueRepo, outboxRepo, networkMonitor, barcodeRepo)
+        val invVm = track(InventoryViewModel(authRepo, catalogueRepo, outboxRepo, networkMonitor, barcodeRepo))
         val invState = invVm.uiState.awaitState { it.items.isNotEmpty() && it.lastSyncedMs != null && !it.isSyncing }
         assertEquals(1, invState.items.size)
         assertEquals(clock.nowEpochMs(), invState.lastSyncedMs)
 
         // CustomersViewModel create + sync
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}"""))
-        val custVm = CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler)
+        val custVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
         custVm.uiState.awaitState { it.lastSyncedMs != null && !it.isSyncing }
 
         server.enqueue(MockResponse().setResponseCode(201).setBody("""{"id":"c-new"}"""))
@@ -401,7 +412,7 @@ class ViewModelsEndToEndTests {
                 """{"items":[{"id":"sale-1","invoiceNumber":"S01/26-27/000005","saleDate":"2026-12-16T09:00:00+00:00","customerName":"Zayd","grandTotal":500.00,"amountPaid":200.00,"balance":300.00,"status":"Active","invoiceType":"TaxInvoice","paymentMode":"Credit","branchId":"shop-1"}],"totalCount":1,"page":1,"pageSize":100}""",
             ),
         )
-        val salesVm = SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler)
+        val salesVm = track(SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
         val salesState = salesVm.uiState.awaitState { it.sales.isNotEmpty() && it.lastSyncedMs != null && !it.isSyncing }
         assertEquals(1, salesState.sales.size)
         assertEquals(clock.nowEpochMs(), salesState.lastSyncedMs)
@@ -438,7 +449,7 @@ class ViewModelsEndToEndTests {
         authRepo.reloadSessionState()
         server.enqueue(MockResponse().setResponseCode(403).setBody("""{"code":"forbidden","title":"Owner role required."}"""))
 
-        val vm = SettingsViewModel(authRepo, deviceRepo, BusinessSettingsRepository(apiProvider, authRepo), databaseKeyManager)
+        val vm = track(SettingsViewModel(authRepo, deviceRepo, BusinessSettingsRepository(apiProvider, authRepo), databaseKeyManager))
         vm.loadDevices()
         val state = vm.uiState.awaitState { !it.isLoadingDevices && it.error != null }
         assertEquals("forbidden", state.error?.code)
@@ -492,7 +503,7 @@ class ViewModelsEndToEndTests {
             }
         }
 
-        val vm = PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler, barcodeRepo)
+        val vm = track(PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler, barcodeRepo))
         val loaded = vm.uiState.awaitState { it.cachedCatalogue.isNotEmpty() && !it.isSyncing }
         val item = loaded.cachedCatalogue.single()
         vm.addCachedItemToCart(item)
@@ -610,7 +621,7 @@ class ViewModelsEndToEndTests {
             }
         }
 
-        val custVm = CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler)
+        val custVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
         custVm.uiState.awaitState { !it.isSyncing && it.lastSyncedMs != null }
 
         custVm.openCustomerAccount("c1")
@@ -644,7 +655,7 @@ class ViewModelsEndToEndTests {
         paymentKeys.clear()
         holdSecondPayment = false
         failNextPayment = true
-        val salesVm = SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler)
+        val salesVm = track(SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
         salesVm.uiState.awaitState { !it.isSyncing && it.lastSyncedMs != null }
         salesVm.recordPayment("s-1", "50", "UPI")
         salesVm.uiState.awaitState { !it.isSubmittingPayment && it.paymentDialogError != null }
@@ -670,7 +681,7 @@ class ViewModelsEndToEndTests {
                 else -> MockResponse().setResponseCode(404)
             }
         }
-        val loginVm = LoginViewModel(authRepo)
+        val loginVm = track(LoginViewModel(authRepo))
         loginVm.onEmailChanged("owner@apex.com")
         loginVm.onPasswordChanged("Pass123!")
         try {
@@ -713,7 +724,7 @@ class ViewModelsEndToEndTests {
                 else -> MockResponse().setResponseCode(404)
             }
         }
-        val sessionVm = SessionViewModel(authRepo, networkMonitor, sessionEventBus)
+        val sessionVm = track(SessionViewModel(authRepo, networkMonitor, sessionEventBus))
         val errState = sessionVm.state.awaitState { it.branchLoadError != null }
         assertEquals(1, errState.branches.size)
         assertNotNull(errState.branchLoadError)
@@ -776,7 +787,7 @@ class ViewModelsEndToEndTests {
             }
         }
 
-        val vm = PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler, barcodeRepo)
+        val vm = track(PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler, barcodeRepo))
         val item = vm.uiState.awaitState { it.cachedCatalogue.isNotEmpty() && !it.isSyncing }.cachedCatalogue.single()
         vm.addCachedItemToCart(item)
 
@@ -841,7 +852,7 @@ class ViewModelsEndToEndTests {
                     MockResponse().setResponseCode(200).setBody("""[]""")
             }
 
-            val loginVm = LoginViewModel(authRepo)
+            val loginVm = track(LoginViewModel(authRepo))
             withTimeout(5_000) { profileRequestedOnServer1.await() }
             loginVm.onEmailChanged("owner@apex.com")
             loginVm.onPasswordChanged("Pass123!")
@@ -952,7 +963,7 @@ class ViewModelsEndToEndTests {
         }
 
         // 1. Submit ₹100 UPI for s-1 on SalesViewModel (shop-1) -> connection drops after server received it
-        val salesVm = SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler)
+        val salesVm = track(SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
         salesVm.uiState.awaitState { !it.isSyncing && it.lastSyncedMs != null }
         salesVm.openSaleDetail("s-1")
         salesVm.uiState.awaitState { !it.isLoadingDetail && it.selectedSale != null }
@@ -969,7 +980,7 @@ class ViewModelsEndToEndTests {
 
         // 3. Switch branch to shop-2 and open CustomersViewModel -> s-1 is still pending with ("100.00", "UPI")!
         authRepo.selectBranch("shop-2")
-        val custVm = CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler)
+        val custVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
         custVm.uiState.awaitState { !it.isSyncing && it.lastSyncedMs != null }
         custVm.openCustomerAccount("c1")
         val custOpen = custVm.uiState.awaitState { !it.isLoadingAccount && it.selectedAccount != null }
@@ -1096,7 +1107,7 @@ class ViewModelsEndToEndTests {
             }
         }
 
-        val custVm = CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler)
+        val custVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
         val custMessages = MutableStateFlow<List<String>>(emptyList())
         val custMsgJob = launch { custVm.messages.collect { msg -> custMessages.update { it + msg } } }
         try {
@@ -1129,7 +1140,7 @@ class ViewModelsEndToEndTests {
         // Same late-error detail isolation check on SalesViewModel (close s-1 & open s-2 while s-1 failure is in flight)
         paymentDispatched = CompletableDeferred()
         releasePaymentFailure = CompletableDeferred()
-        val salesVm = SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler)
+        val salesVm = track(SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
         val salesMessages = MutableStateFlow<List<String>>(emptyList())
         val salesMsgJob = launch { salesVm.messages.collect { msg -> salesMessages.update { it + msg } } }
         try {
@@ -1264,7 +1275,7 @@ class ViewModelsEndToEndTests {
             }
         }
 
-        val vm = PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler, barcodeRepo)
+        val vm = track(PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler, barcodeRepo))
         val item = vm.uiState.awaitState { it.cachedCatalogue.isNotEmpty() && !it.isSyncing }.cachedCatalogue.single()
         vm.addCachedItemToCart(item)
 
@@ -1380,7 +1391,7 @@ class ViewModelsEndToEndTests {
 
         // 1. CustomersViewModel keeps requiresBalanceRefresh=true when post-payment refresh fails, then clears on retry
         failPostPaymentDetail = false
-        val custVm = CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler)
+        val custVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
         custVm.uiState.awaitState { !it.isSyncing && it.lastSyncedMs != null }
         custVm.openCustomerAccount("c1")
         custVm.uiState.awaitState { !it.isLoadingAccount && it.selectedAccount != null }
@@ -1396,7 +1407,7 @@ class ViewModelsEndToEndTests {
         assertNull(custRefreshed.selectedAccount?.accountRefreshError)
 
         // 2. SalesViewModel updates selectedSale balance immediately from confirmed payment, separates isLoadingDetail from isSyncing, and marks stale if balance null
-        val salesVm = SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler)
+        val salesVm = track(SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
         salesVm.uiState.awaitState { !it.isSyncing && it.lastSyncedMs != null }
         salesVm.openSaleDetail("s-1")
         salesVm.uiState.awaitState { !it.isLoadingDetail && it.selectedSale != null }
@@ -1433,7 +1444,7 @@ class ViewModelsEndToEndTests {
                     }
                 }
             }
-            val settingsVm = SettingsViewModel(authRepo, trackingDeviceRepo, BusinessSettingsRepository(apiProvider, authRepo), databaseKeyManager)
+            val settingsVm = track(SettingsViewModel(authRepo, trackingDeviceRepo, BusinessSettingsRepository(apiProvider, authRepo), databaseKeyManager))
             try {
                 withTimeout(5_000) { firstDeviceLoadEntered.await() }
                 settingsVm.approveDevice(
@@ -1457,7 +1468,7 @@ class ViewModelsEndToEndTests {
             assertEquals("Approved", finalSettings.devices.single().status)
 
             // Failed durable sign-out surfaces local_signout_failed on SettingsViewModel & SessionViewModel
-            val sessionVm = SessionViewModel(authRepo, networkMonitor, sessionEventBus)
+            val sessionVm = track(SessionViewModel(authRepo, networkMonitor, sessionEventBus))
             val sessionMsgs = MutableStateFlow<List<String>>(emptyList())
             val msgJob = launch { sessionVm.snackbarMessages.collect { msg -> sessionMsgs.update { it + msg } } }
             try {
@@ -1527,7 +1538,7 @@ class ViewModelsEndToEndTests {
                 clock,
                 cacheCoordinator,
             )
-            val cleanupSessionVm = SessionViewModel(cleanupAuthRepo, networkMonitor, sessionEventBus)
+            val cleanupSessionVm = track(SessionViewModel(cleanupAuthRepo, networkMonitor, sessionEventBus))
             cleanupSessionVm.signOut()
             val withCleanupErr = cleanupSessionVm.state.awaitState { it.session == null && it.signedOutCleanupError?.code == "local_cache_purge_failed" }
             assertEquals("local_cache_purge_failed", withCleanupErr.signedOutCleanupError?.code)
@@ -1633,8 +1644,8 @@ class ViewModelsEndToEndTests {
         }
 
         // 1. No active branch blocks payment before creating any unscoped request (branch_context_required)
-        val custVm = CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler)
-        val salesVm = SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler)
+        val custVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
+        val salesVm = track(SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
         custVm.uiState.awaitState { !it.isSyncing && it.lastSyncedMs != null }
         salesVm.uiState.awaitState { !it.isSyncing && it.activeBranch == null }
 
@@ -1731,7 +1742,7 @@ class ViewModelsEndToEndTests {
             }
         }
         val ioCustomerRepo = CustomerRepository(apiProvider, failingCustomerDao, db.syncMetadataDao(), clock, cacheCoordinator)
-        val ioCustVm = CustomersViewModel(authRepo, ioCustomerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler)
+        val ioCustVm = track(CustomersViewModel(authRepo, ioCustomerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
         ioCustVm.uiState.awaitState { !it.isSyncing }
         ioCustVm.openCustomerAccount("c1")
         ioCustVm.uiState.awaitState { !it.isLoadingAccount && it.selectedAccount?.detail?.id == "c1" }
@@ -1753,7 +1764,7 @@ class ViewModelsEndToEndTests {
             }
         }
         val ioSalesRepo = PosAndSalesRepository(apiProvider, failingSaleDao, db.syncMetadataDao(), clock, cacheCoordinator)
-        val ioSalesVm = SalesViewModel(authRepo, ioSalesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler)
+        val ioSalesVm = track(SalesViewModel(authRepo, ioSalesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
         ioSalesVm.uiState.awaitState { !it.isSyncing && it.error != null }
         ioSalesVm.openSaleDetail("s-1")
         ioSalesVm.uiState.awaitState { !it.isLoadingDetail && it.selectedSale?.id == "s-1" }
@@ -1789,7 +1800,7 @@ class ViewModelsEndToEndTests {
 
         // Launch submission on a disposable ViewModel and cancel mid-flight -> releaseAbandonedInFlight clears inFlight
         // while keeping the uncertain attempt persisted in vault!
-        val cancelableCustVm = CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler)
+        val cancelableCustVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
         cancelableCustVm.uiState.awaitState { !it.isSyncing }
         cancelableCustVm.recordBillPayment("c1", "s-1", "25", "Cash")
         try {
@@ -1804,27 +1815,27 @@ class ViewModelsEndToEndTests {
 
         // Pre-startup cancellation via already-cancelled scope AND queued-before-dispatch cancellation on BOTH ViewModels
         val postsBeforePreCancel = totalPaymentPosts.get()
-        val preCancelCustVm = CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler)
+        val preCancelCustVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
         preCancelCustVm.uiState.awaitState { !it.isSyncing }
         preCancelCustVm.viewModelScope.cancel()
         preCancelCustVm.recordBillPayment("c1", "s-1", "25", "Cash")
         assertEquals(false, salesVm.uiState.awaitState { it.pendingPayments["s-1"]?.isInFlight == false }.pendingPayments["s-1"]?.isInFlight)
         assertEquals(postsBeforePreCancel, totalPaymentPosts.get())
 
-        val preCancelReconcileCustVm = CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler)
+        val preCancelReconcileCustVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
         preCancelReconcileCustVm.uiState.awaitState { !it.isSyncing }
         preCancelReconcileCustVm.viewModelScope.cancel()
         preCancelReconcileCustVm.reconcilePendingPayment("c1", "s-1")
         assertEquals(false, salesVm.uiState.awaitState { it.pendingPayments["s-1"]?.isInFlight == false }.pendingPayments["s-1"]?.isInFlight)
 
-        val preCancelSalesVm = SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler)
+        val preCancelSalesVm = track(SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
         preCancelSalesVm.uiState.awaitState { !it.isSyncing }
         preCancelSalesVm.viewModelScope.cancel()
         preCancelSalesVm.recordPayment("s-1", "25", "Cash")
         assertEquals(false, salesVm.uiState.awaitState { it.pendingPayments["s-1"]?.isInFlight == false }.pendingPayments["s-1"]?.isInFlight)
         assertEquals(postsBeforePreCancel, totalPaymentPosts.get())
 
-        val preCancelReconcileSalesVm = SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler)
+        val preCancelReconcileSalesVm = track(SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
         preCancelReconcileSalesVm.uiState.awaitState { !it.isSyncing }
         preCancelReconcileSalesVm.viewModelScope.cancel()
         preCancelReconcileSalesVm.reconcilePendingPayment("s-1")
@@ -1836,8 +1847,8 @@ class ViewModelsEndToEndTests {
         val reconcilesBeforeQueued = reconciledCaptures.size
         Dispatchers.setMain(strictPausedDispatcher)
         try {
-            val strictQueuedCustVm = CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler)
-            val strictQueuedSalesVm = SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler)
+            val strictQueuedCustVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
+            val strictQueuedSalesVm = track(SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
             val cJob = launch { strictQueuedCustVm.uiState.collect {} }
             val sJob = launch { strictQueuedSalesVm.uiState.collect {} }
             try {
@@ -1994,7 +2005,7 @@ class ViewModelsEndToEndTests {
         // with exact captured opKey in BOTH operationId and idempotencyKey, and zero extra POST /payments
         reconcileStatus = "Committed"
         salePaymentsJson = """[{"id":"p-rec","amount":25.00,"paymentMode":"Cash","paymentDate":"2026-12-16","operationId":"$opKey"}]"""
-        val restartedSalesVm = SalesViewModel(authRepo, salesRepo, restartedCoordinator, networkMonitor, outboxRepo, syncScheduler)
+        val restartedSalesVm = track(SalesViewModel(authRepo, salesRepo, restartedCoordinator, networkMonitor, outboxRepo, syncScheduler))
         restartedSalesVm.uiState.awaitState { it.pendingPayments.containsKey("s-1") && !it.isSyncing }
         reconciledCaptures.clear()
         restartedSalesVm.reconcilePendingPayment("s-1")
@@ -2125,7 +2136,7 @@ class ViewModelsEndToEndTests {
         )
         reconcileStatus = "Committed"
         salePaymentsJson = """[{"id":"p-15","amount":15.00,"paymentMode":"Cash","paymentDate":"2026-12-16","operationId":"${bothFailSlot.idempotencyKey}"}]"""
-        val bothFailVerifyVm = SalesViewModel(authRepo, salesRepo, restartedBothFail, networkMonitor, outboxRepo, syncScheduler)
+        val bothFailVerifyVm = track(SalesViewModel(authRepo, salesRepo, restartedBothFail, networkMonitor, outboxRepo, syncScheduler))
         val bothFailMessages = mutableListOf<String>()
         val msgJob = launch { bothFailVerifyVm.messages.collect { bothFailMessages.add(it) } }
         try {
@@ -2211,8 +2222,8 @@ class ViewModelsEndToEndTests {
         }
         clock.currentEpochMs += 1_000L
         val startupSyncEpoch = clock.nowEpochMs()
-        val overlapCustVm = CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler)
-        val overlapSalesVm = SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler)
+        val overlapCustVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
+        val overlapSalesVm = track(SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
         overlapCustVm.uiState.awaitState { it.lastSyncedMs == startupSyncEpoch && !it.isSyncing }
         overlapSalesVm.uiState.awaitState { it.lastSyncedMs == startupSyncEpoch && !it.isSyncing && it.activeBranch?.id == "shop-1" }
 
@@ -2407,7 +2418,7 @@ class ViewModelsEndToEndTests {
                 else -> section5Base.dispatch(request)
             }
         }
-        val sessionVm = SessionViewModel(authRepo, networkMonitor, sessionEventBus)
+        val sessionVm = track(SessionViewModel(authRepo, networkMonitor, sessionEventBus))
         val effectsList = mutableListOf<String>()
         val effectsJob = launch { sessionVm.snackbarMessages.collect { effectsList.add(it) } }
         try {
@@ -2432,7 +2443,7 @@ class ViewModelsEndToEndTests {
             assertFalse("Stale expired event must not notify replacement session", effectsList.any { it == "Please sign in again." })
 
             // When active shop-1 becomes inactive and writing shop-2 into session_v1 fails, PosViewModel clears displayed branch & blocks checkout
-            val posGuardVm = PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler, barcodeRepo)
+            val posGuardVm = track(PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler, barcodeRepo))
             posGuardVm.uiState.awaitState { it.activeBranch?.id == "shop-1" && !it.isSyncing }
             branchMode = "INACTIVE_SHOP1"
             vault.failKeyWrites = setOf("session_v1")
@@ -2480,7 +2491,7 @@ class ViewModelsEndToEndTests {
         }
 
         // 6. PosViewModel preview discount matches checkout rounding (0.005 -> 0.01) and bounded money rounding stays valid
-        val posVm = PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler, barcodeRepo)
+        val posVm = track(PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler, barcodeRepo))
         val item = posVm.uiState.awaitState { it.cachedCatalogue.isNotEmpty() && !it.isSyncing }.cachedCatalogue.single()
         posVm.addCachedItemToCart(item)
         posVm.onDiscountChanged("0.005")
@@ -2568,7 +2579,7 @@ class ViewModelsEndToEndTests {
             }
         }
 
-        val invVm = InventoryViewModel(authRepo, catalogueRepo, outboxRepo, networkMonitor, barcodeRepo)
+        val invVm = track(InventoryViewModel(authRepo, catalogueRepo, outboxRepo, networkMonitor, barcodeRepo))
         val initial = invVm.uiState.awaitState { !it.isSyncing && it.activeBranch?.id == "shop-1" }
         assertTrue(initial.canManageInventory)
         assertTrue(initial.canManagePurchases)
@@ -2710,7 +2721,7 @@ class ViewModelsEndToEndTests {
         }
 
         val businessRepo = BusinessSettingsRepository(apiProvider, authRepo)
-        val vm = SettingsViewModel(authRepo, deviceRepo, businessRepo, databaseKeyManager)
+        val vm = track(SettingsViewModel(authRepo, deviceRepo, businessRepo, databaseKeyManager))
         val initial = vm.uiState.awaitState { it.shopProfile != null && it.managedBranches.isNotEmpty() }
         assertEquals("Old Traders", initial.shopProfile?.shopName)
 
