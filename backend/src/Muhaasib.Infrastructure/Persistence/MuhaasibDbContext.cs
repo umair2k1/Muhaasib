@@ -77,6 +77,8 @@ public class MuhaasibDbContext : DbContext, Muhaasib.Application.Abstractions.IA
     public DbSet<Muhaasib.Domain.Suppliers.SupplierReturnItem> SupplierReturnItems => Set<Muhaasib.Domain.Suppliers.SupplierReturnItem>();
     public DbSet<Muhaasib.Domain.FinanceOps.ExpenseCategory> ExpenseCategories => Set<Muhaasib.Domain.FinanceOps.ExpenseCategory>();
     public DbSet<Muhaasib.Domain.FinanceOps.Expense> Expenses => Set<Muhaasib.Domain.FinanceOps.Expense>();
+    public DbSet<Muhaasib.Domain.FinanceOps.EmployeeAdvance> EmployeeAdvances => Set<Muhaasib.Domain.FinanceOps.EmployeeAdvance>();
+    public DbSet<Muhaasib.Domain.FinanceOps.EmployeeAdvanceLedgerEntry> EmployeeAdvanceLedgerEntries => Set<Muhaasib.Domain.FinanceOps.EmployeeAdvanceLedgerEntry>();
     public DbSet<Muhaasib.Domain.FinanceOps.Liability> Liabilities => Set<Muhaasib.Domain.FinanceOps.Liability>();
     public DbSet<Muhaasib.Domain.FinanceOps.LiabilityPayment> LiabilityPayments => Set<Muhaasib.Domain.FinanceOps.LiabilityPayment>();
     public DbSet<Muhaasib.Domain.Wasooli.WasooliAssignment> WasooliAssignments => Set<Muhaasib.Domain.Wasooli.WasooliAssignment>();

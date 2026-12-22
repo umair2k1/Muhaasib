@@ -6,7 +6,7 @@ BEGIN
   FOREACH t IN ARRAY ARRAY['audit_log','client_diagnostic_reports','customer_ledger_entries','supplier_ledger_entries',
       'inventory_movements','inventory_transfer_receipts','inventory_transfer_discrepancies','customer_payments',
       'customer_account_payments','customer_payment_allocations','customer_payment_allocation_reversals','payment_reminders','liability_payments',
-      'wasooli_collections','wasooli_worker_cash_ledger_entries'] LOOP
+      'wasooli_collections','wasooli_worker_cash_ledger_entries','employee_advance_ledger_entries'] LOOP
     IF to_regclass('public.' || t) IS NOT NULL THEN
       EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON public.%I FROM storeos_app', t);
     END IF;
@@ -63,6 +63,8 @@ BEGIN
     DELETE FROM public.suppliers WHERE tenant_id = p_tenant_id;
     DELETE FROM public.liability_payments WHERE tenant_id = p_tenant_id;
     DELETE FROM public.liabilities WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.employee_advance_ledger_entries WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.employee_advances WHERE tenant_id = p_tenant_id;
     DELETE FROM public.expenses WHERE tenant_id = p_tenant_id;
     DELETE FROM public.expense_categories WHERE tenant_id = p_tenant_id;
     DELETE FROM public.branch_inventory WHERE tenant_id = p_tenant_id;
