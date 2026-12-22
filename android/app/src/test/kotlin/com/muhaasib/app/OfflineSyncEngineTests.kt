@@ -3,6 +3,7 @@ package com.muhaasib.app
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -35,6 +36,7 @@ import com.muhaasib.app.data.repository.SessionCacheCoordinator
 import com.muhaasib.app.ui.inventory.InventoryViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -186,8 +188,12 @@ class OfflineSyncEngineTests {
     @After
     fun tearDown() {
         try {
-            db.close()
-            server.shutdown()
+            if (::db.isInitialized) {
+                db.close()
+            }
+            if (::server.isInitialized) {
+                server.shutdown()
+            }
         } finally {
             Dispatchers.resetMain()
         }
@@ -234,11 +240,15 @@ class OfflineSyncEngineTests {
         assertEquals(-2, movements.first().qtyDelta)
 
         val invVm = InventoryViewModel(authRepo, catalogueRepo, outboxRepo, networkMonitor, barcodeRepo)
-        val invState = withTimeout(5_000) {
-            invVm.uiState.first { it.provisionalDeltaByBranchProduct["branch-1" to "p1"] == -2 }
+        try {
+            val invState = withTimeout(5_000) {
+                invVm.uiState.first { it.provisionalDeltaByBranchProduct["branch-1" to "p1"] == -2 }
+            }
+            assertEquals(10, invState.items.first().stockQty)
+            assertEquals(-2, invState.provisionalDeltaByBranchProduct["branch-1" to "p1"])
+        } finally {
+            invVm.viewModelScope.cancel()
         }
-        assertEquals(10, invState.items.first().stockQty)
-        assertEquals(-2, invState.provisionalDeltaByBranchProduct["branch-1" to "p1"])
     }
 
     @Test
