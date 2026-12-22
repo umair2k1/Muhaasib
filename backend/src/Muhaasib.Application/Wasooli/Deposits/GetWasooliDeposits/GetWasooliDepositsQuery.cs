@@ -14,9 +14,11 @@ public record GetWasooliDepositsQuery(
     DateOnly? FromDate = null,
     DateOnly? ToDate = null,
     int Page = 1,
-    int PageSize = 50) : IRequest<PagedResult<WasooliDepositDto>>, IReadOnlyRequest, IRequiresPermission
+    int PageSize = 50) : IRequest<PagedResult<WasooliDepositDto>>, IReadOnlyRequest, IRequiresAnyPermission
 {
-    public string RequiredPermission => PermissionCatalog.WasooliCollect;
+    private static readonly IReadOnlyList<string> AllowedPermissions =
+        [PermissionCatalog.WasooliCollect, PermissionCatalog.WasooliManage];
+    public IReadOnlyList<string> RequiredAnyPermissions => AllowedPermissions;
 }
 
 public class GetWasooliDepositsHandler : IRequestHandler<GetWasooliDepositsQuery, PagedResult<WasooliDepositDto>>
@@ -71,7 +73,7 @@ public class GetWasooliDepositsHandler : IRequestHandler<GetWasooliDepositsQuery
             .OrderByDescending(d => d.Status == WasooliDepositStatus.PendingVerification)
             .ThenByDescending(d => d.DepositDate)
             .ThenByDescending(d => d.SubmittedAt)
-            .Skip((page - 1) * pageSize)
+            .Skip((int)Math.Min((long)(page - 1) * pageSize, int.MaxValue))
             .Take(pageSize)
             .ToListAsync(ct);
 

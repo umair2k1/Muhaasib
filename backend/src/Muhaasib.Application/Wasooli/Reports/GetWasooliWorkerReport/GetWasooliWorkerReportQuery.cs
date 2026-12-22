@@ -11,9 +11,11 @@ public record GetWasooliWorkerReportQuery(
     DateOnly? FromDate = null,
     DateOnly? ToDate = null,
     Guid? WorkerUserId = null,
-    Guid? BranchId = null) : IRequest<WasooliWorkerReportDto>, IReadOnlyRequest, IRequiresPermission
+    Guid? BranchId = null) : IRequest<WasooliWorkerReportDto>, IRepeatableReadRequest, IRequiresAnyPermission
 {
-    public string RequiredPermission => PermissionCatalog.WasooliCollect;
+    private static readonly IReadOnlyList<string> AllowedPermissions =
+        [PermissionCatalog.WasooliCollect, PermissionCatalog.WasooliManage];
+    public IReadOnlyList<string> RequiredAnyPermissions => AllowedPermissions;
 }
 
 public class GetWasooliWorkerReportHandler
@@ -78,7 +80,7 @@ public class GetWasooliWorkerReportHandler
                 && (!request.ToDate.HasValue || d.DepositDate <= request.ToDate.Value))
             .ToList();
 
-        // Live all-time worker cash-in-hand balances from append-only ledger
+        // Live all-time worker cash-in-hand balances and date-window deltas from append-only ledger
         var ledgerQuery = _db.Set<WorkerCashLedgerEntry>()
             .IgnoreQueryFilters()
             .AsNoTracking()
@@ -90,6 +92,19 @@ public class GetWasooliWorkerReportHandler
             .GroupBy(e => e.WorkerUserId)
             .Select(g => new { WorkerUserId = g.Key, Balance = g.Sum(x => x.Debit - x.Credit) })
             .ToDictionaryAsync(x => x.WorkerUserId, x => x.Balance, ct);
+
+        var ledgerWindowQuery = ledgerQuery;
+        if (request.BranchId.HasValue)
+            ledgerWindowQuery = ledgerWindowQuery.Where(e => e.BranchId == request.BranchId.Value);
+        if (request.FromDate.HasValue)
+            ledgerWindowQuery = ledgerWindowQuery.Where(e => e.EntryDate >= request.FromDate.Value);
+        if (request.ToDate.HasValue)
+            ledgerWindowQuery = ledgerWindowQuery.Where(e => e.EntryDate <= request.ToDate.Value);
+
+        var deltaByWorker = await ledgerWindowQuery
+            .GroupBy(e => e.WorkerUserId)
+            .Select(g => new { WorkerUserId = g.Key, Delta = g.Sum(x => x.Debit - x.Credit) })
+            .ToDictionaryAsync(x => x.WorkerUserId, x => x.Delta, ct);
 
         // Assignments summary
         var assignmentsQuery = _db.Set<WasooliAssignment>()
@@ -178,7 +193,7 @@ public class GetWasooliWorkerReportHandler
                 rejectedAmount,
                 shortfallDiscrepancy,
                 cashInHandNow,
-                totalCash - verifiedDeposited,
+                deltaByWorker.GetValueOrDefault(wId, 0m),
                 activeCount,
                 completedCount,
                 totalTarget,

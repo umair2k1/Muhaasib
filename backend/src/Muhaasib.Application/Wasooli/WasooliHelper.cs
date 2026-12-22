@@ -37,6 +37,46 @@ internal static class WasooliHelper
         return access;
     }
 
+    /// <summary>
+    /// Enforces that deposit decisions (Verify/Reject) are authorized for the deposit's own shop:
+    /// a tenant-wide Owner, a tenant-wide <c>wasooli:manage</c> grant, or a branch-scoped grant matching <paramref name="branchId"/>.
+    /// </summary>
+    public static async Task EnsureCanManageBranchAsync(
+        IAppDbContext db,
+        IAccessScope scope,
+        Guid branchId,
+        string errorMessage,
+        CancellationToken ct)
+    {
+        var assignedRoles = await (
+            from a in db.Set<UserRoleAssignment>().IgnoreQueryFilters()
+            join r in db.Set<Role>().IgnoreQueryFilters() on a.RoleId equals r.Id
+            join b in db.Set<Branch>().IgnoreQueryFilters() on a.BranchId equals b.Id into branchGroup
+            from b in branchGroup.DefaultIfEmpty()
+            where a.UserId == scope.UserId && r.TenantId == scope.TenantId
+            select new { r.Id, r.IsOwner, BranchId = (Guid?)b.Id }
+        ).Distinct().ToListAsync(ct);
+
+        if (assignedRoles.Any(r => r.IsOwner && r.BranchId == null))
+            return;
+
+        var eligibleRoleIds = assignedRoles
+            .Where(r => r.BranchId == null || r.BranchId == branchId)
+            .Select(r => r.Id)
+            .Distinct()
+            .ToList();
+
+        if (eligibleRoleIds.Count == 0)
+            throw new DomainException("forbidden", errorMessage);
+
+        var hasPermission = await db.Set<RolePermission>().IgnoreQueryFilters()
+            .AnyAsync(rp => eligibleRoleIds.Contains(rp.RoleId)
+                && rp.PermissionCode == PermissionCatalog.WasooliManage, ct);
+
+        if (!hasPermission)
+            throw new DomainException("forbidden", errorMessage);
+    }
+
     public static void ValidateDeviceAttribution(IAccessScope scope, IClientRequestContext? clientContext)
     {
         var deviceId = RequestAttribution.ResolveDeviceId(scope, clientContext);
@@ -214,47 +254,38 @@ internal static class WasooliHelper
             .Select(g => new { AssignmentId = g.Key, Total = g.Sum(x => x.Amount) })
             .ToDictionaryAsync(x => x.AssignmentId, x => x.Total, ct);
 
-        var recentPaymentsRaw = await db.Set<CustomerAccountPayment>()
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .Where(p => p.TenantId == tenantId && customerIds.Contains(p.CustomerId))
-            .OrderByDescending(p => p.CreatedAt)
-            .Select(p => new
+        var paymentsByCustomer = new Dictionary<Guid, List<CustomerAccountPayment>>();
+        var wasooliByPaymentId = new Dictionary<Guid, (Guid Id, string Source)>();
+        var paymentBranchIds = new List<Guid>();
+
+        if (recentPaymentsLimit > 0)
+        {
+            var recentPaymentsRaw = await db
+                .GetRecentCustomerAccountPayments(tenantId, customerIds.ToArray(), recentPaymentsLimit)
+                .OrderByDescending(p => p.CreatedAt)
+                .ThenByDescending(p => p.Id)
+                .ToListAsync(ct);
+
+            paymentsByCustomer = recentPaymentsRaw
+                .GroupBy(p => p.CustomerId)
+                .ToDictionary(g => g.Key, g => g.ToList());
+
+            var recentPaymentIds = recentPaymentsRaw.Select(p => p.Id).Distinct().ToList();
+            if (recentPaymentIds.Count > 0)
             {
-                p.Id,
-                p.CustomerId,
-                p.BranchId,
-                p.Amount,
-                p.PaymentMode,
-                p.PaymentDate,
-                p.Reference,
-                p.CreatedAt
-            })
-            .ToListAsync(ct);
-
-        var paymentsByCustomer = recentPaymentsRaw
-            .GroupBy(p => p.CustomerId)
-            .ToDictionary(
-                g => g.Key,
-                g => g.Take(recentPaymentsLimit).ToList());
-
-        var recentPaymentIds = paymentsByCustomer.Values
-            .SelectMany(list => list.Select(p => p.Id))
-            .Distinct()
-            .ToList();
-
-        var wasooliByPaymentId = recentPaymentIds.Count == 0
-            ? new Dictionary<Guid, (Guid Id, string Source)>()
-            : (await db.Set<WasooliCollection>()
-                .IgnoreQueryFilters()
-                .AsNoTracking()
-                .Where(c => c.TenantId == tenantId && recentPaymentIds.Contains(c.CustomerAccountPaymentId))
-                .Select(c => new { c.CustomerAccountPaymentId, c.Id, c.Source })
-                .ToListAsync(ct))
-                .ToDictionary(x => x.CustomerAccountPaymentId, x => (x.Id, x.Source));
+                wasooliByPaymentId = (await db.Set<WasooliCollection>()
+                    .IgnoreQueryFilters()
+                    .AsNoTracking()
+                    .Where(c => c.TenantId == tenantId && recentPaymentIds.Contains(c.CustomerAccountPaymentId))
+                    .Select(c => new { c.CustomerAccountPaymentId, c.Id, c.Source })
+                    .ToListAsync(ct))
+                    .ToDictionary(x => x.CustomerAccountPaymentId, x => (x.Id, x.Source));
+                paymentBranchIds = recentPaymentsRaw.Select(p => p.BranchId).Distinct().ToList();
+            }
+        }
 
         var allBranchIds = branchIds
-            .Concat(paymentsByCustomer.Values.SelectMany(l => l.Select(p => p.BranchId)))
+            .Concat(paymentBranchIds)
             .Distinct()
             .ToList();
         var branchNames = await LoadBranchNamesAsync(db, tenantId, allBranchIds, ct);

@@ -107,7 +107,9 @@ public class WasooliCollection
             workerUserId,
             enteredByUserId,
             source,
-            amount,
+            decimal.Round(amount, 2) == amount
+                ? amount
+                : throw new DomainValidationException("invalid_payment_amount", "Collection amount must have at most 2 decimal places."),
             paymentMode,
             collectionDate,
             createdAt,

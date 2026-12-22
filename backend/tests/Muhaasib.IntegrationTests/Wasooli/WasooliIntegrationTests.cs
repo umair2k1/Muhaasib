@@ -218,7 +218,16 @@ public class WasooliIntegrationTests : IAsyncLifetime
 
         // 2. Worker 1 sees ONLY their own assignment; requesting worker 2's assignments/ledger/report is 403
         var w1List = (await worker1.GetFromJsonAsync<PagedResult<WasooliAssignmentDto>>("/api/wasooli/assignments", JsonOpts))!;
-        w1List.Items.Should().ContainSingle(a => a.CustomerId == _customer1Id);
+        w1List.Items.Should().ContainSingle();
+        w1List.Items.Should().OnlyContain(a => a.CustomerId == _customer1Id && a.WorkerUserId == _worker1Id);
+        // Huge page number safely returns empty page instead of overflowing int multiplication
+        var hugePage = (await worker1.GetFromJsonAsync<PagedResult<WasooliAssignmentDto>>("/api/wasooli/assignments?page=99999999&pageSize=50", JsonOpts))!;
+        hugePage.Items.Should().BeEmpty();
+        hugePage.TotalCount.Should().Be(1);
+        // Null item in bulk assignment request returns 400 validation error
+        var nullItemResp = await owner.SendAsync(WithIdempotency(HttpMethod.Post, "/api/wasooli/assignments",
+            new { workerUserId = _worker1Id, items = new object?[] { null } }));
+        nullItemResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await worker1.GetAsync($"/api/wasooli/assignments?workerUserId={_worker2Id}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await worker1.GetAsync($"/api/wasooli/cash-ledger?workerUserId={_worker2Id}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await worker1.GetAsync($"/api/wasooli/reports/workers?workerUserId={_worker2Id}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
@@ -434,6 +443,83 @@ public class WasooliIntegrationTests : IAsyncLifetime
         var badBackup = backupDto with { WasooliDeposits = new object?[] { null }! };
         var badImportResp = await owner.SendAsync(WithIdempotency(HttpMethod.Post, "/api/tenant/import", badBackup));
         badImportResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Missing ledger postings rejected cleanly before deleting tenant data
+        var missingLedgerBackup = backupDto with { WorkerCashLedgerEntries = Array.Empty<object>() };
+        var missingLedgerResp = await owner.SendAsync(WithIdempotency(HttpMethod.Post, "/api/tenant/import", missingLedgerBackup));
+        missingLedgerResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task ManageOnly_Role_And_BranchScoped_Deposit_Decision_Are_Enforced()
+    {
+        var passwordHash = _hasher.Hash("Password123!");
+        var manageOnlyRoleId = Guid.NewGuid();
+        var manageOnlyUserId = Guid.NewGuid();
+        var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+
+        await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
+        {
+            var role = Role.Create(_tenantId, "ShopAManager", isOwner: false);
+            typeof(Role).GetProperty(nameof(Role.Id))!.SetValue(role, manageOnlyRoleId);
+            db.Roles.Add(role);
+            db.RolePermissions.Add(RolePermission.Create(manageOnlyRoleId, PermissionCatalog.WasooliManage));
+
+            var manager = User.Create(_tenantId, "mgr-shopa@test.com", passwordHash, "Shop A Manager");
+            typeof(User).GetProperty(nameof(User.Id))!.SetValue(manager, manageOnlyUserId);
+            db.Users.Add(manager);
+            db.UserBranches.Add(UserBranch.Create(manageOnlyUserId, _shopAId, isDefault: true));
+            db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "mgra-dev", "Mgr A Phone", DevicePlatform.Android, manageOnlyUserId, DateTimeOffset.UtcNow));
+            await db.SaveChangesAsync();
+        }
+
+        await using (var conn = new NpgsqlConnection(_fixture.OwnerConnectionString))
+        {
+            await conn.OpenAsync();
+            await using var cmd = new NpgsqlCommand(
+                "INSERT INTO user_role_assignments (user_id, role_id, branch_id) VALUES (@uId, @rId, @bId);", conn);
+            cmd.Parameters.AddWithValue("uId", manageOnlyUserId);
+            cmd.Parameters.AddWithValue("rId", manageOnlyRoleId);
+            cmd.Parameters.AddWithValue("bId", _shopAId);
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        var owner = await CreateClientAsync("owner10@test.com", "owner10-dev", _shopAId);
+        var worker1 = await CreateClientAsync("worker10a@test.com", "worker10a-dev", _shopAId);
+        var mgrA = await CreateClientAsync("mgr-shopa@test.com", "mgra-dev", _shopAId);
+
+        // Manage-only role (without wasooli:collect) can list assignments & record collection
+        var assignResp = await owner.SendAsync(WithIdempotency(HttpMethod.Post, "/api/wasooli/assignments",
+            new CreateWasooliAssignmentsBody(_worker1Id, new[]
+            {
+                new WasooliAssignmentItemInput(_customer1Id, _shopAId, TargetAmount: 1000m)
+            })));
+        assignResp.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        (await mgrA.GetAsync("/api/wasooli/assignments")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await mgrA.GetAsync("/api/wasooli/collections")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await mgrA.GetAsync("/api/wasooli/deposits")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await mgrA.GetAsync("/api/wasooli/cash-ledger")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await mgrA.GetAsync("/api/wasooli/reports/workers")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Worker collects ₹1,000 and submits deposit at Shop B
+        (await worker1.SendAsync(WithIdempotency(HttpMethod.Post, "/api/wasooli/collections",
+            new RecordWasooliCollectionBody(_customer1Id, 1000m, "Cash", _shopAId))))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        var depBResp = await worker1.SendAsync(WithIdempotency(HttpMethod.Post, "/api/wasooli/deposits",
+            new SubmitWasooliDepositBody(500m, _shopBId)));
+        depBResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var depB = (await depBResp.Content.ReadFromJsonAsync<WasooliDepositDto>(JsonOpts))!;
+
+        // Shop A-scoped delegate cannot verify or reject Shop B's deposit
+        var crossVerify = await mgrA.SendAsync(WithIdempotency(HttpMethod.Post, $"/api/wasooli/deposits/{depB.Id}/verify",
+            new VerifyWasooliDepositBody(500m)));
+        crossVerify.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var crossReject = await mgrA.SendAsync(WithIdempotency(HttpMethod.Post, $"/api/wasooli/deposits/{depB.Id}/reject",
+            new RejectWasooliDepositBody("Not my branch")));
+        crossReject.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]

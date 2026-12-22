@@ -100,6 +100,9 @@ public class WasooliAssignment
         if (branchId == Guid.Empty)
             throw new DomainValidationException("branch_context_required", "Branch ID cannot be empty when supplied.");
 
+        if (targetAmount.HasValue && decimal.Round(targetAmount.Value, 2) != targetAmount.Value)
+            throw new DomainValidationException("invalid_target_amount", "Collection target amount must have at most 2 decimal places.");
+
         return new WasooliAssignment
         {
             Id = id,

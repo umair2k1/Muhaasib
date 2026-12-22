@@ -13,9 +13,11 @@ public record SubmitWasooliDepositCommand(
     Guid? BranchId = null,
     Guid? WorkerUserId = null,
     string? Notes = null)
-    : IRequest<WasooliDepositDto>, IRequiresPermission, ISerializableRequest, IIdempotentRequest
+    : IRequest<WasooliDepositDto>, IRequiresAnyPermission, ISerializableRequest, IIdempotentRequest
 {
-    public string RequiredPermission => PermissionCatalog.WasooliCollect;
+    private static readonly IReadOnlyList<string> AllowedPermissions =
+        [PermissionCatalog.WasooliCollect, PermissionCatalog.WasooliManage];
+    public IReadOnlyList<string> RequiredAnyPermissions => AllowedPermissions;
     public string? IdempotencyKey { get; init; }
     public string IdempotencyScope => "wasooli.deposits.submit";
     public bool IdempotencyRequired => true;

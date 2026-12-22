@@ -177,4 +177,30 @@ public class WasooliDomainTests
             100m, Today, Guid.NewGuid(), ownerId, Now);
         wrongSide.Should().Throw<DomainValidationException>().Which.Code.Should().Be("invalid_ledger_entry_type");
     }
+
+    [Fact]
+    public void Rehydrate_Rejects_Excess_Precision_And_Out_Of_Range_Amounts()
+    {
+        var tenantId = Guid.NewGuid();
+        var workerId = Guid.NewGuid();
+        var ownerId = Guid.NewGuid();
+        var branchId = Guid.NewGuid();
+
+        var badDeposit = () => WasooliDeposit.Rehydrate(
+            Guid.NewGuid(), tenantId, workerId, branchId,
+            1m, 0.995m, 0.005m,
+            WasooliDepositSource.WorkerSubmitted, WasooliDepositStatus.Verified, Today,
+            workerId, Now, ownerId, Now.AddMinutes(1), null, "Rounding mismatch");
+        badDeposit.Should().Throw<DomainValidationException>().Which.Code.Should().Be("invalid_wasooli_deposit_record");
+
+        var tinyLedger = () => WorkerCashLedgerEntry.Rehydrate(
+            1, tenantId, workerId, branchId, WorkerCashLedgerEntryType.CollectionDeclared,
+            0.001m, 0m, Today, Guid.NewGuid(), null, "ref", workerId, Now);
+        tinyLedger.Should().Throw<DomainValidationException>().Which.Code.Should().Be("invalid_amount");
+
+        var hugeLedger = () => WorkerCashLedgerEntry.Rehydrate(
+            1, tenantId, workerId, branchId, WorkerCashLedgerEntryType.CollectionDeclared,
+            WorkerCashLedgerEntry.MaxAmount + 0.01m, 0m, Today, Guid.NewGuid(), null, "ref", workerId, Now);
+        hugeLedger.Should().Throw<DomainValidationException>().Which.Code.Should().Be("invalid_amount");
+    }
 }

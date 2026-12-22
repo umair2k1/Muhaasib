@@ -14,9 +14,11 @@ public record GetWasooliAssignmentsQuery(
     string? Status = null,
     int RecentPaymentsLimit = 10,
     int Page = 1,
-    int PageSize = 50) : IRequest<PagedResult<WasooliAssignmentDto>>, IReadOnlyRequest, IRequiresPermission
+    int PageSize = 50) : IRequest<PagedResult<WasooliAssignmentDto>>, IReadOnlyRequest, IRequiresAnyPermission
 {
-    public string RequiredPermission => PermissionCatalog.WasooliCollect;
+    private static readonly IReadOnlyList<string> AllowedPermissions =
+        [PermissionCatalog.WasooliCollect, PermissionCatalog.WasooliManage];
+    public IReadOnlyList<string> RequiredAnyPermissions => AllowedPermissions;
 }
 
 public class GetWasooliAssignmentsHandler
@@ -80,7 +82,7 @@ public class GetWasooliAssignmentsHandler
             .ThenBy(a => a.DueDate == null)
             .ThenBy(a => a.DueDate)
             .ThenByDescending(a => a.CreatedAt)
-            .Skip((page - 1) * pageSize)
+            .Skip((int)Math.Min((long)(page - 1) * pageSize, int.MaxValue))
             .Take(pageSize)
             .ToListAsync(ct);
 

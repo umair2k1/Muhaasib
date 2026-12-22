@@ -126,7 +126,11 @@ public class WorkerCashLedgerEntry
     {
         if (!WorkerCashLedgerEntryType.All.Contains(entryType))
             throw new DomainValidationException("invalid_ledger_entry_type", $"Unknown entry type '{entryType}'.");
-        if (debit < 0m || credit < 0m || (debit > 0m && credit > 0m) || (debit == 0m && credit == 0m))
+        if (decimal.Round(debit, 2) != debit || decimal.Round(credit, 2) != credit)
+            throw new DomainValidationException("invalid_amount", "Ledger amounts must have at most 2 decimal places.");
+        if (debit < 0m || credit < 0m || debit > MaxAmount || credit > MaxAmount)
+            throw new DomainValidationException("invalid_amount", "Ledger amounts must be non-negative and within numeric(18,2).");
+        if ((debit > 0m && credit > 0m) || (debit == 0m && credit == 0m))
             throw new DomainValidationException("invalid_amount", "Ledger entry must have exactly one positive side (debit or credit).");
         var isDebitType = entryType is WorkerCashLedgerEntryType.CollectionDeclared or WorkerCashLedgerEntryType.OwnerDirectEntryIn;
         if (isDebitType && (debit == 0m || !collectionId.HasValue || collectionId.Value == Guid.Empty || depositId.HasValue))
@@ -141,8 +145,8 @@ public class WorkerCashLedgerEntry
             WorkerUserId = workerUserId,
             BranchId = branchId,
             EntryType = entryType,
-            Debit = Money.Round2(debit),
-            Credit = Money.Round2(credit),
+            Debit = debit,
+            Credit = credit,
             EntryDate = entryDate,
             CollectionId = collectionId,
             DepositId = depositId,

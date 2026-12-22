@@ -140,7 +140,7 @@ public class WasooliDeposit
         if (!WasooliDepositStatus.TryNormalize(status, out var canonicalStatus))
             throw new DomainValidationException("invalid_wasooli_deposit_status", $"Unknown deposit status '{status}'.");
 
-        var declared = ValidatePositiveAmount(declaredDepositAmount, "invalid_deposit_amount", "Declared deposit amount");
+        var declared = ValidateExact2dpPositiveAmount(declaredDepositAmount, "invalid_deposit_amount", "Declared deposit amount");
 
         if (canonicalStatus == WasooliDepositStatus.PendingVerification)
         {
@@ -149,9 +149,13 @@ public class WasooliDeposit
         }
         else if (canonicalStatus == WasooliDepositStatus.Verified)
         {
-            if (!verifiedAmount.HasValue || verifiedAmount.Value <= 0m || verifiedAmount.Value > declared)
+            if (!verifiedAmount.HasValue || !discrepancyAmount.HasValue)
+                throw new DomainValidationException("invalid_wasooli_deposit_record", "Verified deposits must include verified and discrepancy amounts.");
+            if (decimal.Round(verifiedAmount.Value, 2) != verifiedAmount.Value || decimal.Round(discrepancyAmount.Value, 2) != discrepancyAmount.Value)
+                throw new DomainValidationException("invalid_wasooli_deposit_record", "Verified and discrepancy amounts must have at most 2 decimal places.");
+            if (verifiedAmount.Value <= 0m || verifiedAmount.Value > declared)
                 throw new DomainValidationException("invalid_wasooli_deposit_record", "Verified deposit amount must be > 0 and <= declared amount.");
-            if (discrepancyAmount != declared - verifiedAmount.Value)
+            if (discrepancyAmount.Value != declared - verifiedAmount.Value)
                 throw new DomainValidationException("invalid_wasooli_deposit_record", "Deposit discrepancy must equal declared minus verified amount.");
             if (!verifiedByUserId.HasValue || verifiedByUserId.Value == Guid.Empty || !verifiedAt.HasValue)
                 throw new DomainValidationException("invalid_wasooli_deposit_record", "Verified deposits must retain verifier and timestamp.");
@@ -161,7 +165,11 @@ public class WasooliDeposit
         }
         else if (canonicalStatus == WasooliDepositStatus.Rejected)
         {
-            if (verifiedAmount != 0m || discrepancyAmount != declared)
+            if (!verifiedAmount.HasValue || !discrepancyAmount.HasValue)
+                throw new DomainValidationException("invalid_wasooli_deposit_record", "Rejected deposits must include verified and discrepancy amounts.");
+            if (decimal.Round(verifiedAmount.Value, 2) != verifiedAmount.Value || decimal.Round(discrepancyAmount.Value, 2) != discrepancyAmount.Value)
+                throw new DomainValidationException("invalid_wasooli_deposit_record", "Verified and discrepancy amounts must have at most 2 decimal places.");
+            if (verifiedAmount.Value != 0m || discrepancyAmount.Value != declared)
                 throw new DomainValidationException("invalid_wasooli_deposit_record", "Rejected deposits must record verifiedAmount = 0 and discrepancy = declared amount.");
             if (!verifiedByUserId.HasValue || verifiedByUserId.Value == Guid.Empty || !verifiedAt.HasValue)
                 throw new DomainValidationException("invalid_wasooli_deposit_record", "Rejected deposits must retain verifier and timestamp.");
@@ -177,8 +185,8 @@ public class WasooliDeposit
             WorkerUserId = workerUserId,
             BranchId = branchId,
             DeclaredDepositAmount = declared,
-            VerifiedAmount = verifiedAmount.HasValue ? Money.Round2(verifiedAmount.Value) : null,
-            DiscrepancyAmount = discrepancyAmount.HasValue ? Money.Round2(discrepancyAmount.Value) : null,
+            VerifiedAmount = verifiedAmount,
+            DiscrepancyAmount = discrepancyAmount,
             Source = canonicalSource,
             Status = canonicalStatus,
             DepositDate = depositDate,
@@ -264,5 +272,14 @@ public class WasooliDeposit
         if (rounded <= 0m || rounded > MaxAmount)
             throw new DomainValidationException(code, $"{label} must be positive and within numeric(18,2).");
         return rounded;
+    }
+
+    private static decimal ValidateExact2dpPositiveAmount(decimal amount, string code, string label)
+    {
+        if (decimal.Round(amount, 2) != amount)
+            throw new DomainValidationException(code, $"{label} must have at most 2 decimal places.");
+        if (amount <= 0m || amount > MaxAmount)
+            throw new DomainValidationException(code, $"{label} must be positive and within numeric(18,2).");
+        return amount;
     }
 }

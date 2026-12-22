@@ -8,9 +8,11 @@ using Muhaasib.Domain.Wasooli;
 namespace Muhaasib.Application.Wasooli.Assignments.GetWasooliAssignmentById;
 
 public record GetWasooliAssignmentByIdQuery(Guid AssignmentId, int RecentPaymentsLimit = 20)
-    : IRequest<WasooliAssignmentDto>, IReadOnlyRequest, IRequiresPermission
+    : IRequest<WasooliAssignmentDto>, IReadOnlyRequest, IRequiresAnyPermission
 {
-    public string RequiredPermission => PermissionCatalog.WasooliCollect;
+    private static readonly IReadOnlyList<string> AllowedPermissions =
+        [PermissionCatalog.WasooliCollect, PermissionCatalog.WasooliManage];
+    public IReadOnlyList<string> RequiredAnyPermissions => AllowedPermissions;
 }
 
 public class GetWasooliAssignmentByIdHandler

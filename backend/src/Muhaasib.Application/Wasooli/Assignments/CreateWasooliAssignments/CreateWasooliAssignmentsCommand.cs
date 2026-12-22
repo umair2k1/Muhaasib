@@ -34,6 +34,7 @@ public class CreateWasooliAssignmentsValidator : AbstractValidator<CreateWasooli
     {
         RuleFor(x => x.WorkerUserId).NotEmpty();
         RuleFor(x => x.Items).NotEmpty().WithMessage("At least one customer assignment is required.");
+        RuleForEach(x => x.Items).NotNull().WithMessage("Each customer assignment must not be null.");
         RuleForEach(x => x.Items).ChildRules(item =>
         {
             item.RuleFor(i => i.CustomerId).NotEmpty();

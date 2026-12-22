@@ -15,9 +15,11 @@ public record GetWasooliCollectionsQuery(
     DateOnly? FromDate = null,
     DateOnly? ToDate = null,
     int Page = 1,
-    int PageSize = 50) : IRequest<PagedResult<WasooliCollectionDto>>, IReadOnlyRequest, IRequiresPermission
+    int PageSize = 50) : IRequest<PagedResult<WasooliCollectionDto>>, IReadOnlyRequest, IRequiresAnyPermission
 {
-    public string RequiredPermission => PermissionCatalog.WasooliCollect;
+    private static readonly IReadOnlyList<string> AllowedPermissions =
+        [PermissionCatalog.WasooliCollect, PermissionCatalog.WasooliManage];
+    public IReadOnlyList<string> RequiredAnyPermissions => AllowedPermissions;
 }
 
 public class GetWasooliCollectionsHandler
@@ -76,7 +78,7 @@ public class GetWasooliCollectionsHandler
         var rows = await query
             .OrderByDescending(c => c.CollectionDate)
             .ThenByDescending(c => c.CreatedAt)
-            .Skip((page - 1) * pageSize)
+            .Skip((int)Math.Min((long)(page - 1) * pageSize, int.MaxValue))
             .Take(pageSize)
             .ToListAsync(ct);
 

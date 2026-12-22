@@ -11,9 +11,11 @@ public record GetWorkerCashLedgerQuery(
     Guid? WorkerUserId = null,
     DateOnly? FromDate = null,
     DateOnly? ToDate = null)
-    : IRequest<WorkerCashLedgerResultDto>, IReadOnlyRequest, IRequiresPermission
+    : IRequest<WorkerCashLedgerResultDto>, IRepeatableReadRequest, IRequiresAnyPermission
 {
-    public string RequiredPermission => PermissionCatalog.WasooliCollect;
+    private static readonly IReadOnlyList<string> AllowedPermissions =
+        [PermissionCatalog.WasooliCollect, PermissionCatalog.WasooliManage];
+    public IReadOnlyList<string> RequiredAnyPermissions => AllowedPermissions;
 }
 
 public class GetWorkerCashLedgerHandler : IRequestHandler<GetWorkerCashLedgerQuery, WorkerCashLedgerResultDto>

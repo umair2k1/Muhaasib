@@ -20,9 +20,11 @@ public record RecordWasooliCollectionCommand(
     Guid? AssignmentId = null,
     string? Reference = null,
     string? Notes = null)
-    : IRequest<WasooliCollectionDto>, IRequiresPermission, ISerializableRequest, IIdempotentRequest
+    : IRequest<WasooliCollectionDto>, IRequiresAnyPermission, ISerializableRequest, IIdempotentRequest
 {
-    public string RequiredPermission => PermissionCatalog.WasooliCollect;
+    private static readonly IReadOnlyList<string> AllowedPermissions =
+        [PermissionCatalog.WasooliCollect, PermissionCatalog.WasooliManage];
+    public IReadOnlyList<string> RequiredAnyPermissions => AllowedPermissions;
     public string? IdempotencyKey { get; init; }
     public string IdempotencyScope => "wasooli.collections.record";
     public bool IdempotencyRequired => true;

@@ -819,19 +819,24 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         }
 
         var accountPaymentById = custAccountPaymentEntities.ToDictionary(p => p.Id);
+        var wasooliAssignmentById = wasooliAssignmentEntities.ToDictionary(a => a.Id);
         if (wasooliCollectionEntities.Any(c =>
                 !accountPaymentById.TryGetValue(c.CustomerAccountPaymentId, out var linkedPay)
                 || linkedPay.CustomerId != c.CustomerId
                 || linkedPay.BranchId != c.BranchId
                 || linkedPay.Amount != c.Amount
                 || !string.Equals(linkedPay.PaymentMode, c.PaymentMode, StringComparison.OrdinalIgnoreCase)
-                || (c.AssignmentId.HasValue && !snapshotIds.WasooliAssignments.Contains(c.AssignmentId.Value))
+                || (c.AssignmentId.HasValue && (
+                    !wasooliAssignmentById.TryGetValue(c.AssignmentId.Value, out var linkedAssignment)
+                    || linkedAssignment.CustomerId != c.CustomerId
+                    || linkedAssignment.WorkerUserId != c.WorkerUserId
+                    || (linkedAssignment.BranchId.HasValue && linkedAssignment.BranchId.Value != c.BranchId)))
                 || !importedCustomerIds.Contains(c.CustomerId)
                 || !importedBranchIds.Contains(c.BranchId)
                 || !importedUserIds.Contains(c.WorkerUserId)
                 || !importedUserIds.Contains(c.EnteredByUserId)))
         {
-            return new ImportResultDto(false, new(), "invalid_backup_reference: Wasooli collection references a record outside the restored tenant or mismatches its linked payment.");
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Wasooli collection references a record outside the restored tenant or mismatches its linked payment or assignment.");
         }
 
         if (wasooliDepositEntities.Any(d =>
@@ -843,14 +848,73 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             return new ImportResultDto(false, new(), "invalid_backup_reference: Wasooli deposit references a record outside the restored tenant.");
         }
 
-        if (workerCashLedgerEntities.Any(l =>
-                !importedUserIds.Contains(l.WorkerUserId)
-                || !importedBranchIds.Contains(l.BranchId)
-                || !importedUserIds.Contains(l.RecordedByUserId)
-                || (l.CollectionId.HasValue && !snapshotIds.WasooliCollections.Contains(l.CollectionId.Value))
-                || (l.DepositId.HasValue && !snapshotIds.WasooliDeposits.Contains(l.DepositId.Value))))
+        var wasooliCollectionById = wasooliCollectionEntities.ToDictionary(c => c.Id);
+        var wasooliDepositById = wasooliDepositEntities.ToDictionary(d => d.Id);
+        var ledgerCollectionIds = new HashSet<Guid>();
+        var ledgerDepositIds = new HashSet<Guid>();
+        foreach (var l in workerCashLedgerEntities)
         {
-            return new ImportResultDto(false, new(), "invalid_backup_reference: Worker cash ledger entry references a record outside the restored tenant.");
+            if (!importedUserIds.Contains(l.WorkerUserId)
+                || !importedBranchIds.Contains(l.BranchId)
+                || !importedUserIds.Contains(l.RecordedByUserId))
+            {
+                return new ImportResultDto(false, new(), "invalid_backup_reference: Worker cash ledger entry references a record outside the restored tenant.");
+            }
+
+            if (l.CollectionId.HasValue)
+            {
+                if (!wasooliCollectionById.TryGetValue(l.CollectionId.Value, out var srcCol)
+                    || !srcCol.IsCash
+                    || !ledgerCollectionIds.Add(srcCol.Id))
+                {
+                    return new ImportResultDto(false, new(), "invalid_backup_data: Worker cash ledger debit references a missing, non-cash, or duplicated collection.");
+                }
+
+                var expectedType = srcCol.Source == WasooliCollectionSource.OwnerDirectEntry
+                    ? WorkerCashLedgerEntryType.OwnerDirectEntryIn
+                    : WorkerCashLedgerEntryType.CollectionDeclared;
+                if (l.EntryType != expectedType
+                    || l.Debit != srcCol.Amount
+                    || l.Credit != 0m
+                    || l.WorkerUserId != srcCol.WorkerUserId
+                    || l.BranchId != srcCol.BranchId)
+                {
+                    return new ImportResultDto(false, new(), "invalid_backup_data: Worker cash ledger debit does not match its source cash collection.");
+                }
+            }
+            else if (l.DepositId.HasValue)
+            {
+                if (!wasooliDepositById.TryGetValue(l.DepositId.Value, out var srcDep)
+                    || srcDep.Status != WasooliDepositStatus.Verified
+                    || !srcDep.VerifiedAmount.HasValue
+                    || !ledgerDepositIds.Add(srcDep.Id))
+                {
+                    return new ImportResultDto(false, new(), "invalid_backup_data: Worker cash ledger credit references a missing, unverified, or duplicated deposit.");
+                }
+
+                var expectedType = srcDep.Source == WasooliDepositSource.OwnerDirectEntry
+                    ? WorkerCashLedgerEntryType.OwnerDirectDepositOut
+                    : WorkerCashLedgerEntryType.DepositVerified;
+                if (l.EntryType != expectedType
+                    || l.Credit != srcDep.VerifiedAmount.Value
+                    || l.Debit != 0m
+                    || l.WorkerUserId != srcDep.WorkerUserId
+                    || l.BranchId != srcDep.BranchId)
+                {
+                    return new ImportResultDto(false, new(), "invalid_backup_data: Worker cash ledger credit does not match its source verified deposit.");
+                }
+            }
+            else
+            {
+                return new ImportResultDto(false, new(), "invalid_backup_data: Worker cash ledger entry must link to a collection or deposit.");
+            }
+        }
+
+        // Require exact 1:1 ledger coverage whenever any cash wasooli event exists in the backup.
+        if (wasooliCollectionEntities.Any(c => c.IsCash && !ledgerCollectionIds.Contains(c.Id))
+            || wasooliDepositEntities.Any(d => d.Status == WasooliDepositStatus.Verified && !ledgerDepositIds.Contains(d.Id)))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Backup is missing worker cash ledger postings for one or more cash collections or verified deposits.");
         }
 
         // Reject values with more than 2 decimal places before sum checks so numeric(18,2) rounding
@@ -2199,6 +2263,18 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
 
             if (endpoint == "customers.log_payment_reminder")
                 return TryReadGuidProperty(root, "id", out var remId) && ids.PaymentReminders.Contains(remId);
+
+            if (endpoint.StartsWith("wasooli.assignments.create:", StringComparison.Ordinal))
+            {
+                if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() == 0)
+                    return false;
+                foreach (var item in root.EnumerateArray())
+                {
+                    if (!TryReadGuidProperty(item, "id", out var assignId) || !ids.WasooliAssignments.Contains(assignId))
+                        return false;
+                }
+                return true;
+            }
 
             if (endpoint == "wasooli.collections.record" || endpoint == "wasooli.collections.direct_entry")
                 return TryReadGuidProperty(root, "collectionId", out var wcId) && ids.WasooliCollections.Contains(wcId);

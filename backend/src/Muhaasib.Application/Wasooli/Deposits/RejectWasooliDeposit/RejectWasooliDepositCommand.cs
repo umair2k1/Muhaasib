@@ -64,6 +64,10 @@ public class RejectWasooliDepositHandler
             .FirstOrDefaultAsync(d => d.TenantId == _scope.TenantId && d.Id == request.DepositId, ct)
             ?? throw new DomainValidationException("wasooli_deposit_not_found", $"Wasooli deposit '{request.DepositId}' was not found.");
 
+        await WasooliHelper.EnsureCanManageBranchAsync(
+            _db, _scope, deposit.BranchId,
+            "You do not have permission to reject deposits for this shop branch.", ct);
+
         if (request.ExpectedRowVersion.HasValue && deposit.RowVersion != request.ExpectedRowVersion.Value)
             throw new DomainValidationException("wasooli_deposit_stale_state", "Deposit was modified by another request. Reload and retry.");
 
