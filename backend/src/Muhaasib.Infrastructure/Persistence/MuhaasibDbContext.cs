@@ -186,7 +186,7 @@ public class MuhaasibDbContext : DbContext, Muhaasib.Application.Abstractions.IA
         return CustomerAccountPayments
             .FromSqlInterpolated($@"
                 SELECT ranked.id, ranked.tenant_id, ranked.customer_id, ranked.branch_id, ranked.amount,
-                       ranked.payment_mode, ranked.payment_date, ranked.reference, ranked.notes,
+                       ranked.payment_mode, ranked.payment_account_id, ranked.payment_date, ranked.reference, ranked.notes,
                        ranked.received_by, ranked.created_at, ranked.device_id, ranked.operation_id, ranked.idempotency_key
                 FROM (
                     SELECT p.*,
