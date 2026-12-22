@@ -71,6 +71,8 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
         var branchId = _branchContext.CurrentBranchId
             ?? throw new DomainValidationException("branch_context_required", "Branch context is required for an exchange.");
 
+        await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, branchId, _clock.BusinessDate, ct);
+
         var branch = await LocationTypeResolver.EnsurePosCheckoutAllowedAsync(_db, _scope.TenantId, branchId, ct);
 
         var originalSale = await _db.Set<Sale>()
@@ -461,11 +463,22 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
         // Record actual money received on replacement sale (never fake cash for exchange credit)
         if (direction == ExchangeDirection.CustomerPayable && settlementPayments.Count > 0)
         {
+            foreach (var sp in settlementPayments)
+            {
+                await Muhaasib.Application.Cash.CashHelper.ValidateOptionalPaymentAccountAsync(
+                    _db, _scope.TenantId, sp.PaymentAccountId, sp.PaymentMode, branchId, ct);
+            }
+
             var (payments, totalPaid) = PaymentComposer.Compose(
                 _scope.TenantId, replacementSale.Id, settlementPayments, businessDate, _scope.UserId, deviceId, operationId);
             foreach (var payment in payments)
             {
                 await _db.Set<CustomerPayment>().AddAsync(payment, ct);
+                await Muhaasib.Application.Cash.CashHelper.RecordPaymentAccountEntryAsync(
+                    _db, _scope.TenantId, payment.PaymentAccountId, branchId,
+                    isInflow: true, payment.Amount, businessDate,
+                    "CustomerPayment", payment.Id.ToString(), $"Exchange {replacementSale.InvoiceNumber}",
+                    _scope.UserId, deviceId, operationId, now, ct);
             }
             if (totalPaid > 0m)
             {

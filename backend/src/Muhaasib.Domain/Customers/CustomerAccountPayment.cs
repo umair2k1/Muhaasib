@@ -22,6 +22,7 @@ public class CustomerAccountPayment
     public Guid BranchId { get; private set; }
     public decimal Amount { get; private set; }
     public string PaymentMode { get; private set; } = default!;
+    public Guid? PaymentAccountId { get; private set; }
     public DateOnly PaymentDate { get; private set; }
     public string? Reference { get; private set; }
     public string? Notes { get; private set; }
@@ -46,7 +47,8 @@ public class CustomerAccountPayment
         DateTimeOffset? createdAt = null,
         string? deviceId = null,
         string? operationId = null,
-        string? idempotencyKey = null)
+        string? idempotencyKey = null,
+        Guid? paymentAccountId = null)
     {
         if (customerId == Guid.Empty)
             throw new DomainValidationException("invalid_customer_id", "Customer ID is required.");
@@ -56,6 +58,8 @@ public class CustomerAccountPayment
             throw new DomainValidationException("invalid_payment_amount", "Payment amount must be positive.");
         if (amount > MaxAmount)
             throw new DomainValidationException("invalid_payment_amount", $"Payment amount must not exceed {MaxAmount:F2}.");
+        if (paymentAccountId == Guid.Empty)
+            throw new DomainValidationException("invalid_payment_account_id", "Payment account ID cannot be empty.");
 
         var normalizedMode = ValidatePaymentMode(paymentMode);
         var normalizedReference = NormalizeText(reference, MaxReferenceLength, "invalid_payment_reference", "Payment reference");
@@ -69,6 +73,7 @@ public class CustomerAccountPayment
             BranchId = branchId,
             Amount = amount,
             PaymentMode = normalizedMode,
+            PaymentAccountId = paymentAccountId,
             PaymentDate = paymentDate,
             Reference = normalizedReference,
             Notes = normalizedNotes,
@@ -94,7 +99,8 @@ public class CustomerAccountPayment
         DateTimeOffset createdAt,
         string? deviceId = null,
         string? operationId = null,
-        string? idempotencyKey = null)
+        string? idempotencyKey = null,
+        Guid? paymentAccountId = null)
     {
         if (customerId == Guid.Empty)
             throw new DomainValidationException("invalid_customer_id", "Customer ID is required.");
@@ -104,6 +110,8 @@ public class CustomerAccountPayment
             throw new DomainValidationException("invalid_payment_amount", "Payment amount must be positive.");
         if (amount > MaxAmount)
             throw new DomainValidationException("invalid_payment_amount", $"Payment amount must not exceed {MaxAmount:F2}.");
+        if (paymentAccountId == Guid.Empty)
+            throw new DomainValidationException("invalid_payment_account_id", "Payment account ID cannot be empty.");
 
         var normalizedMode = ValidatePaymentMode(paymentMode);
         var normalizedReference = NormalizeText(reference, MaxReferenceLength, "invalid_payment_reference", "Payment reference");
@@ -117,6 +125,7 @@ public class CustomerAccountPayment
             BranchId = branchId,
             Amount = amount,
             PaymentMode = normalizedMode,
+            PaymentAccountId = paymentAccountId,
             PaymentDate = paymentDate,
             Reference = normalizedReference,
             Notes = normalizedNotes,

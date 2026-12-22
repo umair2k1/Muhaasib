@@ -64,7 +64,8 @@ public class LiabilitiesController : ControllerBase
             body.Amount,
             body.PaymentMode,
             body.PaymentDate,
-            body.Notes)
+            body.Notes,
+            body.PaymentAccountId)
         {
             IdempotencyKey = idempotencyKey
         }, ct);
@@ -85,4 +86,5 @@ public record RecordRepaymentBody(
     decimal Amount,
     string PaymentMode,
     DateOnly PaymentDate,
-    string? Notes = null);
+    string? Notes = null,
+    Guid? PaymentAccountId = null);

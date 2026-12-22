@@ -12,7 +12,8 @@ public record RecordCustomerAccountPaymentCommand(
     string? Notes = null,
     IReadOnlyList<PaymentAllocationLineInput>? Allocations = null,
     bool AutoAllocateFifo = false,
-    Guid? FifoBranchId = null) : IRequest<RecordCustomerAccountPaymentResult>, IRequiresPermission, ISerializableRequest, IIdempotentRequest
+    Guid? FifoBranchId = null,
+    Guid? PaymentAccountId = null) : IRequest<RecordCustomerAccountPaymentResult>, IRequiresPermission, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => "pos:checkout";
     public string? IdempotencyKey { get; init; }

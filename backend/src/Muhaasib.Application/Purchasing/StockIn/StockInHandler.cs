@@ -46,6 +46,9 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
     public async Task<StockInResult> Handle(StockInCommand request, CancellationToken ct)
     {
         var branchId = _branchContext.CurrentBranchId!.Value;
+        await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, branchId, request.PurchaseDate, ct);
+        await Muhaasib.Application.Cash.CashHelper.ValidateOptionalPaymentAccountAsync(
+            _db, _scope.TenantId, request.PaymentAccountId, request.PaymentMode, branchId, ct);
 
         var branchCaps = await LocationTypeResolver.LoadAuthoritativeCapabilitiesAsync(_db, _scope.TenantId, branchId, ct);
         if (!branchCaps.Branch.IsActive)
@@ -216,7 +219,20 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
                     request.PurchaseDate,
                     paymentTxn.Id.ToString(),
                     ct);
+                await Muhaasib.Application.Cash.CashHelper.RecordPaymentAccountEntryAsync(
+                    _db, _scope.TenantId, purchase.PaymentAccountId, branchId,
+                    isInflow: false, purchase.AmountPaid, request.PurchaseDate,
+                    "SupplierPayment", paymentTxn.Id.ToString(), $"Upfront payment for purchase {purchase.Id}",
+                    _scope.UserId, deviceId, operationId, now, ct);
             }
+        }
+        else if (purchase.AmountPaid > 0m)
+        {
+            await Muhaasib.Application.Cash.CashHelper.RecordPaymentAccountEntryAsync(
+                _db, _scope.TenantId, purchase.PaymentAccountId, branchId,
+                isInflow: false, purchase.AmountPaid, request.PurchaseDate,
+                "PurchasePayment", purchase.Id.ToString(), $"Unregistered purchase {purchase.Id}",
+                _scope.UserId, deviceId, operationId, now, ct);
         }
 
         await _audit.WriteAsync(branchId, "purchase.stock_in", "Purchase", purchase.Id.ToString(),

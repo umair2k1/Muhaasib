@@ -84,6 +84,9 @@ public class RecordSavingsDepositHandler : IRequestHandler<RecordSavingsDepositC
 
         var now = _clock.UtcNow;
         var entryDate = request.EntryDate ?? _clock.BusinessDate;
+        await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, branchId, entryDate, ct);
+        await Muhaasib.Application.Cash.CashHelper.ValidateOptionalPaymentAccountAsync(
+            _db, _scope.TenantId, request.PaymentAccountId, mode, branchId, ct);
 
         var account = await SavingsHelper.GetOrCreateActiveAccountAsync(
             _db, _scope.TenantId, request.CustomerId, _scope.UserId, deviceId, now, ct);
@@ -95,6 +98,11 @@ public class RecordSavingsDepositHandler : IRequestHandler<RecordSavingsDepositC
 
         account.Touch(now);
         await _db.Set<CustomerSavingsLedgerEntry>().AddAsync(entry, ct);
+        await Muhaasib.Application.Cash.CashHelper.RecordPaymentAccountEntryAsync(
+            _db, _scope.TenantId, entry.PaymentAccountId, branchId,
+            isInflow: true, entry.Credit, entryDate,
+            "SavingsDeposit", entry.Id.ToString(), entry.Notes ?? entry.Reference,
+            _scope.UserId, deviceId, operationId, now, ct);
 
         await _audit.WriteAsync(
             branchId,

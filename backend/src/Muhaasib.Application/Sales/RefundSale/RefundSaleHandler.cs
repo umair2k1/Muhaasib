@@ -83,6 +83,7 @@ public class RefundSaleHandler : IRequestHandler<RefundSaleCommand>
 
         var businessDate = _clock.BusinessDate;
         var now = _clock.UtcNow;
+        await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope?.TenantId ?? sale.TenantId, sale.BranchId, businessDate, ct);
         var refundActorId = _scope is { IsAuthenticated: true } ? _scope.UserId : (Guid?)null;
         var initializedProductIds = new HashSet<Guid>();
 

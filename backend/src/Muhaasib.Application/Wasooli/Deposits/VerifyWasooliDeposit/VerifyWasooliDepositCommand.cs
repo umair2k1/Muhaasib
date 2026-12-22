@@ -89,6 +89,8 @@ public class VerifyWasooliDepositHandler
         }
 
         var now = _clock.UtcNow;
+        var businessDate = _clock.BusinessDate;
+        await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, deposit.BranchId, businessDate, ct);
         deposit.Verify(_scope.UserId, request.VerifiedAmount, now, request.Notes);
 
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
@@ -102,7 +104,7 @@ public class VerifyWasooliDepositHandler
                 deposit.BranchId,
                 WorkerCashLedgerEntryType.DepositVerified,
                 deposit.VerifiedAmount!.Value,
-                _clock.BusinessDate,
+                businessDate,
                 deposit.Id,
                 _scope.UserId,
                 now,

@@ -142,6 +142,8 @@ public class RecordDirectOwnerCollectionHandler
         var now = _clock.UtcNow;
         var businessDate = _clock.BusinessDate;
 
+        await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, branch.Id, businessDate, ct);
+
         var payment = CustomerAccountPayment.Create(
             _scope.TenantId,
             customer.Id,

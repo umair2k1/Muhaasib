@@ -102,6 +102,11 @@ public static class QueryFilters
         ApplyFilter<Muhaasib.Domain.Savings.CustomerSavingsAccount>(modelBuilder, scopeAccess, (sa, s) => sa.TenantId == s.TenantId);
         ApplyFilter<Muhaasib.Domain.Savings.CustomerSavingsLedgerEntry>(modelBuilder, scopeAccess, (sl, s) => sl.TenantId == s.TenantId);
         ApplyFilter<Muhaasib.Domain.Savings.CustomerSavingsGift>(modelBuilder, scopeAccess, (sg, s) => sg.TenantId == s.TenantId);
+        ApplyFilter<Muhaasib.Domain.Cash.FinancialAccount>(modelBuilder, scopeAccess, (fa, s) => fa.TenantId == s.TenantId);
+        ApplyFilter<Muhaasib.Domain.Cash.InternalTransfer>(modelBuilder, scopeAccess, (it, s) => it.TenantId == s.TenantId);
+        ApplyFilter<Muhaasib.Domain.Cash.FinancialAccountLedgerEntry>(modelBuilder, scopeAccess, (fl, s) => fl.TenantId == s.TenantId);
+        ApplyFilter<Muhaasib.Domain.Cash.DailyCashSession>(modelBuilder, scopeAccess, (ds, s) => ds.TenantId == s.TenantId);
+        ApplyFilter<Muhaasib.Domain.Cash.DailyCashSessionEvent>(modelBuilder, scopeAccess, (de, s) => de.TenantId == s.TenantId);
     }
     private static void ApplyFilter<TEntity>(
         ModelBuilder modelBuilder,

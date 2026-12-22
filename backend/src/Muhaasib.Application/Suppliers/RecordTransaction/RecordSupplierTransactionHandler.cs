@@ -52,6 +52,12 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
         }
 
         var txnDate = request.TxnDate == default ? _clock.BusinessDate : request.TxnDate;
+        if (_branchContext.CurrentBranchId.HasValue)
+        {
+            await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, _branchContext.CurrentBranchId.Value, txnDate, ct);
+        }
+        await Muhaasib.Application.Cash.CashHelper.ValidateOptionalPaymentAccountAsync(
+            _db, _scope.TenantId, request.PaymentAccountId, request.PaymentMode, _branchContext.CurrentBranchId, ct);
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
         var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext);
         var normalizedAmount = Money.Round2(request.Amount);
@@ -119,6 +125,11 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
                     txnDate,
                     transaction.Id.ToString(),
                     ct);
+                await Muhaasib.Application.Cash.CashHelper.RecordPaymentAccountEntryAsync(
+                    _db, _scope.TenantId, transaction.PaymentAccountId, _branchContext.CurrentBranchId,
+                    isInflow: false, normalizedAmount, txnDate,
+                    "SupplierPayment", transaction.Id.ToString(), transaction.Notes ?? transaction.ReferenceNo,
+                    _scope.UserId, deviceId, operationId, transaction.CreatedAt, ct);
                 break;
             case SupplierTransactionType.OpeningBalance:
                 await _ledgerService.RecordOpeningBalanceAsync(

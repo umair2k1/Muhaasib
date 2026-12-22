@@ -98,6 +98,12 @@ public class DisburseEmployeeAdvanceHandler : IRequestHandler<DisburseEmployeeAd
 
         var now = _clock.UtcNow;
         var disbursementDate = request.DisbursementDate ?? _clock.BusinessDate;
+        if (branchId.HasValue)
+        {
+            await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, branchId.Value, disbursementDate, ct);
+        }
+        await Muhaasib.Application.Cash.CashHelper.ValidateOptionalPaymentAccountAsync(
+            _db, _scope.TenantId, request.PaymentAccountId, normalizedMode, branchId, ct);
 
         advance.MarkDisbursed(
             ownerUserId: _scope.UserId,
@@ -129,6 +135,11 @@ public class DisburseEmployeeAdvanceHandler : IRequestHandler<DisburseEmployeeAd
             createdAt: now);
 
         await _db.Set<EmployeeAdvanceLedgerEntry>().AddAsync(entry, ct);
+        await Muhaasib.Application.Cash.CashHelper.RecordPaymentAccountEntryAsync(
+            _db, _scope.TenantId, entry.PaymentAccountId, branchId,
+            isInflow: false, entry.Debit, disbursementDate,
+            "EmployeeAdvanceDisbursement", entry.Id.ToString(), entry.Notes ?? entry.Reference,
+            _scope.UserId, deviceId, operationId, now, ct);
 
         await _audit.WriteAsync(
             branchId: branchId,

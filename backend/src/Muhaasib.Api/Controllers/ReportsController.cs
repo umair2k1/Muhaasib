@@ -88,4 +88,17 @@ public class ReportsController : ControllerBase
         CancellationToken ct = default)
         => Ok(await _mediator.Send(new Muhaasib.Application.Savings.GetSavingsReportQuery(
             fromDate, toDate, branchId), ct));
+
+    [HttpGet("day-end-closing")]
+    [ProducesResponseType(typeof(Muhaasib.Application.Cash.DayEndClosingReportDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<Muhaasib.Application.Cash.DayEndClosingReportDto>> GetDayEndClosing(
+        [FromQuery] Guid branchId,
+        [FromQuery] DateOnly? date = null,
+        CancellationToken ct = default)
+    {
+        var targetDate = date ?? _clock.BusinessDate;
+        return Ok(await _mediator.Send(
+            new Muhaasib.Application.Reporting.DayEndClosing.GetDayEndClosingReportQuery(branchId, targetDate),
+            ct));
+    }
 }

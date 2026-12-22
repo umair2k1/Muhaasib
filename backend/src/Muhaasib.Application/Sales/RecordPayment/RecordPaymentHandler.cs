@@ -62,6 +62,9 @@ public class RecordPaymentHandler : IRequestHandler<RecordPaymentCommand, Record
         }
 
         var paymentDate = _clock.BusinessDate;
+        await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, sale.BranchId, paymentDate, ct);
+        await Muhaasib.Application.Cash.CashHelper.ValidateOptionalPaymentAccountAsync(
+            _db, _scope.TenantId, request.PaymentAccountId, request.PaymentMode, sale.BranchId, ct);
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
         var idempotencyKey = RequestAttribution.Normalize(request.IdempotencyKey);
         var operationId = RequestAttribution.Normalize(
@@ -108,9 +111,15 @@ public class RecordPaymentHandler : IRequestHandler<RecordPaymentCommand, Record
             _clock.UtcNow,
             deviceId,
             operationId,
-            idempotencyKey);
+            idempotencyKey,
+            request.PaymentAccountId);
 
         await _db.Set<CustomerPayment>().AddAsync(payment, ct);
+        await Muhaasib.Application.Cash.CashHelper.RecordPaymentAccountEntryAsync(
+            _db, _scope.TenantId, payment.PaymentAccountId, sale.BranchId,
+            isInflow: true, payment.Amount, paymentDate,
+            "CustomerPayment", payment.Id.ToString(), $"Payment on {sale.InvoiceNumber}",
+            _scope.UserId, deviceId, operationId, payment.CreatedAt, ct);
 
         sale.ApplyPayment(request.Amount);
 

@@ -92,6 +92,9 @@ public class RecordSavingsWithdrawalHandler : IRequestHandler<RecordSavingsWithd
 
         var now = _clock.UtcNow;
         var entryDate = request.EntryDate ?? _clock.BusinessDate;
+        await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, branchId, entryDate, ct);
+        await Muhaasib.Application.Cash.CashHelper.ValidateOptionalPaymentAccountAsync(
+            _db, _scope.TenantId, request.PaymentAccountId, mode, branchId, ct);
 
         var approval = await SavingsHelper.ValidateOwnerOrApprovalAsync(
             _db, _scope, ApprovalOperationTypes.SavingsWithdrawal, account.Id, request.Amount,
@@ -117,6 +120,11 @@ public class RecordSavingsWithdrawalHandler : IRequestHandler<RecordSavingsWithd
 
         account.Touch(now);
         await _db.Set<CustomerSavingsLedgerEntry>().AddAsync(entry, ct);
+        await Muhaasib.Application.Cash.CashHelper.RecordPaymentAccountEntryAsync(
+            _db, _scope.TenantId, entry.PaymentAccountId, branchId,
+            isInflow: false, entry.Debit, entryDate,
+            "SavingsWithdrawal", entry.Id.ToString(), entry.Notes ?? entry.Reference,
+            _scope.UserId, deviceId, operationId, now, ct);
 
         await _audit.WriteAsync(
             branchId,

@@ -6,9 +6,9 @@ using Muhaasib.Domain.Customers;
 
 namespace Muhaasib.Application.Abstractions;
 
-public interface IAppDbContext
+public interface IAppDbContext : IReportingDbContext
 {
-    DbSet<TEntity> Set<TEntity>() where TEntity : class;
+    new DbSet<TEntity> Set<TEntity>() where TEntity : class;
     DatabaseFacade Database { get; }
     ChangeTracker ChangeTracker { get; }
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);

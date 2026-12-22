@@ -35,6 +35,9 @@ public class LiabilityPaymentConfiguration : IEntityTypeConfiguration<LiabilityP
             .HasColumnName("payment_mode")
             .IsRequired();
 
+        builder.Property(p => p.PaymentAccountId)
+            .HasColumnName("payment_account_id");
+
         builder.Property(p => p.PaymentDate)
             .HasColumnName("payment_date")
             .IsRequired();

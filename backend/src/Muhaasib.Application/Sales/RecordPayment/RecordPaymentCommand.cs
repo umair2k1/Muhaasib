@@ -6,7 +6,8 @@ namespace Muhaasib.Application.Sales.RecordPayment;
 public record RecordPaymentCommand(
     Guid SaleId,
     decimal Amount,
-    string PaymentMode
+    string PaymentMode,
+    Guid? PaymentAccountId = null
 ) : IRequest<RecordPaymentResult>, IRequiresPermission, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => "pos:checkout";

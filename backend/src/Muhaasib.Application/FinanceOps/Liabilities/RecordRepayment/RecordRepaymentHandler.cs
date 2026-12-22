@@ -44,6 +44,14 @@ public class RecordRepaymentHandler : IRequestHandler<RecordRepaymentCommand, Gu
                 $"Repayment amount {request.Amount} exceeds current balance {currentBalance}.");
         }
 
+        var paymentAccount = await Muhaasib.Application.Cash.CashHelper.ValidateOptionalPaymentAccountAsync(
+            _db, _scope.TenantId, request.PaymentAccountId, request.PaymentMode, null, ct);
+        if (paymentAccount?.BranchId is Guid accountBranchId)
+        {
+            await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(
+                _db, _scope.TenantId, accountBranchId, request.PaymentDate, ct);
+        }
+
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
         var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext);
 
@@ -55,9 +63,15 @@ public class RecordRepaymentHandler : IRequestHandler<RecordRepaymentCommand, Gu
             request.PaymentDate,
             request.Notes,
             deviceId: deviceId,
-            operationId: operationId);
+            operationId: operationId,
+            paymentAccountId: request.PaymentAccountId);
 
         await _db.Set<LiabilityPayment>().AddAsync(payment, ct);
+        await Muhaasib.Application.Cash.CashHelper.RecordPaymentAccountEntryAsync(
+            _db, _scope.TenantId, payment.PaymentAccountId, paymentAccount?.BranchId,
+            isInflow: false, payment.Amount, payment.PaymentDate,
+            "LiabilityPayment", payment.Id.ToString(), payment.Notes ?? liability.Title,
+            _scope.UserId, deviceId, operationId, payment.CreatedAt, ct);
         await _db.SaveChangesAsync(ct);
 
         return payment.Id;

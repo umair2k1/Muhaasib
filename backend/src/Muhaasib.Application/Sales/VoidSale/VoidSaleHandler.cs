@@ -53,6 +53,7 @@ public class VoidSaleHandler : IRequestHandler<VoidSaleCommand>
 
         var businessDate = _clock.BusinessDate;
         var now = _clock.UtcNow;
+        await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope?.TenantId ?? sale.TenantId, sale.BranchId, businessDate, ct);
         var initializedProductIds = new HashSet<Guid>();
 
         // All sold lines with a backing product (including gift lines) have their stock restored on void

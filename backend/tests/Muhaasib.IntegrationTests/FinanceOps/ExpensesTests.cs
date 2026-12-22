@@ -131,6 +131,8 @@ public class ExpensesTests : IAsyncLifetime
             "DELETE FROM user_role_assignments WHERE user_id = @ownerId OR user_id = @workerId; " +
             "DELETE FROM user_branches WHERE user_id = @ownerId OR user_id = @workerId; " +
             "DELETE FROM devices WHERE tenant_id = @tId; " +
+            "DELETE FROM financial_account_ledger_entries WHERE tenant_id = @tId; " +
+            "DELETE FROM financial_accounts WHERE tenant_id = @tId; " +
             "DELETE FROM users WHERE id = @ownerId OR id = @workerId; " +
             "DELETE FROM role_permissions WHERE role_id = @ownerRoleId OR role_id = @workerRoleId; " +
             "DELETE FROM roles WHERE id = @ownerRoleId OR id = @workerRoleId; " +
@@ -205,6 +207,17 @@ public class ExpensesTests : IAsyncLifetime
 
         // 5. Creating expense with active custom category + payment mode + optional payment account ID succeeds
         var accountId = Guid.NewGuid();
+        var acctOpts = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+        await using (var acctDb = new MuhaasibDbContext(acctOpts, new NullAccessScope()))
+        {
+            await acctDb.FinancialAccounts.AddAsync(Muhaasib.Domain.Cash.FinancialAccount.Rehydrate(
+                accountId, _tenantId, "BNK-EXP1", "Expense Bank", Muhaasib.Domain.Cash.FinancialAccountType.Bank,
+                null, null, "Test Bank", "1234", null, false, true, _ownerUserId, "dev-1",
+                TimeProvider.System.GetUtcNow(), TimeProvider.System.GetUtcNow()));
+            await acctDb.SaveChangesAsync();
+        }
         var expResp = await workerClient.PostAsJsonAsync("/api/expenses", new CreateExpenseCommand(
             Description: "New store signage installation",
             Amount: 18500m,

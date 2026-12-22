@@ -117,6 +117,8 @@ public class CreditPurchaseAndLedgerIntegrationTests : IAsyncLifetime
             "DELETE FROM user_role_assignments WHERE user_id = @uId; " +
             "DELETE FROM user_branches WHERE user_id = @uId; " +
             "DELETE FROM devices WHERE tenant_id = @tId; " +
+            "DELETE FROM financial_account_ledger_entries WHERE tenant_id = @tId; " +
+            "DELETE FROM financial_accounts WHERE tenant_id = @tId; " +
             "DELETE FROM users WHERE id = @uId; " +
             "DELETE FROM role_permissions WHERE role_id = @rId; " +
             "DELETE FROM roles WHERE id = @rId; " +
@@ -162,6 +164,17 @@ public class CreditPurchaseAndLedgerIntegrationTests : IAsyncLifetime
     {
         using var client = CreateClient();
         var paymentAccountId = Guid.NewGuid();
+        var acctOpts = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+        await using (var acctDb = new MuhaasibDbContext(acctOpts, new NullAccessScope()))
+        {
+            await acctDb.FinancialAccounts.AddAsync(Muhaasib.Domain.Cash.FinancialAccount.Rehydrate(
+                paymentAccountId, _tenantId, "BNK-PUR1", "Purchase Bank", Muhaasib.Domain.Cash.FinancialAccountType.Bank,
+                null, null, "Test Bank", "5678", null, false, true, _userId, "dev-1",
+                TimeProvider.System.GetUtcNow(), TimeProvider.System.GetUtcNow()));
+            await acctDb.SaveChangesAsync();
+        }
 
         // 1. Invalid payment (amountPaid > total) rejected before creating stock or ledger rows
         var overpayResp = await client.PostAsJsonAsync("/api/purchases", new StockInCommand(

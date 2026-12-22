@@ -70,6 +70,8 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         var saleDate = _clock.UtcNow;
         var businessDate = _clock.BusinessDate;
 
+        await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, branchId, businessDate, ct);
+
         // Step 1b: Resolve active customer savings-scheme membership (req §8)
         var isTaxInvoice = string.IsNullOrWhiteSpace(request.InvoiceType)
             || request.InvoiceType.Equals(InvoiceType.TaxInvoice, StringComparison.OrdinalIgnoreCase);
@@ -479,12 +481,23 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         }
 
         // Step 8: Payments & ledger
+        foreach (var requestedPayment in request.Payments)
+        {
+            await Muhaasib.Application.Cash.CashHelper.ValidateOptionalPaymentAccountAsync(
+                _db, _scope.TenantId, requestedPayment.PaymentAccountId, requestedPayment.PaymentMode, branchId, ct);
+        }
+
         var (payments, totalPaid) = PaymentComposer.Compose(
             _scope.TenantId, sale.Id, request.Payments, businessDate, _scope.UserId, deviceId, operationId);
 
         foreach (var payment in payments)
         {
             await _db.Set<CustomerPayment>().AddAsync(payment, ct);
+            await Muhaasib.Application.Cash.CashHelper.RecordPaymentAccountEntryAsync(
+                _db, _scope.TenantId, payment.PaymentAccountId, branchId,
+                isInflow: true, payment.Amount, businessDate,
+                "CustomerPayment", payment.Id.ToString(), $"Sale {sale.InvoiceNumber}",
+                _scope.UserId, deviceId, operationId, saleDate, ct);
         }
 
         if (totalPaid > 0)

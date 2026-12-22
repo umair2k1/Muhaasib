@@ -717,6 +717,837 @@
         }
       }
     },
+    "/api/cash/accounts": {
+      "get": {
+        "tags": [
+          "Cash"
+        ],
+        "operationId": "Cash_GetAccounts",
+        "parameters": [
+          {
+            "name": "accountType",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "branchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "includeInactive",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "x-position": 3
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FinancialAccountDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Cash"
+        ],
+        "operationId": "Cash_CreateAccount",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": false
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFinancialAccountRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialAccountDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cash/accounts/ensure-defaults": {
+      "post": {
+        "tags": [
+          "Cash"
+        ],
+        "operationId": "Cash_EnsureDefaultAccounts",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FinancialAccountDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cash/accounts/{accountId}": {
+      "put": {
+        "tags": [
+          "Cash"
+        ],
+        "operationId": "Cash_UpdateAccount",
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFinancialAccountRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialAccountDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cash/accounts/{accountId}/status": {
+      "patch": {
+        "tags": [
+          "Cash"
+        ],
+        "operationId": "Cash_SetAccountStatus",
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetFinancialAccountActiveRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialAccountDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cash/accounts/{accountId}/ledger": {
+      "get": {
+        "tags": [
+          "Cash"
+        ],
+        "operationId": "Cash_GetAccountLedger",
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "fromDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "toDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 3
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinancialAccountLedgerResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cash/transfers": {
+      "get": {
+        "tags": [
+          "Cash"
+        ],
+        "operationId": "Cash_GetTransfers",
+        "parameters": [
+          {
+            "name": "fromDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "toDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "accountId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 3
+          },
+          {
+            "name": "branchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 4
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/InternalTransferDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Cash"
+        ],
+        "operationId": "Cash_CreateTransfer",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": false
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateInternalTransferRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalTransferDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cash/transfers/{transferId}": {
+      "get": {
+        "tags": [
+          "Cash"
+        ],
+        "operationId": "Cash_GetTransferById",
+        "parameters": [
+          {
+            "name": "transferId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalTransferDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cash/transfers/{transferId}/reverse": {
+      "post": {
+        "tags": [
+          "Cash"
+        ],
+        "operationId": "Cash_ReverseTransfer",
+        "parameters": [
+          {
+            "name": "transferId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": false
+            },
+            "x-position": 3
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReverseInternalTransferRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalTransferDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cash/sessions": {
+      "get": {
+        "tags": [
+          "Cash"
+        ],
+        "operationId": "Cash_GetSessions",
+        "parameters": [
+          {
+            "name": "branchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "fromDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "toDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 3
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 4
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DailyCashSessionDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cash/sessions/{sessionId}": {
+      "get": {
+        "tags": [
+          "Cash"
+        ],
+        "operationId": "Cash_GetSessionById",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyCashSessionDetailDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cash/sessions/open": {
+      "post": {
+        "tags": [
+          "Cash"
+        ],
+        "operationId": "Cash_OpenSession",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": false
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenDailyCashSessionRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyCashSessionDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cash/sessions/{sessionId}/submit-closing": {
+      "post": {
+        "tags": [
+          "Cash"
+        ],
+        "operationId": "Cash_SubmitClosing",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": false
+            },
+            "x-position": 3
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitDailyCashClosingRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyCashSessionDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cash/sessions/{sessionId}/approve": {
+      "post": {
+        "tags": [
+          "Cash"
+        ],
+        "operationId": "Cash_ApproveClosing",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": false
+            },
+            "x-position": 3
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveDailyCashClosingRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyCashSessionDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cash/sessions/{sessionId}/reject": {
+      "post": {
+        "tags": [
+          "Cash"
+        ],
+        "operationId": "Cash_RejectClosing",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": false
+            },
+            "x-position": 3
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectDailyCashClosingRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyCashSessionDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cash/sessions/{sessionId}/reopen": {
+      "post": {
+        "tags": [
+          "Cash"
+        ],
+        "operationId": "Cash_ReopenSession",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": false
+            },
+            "x-position": 3
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReopenDailyCashSessionRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyCashSessionDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/categories": {
       "get": {
         "tags": [
@@ -6681,6 +7512,47 @@
         }
       }
     },
+    "/api/reports/day-end-closing": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "operationId": "Reports_GetDayEndClosing",
+        "parameters": [
+          {
+            "name": "branchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DayEndClosingReportDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/roles": {
       "get": {
         "tags": [
@@ -11025,6 +11897,750 @@
           }
         }
       },
+      "FinancialAccountDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "accountType": {
+            "type": "string"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "branchName": {
+            "type": "string",
+            "nullable": true
+          },
+          "ownerUserId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "ownerUserName": {
+            "type": "string",
+            "nullable": true
+          },
+          "bankName": {
+            "type": "string",
+            "nullable": true
+          },
+          "accountNumberLast4": {
+            "type": "string",
+            "nullable": true
+          },
+          "upiVpa": {
+            "type": "string",
+            "nullable": true
+          },
+          "isSystem": {
+            "type": "boolean"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "balance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "balanceSource": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "rowVersion": {
+            "type": "integer"
+          }
+        }
+      },
+      "CreateFinancialAccountRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "accountType": {
+            "type": "string"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "ownerUserId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "bankName": {
+            "type": "string",
+            "nullable": true
+          },
+          "accountNumberLast4": {
+            "type": "string",
+            "nullable": true
+          },
+          "upiVpa": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "UpdateFinancialAccountRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "bankName": {
+            "type": "string",
+            "nullable": true
+          },
+          "accountNumberLast4": {
+            "type": "string",
+            "nullable": true
+          },
+          "upiVpa": {
+            "type": "string",
+            "nullable": true
+          },
+          "expectedRowVersion": {
+            "type": "integer",
+            "nullable": true
+          }
+        }
+      },
+      "SetFinancialAccountActiveRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "isActive": {
+            "type": "boolean"
+          },
+          "expectedRowVersion": {
+            "type": "integer",
+            "nullable": true
+          }
+        }
+      },
+      "FinancialAccountLedgerResponseDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/FinancialAccountDto"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FinancialAccountLedgerEntryDto"
+            }
+          },
+          "openingBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "closingBalance": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "FinancialAccountLedgerEntryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "accountId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "accountCode": {
+            "type": "string"
+          },
+          "accountName": {
+            "type": "string"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "entryType": {
+            "type": "string"
+          },
+          "debit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "credit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "runningBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "entryDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "transferId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "refType": {
+            "type": "string"
+          },
+          "refId": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "recordedByUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "deviceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "operationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "InternalTransferDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "transferNumber": {
+            "type": "string"
+          },
+          "fromAccountId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "fromAccountCode": {
+            "type": "string"
+          },
+          "fromAccountName": {
+            "type": "string"
+          },
+          "fromAccountType": {
+            "type": "string"
+          },
+          "fromBranchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "fromBranchName": {
+            "type": "string",
+            "nullable": true
+          },
+          "toAccountId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "toAccountCode": {
+            "type": "string"
+          },
+          "toAccountName": {
+            "type": "string"
+          },
+          "toAccountType": {
+            "type": "string"
+          },
+          "toBranchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "toBranchName": {
+            "type": "string",
+            "nullable": true
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "transferDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "reference": {
+            "type": "string",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "isReversal": {
+            "type": "boolean"
+          },
+          "reversalOfTransferId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "reversedByTransferId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "reversalReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "recordedByUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "deviceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "operationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CreateInternalTransferRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fromAccountId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "toAccountId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "transferDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "reference": {
+            "type": "string",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "ReverseInternalTransferRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "reversalDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          }
+        }
+      },
+      "DailyCashSessionDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchName": {
+            "type": "string"
+          },
+          "businessDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          },
+          "openingCash": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "openingNotes": {
+            "type": "string",
+            "nullable": true
+          },
+          "openedByUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "openedByDeviceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "openedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expectedClosingCash": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "countedClosingCash": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "discrepancyAmount": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "discrepancyReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "submittedByUserId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "submittedByDeviceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "submittedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "approvedByUserId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "approvedByDeviceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "approvedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "approvalNotes": {
+            "type": "string",
+            "nullable": true
+          },
+          "closedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "reopenCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lastReopenedByUserId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "lastReopenedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "lastReopenReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "rowVersion": {
+            "type": "integer"
+          }
+        }
+      },
+      "DailyCashSessionDetailDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "session": {
+            "$ref": "#/components/schemas/DailyCashSessionDto"
+          },
+          "liveCashCalculation": {
+            "$ref": "#/components/schemas/CashMovementSummaryDto"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DailyCashSessionEventDto"
+            }
+          }
+        }
+      },
+      "CashMovementSummaryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "openingCash": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "cashSalesCollected": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "priorSaleCashPaymentsCollected": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "directAccountCashPaymentsCollected": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "customerCashPaymentsTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "verifiedWasooliDepositsIn": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "savingsCashDepositsIn": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "savingsCashWithdrawalsOut": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "cashExpensesOut": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "cashSupplierPaymentsOut": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "unregisteredCashPurchasesOut": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "cashEmployeeAdvancesDisbursedOut": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "cashEmployeeAdvanceRepaymentsIn": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "internalTransfersIn": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "internalTransfersOut": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "expectedClosingCash": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "cashLiabilityRepaymentsOut": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "DailyCashSessionEventDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "eventType": {
+            "type": "string"
+          },
+          "openingCash": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "expectedClosingCash": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "countedClosingCash": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "discrepancyAmount": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "actorUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "deviceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "operationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "OpenDailyCashSessionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "openingCash": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "businessDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "SubmitDailyCashClosingRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "countedClosingCash": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "discrepancyReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "expectedRowVersion": {
+            "type": "integer",
+            "nullable": true
+          }
+        }
+      },
+      "ApproveDailyCashClosingRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "expectedRowVersion": {
+            "type": "integer",
+            "nullable": true
+          }
+        }
+      },
+      "RejectDailyCashClosingRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "expectedRowVersion": {
+            "type": "integer",
+            "nullable": true
+          }
+        }
+      },
+      "ReopenDailyCashSessionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "expectedRowVersion": {
+            "type": "integer",
+            "nullable": true
+          }
+        }
+      },
       "CategoryDto": {
         "type": "object",
         "additionalProperties": false,
@@ -12047,6 +13663,11 @@
             "type": "boolean"
           },
           "fifoBranchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "paymentAccountId": {
             "type": "string",
             "format": "guid",
             "nullable": true
@@ -14383,6 +16004,11 @@
           "notes": {
             "type": "string",
             "nullable": true
+          },
+          "paymentAccountId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
           }
         }
       },
@@ -14902,6 +16528,31 @@
             "type": "array",
             "nullable": true,
             "items": {}
+          },
+          "financialAccounts": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "internalTransfers": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "financialAccountLedgerEntries": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "dailyCashSessions": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "dailyCashSessionEvents": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
           }
         }
       },
@@ -15343,6 +16994,11 @@
           "amount": {
             "type": "number",
             "format": "decimal"
+          },
+          "paymentAccountId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
           }
         }
       },
@@ -16692,6 +18348,281 @@
           }
         }
       },
+      "DayEndClosingReportDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchName": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "sessionId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "sessionStatus": {
+            "type": "string"
+          },
+          "openingCash": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "grossSalesRevenue": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "invoiceCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "returnsRefundedAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "voidedInvoiceCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "voidedSalesAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "creditGiven": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "collectionsByMethod": {
+            "$ref": "#/components/schemas/CollectionMethodTotalsDto"
+          },
+          "customerPaymentsReceived": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "savingsDepositsCollected": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "savingsWithdrawalsPaid": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "expensesTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "expensesCash": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "supplierPaymentsTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "supplierPaymentsCash": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "unregisteredPurchasesTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "unregisteredPurchasesCash": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "workerCashCollectedTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "workerCashDepositedVerified": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "workerCashDepositedPending": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "workerCashSummary": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkerCashDaySummaryDto"
+            }
+          },
+          "bankDepositsOut": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "internalTransfersIn": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "internalTransfersOut": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "internalTransfers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InternalTransferDto"
+            }
+          },
+          "cashCalculation": {
+            "$ref": "#/components/schemas/CashMovementSummaryDto"
+          },
+          "expectedClosingCash": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "countedClosingCash": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "cashDiscrepancy": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "cashDiscrepancyReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "pendingStockDiscrepancyCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pendingStockDiscrepancies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PendingStockDiscrepancyItemDto"
+            }
+          },
+          "tenantWideLiabilityCashRepaymentsNote": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          }
+        }
+      },
+      "CollectionMethodTotalsDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cash": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "upi": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "debitCard": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "creditCard": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "savingsRedemption": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "other": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "total": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "WorkerCashDaySummaryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "workerUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "workerName": {
+            "type": "string"
+          },
+          "collectionsRecorded": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "depositsVerified": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "depositsPendingVerification": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "currentCashInHand": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "PendingStockDiscrepancyItemDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "discrepancyId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "saleId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "invoiceNumber": {
+            "type": "string"
+          },
+          "productId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "productVariantId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "productName": {
+            "type": "string"
+          },
+          "requestedQty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "availableQtyBeforeSale": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "shortageQty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "isOfflineSync": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "CreateRoleCommand": {
         "type": "object",
         "additionalProperties": false,
@@ -16970,6 +18901,11 @@
           },
           "paymentMode": {
             "type": "string"
+          },
+          "paymentAccountId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
           }
         }
       },
