@@ -5653,6 +5653,523 @@
         }
       }
     },
+    "/api/opening-balances/status": {
+      "get": {
+        "tags": [
+          "OpeningBalances"
+        ],
+        "operationId": "OpeningBalances_GetStatus",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpeningBalanceStatusDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/opening-balances/session": {
+      "put": {
+        "tags": [
+          "OpeningBalances"
+        ],
+        "operationId": "OpeningBalances_ConfigureSession",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": false
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigureOpeningBalanceSessionRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpeningBalanceSessionDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/opening-balances/templates/workbook": {
+      "get": {
+        "tags": [
+          "OpeningBalances"
+        ],
+        "operationId": "OpeningBalances_DownloadCombinedWorkbookTemplate",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/opening-balances/templates/{category}": {
+      "get": {
+        "tags": [
+          "OpeningBalances"
+        ],
+        "operationId": "OpeningBalances_DownloadCategoryTemplate",
+        "parameters": [
+          {
+            "name": "category",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "default": "csv"
+            },
+            "x-position": 2
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/opening-balances/batches/manual": {
+      "post": {
+        "tags": [
+          "OpeningBalances"
+        ],
+        "operationId": "OpeningBalances_StageManualBatch",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": false
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StageManualOpeningBalanceRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpeningBalanceBatchDetailDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/opening-balances/batches/import": {
+      "post": {
+        "tags": [
+          "OpeningBalances"
+        ],
+        "operationId": "OpeningBalances_StageFileImport",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": false
+            },
+            "x-position": 1
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "category": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "ContentType": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "ContentDisposition": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "Headers": {
+                    "type": "array",
+                    "nullable": true,
+                    "items": {}
+                  },
+                  "Length": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "Name": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "FileName": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "asOfDate": {
+                    "type": "string",
+                    "format": "date",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpeningBalanceBatchDetailDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/opening-balances/batches": {
+      "get": {
+        "tags": [
+          "OpeningBalances"
+        ],
+        "operationId": "OpeningBalances_GetBatches",
+        "parameters": [
+          {
+            "name": "category",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OpeningBalanceBatchSummaryDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/opening-balances/batches/{batchId}": {
+      "get": {
+        "tags": [
+          "OpeningBalances"
+        ],
+        "operationId": "OpeningBalances_GetBatchById",
+        "parameters": [
+          {
+            "name": "batchId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpeningBalanceBatchDetailDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/opening-balances/batches/{batchId}/commit": {
+      "post": {
+        "tags": [
+          "OpeningBalances"
+        ],
+        "operationId": "OpeningBalances_CommitBatch",
+        "parameters": [
+          {
+            "name": "batchId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": false
+            },
+            "x-position": 2
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpeningBalanceBatchDetailDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/opening-balances/batches/{batchId}/discard": {
+      "post": {
+        "tags": [
+          "OpeningBalances"
+        ],
+        "operationId": "OpeningBalances_DiscardBatch",
+        "parameters": [
+          {
+            "name": "batchId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpeningBalanceBatchSummaryDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/opening-balances/reconciliation": {
+      "get": {
+        "tags": [
+          "OpeningBalances"
+        ],
+        "operationId": "OpeningBalances_GetReconciliation",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpeningBalanceReconciliationReportDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/opening-balances/journal": {
+      "get": {
+        "tags": [
+          "OpeningBalances"
+        ],
+        "operationId": "OpeningBalances_GetJournal",
+        "parameters": [
+          {
+            "name": "category",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "batchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OpeningBalanceJournalEntryDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/opening-balances/sign-off": {
+      "post": {
+        "tags": [
+          "OpeningBalances"
+        ],
+        "operationId": "OpeningBalances_SignOff",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": false
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignOffOpeningBalanceRequest"
+              }
+            }
+          },
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpeningBalanceReconciliationReportDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tenant/export": {
       "post": {
         "tags": [
@@ -16253,6 +16770,586 @@
           }
         }
       },
+      "OpeningBalanceStatusDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "session": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OpeningBalanceSessionDto"
+              }
+            ]
+          },
+          "readiness": {
+            "$ref": "#/components/schemas/OpeningBalanceReadinessDto"
+          },
+          "stagedBatchCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "postedBatchCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "discardedBatchCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "onboardingCompleted": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OpeningBalanceSessionDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "asOfDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          },
+          "enteredControlTotals": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number",
+              "format": "decimal"
+            }
+          },
+          "signedOffByUserId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "signedOffByDeviceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "signedOffAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "signOffNotes": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "rowVersion": {
+            "type": "integer"
+          }
+        }
+      },
+      "OpeningBalanceReadinessDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "activeBranchCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "activeShopCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "activeWarehouseCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "userCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "ownerCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "approvedDeviceCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "customerCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "supplierCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "productCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "financialAccountCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ConfigureOpeningBalanceSessionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "asOfDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "controlTotals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpeningBalanceCategoryControlTotalInput"
+            }
+          }
+        }
+      },
+      "OpeningBalanceCategoryControlTotalInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "enteredTotal": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "OpeningBalanceBatchDetailDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/OpeningBalanceBatchSummaryDto"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpeningBalanceStagedLineDto"
+            }
+          }
+        }
+      },
+      "OpeningBalanceBatchSummaryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "batchNumber": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "sourceFormat": {
+            "type": "string"
+          },
+          "fileName": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string"
+          },
+          "asOfDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "totalRows": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "validRows": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "invalidRows": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "duplicateRows": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "canCommit": {
+            "type": "boolean"
+          },
+          "submittedByUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "postedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "idempotentReplay": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OpeningBalanceStagedLineDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "lineNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "externalRef": {
+            "type": "string",
+            "nullable": true
+          },
+          "entityKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "unitCost": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "isValid": {
+            "type": "boolean"
+          },
+          "isDuplicate": {
+            "type": "boolean"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpeningBalanceLineIssueDto"
+            }
+          },
+          "postedRefType": {
+            "type": "string",
+            "nullable": true
+          },
+          "postedRefId": {
+            "type": "string",
+            "nullable": true
+          },
+          "normalizedDataJson": {
+            "type": "string"
+          }
+        }
+      },
+      "OpeningBalanceLineIssueDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "isDuplicate": {
+            "type": "boolean"
+          }
+        }
+      },
+      "StageManualOpeningBalanceRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "asOfDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "OpeningBalanceReconciliationReportDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "asOfDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "status": {
+            "type": "string"
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpeningBalanceCategoryReconciliationDto"
+            }
+          },
+          "trialBalance": {
+            "$ref": "#/components/schemas/OpeningBalanceTrialBalanceDto"
+          },
+          "hasBlockingStagedBatches": {
+            "type": "boolean"
+          },
+          "canSignOff": {
+            "type": "boolean"
+          },
+          "blockingReasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "OpeningBalanceCategoryReconciliationDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "accountCode": {
+            "type": "string"
+          },
+          "accountSide": {
+            "type": "string"
+          },
+          "enteredControlTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "stagedValidTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "postedTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "difference": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "matches": {
+            "type": "boolean"
+          },
+          "postedLineCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pendingStagedBatchCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "blockingStagedBatchCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "OpeningBalanceTrialBalanceDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpeningBalanceTrialBalanceLineDto"
+            }
+          },
+          "totalAssets": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalLiabilities": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "netOpeningEquity": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalDebits": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalCredits": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "difference": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "isBalanced": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OpeningBalanceTrialBalanceLineDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "accountCode": {
+            "type": "string"
+          },
+          "accountName": {
+            "type": "string"
+          },
+          "accountSide": {
+            "type": "string"
+          },
+          "debit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "credit": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "OpeningBalanceJournalEntryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sessionId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "batchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "category": {
+            "type": "string"
+          },
+          "accountCode": {
+            "type": "string"
+          },
+          "accountName": {
+            "type": "string"
+          },
+          "accountSide": {
+            "type": "string"
+          },
+          "debit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "credit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "entryDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "subLedgerType": {
+            "type": "string"
+          },
+          "subLedgerRefId": {
+            "type": "string"
+          },
+          "entityId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "recordedByUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "deviceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "operationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SignOffOpeningBalanceRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "notes": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
       "TenantBackupDto": {
         "type": "object",
         "additionalProperties": false,
@@ -16550,6 +17647,26 @@
             "items": {}
           },
           "dailyCashSessionEvents": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "openingBalanceSessions": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "openingBalanceBatches": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "openingBalanceStagedLines": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "openingBalanceJournalEntries": {
             "type": "array",
             "nullable": true,
             "items": {}

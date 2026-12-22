@@ -34,6 +34,7 @@ public static class SavingsLedgerEntryType
     public const string TransferIn = "TransferIn";
     public const string UdhaarSettlement = "UdhaarSettlement";
     public const string Bonus = "Bonus";
+    public const string OpeningBalance = "OpeningBalance";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -44,7 +45,8 @@ public static class SavingsLedgerEntryType
         TransferOut,
         TransferIn,
         UdhaarSettlement,
-        Bonus
+        Bonus,
+        OpeningBalance
     };
 
     public static readonly IReadOnlySet<string> CreditTypes = new HashSet<string>(StringComparer.Ordinal)
@@ -52,7 +54,8 @@ public static class SavingsLedgerEntryType
         Deposit,
         RedemptionReversal,
         TransferIn,
-        Bonus
+        Bonus,
+        OpeningBalance
     };
 
     public static readonly IReadOnlySet<string> DebitTypes = new HashSet<string>(StringComparer.Ordinal)

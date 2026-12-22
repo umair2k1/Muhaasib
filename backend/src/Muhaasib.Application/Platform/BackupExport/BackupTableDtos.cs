@@ -1113,3 +1113,86 @@ public record BackupDailyCashSessionEventDto(
     string? OperationId,
     DateTimeOffset CreatedAt
 );
+
+public record BackupOpeningBalanceSessionDto(
+    Guid Id,
+    Guid TenantId,
+    DateOnly AsOfDate,
+    string Status,
+    string ControlTotalsJson,
+    Guid? SignedOffByUserId,
+    string? SignedOffByDeviceId,
+    DateTimeOffset? SignedOffAt,
+    string? SignOffNotes,
+    Guid CreatedByUserId,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt
+);
+
+public record BackupOpeningBalanceBatchDto(
+    Guid Id,
+    Guid TenantId,
+    Guid SessionId,
+    string BatchNumber,
+    string Category,
+    string SourceFormat,
+    string? FileName,
+    string Status,
+    DateOnly AsOfDate,
+    string PayloadHash,
+    int TotalRows,
+    int ValidRows,
+    int InvalidRows,
+    int DuplicateRows,
+    decimal TotalAmount,
+    Guid SubmittedByUserId,
+    string? SubmittedByDeviceId,
+    string? OperationId,
+    Guid? PostedByUserId,
+    string? PostedByDeviceId,
+    DateTimeOffset? PostedAt,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt
+);
+
+public record BackupOpeningBalanceStagedLineDto(
+    Guid Id,
+    Guid TenantId,
+    Guid BatchId,
+    int LineNumber,
+    string? ExternalRef,
+    string? EntityKey,
+    decimal Amount,
+    int? Quantity,
+    decimal? UnitCost,
+    string NormalizedDataJson,
+    bool IsValid,
+    bool IsDuplicate,
+    string ValidationErrorsJson,
+    string? PostedRefType,
+    string? PostedRefId,
+    DateTimeOffset CreatedAt
+);
+
+public record BackupOpeningBalanceJournalEntryDto(
+    long Id,
+    Guid TenantId,
+    Guid SessionId,
+    Guid BatchId,
+    string Category,
+    string AccountCode,
+    string AccountName,
+    string AccountSide,
+    decimal Debit,
+    decimal Credit,
+    DateOnly EntryDate,
+    string SubLedgerType,
+    string SubLedgerRefId,
+    Guid? EntityId,
+    Guid? BranchId,
+    string? Notes,
+    Guid RecordedByUserId,
+    string? DeviceId,
+    string? OperationId,
+    DateTimeOffset CreatedAt
+);

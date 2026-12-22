@@ -17,13 +17,13 @@ public class CustomerSavingsLedgerEntryConfiguration : IEntityTypeConfiguration<
         {
             t.HasCheckConstraint(
                 "ck_customer_savings_ledger_entry_type",
-                "entry_type IN ('Deposit', 'Redemption', 'RedemptionReversal', 'Withdrawal', 'TransferOut', 'TransferIn', 'UdhaarSettlement', 'Bonus')");
+                "entry_type IN ('Deposit', 'Redemption', 'RedemptionReversal', 'Withdrawal', 'TransferOut', 'TransferIn', 'UdhaarSettlement', 'Bonus', 'OpeningBalance')");
             t.HasCheckConstraint(
                 "ck_customer_savings_ledger_debit_credit",
                 "debit >= 0 AND credit >= 0 AND ((debit > 0 AND credit = 0) OR (credit > 0 AND debit = 0))");
             t.HasCheckConstraint(
                 "ck_customer_savings_ledger_direction",
-                "(entry_type IN ('Deposit', 'RedemptionReversal', 'TransferIn', 'Bonus') AND credit > 0 AND debit = 0) OR " +
+                "(entry_type IN ('Deposit', 'RedemptionReversal', 'TransferIn', 'Bonus', 'OpeningBalance') AND credit > 0 AND debit = 0) OR " +
                 "(entry_type IN ('Redemption', 'Withdrawal', 'TransferOut', 'UdhaarSettlement') AND debit > 0 AND credit = 0)");
             t.HasCheckConstraint(
                 "ck_customer_savings_ledger_payment_mode",
@@ -31,8 +31,8 @@ public class CustomerSavingsLedgerEntryConfiguration : IEntityTypeConfiguration<
             t.HasCheckConstraint(
                 "ck_customer_savings_ledger_mode_required",
                 "(entry_type IN ('Deposit', 'Withdrawal') AND payment_mode IS NOT NULL) OR " +
-                "(entry_type = 'UdhaarSettlement' AND payment_mode IS NULL) OR " +
-                "(entry_type NOT IN ('Deposit', 'Withdrawal', 'UdhaarSettlement'))");
+                "(entry_type IN ('UdhaarSettlement', 'OpeningBalance') AND payment_mode IS NULL) OR " +
+                "(entry_type NOT IN ('Deposit', 'Withdrawal', 'UdhaarSettlement', 'OpeningBalance'))");
             t.HasCheckConstraint(
                 "ck_customer_savings_ledger_approval_required",
                 "entry_type NOT IN ('Withdrawal', 'TransferOut', 'UdhaarSettlement') OR " +

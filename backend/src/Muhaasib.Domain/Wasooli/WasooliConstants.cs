@@ -104,12 +104,14 @@ public static class WorkerCashLedgerEntryType
     public const string OwnerDirectEntryIn = "OwnerDirectEntryIn";
     public const string DepositVerified = "DepositVerified";
     public const string OwnerDirectDepositOut = "OwnerDirectDepositOut";
+    public const string OpeningBalance = "OpeningBalance";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
         CollectionDeclared,
         OwnerDirectEntryIn,
         DepositVerified,
-        OwnerDirectDepositOut
+        OwnerDirectDepositOut,
+        OpeningBalance
     };
 }

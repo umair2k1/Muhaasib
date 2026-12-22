@@ -17,6 +17,7 @@ using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.FinanceOps;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Inventory;
+using Muhaasib.Domain.OpeningBalances;
 using Muhaasib.Domain.Platform;
 using Muhaasib.Domain.Purchasing;
 using Muhaasib.Domain.Sales;
@@ -513,6 +514,42 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             return new ImportResultDto(false, new(), dailyCashSessionEventParseError);
         }
+        if (!TryDeserializeTable<BackupOpeningBalanceSessionDto>(
+            request.Backup.OpeningBalanceSessions,
+            out var obSessionDtos,
+            out var obSessionParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Opening balance session rows"))
+        {
+            return new ImportResultDto(false, new(), obSessionParseError);
+        }
+        if (!TryDeserializeTable<BackupOpeningBalanceBatchDto>(
+            request.Backup.OpeningBalanceBatches,
+            out var obBatchDtos,
+            out var obBatchParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Opening balance batch rows"))
+        {
+            return new ImportResultDto(false, new(), obBatchParseError);
+        }
+        if (!TryDeserializeTable<BackupOpeningBalanceStagedLineDto>(
+            request.Backup.OpeningBalanceStagedLines,
+            out var obLineDtos,
+            out var obLineParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Opening balance staged line rows"))
+        {
+            return new ImportResultDto(false, new(), obLineParseError);
+        }
+        if (!TryDeserializeTable<BackupOpeningBalanceJournalEntryDto>(
+            request.Backup.OpeningBalanceJournalEntries,
+            out var obJournalDtos,
+            out var obJournalParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Opening balance journal entry rows"))
+        {
+            return new ImportResultDto(false, new(), obJournalParseError);
+        }
         var custLedgerDtos = DeserializeTable<BackupCustomerLedgerEntryDto>(request.Backup.CustomerLedgerEntries);
         var supplierTxnDtos = DeserializeTable<BackupSupplierTransactionDto>(request.Backup.SupplierTransactions);
         var supplierLedgerDtos = DeserializeTable<BackupSupplierLedgerEntryDto>(request.Backup.SupplierLedgerEntries);
@@ -883,6 +920,72 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             }
         }
 
+        var obSessionEntities = new List<OpeningBalanceMigrationSession>(obSessionDtos.Count);
+        foreach (var os in obSessionDtos)
+        {
+            try
+            {
+                obSessionEntities.Add(OpeningBalanceMigrationSession.Rehydrate(
+                    os.Id, os.TenantId, os.AsOfDate, os.Status, os.ControlTotalsJson,
+                    os.SignedOffByUserId, os.SignedOffByDeviceId, os.SignedOffAt, os.SignOffNotes,
+                    os.CreatedByUserId, os.CreatedAt, os.UpdatedAt));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
+        var obBatchEntities = new List<OpeningBalanceBatch>(obBatchDtos.Count);
+        foreach (var ob in obBatchDtos)
+        {
+            try
+            {
+                obBatchEntities.Add(OpeningBalanceBatch.Rehydrate(
+                    ob.Id, ob.TenantId, ob.SessionId, ob.BatchNumber, ob.Category, ob.SourceFormat,
+                    ob.FileName, ob.Status, ob.AsOfDate, ob.PayloadHash, ob.TotalRows, ob.ValidRows,
+                    ob.InvalidRows, ob.DuplicateRows, ob.TotalAmount, ob.SubmittedByUserId,
+                    ob.SubmittedByDeviceId, ob.OperationId, ob.PostedByUserId, ob.PostedByDeviceId,
+                    ob.PostedAt, ob.CreatedAt, ob.UpdatedAt));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
+        var obLineEntities = new List<OpeningBalanceStagedLine>(obLineDtos.Count);
+        foreach (var ol in obLineDtos)
+        {
+            try
+            {
+                obLineEntities.Add(OpeningBalanceStagedLine.Rehydrate(
+                    ol.Id, ol.TenantId, ol.BatchId, ol.LineNumber, ol.ExternalRef, ol.EntityKey,
+                    ol.Amount, ol.Quantity, ol.UnitCost, ol.NormalizedDataJson, ol.IsValid, ol.IsDuplicate,
+                    ol.ValidationErrorsJson, ol.PostedRefType, ol.PostedRefId, ol.CreatedAt));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
+        var obJournalEntities = new List<OpeningBalanceJournalEntry>(obJournalDtos.Count);
+        foreach (var oj in obJournalDtos)
+        {
+            try
+            {
+                obJournalEntities.Add(OpeningBalanceJournalEntry.Rehydrate(
+                    0, oj.TenantId, oj.SessionId, oj.BatchId, oj.Category, oj.AccountCode, oj.AccountName,
+                    oj.AccountSide, oj.Debit, oj.Credit, oj.EntryDate, oj.SubLedgerType, oj.SubLedgerRefId,
+                    oj.EntityId, oj.BranchId, oj.Notes, oj.RecordedByUserId, oj.DeviceId, oj.OperationId, oj.CreatedAt));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
         var employeeAdvanceEntities = new List<EmployeeAdvance>(employeeAdvanceDtos.Count);
         foreach (var ea in employeeAdvanceDtos)
         {
@@ -1180,7 +1283,14 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 return new ImportResultDto(false, new(), "invalid_backup_reference: Worker cash ledger entry references a record outside the restored tenant.");
             }
 
-            if (l.CollectionId.HasValue)
+            if (l.EntryType == WorkerCashLedgerEntryType.OpeningBalance)
+            {
+                if (l.Debit <= 0m || l.Credit != 0m || l.CollectionId.HasValue || l.DepositId.HasValue)
+                {
+                    return new ImportResultDto(false, new(), "invalid_backup_data: Worker cash OpeningBalance entry must have positive debit and no collection/deposit link.");
+                }
+            }
+            else if (l.CollectionId.HasValue)
             {
                 if (!wasooliCollectionById.TryGetValue(l.CollectionId.Value, out var srcCol)
                     || !srcCol.IsCash
@@ -1456,6 +1566,60 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                     new(),
                     "legacy_backup_missing_cash_data: Cannot overwrite existing financial accounts, transfers, or daily cash sessions with a backup that omits cash collections. Supply a cash-capable backup (or explicit empty arrays to intentionally clear cash history).");
             }
+        }
+
+        var allOpeningBalanceCollectionsOmitted = request.Backup.OpeningBalanceSessions is null
+            && request.Backup.OpeningBalanceBatches is null
+            && request.Backup.OpeningBalanceStagedLines is null
+            && request.Backup.OpeningBalanceJournalEntries is null;
+        if (allOpeningBalanceCollectionsOmitted)
+        {
+            var hasExistingObData = await _db.Set<OpeningBalanceMigrationSession>().IgnoreQueryFilters().AsNoTracking().AnyAsync(s => s.TenantId == tenantId, ct)
+                || await _db.Set<OpeningBalanceJournalEntry>().IgnoreQueryFilters().AsNoTracking().AnyAsync(e => e.TenantId == tenantId, ct);
+            if (hasExistingObData)
+            {
+                return new ImportResultDto(
+                    false,
+                    new(),
+                    "legacy_backup_missing_opening_balance_data: Cannot overwrite existing opening-balance migration records with a backup that omits opening-balance collections.");
+            }
+        }
+
+        if (obSessionEntities.Any(s => s.TenantId != tenantId)
+            || obBatchEntities.Any(b => b.TenantId != tenantId)
+            || obLineEntities.Any(l => l.TenantId != tenantId)
+            || obJournalEntities.Any(j => j.TenantId != tenantId))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_tenant: Opening-balance records must belong to the target tenant.");
+        }
+
+        var obSessionIds = obSessionEntities.Select(s => s.Id).ToHashSet();
+        var obBatchIds = obBatchEntities.Select(b => b.Id).ToHashSet();
+        if (obSessionEntities.GroupBy(s => s.Id).Any(g => g.Count() > 1)
+            || obSessionEntities.Count > 1
+            || obBatchEntities.GroupBy(b => b.Id).Any(g => g.Count() > 1)
+            || obLineEntities.GroupBy(l => l.Id).Any(g => g.Count() > 1))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Backup contains duplicate opening-balance records.");
+        }
+
+        if (obSessionEntities.Any(s => !importedUserIds.Contains(s.CreatedByUserId)
+                || (s.SignedOffByUserId.HasValue && !importedUserIds.Contains(s.SignedOffByUserId.Value)))
+            || obBatchEntities.Any(b => !obSessionIds.Contains(b.SessionId)
+                || !importedUserIds.Contains(b.SubmittedByUserId)
+                || (b.PostedByUserId.HasValue && !importedUserIds.Contains(b.PostedByUserId.Value)))
+            || obLineEntities.Any(l => !obBatchIds.Contains(l.BatchId))
+            || obJournalEntities.Any(j => !obSessionIds.Contains(j.SessionId)
+                || !obBatchIds.Contains(j.BatchId)
+                || !importedUserIds.Contains(j.RecordedByUserId)
+                || (j.BranchId.HasValue && !importedBranchIds.Contains(j.BranchId.Value))))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Opening-balance record references an invalid or cross-tenant record.");
+        }
+
+        if (obJournalEntities.Count > 0 && obJournalEntities.Sum(j => j.Debit) != obJournalEntities.Sum(j => j.Credit))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Opening-balance journal entries are out of balance.");
         }
 
         if (request.Backup.FinancialAccounts is not null)
@@ -2734,6 +2898,26 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             await _db.Set<DailyCashSessionEvent>().AddRangeAsync(dailyCashSessionEventEntities, ct);
             counts["daily_cash_session_events"] = dailyCashSessionEventEntities.Count;
+        }
+        if (obSessionEntities.Count > 0)
+        {
+            await _db.Set<OpeningBalanceMigrationSession>().AddRangeAsync(obSessionEntities, ct);
+            counts["opening_balance_sessions"] = obSessionEntities.Count;
+        }
+        if (obBatchEntities.Count > 0)
+        {
+            await _db.Set<OpeningBalanceBatch>().AddRangeAsync(obBatchEntities, ct);
+            counts["opening_balance_batches"] = obBatchEntities.Count;
+        }
+        if (obLineEntities.Count > 0)
+        {
+            await _db.Set<OpeningBalanceStagedLine>().AddRangeAsync(obLineEntities, ct);
+            counts["opening_balance_staged_lines"] = obLineEntities.Count;
+        }
+        if (obJournalEntities.Count > 0)
+        {
+            await _db.Set<OpeningBalanceJournalEntry>().AddRangeAsync(obJournalEntities, ct);
+            counts["opening_balance_journal_entries"] = obJournalEntities.Count;
         }
 
         // Devices (already validated pre-delete)

@@ -29,6 +29,42 @@ public class WorkerCashLedgerEntry
 
     private WorkerCashLedgerEntry() { }
 
+    public static WorkerCashLedgerEntry CreateOpeningBalance(
+        Guid tenantId,
+        Guid workerUserId,
+        Guid branchId,
+        decimal amount,
+        DateOnly entryDate,
+        string refId,
+        Guid recordedByUserId,
+        DateTimeOffset createdAt,
+        string? deviceId = null,
+        string? operationId = null)
+    {
+        if (string.IsNullOrWhiteSpace(refId))
+            throw new DomainValidationException("invalid_opening_balance_ref", "Reference ID is required for worker opening cash.");
+
+        var normalizedAmount = Validate(tenantId, workerUserId, branchId, recordedByUserId, amount);
+
+        return new WorkerCashLedgerEntry
+        {
+            TenantId = tenantId,
+            WorkerUserId = workerUserId,
+            BranchId = branchId,
+            EntryType = WorkerCashLedgerEntryType.OpeningBalance,
+            Debit = normalizedAmount,
+            Credit = 0m,
+            EntryDate = entryDate,
+            CollectionId = null,
+            DepositId = null,
+            RefId = refId.Trim(),
+            RecordedByUserId = recordedByUserId,
+            DeviceId = AttributionNormalizer.Normalize(deviceId),
+            OperationId = AttributionNormalizer.Normalize(operationId),
+            CreatedAt = createdAt
+        };
+    }
+
     public static WorkerCashLedgerEntry CreateDebit(
         Guid tenantId,
         Guid workerUserId,
@@ -132,11 +168,19 @@ public class WorkerCashLedgerEntry
             throw new DomainValidationException("invalid_amount", "Ledger amounts must be non-negative and within numeric(18,2).");
         if ((debit > 0m && credit > 0m) || (debit == 0m && credit == 0m))
             throw new DomainValidationException("invalid_amount", "Ledger entry must have exactly one positive side (debit or credit).");
-        var isDebitType = entryType is WorkerCashLedgerEntryType.CollectionDeclared or WorkerCashLedgerEntryType.OwnerDirectEntryIn;
-        if (isDebitType && (debit == 0m || !collectionId.HasValue || collectionId.Value == Guid.Empty || depositId.HasValue))
-            throw new DomainValidationException("invalid_ledger_entry_type", $"Debit entry type '{entryType}' requires a positive debit and CollectionId without DepositId.");
-        if (!isDebitType && (credit == 0m || !depositId.HasValue || depositId.Value == Guid.Empty || collectionId.HasValue))
-            throw new DomainValidationException("invalid_ledger_entry_type", $"Credit entry type '{entryType}' requires a positive credit and DepositId without CollectionId.");
+        if (entryType == WorkerCashLedgerEntryType.OpeningBalance)
+        {
+            if (debit == 0m || collectionId.HasValue || depositId.HasValue)
+                throw new DomainValidationException("invalid_ledger_entry_type", "OpeningBalance requires a positive debit without CollectionId or DepositId.");
+        }
+        else
+        {
+            var isDebitType = entryType is WorkerCashLedgerEntryType.CollectionDeclared or WorkerCashLedgerEntryType.OwnerDirectEntryIn;
+            if (isDebitType && (debit == 0m || !collectionId.HasValue || collectionId.Value == Guid.Empty || depositId.HasValue))
+                throw new DomainValidationException("invalid_ledger_entry_type", $"Debit entry type '{entryType}' requires a positive debit and CollectionId without DepositId.");
+            if (!isDebitType && (credit == 0m || !depositId.HasValue || depositId.Value == Guid.Empty || collectionId.HasValue))
+                throw new DomainValidationException("invalid_ledger_entry_type", $"Credit entry type '{entryType}' requires a positive credit and DepositId without CollectionId.");
+        }
 
         return new WorkerCashLedgerEntry
         {

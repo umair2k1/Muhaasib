@@ -67,6 +67,28 @@ public class CustomerSavingsLedgerEntry
             recordedByUserId, deviceId, operationId, createdAt);
     }
 
+    public static CustomerSavingsLedgerEntry CreateOpeningBalance(
+        Guid tenantId,
+        Guid savingsAccountId,
+        Guid customerId,
+        decimal amount,
+        DateOnly entryDate,
+        string? reference,
+        string? notes,
+        Guid recordedByUserId,
+        string? deviceId,
+        string? operationId,
+        DateTimeOffset createdAt)
+    {
+        return Build(
+            Guid.NewGuid(), tenantId, savingsAccountId, customerId, branchId: null,
+            SavingsLedgerEntryType.OpeningBalance, 0m, RequirePositiveAmount(amount), entryDate,
+            paymentMode: null, paymentAccountId: null, reference, notes,
+            saleId: null, counterpartyCustomerId: null, transferGroupId: null, reversedEntryId: null,
+            approvalRequestId: null, approvedByUserId: null, approvedByDeviceId: null, approvedAt: null,
+            recordedByUserId, deviceId, operationId, createdAt);
+    }
+
     public static CustomerSavingsLedgerEntry CreateBonus(
         Guid tenantId,
         Guid savingsAccountId,
@@ -355,9 +377,11 @@ public class CustomerSavingsLedgerEntry
         {
             paymentMode = SavingsPaymentMode.Normalize(paymentMode);
         }
-        else if (canonicalType == SavingsLedgerEntryType.UdhaarSettlement && paymentMode is not null)
+        else if (canonicalType is SavingsLedgerEntryType.UdhaarSettlement or SavingsLedgerEntryType.OpeningBalance && paymentMode is not null)
         {
-            throw new DomainValidationException("invalid_savings_payment_mode", "Udhaar settlement must not specify a cash payment mode.");
+            throw new DomainValidationException(
+                "invalid_savings_payment_mode",
+                $"{canonicalType} must not specify a cash payment mode.");
         }
 
         if (canonicalType is SavingsLedgerEntryType.Redemption or SavingsLedgerEntryType.RedemptionReversal && (!saleId.HasValue || saleId.Value == Guid.Empty))

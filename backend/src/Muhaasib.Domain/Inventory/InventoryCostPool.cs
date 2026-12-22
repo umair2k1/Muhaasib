@@ -88,4 +88,22 @@ public class InventoryCostPool
         LastRecognizedUnitCost = AverageUnitCost;
         UpdatedAt = updatedAt ?? TimeProvider.System.GetUtcNow();
     }
+
+    /// <summary>
+    /// Applies an opening-balance stock migration entry into the pooled WAC without fabricating a purchase.
+    /// Reuses <see cref="ValuationCalculator.RecalculatePooledWac"/> so multi-location opening stock blends accurately.
+    /// </summary>
+    public PooledWacRecalculation ApplyOpeningBalance(
+        int openingQty,
+        decimal openingUnitCost,
+        DateTimeOffset? updatedAt = null)
+    {
+        if (openingQty <= 0)
+            throw new DomainValidationException("invalid_quantity", "Opening stock quantity must be positive.");
+        if (openingUnitCost < 0m)
+            throw new DomainValidationException("invalid_cost", "Opening unit cost cannot be negative.");
+
+        var addedTotalCost = Money.Round2(openingQty * openingUnitCost);
+        return ApplyPurchase(openingQty, addedTotalCost, updatedAt);
+    }
 }
