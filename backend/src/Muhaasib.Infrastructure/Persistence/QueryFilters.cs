@@ -91,6 +91,8 @@ public static class QueryFilters
         ApplyFilter<SupplierReturnItem>(modelBuilder, scopeAccess, (sri, s) => sri.TenantId == s.TenantId);
         ApplyFilter<Muhaasib.Domain.FinanceOps.ExpenseCategory>(modelBuilder, scopeAccess, (ec, s) => ec.TenantId == s.TenantId);
         ApplyFilter<Muhaasib.Domain.FinanceOps.Expense>(modelBuilder, scopeAccess, (e, s) => e.TenantId == s.TenantId && (e.BranchId == null || s.AllBranches || s.BranchIds.Contains(e.BranchId.Value)));
+        ApplyFilter<Muhaasib.Domain.FinanceOps.EmployeeAdvance>(modelBuilder, scopeAccess, (ea, s) => ea.TenantId == s.TenantId);
+        ApplyFilter<Muhaasib.Domain.FinanceOps.EmployeeAdvanceLedgerEntry>(modelBuilder, scopeAccess, (eal, s) => eal.TenantId == s.TenantId);
         ApplyFilter<Muhaasib.Domain.FinanceOps.Liability>(modelBuilder, scopeAccess, (l, s) => l.TenantId == s.TenantId);
         ApplyFilter<Muhaasib.Domain.FinanceOps.LiabilityPayment>(modelBuilder, scopeAccess, (lp, s) => lp.TenantId == s.TenantId);
         ApplyFilter<Muhaasib.Domain.Wasooli.WasooliAssignment>(modelBuilder, scopeAccess, (wa, s) => wa.TenantId == s.TenantId);

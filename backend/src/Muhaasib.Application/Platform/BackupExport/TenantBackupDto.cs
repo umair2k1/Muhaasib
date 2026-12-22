@@ -37,5 +37,7 @@ public record TenantBackupDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? WasooliAssignments = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? WasooliCollections = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? WasooliDeposits = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? WorkerCashLedgerEntries = null
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? WorkerCashLedgerEntries = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? EmployeeAdvances = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object[]? EmployeeAdvanceLedgerEntries = null
 );

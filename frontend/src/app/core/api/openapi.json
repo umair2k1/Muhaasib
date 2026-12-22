@@ -2339,6 +2339,376 @@
         }
       }
     },
+    "/api/employee-advances": {
+      "get": {
+        "tags": [
+          "EmployeeAdvances"
+        ],
+        "operationId": "EmployeeAdvances_List",
+        "parameters": [
+          {
+            "name": "employeeUserId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "branchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "advanceType",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 3
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 4
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            },
+            "x-position": 5
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50
+            },
+            "x-position": 6
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfEmployeeAdvanceDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "EmployeeAdvances"
+        ],
+        "operationId": "EmployeeAdvances_Create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEmployeeAdvanceBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeAdvanceDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/employee-advances/{id}": {
+      "get": {
+        "tags": [
+          "EmployeeAdvances"
+        ],
+        "operationId": "EmployeeAdvances_GetById",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeAdvanceDetailDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/employee-advances/{id}/disburse": {
+      "post": {
+        "tags": [
+          "EmployeeAdvances"
+        ],
+        "operationId": "EmployeeAdvances_Disburse",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 3
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisburseEmployeeAdvanceBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeAdvanceDetailDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/employee-advances/{id}/repayments": {
+      "post": {
+        "tags": [
+          "EmployeeAdvances"
+        ],
+        "operationId": "EmployeeAdvances_RecordRepayment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 3
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordEmployeeAdvanceRepaymentBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeAdvanceDetailDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/employee-advances/{id}/entries/{entryId}/reverse": {
+      "post": {
+        "tags": [
+          "EmployeeAdvances"
+        ],
+        "operationId": "EmployeeAdvances_ReverseEntry",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "entryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 2
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 4
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReverseEmployeeAdvanceEntryBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 3
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeAdvanceDetailDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/employee-advances/{id}/cancel": {
+      "post": {
+        "tags": [
+          "EmployeeAdvances"
+        ],
+        "operationId": "EmployeeAdvances_Cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelEmployeeAdvanceBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeAdvanceDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/expense-categories": {
       "get": {
         "tags": [
@@ -6181,6 +6551,67 @@
                 "schema": {
                   "type": "string",
                   "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reports/employee-advances": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "operationId": "Reports_GetEmployeeAdvanceBalances",
+        "parameters": [
+          {
+            "name": "asOfDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "branchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "employeeUserId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 3
+          },
+          {
+            "name": "includeSettled",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": true
+            },
+            "x-position": 4
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeAdvanceBalancesReportDto"
                 }
               }
             }
@@ -11611,6 +12042,439 @@
           }
         }
       },
+      "PagedResultOfEmployeeAdvanceDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmployeeAdvanceDto"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "EmployeeAdvanceDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "employeeUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "employeeName": {
+            "type": "string"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "branchName": {
+            "type": "string",
+            "nullable": true
+          },
+          "advanceType": {
+            "type": "string"
+          },
+          "principalAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalDisbursed": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalRepaid": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalSalaryDeducted": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "outstandingBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "advanceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdByUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "createdByName": {
+            "type": "string"
+          },
+          "createdByDeviceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "approvedByUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "approvedByName": {
+            "type": "string"
+          },
+          "approvedByDeviceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "approvedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "disbursedByUserId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "disbursedByName": {
+            "type": "string",
+            "nullable": true
+          },
+          "disbursedByDeviceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "disbursedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "disbursementDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "disbursementPaymentMode": {
+            "type": "string",
+            "nullable": true
+          },
+          "disbursementPaymentAccountId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "disbursementReference": {
+            "type": "string",
+            "nullable": true
+          },
+          "settledAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "cancelledByUserId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "cancelledByName": {
+            "type": "string",
+            "nullable": true
+          },
+          "cancelledAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "cancelReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "rowVersion": {
+            "type": "integer"
+          }
+        }
+      },
+      "EmployeeAdvanceDetailDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "advance": {
+            "$ref": "#/components/schemas/EmployeeAdvanceDto"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmployeeAdvanceLedgerEntryDto"
+            }
+          }
+        }
+      },
+      "EmployeeAdvanceLedgerEntryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "advanceId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "employeeUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "branchName": {
+            "type": "string",
+            "nullable": true
+          },
+          "entryType": {
+            "type": "string"
+          },
+          "debit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "credit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "entryDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "paymentMode": {
+            "type": "string",
+            "nullable": true
+          },
+          "paymentAccountId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "linkedExpenseId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "reversedEntryId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "isReversed": {
+            "type": "boolean"
+          },
+          "reference": {
+            "type": "string",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "recordedByUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "recordedByName": {
+            "type": "string"
+          },
+          "deviceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "operationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CreateEmployeeAdvanceBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "employeeUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "advanceType": {
+            "type": "string"
+          },
+          "principalAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "advanceDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "DisburseEmployeeAdvanceBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "paymentMode": {
+            "type": "string"
+          },
+          "disbursementDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "paymentAccountId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "reference": {
+            "type": "string",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "expectedRowVersion": {
+            "type": "integer",
+            "nullable": true
+          }
+        }
+      },
+      "RecordEmployeeAdvanceRepaymentBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "entryType": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "entryDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "paymentMode": {
+            "type": "string",
+            "nullable": true
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "paymentAccountId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "linkedExpenseId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "reference": {
+            "type": "string",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "expectedRowVersion": {
+            "type": "integer",
+            "nullable": true
+          }
+        }
+      },
+      "ReverseEmployeeAdvanceEntryBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "reversalDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "expectedRowVersion": {
+            "type": "integer",
+            "nullable": true
+          }
+        }
+      },
+      "CancelEmployeeAdvanceBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "expectedRowVersion": {
+            "type": "integer",
+            "nullable": true
+          }
+        }
+      },
       "ExpenseCategoryDto": {
         "type": "object",
         "additionalProperties": false,
@@ -13286,6 +14150,16 @@
             "type": "array",
             "nullable": true,
             "items": {}
+          },
+          "employeeAdvances": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "employeeAdvanceLedgerEntries": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
           }
         }
       },
@@ -14751,6 +15625,168 @@
           "expectedRowVersion": {
             "type": "integer",
             "nullable": true
+          }
+        }
+      },
+      "EmployeeAdvanceBalancesReportDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "accountingClassification": {
+            "type": "string"
+          },
+          "includedInExpenses": {
+            "type": "boolean"
+          },
+          "asOfDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "employeeUserId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "totalApprovedAwaitingDisbursement": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalDisbursed": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalCashRepaid": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalSalaryDeducted": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalOutstanding": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "activeLoanCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "employeeCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "employees": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmployeeAdvanceBalanceRowDto"
+            }
+          }
+        }
+      },
+      "EmployeeAdvanceBalanceRowDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "employeeUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "employeeName": {
+            "type": "string"
+          },
+          "activeAdvanceCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "settledAdvanceCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "approvedAwaitingDisbursementCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalDisbursed": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalCashRepaid": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalSalaryDeducted": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalOutstanding": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "advances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmployeeAdvanceLoanSummaryDto"
+            }
+          }
+        }
+      },
+      "EmployeeAdvanceLoanSummaryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "advanceId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "advanceType": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "branchName": {
+            "type": "string",
+            "nullable": true
+          },
+          "advanceDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "disbursementDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "principalAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "netDisbursed": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "netCashRepaid": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "netSalaryDeducted": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "outstandingBalance": {
+            "type": "number",
+            "format": "decimal"
           }
         }
       },

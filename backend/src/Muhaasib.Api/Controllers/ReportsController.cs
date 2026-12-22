@@ -1,6 +1,8 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.FinanceOps.EmployeeAdvances;
+using Muhaasib.Application.FinanceOps.EmployeeAdvances.GetEmployeeAdvanceBalancesReport;
 using Muhaasib.Application.Reporting.Compare;
 using Muhaasib.Application.Reporting.DailySales;
 using Muhaasib.Application.Reporting.Dashboard;
@@ -65,4 +67,15 @@ public class ReportsController : ControllerBase
         var result = await _mediator.Send(new GetBranchComparisonQuery(targetDate), ct);
         return Ok(result);
     }
+
+    [HttpGet("employee-advances")]
+    [ProducesResponseType(typeof(EmployeeAdvanceBalancesReportDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<EmployeeAdvanceBalancesReportDto>> GetEmployeeAdvanceBalances(
+        [FromQuery] DateOnly? asOfDate = null,
+        [FromQuery] Guid? branchId = null,
+        [FromQuery] Guid? employeeUserId = null,
+        [FromQuery] bool includeSettled = true,
+        CancellationToken ct = default)
+        => Ok(await _mediator.Send(new GetEmployeeAdvanceBalancesReportQuery(
+            asOfDate, branchId, employeeUserId, includeSettled), ct));
 }

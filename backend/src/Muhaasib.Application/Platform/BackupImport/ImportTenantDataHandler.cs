@@ -421,6 +421,24 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             return new ImportResultDto(false, new(), workerCashLedgerParseError);
         }
+        if (!TryDeserializeTable<BackupEmployeeAdvanceDto>(
+            request.Backup.EmployeeAdvances,
+            out var employeeAdvanceDtos,
+            out var employeeAdvanceParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Employee advance rows"))
+        {
+            return new ImportResultDto(false, new(), employeeAdvanceParseError);
+        }
+        if (!TryDeserializeTable<BackupEmployeeAdvanceLedgerEntryDto>(
+            request.Backup.EmployeeAdvanceLedgerEntries,
+            out var employeeAdvanceLedgerDtos,
+            out var employeeAdvanceLedgerParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Employee advance ledger rows"))
+        {
+            return new ImportResultDto(false, new(), employeeAdvanceLedgerParseError);
+        }
         var custLedgerDtos = DeserializeTable<BackupCustomerLedgerEntryDto>(request.Backup.CustomerLedgerEntries);
         var supplierTxnDtos = DeserializeTable<BackupSupplierTransactionDto>(request.Backup.SupplierTransactions);
         var supplierLedgerDtos = DeserializeTable<BackupSupplierLedgerEntryDto>(request.Backup.SupplierLedgerEntries);
@@ -474,6 +492,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             || HasForeignTenant(wasooliCollectionDtos, x => x.TenantId)
             || HasForeignTenant(wasooliDepositDtos, x => x.TenantId)
             || HasForeignTenant(workerCashLedgerDtos, x => x.TenantId)
+            || HasForeignTenant(employeeAdvanceDtos, x => x.TenantId)
+            || HasForeignTenant(employeeAdvanceLedgerDtos, x => x.TenantId)
             || HasForeignTenant(custLedgerDtos, x => x.TenantId)
             || HasForeignTenant(supplierTxnDtos, x => x.TenantId)
             || HasForeignTenant(supplierLedgerDtos, x => x.TenantId)
@@ -638,6 +658,49 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             }
         }
 
+        var employeeAdvanceEntities = new List<EmployeeAdvance>(employeeAdvanceDtos.Count);
+        foreach (var ea in employeeAdvanceDtos)
+        {
+            try
+            {
+                if (decimal.Round(ea.PrincipalAmount, 2) != ea.PrincipalAmount)
+                    return new ImportResultDto(false, new(), "invalid_backup_data: Employee advance principal must have at most 2 decimal places.");
+
+                employeeAdvanceEntities.Add(EmployeeAdvance.Rehydrate(
+                    ea.Id, ea.TenantId, ea.EmployeeUserId, ea.BranchId, ea.AdvanceType, ea.PrincipalAmount,
+                    ea.AdvanceDate, ea.Status, ea.Notes, ea.CreatedByUserId, ea.CreatedByDeviceId, ea.CreatedAt,
+                    ea.ApprovedByUserId, ea.ApprovedByDeviceId, ea.ApprovedAt,
+                    ea.DisbursedByUserId, ea.DisbursedByDeviceId, ea.DisbursedAt, ea.DisbursementDate,
+                    ea.DisbursementPaymentMode, ea.DisbursementPaymentAccountId, ea.DisbursementReference,
+                    ea.SettledAt, ea.CancelledByUserId, ea.CancelledByDeviceId, ea.CancelledAt, ea.CancelReason,
+                    ea.UpdatedAt));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
+        var employeeAdvanceLedgerEntities = new List<EmployeeAdvanceLedgerEntry>(employeeAdvanceLedgerDtos.Count);
+        foreach (var eal in employeeAdvanceLedgerDtos)
+        {
+            try
+            {
+                if (decimal.Round(eal.Debit, 2) != eal.Debit || decimal.Round(eal.Credit, 2) != eal.Credit)
+                    return new ImportResultDto(false, new(), "invalid_backup_data: Employee advance ledger amounts must have at most 2 decimal places.");
+
+                employeeAdvanceLedgerEntities.Add(EmployeeAdvanceLedgerEntry.Rehydrate(
+                    eal.Id, eal.TenantId, eal.AdvanceId, eal.EmployeeUserId, eal.BranchId, eal.EntryType,
+                    eal.Debit, eal.Credit, eal.EntryDate, eal.PaymentMode, eal.PaymentAccountId,
+                    eal.LinkedExpenseId, eal.ReversedEntryId, eal.Reference, eal.Notes,
+                    eal.RecordedByUserId, eal.DeviceId, eal.OperationId, eal.CreatedAt));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
         var snapshotIds = new RestoredSnapshotIds(
             Products: productDtos.Select(p => p.Id).ToHashSet(),
             AdjustmentProductByMovementId: movementDtos
@@ -673,6 +736,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             WasooliDeposits: wasooliDepositDtos.Select(wd => wd.Id).ToHashSet(),
             VerifiedWasooliDeposits: wasooliDepositEntities.Where(wd => wd.Status == WasooliDepositStatus.Verified).Select(wd => wd.Id).ToHashSet(),
             RejectedWasooliDeposits: wasooliDepositEntities.Where(wd => wd.Status == WasooliDepositStatus.Rejected).Select(wd => wd.Id).ToHashSet(),
+            EmployeeAdvances: employeeAdvanceEntities.Select(ea => ea.Id).ToHashSet(),
+            EmployeeAdvanceLedgerEntries: employeeAdvanceLedgerEntities.Select(eal => eal.Id).ToHashSet(),
             Customers: customerDtos.Select(c => c.Id).ToHashSet(),
             SupplierTransactions: supplierTxnDtos.Select(st => st.Id).ToHashSet(),
             SupplierReturns: supplierReturnDtos.Select(sr => sr.Id).ToHashSet(),
@@ -915,6 +980,97 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             || wasooliDepositEntities.Any(d => d.Status == WasooliDepositStatus.Verified && !ledgerDepositIds.Contains(d.Id)))
         {
             return new ImportResultDto(false, new(), "invalid_backup_data: Backup is missing worker cash ledger postings for one or more cash collections or verified deposits.");
+        }
+
+        // Pre-delete validation for Employee Advances & Ledger Entries
+        if (employeeAdvanceEntities.GroupBy(a => a.Id).Any(g => g.Count() > 1)
+            || employeeAdvanceLedgerEntities.GroupBy(e => e.Id).Any(g => g.Count() > 1))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Backup contains duplicate employee advance or ledger entry IDs.");
+        }
+
+        var importedExpenseIdsForAdvances = expenseDtos.Select(e => e.Id).ToHashSet();
+        if (employeeAdvanceEntities.Any(a =>
+                !importedUserIds.Contains(a.EmployeeUserId)
+                || !importedUserIds.Contains(a.CreatedByUserId)
+                || !importedUserIds.Contains(a.ApprovedByUserId)
+                || (a.DisbursedByUserId.HasValue && !importedUserIds.Contains(a.DisbursedByUserId.Value))
+                || (a.CancelledByUserId.HasValue && !importedUserIds.Contains(a.CancelledByUserId.Value))
+                || (a.BranchId.HasValue && !importedBranchIds.Contains(a.BranchId.Value))))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Employee advance references a record outside the restored tenant.");
+        }
+
+        var empAdvancesById = employeeAdvanceEntities.ToDictionary(a => a.Id);
+        var empLedgerById = employeeAdvanceLedgerEntities.ToDictionary(e => e.Id);
+        if (employeeAdvanceLedgerEntities
+                .Where(e => e.ReversedEntryId.HasValue)
+                .GroupBy(e => e.ReversedEntryId!.Value)
+                .Any(g => g.Count() > 1))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Backup reverses the same employee advance ledger entry more than once.");
+        }
+        if (employeeAdvanceLedgerEntities
+                .Where(e => e.EntryType == EmployeeAdvanceLedgerEntryType.Disbursement)
+                .GroupBy(e => e.AdvanceId)
+                .Any(g => g.Count() > 1))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Backup contains multiple disbursement entries for the same employee advance.");
+        }
+
+        foreach (var e in employeeAdvanceLedgerEntities)
+        {
+            if (!empAdvancesById.TryGetValue(e.AdvanceId, out var adv)
+                || adv.EmployeeUserId != e.EmployeeUserId
+                || !importedUserIds.Contains(e.RecordedByUserId)
+                || (e.BranchId.HasValue && !importedBranchIds.Contains(e.BranchId.Value))
+                || (e.LinkedExpenseId.HasValue && !importedExpenseIdsForAdvances.Contains(e.LinkedExpenseId.Value)))
+            {
+                return new ImportResultDto(false, new(), "invalid_backup_reference: Employee advance ledger entry references an invalid or cross-tenant record.");
+            }
+
+            if (e.ReversedEntryId.HasValue)
+            {
+                if (!empLedgerById.TryGetValue(e.ReversedEntryId.Value, out var orig)
+                    || orig.AdvanceId != e.AdvanceId
+                    || orig.EmployeeUserId != e.EmployeeUserId)
+                {
+                    return new ImportResultDto(false, new(), "invalid_backup_reference: Employee advance reversal does not match its original entry.");
+                }
+
+                var validReversal =
+                    (e.EntryType == EmployeeAdvanceLedgerEntryType.DisbursementReversal
+                        && orig.EntryType == EmployeeAdvanceLedgerEntryType.Disbursement
+                        && e.Credit == orig.Debit)
+                    || (e.EntryType == EmployeeAdvanceLedgerEntryType.RepaymentReversal
+                        && orig.EntryType is EmployeeAdvanceLedgerEntryType.Repayment or EmployeeAdvanceLedgerEntryType.SalaryDeduction
+                        && e.Debit == orig.Credit);
+                if (!validReversal)
+                {
+                    return new ImportResultDto(false, new(), "invalid_backup_data: Employee advance reversal type or amount does not match its original entry.");
+                }
+            }
+        }
+
+        var empLedgerByAdvance = employeeAdvanceLedgerEntities
+            .GroupBy(e => e.AdvanceId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+        foreach (var adv in employeeAdvanceEntities)
+        {
+            var advEntries = empLedgerByAdvance.GetValueOrDefault(adv.Id) ?? [];
+            var netDisbursed = advEntries.Sum(e => e.EntryType == EmployeeAdvanceLedgerEntryType.Disbursement ? e.Debit
+                : e.EntryType == EmployeeAdvanceLedgerEntryType.DisbursementReversal ? -e.Credit : 0m);
+            var outstanding = advEntries.Sum(e => e.Debit - e.Credit);
+            if (outstanding < 0m)
+                return new ImportResultDto(false, new(), "invalid_backup_data: Employee advance ledger results in a negative receivable balance.");
+            if (adv.Status == EmployeeAdvanceStatus.Approved && advEntries.Count > 0)
+                return new ImportResultDto(false, new(), "invalid_backup_data: Approved employee advance cannot have ledger entries.");
+            if (adv.Status == EmployeeAdvanceStatus.Disbursed && (netDisbursed != adv.PrincipalAmount || outstanding <= 0m))
+                return new ImportResultDto(false, new(), "invalid_backup_data: Disbursed employee advance ledger balance does not match status.");
+            if (adv.Status == EmployeeAdvanceStatus.Settled && (netDisbursed != adv.PrincipalAmount || outstanding != 0m))
+                return new ImportResultDto(false, new(), "invalid_backup_data: Settled employee advance ledger balance does not match status.");
+            if (adv.Status == EmployeeAdvanceStatus.Cancelled && outstanding != 0m)
+                return new ImportResultDto(false, new(), "invalid_backup_data: Cancelled employee advance must have zero outstanding balance.");
         }
 
         // Reject values with more than 2 decimal places before sum checks so numeric(18,2) rounding
@@ -1945,6 +2101,27 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             counts["expenses"] = expenseEntities.Count;
         }
 
+        // Employee Advances & receivable ledger (inserted after Expenses for linked_expense_id FK,
+        // and non-reversals flushed before reversals for reversed_entry_id self-FK safety)
+        if (employeeAdvanceEntities.Count > 0)
+        {
+            await _db.Set<EmployeeAdvance>().AddRangeAsync(employeeAdvanceEntities, ct);
+            counts["employee_advances"] = employeeAdvanceEntities.Count;
+        }
+        if (employeeAdvanceLedgerEntities.Count > 0)
+        {
+            var baseEntries = employeeAdvanceLedgerEntities.Where(e => !e.ReversedEntryId.HasValue).ToList();
+            var reversalEntries = employeeAdvanceLedgerEntities.Where(e => e.ReversedEntryId.HasValue).ToList();
+            if (baseEntries.Count > 0)
+                await _db.Set<EmployeeAdvanceLedgerEntry>().AddRangeAsync(baseEntries, ct);
+            if (reversalEntries.Count > 0)
+            {
+                await _db.SaveChangesAsync(ct);
+                await _db.Set<EmployeeAdvanceLedgerEntry>().AddRangeAsync(reversalEntries, ct);
+            }
+            counts["employee_advance_ledger_entries"] = employeeAdvanceLedgerEntities.Count;
+        }
+
         // Liabilities
         if (liabilityDtos.Count > 0)
         {
@@ -2112,6 +2289,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         HashSet<Guid> WasooliDeposits,
         HashSet<Guid> VerifiedWasooliDeposits,
         HashSet<Guid> RejectedWasooliDeposits,
+        HashSet<Guid> EmployeeAdvances,
+        HashSet<Guid> EmployeeAdvanceLedgerEntries,
         HashSet<Guid> Customers,
         HashSet<Guid> SupplierTransactions,
         HashSet<Guid> SupplierReturns,
@@ -2287,6 +2466,38 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
 
             if (endpoint.StartsWith("wasooli.deposits.reject:", StringComparison.Ordinal))
                 return TryReadGuidProperty(root, "id", out var rwdId) && ids.RejectedWasooliDeposits.Contains(rwdId);
+
+            if (endpoint == "employee-advances.create")
+                return TryReadGuidProperty(root, "id", out var eaId) && ids.EmployeeAdvances.Contains(eaId);
+
+            if (endpoint == "employee-advances.disburse"
+                || endpoint == "employee-advances.repay"
+                || endpoint == "employee-advances.reverse-entry")
+            {
+                if (!TryReadPropertyIgnoreCase(root, "advance", out var advObj)
+                    || advObj.ValueKind != JsonValueKind.Object
+                    || !TryReadGuidProperty(advObj, "id", out var advId)
+                    || !ids.EmployeeAdvances.Contains(advId))
+                {
+                    return false;
+                }
+
+                if (!TryReadPropertyIgnoreCase(root, "entries", out var entriesArr)
+                    || entriesArr.ValueKind != JsonValueKind.Array)
+                {
+                    return false;
+                }
+
+                foreach (var item in entriesArr.EnumerateArray())
+                {
+                    if (!TryReadGuidProperty(item, "id", out var entryId)
+                        || !ids.EmployeeAdvanceLedgerEntries.Contains(entryId))
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            }
 
             if (TryExtractSuffixGuid(endpoint, "suppliers.return:", out _))
                 return TryReadGuidProperty(root, "returnId", out var retId) && ids.SupplierReturns.Contains(retId);

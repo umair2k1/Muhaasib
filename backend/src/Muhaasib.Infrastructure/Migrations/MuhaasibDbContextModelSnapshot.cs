@@ -1449,6 +1449,311 @@ namespace Muhaasib.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Muhaasib.Domain.FinanceOps.EmployeeAdvance", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly>("AdvanceDate")
+                        .HasColumnType("date")
+                        .HasColumnName("advance_date");
+
+                    b.Property<string>("AdvanceType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("advance_type");
+
+                    b.Property<DateTimeOffset>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approved_at");
+
+                    b.Property<string>("ApprovedByDeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("approved_by_device_id");
+
+                    b.Property<Guid>("ApprovedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approved_by_user_id");
+
+                    b.Property<Guid?>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("cancel_reason");
+
+                    b.Property<DateTimeOffset?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancelled_at");
+
+                    b.Property<string>("CancelledByDeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("cancelled_by_device_id");
+
+                    b.Property<Guid?>("CancelledByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cancelled_by_user_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("CreatedByDeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("created_by_device_id");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<DateTimeOffset?>("DisbursedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("disbursed_at");
+
+                    b.Property<string>("DisbursedByDeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("disbursed_by_device_id");
+
+                    b.Property<Guid?>("DisbursedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("disbursed_by_user_id");
+
+                    b.Property<DateOnly?>("DisbursementDate")
+                        .HasColumnType("date")
+                        .HasColumnName("disbursement_date");
+
+                    b.Property<Guid?>("DisbursementPaymentAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("disbursement_payment_account_id");
+
+                    b.Property<string>("DisbursementPaymentMode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("disbursement_payment_mode");
+
+                    b.Property<string>("DisbursementReference")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("disbursement_reference");
+
+                    b.Property<Guid>("EmployeeUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_user_id");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("notes");
+
+                    b.Property<decimal>("PrincipalAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("principal_amount");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<DateTimeOffset?>("SettledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("settled_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApprovedByUserId");
+
+                    b.HasIndex("BranchId");
+
+                    b.HasIndex("CancelledByUserId");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("DisbursedByUserId");
+
+                    b.HasIndex("EmployeeUserId");
+
+                    b.HasIndex("TenantId", "BranchId", "AdvanceDate")
+                        .HasDatabaseName("ix_employee_advances_tenant_branch_date");
+
+                    b.HasIndex("TenantId", "EmployeeUserId", "Status")
+                        .HasDatabaseName("ix_employee_advances_tenant_employee_status");
+
+                    b.HasIndex("TenantId", "Status", "AdvanceDate")
+                        .HasDatabaseName("ix_employee_advances_tenant_status_date");
+
+                    b.ToTable("employee_advances", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_employee_advances_disbursement_payment_mode", "disbursement_payment_mode IS NULL OR disbursement_payment_mode IN ('Cash', 'UPI', 'BankTransfer', 'Cheque')");
+
+                            t.HasCheckConstraint("ck_employee_advances_principal_amount", "principal_amount > 0");
+
+                            t.HasCheckConstraint("ck_employee_advances_status", "status IN ('Approved', 'Disbursed', 'Settled', 'Cancelled')");
+
+                            t.HasCheckConstraint("ck_employee_advances_type", "advance_type IN ('SalaryAdvance', 'EmployeeLoan')");
+                        });
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.FinanceOps.EmployeeAdvanceLedgerEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AdvanceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("advance_id");
+
+                    b.Property<Guid?>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<decimal>("Credit")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("credit");
+
+                    b.Property<decimal>("Debit")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("debit");
+
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("device_id");
+
+                    b.Property<Guid>("EmployeeUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_user_id");
+
+                    b.Property<DateOnly>("EntryDate")
+                        .HasColumnType("date")
+                        .HasColumnName("entry_date");
+
+                    b.Property<string>("EntryType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("entry_type");
+
+                    b.Property<Guid?>("LinkedExpenseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("linked_expense_id");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation_id");
+
+                    b.Property<Guid?>("PaymentAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_account_id");
+
+                    b.Property<string>("PaymentMode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("payment_mode");
+
+                    b.Property<Guid>("RecordedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recorded_by_user_id");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("reference");
+
+                    b.Property<Guid?>("ReversedEntryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reversed_entry_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AdvanceId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_employee_advance_ledger_disbursement_per_advance")
+                        .HasFilter("entry_type = 'Disbursement'");
+
+                    b.HasIndex("BranchId");
+
+                    b.HasIndex("EmployeeUserId");
+
+                    b.HasIndex("LinkedExpenseId");
+
+                    b.HasIndex("RecordedByUserId");
+
+                    b.HasIndex("ReversedEntryId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_employee_advance_ledger_reversed_entry_id")
+                        .HasFilter("reversed_entry_id IS NOT NULL");
+
+                    b.HasIndex("TenantId", "AdvanceId", "EntryDate")
+                        .HasDatabaseName("ix_employee_advance_ledger_tenant_advance_date");
+
+                    b.HasIndex("TenantId", "EmployeeUserId", "EntryDate")
+                        .HasDatabaseName("ix_employee_advance_ledger_tenant_employee_date");
+
+                    b.ToTable("employee_advance_ledger_entries", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_employee_advance_ledger_debit_credit_non_negative", "debit >= 0 AND credit >= 0 AND ((debit > 0 AND credit = 0) OR (credit > 0 AND debit = 0))");
+
+                            t.HasCheckConstraint("ck_employee_advance_ledger_direction", "(entry_type IN ('Disbursement', 'RepaymentReversal') AND debit > 0 AND credit = 0) OR (entry_type IN ('Repayment', 'SalaryDeduction', 'DisbursementReversal') AND credit > 0 AND debit = 0)");
+
+                            t.HasCheckConstraint("ck_employee_advance_ledger_entry_type", "entry_type IN ('Disbursement', 'Repayment', 'SalaryDeduction', 'DisbursementReversal', 'RepaymentReversal')");
+
+                            t.HasCheckConstraint("ck_employee_advance_ledger_expense_link", "linked_expense_id IS NULL OR entry_type = 'SalaryDeduction'");
+
+                            t.HasCheckConstraint("ck_employee_advance_ledger_payment_mode", "payment_mode IS NULL OR payment_mode IN ('Cash', 'UPI', 'BankTransfer', 'Cheque')");
+
+                            t.HasCheckConstraint("ck_employee_advance_ledger_reversal_link", "(entry_type IN ('DisbursementReversal', 'RepaymentReversal') AND reversed_entry_id IS NOT NULL) OR (entry_type NOT IN ('DisbursementReversal', 'RepaymentReversal') AND reversed_entry_id IS NULL)");
+                        });
+                });
+
             modelBuilder.Entity("Muhaasib.Domain.FinanceOps.Expense", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5706,6 +6011,90 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.HasOne("Muhaasib.Domain.Identity.User", null)
                         .WithMany()
                         .HasForeignKey("UploadedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.FinanceOps.EmployeeAdvance", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("CancelledByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("DisbursedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.FinanceOps.EmployeeAdvanceLedgerEntry", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.FinanceOps.EmployeeAdvance", null)
+                        .WithMany()
+                        .HasForeignKey("AdvanceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.FinanceOps.Expense", null)
+                        .WithMany()
+                        .HasForeignKey("LinkedExpenseId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("RecordedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.FinanceOps.EmployeeAdvanceLedgerEntry", null)
+                        .WithMany()
+                        .HasForeignKey("ReversedEntryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

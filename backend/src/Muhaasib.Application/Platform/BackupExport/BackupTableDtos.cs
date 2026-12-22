@@ -880,3 +880,56 @@ public record BackupWorkerCashLedgerEntryDto(
     string? DeviceId = null,
     string? OperationId = null
 );
+
+public record BackupEmployeeAdvanceDto(
+    Guid Id,
+    Guid TenantId,
+    Guid EmployeeUserId,
+    Guid? BranchId,
+    string AdvanceType,
+    decimal PrincipalAmount,
+    DateOnly AdvanceDate,
+    string Status,
+    string? Notes,
+    Guid CreatedByUserId,
+    string? CreatedByDeviceId,
+    DateTimeOffset CreatedAt,
+    Guid ApprovedByUserId,
+    string? ApprovedByDeviceId,
+    DateTimeOffset ApprovedAt,
+    DateTimeOffset UpdatedAt,
+    Guid? DisbursedByUserId = null,
+    string? DisbursedByDeviceId = null,
+    DateTimeOffset? DisbursedAt = null,
+    DateOnly? DisbursementDate = null,
+    string? DisbursementPaymentMode = null,
+    Guid? DisbursementPaymentAccountId = null,
+    string? DisbursementReference = null,
+    DateTimeOffset? SettledAt = null,
+    Guid? CancelledByUserId = null,
+    string? CancelledByDeviceId = null,
+    DateTimeOffset? CancelledAt = null,
+    string? CancelReason = null
+);
+
+public record BackupEmployeeAdvanceLedgerEntryDto(
+    Guid Id,
+    Guid TenantId,
+    Guid AdvanceId,
+    Guid EmployeeUserId,
+    Guid? BranchId,
+    string EntryType,
+    decimal Debit,
+    decimal Credit,
+    DateOnly EntryDate,
+    Guid RecordedByUserId,
+    DateTimeOffset CreatedAt,
+    string? PaymentMode = null,
+    Guid? PaymentAccountId = null,
+    Guid? LinkedExpenseId = null,
+    Guid? ReversedEntryId = null,
+    string? Reference = null,
+    string? Notes = null,
+    string? DeviceId = null,
+    string? OperationId = null
+);

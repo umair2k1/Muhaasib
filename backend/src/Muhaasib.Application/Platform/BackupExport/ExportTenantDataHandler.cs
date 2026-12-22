@@ -586,6 +586,34 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             ))
             .ToArrayAsync(ct);
 
+        var employeeAdvances = await _db.Set<EmployeeAdvance>().IgnoreQueryFilters()
+            .Where(a => a.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(a => a.CreatedAt)
+            .ThenBy(a => a.Id)
+            .Select(a => new BackupEmployeeAdvanceDto(
+                a.Id, a.TenantId, a.EmployeeUserId, a.BranchId, a.AdvanceType, a.PrincipalAmount,
+                a.AdvanceDate, a.Status, a.Notes, a.CreatedByUserId, a.CreatedByDeviceId, a.CreatedAt,
+                a.ApprovedByUserId, a.ApprovedByDeviceId, a.ApprovedAt, a.UpdatedAt,
+                a.DisbursedByUserId, a.DisbursedByDeviceId, a.DisbursedAt, a.DisbursementDate,
+                a.DisbursementPaymentMode, a.DisbursementPaymentAccountId, a.DisbursementReference,
+                a.SettledAt, a.CancelledByUserId, a.CancelledByDeviceId, a.CancelledAt, a.CancelReason
+            ))
+            .ToArrayAsync(ct);
+
+        var employeeAdvanceLedgerEntries = await _db.Set<EmployeeAdvanceLedgerEntry>().IgnoreQueryFilters()
+            .Where(e => e.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(e => e.CreatedAt)
+            .ThenBy(e => e.Id)
+            .Select(e => new BackupEmployeeAdvanceLedgerEntryDto(
+                e.Id, e.TenantId, e.AdvanceId, e.EmployeeUserId, e.BranchId, e.EntryType,
+                e.Debit, e.Credit, e.EntryDate, e.RecordedByUserId, e.CreatedAt,
+                e.PaymentMode, e.PaymentAccountId, e.LinkedExpenseId, e.ReversedEntryId,
+                e.Reference, e.Notes, e.DeviceId, e.OperationId
+            ))
+            .ToArrayAsync(ct);
+
         var exportedAt = _clock.UtcNow;
         var dto = new TenantBackupDto(
             "2.0",
@@ -643,7 +671,9 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             wasooliAssignments.Cast<object>().ToArray(),
             wasooliCollections.Cast<object>().ToArray(),
             wasooliDeposits.Cast<object>().ToArray(),
-            workerCashLedgerEntries.Cast<object>().ToArray()
+            workerCashLedgerEntries.Cast<object>().ToArray(),
+            employeeAdvances.Cast<object>().ToArray(),
+            employeeAdvanceLedgerEntries.Cast<object>().ToArray()
         );
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions
