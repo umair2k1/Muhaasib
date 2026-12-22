@@ -89,7 +89,7 @@ public class Product
             SellPrice = sellPrice,
             WholesalePrice = wholesalePrice,
             MinimumSellingPrice = minimumSellingPrice,
-            SavingsSpecialPrice = savingsSpecialPrice,
+            SavingsSpecialPrice = ValidateAndReturnSavingsSpecialPrice(savingsSpecialPrice),
             PurchasePrice = purchasePrice,
             GstRate = gstRate,
             IsTaxable = isTaxable,
@@ -128,12 +128,16 @@ public class Product
 
     public void SetSavingsSpecialPrice(decimal? specialPrice)
     {
+        SavingsSpecialPrice = ValidateAndReturnSavingsSpecialPrice(specialPrice);
+    }
+
+    public static decimal? ValidateAndReturnSavingsSpecialPrice(decimal? specialPrice)
+    {
         if (specialPrice is < 0)
             throw new DomainValidationException("invalid_savings_special_price", "Savings special price cannot be negative.");
         if (specialPrice.HasValue && decimal.Round(specialPrice.Value, 2) != specialPrice.Value)
             throw new DomainValidationException("invalid_savings_special_price", "Savings special price cannot have more than 2 decimal places.");
-
-        SavingsSpecialPrice = specialPrice;
+        return specialPrice;
     }
 
     public void UpdateDescription(string? description)

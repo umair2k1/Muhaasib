@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Common;
+using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Savings;
 using Muhaasib.Domain.Tenancy;
 
@@ -37,13 +38,20 @@ public class GetSavingsReportHandler : IRequestHandler<GetSavingsReportQuery, Sa
 
         var totalLiability = Money.Round2((allLiabilitySums?.Credit ?? 0m) - (allLiabilitySums?.Debit ?? 0m));
 
+        if (!_scope.AllBranches && request.BranchId.HasValue && !_scope.BranchIds.Contains(request.BranchId.Value))
+        {
+            throw new DomainException("forbidden", "You do not have access to the requested branch.");
+        }
+
         var ledgerQuery = _db.Set<CustomerSavingsLedgerEntry>()
             .AsNoTracking()
-            .Where(e => e.TenantId == _scope.TenantId);
+            .Where(e => e.TenantId == _scope.TenantId
+                && (_scope.AllBranches || (e.BranchId.HasValue && _scope.BranchIds.Contains(e.BranchId.Value))));
 
         var giftQuery = _db.Set<CustomerSavingsGift>()
             .AsNoTracking()
-            .Where(g => g.TenantId == _scope.TenantId);
+            .Where(g => g.TenantId == _scope.TenantId
+                && (_scope.AllBranches || _scope.BranchIds.Contains(g.BranchId)));
 
         if (request.FromDate.HasValue)
         {
@@ -77,7 +85,9 @@ public class GetSavingsReportHandler : IRequestHandler<GetSavingsReportQuery, Sa
         var branchNames = branchIds.Count == 0
             ? new Dictionary<Guid, string>()
             : await _db.Set<Branch>().AsNoTracking()
-                .Where(b => b.TenantId == _scope.TenantId && branchIds.Contains(b.Id))
+                .Where(b => b.TenantId == _scope.TenantId
+                    && (_scope.AllBranches || _scope.BranchIds.Contains(b.Id))
+                    && branchIds.Contains(b.Id))
                 .ToDictionaryAsync(b => b.Id, b => b.Name, ct);
 
         decimal totalDeposits = 0m, totalDepositsCash = 0m, totalDepositsNonCash = 0m;

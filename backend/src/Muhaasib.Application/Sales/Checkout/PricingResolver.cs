@@ -81,7 +81,8 @@ public class PricingResolver
         var savingsSpecialPrice = (isSavingsSchemeCustomer && priceTier == PriceTier.Retail && !line.IsGift)
             ? (variant?.SavingsSpecialPrice ?? product.SavingsSpecialPrice)
             : null;
-        var isSavingsSpecialPriceApplied = savingsSpecialPrice.HasValue;
+        var isSavingsSpecialPriceApplied = savingsSpecialPrice.HasValue
+            && (!line.OverridePricePerUnit.HasValue || line.OverridePricePerUnit.Value == savingsSpecialPrice.Value);
         decimal baseUnitPrice = line.OverridePricePerUnit ?? savingsSpecialPrice ?? standardPrice;
         bool hasLineDiscount = !line.IsGift && (line.DiscountAmount is > 0m || line.DiscountPercent is > 0m);
         decimal rawLineGross = baseUnitPrice * line.Qty;
@@ -233,7 +234,7 @@ public class PricingResolver
             DiscountPercent: lineDiscountPercent,
             NetLineTotal: netLineTotal,
             IsSavingsSpecialPriceApplied: isSavingsSpecialPriceApplied,
-            SavingsSpecialPriceSnapshot: savingsSpecialPrice,
+            SavingsSpecialPriceSnapshot: isSavingsSpecialPriceApplied ? savingsSpecialPrice : null,
             OverridePricePerUnit: line.OverridePricePerUnit);
     }
 }

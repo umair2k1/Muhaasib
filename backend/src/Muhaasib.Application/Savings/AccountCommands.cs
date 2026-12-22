@@ -159,8 +159,11 @@ public class CloseSavingsAccountHandler : IRequestHandler<CloseSavingsAccountCom
 }
 
 public record UpdateSavingsSettingsCommand(decimal BenefitDiscountPercent, bool AllowDiscountStacking)
-    : IRequest<SavingsSchemePolicyDto>, ISerializableRequest
+    : IRequest<SavingsSchemePolicyDto>, ISerializableRequest, IIdempotentRequest
 {
+    public string? IdempotencyKey { get; init; }
+    public string IdempotencyScope => "savings.policy.update";
+    public bool IdempotencyRequired { get; init; } = false;
 }
 
 public class UpdateSavingsSettingsValidator : AbstractValidator<UpdateSavingsSettingsCommand>
@@ -228,8 +231,11 @@ public class UpdateSavingsSettingsHandler : IRequestHandler<UpdateSavingsSetting
 }
 
 public record SetSavingsSpecialPriceCommand(Guid ProductId, Guid? ProductVariantId, decimal? SpecialPrice)
-    : IRequest<SavingsSpecialPriceResult>, ISerializableRequest
+    : IRequest<SavingsSpecialPriceResult>, ISerializableRequest, IIdempotentRequest
 {
+    public string? IdempotencyKey { get; init; }
+    public string IdempotencyScope => "savings.special-price.set";
+    public bool IdempotencyRequired { get; init; } = false;
 }
 
 public class SetSavingsSpecialPriceValidator : AbstractValidator<SetSavingsSpecialPriceCommand>

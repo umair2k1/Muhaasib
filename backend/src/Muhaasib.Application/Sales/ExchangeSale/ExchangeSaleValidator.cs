@@ -22,8 +22,10 @@ public class ExchangeSaleValidator : AbstractValidator<ExchangeSaleCommand>
         RuleFor(x => x.RefundSettlementAmount).GreaterThanOrEqualTo(0m).When(x => x.RefundSettlementAmount.HasValue);
         RuleFor(x => x.RefundSettlementPaymentMode)
             .Must(m => string.IsNullOrWhiteSpace(m)
-                || (PaymentMode.All.Contains(m.Trim()) && !string.Equals(m.Trim(), PaymentMode.Credit, StringComparison.OrdinalIgnoreCase)))
-            .WithMessage("Refund settlement payment mode must be a cash/digital tender mode (not Credit).");
+                || (PaymentMode.All.Contains(m.Trim())
+                    && !string.Equals(m.Trim(), PaymentMode.Credit, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(m.Trim(), PaymentMode.SavingsRedemption, StringComparison.OrdinalIgnoreCase)))
+            .WithMessage("Refund settlement payment mode must be a cash/digital tender mode (not Credit or SavingsRedemption).");
 
         RuleForEach(x => x.ReplacementLines).ChildRules(line =>
         {
@@ -48,8 +50,9 @@ public class ExchangeSaleValidator : AbstractValidator<ExchangeSaleCommand>
             p.RuleFor(x => x.Amount).GreaterThan(0m);
             p.RuleFor(x => x.PaymentMode)
                 .Must(m => PaymentMode.All.Contains(m?.Trim() ?? string.Empty)
-                    && !string.Equals(m?.Trim(), PaymentMode.Credit, StringComparison.OrdinalIgnoreCase))
-                .WithMessage("Settlement payment mode must be a received tender mode (not Credit); leave unsettled difference as customer credit.");
+                    && !string.Equals(m?.Trim(), PaymentMode.Credit, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(m?.Trim(), PaymentMode.SavingsRedemption, StringComparison.OrdinalIgnoreCase))
+                .WithMessage("Settlement payment mode must be a received tender mode (not Credit or SavingsRedemption); leave unsettled difference as customer credit.");
         });
     }
 }

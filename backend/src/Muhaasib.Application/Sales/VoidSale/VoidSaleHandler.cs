@@ -185,6 +185,23 @@ public class VoidSaleHandler : IRequestHandler<VoidSaleCommand>
                         now);
                     await _db.Set<CustomerSavingsLedgerEntry>().AddAsync(reversal, ct);
 
+                    // Compensate the savings-funded payment credit in customer_ledger_entries so restoring
+                    // savings liability never accidentally reduces the customer's existing udhaar balance.
+                    if (sale.CustomerId is not null && sale.InvoiceType == InvoiceType.TaxInvoice)
+                    {
+                        var compensatingDebit = Muhaasib.Domain.Customers.CustomerLedgerEntry.CreateDebit(
+                            sale.TenantId,
+                            sale.CustomerId.Value,
+                            sale.Id,
+                            Muhaasib.Domain.Customers.CustomerLedgerEntryType.SavingsRedemptionReversal,
+                            reversal.Credit,
+                            sale.BranchId,
+                            businessDate,
+                            reversal.Id.ToString(),
+                            now);
+                        await _db.Set<Muhaasib.Domain.Customers.CustomerLedgerEntry>().AddAsync(compensatingDebit, ct);
+                    }
+
                     await _audit.WriteAsync(
                         sale.BranchId,
                         "savings.redemption_reversed",

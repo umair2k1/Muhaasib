@@ -1,8 +1,11 @@
 using MediatR;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Customers;
+using Muhaasib.Application.Identity;
 using Muhaasib.Application.Platform;
+using Muhaasib.Application.Savings;
 using Muhaasib.Domain.Exceptions;
+using Muhaasib.Domain.Savings;
 
 namespace Muhaasib.Application.Settings.PatchSetting;
 
@@ -25,6 +28,7 @@ public class PatchSettingHandler : IRequestHandler<PatchSettingCommand, Unit>
         var valueJson = request.ValueJson;
 
         string? normalizedCreditLimitMode = null;
+        SavingsSchemePolicyDto? normalizedSavingsPolicy = null;
         if (string.Equals(key, CreditLimitPolicySupport.SettingKey, StringComparison.OrdinalIgnoreCase))
         {
             if (request.BranchId.HasValue)
@@ -37,6 +41,25 @@ public class PatchSettingHandler : IRequestHandler<PatchSettingCommand, Unit>
             normalizedCreditLimitMode = CreditLimitPolicySupport.ParseAndValidateJson(valueJson, isStored: false);
             key = CreditLimitPolicySupport.SettingKey;
             valueJson = CreditLimitPolicySupport.Serialize(normalizedCreditLimitMode);
+        }
+        else if (string.Equals(key, SavingsLimits.SettingsKey, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!_scope.IsAuthenticated || !await UserAccessLoader.IsLiveOwnerAsync(_db, _scope.TenantId, _scope.UserId, ct))
+            {
+                throw new DomainException(
+                    "forbidden",
+                    "Only an owner can update savings scheme policy settings.");
+            }
+            if (request.BranchId.HasValue)
+            {
+                throw new DomainValidationException(
+                    "invalid_savings_policy",
+                    "Savings scheme policy is tenant-wide and cannot be scoped to a branch.");
+            }
+
+            normalizedSavingsPolicy = SavingsHelper.ParseAndValidatePolicyJson(valueJson);
+            key = SavingsLimits.SettingsKey;
+            valueJson = SavingsHelper.SerializePolicy(normalizedSavingsPolicy);
         }
 
         if (request.BranchId == null)
@@ -68,6 +91,17 @@ public class PatchSettingHandler : IRequestHandler<PatchSettingCommand, Unit>
                 entityType: "Setting",
                 entityId: key,
                 changes: new { defaultBreachMode = normalizedCreditLimitMode },
+                ct: ct);
+            await _db.SaveChangesAsync(ct);
+        }
+        else if (normalizedSavingsPolicy is not null)
+        {
+            await _audit.WriteAsync(
+                branchId: null,
+                action: "savings.policy_updated",
+                entityType: "Setting",
+                entityId: key,
+                changes: normalizedSavingsPolicy,
                 ct: ct);
             await _db.SaveChangesAsync(ct);
         }

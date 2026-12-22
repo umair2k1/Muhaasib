@@ -170,8 +170,21 @@ public class GetCustomerSavingsLedgerHandler : IRequestHandler<GetCustomerSaving
             .AsNoTracking()
             .Where(e => e.TenantId == _scope.TenantId && e.CustomerId == request.CustomerId);
 
+        decimal openingBalance = 0m;
         if (request.FromDate.HasValue)
+        {
+            var priorSums = await _db.Set<CustomerSavingsLedgerEntry>()
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(e => e.TenantId == _scope.TenantId
+                    && e.CustomerId == request.CustomerId
+                    && e.EntryDate < request.FromDate.Value)
+                .GroupBy(_ => 1)
+                .Select(g => new { Credit = g.Sum(e => e.Credit), Debit = g.Sum(e => e.Debit) })
+                .FirstOrDefaultAsync(ct);
+            openingBalance = priorSums is null ? 0m : priorSums.Credit - priorSums.Debit;
             query = query.Where(e => e.EntryDate >= request.FromDate.Value);
+        }
         if (request.ToDate.HasValue)
             query = query.Where(e => e.EntryDate <= request.ToDate.Value);
 
@@ -181,7 +194,7 @@ public class GetCustomerSavingsLedgerHandler : IRequestHandler<GetCustomerSaving
             .ThenBy(e => e.Id)
             .ToListAsync(ct);
 
-        return await SavingsHelper.MapLedgerDtosAsync(_db, _scope.TenantId, entries, includeRunningBalance: true, ct);
+        return await SavingsHelper.MapLedgerDtosAsync(_db, _scope.TenantId, entries, includeRunningBalance: true, ct, openingBalance);
     }
 }
 

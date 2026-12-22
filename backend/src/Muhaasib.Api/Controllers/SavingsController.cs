@@ -236,16 +236,34 @@ public class SavingsController : ControllerBase
     [AllowNullBranchContext]
     public async Task<ActionResult<SavingsSchemePolicyDto>> UpdateSettings(
         [FromBody] UpdateSavingsSettingsBody body,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
         CancellationToken ct = default)
-        => Ok(await _mediator.Send(new UpdateSavingsSettingsCommand(body.BenefitDiscountPercent, body.AllowDiscountStacking), ct));
+    {
+        var result = await _mediator.Send(new UpdateSavingsSettingsCommand(body.BenefitDiscountPercent, body.AllowDiscountStacking)
+        {
+            IdempotencyKey = idempotencyKey
+        }, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
+        return Ok(result);
+    }
 
     [HttpPut("products/{productId:guid}/special-price")]
     [AllowNullBranchContext]
     public async Task<ActionResult<SavingsSpecialPriceResult>> SetProductSpecialPrice(
         Guid productId,
         [FromBody] SetSavingsSpecialPriceBody body,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
         CancellationToken ct = default)
-        => Ok(await _mediator.Send(new SetSavingsSpecialPriceCommand(productId, body.ProductVariantId, body.SpecialPrice), ct));
+    {
+        var result = await _mediator.Send(new SetSavingsSpecialPriceCommand(productId, body.ProductVariantId, body.SpecialPrice)
+        {
+            IdempotencyKey = idempotencyKey
+        }, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
+        return Ok(result);
+    }
 
     public record EnrollSavingsBody(Guid CustomerId);
     public record CloseSavingsBody(string? Reason = null);

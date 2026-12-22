@@ -320,6 +320,7 @@ public static class ErrorCatalog
         ["invalid_savings_notes"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_savings_transfer"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_savings_special_price"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_savings_policy"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_savings_discount_percent"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_savings_gift_type"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_savings_gift_quantity"] = HttpStatusCode.UnprocessableEntity,

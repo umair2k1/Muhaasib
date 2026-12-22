@@ -88,13 +88,13 @@ internal static class SalePricingApprovalHelper
                 ? line.NetLineTotal
                 : line.PricePerUnit * line.Qty;
             var exactUnitPrice = line.Qty > 0 ? effectiveLineTotal / line.Qty : line.PricePerUnit;
-            var effectiveUnitPrice = invoiceDiscount > 0m && subtotal > 0m
-                ? (exactUnitPrice * (subtotal - invoiceDiscount)) / subtotal
+            var effectiveUnitPrice = hasInvoiceDiscount
+                ? (exactUnitPrice * (subtotal - billDiscountIncludingSavings)) / subtotal
                 : exactUnitPrice;
 
             var belowBeforeDiscount = effectiveLineTotal < msp * line.Qty;
-            var belowAfterDiscount = invoiceDiscount > 0m && subtotal > 0m
-                && (effectiveLineTotal * (subtotal - invoiceDiscount)) < (msp * line.Qty * subtotal);
+            var belowAfterDiscount = hasInvoiceDiscount
+                && (effectiveLineTotal * (subtotal - billDiscountIncludingSavings)) < (msp * line.Qty * subtotal);
 
             if (belowBeforeDiscount || belowAfterDiscount)
             {

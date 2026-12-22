@@ -22,8 +22,7 @@ public record ProductVariantInput(
     IReadOnlyDictionary<string, string?>? AttributeValues = null,
     bool IsDefault = false,
     decimal? WholesalePrice = null,
-    decimal? MinimumSellingPrice = null,
-    decimal? SavingsSpecialPrice = null);
+    decimal? MinimumSellingPrice = null);
 
 public record ProductDto(
     Guid Id,

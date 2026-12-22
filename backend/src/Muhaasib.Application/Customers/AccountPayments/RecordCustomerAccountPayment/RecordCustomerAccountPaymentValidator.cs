@@ -23,8 +23,9 @@ public class RecordCustomerAccountPaymentValidator : AbstractValidator<RecordCus
         RuleFor(x => x.PaymentMode)
             .NotEmpty().WithMessage("PaymentMode is required.")
             .Must(m => m is not null && PaymentMode.All.Contains(m.Trim()) &&
-                       !string.Equals(PaymentMode.Normalize(m), PaymentMode.Credit, StringComparison.OrdinalIgnoreCase))
-            .WithMessage("PaymentMode must be a valid non-Credit payment mode (Cash, UPI, DebitCard, CreditCard, Card).");
+                       !string.Equals(PaymentMode.Normalize(m), PaymentMode.Credit, StringComparison.OrdinalIgnoreCase) &&
+                       !string.Equals(PaymentMode.Normalize(m), PaymentMode.SavingsRedemption, StringComparison.OrdinalIgnoreCase))
+            .WithMessage("PaymentMode must be a valid non-Credit, non-SavingsRedemption payment mode (Cash, UPI, DebitCard, CreditCard, Card).");
 
         RuleFor(x => x.Reference)
             .MaximumLength(CustomerAccountPayment.MaxReferenceLength)

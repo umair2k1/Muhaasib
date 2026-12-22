@@ -141,10 +141,16 @@ public class RecordSavingsGiftHandler : IRequestHandler<RecordSavingsGiftCommand
 
         if (request.DeductStock)
         {
-            await _stockService.DeductStockOrClampAsync(
+            var deduction = await _stockService.DeductStockOrClampAsync(
                 branchId, request.ProductId!.Value, request.Quantity,
                 MovementType.GiftOut, "SavingsGift", gift.Id.ToString(), ct,
                 request.ProductVariantId, allowProductLevelFallback: true);
+            if (deduction.ShortageQty > 0)
+            {
+                throw new DomainValidationException(
+                    "insufficient_stock",
+                    $"Insufficient stock to deduct {request.Quantity} unit(s) for savings gift (available: {deduction.AvailableQtyBefore}).");
+            }
         }
 
         await _db.Set<CustomerSavingsGift>().AddAsync(gift, ct);

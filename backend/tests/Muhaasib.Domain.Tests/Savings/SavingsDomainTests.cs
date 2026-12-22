@@ -188,4 +188,28 @@ public class SavingsDomainTests
         item.IsSavingsSpecialPriceApplied.Should().BeTrue();
         item.SavingsSpecialPriceSnapshot.Should().Be(2500m);
     }
+
+    [Fact]
+    public void ProductAndVariant_Rehydrate_RejectNegativeOrExcessPrecisionSavingsSpecialPrice()
+    {
+        Action negProd = () => Muhaasib.Domain.Catalog.Product.Rehydrate(
+            Guid.NewGuid(), Guid.NewGuid(), "Cooker", "Cookware", 1000m, 600m, 18m, true, null, null, true, Now,
+            savingsSpecialPrice: -1m);
+        negProd.Should().Throw<DomainValidationException>().Which.Code.Should().Be("invalid_savings_special_price");
+
+        Action precProd = () => Muhaasib.Domain.Catalog.Product.Rehydrate(
+            Guid.NewGuid(), Guid.NewGuid(), "Cooker", "Cookware", 1000m, 600m, 18m, true, null, null, true, Now,
+            savingsSpecialPrice: 100.123m);
+        precProd.Should().Throw<DomainValidationException>().Which.Code.Should().Be("invalid_savings_special_price");
+
+        Action negVar = () => Muhaasib.Domain.Catalog.ProductVariant.Rehydrate(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "SKU-1", "5L", 1000m, 600m, null, true, true, Now,
+            savingsSpecialPrice: -5m);
+        negVar.Should().Throw<DomainValidationException>().Which.Code.Should().Be("invalid_savings_special_price");
+
+        Action precVar = () => Muhaasib.Domain.Catalog.ProductVariant.Rehydrate(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "SKU-1", "5L", 1000m, 600m, null, true, true, Now,
+            savingsSpecialPrice: 50.999m);
+        precVar.Should().Throw<DomainValidationException>().Which.Code.Should().Be("invalid_savings_special_price");
+    }
 }

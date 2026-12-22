@@ -263,6 +263,13 @@ public class SavingsIntegrationTests : IAsyncLifetime
         var worker = await LoginAsync("worker@sav9.test", "sav9-worker-dev");
         var owner = await LoginAsync("owner@sav9.test", "sav9-owner-dev");
 
+        // Create pre-existing udhaar of 2000 to verify voiding a savings-funded sale does NOT erase udhaar
+        var priorCreditSale = await worker.SendAsync(PostWithKey("/api/pos/checkout", new CheckoutCommand(
+            new[] { new CheckoutCartLine(_productId, 2, null, false, null) },
+            _customerAId, null, 0m, InvoiceType.TaxInvoice, Array.Empty<CheckoutPayment>(),
+            "Existing udhaar"), "red-prior-udhaar-1"));
+        priorCreditSale.StatusCode.Should().Be(HttpStatusCode.Created);
+
         var depResp = await worker.SendAsync(PostWithKey("/api/savings/deposits",
             new { customerId = _customerAId, amount = 3000m, paymentMode = "Cash" }, "red-dep-1"));
         depResp.StatusCode.Should().Be(HttpStatusCode.Created);
@@ -278,6 +285,30 @@ public class SavingsIntegrationTests : IAsyncLifetime
 
         var balAfterFail = await worker.GetFromJsonAsync<CustomerSavingsSummaryDto>($"/api/savings/customers/{_customerAId}", JsonOpts);
         balAfterFail!.Reconciliation.Balance.Should().Be(3000m);
+
+        // 100% savings-funded sale (2000 savings on 2000 sale) -> void restores savings AND preserves udhaar=2000 reconciled
+        var pureSavingsResp = await worker.SendAsync(PostWithKey("/api/pos/checkout", new CheckoutCommand(
+            new[] { new CheckoutCartLine(_productId, 2, null, false, null) },
+            _customerAId, null, 0m, InvoiceType.TaxInvoice,
+            new[] { new CheckoutPayment(PaymentMode.SavingsRedemption, 2000m) },
+            "Pure savings sale"), "red-pure-1"));
+        pureSavingsResp.StatusCode.Should().Be(HttpStatusCode.Created, await pureSavingsResp.Content.ReadAsStringAsync());
+        var pureCheckout = await pureSavingsResp.Content.ReadFromJsonAsync<CheckoutResult>(JsonOpts);
+        pureCheckout!.SavingsRedemptionAmount.Should().Be(2000m);
+
+        var voidPureResp = await owner.SendAsync(PostWithKey($"/api/sales/{pureCheckout.SaleId}/void",
+            new { reason = "Cancelled savings purchase" }, "red-void-pure-1"));
+        voidPureResp.StatusCode.Should().Be(HttpStatusCode.OK, await voidPureResp.Content.ReadAsStringAsync());
+
+        var balAfterPureVoid = await owner.GetFromJsonAsync<CustomerSavingsSummaryDto>($"/api/savings/customers/{_customerAId}", JsonOpts);
+        balAfterPureVoid!.Reconciliation.RedemptionReversals.Should().Be(2000m);
+        balAfterPureVoid.Reconciliation.Balance.Should().Be(3000m);
+        balAfterPureVoid.Reconciliation.IsReconciled.Should().BeTrue();
+
+        var udhaarAfterPureVoid = await owner.GetFromJsonAsync<CustomerBalanceSummaryDto>($"/api/customers/{_customerAId}/balance-summary", JsonOpts);
+        udhaarAfterPureVoid!.OutstandingBalance.Should().Be(2000m);
+        udhaarAfterPureVoid.NetBalance.Should().Be(2000m);
+        udhaarAfterPureVoid.IsReconciled.Should().BeTrue();
 
         // Mixed redemption (2500 savings + 1500 cash on 4000 sale)
         var saleResp = await worker.SendAsync(PostWithKey("/api/pos/checkout", new CheckoutCommand(
@@ -297,19 +328,25 @@ public class SavingsIntegrationTests : IAsyncLifetime
         checkout.SavingsRedemptionAmount.Should().Be(2500m);
 
         var balAfterSale = await worker.GetFromJsonAsync<CustomerSavingsSummaryDto>($"/api/savings/customers/{_customerAId}", JsonOpts);
-        balAfterSale!.Reconciliation.Redemptions.Should().Be(2500m);
+        balAfterSale!.Reconciliation.Redemptions.Should().Be(4500m);
+        balAfterSale.Reconciliation.RedemptionReversals.Should().Be(2000m);
         balAfterSale.Reconciliation.Balance.Should().Be(500m);
         balAfterSale.Reconciliation.IsReconciled.Should().BeTrue();
 
-        // Void sale restores redeemed savings via append-only RedemptionReversal
+        // Void mixed sale restores redeemed savings via append-only RedemptionReversal
+        // and leaves existing cash credit (1500) untouched -> net udhaar = 2000 - 1500 = 500
         var voidResp = await owner.SendAsync(PostWithKey($"/api/sales/{checkout.SaleId}/void",
             new { reason = "Customer cancelled" }, "red-void-1"));
         voidResp.StatusCode.Should().Be(HttpStatusCode.OK, await voidResp.Content.ReadAsStringAsync());
 
         var balAfterVoid = await owner.GetFromJsonAsync<CustomerSavingsSummaryDto>($"/api/savings/customers/{_customerAId}", JsonOpts);
-        balAfterVoid!.Reconciliation.RedemptionReversals.Should().Be(2500m);
+        balAfterVoid!.Reconciliation.RedemptionReversals.Should().Be(4500m);
         balAfterVoid.Reconciliation.Balance.Should().Be(3000m);
         balAfterVoid.Reconciliation.IsReconciled.Should().BeTrue();
+
+        var udhaarAfterVoid = await owner.GetFromJsonAsync<CustomerBalanceSummaryDto>($"/api/customers/{_customerAId}/balance-summary", JsonOpts);
+        udhaarAfterVoid!.OutstandingBalance.Should().Be(500m);
+        udhaarAfterVoid.NetBalance.Should().Be(500m);
     }
 
     [Fact]
@@ -669,5 +706,114 @@ public class SavingsIntegrationTests : IAsyncLifetime
         var sumB = await owner.GetFromJsonAsync<CustomerSavingsSummaryDto>($"/api/savings/customers/{_customerBId}", JsonOpts);
         sumB!.Reconciliation.Balance.Should().Be(500m);
         sumB.Reconciliation.IsReconciled.Should().BeTrue();
+
+        // Replaying the pre-restore deposit idempotency key after restore MUST replay instead of double-crediting
+        var replayDep = await owner.SendAsync(PostWithKey("/api/savings/deposits",
+            new { customerId = _customerAId, amount = 4000m, paymentMode = "Cash" }, "bk-dep-1"));
+        replayDep.StatusCode.Should().Be(HttpStatusCode.Created);
+        replayDep.Headers.Contains("Idempotent-Replayed").Should().BeTrue();
+        var sumAAfterReplay = await owner.GetFromJsonAsync<CustomerSavingsSummaryDto>($"/api/savings/customers/{_customerAId}", JsonOpts);
+        sumAAfterReplay!.Reconciliation.Balance.Should().Be(2610m);
+    }
+
+    [Fact]
+    public async Task Round1ReviewFixes_Validators_SettingsGuard_MspBenefit_OverrideFlag_LedgerOpening_And_GiftStock()
+    {
+        var owner = await LoginAsync("owner@sav9.test", "sav9-owner-dev");
+        var worker = await LoginAsync("worker@sav9.test", "sav9-worker-dev");
+
+        // 1. Unsupported paths reject SavingsRedemption
+        var creditSaleResp = await worker.SendAsync(PostWithKey("/api/pos/checkout", new CheckoutCommand(
+            new[] { new CheckoutCartLine(_productId, 1, null, false, null) },
+            _customerAId, null, 0m, InvoiceType.TaxInvoice, Array.Empty<CheckoutPayment>(),
+            "Unpaid"), "r1-sale-1"));
+        var creditSale = await creditSaleResp.Content.ReadFromJsonAsync<CheckoutResult>(JsonOpts);
+        var recPayResp = await worker.SendAsync(PostWithKey($"/api/sales/{creditSale!.SaleId}/payments",
+            new { amount = 100m, paymentMode = PaymentMode.SavingsRedemption }, "r1-rec-pay"));
+        recPayResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var accPayResp = await worker.SendAsync(PostWithKey($"/api/customers/{_customerAId}/payments",
+            new { amount = 100m, paymentMode = PaymentMode.SavingsRedemption, branchId = _shopId }, "r1-acc-pay"));
+        accPayResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // 2. Grant worker settings:manage temporarily via owner DB? Verify worker cannot PATCH savings_scheme_policy
+        var options = new DbContextOptionsBuilder<MuhaasibDbContext>().UseNpgsql(_fixture.OwnerConnectionString).Options;
+        await using (var ownerDb = new MuhaasibDbContext(options, new NullAccessScope()))
+        {
+            ownerDb.RolePermissions.Add(RolePermission.Create(_workerRoleId, PermissionCatalog.SettingsManage));
+            await ownerDb.SaveChangesAsync();
+        }
+        var workerWithSettings = await LoginAsync("worker@sav9.test", "sav9-worker-dev");
+        var patchPolicyResp = await workerWithSettings.PatchAsJsonAsync("/api/settings/savings_scheme_policy",
+            new { valueJson = """{"benefitDiscountPercent":5,"allowDiscountStacking":true}""" });
+        patchPolicyResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // 3. Keyed PUT /api/savings/settings replays cleanly
+        var putPolicyReq = new HttpRequestMessage(HttpMethod.Put, "/api/savings/settings")
+        {
+            Content = JsonContent.Create(new { benefitDiscountPercent = 5m, allowDiscountStacking = false })
+        };
+        putPolicyReq.Headers.Add("Idempotency-Key", "11111111-1111-1111-1111-111111111111");
+        (await owner.SendAsync(putPolicyReq)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var putPolicyReplay = new HttpRequestMessage(HttpMethod.Put, "/api/savings/settings")
+        {
+            Content = JsonContent.Create(new { benefitDiscountPercent = 5m, allowDiscountStacking = false })
+        };
+        putPolicyReplay.Headers.Add("Idempotency-Key", "11111111-1111-1111-1111-111111111111");
+        var replayRes = await owner.SendAsync(putPolicyReplay);
+        replayRes.StatusCode.Should().Be(HttpStatusCode.OK);
+        replayRes.Headers.Contains("Idempotent-Replayed").Should().BeTrue();
+
+        // 4. Ordinary retail item (1000, MSP 980 -> set MSP on _mspProductId=920, apply 10% savings benefit -> 900 < 920) requires below-MSP approval
+        await owner.PutAsJsonAsync("/api/savings/settings", new { benefitDiscountPercent = 10m, allowDiscountStacking = false });
+        await worker.SendAsync(PostWithKey("/api/savings/enroll", new { customerId = _customerAId }, "r1-enroll"));
+        var mspFailResp = await worker.SendAsync(PostWithKey("/api/pos/checkout", new CheckoutCommand(
+            new[] { new CheckoutCartLine(_mspProductId, 1, null, false, null) },
+            _customerAId, null, 0m, InvoiceType.TaxInvoice,
+            new[] { new CheckoutPayment(PaymentMode.Cash, 900m) },
+            "Below MSP via benefit", ApplySavingsDiscount: true), "r1-msp-fail"));
+        mspFailResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await mspFailResp.Content.ReadAsStringAsync()).Should().Contain("below_msp_approval_required");
+
+        // 5. OverridePricePerUnit = 1000 over special price 850 records IsSavingsSpecialPriceApplied = false
+        await owner.PutAsJsonAsync("/api/savings/settings", new { benefitDiscountPercent = 5m, allowDiscountStacking = false });
+        await owner.PutAsJsonAsync($"/api/savings/products/{_productId}/special-price", new { specialPrice = 850m });
+        var overrideSaleResp = await owner.SendAsync(PostWithKey("/api/pos/checkout", new CheckoutCommand(
+            new[] { new CheckoutCartLine(_productId, 1, null, false, OverridePricePerUnit: 1000m) },
+            _customerAId, null, 0m, InvoiceType.TaxInvoice,
+            new[] { new CheckoutPayment(PaymentMode.Cash, 1000m) },
+            "Explicit override"), "r1-override-1"));
+        overrideSaleResp.StatusCode.Should().Be(HttpStatusCode.Created, await overrideSaleResp.Content.ReadAsStringAsync());
+        var overrideCheckout = await overrideSaleResp.Content.ReadFromJsonAsync<CheckoutResult>(JsonOpts);
+        var overrideDetail = await owner.GetFromJsonAsync<SaleDetailDto>($"/api/sales/{overrideCheckout!.SaleId}", JsonOpts);
+        overrideDetail!.Items[0].IsSavingsSpecialPriceApplied.Should().BeFalse();
+        overrideDetail.Items[0].SavingsSpecialPriceSnapshot.Should().BeNull();
+
+        // 6. FromDate ledger filter preserves opening balance in RunningBalance
+        await owner.SendAsync(PostWithKey("/api/savings/deposits",
+            new { customerId = _customerAId, amount = 100m, paymentMode = "Cash", entryDate = new DateOnly(2026, 12, 1) }, "r1-led-1"));
+        await owner.SendAsync(PostWithKey("/api/savings/withdrawals",
+            new { customerId = _customerAId, amount = 20m, paymentMode = "Cash", entryDate = new DateOnly(2026, 12, 10) }, "r1-led-2"));
+        var filteredLedger = await owner.GetFromJsonAsync<IReadOnlyList<CustomerSavingsLedgerEntryDto>>(
+            $"/api/savings/customers/{_customerAId}/ledger?fromDate=2026-12-05", JsonOpts);
+        filteredLedger.Should().HaveCount(1);
+        filteredLedger![0].RunningBalance.Should().Be(80m);
+
+        // 7. Gift with DeductStock=true and qty > stock fails cleanly and does not save the gift
+        var shortGiftResp = await owner.SendAsync(PostWithKey("/api/savings/gifts", new
+        {
+            customerId = _customerAId,
+            giftType = "SpecialOccasion",
+            occasionName = "New Year",
+            itemDescription = "Pressure Cooker",
+            productId = _productId,
+            quantity = 999,
+            estimatedValue = 1000m,
+            deductStock = true
+        }, "r1-gift-short"));
+        shortGiftResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await shortGiftResp.Content.ReadAsStringAsync()).Should().Contain("insufficient_stock");
+        var gifts = await owner.GetFromJsonAsync<IReadOnlyList<SavingsGiftDto>>($"/api/savings/gifts?customerId={_customerAId}", JsonOpts);
+        gifts.Should().BeEmpty();
     }
 }

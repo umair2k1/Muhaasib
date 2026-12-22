@@ -97,12 +97,7 @@ public class ProductVariant
 
     public void SetSavingsSpecialPrice(decimal? specialPrice)
     {
-        if (specialPrice is < 0)
-            throw new DomainValidationException("invalid_savings_special_price", "Savings special price cannot be negative.");
-        if (specialPrice.HasValue && decimal.Round(specialPrice.Value, 2) != specialPrice.Value)
-            throw new DomainValidationException("invalid_savings_special_price", "Savings special price cannot have more than 2 decimal places.");
-
-        SavingsSpecialPrice = specialPrice;
+        SavingsSpecialPrice = Product.ValidateAndReturnSavingsSpecialPrice(specialPrice);
     }
 
     public void SetAttributeValues(IReadOnlyDictionary<string, string>? attributeValues)
@@ -176,8 +171,7 @@ public class ProductVariant
             throw new DomainValidationException("invalid_wholesale_price", "Wholesale price cannot be negative.");
         if (minimumSellingPrice is < 0)
             throw new DomainValidationException("invalid_minimum_selling_price", "Minimum selling price cannot be negative.");
-        if (savingsSpecialPrice is < 0)
-            throw new DomainValidationException("invalid_savings_special_price", "Savings special price cannot be negative.");
+        var validatedSpecialPrice = Product.ValidateAndReturnSavingsSpecialPrice(savingsSpecialPrice);
         if (purchasePrice < 0)
             throw new DomainValidationException("invalid_purchase_price", "Purchase price cannot be negative.");
 
@@ -191,7 +185,7 @@ public class ProductVariant
             SellPrice = sellPrice,
             WholesalePrice = wholesalePrice,
             MinimumSellingPrice = minimumSellingPrice,
-            SavingsSpecialPrice = savingsSpecialPrice,
+            SavingsSpecialPrice = validatedSpecialPrice,
             PurchasePrice = purchasePrice,
             AttributeValues = CloneAttributes(attributeValues),
             IsDefault = isDefault,

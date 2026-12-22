@@ -434,12 +434,49 @@ internal static class SavingsHelper
             account.RowVersion);
     }
 
+    public static SavingsSchemePolicyDto ParseAndValidatePolicyJson(string valueJson)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(valueJson);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                throw new DomainValidationException("invalid_savings_policy", "Savings scheme policy must be a JSON object.");
+
+            var pct = SavingsLimits.DefaultBenefitDiscountPercent;
+            if (TryGetPropertyIgnoreCase(root, "benefitDiscountPercent", out var pctEl))
+            {
+                if (!pctEl.TryGetDecimal(out var parsedPct) || parsedPct < 0m || parsedPct > 100m || decimal.Round(parsedPct, 2) != parsedPct)
+                    throw new DomainValidationException("invalid_savings_policy", "benefitDiscountPercent must be between 0 and 100 with at most 2 decimal places.");
+                pct = Money.Round2(parsedPct);
+            }
+
+            var allowStacking = SavingsLimits.DefaultAllowDiscountStacking;
+            if (TryGetPropertyIgnoreCase(root, "allowDiscountStacking", out var stackEl))
+            {
+                if (stackEl.ValueKind != JsonValueKind.True && stackEl.ValueKind != JsonValueKind.False)
+                    throw new DomainValidationException("invalid_savings_policy", "allowDiscountStacking must be a boolean.");
+                allowStacking = stackEl.GetBoolean();
+            }
+
+            return new SavingsSchemePolicyDto(pct, allowStacking);
+        }
+        catch (JsonException)
+        {
+            throw new DomainValidationException("invalid_savings_policy", "Savings scheme policy JSON is malformed.");
+        }
+    }
+
+    public static string SerializePolicy(SavingsSchemePolicyDto policy) =>
+        JsonSerializer.Serialize(policy, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+
     public static async Task<IReadOnlyList<CustomerSavingsLedgerEntryDto>> MapLedgerDtosAsync(
         IAppDbContext db,
         Guid tenantId,
         IReadOnlyList<CustomerSavingsLedgerEntry> entries,
         bool includeRunningBalance,
-        CancellationToken ct)
+        CancellationToken ct,
+        decimal openingBalance = 0m)
     {
         if (entries.Count == 0)
             return Array.Empty<CustomerSavingsLedgerEntryDto>();
@@ -467,7 +504,7 @@ internal static class SavingsHelper
                 .Where(c => c.TenantId == tenantId && counterpartyIds.Contains(c.Id))
                 .ToDictionaryAsync(c => c.Id, c => c.Name, ct);
 
-        decimal running = 0m;
+        decimal running = openingBalance;
         var result = new List<CustomerSavingsLedgerEntryDto>(entries.Count);
         foreach (var e in entries)
         {

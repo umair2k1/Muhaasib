@@ -8015,6 +8015,18 @@
           "Savings"
         ],
         "operationId": "Savings_UpdateSettings",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
         "requestBody": {
           "x-name": "body",
           "content": {
@@ -8057,6 +8069,16 @@
               "format": "guid"
             },
             "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 3
           }
         ],
         "requestBody": {
@@ -15701,11 +15723,6 @@
             "nullable": true
           },
           "minimumSellingPrice": {
-            "type": "number",
-            "format": "decimal",
-            "nullable": true
-          },
-          "savingsSpecialPrice": {
             "type": "number",
             "format": "decimal",
             "nullable": true

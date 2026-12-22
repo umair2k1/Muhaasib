@@ -104,7 +104,7 @@ public class SettleSavingsAgainstUdhaarHandler : IRequestHandler<SettleSavingsAg
         }
 
         var udhaarBefore = await SavingsHelper.GetCustomerUdhaarBalanceAsync(
-            _db, _scope.TenantId, request.CustomerId, request.BranchId, ct);
+            _db, _scope.TenantId, request.CustomerId, branchId, ct);
         if (udhaarBefore <= 0m)
         {
             throw new DomainValidationException(
