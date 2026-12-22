@@ -31,7 +31,32 @@ public static class OpeningBalanceXlsxCodec
         IReadOnlyList<string> Headers,
         IReadOnlyList<IReadOnlyList<string>> Rows);
 
+    public sealed record CellSpec(string? Text, decimal? Number, long? Integer, bool IsNumeric)
+    {
+        public static CellSpec FromText(string? value) => new(value ?? string.Empty, null, null, false);
+        public static CellSpec FromDecimal(decimal value) => new(null, value, null, true);
+        public static CellSpec FromInt(long value) => new(null, null, value, true);
+    }
+
+    public sealed record TypedSheetSpec(
+        string Name,
+        IReadOnlyList<string> Headers,
+        IReadOnlyList<IReadOnlyList<CellSpec>> Rows);
+
     public static byte[] WriteWorkbook(IReadOnlyList<SheetSpec> sheets)
+    {
+        if (sheets is null || sheets.Count == 0)
+            throw new DomainValidationException("invalid_opening_balance_file", "Workbook must contain at least one sheet.");
+
+        var typed = sheets.Select(s => new TypedSheetSpec(
+            s.Name,
+            s.Headers,
+            s.Rows.Select(r => (IReadOnlyList<CellSpec>)r.Select(CellSpec.FromText).ToList()).ToList())).ToList();
+
+        return WriteWorkbookTyped(typed);
+    }
+
+    public static byte[] WriteWorkbookTyped(IReadOnlyList<TypedSheetSpec> sheets)
     {
         if (sheets is null || sheets.Count == 0)
             throw new DomainValidationException("invalid_opening_balance_file", "Workbook must contain at least one sheet.");
@@ -480,7 +505,7 @@ public static class OpeningBalanceXlsxCodec
         return new XDocument(new XDeclaration("1.0", "UTF-8", "yes"), rels);
     }
 
-    private static XDocument BuildSheetXml(SheetSpec spec)
+    private static XDocument BuildSheetXml(TypedSheetSpec spec)
     {
         var sheetData = new XElement(MainNs + "sheetData");
 
@@ -498,9 +523,21 @@ public static class OpeningBalanceXlsxCodec
             var values = spec.Rows[r];
             for (var c = 0; c < spec.Headers.Count; c++)
             {
-                var raw = c < values.Count ? values[c] ?? string.Empty : string.Empty;
-                if (raw.Length == 0) continue;
-                rowEl.Add(CreateInlineStringCell(c, rowNumber, OpeningBalanceCsvCodec.NeutralizeFormulaInjection(raw)));
+                if (c >= values.Count) continue;
+                var cell = values[c];
+                if (cell.IsNumeric)
+                {
+                    var numericText = cell.Integer.HasValue
+                        ? cell.Integer.Value.ToString(CultureInfo.InvariantCulture)
+                        : (cell.Number ?? 0m).ToString("0.00", CultureInfo.InvariantCulture);
+                    rowEl.Add(CreateNumericCell(c, rowNumber, numericText));
+                }
+                else
+                {
+                    var raw = cell.Text ?? string.Empty;
+                    if (raw.Length == 0) continue;
+                    rowEl.Add(CreateInlineStringCell(c, rowNumber, OpeningBalanceCsvCodec.NeutralizeFormulaInjection(raw)));
+                }
             }
             sheetData.Add(rowEl);
         }
@@ -508,6 +545,14 @@ public static class OpeningBalanceXlsxCodec
         return new XDocument(
             new XDeclaration("1.0", "UTF-8", "yes"),
             new XElement(MainNs + "worksheet", sheetData));
+    }
+
+    private static XElement CreateNumericCell(int zeroBasedCol, int oneBasedRow, string invariantNumber)
+    {
+        var cellRef = $"{ColumnLetters(zeroBasedCol)}{oneBasedRow}";
+        return new XElement(MainNs + "c",
+            new XAttribute("r", cellRef),
+            new XElement(MainNs + "v", invariantNumber));
     }
 
     private static XElement CreateInlineStringCell(int zeroBasedCol, int oneBasedRow, string text)

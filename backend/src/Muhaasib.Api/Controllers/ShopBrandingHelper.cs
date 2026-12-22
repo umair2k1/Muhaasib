@@ -18,6 +18,27 @@ public record ResolvedShopBranding(
 
 public static class ShopBrandingHelper
 {
+    /// <summary>
+    /// Selects the first requested branch ID that the caller is authorized to access,
+    /// returning <c>null</c> (tenant-level branding) when none are authorized or omitted.
+    /// </summary>
+    public static Guid? ResolveAuthorizedBranchId(Guid[]? requestedBranchIds, IAccessScope scope)
+    {
+        if (requestedBranchIds is null || requestedBranchIds.Length == 0)
+            return null;
+
+        if (scope.AllBranches)
+            return requestedBranchIds.FirstOrDefault(id => id != Guid.Empty) is var id && id != Guid.Empty ? id : null;
+
+        foreach (var branchId in requestedBranchIds)
+        {
+            if (branchId != Guid.Empty && scope.BranchIds.Contains(branchId))
+                return branchId;
+        }
+
+        return null;
+    }
+
     public static async Task<ResolvedShopBranding> ResolveAsync(
         Guid? branchId,
         IAppDbContext db,

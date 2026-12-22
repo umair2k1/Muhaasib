@@ -4153,6 +4153,154 @@
         }
       }
     },
+    "/api/exports/monthly-sales": {
+      "get": {
+        "tags": [
+          "Exports"
+        ],
+        "operationId": "Exports_ExportMonthlySales",
+        "parameters": [
+          {
+            "name": "year",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "branchIds",
+            "in": "query",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "nullable": true,
+              "items": {
+                "type": "string",
+                "format": "guid"
+              }
+            },
+            "x-position": 3
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 4
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/exports/business-ledger": {
+      "get": {
+        "tags": [
+          "Exports"
+        ],
+        "operationId": "Exports_ExportBusinessLedger",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "branchIds",
+            "in": "query",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "nullable": true,
+              "items": {
+                "type": "string",
+                "format": "guid"
+              }
+            },
+            "x-position": 3
+          },
+          {
+            "name": "classifications",
+            "in": "query",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "nullable": true,
+              "items": {
+                "type": "string"
+              }
+            },
+            "x-position": 4
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 5
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/imports/supplier-invoice": {
       "post": {
         "tags": [
@@ -8063,6 +8211,314 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DayEndClosingReportDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reports/monthly-sales": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "operationId": "Reports_GetMonthlySales",
+        "parameters": [
+          {
+            "name": "year",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "branchIds",
+            "in": "query",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "nullable": true,
+              "items": {
+                "type": "string",
+                "format": "guid"
+              }
+            },
+            "x-position": 3
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthlySalesReportDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reports/monthly-sales.pdf": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "operationId": "Reports_GetMonthlySalesPdf",
+        "parameters": [
+          {
+            "name": "year",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "branchIds",
+            "in": "query",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "nullable": true,
+              "items": {
+                "type": "string",
+                "format": "guid"
+              }
+            },
+            "x-position": 3
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reports/business-ledger": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "operationId": "Reports_GetBusinessLedger",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "branchIds",
+            "in": "query",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "nullable": true,
+              "items": {
+                "type": "string",
+                "format": "guid"
+              }
+            },
+            "x-position": 3
+          },
+          {
+            "name": "classifications",
+            "in": "query",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "nullable": true,
+              "items": {
+                "type": "string"
+              }
+            },
+            "x-position": 4
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompleteBusinessLedgerDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reports/business-ledger.pdf": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "operationId": "Reports_GetBusinessLedgerPdf",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "branchIds",
+            "in": "query",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "nullable": true,
+              "items": {
+                "type": "string",
+                "format": "guid"
+              }
+            },
+            "x-position": 3
+          },
+          {
+            "name": "classifications",
+            "in": "query",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "nullable": true,
+              "items": {
+                "type": "string"
+              }
+            },
+            "x-position": 4
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reports/customer-outstanding": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "operationId": "Reports_GetCustomerOutstanding",
+        "parameters": [
+          {
+            "name": "branchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "includeZeroBalance",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "x-position": 2
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 3
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerOutstandingReportDto"
                 }
               }
             }
@@ -19759,6 +20215,578 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "MonthlySalesReportDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "year": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "month": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "periodStart": {
+            "type": "string",
+            "format": "date"
+          },
+          "periodEnd": {
+            "type": "string",
+            "format": "date"
+          },
+          "sales": {
+            "$ref": "#/components/schemas/SalesSummaryDto"
+          },
+          "payments": {
+            "$ref": "#/components/schemas/PaymentBreakdownDto"
+          },
+          "collectedAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "outstandingAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "savingsDepositsCollected": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "byBranch": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonthlyBranchSalesDto"
+            }
+          },
+          "byCategory": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategorySalesDto"
+            }
+          },
+          "byProduct": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonthlyProductSalesDto"
+            }
+          },
+          "dailyBreakdown": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DailySalesTotalDto"
+            }
+          }
+        }
+      },
+      "SalesSummaryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "revenue": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "buyingCost": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "profit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "gstCollected": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "invoiceCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "itemsSold": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PaymentBreakdownDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cash": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "upi": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "other": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "total": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "debitCard": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "creditCard": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "MonthlyBranchSalesDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchName": {
+            "type": "string"
+          },
+          "sales": {
+            "$ref": "#/components/schemas/SalesSummaryDto"
+          },
+          "payments": {
+            "$ref": "#/components/schemas/PaymentBreakdownDto"
+          },
+          "collectedAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "outstandingAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "savingsDepositsCollected": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "CategorySalesDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "revenue": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "itemsSold": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "MonthlyProductSalesDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "itemName": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "qtySold": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "revenue": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "cost": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "profit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "gstCollected": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "DailySalesTotalDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "sales": {
+            "$ref": "#/components/schemas/SalesSummaryDto"
+          },
+          "payments": {
+            "$ref": "#/components/schemas/PaymentBreakdownDto"
+          },
+          "collectedAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "outstandingAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "savingsDepositsCollected": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "CompleteBusinessLedgerDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BusinessLedgerEntryDto"
+            }
+          },
+          "byClassification": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BusinessLedgerClassificationSummaryDto"
+            }
+          },
+          "reconciliation": {
+            "$ref": "#/components/schemas/BusinessLedgerReconciliationDto"
+          }
+        }
+      },
+      "BusinessLedgerEntryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "entryDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "classification": {
+            "type": "string"
+          },
+          "classificationLabel": {
+            "type": "string"
+          },
+          "entryType": {
+            "type": "string"
+          },
+          "sourceModule": {
+            "type": "string"
+          },
+          "referenceId": {
+            "type": "string"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "branchName": {
+            "type": "string",
+            "nullable": true
+          },
+          "description": {
+            "type": "string"
+          },
+          "debit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "credit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "paymentMode": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "BusinessLedgerClassificationSummaryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "classification": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "entryCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalDebit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalCredit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "netAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "affectsRevenue": {
+            "type": "boolean"
+          },
+          "isSelfBalancing": {
+            "type": "boolean"
+          }
+        }
+      },
+      "BusinessLedgerReconciliationDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "totalEntries": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "grandTotalDebit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "grandTotalCredit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "netMovement": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "isClassificationTotalsReconciled": {
+            "type": "boolean"
+          },
+          "internalTransferDebit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "internalTransferCredit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "isInternalTransfersBalanced": {
+            "type": "boolean"
+          },
+          "savingsTransferDebit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "savingsTransferCredit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "isSavingsTransfersBalanced": {
+            "type": "boolean"
+          },
+          "openingBalanceDebit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "openingBalanceCredit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "isOpeningBalancesBalanced": {
+            "type": "boolean"
+          },
+          "isBalanced": {
+            "type": "boolean"
+          },
+          "grossSalesRevenue": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "salesReversals": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "netSalesRevenue": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "customerPaymentsTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "savingsDepositsTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "employeeAdvancesDisbursed": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "employeeAdvancesRepaid": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "liabilityPaymentsTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "internalTransfersTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "expensesTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "purchasesTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "supplierPaymentsTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "supplierReturnsTotal": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "CustomerOutstandingReportDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "totalCustomers": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "customersWithOutstanding": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "overLimitCustomers": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalOutstandingBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalUnpaidBillsBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalUnallocatedPayments": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalSavingsSettled": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "customers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerOutstandingRowDto"
+            }
+          }
+        }
+      },
+      "CustomerOutstandingRowDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "customerId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "customerName": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "totalDebits": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalCredits": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "netBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "outstandingBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "unpaidBillsBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "unallocatedPayments": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "savingsSettledAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "creditLimit": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "availableCredit": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "isOverLimit": {
+            "type": "boolean"
+          },
+          "isReconciled": {
+            "type": "boolean"
           }
         }
       },

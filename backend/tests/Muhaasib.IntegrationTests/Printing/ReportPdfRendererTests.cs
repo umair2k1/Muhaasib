@@ -2,8 +2,10 @@ using System.Text;
 using FluentAssertions;
 using QuestPDF.Infrastructure;
 using SixLabors.ImageSharp;
+using Muhaasib.Application.Reporting.BusinessLedger;
 using Muhaasib.Application.Reporting.DailySales;
 using Muhaasib.Application.Reporting.InventoryExport;
+using Muhaasib.Application.Reporting.MonthlySales;
 using Muhaasib.Infrastructure.Printing;
 
 namespace Muhaasib.IntegrationTests.Printing;
@@ -115,6 +117,66 @@ public class ReportPdfRendererTests
         inventoryBytes.Should().NotBeNull();
         inventoryBytes.Length.Should().BeGreaterThan(100);
         Encoding.ASCII.GetString(inventoryBytes[..4]).Should().Be("%PDF");
+    }
+
+    [Fact]
+    public void RenderMonthlySales_AndBusinessLedger_PopulatedAndEmpty_ProduceValidPdf()
+    {
+        var renderer = new ReportPdfRenderer();
+
+        var monthly = new MonthlySalesReportDto(
+            2026, 12, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31),
+            new SalesSummaryDto(150000m, 110000m, 40000m, 22881.36m, 3, 4),
+            new PaymentBreakdownDto(50000m, 60000m, 0m, 110000m, 0m, 0m),
+            110000m, 40000m, 5000m,
+            new[]
+            {
+                new MonthlyBranchSalesDto(
+                    Guid.NewGuid(), "Main Shop",
+                    new SalesSummaryDto(150000m, 110000m, 40000m, 22881.36m, 3, 4),
+                    new PaymentBreakdownDto(50000m, 60000m, 0m, 110000m, 0m, 0m),
+                    110000m, 40000m, 5000m)
+            },
+            new[] { new CategorySalesDto("Pressure Cooker", 150000m, 4) },
+            new[] { new MonthlyProductSalesDto(Guid.NewGuid(), "Prestige 5L", "Pressure Cooker", 4, 150000m, 110000m, 40000m, 22881.36m) },
+            Array.Empty<DailySalesTotalDto>());
+
+        var monthlyBytes = renderer.RenderMonthlySales(monthly, "Apex Kitchen");
+        Encoding.ASCII.GetString(monthlyBytes[..4]).Should().Be("%PDF");
+
+        var emptyLedger = new CompleteBusinessLedgerDto(
+            new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31),
+            Array.Empty<BusinessLedgerEntryDto>(),
+            Array.Empty<BusinessLedgerClassificationSummaryDto>(),
+            new BusinessLedgerReconciliationDto(
+                0, 0m, 0m, 0m, true, 0m, 0m, true, 0m, 0m, true, 0m, 0m, true, true,
+                0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m));
+
+        var emptyLedgerBytes = renderer.RenderBusinessLedger(emptyLedger, "Apex Kitchen");
+        Encoding.ASCII.GetString(emptyLedgerBytes[..4]).Should().Be("%PDF");
+
+        var ledger = emptyLedger with
+        {
+            Entries = new[]
+            {
+                new BusinessLedgerEntryDto(
+                    new DateOnly(2026, 12, 1), DateTimeOffset.UtcNow,
+                    BusinessLedgerClassification.SalesRevenue, "Sales Revenue", "TaxInvoice (Active)",
+                    "Sales", "INV-1", Guid.NewGuid(), "Main Shop", "Invoice INV-1", 0m, 1000m, "Cash")
+            },
+            ByClassification = new[]
+            {
+                new BusinessLedgerClassificationSummaryDto(
+                    BusinessLedgerClassification.SalesRevenue, "Sales Revenue", 1, 0m, 1000m, -1000m, true, false)
+            },
+            Reconciliation = emptyLedger.Reconciliation with
+            {
+                TotalEntries = 1, GrandTotalCredit = 1000m, NetMovement = -1000m, GrossSalesRevenue = 1000m, NetSalesRevenue = 1000m
+            }
+        };
+
+        var ledgerBytes = renderer.RenderBusinessLedger(ledger, "Apex Kitchen");
+        Encoding.ASCII.GetString(ledgerBytes[..4]).Should().Be("%PDF");
     }
 
     [Fact]

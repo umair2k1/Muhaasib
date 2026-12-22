@@ -2,8 +2,10 @@ using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Reporting.BusinessLedger;
 using Muhaasib.Application.Reporting.DailySales;
 using Muhaasib.Application.Reporting.InventoryExport;
+using Muhaasib.Application.Reporting.MonthlySales;
 using Muhaasib.Infrastructure.Time;
 
 namespace Muhaasib.Infrastructure.Printing;
@@ -477,6 +479,331 @@ public class ReportPdfRenderer
                 page.Footer().AlignCenter().Row(fRow =>
                 {
                     fRow.RelativeItem().AlignLeft().Text("Muhaasib Master Inventory Catalog Export").FontSize(7).FontColor("#94a3b8");
+                    fRow.RelativeItem().AlignRight().Text(x =>
+                    {
+                        x.Span("Page ").FontSize(7).FontColor("#94a3b8");
+                        x.CurrentPageNumber().FontSize(7).FontColor("#94a3b8");
+                        x.Span(" of ").FontSize(7).FontColor("#94a3b8");
+                        x.TotalPages().FontSize(7).FontColor("#94a3b8");
+                    });
+                });
+            });
+        });
+
+        return document.GeneratePdf();
+    }
+
+    public byte[] RenderMonthlySales(MonthlySalesReportDto dto, string? shopName = null)
+        => RenderMonthlySales(dto, new ShopBranding(string.IsNullOrWhiteSpace(shopName) ? "Muhaasib" : shopName));
+
+    public byte[] RenderMonthlySales(MonthlySalesReportDto dto, ShopBranding? branding)
+    {
+        var shopName = !string.IsNullOrWhiteSpace(branding?.ShopName) ? branding.ShopName : "Muhaasib";
+
+        var document = Document.Create(container =>
+        {
+            container.Page(page =>
+            {
+                page.Size(PageSizes.A4);
+                page.Margin(24);
+                page.DefaultTextStyle(x => x.FontSize(8).FontColor("#0f172a"));
+
+                page.Header().Column(header =>
+                {
+                    header.Item().Row(row =>
+                    {
+                        row.RelativeItem().Column(col =>
+                        {
+                            col.Item().Text(shopName).FontSize(16).Bold().FontColor("#0f172a");
+                            if (!string.IsNullOrWhiteSpace(branding?.Address)) col.Item().Text(branding.Address).FontSize(8).FontColor("#475569");
+                            if (!string.IsNullOrWhiteSpace(branding?.Gstin)) col.Item().Text($"GSTIN: {branding.Gstin}").FontSize(8).Bold();
+                        });
+                        row.AutoItem().AlignRight().Column(meta =>
+                        {
+                            meta.Item().AlignRight().Text("MONTHLY SALES REPORT").FontSize(13).Bold();
+                            meta.Item().AlignRight().Text($"{dto.PeriodStart:dd-MMM-yyyy} to {dto.PeriodEnd:dd-MMM-yyyy}").FontSize(9.5f).Bold().FontColor("#2563eb");
+                            meta.Item().AlignRight().Text($"Generated: {GeneratedLocalNow:dd-MMM-yyyy HH:mm} IST").FontSize(7.5f).FontColor("#64748b");
+                        });
+                    });
+                    header.Item().PaddingTop(6).PaddingBottom(8).LineHorizontal(1.5f).LineColor("#0f172a");
+                });
+
+                page.Content().Column(col =>
+                {
+                    col.Item().Row(grid =>
+                    {
+                        grid.RelativeItem().Border(1).BorderColor("#cbd5e1").Background("#f8fafc").Padding(6).Column(box =>
+                        {
+                            box.Item().Text("SALES SUMMARY").FontSize(7.5f).Bold();
+                            box.Item().Row(r => { r.RelativeItem().Text("Revenue:"); r.AutoItem().Text($"₹{dto.Sales.Revenue:N2}").Bold().FontColor("#2563eb"); });
+                            box.Item().Row(r => { r.RelativeItem().Text("COGS:"); r.AutoItem().Text($"₹{dto.Sales.BuyingCost:N2}").Bold(); });
+                            box.Item().Row(r => { r.RelativeItem().Text("Gross Profit:"); r.AutoItem().Text($"₹{dto.Sales.Profit:N2}").Bold().FontColor("#047857"); });
+                            box.Item().Row(r => { r.RelativeItem().Text("GST Collected:"); r.AutoItem().Text($"₹{dto.Sales.GstCollected:N2}").Bold(); });
+                            box.Item().Row(r => { r.RelativeItem().Text("Invoices / Items:"); r.AutoItem().Text($"{dto.Sales.InvoiceCount} / {dto.Sales.ItemsSold}"); });
+                        });
+                        grid.ConstantItem(8);
+                        grid.RelativeItem().Border(1).BorderColor("#cbd5e1").Background("#f8fafc").Padding(6).Column(box =>
+                        {
+                            box.Item().Text("PAYMENTS & SEPARATE LIABILITIES").FontSize(7.5f).Bold();
+                            box.Item().Row(r => { r.RelativeItem().Text("Cash:"); r.AutoItem().Text($"₹{dto.Payments.Cash:N2}").Bold(); });
+                            box.Item().Row(r => { r.RelativeItem().Text("UPI:"); r.AutoItem().Text($"₹{dto.Payments.Upi:N2}").Bold(); });
+                            box.Item().Row(r => { r.RelativeItem().Text("Debit / Credit Card:"); r.AutoItem().Text($"₹{(dto.Payments.DebitCard + dto.Payments.CreditCard):N2}").Bold(); });
+                            box.Item().Row(r => { r.RelativeItem().Text("Total Collected:"); r.AutoItem().Text($"₹{dto.CollectedAmount:N2}").Bold(); });
+                            box.Item().Row(r => { r.RelativeItem().Text("Outstanding:"); r.AutoItem().Text($"₹{dto.OutstandingAmount:N2}").Bold().FontColor(dto.OutstandingAmount > 0 ? "#dc2626" : "#0f172a"); });
+                            box.Item().Row(r => { r.RelativeItem().Text("Savings Deposits (Liability):"); r.AutoItem().Text($"₹{dto.SavingsDepositsCollected:N2}").Bold().FontColor("#7c3aed"); });
+                        });
+                    });
+
+                    col.Item().PaddingTop(10).Text("BY SHOP / BRANCH").FontSize(9).Bold();
+                    col.Item().PaddingTop(2).Table(t =>
+                    {
+                        t.ColumnsDefinition(c =>
+                        {
+                            c.RelativeColumn(2.5f);
+                            c.ConstantColumn(70);
+                            c.ConstantColumn(70);
+                            c.ConstantColumn(60);
+                            c.ConstantColumn(45);
+                            c.ConstantColumn(70);
+                            c.ConstantColumn(70);
+                        });
+                        t.Header(h =>
+                        {
+                            static IContainer H(IContainer c) => c.Background("#f1f5f9").BorderBottom(1).BorderColor("#64748b").Padding(3);
+                            h.Cell().Element(H).Text("Branch").Bold();
+                            h.Cell().Element(H).AlignRight().Text("Revenue").Bold();
+                            h.Cell().Element(H).AlignRight().Text("Profit").Bold();
+                            h.Cell().Element(H).AlignRight().Text("GST").Bold();
+                            h.Cell().Element(H).AlignCenter().Text("Inv.").Bold();
+                            h.Cell().Element(H).AlignRight().Text("Collected").Bold();
+                            h.Cell().Element(H).AlignRight().Text("Savings").Bold();
+                        });
+                        foreach (var b in dto.ByBranch)
+                        {
+                            static IContainer R(IContainer c) => c.BorderBottom(0.5f).BorderColor("#e2e8f0").Padding(3);
+                            t.Cell().Element(R).Text(b.BranchName).Bold();
+                            t.Cell().Element(R).AlignRight().Text($"₹{b.Sales.Revenue:N2}");
+                            t.Cell().Element(R).AlignRight().Text($"₹{b.Sales.Profit:N2}");
+                            t.Cell().Element(R).AlignRight().Text($"₹{b.Sales.GstCollected:N2}");
+                            t.Cell().Element(R).AlignCenter().Text(b.Sales.InvoiceCount.ToString());
+                            t.Cell().Element(R).AlignRight().Text($"₹{b.CollectedAmount:N2}");
+                            t.Cell().Element(R).AlignRight().Text($"₹{b.SavingsDepositsCollected:N2}");
+                        }
+                    });
+
+                    col.Item().PaddingTop(10).Text("BY CATEGORY").FontSize(9).Bold();
+                    col.Item().PaddingTop(2).Table(t =>
+                    {
+                        t.ColumnsDefinition(c => { c.RelativeColumn(3); c.ConstantColumn(60); c.ConstantColumn(90); });
+                        t.Header(h =>
+                        {
+                            static IContainer H(IContainer c) => c.Background("#f1f5f9").BorderBottom(1).BorderColor("#64748b").Padding(3);
+                            h.Cell().Element(H).Text("Category").Bold();
+                            h.Cell().Element(H).AlignCenter().Text("Qty").Bold();
+                            h.Cell().Element(H).AlignRight().Text("Revenue").Bold();
+                        });
+                        foreach (var cRow in dto.ByCategory)
+                        {
+                            static IContainer R(IContainer c) => c.BorderBottom(0.5f).BorderColor("#e2e8f0").Padding(3);
+                            t.Cell().Element(R).Text(cRow.Category);
+                            t.Cell().Element(R).AlignCenter().Text(cRow.ItemsSold.ToString());
+                            t.Cell().Element(R).AlignRight().Text($"₹{cRow.Revenue:N2}");
+                        }
+                    });
+
+                    if (dto.ByProduct.Count > 0)
+                    {
+                        col.Item().PaddingTop(10).Text($"BY PRODUCT ({dto.ByProduct.Count} items)").FontSize(9).Bold();
+                        col.Item().PaddingTop(2).Table(t =>
+                        {
+                            t.ColumnsDefinition(c =>
+                            {
+                                c.RelativeColumn(3);
+                                c.RelativeColumn(1.5f);
+                                c.ConstantColumn(40);
+                                c.ConstantColumn(70);
+                                c.ConstantColumn(70);
+                                c.ConstantColumn(60);
+                            });
+                            t.Header(h =>
+                            {
+                                static IContainer H(IContainer c) => c.Background("#f1f5f9").BorderBottom(1).BorderColor("#64748b").Padding(3);
+                                h.Cell().Element(H).Text("Product").Bold();
+                                h.Cell().Element(H).Text("Category").Bold();
+                                h.Cell().Element(H).AlignCenter().Text("Qty").Bold();
+                                h.Cell().Element(H).AlignRight().Text("Revenue").Bold();
+                                h.Cell().Element(H).AlignRight().Text("Profit").Bold();
+                                h.Cell().Element(H).AlignRight().Text("GST").Bold();
+                            });
+                            foreach (var p in dto.ByProduct)
+                            {
+                                static IContainer R(IContainer c) => c.BorderBottom(0.5f).BorderColor("#e2e8f0").Padding(3);
+                                t.Cell().Element(R).Text(p.ItemName);
+                                t.Cell().Element(R).Text(p.Category);
+                                t.Cell().Element(R).AlignCenter().Text(p.QtySold.ToString());
+                                t.Cell().Element(R).AlignRight().Text($"₹{p.Revenue:N2}");
+                                t.Cell().Element(R).AlignRight().Text($"₹{p.Profit:N2}");
+                                t.Cell().Element(R).AlignRight().Text($"₹{p.GstCollected:N2}");
+                            }
+                        });
+                    }
+                });
+
+                page.Footer().Row(fRow =>
+                {
+                    fRow.RelativeItem().Text("Muhaasib Monthly Sales Reconciliation Report").FontSize(7).FontColor("#94a3b8");
+                    fRow.RelativeItem().AlignRight().Text(x =>
+                    {
+                        x.Span("Page ").FontSize(7).FontColor("#94a3b8");
+                        x.CurrentPageNumber().FontSize(7).FontColor("#94a3b8");
+                        x.Span(" of ").FontSize(7).FontColor("#94a3b8");
+                        x.TotalPages().FontSize(7).FontColor("#94a3b8");
+                    });
+                });
+            });
+        });
+
+        return document.GeneratePdf();
+    }
+
+    public byte[] RenderBusinessLedger(CompleteBusinessLedgerDto dto, string? shopName = null)
+        => RenderBusinessLedger(dto, new ShopBranding(string.IsNullOrWhiteSpace(shopName) ? "Muhaasib" : shopName));
+
+    public byte[] RenderBusinessLedger(CompleteBusinessLedgerDto dto, ShopBranding? branding)
+    {
+        var shopName = !string.IsNullOrWhiteSpace(branding?.ShopName) ? branding.ShopName : "Muhaasib";
+        var rec = dto.Reconciliation;
+
+        var document = Document.Create(container =>
+        {
+            container.Page(page =>
+            {
+                page.Size(PageSizes.A4.Landscape());
+                page.Margin(22);
+                page.DefaultTextStyle(x => x.FontSize(7.5f).FontColor("#0f172a"));
+
+                page.Header().Column(header =>
+                {
+                    header.Item().Row(row =>
+                    {
+                        row.RelativeItem().Column(col =>
+                        {
+                            col.Item().Text(shopName).FontSize(15).Bold().FontColor("#0f172a");
+                            if (!string.IsNullOrWhiteSpace(branding?.Gstin)) col.Item().Text($"GSTIN: {branding.Gstin}").FontSize(8).Bold();
+                        });
+                        row.AutoItem().AlignRight().Column(meta =>
+                        {
+                            meta.Item().AlignRight().Text("COMPLETE BUSINESS LEDGER").FontSize(12.5f).Bold();
+                            meta.Item().AlignRight().Text($"{dto.From:dd-MMM-yyyy} to {dto.To:dd-MMM-yyyy}").FontSize(9).Bold().FontColor("#2563eb");
+                            meta.Item().AlignRight().Text($"Generated: {GeneratedLocalNow:dd-MMM-yyyy HH:mm} IST  ·  Entries: {rec.TotalEntries}  ·  {(rec.IsBalanced ? "BALANCED" : "CHECK VARIANCE")}").FontSize(7.5f).FontColor(rec.IsBalanced ? "#047857" : "#dc2626");
+                        });
+                    });
+                    header.Item().PaddingTop(5).PaddingBottom(6).LineHorizontal(1.5f).LineColor("#0f172a");
+                });
+
+                page.Content().Column(col =>
+                {
+                    col.Item().Text("CLASSIFICATION SUMMARY (SEPARATED PER §14.2)").FontSize(8.5f).Bold();
+                    col.Item().PaddingTop(2).Table(t =>
+                    {
+                        t.ColumnsDefinition(c =>
+                        {
+                            c.ConstantColumn(115);
+                            c.RelativeColumn(2.5f);
+                            c.ConstantColumn(45);
+                            c.ConstantColumn(80);
+                            c.ConstantColumn(80);
+                            c.ConstantColumn(80);
+                            c.ConstantColumn(60);
+                        });
+                        t.Header(h =>
+                        {
+                            static IContainer H(IContainer c) => c.Background("#f1f5f9").BorderBottom(1).BorderColor("#64748b").Padding(3);
+                            h.Cell().Element(H).Text("Code").Bold();
+                            h.Cell().Element(H).Text("Classification").Bold();
+                            h.Cell().Element(H).AlignCenter().Text("Count").Bold();
+                            h.Cell().Element(H).AlignRight().Text("Total Debit").Bold();
+                            h.Cell().Element(H).AlignRight().Text("Total Credit").Bold();
+                            h.Cell().Element(H).AlignRight().Text("Net (Dr-Cr)").Bold();
+                            h.Cell().Element(H).AlignCenter().Text("Rev?").Bold();
+                        });
+                        foreach (var s in dto.ByClassification)
+                        {
+                            static IContainer R(IContainer c) => c.BorderBottom(0.5f).BorderColor("#e2e8f0").Padding(2.5f);
+                            t.Cell().Element(R).Text(s.Classification).Bold();
+                            t.Cell().Element(R).Text(s.Label);
+                            t.Cell().Element(R).AlignCenter().Text(s.EntryCount.ToString());
+                            t.Cell().Element(R).AlignRight().Text($"₹{s.TotalDebit:N2}");
+                            t.Cell().Element(R).AlignRight().Text($"₹{s.TotalCredit:N2}");
+                            t.Cell().Element(R).AlignRight().Text($"₹{s.NetAmount:N2}");
+                            t.Cell().Element(R).AlignCenter().Text(s.AffectsRevenue ? "YES" : "NO");
+                        }
+                        static IContainer Tot(IContainer c) => c.Background("#f1f5f9").BorderTop(1).BorderColor("#64748b").Padding(3);
+                        t.Cell().Element(Tot).Text("TOTAL").Bold();
+                        t.Cell().Element(Tot).Text("Trial Balance Totals").Bold();
+                        t.Cell().Element(Tot).AlignCenter().Text(rec.TotalEntries.ToString()).Bold();
+                        t.Cell().Element(Tot).AlignRight().Text($"₹{rec.GrandTotalDebit:N2}").Bold();
+                        t.Cell().Element(Tot).AlignRight().Text($"₹{rec.GrandTotalCredit:N2}").Bold();
+                        t.Cell().Element(Tot).AlignRight().Text($"₹{rec.NetMovement:N2}").Bold();
+                        t.Cell().Element(Tot).AlignCenter().Text(rec.IsBalanced ? "OK" : "DIFF").Bold();
+                    });
+
+                    col.Item().PaddingTop(10).Text($"LEDGER POSTINGS ({dto.Entries.Count})").FontSize(8.5f).Bold();
+                    col.Item().PaddingTop(2);
+                    if (dto.Entries.Count == 0)
+                    {
+                        col.Item().Border(1).BorderColor("#e2e8f0").Background("#f8fafc").Padding(10).AlignCenter()
+                            .Text("No ledger postings found for this period.").Italic().FontColor("#64748b");
+                    }
+                    else
+                    {
+                        col.Item().Table(t =>
+                        {
+                            t.ColumnsDefinition(c =>
+                            {
+                                c.ConstantColumn(55);
+                                c.ConstantColumn(95);
+                                c.ConstantColumn(85);
+                                c.ConstantColumn(70);
+                                c.RelativeColumn(1.3f);
+                                c.RelativeColumn(2.4f);
+                                c.ConstantColumn(65);
+                                c.ConstantColumn(65);
+                                c.ConstantColumn(52);
+                            });
+                            t.Header(h =>
+                            {
+                                static IContainer H(IContainer c) => c.Background("#f1f5f9").BorderBottom(1).BorderColor("#64748b").Padding(2.5f);
+                                h.Cell().Element(H).Text("Date").Bold();
+                                h.Cell().Element(H).Text("Classification").Bold();
+                                h.Cell().Element(H).Text("Type").Bold();
+                                h.Cell().Element(H).Text("Reference").Bold();
+                                h.Cell().Element(H).Text("Branch").Bold();
+                                h.Cell().Element(H).Text("Description").Bold();
+                                h.Cell().Element(H).AlignRight().Text("Debit").Bold();
+                                h.Cell().Element(H).AlignRight().Text("Credit").Bold();
+                                h.Cell().Element(H).AlignCenter().Text("Mode").Bold();
+                            });
+                            foreach (var e in dto.Entries)
+                            {
+                                static IContainer R(IContainer c) => c.BorderBottom(0.5f).BorderColor("#e2e8f0").Padding(2);
+                                t.Cell().Element(R).Text($"{e.EntryDate:dd/MM/yy}");
+                                t.Cell().Element(R).Text(e.Classification).Bold();
+                                t.Cell().Element(R).Text(e.EntryType);
+                                t.Cell().Element(R).Text(e.ReferenceId);
+                                t.Cell().Element(R).Text(e.BranchName ?? "Business");
+                                t.Cell().Element(R).Text(e.Description);
+                                t.Cell().Element(R).AlignRight().Text(e.Debit > 0 ? $"₹{e.Debit:N2}" : "-");
+                                t.Cell().Element(R).AlignRight().Text(e.Credit > 0 ? $"₹{e.Credit:N2}" : "-");
+                                t.Cell().Element(R).AlignCenter().Text(e.PaymentMode ?? "-");
+                            }
+                        });
+                    }
+                });
+
+                page.Footer().Row(fRow =>
+                {
+                    fRow.RelativeItem().Text("Muhaasib Complete Business Ledger").FontSize(7).FontColor("#94a3b8");
                     fRow.RelativeItem().AlignRight().Text(x =>
                     {
                         x.Span("Page ").FontSize(7).FontColor("#94a3b8");
