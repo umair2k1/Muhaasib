@@ -16,4 +16,5 @@ public interface IAppDbContext
     IQueryable<Product> FilterProductsByAttribute(IQueryable<Product> query, string key, string? value);
     IQueryable<Customer> FilterCustomersByLabel(IQueryable<Customer> query, Guid tenantId, string label);
     IQueryable<Customer> SearchCustomers(IQueryable<Customer> query, Guid tenantId, string term);
+    IQueryable<CustomerAccountPayment> GetRecentCustomerAccountPayments(Guid tenantId, Guid[] customerIds, int limitPerCustomer);
 }

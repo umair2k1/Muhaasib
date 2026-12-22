@@ -79,6 +79,10 @@ public class MuhaasibDbContext : DbContext, Muhaasib.Application.Abstractions.IA
     public DbSet<Muhaasib.Domain.FinanceOps.Expense> Expenses => Set<Muhaasib.Domain.FinanceOps.Expense>();
     public DbSet<Muhaasib.Domain.FinanceOps.Liability> Liabilities => Set<Muhaasib.Domain.FinanceOps.Liability>();
     public DbSet<Muhaasib.Domain.FinanceOps.LiabilityPayment> LiabilityPayments => Set<Muhaasib.Domain.FinanceOps.LiabilityPayment>();
+    public DbSet<Muhaasib.Domain.Wasooli.WasooliAssignment> WasooliAssignments => Set<Muhaasib.Domain.Wasooli.WasooliAssignment>();
+    public DbSet<Muhaasib.Domain.Wasooli.WasooliCollection> WasooliCollections => Set<Muhaasib.Domain.Wasooli.WasooliCollection>();
+    public DbSet<Muhaasib.Domain.Wasooli.WasooliDeposit> WasooliDeposits => Set<Muhaasib.Domain.Wasooli.WasooliDeposit>();
+    public DbSet<Muhaasib.Domain.Wasooli.WorkerCashLedgerEntry> WorkerCashLedgerEntries => Set<Muhaasib.Domain.Wasooli.WorkerCashLedgerEntry>();
     public Task<int> ExecuteRawSqlAsync(string sql, object[] parameters, CancellationToken ct = default)
         => Database.ExecuteSqlRawAsync(sql, parameters, ct);
 
@@ -158,6 +162,34 @@ public class MuhaasibDbContext : DbContext, Muhaasib.Application.Abstractions.IA
 
         return query.Where(c => matchingIds.Contains(c.Id));
     }
+
+    public IQueryable<Muhaasib.Domain.Customers.CustomerAccountPayment> GetRecentCustomerAccountPayments(
+        Guid tenantId,
+        Guid[] customerIds,
+        int limitPerCustomer)
+    {
+        if (customerIds.Length == 0 || limitPerCustomer <= 0)
+        {
+            return CustomerAccountPayments.AsNoTracking().Where(_ => false);
+        }
+
+        return CustomerAccountPayments
+            .FromSqlInterpolated($@"
+                SELECT ranked.id, ranked.tenant_id, ranked.customer_id, ranked.branch_id, ranked.amount,
+                       ranked.payment_mode, ranked.payment_date, ranked.reference, ranked.notes,
+                       ranked.received_by, ranked.created_at, ranked.device_id, ranked.operation_id, ranked.idempotency_key
+                FROM (
+                    SELECT p.*,
+                           ROW_NUMBER() OVER (PARTITION BY p.customer_id ORDER BY p.created_at DESC, p.id DESC) AS rn
+                    FROM public.customer_account_payments p
+                    WHERE p.tenant_id = {tenantId}
+                      AND p.customer_id = ANY({customerIds})
+                ) ranked
+                WHERE ranked.rn <= {limitPerCustomer}")
+            .IgnoreQueryFilters()
+            .AsNoTracking();
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

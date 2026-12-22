@@ -800,3 +800,83 @@ public record BackupDocumentAttachmentDto(
     string? RemovalReason = null,
     Guid? ReplacedByAttachmentId = null
 );
+
+public record BackupWasooliAssignmentDto(
+    Guid Id,
+    Guid TenantId,
+    Guid WorkerUserId,
+    Guid CustomerId,
+    Guid? BranchId,
+    decimal? TargetAmount,
+    DateOnly? DueDate,
+    string? Notes,
+    string Status,
+    Guid AssignedByUserId,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    DateTimeOffset? CompletedAt = null,
+    DateTimeOffset? CancelledAt = null,
+    Guid? CancelledByUserId = null,
+    string? CancelReason = null
+);
+
+public record BackupWasooliCollectionDto(
+    Guid Id,
+    Guid TenantId,
+    Guid CustomerAccountPaymentId,
+    Guid? AssignmentId,
+    Guid CustomerId,
+    Guid BranchId,
+    Guid WorkerUserId,
+    Guid EnteredByUserId,
+    string Source,
+    decimal Amount,
+    string PaymentMode,
+    DateOnly CollectionDate,
+    DateTimeOffset CreatedAt,
+    string? Reference = null,
+    string? Notes = null,
+    string? DeviceId = null,
+    string? OperationId = null,
+    string? IdempotencyKey = null
+);
+
+public record BackupWasooliDepositDto(
+    Guid Id,
+    Guid TenantId,
+    Guid WorkerUserId,
+    Guid BranchId,
+    decimal DeclaredDepositAmount,
+    decimal? VerifiedAmount,
+    decimal? DiscrepancyAmount,
+    string Source,
+    string Status,
+    DateOnly DepositDate,
+    Guid SubmittedByUserId,
+    DateTimeOffset SubmittedAt,
+    Guid? VerifiedByUserId = null,
+    DateTimeOffset? VerifiedAt = null,
+    string? Notes = null,
+    string? VerificationNotes = null,
+    string? DeviceId = null,
+    string? OperationId = null,
+    string? IdempotencyKey = null
+);
+
+public record BackupWorkerCashLedgerEntryDto(
+    long Id,
+    Guid TenantId,
+    Guid WorkerUserId,
+    Guid BranchId,
+    string EntryType,
+    decimal Debit,
+    decimal Credit,
+    DateOnly EntryDate,
+    Guid? CollectionId,
+    Guid? DepositId,
+    string RefId,
+    Guid RecordedByUserId,
+    DateTimeOffset CreatedAt,
+    string? DeviceId = null,
+    string? OperationId = null
+);

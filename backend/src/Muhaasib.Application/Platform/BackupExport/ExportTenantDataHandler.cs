@@ -17,6 +17,7 @@ using Muhaasib.Domain.Sales;
 using Muhaasib.Domain.Security;
 using Muhaasib.Domain.Suppliers;
 using Muhaasib.Domain.Tenancy;
+using Muhaasib.Domain.Wasooli;
 
 namespace Muhaasib.Application.Platform.BackupExport;
 
@@ -540,6 +541,51 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             ))
             .ToArrayAsync(ct);
 
+        var wasooliAssignments = await _db.Set<WasooliAssignment>().IgnoreQueryFilters()
+            .Where(a => a.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(a => a.CreatedAt)
+            .Select(a => new BackupWasooliAssignmentDto(
+                a.Id, a.TenantId, a.WorkerUserId, a.CustomerId, a.BranchId,
+                a.TargetAmount, a.DueDate, a.Notes, a.Status, a.AssignedByUserId,
+                a.CreatedAt, a.UpdatedAt, a.CompletedAt, a.CancelledAt, a.CancelledByUserId, a.CancelReason
+            ))
+            .ToArrayAsync(ct);
+
+        var wasooliCollections = await _db.Set<WasooliCollection>().IgnoreQueryFilters()
+            .Where(c => c.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(c => c.CreatedAt)
+            .Select(c => new BackupWasooliCollectionDto(
+                c.Id, c.TenantId, c.CustomerAccountPaymentId, c.AssignmentId, c.CustomerId, c.BranchId,
+                c.WorkerUserId, c.EnteredByUserId, c.Source, c.Amount, c.PaymentMode, c.CollectionDate,
+                c.CreatedAt, c.Reference, c.Notes, c.DeviceId, c.OperationId, c.IdempotencyKey
+            ))
+            .ToArrayAsync(ct);
+
+        var wasooliDeposits = await _db.Set<WasooliDeposit>().IgnoreQueryFilters()
+            .Where(d => d.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(d => d.SubmittedAt)
+            .Select(d => new BackupWasooliDepositDto(
+                d.Id, d.TenantId, d.WorkerUserId, d.BranchId, d.DeclaredDepositAmount,
+                d.VerifiedAmount, d.DiscrepancyAmount, d.Source, d.Status, d.DepositDate,
+                d.SubmittedByUserId, d.SubmittedAt, d.VerifiedByUserId, d.VerifiedAt,
+                d.Notes, d.VerificationNotes, d.DeviceId, d.OperationId, d.IdempotencyKey
+            ))
+            .ToArrayAsync(ct);
+
+        var workerCashLedgerEntries = await _db.Set<WorkerCashLedgerEntry>().IgnoreQueryFilters()
+            .Where(e => e.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(e => e.Id)
+            .Select(e => new BackupWorkerCashLedgerEntryDto(
+                e.Id, e.TenantId, e.WorkerUserId, e.BranchId, e.EntryType, e.Debit, e.Credit,
+                e.EntryDate, e.CollectionId, e.DepositId, e.RefId, e.RecordedByUserId,
+                e.CreatedAt, e.DeviceId, e.OperationId
+            ))
+            .ToArrayAsync(ct);
+
         var exportedAt = _clock.UtcNow;
         var dto = new TenantBackupDto(
             "2.0",
@@ -593,7 +639,11 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             paymentReminders.Cast<object>().ToArray(),
             documentAttachments.Cast<object>().ToArray(),
             expenseCategories.Cast<object>().ToArray(),
-            approvalThresholds.Cast<object>().ToArray()
+            approvalThresholds.Cast<object>().ToArray(),
+            wasooliAssignments.Cast<object>().ToArray(),
+            wasooliCollections.Cast<object>().ToArray(),
+            wasooliDeposits.Cast<object>().ToArray(),
+            workerCashLedgerEntries.Cast<object>().ToArray()
         );
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions

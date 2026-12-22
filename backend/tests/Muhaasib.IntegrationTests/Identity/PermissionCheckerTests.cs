@@ -33,13 +33,15 @@ public class PermissionCheckerTests : IClassFixture<WebApplicationFactory<Progra
     }
 
     [Fact]
-    public void AllCodes_Contains_17_Items()
+    public void AllCodes_Contains_19_Items()
     {
         using var scope = _factory.Services.CreateScope();
         var checker = scope.ServiceProvider.GetRequiredService<IPermissionChecker>();
 
-        checker.AllCodes.Should().HaveCount(17);
+        checker.AllCodes.Should().HaveCount(19);
         checker.AllCodes.Should().Contain("pos:checkout");
+        checker.AllCodes.Should().Contain("wasooli:manage");
+        checker.AllCodes.Should().Contain("wasooli:collect");
         checker.AllCodes.Should().Contain("branches:manage");
         checker.AllCodes.Should().NotContain("repairs:manage");
     }

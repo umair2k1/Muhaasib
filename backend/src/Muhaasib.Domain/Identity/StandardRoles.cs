@@ -23,7 +23,8 @@ public static class StandardRoles
         PermissionCatalog.SalesReadAnyBranch,
         PermissionCatalog.InventoryManage,
         PermissionCatalog.PurchasesManage,
-        PermissionCatalog.ExpensesManage
+        PermissionCatalog.ExpensesManage,
+        PermissionCatalog.WasooliCollect
     ];
 
     public static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> RolePermissions =

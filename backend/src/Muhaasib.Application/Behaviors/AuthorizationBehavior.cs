@@ -42,6 +42,18 @@ public class AuthorizationBehavior<TRequest, TResponse> : IPipelineBehavior<TReq
                 throw new DomainException("forbidden", $"Missing required permission: {permissioned.RequiredPermission}");
         }
 
+        if (request is IRequiresAnyPermission anyPermissioned)
+        {
+            if (!_scope.IsAuthenticated)
+                throw new DomainException("unauthenticated", "Authentication is required.");
+            if (!anyPermissioned.RequiredAnyPermissions.Any(p => _scope.HasPermission(p)))
+            {
+                throw new DomainException(
+                    "forbidden",
+                    $"Missing required permission (one of): {string.Join(", ", anyPermissioned.RequiredAnyPermissions)}");
+            }
+        }
+
         return next();
     }
 }

@@ -16,6 +16,8 @@ public static class PermissionCatalog
     public const string InventoryAdjustments = "inventory:adjustments";
     public const string ExpensesManage = "expenses:manage";
     public const string LiabilitiesManage = "liabilities:manage";
+    public const string WasooliManage = "wasooli:manage";
+    public const string WasooliCollect = "wasooli:collect";
     public const string SettingsManage = "settings:manage";
     public const string UsersManage = "users:manage";
     public const string BranchesManage = "branches:manage";
@@ -25,7 +27,7 @@ public static class PermissionCatalog
         PosCheckout, SalesDiscountApply, SalesWholesaleApply, SalesVoid, SalesRefund, SalesCreditOverride,
         SalesReadAnyBranch, InventoryCostView, ReportsProfitView, InventoryManage,
         PurchasesManage, InventoryAdjustments, ExpensesManage, LiabilitiesManage,
-        SettingsManage, UsersManage, BranchesManage
+        WasooliManage, WasooliCollect, SettingsManage, UsersManage, BranchesManage
     };
 
     public static bool IsValid(string code) => All.Contains(code);
