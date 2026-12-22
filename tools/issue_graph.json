@@ -378,6 +378,123 @@
       "blocked_by_human": [],
       "later_phase": true,
       "profiles": ["backend", "android"]
+    },
+    "82": {
+      "phase": 8,
+      "order": 41,
+      "slug": "android-more-modules-nav-hub-api-cleanup",
+      "depends_on": [16, 17, 53, 54],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["android"]
+    },
+    "83": {
+      "phase": 8,
+      "order": 42,
+      "slug": "android-cash-accounts-daily-close-ui",
+      "depends_on": [82, 12],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["android"]
+    },
+    "84": {
+      "phase": 8,
+      "order": 43,
+      "slug": "android-owner-approvals-inbox-ui",
+      "depends_on": [82, 36],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["android"]
+    },
+    "85": {
+      "phase": 8,
+      "order": 44,
+      "slug": "android-expenses-categories-receipts-ui",
+      "depends_on": [82, 26, 27, 40],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["android"]
+    },
+    "86": {
+      "phase": 8,
+      "order": 45,
+      "slug": "android-suppliers-purchases-returns-ui",
+      "depends_on": [82, 4, 26, 27, 40],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["android"]
+    },
+    "87": {
+      "phase": 8,
+      "order": 46,
+      "slug": "android-stock-transfers-ui",
+      "depends_on": [82, 5],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["android"]
+    },
+    "88": {
+      "phase": 8,
+      "order": 47,
+      "slug": "android-warranties-serials-categories-ui",
+      "depends_on": [82, 20, 24],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["android"]
+    },
+    "89": {
+      "phase": 8,
+      "order": 48,
+      "slug": "android-wasooli-collections-ui",
+      "depends_on": [82, 10],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["android"]
+    },
+    "90": {
+      "phase": 8,
+      "order": 49,
+      "slug": "android-customer-savings-scheme-ui",
+      "depends_on": [82, 9],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["android"]
+    },
+    "91": {
+      "phase": 8,
+      "order": 50,
+      "slug": "android-employee-advances-loans-ui",
+      "depends_on": [82, 11],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["android"]
+    },
+    "92": {
+      "phase": 8,
+      "order": 51,
+      "slug": "android-reports-exports-ui",
+      "depends_on": [82, 28, 42],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["android"]
+    },
+    "93": {
+      "phase": 8,
+      "order": 52,
+      "slug": "android-opening-balance-wizard-csv-import-ui",
+      "depends_on": [82, 15],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["android"]
+    },
+    "94": {
+      "phase": 8,
+      "order": 53,
+      "slug": "android-admin-diagnostics-docs-keys-ui",
+      "depends_on": [82, 27, 30, 33, 36],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["android"]
     }
   }
 }

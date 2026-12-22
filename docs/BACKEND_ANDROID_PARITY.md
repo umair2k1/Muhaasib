@@ -1,0 +1,68 @@
+# Backend ↔ Android Parity Matrix
+
+This document tracks exact parity between the ASP.NET Core backend controllers (`backend/src/Muhaasib.Api/Controllers`) and the primary Android client (`android/`).
+
+Re-run the live checker anytime:
+
+```bash
+python3 tools/check_android_parity.py
+```
+
+## Snapshot Summary
+
+* **Total backend controllers:** 36 (255 HTTP endpoints across `api/*`)
+* **User-facing controllers wired on Android:** 11 / 33 (`33.3%`) — 9 generated, 2 hand-written wrappers (`Purchases`, `Settings`), 22 missing
+* **Unwired user-facing endpoints:** 141
+* **System / internal controllers:** 3 (`Manifest`, `OfflineSync`, `Platform`) — no standalone screen required
+* **OpenAPI contract:** `frontend/src/app/core/api/openapi.json` → Kotlin Retrofit client (`com.muhaasib.app.api.generated.apis.*`)
+
+> **Why they drifted:** Most Phase 2–5 backend issues were scoped as `profiles: ["backend"]` only, while the Angular `frontend/` web client was deferred to Phase 7.
+
+## Controller-by-Controller Matrix
+
+| Controller | Route | Bucket | Wave | Android Status |
+| :--- | :--- | :--- | :--- | :--- |
+| `AuthController` | `api/auth` | daily-shop | core | `generated` (`LoginScreen`) |
+| `BranchesController` | `api/branches` | owner-setup | core | `generated` (`SettingsAndDevicesScreen`) |
+| `CustomersController` | `api/customers` | daily-shop | core | `generated` (`CustomersScreen`) |
+| `DevicesController` | `api/devices` | owner-setup | core | `generated` (`SettingsAndDevicesScreen`) |
+| `InventoryController` | `api/inventory` | daily-shop | core | `generated` (`InventoryScreen`) |
+| `PosController` | `api/pos` | daily-shop | core | `generated` (`PosScreen`) |
+| `ProductsController` | `api/products` | daily-shop | core | `generated` (`InventoryScreen`) |
+| `SalesController` | `api/sales` | daily-shop | core | `generated` (`SalesScreen`) |
+| `SettingsController` | `api/settings` | owner-setup | core | `wrapper` (`ShopSettingsApi` — migrate to generated) |
+| `ManifestController` | *(root)* | system | core | `generated` |
+| `OfflineSyncController` | `api/sync` | system | core | `generated` (`SyncQueueScreen`) |
+| `PlatformController` | `api/tenant` | system | core | `wrapper` |
+| `ApprovalsController` | `api/approvals` | daily-shop | wave-a | `generated` (no dedicated Inbox UI yet) |
+| `CashController` | `api/cash` | daily-shop | wave-a | `missing` |
+| `ExpensesController` | `api/expenses` | daily-shop | wave-a | `missing` |
+| `ExpenseCategoriesController` | `api/expense-categories` | owner-setup | wave-a | `missing` |
+| `CategoriesController` | `api/categories` | owner-setup | wave-b | `missing` |
+| `PurchasesController` | `api/purchases` | daily-shop | wave-b | `wrapper` (`BranchScopedPurchasesApi` — partial stock-in only) |
+| `SuppliersController` | `api/suppliers` | daily-shop | wave-b | `missing` |
+| `SupplierReturnsController` | `api/supplier-returns` | daily-shop | wave-b | `missing` |
+| `TransfersController` | `api/inventory/transfers` | daily-shop | wave-b | `missing` |
+| `WarrantiesController` | `api/warranties` | daily-shop | wave-b | `missing` |
+| `WasooliController` | `api/wasooli` | daily-shop | wave-c | `missing` |
+| `SavingsController` | `api/savings` | daily-shop | wave-c | `missing` |
+| `EmployeeAdvancesController` | `api/employee-advances` | daily-shop | wave-c | `missing` |
+| `ReportsController` | `api/reports` | daily-shop | wave-d | `missing` |
+| `ExportsController` | `api/exports` | owner-setup | wave-d | `missing` |
+| `OpeningBalancesController` | `api/opening-balances` | owner-setup | wave-d | `missing` *(backend in progress `#15`)* |
+| `ImportsController` | `api/imports` | owner-setup | wave-d | `missing` |
+| `UsersController` | `api/users` | owner-setup | wave-d | `missing` |
+| `RolesController` | `api/roles` | owner-setup | wave-d | `missing` |
+| `LocationTypesController` | `api/location-types` | owner-setup | wave-d | `missing` |
+| `DiagnosticsController` | `api/diagnostics` | owner-setup | wave-d | `missing` *(paired with `#33`)* |
+| `DocumentsController` | `api/documents` | owner-setup | wave-d | `missing` |
+| `KeyManagementController` | `api/security/keys` | owner-setup | wave-d | `missing` |
+| `LiabilitiesController` | `api/liabilities` | owner-setup | wave-d | `missing` |
+
+## Keeping Backend & Android in Sync Going Forward
+
+1. **GitHub issues are the source of truth.** Every new API feature issue must either include its Android client task or explicitly state `no-android-ui: <reason>`.
+2. **Generated client first.** Prefer `com.muhaasib.app.api.generated.apis.*` over hand-written Retrofit interfaces so backend contract changes break the Android build immediately instead of silently drifting.
+3. **Role-aware navigation shell.** Move beyond flat tabs to a permission-gated **More / Modules** hub so owner-only modules stay hidden from workers.
+4. **Error diagnostic parity.** Every new Android screen must use the shared error banner with the copy-error-details button (per `#64`).
+5. **Re-check after every wave.** Run `python3 tools/check_android_parity.py` to verify progress from `33.3%` toward `100%`.
