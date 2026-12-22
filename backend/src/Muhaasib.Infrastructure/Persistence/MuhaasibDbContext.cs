@@ -85,6 +85,9 @@ public class MuhaasibDbContext : DbContext, Muhaasib.Application.Abstractions.IA
     public DbSet<Muhaasib.Domain.Wasooli.WasooliCollection> WasooliCollections => Set<Muhaasib.Domain.Wasooli.WasooliCollection>();
     public DbSet<Muhaasib.Domain.Wasooli.WasooliDeposit> WasooliDeposits => Set<Muhaasib.Domain.Wasooli.WasooliDeposit>();
     public DbSet<Muhaasib.Domain.Wasooli.WorkerCashLedgerEntry> WorkerCashLedgerEntries => Set<Muhaasib.Domain.Wasooli.WorkerCashLedgerEntry>();
+    public DbSet<Muhaasib.Domain.Savings.CustomerSavingsAccount> CustomerSavingsAccounts => Set<Muhaasib.Domain.Savings.CustomerSavingsAccount>();
+    public DbSet<Muhaasib.Domain.Savings.CustomerSavingsLedgerEntry> CustomerSavingsLedgerEntries => Set<Muhaasib.Domain.Savings.CustomerSavingsLedgerEntry>();
+    public DbSet<Muhaasib.Domain.Savings.CustomerSavingsGift> CustomerSavingsGifts => Set<Muhaasib.Domain.Savings.CustomerSavingsGift>();
     public Task<int> ExecuteRawSqlAsync(string sql, object[] parameters, CancellationToken ct = default)
         => Database.ExecuteSqlRawAsync(sql, parameters, ct);
 

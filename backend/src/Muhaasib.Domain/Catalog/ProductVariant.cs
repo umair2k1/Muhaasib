@@ -12,6 +12,7 @@ public class ProductVariant
     public decimal SellPrice { get; private set; }
     public decimal? WholesalePrice { get; private set; }
     public decimal? MinimumSellingPrice { get; private set; }
+    public decimal? SavingsSpecialPrice { get; private set; }
     public decimal PurchasePrice { get; private set; }
     public Dictionary<string, string> AttributeValues { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
     public bool IsDefault { get; private set; }
@@ -94,6 +95,11 @@ public class ProductVariant
         PurchasePrice = purchasePrice;
     }
 
+    public void SetSavingsSpecialPrice(decimal? specialPrice)
+    {
+        SavingsSpecialPrice = Product.ValidateAndReturnSavingsSpecialPrice(specialPrice);
+    }
+
     public void SetAttributeValues(IReadOnlyDictionary<string, string>? attributeValues)
         => AttributeValues = CloneAttributes(attributeValues);
 
@@ -156,7 +162,8 @@ public class ProductVariant
         bool isActive,
         DateTimeOffset createdAt,
         decimal? wholesalePrice = null,
-        decimal? minimumSellingPrice = null)
+        decimal? minimumSellingPrice = null,
+        decimal? savingsSpecialPrice = null)
     {
         if (sellPrice < 0)
             throw new DomainValidationException("invalid_sell_price", "Sell price cannot be negative.");
@@ -164,6 +171,7 @@ public class ProductVariant
             throw new DomainValidationException("invalid_wholesale_price", "Wholesale price cannot be negative.");
         if (minimumSellingPrice is < 0)
             throw new DomainValidationException("invalid_minimum_selling_price", "Minimum selling price cannot be negative.");
+        var validatedSpecialPrice = Product.ValidateAndReturnSavingsSpecialPrice(savingsSpecialPrice);
         if (purchasePrice < 0)
             throw new DomainValidationException("invalid_purchase_price", "Purchase price cannot be negative.");
 
@@ -177,6 +185,7 @@ public class ProductVariant
             SellPrice = sellPrice,
             WholesalePrice = wholesalePrice,
             MinimumSellingPrice = minimumSellingPrice,
+            SavingsSpecialPrice = validatedSpecialPrice,
             PurchasePrice = purchasePrice,
             AttributeValues = CloneAttributes(attributeValues),
             IsDefault = isDefault,

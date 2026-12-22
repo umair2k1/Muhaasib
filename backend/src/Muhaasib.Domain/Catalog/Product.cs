@@ -14,6 +14,7 @@ public class Product
     public decimal SellPrice { get; private set; }
     public decimal? WholesalePrice { get; private set; }
     public decimal? MinimumSellingPrice { get; private set; }
+    public decimal? SavingsSpecialPrice { get; private set; }
     public decimal PurchasePrice { get; private set; }
     public decimal GstRate { get; private set; } = 18m;
     public bool IsTaxable { get; private set; } = true;
@@ -76,7 +77,8 @@ public class Product
         decimal purchasePrice, decimal gstRate, bool isTaxable,
         string? hsnCode, string? description, bool isActive, DateTimeOffset createdAt,
         decimal? wholesalePrice = null, decimal? minimumSellingPrice = null,
-        bool isSerialized = false, int? warrantyMonths = null, bool requiresSerialForWarranty = true)
+        bool isSerialized = false, int? warrantyMonths = null, bool requiresSerialForWarranty = true,
+        decimal? savingsSpecialPrice = null)
     {
         return new Product
         {
@@ -87,6 +89,7 @@ public class Product
             SellPrice = sellPrice,
             WholesalePrice = wholesalePrice,
             MinimumSellingPrice = minimumSellingPrice,
+            SavingsSpecialPrice = ValidateAndReturnSavingsSpecialPrice(savingsSpecialPrice),
             PurchasePrice = purchasePrice,
             GstRate = gstRate,
             IsTaxable = isTaxable,
@@ -121,6 +124,20 @@ public class Product
         MinimumSellingPrice = minimumSellingPrice;
         PurchasePrice = purchasePrice;
         GstRate = gstRate;
+    }
+
+    public void SetSavingsSpecialPrice(decimal? specialPrice)
+    {
+        SavingsSpecialPrice = ValidateAndReturnSavingsSpecialPrice(specialPrice);
+    }
+
+    public static decimal? ValidateAndReturnSavingsSpecialPrice(decimal? specialPrice)
+    {
+        if (specialPrice is < 0)
+            throw new DomainValidationException("invalid_savings_special_price", "Savings special price cannot be negative.");
+        if (specialPrice.HasValue && decimal.Round(specialPrice.Value, 2) != specialPrice.Value)
+            throw new DomainValidationException("invalid_savings_special_price", "Savings special price cannot have more than 2 decimal places.");
+        return specialPrice;
     }
 
     public void UpdateDescription(string? description)

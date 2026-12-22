@@ -39,6 +39,9 @@ public class Sale
     public Guid? BelowMspApprovalRequestId { get; private set; }
     public Guid? ExcessDiscountApprovalRequestId { get; private set; }
     public Guid? CreditLimitApprovalRequestId { get; private set; }
+    public decimal SavingsBenefitDiscountAmount { get; private set; }
+    public decimal SavingsBenefitPercent { get; private set; }
+    public Guid? SavingsStackOverrideApprovalRequestId { get; private set; }
     public DateOnly? DueDate { get; private set; }
 
     public IReadOnlyList<SaleItem> Items => _items.AsReadOnly();
@@ -116,7 +119,10 @@ public class Sale
         Guid createdBy, DateTimeOffset createdAt, Guid? convertedFromEstimateId, Guid? linkedTaxInvoiceId,
         string? originalInvoiceNumber = null, string? deviceId = null, string? operationId = null,
         decimal exchangeCreditApplied = 0m,
-        DateOnly? dueDate = null)
+        DateOnly? dueDate = null,
+        decimal savingsBenefitDiscountAmount = 0m,
+        decimal savingsBenefitPercent = 0m,
+        Guid? savingsStackOverrideApprovalRequestId = null)
     {
         return new Sale
         {
@@ -150,7 +156,10 @@ public class Sale
             OriginalInvoiceNumber = originalInvoiceNumber,
             DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
             OperationId = Common.AttributionNormalizer.Normalize(operationId),
-            DueDate = dueDate
+            DueDate = dueDate,
+            SavingsBenefitDiscountAmount = savingsBenefitDiscountAmount,
+            SavingsBenefitPercent = savingsBenefitPercent,
+            SavingsStackOverrideApprovalRequestId = savingsStackOverrideApprovalRequestId
         };
     }
 
@@ -165,6 +174,21 @@ public class Sale
     public void AttachCreditLimitApproval(Guid? creditLimitApprovalRequestId)
     {
         CreditLimitApprovalRequestId = creditLimitApprovalRequestId;
+    }
+
+    public void AttachSavingsBenefit(
+        decimal benefitDiscountAmount,
+        decimal benefitPercent,
+        Guid? stackOverrideApprovalRequestId = null)
+    {
+        if (benefitDiscountAmount < 0m)
+            throw new DomainValidationException("invalid_savings_amount", "Savings benefit discount cannot be negative.");
+        if (benefitPercent < 0m || benefitPercent > 100m)
+            throw new DomainValidationException("invalid_savings_discount_percent", "Savings benefit percent must be between 0 and 100.");
+
+        SavingsBenefitDiscountAmount = benefitDiscountAmount;
+        SavingsBenefitPercent = benefitPercent;
+        SavingsStackOverrideApprovalRequestId = stackOverrideApprovalRequestId;
     }
 
     public void SetDueDate(DateOnly? dueDate)

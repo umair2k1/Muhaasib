@@ -146,7 +146,15 @@ public class GetCustomerBalanceSummaryHandler
             ? customer.CreditLimit.Value - outstandingBalance
             : null;
         var isOverLimit = customer.CreditLimit is not null && outstandingBalance > customer.CreditLimit.Value;
-        var isReconciled = (totalUnpaidBills - totalUnallocated) == netBalance;
+        var totalSavingsSettled = await _db.Set<CustomerLedgerEntry>()
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(e => e.TenantId == _scope.TenantId
+                && e.CustomerId == request.CustomerId
+                && e.EntryType == CustomerLedgerEntryType.SavingsSettlement)
+            .SumAsync(e => (decimal?)e.Credit, ct) ?? 0m;
+
+        var isReconciled = (totalUnpaidBills - totalUnallocated - totalSavingsSettled) == netBalance;
         var globalDefault = await CreditLimitPolicySupport.LoadDefaultModeAsync(_db, _scope.TenantId, ct);
         var effectiveMode = CreditLimitBreachMode.ResolveEffective(customer.CreditLimitBreachMode, globalDefault);
 
@@ -164,6 +172,7 @@ public class GetCustomerBalanceSummaryHandler
             isReconciled,
             branchBalances,
             customer.CreditLimitBreachMode,
-            effectiveMode);
+            effectiveMode,
+            totalSavingsSettled);
     }
 }

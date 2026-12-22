@@ -8,6 +8,8 @@ public static class CustomerLedgerEntryType
     public const string InvoiceVoid = "InvoiceVoid";
     public const string Refund = "Refund";
     public const string OpeningBalance = "OpeningBalance";
+    public const string SavingsSettlement = "SavingsSettlement";
+    public const string SavingsRedemptionReversal = "SavingsRedemptionReversal";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>
     {
@@ -16,6 +18,8 @@ public static class CustomerLedgerEntryType
         PaymentAllocation,
         InvoiceVoid,
         Refund,
-        OpeningBalance
+        OpeningBalance,
+        SavingsSettlement,
+        SavingsRedemptionReversal
     };
 }

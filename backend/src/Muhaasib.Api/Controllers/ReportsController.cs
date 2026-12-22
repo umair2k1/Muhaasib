@@ -78,4 +78,14 @@ public class ReportsController : ControllerBase
         CancellationToken ct = default)
         => Ok(await _mediator.Send(new GetEmployeeAdvanceBalancesReportQuery(
             asOfDate, branchId, employeeUserId, includeSettled), ct));
+
+    [HttpGet("savings")]
+    [ProducesResponseType(typeof(Muhaasib.Application.Savings.SavingsReportDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<Muhaasib.Application.Savings.SavingsReportDto>> GetSavingsReport(
+        [FromQuery] DateOnly? fromDate = null,
+        [FromQuery] DateOnly? toDate = null,
+        [FromQuery] Guid? branchId = null,
+        CancellationToken ct = default)
+        => Ok(await _mediator.Send(new Muhaasib.Application.Savings.GetSavingsReportQuery(
+            fromDate, toDate, branchId), ct));
 }

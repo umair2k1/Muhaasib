@@ -9,8 +9,7 @@ public static class PaymentMode
     public const string Card = "Card"; // Legacy mode retained for historical records
     public const string Credit = "Credit";
     /// <summary>
-    /// Reserved for issue #9 (customer savings scheme). Intentionally excluded from <see cref="All"/>
-    /// until savings-liability balance validation and deduction are implemented in #9.
+    /// Redeemed from the customer's savings-scheme liability account (req §8.2, invariant 6).
     /// </summary>
     public const string SavingsRedemption = "SavingsRedemption";
 
@@ -21,7 +20,8 @@ public static class PaymentMode
         DebitCard,
         CreditCard,
         Card,
-        Credit
+        Credit,
+        SavingsRedemption
     };
 
     public static string Normalize(string mode)
@@ -33,6 +33,7 @@ public static class PaymentMode
         if (string.Equals(trimmed, CreditCard, StringComparison.OrdinalIgnoreCase)) return CreditCard;
         if (string.Equals(trimmed, Card, StringComparison.OrdinalIgnoreCase)) return Card;
         if (string.Equals(trimmed, Credit, StringComparison.OrdinalIgnoreCase)) return Credit;
+        if (string.Equals(trimmed, SavingsRedemption, StringComparison.OrdinalIgnoreCase)) return SavingsRedemption;
         return trimmed;
     }
 }

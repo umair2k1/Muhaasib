@@ -21,7 +21,11 @@ public class PricingResolver
         _stockService = stockService;
     }
 
-    public async Task<ResolvedCartLine> ResolveAsync(Guid branchId, CheckoutCartLine line, CancellationToken ct)
+    public async Task<ResolvedCartLine> ResolveAsync(
+        Guid branchId,
+        CheckoutCartLine line,
+        CancellationToken ct,
+        bool isSavingsSchemeCustomer = false)
     {
         var product = await _db.Set<Product>().FirstOrDefaultAsync(p => p.Id == line.ProductId, ct)
             ?? throw new DomainValidationException("product_not_found", $"Product {line.ProductId} not found.");
@@ -74,7 +78,12 @@ public class PricingResolver
         }
 
         var minimumSellingPrice = variant?.MinimumSellingPrice ?? product.MinimumSellingPrice;
-        decimal baseUnitPrice = line.OverridePricePerUnit ?? standardPrice;
+        var savingsSpecialPrice = (isSavingsSchemeCustomer && priceTier == PriceTier.Retail && !line.IsGift)
+            ? (variant?.SavingsSpecialPrice ?? product.SavingsSpecialPrice)
+            : null;
+        var isSavingsSpecialPriceApplied = savingsSpecialPrice.HasValue
+            && (!line.OverridePricePerUnit.HasValue || line.OverridePricePerUnit.Value == savingsSpecialPrice.Value);
+        decimal baseUnitPrice = line.OverridePricePerUnit ?? savingsSpecialPrice ?? standardPrice;
         bool hasLineDiscount = !line.IsGift && (line.DiscountAmount is > 0m || line.DiscountPercent is > 0m);
         decimal rawLineGross = baseUnitPrice * line.Qty;
         decimal lineGross = hasLineDiscount ? Muhaasib.Domain.Common.Money.Round2(rawLineGross) : rawLineGross;
@@ -223,6 +232,9 @@ public class PricingResolver
             ListPricePerUnit: standardPrice,
             DiscountAmount: lineDiscountAmount,
             DiscountPercent: lineDiscountPercent,
-            NetLineTotal: netLineTotal);
+            NetLineTotal: netLineTotal,
+            IsSavingsSpecialPriceApplied: isSavingsSpecialPriceApplied,
+            SavingsSpecialPriceSnapshot: isSavingsSpecialPriceApplied ? savingsSpecialPrice : null,
+            OverridePricePerUnit: line.OverridePricePerUnit);
     }
 }

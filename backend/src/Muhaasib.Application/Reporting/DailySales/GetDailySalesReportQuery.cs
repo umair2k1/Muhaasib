@@ -88,7 +88,8 @@ public record DailySalesReportDto(
     decimal OutstandingAmount,
     IReadOnlyList<LowStockAlertDto>? LowStockAlerts = null,
     int PendingStockDiscrepancyCount = 0,
-    IReadOnlyList<PendingStockDiscrepancySummaryDto>? PendingStockDiscrepancies = null);
+    IReadOnlyList<PendingStockDiscrepancySummaryDto>? PendingStockDiscrepancies = null,
+    decimal SavingsDepositsCollected = 0m);
 
 public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQuery, DailySalesReportDto>
 {
@@ -432,6 +433,21 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
                 x.Discrepancy.DeviceId))
             .ToListAsync(ct);
 
+        // Savings deposits are customer liability receipts — tracked separately and NEVER added to revenue, profit, or sales payments (invariant 5).
+        var savingsDepositQuery = _db.Set<Muhaasib.Domain.Savings.CustomerSavingsLedgerEntry>()
+            .AsNoTracking()
+            .Where(e => e.EntryType == Muhaasib.Domain.Savings.SavingsLedgerEntryType.Deposit
+                && e.EntryDate == request.Date);
+        if (!_scope.AllBranches)
+        {
+            savingsDepositQuery = savingsDepositQuery.Where(e => e.BranchId.HasValue && _scope.BranchIds.Contains(e.BranchId.Value));
+        }
+        if (request.BranchIds != null && request.BranchIds.Length > 0)
+        {
+            savingsDepositQuery = savingsDepositQuery.Where(e => e.BranchId.HasValue && request.BranchIds.Contains(e.BranchId.Value));
+        }
+        var savingsDepositsCollected = await savingsDepositQuery.SumAsync(e => (decimal?)e.Credit, ct) ?? 0m;
+
         return new DailySalesReportDto(
             Date: request.Date,
             Sales: salesSummary,
@@ -443,7 +459,8 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
             OutstandingAmount: outstandingAmount,
             LowStockAlerts: lowStockAlerts,
             PendingStockDiscrepancyCount: pendingDiscrepancies.Count,
-            PendingStockDiscrepancies: pendingDiscrepancies);
+            PendingStockDiscrepancies: pendingDiscrepancies,
+            SavingsDepositsCollected: savingsDepositsCollected);
     }
 
     private static TimeZoneInfo ResolveTimeZone(string timezoneId)

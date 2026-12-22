@@ -31,7 +31,9 @@ public record CheckoutCommand(
     Guid? BelowMspApprovalRequestId = null,
     Guid? ExcessDiscountApprovalRequestId = null,
     Guid? CreditLimitApprovalRequestId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? DueDate = null
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? DueDate = null,
+    bool ApplySavingsDiscount = false,
+    Guid? SavingsStackOverrideApprovalRequestId = null
 ) : IRequest<CheckoutResult>, IRequiresPermission, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => "pos:checkout";
@@ -60,4 +62,7 @@ public record CheckoutResult(
     bool HasStockDiscrepancies = false,
     IReadOnlyList<CheckoutStockDiscrepancyDto>? PendingStockDiscrepancies = null,
     CreditLimitWarningDto? CreditLimitWarning = null,
-    DateOnly? DueDate = null);
+    DateOnly? DueDate = null,
+    decimal SavingsBenefitDiscountAmount = 0m,
+    decimal SavingsBenefitPercent = 0m,
+    decimal SavingsRedemptionAmount = 0m);

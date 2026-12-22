@@ -25,6 +25,8 @@ public class SaleItem
     public decimal Sgst { get; private set; }
     public string? Imei { get; private set; }
     public string SerialStatus { get; private set; } = SerialRegistrationStatus.NotRequired;
+    public bool IsSavingsSpecialPriceApplied { get; private set; }
+    public decimal? SavingsSpecialPriceSnapshot { get; private set; }
 
     private SaleItem() { }
 
@@ -48,7 +50,9 @@ public class SaleItem
         string? serialStatus = null,
         decimal? listPricePerUnit = null,
         decimal discountAmount = 0m,
-        decimal discountPercent = 0m)
+        decimal discountPercent = 0m,
+        bool isSavingsSpecialPriceApplied = false,
+        decimal? savingsSpecialPriceSnapshot = null)
     {
         return new SaleItem
         {
@@ -74,7 +78,9 @@ public class SaleItem
             Imei = imei,
             SerialStatus = string.IsNullOrWhiteSpace(serialStatus)
                 ? (string.IsNullOrWhiteSpace(imei) ? SerialRegistrationStatus.NotRequired : SerialRegistrationStatus.Registered)
-                : serialStatus
+                : serialStatus,
+            IsSavingsSpecialPriceApplied = isSavingsSpecialPriceApplied,
+            SavingsSpecialPriceSnapshot = savingsSpecialPriceSnapshot
         };
     }
 
@@ -83,7 +89,8 @@ public class SaleItem
         int qty, decimal pricePerUnit, decimal? purchasePriceSnapshot, string? hsnSnapshot,
         bool isGift, decimal taxable, decimal cgst, decimal sgst, string? imei,
         Guid? productVariantId = null, string? priceTier = null, string? serialStatus = null,
-        decimal? listPricePerUnit = null, decimal discountAmount = 0m, decimal discountPercent = 0m)
+        decimal? listPricePerUnit = null, decimal discountAmount = 0m, decimal discountPercent = 0m,
+        bool isSavingsSpecialPriceApplied = false, decimal? savingsSpecialPriceSnapshot = null)
     {
         return new SaleItem
         {
@@ -109,7 +116,9 @@ public class SaleItem
             Imei = imei,
             SerialStatus = string.IsNullOrWhiteSpace(serialStatus)
                 ? (string.IsNullOrWhiteSpace(imei) ? SerialRegistrationStatus.NotRequired : SerialRegistrationStatus.Registered)
-                : serialStatus
+                : serialStatus,
+            IsSavingsSpecialPriceApplied = isSavingsSpecialPriceApplied,
+            SavingsSpecialPriceSnapshot = savingsSpecialPriceSnapshot
         };
     }
 

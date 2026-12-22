@@ -91,7 +91,8 @@ public record BackupProductDto(
     DateTimeOffset CreatedAt,
     bool IsSerialized = false,
     int? WarrantyMonths = null,
-    bool RequiresSerialForWarranty = true
+    bool RequiresSerialForWarranty = true,
+    decimal? SavingsSpecialPrice = null
 );
 
 public record BackupBranchInventoryDto(
@@ -204,7 +205,10 @@ public record BackupSaleDto(
     string? DeviceId = null,
     string? OperationId = null,
     Guid? CreditLimitApprovalRequestId = null,
-    DateOnly? DueDate = null
+    DateOnly? DueDate = null,
+    decimal SavingsBenefitDiscountAmount = 0m,
+    decimal SavingsBenefitPercent = 0m,
+    Guid? SavingsStackOverrideApprovalRequestId = null
 );
 
 public record BackupSaleItemDto(
@@ -226,7 +230,9 @@ public record BackupSaleItemDto(
     string SerialStatus = "NotRequired",
     decimal? ListPricePerUnit = null,
     decimal DiscountAmount = 0m,
-    decimal DiscountPercent = 0m
+    decimal DiscountPercent = 0m,
+    bool IsSavingsSpecialPriceApplied = false,
+    decimal? SavingsSpecialPriceSnapshot = null
 );
 
 public record BackupWarrantyRegistrationDto(
@@ -769,7 +775,8 @@ public record BackupProductVariantDto(
     bool IsActive,
     DateTimeOffset CreatedAt,
     decimal? WholesalePrice = null,
-    decimal? MinimumSellingPrice = null
+    decimal? MinimumSellingPrice = null,
+    decimal? SavingsSpecialPrice = null
 );
 
 public record BackupDocumentAttachmentDto(
@@ -932,4 +939,67 @@ public record BackupEmployeeAdvanceLedgerEntryDto(
     string? Notes = null,
     string? DeviceId = null,
     string? OperationId = null
+);
+
+public record BackupCustomerSavingsAccountDto(
+    Guid Id,
+    Guid TenantId,
+    Guid CustomerId,
+    string Status,
+    DateTimeOffset EnrolledAt,
+    DateTimeOffset? ClosedAt,
+    Guid CreatedByUserId,
+    string? CreatedByDeviceId,
+    DateTimeOffset UpdatedAt
+);
+
+public record BackupCustomerSavingsLedgerEntryDto(
+    Guid Id,
+    Guid TenantId,
+    Guid SavingsAccountId,
+    Guid CustomerId,
+    Guid? BranchId,
+    string EntryType,
+    decimal Debit,
+    decimal Credit,
+    DateOnly EntryDate,
+    Guid RecordedByUserId,
+    DateTimeOffset CreatedAt,
+    string? PaymentMode = null,
+    Guid? PaymentAccountId = null,
+    string? Reference = null,
+    string? Notes = null,
+    Guid? SaleId = null,
+    Guid? CounterpartyCustomerId = null,
+    Guid? TransferGroupId = null,
+    Guid? ReversedEntryId = null,
+    Guid? ApprovalRequestId = null,
+    Guid? ApprovedByUserId = null,
+    string? ApprovedByDeviceId = null,
+    DateTimeOffset? ApprovedAt = null,
+    string? DeviceId = null,
+    string? OperationId = null
+);
+
+public record BackupCustomerSavingsGiftDto(
+    Guid Id,
+    Guid TenantId,
+    Guid SavingsAccountId,
+    Guid CustomerId,
+    Guid BranchId,
+    string GiftType,
+    Guid? SaleId,
+    string? OccasionName,
+    Guid? ProductId,
+    Guid? ProductVariantId,
+    string ItemDescription,
+    int Quantity,
+    decimal EstimatedValue,
+    bool StockDeducted,
+    string? Notes,
+    DateOnly GivenDate,
+    Guid RecordedByUserId,
+    string? DeviceId,
+    string? OperationId,
+    DateTimeOffset CreatedAt
 );

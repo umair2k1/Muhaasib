@@ -10,6 +10,7 @@ public static class ApprovalOperationTypes
     public const string SavingsWithdrawal = "SavingsWithdrawal";
     public const string SavingsTransfer = "SavingsTransfer";
     public const string SavingsUdhaarSettlement = "SavingsUdhaarSettlement";
+    public const string SavingsDiscountStackOverride = "SavingsDiscountStackOverride";
     public const string EmployeeAdvance = "EmployeeAdvance";
     public const string CashDiscrepancy = "CashDiscrepancy";
     public const string ShopDayReopen = "ShopDayReopen";

@@ -44,6 +44,10 @@ public class ProductConfiguration : IEntityTypeConfiguration<Product>
             .HasColumnName("minimum_selling_price")
             .HasPrecision(18, 2);
 
+        builder.Property(p => p.SavingsSpecialPrice)
+            .HasColumnName("savings_special_price")
+            .HasPrecision(18, 2);
+
         builder.Property(p => p.PurchasePrice)
             .HasColumnName("purchase_price")
             .HasPrecision(18, 2)

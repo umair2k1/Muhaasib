@@ -11,7 +11,8 @@ public record ProductVariantDto(
     bool IsDefault,
     bool IsActive,
     decimal? WholesalePrice = null,
-    decimal? MinimumSellingPrice = null);
+    decimal? MinimumSellingPrice = null,
+    decimal? SavingsSpecialPrice = null);
 
 public record ProductVariantInput(
     string Sku,
@@ -41,4 +42,5 @@ public record ProductDto(
     decimal? MinimumSellingPrice = null,
     bool IsSerialized = false,
     int? WarrantyMonths = null,
-    bool RequiresSerialForWarranty = true);
+    bool RequiresSerialForWarranty = true,
+    decimal? SavingsSpecialPrice = null);

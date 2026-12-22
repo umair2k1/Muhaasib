@@ -19,6 +19,7 @@ using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Platform;
 using Muhaasib.Domain.Purchasing;
 using Muhaasib.Domain.Sales;
+using Muhaasib.Domain.Savings;
 using Muhaasib.Domain.Security;
 using Muhaasib.Domain.Suppliers;
 using Muhaasib.Domain.Tenancy;
@@ -439,6 +440,33 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             return new ImportResultDto(false, new(), employeeAdvanceLedgerParseError);
         }
+        if (!TryDeserializeTable<BackupCustomerSavingsAccountDto>(
+            request.Backup.CustomerSavingsAccounts,
+            out var savingsAccountDtos,
+            out var savingsAccountParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Customer savings account rows"))
+        {
+            return new ImportResultDto(false, new(), savingsAccountParseError);
+        }
+        if (!TryDeserializeTable<BackupCustomerSavingsLedgerEntryDto>(
+            request.Backup.CustomerSavingsLedgerEntries,
+            out var savingsLedgerDtos,
+            out var savingsLedgerParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Customer savings ledger rows"))
+        {
+            return new ImportResultDto(false, new(), savingsLedgerParseError);
+        }
+        if (!TryDeserializeTable<BackupCustomerSavingsGiftDto>(
+            request.Backup.CustomerSavingsGifts,
+            out var savingsGiftDtos,
+            out var savingsGiftParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Customer savings gift rows"))
+        {
+            return new ImportResultDto(false, new(), savingsGiftParseError);
+        }
         var custLedgerDtos = DeserializeTable<BackupCustomerLedgerEntryDto>(request.Backup.CustomerLedgerEntries);
         var supplierTxnDtos = DeserializeTable<BackupSupplierTransactionDto>(request.Backup.SupplierTransactions);
         var supplierLedgerDtos = DeserializeTable<BackupSupplierLedgerEntryDto>(request.Backup.SupplierLedgerEntries);
@@ -658,6 +686,67 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             }
         }
 
+        var savingsAccountEntities = new List<CustomerSavingsAccount>(savingsAccountDtos.Count);
+        foreach (var sa in savingsAccountDtos)
+        {
+            try
+            {
+                savingsAccountEntities.Add(CustomerSavingsAccount.Rehydrate(
+                    sa.Id, sa.TenantId, sa.CustomerId, sa.Status, sa.EnrolledAt, sa.ClosedAt,
+                    sa.CreatedByUserId, sa.CreatedByDeviceId, sa.UpdatedAt));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
+        var savingsLedgerEntities = new List<CustomerSavingsLedgerEntry>(savingsLedgerDtos.Count);
+        foreach (var sl in savingsLedgerDtos)
+        {
+            try
+            {
+                if (decimal.Round(sl.Debit, 2) != sl.Debit
+                    || decimal.Round(sl.Credit, 2) != sl.Credit
+                    || sl.Debit > 9999999999999999.99m
+                    || sl.Credit > 9999999999999999.99m)
+                {
+                    return new ImportResultDto(false, new(), "invalid_backup_data: Customer savings ledger amounts must have at most 2 decimal places and fit numeric(18,2).");
+                }
+
+                savingsLedgerEntities.Add(CustomerSavingsLedgerEntry.Rehydrate(
+                    sl.Id, sl.TenantId, sl.SavingsAccountId, sl.CustomerId, sl.BranchId, sl.EntryType,
+                    sl.Debit, sl.Credit, sl.EntryDate, sl.PaymentMode, sl.PaymentAccountId,
+                    sl.Reference, sl.Notes, sl.SaleId, sl.CounterpartyCustomerId, sl.TransferGroupId,
+                    sl.ReversedEntryId, sl.ApprovalRequestId, sl.ApprovedByUserId, sl.ApprovedByDeviceId,
+                    sl.ApprovedAt, sl.RecordedByUserId, sl.DeviceId, sl.OperationId, sl.CreatedAt));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
+        var savingsGiftEntities = new List<CustomerSavingsGift>(savingsGiftDtos.Count);
+        foreach (var sg in savingsGiftDtos)
+        {
+            try
+            {
+                if (decimal.Round(sg.EstimatedValue, 2) != sg.EstimatedValue || sg.EstimatedValue > 9999999999999999.99m)
+                    return new ImportResultDto(false, new(), "invalid_backup_data: Customer savings gift value must have at most 2 decimal places and fit numeric(18,2).");
+
+                savingsGiftEntities.Add(CustomerSavingsGift.Rehydrate(
+                    sg.Id, sg.TenantId, sg.SavingsAccountId, sg.CustomerId, sg.BranchId, sg.GiftType,
+                    sg.SaleId, sg.OccasionName, sg.ProductId, sg.ProductVariantId, sg.ItemDescription,
+                    sg.Quantity, sg.EstimatedValue, sg.StockDeducted, sg.Notes, sg.GivenDate,
+                    sg.RecordedByUserId, sg.DeviceId, sg.OperationId, sg.CreatedAt));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
         var employeeAdvanceEntities = new List<EmployeeAdvance>(employeeAdvanceDtos.Count);
         foreach (var ea in employeeAdvanceDtos)
         {
@@ -741,6 +830,9 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             RejectedWasooliDeposits: wasooliDepositEntities.Where(wd => wd.Status == WasooliDepositStatus.Rejected).Select(wd => wd.Id).ToHashSet(),
             EmployeeAdvances: employeeAdvanceEntities.Select(ea => ea.Id).ToHashSet(),
             EmployeeAdvanceLedgerEntries: employeeAdvanceLedgerEntities.Select(eal => eal.Id).ToHashSet(),
+            CustomerSavingsAccounts: savingsAccountEntities.Select(sa => sa.Id).ToHashSet(),
+            CustomerSavingsLedgerEntries: savingsLedgerEntities.Select(sl => sl.Id).ToHashSet(),
+            CustomerSavingsGifts: savingsGiftEntities.Select(sg => sg.Id).ToHashSet(),
             Customers: customerDtos.Select(c => c.Id).ToHashSet(),
             SupplierTransactions: supplierTxnDtos.Select(st => st.Id).ToHashSet(),
             SupplierReturns: supplierReturnDtos.Select(sr => sr.Id).ToHashSet(),
@@ -779,11 +871,31 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         var importedCustomerIds = customerDtos.Select(c => c.Id).ToHashSet();
         var importedImeiIds = imeiDtos.Select(i => i.Id).ToHashSet();
         var variantProductById = new Dictionary<Guid, Guid>(productVariantDtos.Count);
+        foreach (var p in productDtos)
+        {
+            try
+            {
+                Product.ValidateAndReturnSavingsSpecialPrice(p.SavingsSpecialPrice);
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
         foreach (var v in productVariantDtos)
         {
             if (v.SellPrice < 0m || v.PurchasePrice < 0m || v.WholesalePrice is < 0m || v.MinimumSellingPrice is < 0m)
             {
                 return new ImportResultDto(false, new(), "invalid_backup_data: Product variant contains negative pricing.");
+            }
+            try
+            {
+                Product.ValidateAndReturnSavingsSpecialPrice(v.SavingsSpecialPrice);
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
             }
             if (!snapshotIds.Products.Contains(v.ProductId))
             {
@@ -1074,6 +1186,135 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 return new ImportResultDto(false, new(), "invalid_backup_data: Settled employee advance ledger balance does not match status.");
             if (adv.Status == EmployeeAdvanceStatus.Cancelled && outstanding != 0m)
                 return new ImportResultDto(false, new(), "invalid_backup_data: Cancelled employee advance must have zero outstanding balance.");
+        }
+
+        // Pre-validate CustomerSavings accounts, append-only ledger entries, and gifts before deletion.
+        var importedApprovalIdsForSavings = approvalDtos.Select(a => a.Id).ToHashSet();
+        var importedProductIdsForSavings = productDtos.Select(p => p.Id).ToHashSet();
+        var importedSaleIdsForSavings = saleDtos.Select(s => s.Id).ToHashSet();
+
+        if (savingsAccountEntities.Any(sa => sa.TenantId != tenantId)
+            || savingsLedgerEntities.Any(sl => sl.TenantId != tenantId)
+            || savingsGiftEntities.Any(sg => sg.TenantId != tenantId))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_tenant: Customer savings rows must belong to the target tenant.");
+        }
+
+        if (savingsAccountEntities.GroupBy(sa => sa.Id).Any(g => g.Count() > 1)
+            || savingsAccountEntities.GroupBy(sa => sa.CustomerId).Any(g => g.Count() > 1)
+            || savingsLedgerEntities.GroupBy(sl => sl.Id).Any(g => g.Count() > 1)
+            || savingsGiftEntities.GroupBy(sg => sg.Id).Any(g => g.Count() > 1))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Backup contains duplicate customer savings records.");
+        }
+
+        var savingsAccountsById = savingsAccountEntities.ToDictionary(sa => sa.Id);
+        var savingsLedgerById = savingsLedgerEntities.ToDictionary(sl => sl.Id);
+
+        if (savingsAccountEntities.Any(sa => !importedCustomerIds.Contains(sa.CustomerId) || !importedUserIds.Contains(sa.CreatedByUserId)))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Customer savings account references an invalid or cross-tenant record.");
+        }
+
+        if (savingsLedgerEntities.Where(e => e.ReversedEntryId.HasValue).GroupBy(e => e.ReversedEntryId!.Value).Any(g => g.Count() > 1)
+            || savingsLedgerEntities.Where(e => e.ApprovalRequestId.HasValue).GroupBy(e => e.ApprovalRequestId!.Value).Any(g => g.Count() > 1)
+            || savingsLedgerEntities.Where(e => e.TransferGroupId.HasValue).GroupBy(e => (e.TransferGroupId!.Value, e.EntryType)).Any(g => g.Count() > 1))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Backup contains duplicate savings reversal, approval, or transfer links.");
+        }
+
+        foreach (var sl in savingsLedgerEntities)
+        {
+            if (!savingsAccountsById.TryGetValue(sl.SavingsAccountId, out var acc)
+                || acc.CustomerId != sl.CustomerId
+                || !importedUserIds.Contains(sl.RecordedByUserId)
+                || (sl.BranchId.HasValue && !importedBranchIds.Contains(sl.BranchId.Value))
+                || (sl.SaleId.HasValue && !importedSaleIdsForSavings.Contains(sl.SaleId.Value))
+                || (sl.CounterpartyCustomerId.HasValue && !importedCustomerIds.Contains(sl.CounterpartyCustomerId.Value))
+                || (sl.ApprovalRequestId.HasValue && !importedApprovalIdsForSavings.Contains(sl.ApprovalRequestId.Value))
+                || (sl.ApprovedByUserId.HasValue && !importedUserIds.Contains(sl.ApprovedByUserId.Value)))
+            {
+                return new ImportResultDto(false, new(), "invalid_backup_reference: Customer savings ledger entry references an invalid or cross-tenant record.");
+            }
+
+            if (sl.ReversedEntryId.HasValue)
+            {
+                if (!savingsLedgerById.TryGetValue(sl.ReversedEntryId.Value, out var orig)
+                    || orig.SavingsAccountId != sl.SavingsAccountId
+                    || orig.EntryType != SavingsLedgerEntryType.Redemption
+                    || orig.SaleId != sl.SaleId
+                    || orig.Debit != sl.Credit)
+                {
+                    return new ImportResultDto(false, new(), "invalid_backup_data: Customer savings redemption reversal does not match its original entry.");
+                }
+            }
+        }
+
+        var salesByIdForSavings = saleDtos.ToDictionary(s => s.Id);
+        var variantsByIdForSavings = productVariantDtos.ToDictionary(v => v.Id);
+
+        foreach (var sg in savingsGiftEntities)
+        {
+            if (!savingsAccountsById.TryGetValue(sg.SavingsAccountId, out var acc)
+                || acc.CustomerId != sg.CustomerId
+                || !importedBranchIds.Contains(sg.BranchId)
+                || !importedUserIds.Contains(sg.RecordedByUserId)
+                || (sg.SaleId.HasValue && (!salesByIdForSavings.TryGetValue(sg.SaleId.Value, out var linkedSale) || linkedSale.CustomerId != sg.CustomerId))
+                || (sg.ProductId.HasValue && !importedProductIdsForSavings.Contains(sg.ProductId.Value))
+                || (sg.ProductVariantId.HasValue && (!sg.ProductId.HasValue
+                    || !variantsByIdForSavings.TryGetValue(sg.ProductVariantId.Value, out var linkedVariant)
+                    || linkedVariant.ProductId != sg.ProductId.Value)))
+            {
+                return new ImportResultDto(false, new(), "invalid_backup_reference: Customer savings gift references an invalid, mismatched, or cross-tenant record.");
+            }
+        }
+
+        foreach (var transferGroup in savingsLedgerEntities.Where(e => e.TransferGroupId.HasValue).GroupBy(e => e.TransferGroupId!.Value))
+        {
+            var outRow = transferGroup.SingleOrDefault(e => e.EntryType == SavingsLedgerEntryType.TransferOut);
+            var inRow = transferGroup.SingleOrDefault(e => e.EntryType == SavingsLedgerEntryType.TransferIn);
+            if (outRow is null || inRow is null
+                || outRow.Debit != inRow.Credit
+                || outRow.CounterpartyCustomerId != inRow.CustomerId
+                || inRow.CounterpartyCustomerId != outRow.CustomerId)
+            {
+                return new ImportResultDto(false, new(), "invalid_backup_data: Customer savings transfer pair is unbalanced or mismatched.");
+            }
+        }
+
+        var savingsLedgerByAccount = savingsLedgerEntities.GroupBy(e => e.SavingsAccountId);
+        foreach (var grp in savingsLedgerByAccount)
+        {
+            var balance = grp.Sum(e => e.Credit - e.Debit);
+            if (balance < 0m)
+                return new ImportResultDto(false, new(), "invalid_backup_data: Customer savings ledger results in a negative liability balance.");
+        }
+
+        // Strict 1:1 pairing between savings UdhaarSettlement debits and customer-ledger SavingsSettlement credits.
+        var savingsSettlementDebits = savingsLedgerEntities
+            .Where(e => e.EntryType == SavingsLedgerEntryType.UdhaarSettlement)
+            .ToDictionary(e => e.Id);
+        var customerSettlementCredits = custLedgerDtos
+            .Where(cl => string.Equals(cl.EntryType, CustomerLedgerEntryType.SavingsSettlement, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var matchedSettlementIds = new HashSet<Guid>();
+        foreach (var cl in customerSettlementCredits)
+        {
+            if (!Guid.TryParse(cl.RefId, out var settlementEntryId)
+                || !savingsSettlementDebits.TryGetValue(settlementEntryId, out var debitEntry)
+                || !matchedSettlementIds.Add(settlementEntryId)
+                || cl.CustomerId != debitEntry.CustomerId
+                || cl.BranchId != debitEntry.BranchId
+                || cl.EntryDate != debitEntry.EntryDate
+                || cl.Debit != 0m
+                || cl.Credit != debitEntry.Debit)
+            {
+                return new ImportResultDto(false, new(), "invalid_backup_data: Customer ledger SavingsSettlement credit does not match a unique savings UdhaarSettlement debit.");
+            }
+        }
+        if (matchedSettlementIds.Count != savingsSettlementDebits.Count)
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Savings UdhaarSettlement debit is missing its matching customer ledger SavingsSettlement credit.");
         }
 
         // Reject values with more than 2 decimal places before sum checks so numeric(18,2) rounding
@@ -1628,7 +1869,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             var productEntities = productDtos.Select(p => Product.Rehydrate(
                 p.Id, p.TenantId, p.Name, p.Category, p.SellPrice, p.PurchasePrice, p.GstRate,
                 p.IsTaxable, p.HsnCode, p.Description, p.IsActive, p.CreatedAt,
-                isSerialized: p.IsSerialized, warrantyMonths: p.WarrantyMonths, requiresSerialForWarranty: p.RequiresSerialForWarranty
+                isSerialized: p.IsSerialized, warrantyMonths: p.WarrantyMonths, requiresSerialForWarranty: p.RequiresSerialForWarranty,
+                savingsSpecialPrice: p.SavingsSpecialPrice
             )).ToList();
             await _db.Set<Product>().AddRangeAsync(productEntities, ct);
             counts["products"] = productEntities.Count;
@@ -1640,7 +1882,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             var variantEntities = productVariantDtos.Select(v => ProductVariant.Rehydrate(
                 v.Id, v.TenantId, v.ProductId, v.Sku, v.Name, v.SellPrice, v.PurchasePrice,
                 v.AttributeValues, v.IsDefault, v.IsActive, v.CreatedAt,
-                v.WholesalePrice, v.MinimumSellingPrice
+                v.WholesalePrice, v.MinimumSellingPrice, v.SavingsSpecialPrice
             )).ToList();
             await _db.Set<ProductVariant>().AddRangeAsync(variantEntities, ct);
             counts["product_variants"] = variantEntities.Count;
@@ -1839,7 +2081,10 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                     s.GiftDetailsJson, s.Description, s.Irn, s.IrnAckNo, s.IrnQrData, s.CreatedBy,
                     s.CreatedAt, s.ConvertedFromEstimateId, linkedTaxInvoiceId: null,
                     deviceId: s.DeviceId, operationId: s.OperationId,
-                    dueDate: s.DueDate);
+                    dueDate: s.DueDate,
+                    savingsBenefitDiscountAmount: s.SavingsBenefitDiscountAmount,
+                    savingsBenefitPercent: s.SavingsBenefitPercent,
+                    savingsStackOverrideApprovalRequestId: s.SavingsStackOverrideApprovalRequestId);
                 if (s.CreditLimitApprovalRequestId.HasValue)
                 {
                     entity.AttachCreditLimitApproval(s.CreditLimitApprovalRequestId.Value);
@@ -1870,7 +2115,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 si.Id, si.TenantId, si.SaleId, si.ProductId, si.ItemName, si.Category,
                 si.Qty, si.PricePerUnit, si.PurchasePriceSnapshot, si.HsnSnapshot,
                 si.IsGift, si.Taxable, si.Cgst, si.Sgst, si.Imei, serialStatus: si.SerialStatus,
-                listPricePerUnit: si.ListPricePerUnit, discountAmount: si.DiscountAmount, discountPercent: si.DiscountPercent
+                listPricePerUnit: si.ListPricePerUnit, discountAmount: si.DiscountAmount, discountPercent: si.DiscountPercent,
+                isSavingsSpecialPriceApplied: si.IsSavingsSpecialPriceApplied, savingsSpecialPriceSnapshot: si.SavingsSpecialPriceSnapshot
             )).ToList();
             await _db.Set<SaleItem>().AddRangeAsync(saleItemEntities, ct);
             counts["sale_items"] = saleItemEntities.Count;
@@ -2125,6 +2371,31 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             counts["employee_advance_ledger_entries"] = employeeAdvanceLedgerEntities.Count;
         }
 
+        // Customer Savings accounts, append-only ledger (base before reversals), and gifts
+        if (savingsAccountEntities.Count > 0)
+        {
+            await _db.Set<CustomerSavingsAccount>().AddRangeAsync(savingsAccountEntities, ct);
+            counts["customer_savings_accounts"] = savingsAccountEntities.Count;
+        }
+        if (savingsLedgerEntities.Count > 0)
+        {
+            var baseSavings = savingsLedgerEntities.Where(e => !e.ReversedEntryId.HasValue).ToList();
+            var reversalSavings = savingsLedgerEntities.Where(e => e.ReversedEntryId.HasValue).ToList();
+            if (baseSavings.Count > 0)
+                await _db.Set<CustomerSavingsLedgerEntry>().AddRangeAsync(baseSavings, ct);
+            if (reversalSavings.Count > 0)
+            {
+                await _db.SaveChangesAsync(ct);
+                await _db.Set<CustomerSavingsLedgerEntry>().AddRangeAsync(reversalSavings, ct);
+            }
+            counts["customer_savings_ledger_entries"] = savingsLedgerEntities.Count;
+        }
+        if (savingsGiftEntities.Count > 0)
+        {
+            await _db.Set<CustomerSavingsGift>().AddRangeAsync(savingsGiftEntities, ct);
+            counts["customer_savings_gifts"] = savingsGiftEntities.Count;
+        }
+
         // Liabilities
         if (liabilityDtos.Count > 0)
         {
@@ -2294,6 +2565,9 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         HashSet<Guid> RejectedWasooliDeposits,
         HashSet<Guid> EmployeeAdvances,
         HashSet<Guid> EmployeeAdvanceLedgerEntries,
+        HashSet<Guid> CustomerSavingsAccounts,
+        HashSet<Guid> CustomerSavingsLedgerEntries,
+        HashSet<Guid> CustomerSavingsGifts,
         HashSet<Guid> Customers,
         HashSet<Guid> SupplierTransactions,
         HashSet<Guid> SupplierReturns,
@@ -2554,6 +2828,83 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
 
             if (endpoint == "documents.remove")
                 return TryReadGuidProperty(root, "id", out var remDocId) && ids.RemovedDocumentAttachments.Contains(remDocId);
+
+            if (endpoint is "savings.enroll" or "savings.close")
+                return TryReadGuidProperty(root, "id", out var saId) && ids.CustomerSavingsAccounts.Contains(saId);
+
+            if (endpoint == "savings.gift")
+                return TryReadGuidProperty(root, "id", out var sgId) && ids.CustomerSavingsGifts.Contains(sgId);
+
+            if (endpoint is "savings.deposit" or "savings.bonus" or "savings.withdraw")
+            {
+                if (!TryReadPropertyIgnoreCase(root, "account", out var accObj)
+                    || accObj.ValueKind != JsonValueKind.Object
+                    || !TryReadGuidProperty(accObj, "id", out var saId)
+                    || !ids.CustomerSavingsAccounts.Contains(saId))
+                {
+                    return false;
+                }
+                if (!TryReadPropertyIgnoreCase(root, "entries", out var entriesArr)
+                    || entriesArr.ValueKind != JsonValueKind.Array
+                    || entriesArr.GetArrayLength() == 0)
+                {
+                    return false;
+                }
+                foreach (var item in entriesArr.EnumerateArray())
+                {
+                    if (!TryReadGuidProperty(item, "id", out var entryId)
+                        || !ids.CustomerSavingsLedgerEntries.Contains(entryId))
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            }
+
+            if (endpoint == "savings.transfer")
+            {
+                if (!TryReadPropertyIgnoreCase(root, "fromAccount", out var fromObj)
+                    || fromObj.ValueKind != JsonValueKind.Object
+                    || !TryReadGuidProperty(fromObj, "id", out var fromAccId)
+                    || !ids.CustomerSavingsAccounts.Contains(fromAccId)
+                    || !TryReadPropertyIgnoreCase(root, "toAccount", out var toObj)
+                    || toObj.ValueKind != JsonValueKind.Object
+                    || !TryReadGuidProperty(toObj, "id", out var toAccId)
+                    || !ids.CustomerSavingsAccounts.Contains(toAccId)
+                    || !TryReadPropertyIgnoreCase(root, "entries", out var entriesArr)
+                    || entriesArr.ValueKind != JsonValueKind.Array
+                    || entriesArr.GetArrayLength() != 2)
+                {
+                    return false;
+                }
+                foreach (var item in entriesArr.EnumerateArray())
+                {
+                    if (!TryReadGuidProperty(item, "id", out var entryId)
+                        || !ids.CustomerSavingsLedgerEntries.Contains(entryId))
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            }
+
+            if (endpoint == "savings.settle-udhaar")
+            {
+                return TryReadPropertyIgnoreCase(root, "account", out var accObj)
+                    && accObj.ValueKind == JsonValueKind.Object
+                    && TryReadGuidProperty(accObj, "id", out var saId)
+                    && ids.CustomerSavingsAccounts.Contains(saId)
+                    && TryReadPropertyIgnoreCase(root, "entry", out var entryObj)
+                    && entryObj.ValueKind == JsonValueKind.Object
+                    && TryReadGuidProperty(entryObj, "id", out var entryId)
+                    && ids.CustomerSavingsLedgerEntries.Contains(entryId);
+            }
+
+            if (endpoint == "savings.policy.update")
+                return true;
+
+            if (endpoint == "savings.special-price.set")
+                return TryReadGuidProperty(root, "productId", out var spProdId) && ids.Products.Contains(spProdId);
 
             return false;
         }

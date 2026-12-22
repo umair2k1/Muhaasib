@@ -7,6 +7,7 @@ using Muhaasib.Application.Platform;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Sales;
+using Muhaasib.Domain.Savings;
 
 namespace Muhaasib.Application.Sales.VoidSale;
 
@@ -141,6 +142,80 @@ public class VoidSaleHandler : IRequestHandler<VoidSaleCommand>
                         reason = reversalReason
                     },
                     ct);
+            }
+        }
+
+        // Restore any unreversed customer savings redemptions linked to this voided sale
+        if (_scope is { IsAuthenticated: true })
+        {
+            var redemptionEntries = await _db.Set<CustomerSavingsLedgerEntry>()
+                .IgnoreQueryFilters()
+                .Where(e => e.TenantId == sale.TenantId
+                    && e.SaleId == sale.Id
+                    && e.EntryType == SavingsLedgerEntryType.Redemption)
+                .ToListAsync(ct);
+
+            if (redemptionEntries.Count > 0)
+            {
+                var redemptionIds = redemptionEntries.Select(e => e.Id).ToList();
+                var alreadyReversed = (await _db.Set<CustomerSavingsLedgerEntry>()
+                    .IgnoreQueryFilters()
+                    .Where(e => e.TenantId == sale.TenantId
+                        && e.ReversedEntryId != null
+                        && redemptionIds.Contains(e.ReversedEntryId.Value))
+                    .Select(e => e.ReversedEntryId!.Value)
+                    .ToListAsync(ct)).ToHashSet();
+
+                foreach (var redemption in redemptionEntries.Where(r => !alreadyReversed.Contains(r.Id)))
+                {
+                    var reversal = CustomerSavingsLedgerEntry.CreateRedemptionReversal(
+                        sale.TenantId,
+                        redemption.SavingsAccountId,
+                        redemption.CustomerId,
+                        sale.BranchId,
+                        sale.Id,
+                        redemption.Id,
+                        redemption.Debit,
+                        businessDate,
+                        sale.InvoiceNumber,
+                        $"Savings redemption reversed on void of {sale.InvoiceNumber}",
+                        _scope.UserId,
+                        deviceId: null,
+                        operationId: null,
+                        now);
+                    await _db.Set<CustomerSavingsLedgerEntry>().AddAsync(reversal, ct);
+
+                    // Compensate the savings-funded payment credit in customer_ledger_entries so restoring
+                    // savings liability never accidentally reduces the customer's existing udhaar balance.
+                    if (sale.CustomerId is not null && sale.InvoiceType == InvoiceType.TaxInvoice)
+                    {
+                        var compensatingDebit = Muhaasib.Domain.Customers.CustomerLedgerEntry.CreateDebit(
+                            sale.TenantId,
+                            sale.CustomerId.Value,
+                            sale.Id,
+                            Muhaasib.Domain.Customers.CustomerLedgerEntryType.SavingsRedemptionReversal,
+                            reversal.Credit,
+                            sale.BranchId,
+                            businessDate,
+                            reversal.Id.ToString(),
+                            now);
+                        await _db.Set<Muhaasib.Domain.Customers.CustomerLedgerEntry>().AddAsync(compensatingDebit, ct);
+                    }
+
+                    await _audit.WriteAsync(
+                        sale.BranchId,
+                        "savings.redemption_reversed",
+                        "CustomerSavingsLedgerEntry",
+                        reversal.Id.ToString(),
+                        new
+                        {
+                            saleId = sale.Id,
+                            invoiceNumber = sale.InvoiceNumber,
+                            reversedEntryId = redemption.Id,
+                            amount = reversal.Credit
+                        },
+                        ct);
+                }
             }
         }
 

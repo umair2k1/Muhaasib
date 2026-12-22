@@ -107,6 +107,15 @@ public class SaleItemConfiguration : IEntityTypeConfiguration<SaleItem>
             .HasDefaultValue(SerialRegistrationStatus.NotRequired)
             .IsRequired();
 
+        builder.Property(i => i.IsSavingsSpecialPriceApplied)
+            .HasColumnName("is_savings_special_price_applied")
+            .HasDefaultValue(false)
+            .IsRequired();
+
+        builder.Property(i => i.SavingsSpecialPriceSnapshot)
+            .HasColumnName("savings_special_price_snapshot")
+            .HasPrecision(18, 2);
+
         builder.HasIndex(i => new { i.TenantId, i.SaleId })
             .HasDatabaseName("ix_sale_items_sale");
 
