@@ -11,7 +11,8 @@ public record ProductVariantDto(
     bool IsDefault,
     bool IsActive,
     decimal? WholesalePrice = null,
-    decimal? MinimumSellingPrice = null);
+    decimal? MinimumSellingPrice = null,
+    decimal? SavingsSpecialPrice = null);
 
 public record ProductVariantInput(
     string Sku,
@@ -21,7 +22,8 @@ public record ProductVariantInput(
     IReadOnlyDictionary<string, string?>? AttributeValues = null,
     bool IsDefault = false,
     decimal? WholesalePrice = null,
-    decimal? MinimumSellingPrice = null);
+    decimal? MinimumSellingPrice = null,
+    decimal? SavingsSpecialPrice = null);
 
 public record ProductDto(
     Guid Id,
@@ -41,4 +43,5 @@ public record ProductDto(
     decimal? MinimumSellingPrice = null,
     bool IsSerialized = false,
     int? WarrantyMonths = null,
-    bool RequiresSerialForWarranty = true);
+    bool RequiresSerialForWarranty = true,
+    decimal? SavingsSpecialPrice = null);

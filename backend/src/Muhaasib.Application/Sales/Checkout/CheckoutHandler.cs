@@ -5,6 +5,7 @@ using Muhaasib.Application.Customers;
 using Muhaasib.Application.Identity;
 using Muhaasib.Application.Inventory;
 using Muhaasib.Application.Platform;
+using Muhaasib.Application.Savings;
 using Muhaasib.Application.Tenancy.LocationTypes;
 using Muhaasib.Domain.Approvals;
 using Muhaasib.Domain.Catalog;
@@ -14,6 +15,7 @@ using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Sales;
+using Muhaasib.Domain.Savings;
 using Muhaasib.Domain.Tax;
 
 namespace Muhaasib.Application.Sales.Checkout;
@@ -68,11 +70,24 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         var saleDate = _clock.UtcNow;
         var businessDate = _clock.BusinessDate;
 
+        // Step 1b: Resolve active customer savings-scheme membership (req §8)
+        var isTaxInvoice = string.IsNullOrWhiteSpace(request.InvoiceType)
+            || request.InvoiceType.Equals(InvoiceType.TaxInvoice, StringComparison.OrdinalIgnoreCase);
+        CustomerSavingsAccount? savingsAccount = null;
+        if (request.CustomerId.HasValue)
+        {
+            savingsAccount = await _db.Set<CustomerSavingsAccount>()
+                .FirstOrDefaultAsync(a => a.TenantId == _scope.TenantId
+                    && a.CustomerId == request.CustomerId.Value
+                    && a.Status == SavingsAccountStatus.Active, ct);
+        }
+
         // Step 2: Resolve pricing for every line (server-side, ignoring client totals)
         var resolvedLines = new List<ResolvedCartLine>();
         foreach (var line in request.Lines)
         {
-            resolvedLines.Add(await _pricingResolver.ResolveAsync(branchId, line, ct));
+            resolvedLines.Add(await _pricingResolver.ResolveAsync(
+                branchId, line, ct, isSavingsSchemeCustomer: savingsAccount is not null));
         }
 
         var chargeableLines = resolvedLines.Where(l => !l.IsGift).ToList();
@@ -80,28 +95,178 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         var taxableBeforeDiscount = chargeableLines.Sum(l => l.LineTaxable);
         var cgstBeforeDiscount = chargeableLines.Sum(l => l.LineCgst);
         var sgstBeforeDiscount = chargeableLines.Sum(l => l.LineSgst);
-        // Discount application
+
+        // Step 2a: Savings-scheme 5% discount benefit & non-stackable enforcement (req §8.3)
+        var hasSpecialPriceLine = chargeableLines.Any(l => l.IsSavingsSpecialPriceApplied);
+        decimal savingsBenefitDiscountAmount = 0m;
+        decimal savingsBenefitPercent = 0m;
+        Guid? savingsStackOverrideApprovalId = null;
+
+        if (request.ApplySavingsDiscount && !request.CustomerId.HasValue)
+        {
+            throw new DomainValidationException(
+                "savings_benefit_requires_customer",
+                "Customer selection is required to apply the savings-scheme discount benefit.");
+        }
+        if (request.ApplySavingsDiscount && savingsAccount is null)
+        {
+            throw new DomainValidationException(
+                "savings_account_not_found",
+                "Customer is not actively enrolled in the savings scheme.");
+        }
+
+        if (savingsAccount is not null && (request.ApplySavingsDiscount || hasSpecialPriceLine))
+        {
+            var policy = await SavingsHelper.LoadPolicyAsync(_db, _scope.TenantId, ct);
+            var hasWholesaleLine = chargeableLines.Any(l => l.PriceTier == PriceTier.Wholesale);
+            var hasLineDiscount = chargeableLines.Any(l => l.DiscountAmount > 0m || l.DiscountPercent > 0m);
+            var hasPriceReductionOverride = chargeableLines.Any(l =>
+            {
+                if (!l.OverridePricePerUnit.HasValue) return false;
+                var referencePrice = l.IsSavingsSpecialPriceApplied && l.SavingsSpecialPriceSnapshot.HasValue
+                    ? l.SavingsSpecialPriceSnapshot.Value
+                    : l.StandardPricePerUnit;
+                return l.OverridePricePerUnit.Value < referencePrice;
+            });
+            var hasOtherDiscount = request.InvoiceDiscount > 0m
+                || hasLineDiscount
+                || hasPriceReductionOverride
+                || (request.ApplySavingsDiscount && (hasWholesaleLine || hasSpecialPriceLine));
+
+            if (hasOtherDiscount && !policy.AllowDiscountStacking)
+            {
+                if (request.SavingsStackOverrideApprovalRequestId.HasValue)
+                {
+                    var stackApproval = await _db.Set<ApprovalRequest>()
+                        .IgnoreQueryFilters()
+                        .AsNoTracking()
+                        .FirstOrDefaultAsync(a => a.TenantId == _scope.TenantId
+                            && a.Id == request.SavingsStackOverrideApprovalRequestId.Value, ct);
+
+                    if (stackApproval is null
+                        || stackApproval.OperationType != ApprovalOperationTypes.SavingsDiscountStackOverride
+                        || stackApproval.Decision != ApprovalDecision.Approved
+                        || !stackApproval.ApproverUserId.HasValue
+                        || stackApproval.ApproverUserId.Value == stackApproval.RequesterUserId
+                        || !await UserAccessLoader.IsLiveOwnerAsync(_db, _scope.TenantId, stackApproval.ApproverUserId.Value, ct))
+                    {
+                        throw new DomainValidationException(
+                            "savings_discount_stacking_not_allowed",
+                            "A valid owner-approved SavingsDiscountStackOverride request is required to stack savings benefits with other discounts.");
+                    }
+
+                    var callerIsOwner = await UserAccessLoader.IsLiveOwnerAsync(_db, _scope.TenantId, _scope.UserId, ct);
+                    if (!callerIsOwner && stackApproval.RequesterUserId != _scope.UserId)
+                    {
+                        throw new DomainValidationException(
+                            "savings_discount_stacking_not_allowed",
+                            "The stacking override approval does not belong to the current user.");
+                    }
+
+                    var entityMatches =
+                        (stackApproval.EntityType.Equals("CustomerSavingsAccount", StringComparison.OrdinalIgnoreCase)
+                            && Guid.TryParse(stackApproval.EntityId, out var approvedAccId)
+                            && approvedAccId == savingsAccount.Id)
+                        || (stackApproval.EntityType.Equals("Customer", StringComparison.OrdinalIgnoreCase)
+                            && Guid.TryParse(stackApproval.EntityId, out var approvedCustId)
+                            && approvedCustId == savingsAccount.CustomerId);
+                    if (!entityMatches)
+                    {
+                        throw new DomainValidationException(
+                            "savings_discount_stacking_not_allowed",
+                            "The stacking override approval does not match this savings-scheme customer.");
+                    }
+
+                    var alreadyUsed = await _db.Set<Sale>()
+                        .IgnoreQueryFilters()
+                        .AsNoTracking()
+                        .AnyAsync(s => s.TenantId == _scope.TenantId
+                            && s.Status != SaleStatus.Voided
+                            && s.SavingsStackOverrideApprovalRequestId == stackApproval.Id, ct);
+                    if (alreadyUsed)
+                    {
+                        throw new DomainValidationException(
+                            "savings_approval_already_used",
+                            "This savings stacking override approval has already been consumed on another sale.");
+                    }
+
+                    savingsStackOverrideApprovalId = stackApproval.Id;
+                }
+                else
+                {
+                    var callerIsOwner = await UserAccessLoader.IsLiveOwnerAsync(_db, _scope.TenantId, _scope.UserId, ct);
+                    if (!callerIsOwner)
+                    {
+                        throw new DomainValidationException(
+                            "savings_discount_stacking_not_allowed",
+                            "Savings-scheme benefits (5% discount or special prices) cannot stack with other discounts unless owner-approved.");
+                    }
+                }
+            }
+
+            if (request.ApplySavingsDiscount && policy.BenefitDiscountPercent > 0m)
+            {
+                var baseForBenefit = Math.Max(0m, subtotal - request.InvoiceDiscount);
+                savingsBenefitPercent = policy.BenefitDiscountPercent;
+                savingsBenefitDiscountAmount = Money.Round2(baseForBenefit * savingsBenefitPercent / 100m);
+            }
+        }
+
+        // Discount application (regular invoice discount + savings-scheme benefit)
+        var combinedBillDiscount = Money.Round2(request.InvoiceDiscount + savingsBenefitDiscountAmount);
         decimal totalTaxable = taxableBeforeDiscount;
         decimal totalCgst = cgstBeforeDiscount;
         decimal totalSgst = sgstBeforeDiscount;
-        if (request.InvoiceDiscount > 0)
+        if (combinedBillDiscount > 0)
         {
             var beforeAgg = new LineTax(taxableBeforeDiscount, cgstBeforeDiscount, sgstBeforeDiscount);
-            var afterAgg = DiscountEngine.ApplyProportionalDiscount(beforeAgg, subtotal, request.InvoiceDiscount, reconcileRemainder: true);
+            var afterAgg = DiscountEngine.ApplyProportionalDiscount(beforeAgg, subtotal, combinedBillDiscount, reconcileRemainder: true);
             totalTaxable = afterAgg.Taxable;
             totalCgst = afterAgg.Cgst;
             totalSgst = afterAgg.Sgst;
         }
-        var grandTotal = Money.Round2(subtotal - request.InvoiceDiscount);
+        var grandTotal = Money.Round2(Math.Max(0m, subtotal - combinedBillDiscount));
 
         // Step 2b: Enforce wholesale tier permission, MSP floor, and per-worker discount limits (req §5.2, §4.4)
         var (belowMspApprovalId, excessDiscountApprovalId) = await SalePricingApprovalHelper.ValidateAsync(
             _db, _scope, chargeableLines, subtotal, request.InvoiceDiscount,
-            request.BelowMspApprovalRequestId, request.ExcessDiscountApprovalRequestId, ct);
+            request.BelowMspApprovalRequestId, request.ExcessDiscountApprovalRequestId, ct,
+            savingsBenefitDiscountAmount: savingsBenefitDiscountAmount);
 
-        // Step 2c: Classify invoice type consistently across credit check, stock, ledger, numbering, and audit
-        var isTaxInvoice = string.IsNullOrWhiteSpace(request.InvoiceType)
-            || request.InvoiceType.Equals(InvoiceType.TaxInvoice, StringComparison.OrdinalIgnoreCase);
+        // Step 2c: Validate SavingsRedemption payments against active liability balance (req §8.2, invariant 6)
+        var savingsRedemptionAmount = Money.Round2(
+            request.Payments
+                .Where(p => string.Equals(p.PaymentMode?.Trim(), PaymentMode.SavingsRedemption, StringComparison.OrdinalIgnoreCase))
+                .Sum(p => p.Amount));
+        if (savingsRedemptionAmount > 0m)
+        {
+            if (!isTaxInvoice)
+            {
+                throw new DomainValidationException(
+                    "savings_redemption_requires_tax_invoice",
+                    "Savings redemption is only allowed on TaxInvoice sales, not estimates.");
+            }
+            if (!request.CustomerId.HasValue)
+            {
+                throw new DomainValidationException(
+                    "savings_redemption_requires_customer",
+                    "A customer is required to redeem savings against a sale.");
+            }
+            if (savingsAccount is null)
+            {
+                throw new DomainValidationException(
+                    "savings_account_not_found",
+                    "Customer does not have an active savings-scheme account.");
+            }
+
+            var savingsBreakdown = await SavingsHelper.ComputeBreakdownAsync(_db, _scope.TenantId, savingsAccount.Id, ct);
+            if (savingsRedemptionAmount > savingsBreakdown.Balance)
+            {
+                throw new DomainValidationException(
+                    "insufficient_savings_balance",
+                    $"Savings redemption ({savingsRedemptionAmount:F2}) exceeds available savings balance ({savingsBreakdown.Balance:F2}).");
+            }
+        }
 
         // Step 3: Credit validation
         Guid? customerId = request.CustomerId;
@@ -205,12 +370,17 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         var sale = isTaxInvoice
             ? Sale.CreateTaxInvoice(
                 _scope.TenantId, branchId, placeholderInvoice, saleDate, customerId, customerName, customerGstin,
-                totalTaxable, totalCgst, totalSgst, grandTotal, request.InvoiceDiscount, 0m,
+                totalTaxable, totalCgst, totalSgst, grandTotal, combinedBillDiscount, 0m,
                 null, null, request.Description, _scope.UserId, saleDate, deviceId, operationId)
             : Sale.CreateEstimate(
                 _scope.TenantId, branchId, placeholderInvoice, saleDate, customerId, customerName, customerGstin,
-                totalTaxable, totalCgst, totalSgst, grandTotal, request.InvoiceDiscount, 0m,
+                totalTaxable, totalCgst, totalSgst, grandTotal, combinedBillDiscount, 0m,
                 null, null, request.Description, _scope.UserId, saleDate, deviceId, operationId);
+
+        if (savingsBenefitDiscountAmount > 0m || savingsStackOverrideApprovalId.HasValue)
+        {
+            sale.AttachSavingsBenefit(savingsBenefitDiscountAmount, savingsBenefitPercent, savingsStackOverrideApprovalId);
+        }
 
         if (belowMspApprovalId.HasValue || excessDiscountApprovalId.HasValue)
         {
@@ -246,7 +416,9 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
                 line.ProductVariantId, line.PriceTier, serialStatus,
                 listPricePerUnit: line.ListPricePerUnit > 0m ? line.ListPricePerUnit : line.StandardPricePerUnit,
                 discountAmount: line.DiscountAmount,
-                discountPercent: line.DiscountPercent);
+                discountPercent: line.DiscountPercent,
+                isSavingsSpecialPriceApplied: line.IsSavingsSpecialPriceApplied,
+                savingsSpecialPriceSnapshot: line.SavingsSpecialPriceSnapshot);
 
             sale.AddItem(item);
             await _db.Set<SaleItem>().AddAsync(item, ct);
@@ -355,7 +527,43 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
             : InvoiceNumberFormatter.FormatEstimate(branch.Code, fyLabel, seq);
         typeof(Sale).GetProperty(nameof(Sale.InvoiceNumber))!.SetValue(sale, invoiceNumber);
 
-        // Step 9b: Create linked pending stock discrepancy records for any zero/short-stock lines (req §5.7, §17.6)
+        // Step 9b: Create linked savings redemption ledger debit atomically (req §8.2, invariant 6)
+        if (savingsRedemptionAmount > 0m && savingsAccount is not null)
+        {
+            var redemptionEntry = CustomerSavingsLedgerEntry.CreateRedemption(
+                _scope.TenantId,
+                savingsAccount.Id,
+                savingsAccount.CustomerId,
+                branchId,
+                sale.Id,
+                savingsRedemptionAmount,
+                businessDate,
+                invoiceNumber,
+                $"Redeemed against invoice {invoiceNumber}",
+                _scope.UserId,
+                deviceId,
+                operationId,
+                saleDate);
+            savingsAccount.Touch(saleDate);
+            await _db.Set<CustomerSavingsLedgerEntry>().AddAsync(redemptionEntry, ct);
+
+            await _audit.WriteAsync(
+                branchId,
+                "savings.redemption_recorded",
+                "CustomerSavingsLedgerEntry",
+                redemptionEntry.Id.ToString(),
+                new
+                {
+                    accountId = savingsAccount.Id,
+                    customerId = savingsAccount.CustomerId,
+                    saleId = sale.Id,
+                    invoiceNumber,
+                    amount = savingsRedemptionAmount
+                },
+                ct);
+        }
+
+        // Step 9c: Create linked pending stock discrepancy records for any zero/short-stock lines (req §5.7, §17.6)
         var isOfflineSync = _clientContext?.IsOfflineSync == true;
         var createdDiscrepancies = new List<CheckoutStockDiscrepancyDto>();
         foreach (var (item, line, deduction) in pendingDiscrepancyDrafts)
@@ -426,7 +634,11 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
                 creditLimitBreachMode = creditLimitCheck.EffectiveMode,
                 creditLimitApprovalRequestId = creditLimitCheck.ApprovalRequestId,
                 pendingStockDiscrepancyCount = createdDiscrepancies.Count,
-                dueDate = sale.DueDate
+                dueDate = sale.DueDate,
+                savingsBenefitDiscountAmount,
+                savingsBenefitPercent,
+                savingsRedemptionAmount,
+                savingsStackOverrideApprovalId
             },
             ct);
 
@@ -442,6 +654,9 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
             HasStockDiscrepancies: createdDiscrepancies.Count > 0,
             PendingStockDiscrepancies: createdDiscrepancies,
             CreditLimitWarning: creditLimitCheck.Warning,
-            DueDate: sale.DueDate);
+            DueDate: sale.DueDate,
+            SavingsBenefitDiscountAmount: savingsBenefitDiscountAmount,
+            SavingsBenefitPercent: savingsBenefitPercent,
+            SavingsRedemptionAmount: savingsRedemptionAmount);
     }
 }

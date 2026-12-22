@@ -14,6 +14,7 @@ using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Platform;
 using Muhaasib.Domain.Purchasing;
 using Muhaasib.Domain.Sales;
+using Muhaasib.Domain.Savings;
 using Muhaasib.Domain.Security;
 using Muhaasib.Domain.Suppliers;
 using Muhaasib.Domain.Tenancy;
@@ -141,7 +142,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .Select(p => new BackupProductDto(
                 p.Id, p.TenantId, p.Name, p.Category, p.SellPrice, p.PurchasePrice, p.GstRate,
                 p.IsTaxable, p.HsnCode, p.Description, p.IsActive, p.CreatedAt,
-                p.IsSerialized, p.WarrantyMonths, p.RequiresSerialForWarranty
+                p.IsSerialized, p.WarrantyMonths, p.RequiresSerialForWarranty,
+                p.SavingsSpecialPrice
             ))
             .ToArrayAsync(ct);
 
@@ -195,7 +197,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 s.TotalSgst, s.GrandTotal, s.Discount, s.AmountPaid, s.Status, s.PaymentMode,
                 s.GiftDetailsJson, s.Description, s.Irn, s.IrnAckNo, s.IrnQrData, s.CreatedBy,
                 s.CreatedAt, s.ConvertedFromEstimateId, s.LinkedTaxInvoiceId, s.DeviceId, s.OperationId,
-                s.CreditLimitApprovalRequestId, s.DueDate
+                s.CreditLimitApprovalRequestId, s.DueDate,
+                s.SavingsBenefitDiscountAmount, s.SavingsBenefitPercent, s.SavingsStackOverrideApprovalRequestId
             ))
             .ToArrayAsync(ct);
 
@@ -206,7 +209,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 si.Id, si.TenantId, si.SaleId, si.ProductId, si.ItemName, si.Category,
                 si.Qty, si.PricePerUnit, si.PurchasePriceSnapshot, si.HsnSnapshot,
                 si.IsGift, si.Taxable, si.Cgst, si.Sgst, si.Imei, si.SerialStatus,
-                si.ListPricePerUnit, si.DiscountAmount, si.DiscountPercent
+                si.ListPricePerUnit, si.DiscountAmount, si.DiscountPercent,
+                si.IsSavingsSpecialPriceApplied, si.SavingsSpecialPriceSnapshot
             ))
             .ToArrayAsync(ct);
 
@@ -522,7 +526,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .Select(v => new BackupProductVariantDto(
                 v.Id, v.TenantId, v.ProductId, v.Sku, v.Name, v.SellPrice, v.PurchasePrice,
                 v.AttributeValues, v.IsDefault, v.IsActive, v.CreatedAt,
-                v.WholesalePrice, v.MinimumSellingPrice
+                v.WholesalePrice, v.MinimumSellingPrice, v.SavingsSpecialPrice
             ))
             .ToArrayAsync(ct);
 
@@ -614,6 +618,44 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             ))
             .ToArrayAsync(ct);
 
+        var customerSavingsAccounts = await _db.Set<CustomerSavingsAccount>().IgnoreQueryFilters()
+            .Where(a => a.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(a => a.EnrolledAt)
+            .ThenBy(a => a.Id)
+            .Select(a => new BackupCustomerSavingsAccountDto(
+                a.Id, a.TenantId, a.CustomerId, a.Status, a.EnrolledAt, a.ClosedAt,
+                a.CreatedByUserId, a.CreatedByDeviceId, a.UpdatedAt
+            ))
+            .ToArrayAsync(ct);
+
+        var customerSavingsLedgerEntries = await _db.Set<CustomerSavingsLedgerEntry>().IgnoreQueryFilters()
+            .Where(e => e.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(e => e.CreatedAt)
+            .ThenBy(e => e.Id)
+            .Select(e => new BackupCustomerSavingsLedgerEntryDto(
+                e.Id, e.TenantId, e.SavingsAccountId, e.CustomerId, e.BranchId, e.EntryType,
+                e.Debit, e.Credit, e.EntryDate, e.RecordedByUserId, e.CreatedAt,
+                e.PaymentMode, e.PaymentAccountId, e.Reference, e.Notes, e.SaleId,
+                e.CounterpartyCustomerId, e.TransferGroupId, e.ReversedEntryId, e.ApprovalRequestId,
+                e.ApprovedByUserId, e.ApprovedByDeviceId, e.ApprovedAt, e.DeviceId, e.OperationId
+            ))
+            .ToArrayAsync(ct);
+
+        var customerSavingsGifts = await _db.Set<CustomerSavingsGift>().IgnoreQueryFilters()
+            .Where(g => g.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(g => g.CreatedAt)
+            .ThenBy(g => g.Id)
+            .Select(g => new BackupCustomerSavingsGiftDto(
+                g.Id, g.TenantId, g.SavingsAccountId, g.CustomerId, g.BranchId, g.GiftType,
+                g.SaleId, g.OccasionName, g.ProductId, g.ProductVariantId, g.ItemDescription,
+                g.Quantity, g.EstimatedValue, g.StockDeducted, g.Notes, g.GivenDate,
+                g.RecordedByUserId, g.DeviceId, g.OperationId, g.CreatedAt
+            ))
+            .ToArrayAsync(ct);
+
         var exportedAt = _clock.UtcNow;
         var dto = new TenantBackupDto(
             "2.0",
@@ -673,7 +715,10 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             wasooliDeposits.Cast<object>().ToArray(),
             workerCashLedgerEntries.Cast<object>().ToArray(),
             employeeAdvances.Cast<object>().ToArray(),
-            employeeAdvanceLedgerEntries.Cast<object>().ToArray()
+            employeeAdvanceLedgerEntries.Cast<object>().ToArray(),
+            customerSavingsAccounts.Cast<object>().ToArray(),
+            customerSavingsLedgerEntries.Cast<object>().ToArray(),
+            customerSavingsGifts.Cast<object>().ToArray()
         );
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions

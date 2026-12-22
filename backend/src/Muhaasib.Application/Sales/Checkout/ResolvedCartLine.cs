@@ -28,4 +28,7 @@ public record ResolvedCartLine(
     decimal ListPricePerUnit = 0m,
     decimal DiscountAmount = 0m,
     decimal DiscountPercent = 0m,
-    decimal NetLineTotal = 0m);
+    decimal NetLineTotal = 0m,
+    bool IsSavingsSpecialPriceApplied = false,
+    decimal? SavingsSpecialPriceSnapshot = null,
+    decimal? OverridePricePerUnit = null);

@@ -24,7 +24,9 @@ public record SaleLineDto(
     decimal ListPricePerUnit = 0m,
     decimal DiscountAmount = 0m,
     decimal DiscountPercent = 0m,
-    decimal LineTotal = 0m);
+    decimal LineTotal = 0m,
+    bool IsSavingsSpecialPriceApplied = false,
+    decimal? SavingsSpecialPriceSnapshot = null);
 
 public record PaymentRecordDto(
     Guid Id,
@@ -58,7 +60,9 @@ public record SaleDetailDto(
     IReadOnlyList<PaymentRecordDto> Payments,
     Guid BranchId = default,
     decimal ExchangeCreditApplied = 0m,
-    DateOnly? DueDate = null);
+    DateOnly? DueDate = null,
+    decimal SavingsBenefitDiscountAmount = 0m,
+    decimal SavingsBenefitPercent = 0m);
 
 public class GetSaleByIdHandler : IRequestHandler<GetSaleByIdQuery, SaleDetailDto>
 {
@@ -101,6 +105,8 @@ public class GetSaleByIdHandler : IRequestHandler<GetSaleByIdQuery, SaleDetailDt
                 s.LinkedTaxInvoiceId,
                 s.BranchId,
                 s.DueDate,
+                s.SavingsBenefitDiscountAmount,
+                s.SavingsBenefitPercent,
                 Items = s.Items.Select(i => new SaleLineDto(
                     i.Id,
                     i.ItemName,
@@ -117,7 +123,9 @@ public class GetSaleByIdHandler : IRequestHandler<GetSaleByIdQuery, SaleDetailDt
                     i.ListPricePerUnit,
                     i.DiscountAmount,
                     i.DiscountPercent,
-                    i.Taxable + i.Cgst + i.Sgst)).ToList(),
+                    i.Taxable + i.Cgst + i.Sgst,
+                    i.IsSavingsSpecialPriceApplied,
+                    i.SavingsSpecialPriceSnapshot)).ToList(),
                 Payments = db.Set<CustomerPayment>()
                     .Where(p => p.SaleId == s.Id)
                     .OrderBy(p => p.CreatedAt)
@@ -156,7 +164,9 @@ public class GetSaleByIdHandler : IRequestHandler<GetSaleByIdQuery, SaleDetailDt
             row.Payments,
             row.BranchId,
             row.ExchangeCreditApplied,
-            row.DueDate
+            row.DueDate,
+            row.SavingsBenefitDiscountAmount,
+            row.SavingsBenefitPercent
         );
     }
 }

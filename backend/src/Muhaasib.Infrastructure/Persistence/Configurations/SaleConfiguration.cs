@@ -142,6 +142,21 @@ public class SaleConfiguration : IEntityTypeConfiguration<Sale>
         builder.Property(s => s.CreditLimitApprovalRequestId)
             .HasColumnName("credit_limit_approval_request_id");
 
+        builder.Property(s => s.SavingsBenefitDiscountAmount)
+            .HasColumnName("savings_benefit_discount_amount")
+            .HasPrecision(18, 2)
+            .HasDefaultValue(0m)
+            .IsRequired();
+
+        builder.Property(s => s.SavingsBenefitPercent)
+            .HasColumnName("savings_benefit_percent")
+            .HasPrecision(5, 2)
+            .HasDefaultValue(0m)
+            .IsRequired();
+
+        builder.Property(s => s.SavingsStackOverrideApprovalRequestId)
+            .HasColumnName("savings_stack_override_approval_request_id");
+
         builder.Property(s => s.DueDate)
             .HasColumnName("due_date");
 

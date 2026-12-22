@@ -6629,6 +6629,58 @@
         }
       }
     },
+    "/api/reports/savings": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "operationId": "Reports_GetSavingsReport",
+        "parameters": [
+          {
+            "name": "fromDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "toDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "branchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 3
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavingsReportDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/roles": {
       "get": {
         "tags": [
@@ -7387,6 +7439,645 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SaleDueDateResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/savings/accounts": {
+      "get": {
+        "tags": [
+          "Savings"
+        ],
+        "operationId": "Savings_GetAccounts",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CustomerSavingsAccountDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/savings/customers/{customerId}": {
+      "get": {
+        "tags": [
+          "Savings"
+        ],
+        "operationId": "Savings_GetCustomerSummary",
+        "parameters": [
+          {
+            "name": "customerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerSavingsSummaryDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/savings/customers/{customerId}/ledger": {
+      "get": {
+        "tags": [
+          "Savings"
+        ],
+        "operationId": "Savings_GetCustomerLedger",
+        "parameters": [
+          {
+            "name": "customerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "fromDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "toDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 3
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CustomerSavingsLedgerEntryDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/savings/enroll": {
+      "post": {
+        "tags": [
+          "Savings"
+        ],
+        "operationId": "Savings_Enroll",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnrollSavingsBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerSavingsAccountDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/savings/customers/{customerId}/close": {
+      "post": {
+        "tags": [
+          "Savings"
+        ],
+        "operationId": "Savings_CloseAccount",
+        "parameters": [
+          {
+            "name": "customerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 3
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseSavingsBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerSavingsAccountDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/savings/deposits": {
+      "post": {
+        "tags": [
+          "Savings"
+        ],
+        "operationId": "Savings_RecordDeposit",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordSavingsDepositBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavingsTransactionResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/savings/bonuses": {
+      "post": {
+        "tags": [
+          "Savings"
+        ],
+        "operationId": "Savings_RecordBonus",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordSavingsBonusBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavingsTransactionResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/savings/withdrawals": {
+      "post": {
+        "tags": [
+          "Savings"
+        ],
+        "operationId": "Savings_RecordWithdrawal",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordSavingsWithdrawalBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavingsTransactionResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/savings/transfers": {
+      "post": {
+        "tags": [
+          "Savings"
+        ],
+        "operationId": "Savings_Transfer",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferCustomerSavingsBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavingsTransferResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/savings/settle-udhaar": {
+      "post": {
+        "tags": [
+          "Savings"
+        ],
+        "operationId": "Savings_SettleUdhaar",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettleSavingsAgainstUdhaarBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavingsUdhaarSettlementResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/savings/gifts": {
+      "get": {
+        "tags": [
+          "Savings"
+        ],
+        "operationId": "Savings_GetGifts",
+        "parameters": [
+          {
+            "name": "customerId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "fromDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "toDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 3
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SavingsGiftDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Savings"
+        ],
+        "operationId": "Savings_RecordGift",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordSavingsGiftBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavingsGiftDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/savings/settings": {
+      "get": {
+        "tags": [
+          "Savings"
+        ],
+        "operationId": "Savings_GetSettings",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavingsSchemePolicyDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Savings"
+        ],
+        "operationId": "Savings_UpdateSettings",
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSavingsSettingsBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavingsSchemePolicyDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/savings/products/{productId}/special-price": {
+      "put": {
+        "tags": [
+          "Savings"
+        ],
+        "operationId": "Savings_SetProductSpecialPrice",
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSavingsSpecialPriceBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavingsSpecialPriceResult"
                 }
               }
             }
@@ -11022,6 +11713,10 @@
           },
           "effectiveCreditLimitBreachMode": {
             "type": "string"
+          },
+          "savingsSettledAmount": {
+            "type": "number",
+            "format": "decimal"
           }
         }
       },
@@ -14170,6 +14865,21 @@
             "type": "array",
             "nullable": true,
             "items": {}
+          },
+          "customerSavingsAccounts": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "customerSavingsLedgerEntries": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "customerSavingsGifts": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
           }
         }
       },
@@ -14382,6 +15092,18 @@
             "type": "string",
             "format": "date",
             "nullable": true
+          },
+          "savingsBenefitDiscountAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "savingsBenefitPercent": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "savingsRedemptionAmount": {
+            "type": "number",
+            "format": "decimal"
           }
         }
       },
@@ -14512,6 +15234,14 @@
           "dueDate": {
             "type": "string",
             "format": "date",
+            "nullable": true
+          },
+          "applySavingsDiscount": {
+            "type": "boolean"
+          },
+          "savingsStackOverrideApprovalRequestId": {
+            "type": "string",
+            "format": "guid",
             "nullable": true
           },
           "requiredPermission": {
@@ -14793,6 +15523,11 @@
           },
           "requiresSerialForWarranty": {
             "type": "boolean"
+          },
+          "savingsSpecialPrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
           }
         }
       },
@@ -14840,6 +15575,11 @@
             "nullable": true
           },
           "minimumSellingPrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "savingsSpecialPrice": {
             "type": "number",
             "format": "decimal",
             "nullable": true
@@ -14961,6 +15701,11 @@
             "nullable": true
           },
           "minimumSellingPrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "savingsSpecialPrice": {
             "type": "number",
             "format": "decimal",
             "nullable": true
@@ -15800,6 +16545,136 @@
           }
         }
       },
+      "SavingsReportDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fromDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "toDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "activeAccountCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalSavingsLiability": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalDeposits": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalDepositsCash": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalDepositsNonCash": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalRedemptions": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalRedemptionReversals": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalWithdrawals": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalTransfers": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalUdhaarSettlements": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalBonuses": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalGiftCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalGiftValue": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "isReconciled": {
+            "type": "boolean"
+          },
+          "byBranch": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SavingsBranchReportRowDto"
+            }
+          }
+        }
+      },
+      "SavingsBranchReportRowDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchName": {
+            "type": "string"
+          },
+          "deposits": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "depositsCash": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "depositsNonCash": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "redemptions": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "redemptionReversals": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "withdrawals": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "udhaarSettlements": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "bonuses": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "giftCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "giftValue": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
       "CreateRoleCommand": {
         "type": "object",
         "additionalProperties": false,
@@ -15940,6 +16815,14 @@
             "type": "string",
             "format": "date",
             "nullable": true
+          },
+          "savingsBenefitDiscountAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "savingsBenefitPercent": {
+            "type": "number",
+            "format": "decimal"
           }
         }
       },
@@ -16006,6 +16889,14 @@
           "lineTotal": {
             "type": "number",
             "format": "decimal"
+          },
+          "isSavingsSpecialPriceApplied": {
+            "type": "boolean"
+          },
+          "savingsSpecialPriceSnapshot": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
           }
         }
       },
@@ -16449,6 +17340,748 @@
           "dueDate": {
             "type": "string",
             "format": "date",
+            "nullable": true
+          }
+        }
+      },
+      "CustomerSavingsAccountDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "customerId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "customerName": {
+            "type": "string"
+          },
+          "customerPhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string"
+          },
+          "balance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "udhaarBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "enrolledAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "closedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "rowVersion": {
+            "type": "integer"
+          }
+        }
+      },
+      "CustomerSavingsSummaryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "customerId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "customerName": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "reconciliation": {
+            "$ref": "#/components/schemas/SavingsBalanceBreakdownDto"
+          },
+          "udhaarBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "giftCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalGiftValue": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "enrolledAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "closedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "policy": {
+            "$ref": "#/components/schemas/SavingsSchemePolicyDto"
+          }
+        }
+      },
+      "SavingsBalanceBreakdownDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "deposits": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "bonuses": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "transfersIn": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "redemptionReversals": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "redemptions": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "withdrawals": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "transfersOut": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "udhaarSettlements": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "balance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "isReconciled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SavingsSchemePolicyDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "benefitDiscountPercent": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "allowDiscountStacking": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CustomerSavingsLedgerEntryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "savingsAccountId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "customerId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "branchName": {
+            "type": "string",
+            "nullable": true
+          },
+          "entryType": {
+            "type": "string"
+          },
+          "debit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "credit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "runningBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "entryDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "paymentMode": {
+            "type": "string",
+            "nullable": true
+          },
+          "paymentAccountId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "reference": {
+            "type": "string",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "saleId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "counterpartyCustomerId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "counterpartyCustomerName": {
+            "type": "string",
+            "nullable": true
+          },
+          "transferGroupId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "reversedEntryId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "approvalRequestId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "approvedByUserId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "approvedByUserName": {
+            "type": "string",
+            "nullable": true
+          },
+          "approvedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "recordedByUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "recordedByUserName": {
+            "type": "string"
+          },
+          "deviceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "operationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "EnrollSavingsBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "customerId": {
+            "type": "string",
+            "format": "guid"
+          }
+        }
+      },
+      "CloseSavingsBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "SavingsTransactionResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/CustomerSavingsAccountDto"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerSavingsLedgerEntryDto"
+            }
+          }
+        }
+      },
+      "RecordSavingsDepositBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "customerId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "paymentMode": {
+            "type": "string"
+          },
+          "entryDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "paymentAccountId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "reference": {
+            "type": "string",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "RecordSavingsBonusBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "customerId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "entryDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "reference": {
+            "type": "string",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "RecordSavingsWithdrawalBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "customerId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "paymentMode": {
+            "type": "string"
+          },
+          "approvalRequestId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "entryDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "paymentAccountId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "reference": {
+            "type": "string",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "SavingsTransferResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "transferGroupId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "fromAccount": {
+            "$ref": "#/components/schemas/CustomerSavingsAccountDto"
+          },
+          "toAccount": {
+            "$ref": "#/components/schemas/CustomerSavingsAccountDto"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerSavingsLedgerEntryDto"
+            }
+          }
+        }
+      },
+      "TransferCustomerSavingsBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fromCustomerId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "toCustomerId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "approvalRequestId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "entryDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "reference": {
+            "type": "string",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "SavingsUdhaarSettlementResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/CustomerSavingsAccountDto"
+          },
+          "entry": {
+            "$ref": "#/components/schemas/CustomerSavingsLedgerEntryDto"
+          },
+          "udhaarBalanceBefore": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "udhaarBalanceAfter": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "SettleSavingsAgainstUdhaarBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "customerId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "approvalRequestId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "entryDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "reference": {
+            "type": "string",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "SavingsGiftDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "savingsAccountId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "customerId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "customerName": {
+            "type": "string"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchName": {
+            "type": "string"
+          },
+          "giftType": {
+            "type": "string"
+          },
+          "saleId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "occasionName": {
+            "type": "string",
+            "nullable": true
+          },
+          "productId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "productVariantId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "itemDescription": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "estimatedValue": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "stockDeducted": {
+            "type": "boolean"
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "givenDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "recordedByUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "recordedByUserName": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RecordSavingsGiftBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "customerId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "giftType": {
+            "type": "string"
+          },
+          "itemDescription": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "estimatedValue": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "saleId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "occasionName": {
+            "type": "string",
+            "nullable": true
+          },
+          "productId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "productVariantId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "deductStock": {
+            "type": "boolean"
+          },
+          "givenDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "UpdateSavingsSettingsBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "benefitDiscountPercent": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "allowDiscountStacking": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SavingsSpecialPriceResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "productVariantId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "savingsSpecialPrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          }
+        }
+      },
+      "SetSavingsSpecialPriceBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "specialPrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "productVariantId": {
+            "type": "string",
+            "format": "guid",
             "nullable": true
           }
         }

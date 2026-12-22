@@ -22,10 +22,11 @@ public class SalesIssue38DomainTests
     }
 
     [Fact]
-    public void PaymentMode_SavingsRedemption_ConstantDefinedButNotAcceptedUntilIssue9()
+    public void PaymentMode_SavingsRedemption_AcceptedAndNormalized()
     {
         PaymentMode.SavingsRedemption.Should().Be("SavingsRedemption");
-        PaymentMode.All.Contains(PaymentMode.SavingsRedemption).Should().BeFalse();
+        PaymentMode.All.Contains(PaymentMode.SavingsRedemption).Should().BeTrue();
+        PaymentMode.Normalize("savingsredemption").Should().Be(PaymentMode.SavingsRedemption);
     }
 
     [Fact]

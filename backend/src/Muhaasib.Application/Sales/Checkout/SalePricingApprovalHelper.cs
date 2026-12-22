@@ -20,16 +20,22 @@ internal static class SalePricingApprovalHelper
         decimal invoiceDiscount,
         Guid? requestedBelowMspApprovalId,
         Guid? requestedExcessDiscountApprovalId,
-        CancellationToken ct)
+        CancellationToken ct,
+        decimal savingsBenefitDiscountAmount = 0m)
     {
         var hasWholesale = chargeableLines.Any(l => l.PriceTier == PriceTier.Wholesale);
         var mspLines = chargeableLines.Where(l => l.MinimumSellingPrice.HasValue).ToList();
         var lineDiscountTotal = chargeableLines.Sum(l =>
         {
             var effectiveLineTotal = l.NetLineTotal > 0m || l.DiscountAmount > 0m ? l.NetLineTotal : l.PricePerUnit * l.Qty;
-            return Math.Max(0m, (l.StandardPricePerUnit * l.Qty) - effectiveLineTotal);
+            // Owner-configured savings special prices are not discretionary worker discounts.
+            var baselineUnitPrice = l.IsSavingsSpecialPriceApplied && l.SavingsSpecialPriceSnapshot.HasValue
+                ? Math.Min(l.StandardPricePerUnit, l.SavingsSpecialPriceSnapshot.Value)
+                : l.StandardPricePerUnit;
+            return Math.Max(0m, (baselineUnitPrice * l.Qty) - effectiveLineTotal);
         });
         var totalDiscountAmount = Money.Round2(lineDiscountTotal + invoiceDiscount);
+        var billDiscountIncludingSavings = Money.Round2(invoiceDiscount + savingsBenefitDiscountAmount);
 
         if (!hasWholesale && mspLines.Count == 0 && totalDiscountAmount <= 0m)
         {
@@ -57,21 +63,37 @@ internal static class SalePricingApprovalHelper
         Guid? belowMspApprovalId = null;
         var belowMspLines = new List<ResolvedCartLine>();
         var lowestBelowMspUnitPrice = decimal.MaxValue;
-        var hasInvoiceDiscount = invoiceDiscount > 0m && subtotal > 0m;
+        var hasInvoiceDiscount = billDiscountIncludingSavings > 0m && subtotal > 0m;
 
         foreach (var line in mspLines)
         {
             var msp = line.MinimumSellingPrice!.Value;
+            // If an owner-configured savings special price is already below MSP and the line was not
+            // overridden or discounted below that special price, allow it without worker below-MSP approval.
+            if (line.IsSavingsSpecialPriceApplied && line.SavingsSpecialPriceSnapshot.HasValue)
+            {
+                var specialPrice = line.SavingsSpecialPriceSnapshot.Value;
+                var lineEffTotal = line.NetLineTotal > 0m || line.DiscountAmount > 0m
+                    ? line.NetLineTotal
+                    : line.PricePerUnit * line.Qty;
+                if (specialPrice < msp
+                    && lineEffTotal >= specialPrice * line.Qty
+                    && (!hasInvoiceDiscount || invoiceDiscount <= 0m))
+                {
+                    continue;
+                }
+            }
+
             var effectiveLineTotal = line.NetLineTotal > 0m || line.DiscountAmount > 0m
                 ? line.NetLineTotal
                 : line.PricePerUnit * line.Qty;
             var exactUnitPrice = line.Qty > 0 ? effectiveLineTotal / line.Qty : line.PricePerUnit;
-            var effectiveUnitPrice = hasInvoiceDiscount
+            var effectiveUnitPrice = invoiceDiscount > 0m && subtotal > 0m
                 ? (exactUnitPrice * (subtotal - invoiceDiscount)) / subtotal
                 : exactUnitPrice;
 
             var belowBeforeDiscount = effectiveLineTotal < msp * line.Qty;
-            var belowAfterDiscount = hasInvoiceDiscount
+            var belowAfterDiscount = invoiceDiscount > 0m && subtotal > 0m
                 && (effectiveLineTotal * (subtotal - invoiceDiscount)) < (msp * line.Qty * subtotal);
 
             if (belowBeforeDiscount || belowAfterDiscount)

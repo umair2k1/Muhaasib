@@ -29,4 +29,5 @@ public record CustomerBalanceSummaryDto(
     bool IsReconciled,
     IReadOnlyList<CustomerBranchBalanceDto> BranchBalances,
     string? CreditLimitBreachMode = null,
-    string EffectiveCreditLimitBreachMode = Muhaasib.Domain.Customers.CreditLimitBreachMode.Default);
+    string EffectiveCreditLimitBreachMode = Muhaasib.Domain.Customers.CreditLimitBreachMode.Default,
+    decimal SavingsSettledAmount = 0m);

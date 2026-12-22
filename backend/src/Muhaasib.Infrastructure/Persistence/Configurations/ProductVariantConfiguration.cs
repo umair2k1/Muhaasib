@@ -20,6 +20,7 @@ public class ProductVariantConfiguration : IEntityTypeConfiguration<ProductVaria
         builder.Property(v => v.SellPrice).HasColumnName("sell_price").HasPrecision(18, 2).IsRequired();
         builder.Property(v => v.WholesalePrice).HasColumnName("wholesale_price").HasPrecision(18, 2);
         builder.Property(v => v.MinimumSellingPrice).HasColumnName("minimum_selling_price").HasPrecision(18, 2);
+        builder.Property(v => v.SavingsSpecialPrice).HasColumnName("savings_special_price").HasPrecision(18, 2);
         builder.Property(v => v.PurchasePrice).HasColumnName("purchase_price").HasPrecision(18, 2).HasDefaultValue(0m).IsRequired();
         builder.Property(v => v.AttributeValues).HasJsonbStringDictionary("attribute_values");
         builder.Property(v => v.IsDefault).HasColumnName("is_default").HasDefaultValue(false).IsRequired();

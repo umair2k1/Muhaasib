@@ -6,7 +6,8 @@ BEGIN
   FOREACH t IN ARRAY ARRAY['audit_log','client_diagnostic_reports','customer_ledger_entries','supplier_ledger_entries',
       'inventory_movements','inventory_transfer_receipts','inventory_transfer_discrepancies','customer_payments',
       'customer_account_payments','customer_payment_allocations','customer_payment_allocation_reversals','payment_reminders','liability_payments',
-      'wasooli_collections','wasooli_worker_cash_ledger_entries','employee_advance_ledger_entries'] LOOP
+      'wasooli_collections','wasooli_worker_cash_ledger_entries','employee_advance_ledger_entries',
+      'customer_savings_ledger_entries'] LOOP
     IF to_regclass('public.' || t) IS NOT NULL THEN
       EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON public.%I FROM storeos_app', t);
     END IF;
@@ -30,6 +31,9 @@ BEGIN
         RAISE EXCEPTION 'Tenant mismatch for delete_tenant_data_for_restore' USING ERRCODE = '42501';
     END IF;
     DELETE FROM public.document_attachments WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.customer_savings_gifts WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.customer_savings_ledger_entries WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.customer_savings_accounts WHERE tenant_id = p_tenant_id;
     DELETE FROM public.wasooli_worker_cash_ledger_entries WHERE tenant_id = p_tenant_id;
     DELETE FROM public.wasooli_collections WHERE tenant_id = p_tenant_id;
     DELETE FROM public.wasooli_deposits WHERE tenant_id = p_tenant_id;
