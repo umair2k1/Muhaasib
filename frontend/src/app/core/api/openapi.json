@@ -8395,6 +8395,826 @@
           }
         }
       }
+    },
+    "/api/wasooli/assignments": {
+      "get": {
+        "tags": [
+          "Wasooli"
+        ],
+        "operationId": "Wasooli_ListAssignments",
+        "parameters": [
+          {
+            "name": "workerUserId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "customerId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "branchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 3
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 4
+          },
+          {
+            "name": "recentPaymentsLimit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 10
+            },
+            "x-position": 5
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            },
+            "x-position": 6
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50
+            },
+            "x-position": 7
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfWasooliAssignmentDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Wasooli"
+        ],
+        "operationId": "Wasooli_CreateAssignments",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWasooliAssignmentsBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WasooliAssignmentDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wasooli/assignments/{id}": {
+      "get": {
+        "tags": [
+          "Wasooli"
+        ],
+        "operationId": "Wasooli_GetAssignment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "recentPaymentsLimit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            },
+            "x-position": 2
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WasooliAssignmentDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Wasooli"
+        ],
+        "operationId": "Wasooli_UpdateAssignment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateWasooliAssignmentBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WasooliAssignmentDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wasooli/assignments/{id}/cancel": {
+      "post": {
+        "tags": [
+          "Wasooli"
+        ],
+        "operationId": "Wasooli_CancelAssignment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelWasooliAssignmentBody"
+              }
+            }
+          },
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WasooliAssignmentDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wasooli/collections": {
+      "get": {
+        "tags": [
+          "Wasooli"
+        ],
+        "operationId": "Wasooli_ListCollections",
+        "parameters": [
+          {
+            "name": "workerUserId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "customerId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "branchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 3
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 4
+          },
+          {
+            "name": "fromDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 5
+          },
+          {
+            "name": "toDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 6
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            },
+            "x-position": 7
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50
+            },
+            "x-position": 8
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfWasooliCollectionDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Wasooli"
+        ],
+        "operationId": "Wasooli_RecordCollection",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": false
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordWasooliCollectionBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WasooliCollectionDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wasooli/collections/direct-entry": {
+      "post": {
+        "tags": [
+          "Wasooli"
+        ],
+        "operationId": "Wasooli_RecordDirectOwnerCollection",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": false
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordDirectOwnerCollectionBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WasooliCollectionDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wasooli/deposits": {
+      "get": {
+        "tags": [
+          "Wasooli"
+        ],
+        "operationId": "Wasooli_ListDeposits",
+        "parameters": [
+          {
+            "name": "workerUserId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "branchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 3
+          },
+          {
+            "name": "fromDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 4
+          },
+          {
+            "name": "toDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 5
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            },
+            "x-position": 6
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50
+            },
+            "x-position": 7
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfWasooliDepositDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Wasooli"
+        ],
+        "operationId": "Wasooli_SubmitDeposit",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": false
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitWasooliDepositBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WasooliDepositDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wasooli/deposits/{id}/verify": {
+      "post": {
+        "tags": [
+          "Wasooli"
+        ],
+        "operationId": "Wasooli_VerifyDeposit",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": false
+            },
+            "x-position": 3
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyWasooliDepositBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WasooliDepositDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wasooli/deposits/{id}/reject": {
+      "post": {
+        "tags": [
+          "Wasooli"
+        ],
+        "operationId": "Wasooli_RejectDeposit",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": false
+            },
+            "x-position": 3
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectWasooliDepositBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WasooliDepositDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wasooli/cash-ledger": {
+      "get": {
+        "tags": [
+          "Wasooli"
+        ],
+        "operationId": "Wasooli_GetWorkerCashLedger",
+        "parameters": [
+          {
+            "name": "workerUserId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "fromDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "toDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 3
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerCashLedgerResultDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wasooli/reports/workers": {
+      "get": {
+        "tags": [
+          "Wasooli"
+        ],
+        "operationId": "Wasooli_GetWorkerReport",
+        "parameters": [
+          {
+            "name": "fromDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "toDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "workerUserId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 3
+          },
+          {
+            "name": "branchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 4
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WasooliWorkerReportDto"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -12446,6 +13266,26 @@
             "type": "array",
             "nullable": true,
             "items": {}
+          },
+          "wasooliAssignments": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "wasooliCollections": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "wasooliDeposits": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "workerCashLedgerEntries": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
           }
         }
       },
@@ -15110,6 +15950,907 @@
             "type": "integer",
             "format": "int32",
             "nullable": true
+          }
+        }
+      },
+      "PagedResultOfWasooliAssignmentDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WasooliAssignmentDto"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "WasooliAssignmentDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "workerUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "workerDisplayName": {
+            "type": "string"
+          },
+          "customerId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "customerName": {
+            "type": "string"
+          },
+          "customerPhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "customerAddress": {
+            "type": "string",
+            "nullable": true
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "branchName": {
+            "type": "string",
+            "nullable": true
+          },
+          "consolidatedOutstandingBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "branchOutstandingBalance": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "targetAmount": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "collectedAgainstAssignment": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "remainingTargetAmount": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "dueDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string"
+          },
+          "assignedByUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "assignedByDisplayName": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "cancelledAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "cancelledByUserId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "cancelReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "rowVersion": {
+            "type": "integer"
+          },
+          "recentPayments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WasooliPaymentHistoryItemDto"
+            }
+          }
+        }
+      },
+      "WasooliPaymentHistoryItemDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "paymentId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchName": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "paymentMode": {
+            "type": "string"
+          },
+          "paymentDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "reference": {
+            "type": "string",
+            "nullable": true
+          },
+          "wasooliCollectionId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "wasooliSource": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CreateWasooliAssignmentsBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "workerUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WasooliAssignmentItemInput"
+            }
+          }
+        }
+      },
+      "WasooliAssignmentItemInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "customerId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "targetAmount": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "dueDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "UpdateWasooliAssignmentBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "targetAmount": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "updateTargetAmount": {
+            "type": "boolean"
+          },
+          "dueDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "updateDueDate": {
+            "type": "boolean"
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "updateNotes": {
+            "type": "boolean"
+          },
+          "markCompleted": {
+            "type": "boolean"
+          },
+          "expectedRowVersion": {
+            "type": "integer",
+            "nullable": true
+          }
+        }
+      },
+      "CancelWasooliAssignmentBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "expectedRowVersion": {
+            "type": "integer",
+            "nullable": true
+          }
+        }
+      },
+      "PagedResultOfWasooliCollectionDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WasooliCollectionDto"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "WasooliCollectionDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "collectionId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "customerAccountPaymentId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "assignmentId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "customerId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "customerName": {
+            "type": "string"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchName": {
+            "type": "string"
+          },
+          "workerUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "workerDisplayName": {
+            "type": "string"
+          },
+          "enteredByUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "enteredByDisplayName": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "paymentMode": {
+            "type": "string"
+          },
+          "affectsWorkerCashInHand": {
+            "type": "boolean"
+          },
+          "collectionDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "reference": {
+            "type": "string",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "deviceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "operationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "workerCashInHandAfter": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "customerConsolidatedBalanceAfter": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "directDepositId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          }
+        }
+      },
+      "RecordWasooliCollectionBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "customerId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "paymentMode": {
+            "type": "string"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "assignmentId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "reference": {
+            "type": "string",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "RecordDirectOwnerCollectionBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "workerUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "customerId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "paymentMode": {
+            "type": "string"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "assignmentId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "depositImmediately": {
+            "type": "boolean"
+          },
+          "reference": {
+            "type": "string",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "PagedResultOfWasooliDepositDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WasooliDepositDto"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "WasooliDepositDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "workerUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "workerDisplayName": {
+            "type": "string"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchName": {
+            "type": "string"
+          },
+          "declaredDepositAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "verifiedAmount": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "discrepancyAmount": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "source": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "depositDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "submittedByUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "submittedByDisplayName": {
+            "type": "string"
+          },
+          "submittedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "verifiedByUserId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "verifiedByDisplayName": {
+            "type": "string",
+            "nullable": true
+          },
+          "verifiedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "verificationNotes": {
+            "type": "string",
+            "nullable": true
+          },
+          "deviceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "operationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "rowVersion": {
+            "type": "integer"
+          },
+          "workerCashInHandAfter": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "SubmitWasooliDepositBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "declaredDepositAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "workerUserId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "VerifyWasooliDepositBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "verifiedAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "expectedRowVersion": {
+            "type": "integer",
+            "nullable": true
+          }
+        }
+      },
+      "RejectWasooliDepositBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "expectedRowVersion": {
+            "type": "integer",
+            "nullable": true
+          }
+        }
+      },
+      "WorkerCashLedgerResultDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "workerUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "workerDisplayName": {
+            "type": "string"
+          },
+          "currentCashInHand": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "pendingDepositAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "availableToDeposit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkerCashLedgerEntryDto"
+            }
+          }
+        }
+      },
+      "WorkerCashLedgerEntryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "workerUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchName": {
+            "type": "string"
+          },
+          "entryType": {
+            "type": "string"
+          },
+          "debit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "credit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "runningBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "entryDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "collectionId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "depositId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "refId": {
+            "type": "string"
+          },
+          "recordedByUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "recordedByDisplayName": {
+            "type": "string"
+          },
+          "deviceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "operationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "WasooliWorkerReportDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "collectionBasisLabel": {
+            "type": "string"
+          },
+          "disclaimer": {
+            "type": "string"
+          },
+          "fromDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "toDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "totalDeclaredCashCollected": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalOwnerDirectCashCollected": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalNonCashCollected": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalRecordedCollected": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalVerifiedCashDeposited": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalPendingDepositAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalRejectedDepositAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalDepositShortfallDiscrepancy": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalCashInHandAsOfNow": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "workers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WasooliWorkerReportRowDto"
+            }
+          }
+        }
+      },
+      "WasooliWorkerReportRowDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "workerUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "workerDisplayName": {
+            "type": "string"
+          },
+          "declaredCashCollected": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "ownerDirectCashCollected": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalCashCollected": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "nonCashCollected": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalRecordedCollected": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "verifiedCashDeposited": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "pendingDepositAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "rejectedDepositAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "depositShortfallDiscrepancy": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "cashInHandAsOfNow": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "cashInHandDeltaInRange": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "activeAssignmentCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "completedAssignmentCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalTargetAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalCollectedAgainstAssignments": {
+            "type": "number",
+            "format": "decimal"
           }
         }
       }

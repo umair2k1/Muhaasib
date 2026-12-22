@@ -22,6 +22,7 @@ using Muhaasib.Domain.Sales;
 using Muhaasib.Domain.Security;
 using Muhaasib.Domain.Suppliers;
 using Muhaasib.Domain.Tenancy;
+using Muhaasib.Domain.Wasooli;
 
 namespace Muhaasib.Application.Platform.BackupImport;
 
@@ -384,6 +385,42 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             return new ImportResultDto(false, new(), paymentReminderParseError);
         }
+        if (!TryDeserializeTable<BackupWasooliAssignmentDto>(
+            request.Backup.WasooliAssignments,
+            out var wasooliAssignmentDtos,
+            out var wasooliAssignmentParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Wasooli assignment rows"))
+        {
+            return new ImportResultDto(false, new(), wasooliAssignmentParseError);
+        }
+        if (!TryDeserializeTable<BackupWasooliCollectionDto>(
+            request.Backup.WasooliCollections,
+            out var wasooliCollectionDtos,
+            out var wasooliCollectionParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Wasooli collection rows"))
+        {
+            return new ImportResultDto(false, new(), wasooliCollectionParseError);
+        }
+        if (!TryDeserializeTable<BackupWasooliDepositDto>(
+            request.Backup.WasooliDeposits,
+            out var wasooliDepositDtos,
+            out var wasooliDepositParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Wasooli deposit rows"))
+        {
+            return new ImportResultDto(false, new(), wasooliDepositParseError);
+        }
+        if (!TryDeserializeTable<BackupWorkerCashLedgerEntryDto>(
+            request.Backup.WorkerCashLedgerEntries,
+            out var workerCashLedgerDtos,
+            out var workerCashLedgerParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Worker cash ledger rows"))
+        {
+            return new ImportResultDto(false, new(), workerCashLedgerParseError);
+        }
         var custLedgerDtos = DeserializeTable<BackupCustomerLedgerEntryDto>(request.Backup.CustomerLedgerEntries);
         var supplierTxnDtos = DeserializeTable<BackupSupplierTransactionDto>(request.Backup.SupplierTransactions);
         var supplierLedgerDtos = DeserializeTable<BackupSupplierLedgerEntryDto>(request.Backup.SupplierLedgerEntries);
@@ -433,6 +470,10 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             || HasForeignTenant(custPaymentAllocationDtos, x => x.TenantId)
             || HasForeignTenant(custPaymentAllocationReversalDtos, x => x.TenantId)
             || HasForeignTenant(paymentReminderDtos, x => x.TenantId)
+            || HasForeignTenant(wasooliAssignmentDtos, x => x.TenantId)
+            || HasForeignTenant(wasooliCollectionDtos, x => x.TenantId)
+            || HasForeignTenant(wasooliDepositDtos, x => x.TenantId)
+            || HasForeignTenant(workerCashLedgerDtos, x => x.TenantId)
             || HasForeignTenant(custLedgerDtos, x => x.TenantId)
             || HasForeignTenant(supplierTxnDtos, x => x.TenantId)
             || HasForeignTenant(supplierLedgerDtos, x => x.TenantId)
@@ -532,6 +573,71 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             }
         }
 
+        var wasooliAssignmentEntities = new List<WasooliAssignment>(wasooliAssignmentDtos.Count);
+        foreach (var wa in wasooliAssignmentDtos)
+        {
+            try
+            {
+                wasooliAssignmentEntities.Add(WasooliAssignment.Rehydrate(
+                    wa.Id, wa.TenantId, wa.WorkerUserId, wa.CustomerId, wa.BranchId,
+                    wa.TargetAmount, wa.DueDate, wa.Notes, wa.Status, wa.AssignedByUserId,
+                    wa.CreatedAt, wa.UpdatedAt, wa.CompletedAt, wa.CancelledAt, wa.CancelledByUserId, wa.CancelReason));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
+        var wasooliCollectionEntities = new List<WasooliCollection>(wasooliCollectionDtos.Count);
+        foreach (var wc in wasooliCollectionDtos)
+        {
+            try
+            {
+                wasooliCollectionEntities.Add(WasooliCollection.Rehydrate(
+                    wc.Id, wc.TenantId, wc.CustomerAccountPaymentId, wc.AssignmentId, wc.CustomerId, wc.BranchId,
+                    wc.WorkerUserId, wc.EnteredByUserId, wc.Source, wc.Amount, wc.PaymentMode, wc.CollectionDate,
+                    wc.CreatedAt, wc.Reference, wc.Notes, wc.DeviceId, wc.OperationId, wc.IdempotencyKey));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
+        var wasooliDepositEntities = new List<WasooliDeposit>(wasooliDepositDtos.Count);
+        foreach (var wd in wasooliDepositDtos)
+        {
+            try
+            {
+                wasooliDepositEntities.Add(WasooliDeposit.Rehydrate(
+                    wd.Id, wd.TenantId, wd.WorkerUserId, wd.BranchId, wd.DeclaredDepositAmount,
+                    wd.VerifiedAmount, wd.DiscrepancyAmount, wd.Source, wd.Status, wd.DepositDate,
+                    wd.SubmittedByUserId, wd.SubmittedAt, wd.VerifiedByUserId, wd.VerifiedAt,
+                    wd.Notes, wd.VerificationNotes, wd.DeviceId, wd.OperationId, wd.IdempotencyKey));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
+        var workerCashLedgerEntities = new List<WorkerCashLedgerEntry>(workerCashLedgerDtos.Count);
+        foreach (var wl in workerCashLedgerDtos)
+        {
+            try
+            {
+                workerCashLedgerEntities.Add(WorkerCashLedgerEntry.Rehydrate(
+                    0, wl.TenantId, wl.WorkerUserId, wl.BranchId, wl.EntryType, wl.Debit, wl.Credit,
+                    wl.EntryDate, wl.CollectionId, wl.DepositId, wl.RefId, wl.RecordedByUserId,
+                    wl.CreatedAt, wl.DeviceId, wl.OperationId));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
         var snapshotIds = new RestoredSnapshotIds(
             Products: productDtos.Select(p => p.Id).ToHashSet(),
             AdjustmentProductByMovementId: movementDtos
@@ -562,6 +668,11 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             CustomerAccountPayments: custAccountPaymentDtos.Select(cap => cap.Id).ToHashSet(),
             CustomerPaymentAllocationBatches: custPaymentAllocationDtos.Select(cpa => cpa.AllocationBatchId).ToHashSet(),
             PaymentReminders: paymentReminderDtos.Select(pr => pr.Id).ToHashSet(),
+            WasooliAssignments: wasooliAssignmentDtos.Select(wa => wa.Id).ToHashSet(),
+            WasooliCollections: wasooliCollectionDtos.Select(wc => wc.Id).ToHashSet(),
+            WasooliDeposits: wasooliDepositDtos.Select(wd => wd.Id).ToHashSet(),
+            VerifiedWasooliDeposits: wasooliDepositEntities.Where(wd => wd.Status == WasooliDepositStatus.Verified).Select(wd => wd.Id).ToHashSet(),
+            RejectedWasooliDeposits: wasooliDepositEntities.Where(wd => wd.Status == WasooliDepositStatus.Rejected).Select(wd => wd.Id).ToHashSet(),
             Customers: customerDtos.Select(c => c.Id).ToHashSet(),
             SupplierTransactions: supplierTxnDtos.Select(st => st.Id).ToHashSet(),
             SupplierReturns: supplierReturnDtos.Select(sr => sr.Id).ToHashSet(),
@@ -679,6 +790,67 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             .Any(g => g.Count() > 1))
         {
             return new ImportResultDto(false, new(), "invalid_backup_data: Backup contains duplicate payment reminder idempotency keys.");
+        }
+
+        if (wasooliAssignmentDtos.GroupBy(a => a.Id).Any(g => g.Count() > 1)
+            || wasooliCollectionDtos.GroupBy(c => c.Id).Any(g => g.Count() > 1)
+            || wasooliCollectionDtos.GroupBy(c => c.CustomerAccountPaymentId).Any(g => g.Count() > 1)
+            || wasooliDepositDtos.GroupBy(d => d.Id).Any(g => g.Count() > 1))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Backup contains duplicate wasooli record IDs or payment links.");
+        }
+
+        if (wasooliAssignmentEntities
+            .Where(a => a.Status == WasooliAssignmentStatus.Active)
+            .GroupBy(a => (a.WorkerUserId, a.CustomerId, BranchKey: a.BranchId ?? Guid.Empty))
+            .Any(g => g.Count() > 1))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Backup contains duplicate active wasooli assignments.");
+        }
+
+        if (wasooliAssignmentEntities.Any(a =>
+                !importedUserIds.Contains(a.WorkerUserId)
+                || !importedCustomerIds.Contains(a.CustomerId)
+                || !importedUserIds.Contains(a.AssignedByUserId)
+                || (a.BranchId.HasValue && !importedBranchIds.Contains(a.BranchId.Value))
+                || (a.CancelledByUserId.HasValue && !importedUserIds.Contains(a.CancelledByUserId.Value))))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Wasooli assignment references a record outside the restored tenant.");
+        }
+
+        var accountPaymentById = custAccountPaymentEntities.ToDictionary(p => p.Id);
+        if (wasooliCollectionEntities.Any(c =>
+                !accountPaymentById.TryGetValue(c.CustomerAccountPaymentId, out var linkedPay)
+                || linkedPay.CustomerId != c.CustomerId
+                || linkedPay.BranchId != c.BranchId
+                || linkedPay.Amount != c.Amount
+                || !string.Equals(linkedPay.PaymentMode, c.PaymentMode, StringComparison.OrdinalIgnoreCase)
+                || (c.AssignmentId.HasValue && !snapshotIds.WasooliAssignments.Contains(c.AssignmentId.Value))
+                || !importedCustomerIds.Contains(c.CustomerId)
+                || !importedBranchIds.Contains(c.BranchId)
+                || !importedUserIds.Contains(c.WorkerUserId)
+                || !importedUserIds.Contains(c.EnteredByUserId)))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Wasooli collection references a record outside the restored tenant or mismatches its linked payment.");
+        }
+
+        if (wasooliDepositEntities.Any(d =>
+                !importedUserIds.Contains(d.WorkerUserId)
+                || !importedBranchIds.Contains(d.BranchId)
+                || !importedUserIds.Contains(d.SubmittedByUserId)
+                || (d.VerifiedByUserId.HasValue && !importedUserIds.Contains(d.VerifiedByUserId.Value))))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Wasooli deposit references a record outside the restored tenant.");
+        }
+
+        if (workerCashLedgerEntities.Any(l =>
+                !importedUserIds.Contains(l.WorkerUserId)
+                || !importedBranchIds.Contains(l.BranchId)
+                || !importedUserIds.Contains(l.RecordedByUserId)
+                || (l.CollectionId.HasValue && !snapshotIds.WasooliCollections.Contains(l.CollectionId.Value))
+                || (l.DepositId.HasValue && !snapshotIds.WasooliDeposits.Contains(l.DepositId.Value))))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Worker cash ledger entry references a record outside the restored tenant.");
         }
 
         // Reject values with more than 2 decimal places before sum checks so numeric(18,2) rounding
@@ -1549,6 +1721,28 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             counts["payment_reminders"] = paymentReminderEntities.Count;
         }
 
+        // Wasooli (assignments -> collections -> deposits -> worker cash ledger)
+        if (wasooliAssignmentEntities.Count > 0)
+        {
+            await _db.Set<WasooliAssignment>().AddRangeAsync(wasooliAssignmentEntities, ct);
+            counts["wasooli_assignments"] = wasooliAssignmentEntities.Count;
+        }
+        if (wasooliCollectionEntities.Count > 0)
+        {
+            await _db.Set<WasooliCollection>().AddRangeAsync(wasooliCollectionEntities, ct);
+            counts["wasooli_collections"] = wasooliCollectionEntities.Count;
+        }
+        if (wasooliDepositEntities.Count > 0)
+        {
+            await _db.Set<WasooliDeposit>().AddRangeAsync(wasooliDepositEntities, ct);
+            counts["wasooli_deposits"] = wasooliDepositEntities.Count;
+        }
+        if (workerCashLedgerEntities.Count > 0)
+        {
+            await _db.Set<WorkerCashLedgerEntry>().AddRangeAsync(workerCashLedgerEntities, ct);
+            counts["wasooli_worker_cash_ledger_entries"] = workerCashLedgerEntities.Count;
+        }
+
         // CustomerLedgerEntries
         if (custLedgerDtos.Count > 0)
         {
@@ -1849,6 +2043,11 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         HashSet<Guid> CustomerAccountPayments,
         HashSet<Guid> CustomerPaymentAllocationBatches,
         HashSet<Guid> PaymentReminders,
+        HashSet<Guid> WasooliAssignments,
+        HashSet<Guid> WasooliCollections,
+        HashSet<Guid> WasooliDeposits,
+        HashSet<Guid> VerifiedWasooliDeposits,
+        HashSet<Guid> RejectedWasooliDeposits,
         HashSet<Guid> Customers,
         HashSet<Guid> SupplierTransactions,
         HashSet<Guid> SupplierReturns,
@@ -2000,6 +2199,18 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
 
             if (endpoint == "customers.log_payment_reminder")
                 return TryReadGuidProperty(root, "id", out var remId) && ids.PaymentReminders.Contains(remId);
+
+            if (endpoint == "wasooli.collections.record" || endpoint == "wasooli.collections.direct_entry")
+                return TryReadGuidProperty(root, "collectionId", out var wcId) && ids.WasooliCollections.Contains(wcId);
+
+            if (endpoint == "wasooli.deposits.submit")
+                return TryReadGuidProperty(root, "id", out var wdId) && ids.WasooliDeposits.Contains(wdId);
+
+            if (endpoint.StartsWith("wasooli.deposits.verify:", StringComparison.Ordinal))
+                return TryReadGuidProperty(root, "id", out var vwdId) && ids.VerifiedWasooliDeposits.Contains(vwdId);
+
+            if (endpoint.StartsWith("wasooli.deposits.reject:", StringComparison.Ordinal))
+                return TryReadGuidProperty(root, "id", out var rwdId) && ids.RejectedWasooliDeposits.Contains(rwdId);
 
             if (TryExtractSuffixGuid(endpoint, "suppliers.return:", out _))
                 return TryReadGuidProperty(root, "returnId", out var retId) && ids.SupplierReturns.Contains(retId);
