@@ -22,6 +22,7 @@ using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.FinanceOps;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.OpeningBalances;
+using Muhaasib.Domain.Platform;
 using Muhaasib.Domain.Purchasing;
 using Muhaasib.Domain.Sales;
 using Muhaasib.Domain.Savings;
@@ -277,6 +278,50 @@ public class PriorityReportsTests : IAsyncLifetime
             "FinancialAccount", cashA.Id.ToString(), cashA.Id, _branchAId, "Opening cash", _ownerUserId, "owner-dev", "op-ob-j1", ToUtc(_day1, 7, 10));
         db.OpeningBalanceJournalEntries.AddRange(obAsset, obEquity);
 
+        // Additional edge-case data in a separate month (December 2026) so November reconciliation assertions stay untouched:
+        var decDay1 = new DateOnly(2026, 12, 2);
+        var decDay3 = new DateOnly(2026, 12, 10);
+
+        // 1) Discounted invoice (line gross 1000, invoice discount 100 -> GrandTotal 900)
+        var discSale = Sale.CreateTaxInvoice(
+            _tenantId, _branchAId, "INV-DEC-DISC", ToUtc(decDay1, 10, 0),
+            null, "Walk-in Disc", null,
+            847.46m, 76.27m, 76.27m, 900m, 100m, 900m, PaymentMode.Cash, null, null, _ownerUserId, ToUtc(decDay1, 10, 0));
+        db.Sales.Add(discSale);
+        db.SaleItems.Add(SaleItem.Create(_tenantId, discSale.Id, flask.Id, flask.Name, flask.Category, 1, 1000m, 600m, "9617", false, 847.46m, 76.27m, 76.27m, null));
+        db.CustomerPayments.Add(CustomerPayment.Create(_tenantId, discSale.Id, 900m, PaymentMode.Cash, decDay1, _ownerUserId, ToUtc(decDay1, 10, 0)));
+
+        // 2) Walk-in paid invoice sold on decDay1 (500 Cash), voided on decDay3 via AuditLogEntry
+        var walkInVoid = Sale.CreateTaxInvoice(
+            _tenantId, _branchAId, "INV-DEC-WVOID", ToUtc(decDay1, 11, 0),
+            null, "Walk-in Void", null,
+            423.73m, 38.13m, 38.14m, 500m, 0m, 500m, PaymentMode.Cash, null, null, _ownerUserId, ToUtc(decDay1, 11, 0));
+        walkInVoid.MarkVoided();
+        db.Sales.Add(walkInVoid);
+        db.CustomerPayments.Add(CustomerPayment.Create(_tenantId, walkInVoid.Id, 500m, PaymentMode.Cash, decDay1, _ownerUserId, ToUtc(decDay1, 11, 0)));
+        db.AuditLogEntries.Add(AuditLogEntry.Create(
+            _tenantId, _branchAId, "corr-wvoid", _ownerUserId, "sale.voided", "Sale", walkInVoid.Id.ToString(),
+            "{\"InvoiceNumber\":\"INV-DEC-WVOID\",\"GrandTotal\":500.00}", ToUtc(decDay3, 14, 0), "owner-dev"));
+
+        // 3) Walk-in invoice with partial refund (200) on decDay3 via AuditLogEntry
+        var walkInRef = Sale.CreateTaxInvoice(
+            _tenantId, _branchAId, "INV-DEC-WREF", ToUtc(decDay1, 12, 0),
+            null, "Walk-in Refund", null,
+            423.73m, 38.13m, 38.14m, 500m, 0m, 500m, PaymentMode.Cash, null, null, _ownerUserId, ToUtc(decDay1, 12, 0));
+        db.Sales.Add(walkInRef);
+        db.SaleItems.Add(SaleItem.Create(_tenantId, walkInRef.Id, flask.Id, flask.Name, flask.Category, 1, 500m, 300m, "9617", false, 423.73m, 38.13m, 38.14m, null));
+        db.CustomerPayments.Add(CustomerPayment.Create(_tenantId, walkInRef.Id, 500m, PaymentMode.Cash, decDay1, _ownerUserId, ToUtc(decDay1, 12, 0)));
+        db.AuditLogEntries.Add(AuditLogEntry.Create(
+            _tenantId, _branchAId, "corr-wref", _ownerUserId, "sale.refunded", "Sale", walkInRef.Id.ToString(),
+            "{\"RefundAmount\":200.00,\"IsWholeSaleRefund\":false}", ToUtc(decDay3, 15, 0), "owner-dev"));
+
+        // 4) Branch-A-attributed LiabilityPayment via PaymentOut mirror on decDay3
+        var branchLp = LiabilityPayment.Create(_tenantId, liability.Id, 600m, "Cash", decDay3, "Branch A EMI", ToUtc(decDay3, 16, 0), paymentAccountId: cashA.Id);
+        db.LiabilityPayments.Add(branchLp);
+        db.FinancialAccountLedgerEntries.Add(FinancialAccountLedgerEntry.CreateSingle(
+            _tenantId, cashA.Id, _branchAId, FinancialAccountLedgerEntryType.PaymentOut, 600m, decDay3,
+            "LiabilityPayment", branchLp.Id.ToString(), "Branch A EMI", _ownerUserId, "owner-dev", "op-lp-mirror", ToUtc(decDay3, 16, 0)));
+
         db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "test-device", "Test Device", DevicePlatform.Web, _ownerUserId, ToUtc(_day1, 7, 0)));
 
         await db.SaveChangesAsync();
@@ -287,6 +332,7 @@ public class PriorityReportsTests : IAsyncLifetime
         await using var conn = new NpgsqlConnection(_fixture.OwnerConnectionString);
         await conn.OpenAsync();
         await using var cmd = new NpgsqlCommand(
+            "DELETE FROM audit_log WHERE tenant_id = @tId; " +
             "DELETE FROM opening_balance_journal_entries WHERE tenant_id = @tId; " +
             "DELETE FROM opening_balance_batches WHERE tenant_id = @tId; " +
             "DELETE FROM opening_balance_sessions WHERE tenant_id = @tId; " +
@@ -545,6 +591,82 @@ public class PriorityReportsTests : IAsyncLifetime
 
         var blPdf = await DownloadAsync($"/api/reports/business-ledger.pdf?from={_day1:yyyy-MM-dd}&to={_day3:yyyy-MM-dd}", "application/pdf");
         Encoding.ASCII.GetString(blPdf[..4]).Should().Be("%PDF");
+    }
+
+    [Fact]
+    public async Task MonthlySales_AppliesInvoiceDiscount_AndMasksCostProfitWithoutPermission()
+    {
+        var ownerReport = await GetJsonAsync<MonthlySalesReportDto>("/api/reports/monthly-sales?year=2026&month=12");
+        ownerReport.Sales.Revenue.Should().Be(1400m); // 900 discounted + 500 walk-in refund sale (voided excluded)
+        ownerReport.ByCategory.Sum(c => c.Revenue).Should().Be(ownerReport.Sales.Revenue);
+        ownerReport.ByProduct.Sum(p => p.Revenue).Should().Be(ownerReport.Sales.Revenue);
+        ownerReport.ByProduct.Sum(p => p.Profit).Should().Be(ownerReport.Sales.Profit);
+
+        var staffReport = await GetJsonAsync<MonthlySalesReportDto>("/api/reports/monthly-sales?year=2026&month=12", allBranches: false);
+        staffReport.ByProduct.Should().NotBeEmpty();
+        staffReport.ByProduct.Should().OnlyContain(p => p.Cost == 0m && p.Profit == 0m);
+    }
+
+    [Fact]
+    public async Task BusinessLedger_WalkInVoidsRefunds_PreserveReceipts_AndEnforceFinanceOpsAuth()
+    {
+        // Dec 2: original sale + cash receipt for subsequently voided walk-in invoice MUST remain
+        var dec2Owner = await GetJsonAsync<CompleteBusinessLedgerDto>("/api/reports/business-ledger?from=2026-12-02&to=2026-12-02");
+        dec2Owner.Entries.Should().Contain(e => e.Classification == BusinessLedgerClassification.CustomerPayment && e.ReferenceId == "INV-DEC-WVOID" && e.Debit == 500m);
+        dec2Owner.Entries.Should().NotContain(e => e.Classification == BusinessLedgerClassification.SalesReversal && e.ReferenceId == "INV-DEC-WVOID");
+
+        // Dec 10: walk-in void (500) + partial refund (200) appear on event date, NOT sale date
+        var dec10Owner = await GetJsonAsync<CompleteBusinessLedgerDto>("/api/reports/business-ledger?from=2026-12-10&to=2026-12-10");
+        dec10Owner.Entries.Should().Contain(e => e.Classification == BusinessLedgerClassification.SalesReversal && e.ReferenceId == "INV-DEC-WVOID" && e.Debit == 500m);
+        dec10Owner.Entries.Should().Contain(e => e.Classification == BusinessLedgerClassification.SalesReversal && e.ReferenceId == "INV-DEC-WREF" && e.Debit == 200m);
+        dec10Owner.Reconciliation.LiabilityPaymentsTotal.Should().Be(600m);
+
+        // Non-owner without FinanceOps permissions: omitted from default ledger, 403 on explicit request
+        var staffLedger = await GetJsonAsync<CompleteBusinessLedgerDto>($"/api/reports/business-ledger?from={_day1:yyyy-MM-dd}&to={_day3:yyyy-MM-dd}", allBranches: false);
+        staffLedger.Reconciliation.ExpensesTotal.Should().Be(0m);
+        staffLedger.Reconciliation.EmployeeAdvancesDisbursed.Should().Be(0m);
+        staffLedger.Reconciliation.LiabilityPaymentsTotal.Should().Be(0m);
+
+        var forbiddenExpenseReq = new HttpRequestMessage(HttpMethod.Get, $"/api/reports/business-ledger?from={_day1:yyyy-MM-dd}&to={_day3:yyyy-MM-dd}&classifications=EXPENSE");
+        forbiddenExpenseReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", IssueToken(allBranches: false));
+        forbiddenExpenseReq.Headers.Add(BranchContextMiddleware.HeaderName, _branchAId.ToString());
+        (await _client.SendAsync(forbiddenExpenseReq)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // Customer outstanding rejects NUL search with 400 (not 500)
+        var nulSearchReq = new HttpRequestMessage(HttpMethod.Get, "/api/reports/customer-outstanding?search=%00");
+        nulSearchReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", IssueToken());
+        nulSearchReq.Headers.Add(BranchContextMiddleware.HeaderName, _branchAId.ToString());
+        (await _client.SendAsync(nulSearchReq)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public void ShopBrandingHelper_ResolveAuthorizedBranchId_NeverLeaksUnauthorizedBranch()
+    {
+        var staffScope = new TestAccessScope(_tenantId, _branchAUserId, allBranches: false, new[] { _branchAId });
+
+        Muhaasib.Api.Controllers.ShopBrandingHelper.ResolveAuthorizedBranchId(
+            new[] { _branchBId, _branchAId }, staffScope).Should().Be(_branchAId);
+        Muhaasib.Api.Controllers.ShopBrandingHelper.ResolveAuthorizedBranchId(
+            new[] { _branchBId }, staffScope).Should().BeNull();
+    }
+
+    private sealed class TestAccessScope(Guid tenantId, Guid userId, bool allBranches, IEnumerable<Guid> branchIds) : IAccessScope
+    {
+        private readonly HashSet<Guid> _branchIds = branchIds.ToHashSet();
+        private readonly HashSet<string> _permissions = new(StringComparer.Ordinal);
+        public bool IsAuthenticated => true;
+        public bool HasTenantContext => true;
+        public Guid TenantId => tenantId;
+        public Guid UserId => userId;
+        public bool AllBranches => allBranches;
+        public IReadOnlySet<Guid> BranchIds => _branchIds;
+        public IReadOnlySet<string> Permissions => _permissions;
+        public int TokenVersion => 1;
+        public string? DeviceId => "test-device";
+        public bool HasPermission(string permission) => _permissions.Contains(permission);
+        public bool HasBranchAccess(Guid branchId) => allBranches || _branchIds.Contains(branchId);
+        public void UseAnonymousTenant(Guid tenantId) { }
+        public void UseSystemContext(Guid tenantId) { }
     }
 
     private static TimeZoneInfo ResolveIst()

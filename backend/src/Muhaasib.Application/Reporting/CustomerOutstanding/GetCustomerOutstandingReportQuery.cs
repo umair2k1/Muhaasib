@@ -1,3 +1,4 @@
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
@@ -17,6 +18,24 @@ public record GetCustomerOutstandingReportQuery(
     bool IncludeZeroBalance = false,
     string? Search = null)
     : IRequest<CustomerOutstandingReportDto>, IReportingRequest;
+
+public class GetCustomerOutstandingReportValidator : AbstractValidator<GetCustomerOutstandingReportQuery>
+{
+    public const int MaxSearchLength = 200;
+
+    public GetCustomerOutstandingReportValidator()
+    {
+        RuleFor(x => x.Search)
+            .Cascade(CascadeMode.Stop)
+            .Must(s => !Customer.ContainsInvalidCharacters(s!))
+            .WithErrorCode("invalid_customer_search")
+            .WithMessage("Search term contains invalid characters.")
+            .Must(s => s!.Trim().Length <= MaxSearchLength)
+            .WithErrorCode("invalid_customer_search")
+            .WithMessage($"Search term must be {MaxSearchLength} characters or fewer.")
+            .When(x => x.Search is not null);
+    }
+}
 
 public record CustomerOutstandingRowDto(
     Guid CustomerId,

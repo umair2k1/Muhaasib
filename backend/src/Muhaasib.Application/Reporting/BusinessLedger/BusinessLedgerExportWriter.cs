@@ -60,72 +60,76 @@ public static class BusinessLedgerExportWriter
 
     public static byte[] ToXlsx(CompleteBusinessLedgerDto report)
     {
+        static OpeningBalanceXlsxCodec.CellSpec Txt(string? v) => OpeningBalanceXlsxCodec.CellSpec.FromText(v);
+        static OpeningBalanceXlsxCodec.CellSpec Num(decimal v) => OpeningBalanceXlsxCodec.CellSpec.FromDecimal(v);
+        static OpeningBalanceXlsxCodec.CellSpec Int(long v) => OpeningBalanceXlsxCodec.CellSpec.FromInt(v);
+
         var r = report.Reconciliation;
-        var sheets = new List<OpeningBalanceXlsxCodec.SheetSpec>
+        var sheets = new List<OpeningBalanceXlsxCodec.TypedSheetSpec>
         {
             new(
                 "Summary",
                 new[] { "Metric", "Value" },
-                new List<IReadOnlyList<string>>
+                new List<IReadOnlyList<OpeningBalanceXlsxCodec.CellSpec>>
                 {
-                    new[] { "Period", $"{report.From:yyyy-MM-dd} to {report.To:yyyy-MM-dd}" },
-                    new[] { "Total Entries", r.TotalEntries.ToString(CultureInfo.InvariantCulture) },
-                    new[] { "Grand Total Debit", Fmt(r.GrandTotalDebit) },
-                    new[] { "Grand Total Credit", Fmt(r.GrandTotalCredit) },
-                    new[] { "Net Movement", Fmt(r.NetMovement) },
-                    new[] { "Classification Totals Reconciled", r.IsClassificationTotalsReconciled ? "YES" : "NO" },
-                    new[] { "Internal Transfers Balanced", r.IsInternalTransfersBalanced ? "YES" : "NO" },
-                    new[] { "Savings Transfers Balanced", r.IsSavingsTransfersBalanced ? "YES" : "NO" },
-                    new[] { "Opening Balances Balanced", r.IsOpeningBalancesBalanced ? "YES" : "NO" },
-                    new[] { "Overall Balanced", r.IsBalanced ? "YES" : "NO" },
-                    new[] { "Gross Sales Revenue", Fmt(r.GrossSalesRevenue) },
-                    new[] { "Sales Reversals", Fmt(r.SalesReversals) },
-                    new[] { "Net Sales Revenue", Fmt(r.NetSalesRevenue) },
-                    new[] { "Customer Payments Total", Fmt(r.CustomerPaymentsTotal) },
-                    new[] { "Savings Deposits Total (Separate Liability)", Fmt(r.SavingsDepositsTotal) },
-                    new[] { "Employee Advances Disbursed", Fmt(r.EmployeeAdvancesDisbursed) },
-                    new[] { "Employee Advances Repaid", Fmt(r.EmployeeAdvancesRepaid) },
-                    new[] { "Liability Payments Total", Fmt(r.LiabilityPaymentsTotal) },
-                    new[] { "Internal Transfers Volume", Fmt(r.InternalTransfersTotal) },
-                    new[] { "Expenses Total", Fmt(r.ExpensesTotal) },
-                    new[] { "Purchases Total", Fmt(r.PurchasesTotal) },
-                    new[] { "Supplier Payments Total", Fmt(r.SupplierPaymentsTotal) },
-                    new[] { "Supplier Returns Total", Fmt(r.SupplierReturnsTotal) }
+                    new[] { Txt("Period"), Txt($"{report.From:yyyy-MM-dd} to {report.To:yyyy-MM-dd}") },
+                    new[] { Txt("Total Entries"), Int(r.TotalEntries) },
+                    new[] { Txt("Grand Total Debit"), Num(r.GrandTotalDebit) },
+                    new[] { Txt("Grand Total Credit"), Num(r.GrandTotalCredit) },
+                    new[] { Txt("Net Movement"), Num(r.NetMovement) },
+                    new[] { Txt("Classification Totals Reconciled"), Txt(r.IsClassificationTotalsReconciled ? "YES" : "NO") },
+                    new[] { Txt("Internal Transfers Balanced"), Txt(r.IsInternalTransfersBalanced ? "YES" : "NO") },
+                    new[] { Txt("Savings Transfers Balanced"), Txt(r.IsSavingsTransfersBalanced ? "YES" : "NO") },
+                    new[] { Txt("Opening Balances Balanced"), Txt(r.IsOpeningBalancesBalanced ? "YES" : "NO") },
+                    new[] { Txt("Overall Balanced"), Txt(r.IsBalanced ? "YES" : "NO") },
+                    new[] { Txt("Gross Sales Revenue"), Num(r.GrossSalesRevenue) },
+                    new[] { Txt("Sales Reversals"), Num(r.SalesReversals) },
+                    new[] { Txt("Net Sales Revenue"), Num(r.NetSalesRevenue) },
+                    new[] { Txt("Customer Payments Total"), Num(r.CustomerPaymentsTotal) },
+                    new[] { Txt("Savings Deposits Total (Separate Liability)"), Num(r.SavingsDepositsTotal) },
+                    new[] { Txt("Employee Advances Disbursed"), Num(r.EmployeeAdvancesDisbursed) },
+                    new[] { Txt("Employee Advances Repaid"), Num(r.EmployeeAdvancesRepaid) },
+                    new[] { Txt("Liability Payments Total"), Num(r.LiabilityPaymentsTotal) },
+                    new[] { Txt("Internal Transfers Volume"), Num(r.InternalTransfersTotal) },
+                    new[] { Txt("Expenses Total"), Num(r.ExpensesTotal) },
+                    new[] { Txt("Purchases Total"), Num(r.PurchasesTotal) },
+                    new[] { Txt("Supplier Payments Total"), Num(r.SupplierPaymentsTotal) },
+                    new[] { Txt("Supplier Returns Total"), Num(r.SupplierReturnsTotal) }
                 }),
             new(
                 "By Classification",
                 new[] { "Classification", "Label", "EntryCount", "TotalDebit", "TotalCredit", "NetAmount", "AffectsRevenue", "IsSelfBalancing" },
-                report.ByClassification.Select(s => (IReadOnlyList<string>)new[]
+                report.ByClassification.Select(s => (IReadOnlyList<OpeningBalanceXlsxCodec.CellSpec>)new[]
                 {
-                    s.Classification,
-                    s.Label,
-                    s.EntryCount.ToString(CultureInfo.InvariantCulture),
-                    Fmt(s.TotalDebit),
-                    Fmt(s.TotalCredit),
-                    Fmt(s.NetAmount),
-                    s.AffectsRevenue ? "YES" : "NO",
-                    s.IsSelfBalancing ? "YES" : "NO"
+                    Txt(s.Classification),
+                    Txt(s.Label),
+                    Int(s.EntryCount),
+                    Num(s.TotalDebit),
+                    Num(s.TotalCredit),
+                    Num(s.NetAmount),
+                    Txt(s.AffectsRevenue ? "YES" : "NO"),
+                    Txt(s.IsSelfBalancing ? "YES" : "NO")
                 }).ToList()),
             new(
                 "Ledger Entries",
                 new[] { "EntryDate", "Classification", "Label", "EntryType", "SourceModule", "ReferenceId", "Branch", "Description", "Debit", "Credit", "PaymentMode" },
-                report.Entries.Select(e => (IReadOnlyList<string>)new[]
+                report.Entries.Select(e => (IReadOnlyList<OpeningBalanceXlsxCodec.CellSpec>)new[]
                 {
-                    e.EntryDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                    e.Classification,
-                    e.ClassificationLabel,
-                    e.EntryType,
-                    e.SourceModule,
-                    e.ReferenceId,
-                    e.BranchName ?? "",
-                    e.Description,
-                    Fmt(e.Debit),
-                    Fmt(e.Credit),
-                    e.PaymentMode ?? ""
+                    Txt(e.EntryDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+                    Txt(e.Classification),
+                    Txt(e.ClassificationLabel),
+                    Txt(e.EntryType),
+                    Txt(e.SourceModule),
+                    Txt(e.ReferenceId),
+                    Txt(e.BranchName ?? ""),
+                    Txt(e.Description),
+                    Num(e.Debit),
+                    Num(e.Credit),
+                    Txt(e.PaymentMode ?? "")
                 }).ToList())
         };
 
-        return OpeningBalanceXlsxCodec.WriteWorkbook(sheets);
+        return OpeningBalanceXlsxCodec.WriteWorkbookTyped(sheets);
     }
 
     private static string Esc(string? value) => ReportAggregationHelpers.EscapeCsvText(value);

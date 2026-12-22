@@ -2,9 +2,11 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Cash;
 using Muhaasib.Application.Reporting.DailySales;
 using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Customers;
+using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Sales;
 using Muhaasib.Domain.Savings;
 using Muhaasib.Domain.Tenancy;
@@ -308,7 +310,53 @@ public class GetMonthlySalesReportHandler : IRequestHandler<GetMonthlySalesRepor
         var consolidatedOutstanding = byBranch.Sum(b => b.OutstandingAmount);
         var consolidatedSavings = byBranch.Sum(b => b.SavingsDepositsCollected);
 
-        // 6. Category breakdown (matching GetDailySalesReportHandler: all catalog + sold categories).
+        // 6. Allocate invoice-level discounts proportionally across line items (preserving stored SaleItem snapshots).
+        var allocatedLineRevenue = new Dictionary<Guid, decimal>(lines.Count);
+        foreach (var sale in sales)
+        {
+            if (!linesBySaleId.TryGetValue(sale.Id, out var saleLines) || saleLines.Count == 0)
+                continue;
+
+            var lineGrossTotal = saleLines.Sum(l => l.Taxable + l.Cgst + l.Sgst);
+            if (lineGrossTotal == sale.GrandTotal || lineGrossTotal <= 0m)
+            {
+                foreach (var l in saleLines)
+                {
+                    allocatedLineRevenue[l.Id] = l.Taxable + l.Cgst + l.Sgst;
+                }
+                continue;
+            }
+
+            var lastPositiveIndex = -1;
+            for (var i = saleLines.Count - 1; i >= 0; i--)
+            {
+                if (saleLines[i].Taxable + saleLines[i].Cgst + saleLines[i].Sgst > 0m)
+                {
+                    lastPositiveIndex = i;
+                    break;
+                }
+            }
+
+            var remaining = sale.GrandTotal;
+            for (var i = 0; i < saleLines.Count; i++)
+            {
+                var line = saleLines[i];
+                var gross = line.Taxable + line.Cgst + line.Sgst;
+                if (gross <= 0m)
+                {
+                    allocatedLineRevenue[line.Id] = 0m;
+                    continue;
+                }
+
+                var share = i == lastPositiveIndex
+                    ? remaining
+                    : decimal.Round(sale.GrandTotal * gross / lineGrossTotal, 2, MidpointRounding.AwayFromZero);
+                allocatedLineRevenue[line.Id] = share;
+                remaining -= share;
+            }
+        }
+
+        // 7. Category breakdown (matching GetDailySalesReportHandler: all catalog + sold categories, with invoice discounts applied).
         var catalogCategories = await _db.Set<Product>()
             .AsNoTracking()
             .Select(p => p.Category)
@@ -321,7 +369,7 @@ public class GetMonthlySalesReportHandler : IRequestHandler<GetMonthlySalesRepor
                 g => g.Key,
                 g => new
                 {
-                    Revenue = g.Sum(l => l.Taxable + l.Cgst + l.Sgst),
+                    Revenue = g.Sum(l => allocatedLineRevenue.GetValueOrDefault(l.Id, l.Taxable + l.Cgst + l.Sgst)),
                     ItemsSold = g.Where(l => !l.IsGift).Sum(l => l.Qty)
                 });
 
@@ -334,12 +382,17 @@ public class GetMonthlySalesReportHandler : IRequestHandler<GetMonthlySalesRepor
                 : new CategorySalesDto(cat, 0m, 0))
             .ToList();
 
-        // 7. Product breakdown (grouped by ProductId + ItemName + Category).
+        // 8. Product breakdown with live cost/profit visibility checks (inventory:cost:view / reports:profit:view).
+        var canViewProfit = await CashHelper.HasLiveOwnerOrPermissionAsync(
+            _db, _scope.TenantId, _scope.UserId, PermissionCatalog.ReportsProfitView, ct);
+        var canViewCost = canViewProfit || await CashHelper.HasLiveOwnerOrPermissionAsync(
+            _db, _scope.TenantId, _scope.UserId, PermissionCatalog.InventoryCostView, ct);
+
         var byProduct = lines
             .GroupBy(l => new { l.ProductId, l.ItemName, l.Category })
             .Select(g =>
             {
-                var revenue = g.Sum(l => l.Taxable + l.Cgst + l.Sgst);
+                var revenue = g.Sum(l => allocatedLineRevenue.GetValueOrDefault(l.Id, l.Taxable + l.Cgst + l.Sgst));
                 var cost = g.Where(l => !l.IsGift).Sum(l => l.Qty * (l.PurchasePriceSnapshot ?? 0m));
                 var gst = g.Sum(l => l.Cgst + l.Sgst);
                 var qty = g.Where(l => !l.IsGift).Sum(l => l.Qty);
@@ -349,8 +402,8 @@ public class GetMonthlySalesReportHandler : IRequestHandler<GetMonthlySalesRepor
                     Category: g.Key.Category,
                     QtySold: qty,
                     Revenue: revenue,
-                    Cost: cost,
-                    Profit: revenue - cost,
+                    Cost: canViewCost ? cost : 0m,
+                    Profit: canViewProfit ? revenue - cost : 0m,
                     GstCollected: gst);
             })
             .OrderByDescending(p => p.Revenue)

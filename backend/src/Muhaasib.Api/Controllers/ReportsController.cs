@@ -55,7 +55,7 @@ public class ReportsController : ControllerBase
     {
         var targetDate = date ?? _clock.BusinessDate;
         var result = await _mediator.Send(new GetDailySalesReportQuery(targetDate, branchIds), ct);
-        var targetBranchId = branchIds != null && branchIds.Length > 0 ? branchIds[0] : (Guid?)null;
+        var targetBranchId = ShopBrandingHelper.ResolveAuthorizedBranchId(branchIds, scope);
         var branding = await ShopBrandingHelper.ResolveAsync(targetBranchId, db, ct, storage, scope.TenantId);
         var bytes = renderer.RenderDailySales(result, branding);
         return File(bytes, "application/pdf", $"daily-sales-{targetDate:yyyyMMdd}.pdf");
@@ -134,7 +134,7 @@ public class ReportsController : ControllerBase
         var targetYear = year ?? today.Year;
         var targetMonth = month ?? today.Month;
         var result = await _mediator.Send(new GetMonthlySalesReportQuery(targetYear, targetMonth, branchIds), ct);
-        var targetBranchId = branchIds is { Length: > 0 } ? branchIds[0] : (Guid?)null;
+        var targetBranchId = ShopBrandingHelper.ResolveAuthorizedBranchId(branchIds, scope);
         var branding = await ShopBrandingHelper.ResolveAsync(targetBranchId, db, ct, storage, scope.TenantId);
         var bytes = renderer.RenderMonthlySales(result, branding);
         return File(bytes, "application/pdf", $"monthly-sales-{targetYear:0000}{targetMonth:00}.pdf");
@@ -174,7 +174,7 @@ public class ReportsController : ControllerBase
         var endDate = to ?? today;
         var result = await _mediator.Send(
             new GetCompleteBusinessLedgerQuery(startDate, endDate, branchIds, classifications), ct);
-        var targetBranchId = branchIds is { Length: > 0 } ? branchIds[0] : (Guid?)null;
+        var targetBranchId = ShopBrandingHelper.ResolveAuthorizedBranchId(branchIds, scope);
         var branding = await ShopBrandingHelper.ResolveAsync(targetBranchId, db, ct, storage, scope.TenantId);
         var bytes = renderer.RenderBusinessLedger(result, branding);
         return File(bytes, "application/pdf", $"business-ledger-{startDate:yyyyMMdd}-{endDate:yyyyMMdd}.pdf");

@@ -99,86 +99,90 @@ public static class MonthlySalesExportWriter
 
     public static byte[] ToXlsx(MonthlySalesReportDto report)
     {
-        var sheets = new List<OpeningBalanceXlsxCodec.SheetSpec>
+        static OpeningBalanceXlsxCodec.CellSpec Txt(string? v) => OpeningBalanceXlsxCodec.CellSpec.FromText(v);
+        static OpeningBalanceXlsxCodec.CellSpec Num(decimal v) => OpeningBalanceXlsxCodec.CellSpec.FromDecimal(v);
+        static OpeningBalanceXlsxCodec.CellSpec Int(long v) => OpeningBalanceXlsxCodec.CellSpec.FromInt(v);
+
+        var sheets = new List<OpeningBalanceXlsxCodec.TypedSheetSpec>
         {
             new(
                 "Summary",
                 new[] { "Metric", "Value" },
-                new List<IReadOnlyList<string>>
+                new List<IReadOnlyList<OpeningBalanceXlsxCodec.CellSpec>>
                 {
-                    new[] { "Period", $"{report.PeriodStart:yyyy-MM-dd} to {report.PeriodEnd:yyyy-MM-dd}" },
-                    new[] { "Revenue", Fmt(report.Sales.Revenue) },
-                    new[] { "Buying Cost", Fmt(report.Sales.BuyingCost) },
-                    new[] { "Profit", Fmt(report.Sales.Profit) },
-                    new[] { "GST Collected", Fmt(report.Sales.GstCollected) },
-                    new[] { "Invoice Count", report.Sales.InvoiceCount.ToString(CultureInfo.InvariantCulture) },
-                    new[] { "Items Sold", report.Sales.ItemsSold.ToString(CultureInfo.InvariantCulture) },
-                    new[] { "Cash Payments", Fmt(report.Payments.Cash) },
-                    new[] { "UPI Payments", Fmt(report.Payments.Upi) },
-                    new[] { "Debit Card Payments", Fmt(report.Payments.DebitCard) },
-                    new[] { "Credit Card Payments", Fmt(report.Payments.CreditCard) },
-                    new[] { "Other Payments", Fmt(report.Payments.Other) },
-                    new[] { "Total Collected", Fmt(report.CollectedAmount) },
-                    new[] { "Outstanding Amount", Fmt(report.OutstandingAmount) },
-                    new[] { "Savings Deposits (Separate Liability)", Fmt(report.SavingsDepositsCollected) }
+                    new[] { Txt("Period"), Txt($"{report.PeriodStart:yyyy-MM-dd} to {report.PeriodEnd:yyyy-MM-dd}") },
+                    new[] { Txt("Revenue"), Num(report.Sales.Revenue) },
+                    new[] { Txt("Buying Cost"), Num(report.Sales.BuyingCost) },
+                    new[] { Txt("Profit"), Num(report.Sales.Profit) },
+                    new[] { Txt("GST Collected"), Num(report.Sales.GstCollected) },
+                    new[] { Txt("Invoice Count"), Int(report.Sales.InvoiceCount) },
+                    new[] { Txt("Items Sold"), Int(report.Sales.ItemsSold) },
+                    new[] { Txt("Cash Payments"), Num(report.Payments.Cash) },
+                    new[] { Txt("UPI Payments"), Num(report.Payments.Upi) },
+                    new[] { Txt("Debit Card Payments"), Num(report.Payments.DebitCard) },
+                    new[] { Txt("Credit Card Payments"), Num(report.Payments.CreditCard) },
+                    new[] { Txt("Other Payments"), Num(report.Payments.Other) },
+                    new[] { Txt("Total Collected"), Num(report.CollectedAmount) },
+                    new[] { Txt("Outstanding Amount"), Num(report.OutstandingAmount) },
+                    new[] { Txt("Savings Deposits (Separate Liability)"), Num(report.SavingsDepositsCollected) }
                 }),
             new(
                 "By Branch",
                 new[] { "Branch", "Revenue", "BuyingCost", "Profit", "GstCollected", "InvoiceCount", "ItemsSold", "CollectedAmount", "OutstandingAmount", "SavingsDepositsCollected" },
-                report.ByBranch.Select(b => (IReadOnlyList<string>)new[]
+                report.ByBranch.Select(b => (IReadOnlyList<OpeningBalanceXlsxCodec.CellSpec>)new[]
                 {
-                    b.BranchName,
-                    Fmt(b.Sales.Revenue),
-                    Fmt(b.Sales.BuyingCost),
-                    Fmt(b.Sales.Profit),
-                    Fmt(b.Sales.GstCollected),
-                    b.Sales.InvoiceCount.ToString(CultureInfo.InvariantCulture),
-                    b.Sales.ItemsSold.ToString(CultureInfo.InvariantCulture),
-                    Fmt(b.CollectedAmount),
-                    Fmt(b.OutstandingAmount),
-                    Fmt(b.SavingsDepositsCollected)
+                    Txt(b.BranchName),
+                    Num(b.Sales.Revenue),
+                    Num(b.Sales.BuyingCost),
+                    Num(b.Sales.Profit),
+                    Num(b.Sales.GstCollected),
+                    Int(b.Sales.InvoiceCount),
+                    Int(b.Sales.ItemsSold),
+                    Num(b.CollectedAmount),
+                    Num(b.OutstandingAmount),
+                    Num(b.SavingsDepositsCollected)
                 }).ToList()),
             new(
                 "By Category",
                 new[] { "Category", "ItemsSold", "Revenue" },
-                report.ByCategory.Select(c => (IReadOnlyList<string>)new[]
+                report.ByCategory.Select(c => (IReadOnlyList<OpeningBalanceXlsxCodec.CellSpec>)new[]
                 {
-                    c.Category,
-                    c.ItemsSold.ToString(CultureInfo.InvariantCulture),
-                    Fmt(c.Revenue)
+                    Txt(c.Category),
+                    Int(c.ItemsSold),
+                    Num(c.Revenue)
                 }).ToList()),
             new(
                 "By Product",
                 new[] { "Product", "Category", "QtySold", "Revenue", "Cost", "Profit", "GstCollected" },
-                report.ByProduct.Select(p => (IReadOnlyList<string>)new[]
+                report.ByProduct.Select(p => (IReadOnlyList<OpeningBalanceXlsxCodec.CellSpec>)new[]
                 {
-                    p.ItemName,
-                    p.Category,
-                    p.QtySold.ToString(CultureInfo.InvariantCulture),
-                    Fmt(p.Revenue),
-                    Fmt(p.Cost),
-                    Fmt(p.Profit),
-                    Fmt(p.GstCollected)
+                    Txt(p.ItemName),
+                    Txt(p.Category),
+                    Int(p.QtySold),
+                    Num(p.Revenue),
+                    Num(p.Cost),
+                    Num(p.Profit),
+                    Num(p.GstCollected)
                 }).ToList()),
             new(
                 "Daily Breakdown",
                 new[] { "Date", "Revenue", "BuyingCost", "Profit", "GstCollected", "InvoiceCount", "ItemsSold", "CollectedAmount", "OutstandingAmount", "SavingsDepositsCollected" },
-                report.DailyBreakdown.Select(d => (IReadOnlyList<string>)new[]
+                report.DailyBreakdown.Select(d => (IReadOnlyList<OpeningBalanceXlsxCodec.CellSpec>)new[]
                 {
-                    d.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                    Fmt(d.Sales.Revenue),
-                    Fmt(d.Sales.BuyingCost),
-                    Fmt(d.Sales.Profit),
-                    Fmt(d.Sales.GstCollected),
-                    d.Sales.InvoiceCount.ToString(CultureInfo.InvariantCulture),
-                    d.Sales.ItemsSold.ToString(CultureInfo.InvariantCulture),
-                    Fmt(d.CollectedAmount),
-                    Fmt(d.OutstandingAmount),
-                    Fmt(d.SavingsDepositsCollected)
+                    Txt(d.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+                    Num(d.Sales.Revenue),
+                    Num(d.Sales.BuyingCost),
+                    Num(d.Sales.Profit),
+                    Num(d.Sales.GstCollected),
+                    Int(d.Sales.InvoiceCount),
+                    Int(d.Sales.ItemsSold),
+                    Num(d.CollectedAmount),
+                    Num(d.OutstandingAmount),
+                    Num(d.SavingsDepositsCollected)
                 }).ToList())
         };
 
-        return OpeningBalanceXlsxCodec.WriteWorkbook(sheets);
+        return OpeningBalanceXlsxCodec.WriteWorkbookTyped(sheets);
     }
 
     private static string Esc(string? value) => ReportAggregationHelpers.EscapeCsvText(value);

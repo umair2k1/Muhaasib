@@ -51,7 +51,7 @@ public class ExportsController : ControllerBase
             var storage = HttpContext.RequestServices.GetService(typeof(IObjectStorageService)) as IObjectStorageService;
             var renderer = HttpContext.RequestServices.GetService(typeof(Muhaasib.Infrastructure.Printing.ReportPdfRenderer)) as Muhaasib.Infrastructure.Printing.ReportPdfRenderer;
 
-            var targetBranchId = branchIds != null && branchIds.Length > 0 ? branchIds[0] : (Guid?)null;
+            var targetBranchId = ShopBrandingHelper.ResolveAuthorizedBranchId(branchIds, _scope);
             var branding = db != null ? await ShopBrandingHelper.ResolveAsync(targetBranchId, db, ct, storage, _scope.TenantId) : null;
             var pdfBytes = (renderer ?? new Muhaasib.Infrastructure.Printing.ReportPdfRenderer()).RenderInventoryExport(result, branding);
             return File(pdfBytes, "application/pdf", $"inventory-{_clock.BusinessDate:yyyyMMdd}.pdf");
@@ -175,7 +175,7 @@ public class ExportsController : ControllerBase
         var db = HttpContext.RequestServices.GetService(typeof(IAppDbContext)) as IAppDbContext;
         var storage = HttpContext.RequestServices.GetService(typeof(IObjectStorageService)) as IObjectStorageService;
         var renderer = HttpContext.RequestServices.GetService(typeof(Muhaasib.Infrastructure.Printing.ReportPdfRenderer)) as Muhaasib.Infrastructure.Printing.ReportPdfRenderer;
-        var targetBranchId = branchIds is { Length: > 0 } ? branchIds[0] : (Guid?)null;
+        var targetBranchId = ShopBrandingHelper.ResolveAuthorizedBranchId(branchIds, _scope);
         var branding = db != null ? await ShopBrandingHelper.ResolveAsync(targetBranchId, db, ct, storage, _scope.TenantId) : null;
         return render(renderer ?? new Muhaasib.Infrastructure.Printing.ReportPdfRenderer(), branding);
     }

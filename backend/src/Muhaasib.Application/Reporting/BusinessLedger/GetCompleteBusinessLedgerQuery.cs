@@ -1,11 +1,16 @@
+using System.Text.Json;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Cash;
 using Muhaasib.Domain.Cash;
 using Muhaasib.Domain.Customers;
+using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.FinanceOps;
+using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.OpeningBalances;
+using Muhaasib.Domain.Platform;
 using Muhaasib.Domain.Purchasing;
 using Muhaasib.Domain.Sales;
 using Muhaasib.Domain.Savings;
@@ -239,6 +244,32 @@ public class GetCompleteBusinessLedgerHandler : IRequestHandler<GetCompleteBusin
                 .ToHashSet(StringComparer.Ordinal);
         }
 
+        // Enforce live DB FinanceOps read authorization matching source modules:
+        // - Expense rows require Owner or expenses:manage
+        // - Employee advance rows require live Owner status
+        // - Liability payment rows require Owner or liabilities:manage
+        var isLiveOwner = await _db.Set<UserRoleAssignment>().IgnoreQueryFilters().AsNoTracking()
+            .Join(_db.Set<Role>().IgnoreQueryFilters().AsNoTracking(),
+                ura => ura.RoleId,
+                r => r.Id,
+                (ura, r) => new { ura.UserId, r.TenantId, r.IsOwner })
+            .AnyAsync(x => x.TenantId == _scope.TenantId && x.UserId == _scope.UserId && x.IsOwner, ct);
+
+        var canViewExpenses = isLiveOwner || await CashHelper.HasLiveOwnerOrPermissionAsync(
+            _db, _scope.TenantId, _scope.UserId, PermissionCatalog.ExpensesManage, ct);
+        var canViewLiabilities = isLiveOwner || await CashHelper.HasLiveOwnerOrPermissionAsync(
+            _db, _scope.TenantId, _scope.UserId, PermissionCatalog.LiabilitiesManage, ct);
+        var canViewEmployeeAdvances = isLiveOwner;
+
+        if (classificationFilter is not null)
+        {
+            if (classificationFilter.Contains(BusinessLedgerClassification.Expense) && !canViewExpenses)
+                throw new DomainException("forbidden", "You do not have permission to view expense ledger postings.");
+            if (classificationFilter.Contains(BusinessLedgerClassification.LoanAdvance)
+                && !canViewEmployeeAdvances && !canViewLiabilities)
+                throw new DomainException("forbidden", "You do not have permission to view loan or employee advance ledger postings.");
+        }
+
         bool Wants(string classification)
             => classificationFilter is null || classificationFilter.Contains(classification);
 
@@ -282,8 +313,8 @@ public class GetCompleteBusinessLedgerHandler : IRequestHandler<GetCompleteBusin
                 PaymentMode: paymentMode));
         }
 
-        // 1. Sales Revenue (all posted TaxInvoices — Credit side; voids/refunds appear separately as SALES_REVERSAL).
-        if (Wants(BusinessLedgerClassification.SalesRevenue) || Wants(BusinessLedgerClassification.SalesReversal))
+        // 1. Sales Revenue (all posted TaxInvoices — Credit side; voids/refunds appear separately as SALES_REVERSAL on event date).
+        if (Wants(BusinessLedgerClassification.SalesRevenue))
         {
             var sales = await _db.Set<Sale>().AsNoTracking()
                 .Where(s => s.InvoiceType == InvoiceType.TaxInvoice
@@ -294,7 +325,6 @@ public class GetCompleteBusinessLedgerHandler : IRequestHandler<GetCompleteBusin
                 {
                     s.Id,
                     s.BranchId,
-                    s.CustomerId,
                     s.InvoiceNumber,
                     s.SaleDate,
                     s.CustomerName,
@@ -309,41 +339,24 @@ public class GetCompleteBusinessLedgerHandler : IRequestHandler<GetCompleteBusin
                 var localDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(s.SaleDate, tz).DateTime);
                 var customerLabel = string.IsNullOrWhiteSpace(s.CustomerName) ? "Walk-in" : s.CustomerName;
 
-                if (Wants(BusinessLedgerClassification.SalesRevenue))
-                {
-                    AddEntry(
-                        localDate, s.SaleDate,
-                        BusinessLedgerClassification.SalesRevenue,
-                        $"TaxInvoice ({s.Status})",
-                        "Sales",
-                        s.InvoiceNumber,
-                        s.BranchId,
-                        $"Invoice {s.InvoiceNumber} - {customerLabel}",
-                        debit: 0m,
-                        credit: s.GrandTotal,
-                        paymentMode: s.PaymentMode);
-                }
-
-                // Walk-in voided invoices do not emit CustomerLedgerEntry InvoiceVoid rows; reflect their reversal here.
-                if (Wants(BusinessLedgerClassification.SalesReversal)
-                    && s.CustomerId is null
-                    && s.Status == SaleStatus.Voided)
-                {
-                    AddEntry(
-                        localDate, s.SaleDate,
-                        BusinessLedgerClassification.SalesReversal,
-                        CustomerLedgerEntryType.InvoiceVoid,
-                        "Sales",
-                        s.InvoiceNumber,
-                        s.BranchId,
-                        $"Walk-in invoice void reversal {s.InvoiceNumber}",
-                        debit: s.GrandTotal,
-                        credit: 0m);
-                }
+                AddEntry(
+                    localDate, s.SaleDate,
+                    BusinessLedgerClassification.SalesRevenue,
+                    $"TaxInvoice ({s.Status})",
+                    "Sales",
+                    s.InvoiceNumber,
+                    s.BranchId,
+                    $"Invoice {s.InvoiceNumber} - {customerLabel}",
+                    debit: 0m,
+                    credit: s.GrandTotal,
+                    paymentMode: s.PaymentMode);
             }
         }
 
-        // 2. Sales Void / Refund Reversals (Credit side of CustomerLedgerEntry for InvoiceVoid/Refund reverses revenue).
+        // 2. Sales Void / Refund / Exchange Reversals.
+        // - Named-customer reversals come from CustomerLedgerEntry (InvoiceVoid / Refund credits).
+        // - Walk-in voids & refunds come from authoritative AuditLogEntry event timestamps (no duplicate with CustomerLedgerEntry).
+        // - Walk-in exchanges come from SaleExchange event timestamps.
         if (Wants(BusinessLedgerClassification.SalesReversal))
         {
             var reversals = await _db.Set<CustomerLedgerEntry>().AsNoTracking()
@@ -369,9 +382,110 @@ public class GetCompleteBusinessLedgerHandler : IRequestHandler<GetCompleteBusin
                     debit: r.Credit,
                     credit: 0m);
             }
+
+            // Walk-in void and refund events attributed to event date (OccurredAt converted to tenant IST date).
+            var walkInAuditEvents = await _db.Set<AuditLogEntry>().AsNoTracking()
+                .Where(a => a.EntityType == "Sale"
+                         && (a.Action == "sale.voided" || a.Action == "sale.refunded")
+                         && a.OccurredAt >= startUtc
+                         && a.OccurredAt < endUtc)
+                .Select(a => new { a.Id, a.BranchId, a.Action, a.EntityId, a.ChangesJson, a.OccurredAt })
+                .ToListAsync(ct);
+
+            var auditSaleIds = new List<Guid>();
+            foreach (var ev in walkInAuditEvents)
+            {
+                if (Guid.TryParse(ev.EntityId, out var sid))
+                    auditSaleIds.Add(sid);
+            }
+
+            var walkInExchanges = await _db.Set<SaleExchange>().AsNoTracking()
+                .Where(ex => ex.CreatedAt >= startUtc
+                          && ex.CreatedAt < endUtc
+                          && allowedBranches.Contains(ex.BranchId))
+                .Select(ex => new { ex.Id, ex.OriginalSaleId, ex.BranchId, ex.ReturnAmount, ex.Reason, ex.CreatedAt })
+                .ToListAsync(ct);
+
+            var candidateWalkInIds = auditSaleIds
+                .Concat(walkInExchanges.Select(ex => ex.OriginalSaleId))
+                .Distinct()
+                .ToList();
+
+            var walkInSales = candidateWalkInIds.Count == 0
+                ? new Dictionary<Guid, WalkInSaleInfo>()
+                : await _db.Set<Sale>().AsNoTracking()
+                    .Where(s => candidateWalkInIds.Contains(s.Id)
+                             && s.CustomerId == null
+                             && s.InvoiceType == InvoiceType.TaxInvoice
+                             && allowedBranches.Contains(s.BranchId))
+                    .ToDictionaryAsync(
+                        s => s.Id,
+                        s => new WalkInSaleInfo(s.BranchId, s.InvoiceNumber, s.GrandTotal),
+                        ct);
+
+            foreach (var ev in walkInAuditEvents)
+            {
+                if (!Guid.TryParse(ev.EntityId, out var saleId)) continue;
+                if (!walkInSales.TryGetValue(saleId, out var ws)) continue;
+                if (!MatchesBranch(ws.BranchId)) continue;
+
+                var eventDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(ev.OccurredAt, tz).DateTime);
+                if (ev.Action == "sale.voided")
+                {
+                    var amount = TryReadDecimalProperty(ev.ChangesJson, "GrandTotal") ?? ws.GrandTotal;
+                    if (amount > 0m)
+                    {
+                        AddEntry(
+                            eventDate, ev.OccurredAt,
+                            BusinessLedgerClassification.SalesReversal,
+                            CustomerLedgerEntryType.InvoiceVoid,
+                            "Sales",
+                            ws.InvoiceNumber,
+                            ws.BranchId,
+                            $"Walk-in invoice void reversal {ws.InvoiceNumber}",
+                            debit: amount,
+                            credit: 0m);
+                    }
+                }
+                else if (ev.Action == "sale.refunded")
+                {
+                    var refundAmount = TryReadDecimalProperty(ev.ChangesJson, "RefundAmount");
+                    if (refundAmount is > 0m)
+                    {
+                        AddEntry(
+                            eventDate, ev.OccurredAt,
+                            BusinessLedgerClassification.SalesReversal,
+                            CustomerLedgerEntryType.Refund,
+                            "Sales",
+                            ws.InvoiceNumber,
+                            ws.BranchId,
+                            $"Walk-in sales refund {ws.InvoiceNumber}",
+                            debit: refundAmount.Value,
+                            credit: 0m);
+                    }
+                }
+            }
+
+            foreach (var ex in walkInExchanges)
+            {
+                if (!walkInSales.TryGetValue(ex.OriginalSaleId, out var ws)) continue;
+                if (!MatchesBranch(ws.BranchId)) continue;
+                var eventDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(ex.CreatedAt, tz).DateTime);
+                AddEntry(
+                    eventDate, ex.CreatedAt,
+                    BusinessLedgerClassification.SalesReversal,
+                    "ExchangeReturn",
+                    "Sales",
+                    ws.InvoiceNumber,
+                    ws.BranchId,
+                    $"Walk-in exchange return {ws.InvoiceNumber} - {ex.Reason}",
+                    debit: ex.ReturnAmount,
+                    credit: 0m);
+            }
         }
 
         // 3. Customer Payments (invoice payments + account-level receipts; allocations are excluded to avoid double-counting).
+        // Receipts of subsequently voided invoices are preserved on their original PaymentDate because voids do not reverse CustomerPayment rows.
         if (Wants(BusinessLedgerClassification.CustomerPayment))
         {
             var salePayments = await (from cp in _db.Set<CustomerPayment>().AsNoTracking()
@@ -379,7 +493,6 @@ public class GetCompleteBusinessLedgerHandler : IRequestHandler<GetCompleteBusin
                                       where cp.PaymentDate >= request.From
                                          && cp.PaymentDate < endExclusiveDate
                                          && s.InvoiceType == InvoiceType.TaxInvoice
-                                         && s.Status != SaleStatus.Voided
                                          && allowedBranches.Contains(s.BranchId)
                                       select new
                                       {
@@ -493,52 +606,55 @@ public class GetCompleteBusinessLedgerHandler : IRequestHandler<GetCompleteBusin
             }
         }
 
-        // 5. Loans & Employee Advances (distinct from expenses/payroll).
+        // 5. Loans & Employee Advances (distinct from expenses/payroll, gated by source module permissions).
         if (Wants(BusinessLedgerClassification.LoanAdvance))
         {
-            var advanceEntries = await _db.Set<EmployeeAdvanceLedgerEntry>().AsNoTracking()
-                .Where(e => e.EntryDate >= request.From && e.EntryDate < endExclusiveDate)
-                .Select(e => new
-                {
-                    e.Id,
-                    e.BranchId,
-                    e.EntryType,
-                    e.Debit,
-                    e.Credit,
-                    e.EntryDate,
-                    e.PaymentMode,
-                    e.Reference,
-                    e.Notes,
-                    e.CreatedAt
-                })
-                .ToListAsync(ct);
-
-            foreach (var e in advanceEntries)
+            if (canViewEmployeeAdvances)
             {
-                if (!MatchesBranch(e.BranchId)) continue;
-                if (e.EntryType == EmployeeAdvanceLedgerEntryType.Disbursement)
-                    employeeAdvancesDisbursed += e.Debit;
-                else if (e.EntryType == EmployeeAdvanceLedgerEntryType.DisbursementReversal)
-                    employeeAdvancesDisbursed -= e.Credit;
-                else if (e.EntryType is EmployeeAdvanceLedgerEntryType.Repayment or EmployeeAdvanceLedgerEntryType.SalaryDeduction)
-                    employeeAdvancesRepaid += e.Credit;
-                else if (e.EntryType == EmployeeAdvanceLedgerEntryType.RepaymentReversal)
-                    employeeAdvancesRepaid -= e.Debit;
+                var advanceEntries = await _db.Set<EmployeeAdvanceLedgerEntry>().AsNoTracking()
+                    .Where(e => e.EntryDate >= request.From && e.EntryDate < endExclusiveDate)
+                    .Select(e => new
+                    {
+                        e.Id,
+                        e.BranchId,
+                        e.EntryType,
+                        e.Debit,
+                        e.Credit,
+                        e.EntryDate,
+                        e.PaymentMode,
+                        e.Reference,
+                        e.Notes,
+                        e.CreatedAt
+                    })
+                    .ToListAsync(ct);
 
-                AddEntry(
-                    e.EntryDate, e.CreatedAt,
-                    BusinessLedgerClassification.LoanAdvance,
-                    $"EmployeeAdvance.{e.EntryType}",
-                    "FinanceOps",
-                    e.Reference ?? e.Id.ToString(),
-                    e.BranchId,
-                    e.Notes ?? $"Employee advance {e.EntryType}",
-                    debit: e.Debit,
-                    credit: e.Credit,
-                    paymentMode: e.PaymentMode);
+                foreach (var e in advanceEntries)
+                {
+                    if (!MatchesBranch(e.BranchId)) continue;
+                    if (e.EntryType == EmployeeAdvanceLedgerEntryType.Disbursement)
+                        employeeAdvancesDisbursed += e.Debit;
+                    else if (e.EntryType == EmployeeAdvanceLedgerEntryType.DisbursementReversal)
+                        employeeAdvancesDisbursed -= e.Credit;
+                    else if (e.EntryType is EmployeeAdvanceLedgerEntryType.Repayment or EmployeeAdvanceLedgerEntryType.SalaryDeduction)
+                        employeeAdvancesRepaid += e.Credit;
+                    else if (e.EntryType == EmployeeAdvanceLedgerEntryType.RepaymentReversal)
+                        employeeAdvancesRepaid -= e.Debit;
+
+                    AddEntry(
+                        e.EntryDate, e.CreatedAt,
+                        BusinessLedgerClassification.LoanAdvance,
+                        $"EmployeeAdvance.{e.EntryType}",
+                        "FinanceOps",
+                        e.Reference ?? e.Id.ToString(),
+                        e.BranchId,
+                        e.Notes ?? $"Employee advance {e.EntryType}",
+                        debit: e.Debit,
+                        credit: e.Credit,
+                        paymentMode: e.PaymentMode);
+                }
             }
 
-            if (includeUnassignedBranchRows)
+            if (canViewLiabilities)
             {
                 var liabilityPayments = await (from lp in _db.Set<LiabilityPayment>().AsNoTracking()
                                                join l in _db.Set<Liability>().AsNoTracking() on lp.LiabilityId equals l.Id
@@ -557,8 +673,25 @@ public class GetCompleteBusinessLedgerHandler : IRequestHandler<GetCompleteBusin
                                                })
                     .ToListAsync(ct);
 
+                // Attribute liability payments to the branch on their PaymentOut mirror when paid from a branch account.
+                var lpRefIds = liabilityPayments.Select(lp => lp.Id.ToString()).ToList();
+                var lpBranchByRefId = lpRefIds.Count == 0
+                    ? new Dictionary<string, Guid?>(StringComparer.Ordinal)
+                    : await _db.Set<FinancialAccountLedgerEntry>().AsNoTracking()
+                        .Where(e => e.RefType == "LiabilityPayment"
+                                 && e.EntryType == FinancialAccountLedgerEntryType.PaymentOut
+                                 && lpRefIds.Contains(e.RefId))
+                        .GroupBy(e => e.RefId)
+                        .Select(g => new { RefId = g.Key, BranchId = g.Select(x => x.BranchId).FirstOrDefault() })
+                        .ToDictionaryAsync(x => x.RefId, x => x.BranchId, StringComparer.Ordinal, ct);
+
                 foreach (var lp in liabilityPayments)
                 {
+                    var effectiveBranchId = lpBranchByRefId.TryGetValue(lp.Id.ToString(), out var mirrorBranchId)
+                        ? mirrorBranchId
+                        : null;
+                    if (!MatchesBranch(effectiveBranchId)) continue;
+
                     liabilityPaymentsTotal += lp.Amount;
                     AddEntry(
                         lp.PaymentDate, lp.CreatedAt,
@@ -566,8 +699,8 @@ public class GetCompleteBusinessLedgerHandler : IRequestHandler<GetCompleteBusin
                         $"LiabilityPayment.{lp.Type}",
                         "FinanceOps",
                         lp.Id.ToString(),
-                        branchId: null,
-                        description: lp.Notes ?? $"Liability payment: {lp.Title}",
+                        effectiveBranchId,
+                        lp.Notes ?? $"Liability payment: {lp.Title}",
                         debit: lp.Amount,
                         credit: 0m,
                         paymentMode: lp.PaymentMode);
@@ -626,8 +759,8 @@ public class GetCompleteBusinessLedgerHandler : IRequestHandler<GetCompleteBusin
             }
         }
 
-        // 7. Operating Expenses.
-        if (Wants(BusinessLedgerClassification.Expense))
+        // 7. Operating Expenses (gated by expenses:manage or Owner).
+        if (Wants(BusinessLedgerClassification.Expense) && canViewExpenses)
         {
             var expenses = await _db.Set<Expense>().AsNoTracking()
                 .Where(e => e.ExpenseDate >= request.From && e.ExpenseDate < endExclusiveDate)
@@ -946,5 +1079,31 @@ public class GetCompleteBusinessLedgerHandler : IRequestHandler<GetCompleteBusin
             Entries: orderedEntries,
             ByClassification: byClassification,
             Reconciliation: reconciliation);
+    }
+
+    private sealed record WalkInSaleInfo(Guid BranchId, string InvoiceNumber, decimal GrandTotal);
+
+    private static decimal? TryReadDecimalProperty(string? json, string propertyName)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return null;
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                if (!string.Equals(prop.Name, propertyName, StringComparison.OrdinalIgnoreCase)) continue;
+                if (prop.Value.ValueKind == JsonValueKind.Number && prop.Value.TryGetDecimal(out var dec))
+                    return dec;
+                if (prop.Value.ValueKind == JsonValueKind.String
+                    && decimal.TryParse(prop.Value.GetString(), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
+                    return parsed;
+            }
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+        return null;
     }
 }

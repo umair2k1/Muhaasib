@@ -4,6 +4,7 @@ using FluentAssertions;
 using Muhaasib.Application.OpeningBalances;
 using Muhaasib.Application.Reporting;
 using Muhaasib.Application.Reporting.BusinessLedger;
+using Muhaasib.Application.Reporting.CustomerOutstanding;
 using Muhaasib.Application.Reporting.DailySales;
 using Muhaasib.Application.Reporting.MonthlySales;
 
@@ -162,6 +163,49 @@ public class PriorityReportsExportAndValidatorTests
         wbXml.Should().Contain("Summary")
             .And.Contain("By Classification")
             .And.Contain("Ledger Entries");
+
+        // Verify raw XML cell types: amounts & counts are numeric (<c r="..."><v>...</v></c>), NOT inlineStr.
+        var classSheetXml = new StreamReader(zip.GetEntry("xl/worksheets/sheet2.xml")!.Open(), Encoding.UTF8).ReadToEnd();
+        var doc = System.Xml.Linq.XDocument.Parse(classSheetXml);
+        System.Xml.Linq.XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        var entryCountCell = doc.Descendants(ns + "c").Single(c => (string?)c.Attribute("r") == "C2");
+        entryCountCell.Attribute("t").Should().BeNull();
+        entryCountCell.Element(ns + "v")!.Value.Should().Be("2");
+        var debitCell = doc.Descendants(ns + "c").Single(c => (string?)c.Attribute("r") == "D2");
+        debitCell.Attribute("t").Should().BeNull();
+        debitCell.Element(ns + "v")!.Value.Should().Be("500.00");
+
+        // Negative net amount in numeric cell must NOT be prefixed with an apostrophe.
+        var negReport = report with
+        {
+            ByClassification = new[]
+            {
+                new BusinessLedgerClassificationSummaryDto(
+                    BusinessLedgerClassification.SalesRevenue, "Sales Revenue", 1, 0m, 1000m, -1000m, true, false)
+            }
+        };
+        var negXlsx = BusinessLedgerExportWriter.ToXlsx(negReport);
+        using var negZip = new ZipArchive(new MemoryStream(negXlsx), ZipArchiveMode.Read);
+        var negDoc = System.Xml.Linq.XDocument.Parse(
+            new StreamReader(negZip.GetEntry("xl/worksheets/sheet2.xml")!.Open(), Encoding.UTF8).ReadToEnd());
+        var netCell = negDoc.Descendants(ns + "c").Single(c => (string?)c.Attribute("r") == "F2");
+        netCell.Attribute("t").Should().BeNull();
+        netCell.Element(ns + "v")!.Value.Should().Be("-1000.00");
+
+        // Untrusted text remains inlineStr with formula-injection neutralization.
+        var entriesXml = new StreamReader(zip.GetEntry("xl/worksheets/sheet3.xml")!.Open(), Encoding.UTF8).ReadToEnd();
+        entriesXml.Should().Contain("t=\"inlineStr\"").And.Contain("'=cmd");
+    }
+
+    [Fact]
+    public void CustomerOutstandingValidator_RejectsNul_Surrogate_AndTooLongSearch()
+    {
+        var validator = new GetCustomerOutstandingReportValidator();
+        validator.Validate(new GetCustomerOutstandingReportQuery(Search: "abc\0def")).IsValid.Should().BeFalse();
+        validator.Validate(new GetCustomerOutstandingReportQuery(Search: "bad\uD800")).IsValid.Should().BeFalse();
+        validator.Validate(new GetCustomerOutstandingReportQuery(Search: new string('a', 201))).IsValid.Should().BeFalse();
+        validator.Validate(new GetCustomerOutstandingReportQuery(Search: "Ravi Verma")).IsValid.Should().BeTrue();
+        validator.Validate(new GetCustomerOutstandingReportQuery(Search: null)).IsValid.Should().BeTrue();
     }
 
     [Fact]
