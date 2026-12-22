@@ -49,6 +49,12 @@ public class CreateExpenseHandler : IRequestHandler<CreateExpenseCommand, Guid>
             ct);
 
         var branchId = request.BranchId ?? _branchContext.CurrentBranchId;
+        if (branchId.HasValue)
+        {
+            await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, branchId.Value, request.ExpenseDate, ct);
+        }
+        await Muhaasib.Application.Cash.CashHelper.ValidateOptionalPaymentAccountAsync(
+            _db, _scope.TenantId, request.PaymentAccountId, request.PaymentMode, branchId, ct);
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
         var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext);
         var normalizedAmount = Money.Round2(request.Amount);

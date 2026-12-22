@@ -92,6 +92,9 @@ public class RecordSavingsWithdrawalHandler : IRequestHandler<RecordSavingsWithd
 
         var now = _clock.UtcNow;
         var entryDate = request.EntryDate ?? _clock.BusinessDate;
+        await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, branchId, entryDate, ct);
+        await Muhaasib.Application.Cash.CashHelper.ValidateOptionalPaymentAccountAsync(
+            _db, _scope.TenantId, request.PaymentAccountId, mode, branchId, ct);
 
         var approval = await SavingsHelper.ValidateOwnerOrApprovalAsync(
             _db, _scope, ApprovalOperationTypes.SavingsWithdrawal, account.Id, request.Amount,

@@ -97,6 +97,12 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
         // Step 5: reserve new tax invoice number
         var now = _clock.UtcNow;
         var businessDate = _clock.BusinessDate;
+        await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, branchId, businessDate, ct);
+        foreach (var requestedPayment in request.Payments)
+        {
+            await Muhaasib.Application.Cash.CashHelper.ValidateOptionalPaymentAccountAsync(
+                _db, _scope.TenantId, requestedPayment.PaymentAccountId, requestedPayment.PaymentMode, branchId, ct);
+        }
         var fyLabel = InvoiceNumberFormatter.FinancialYearLabel(businessDate);
         var seriesKey = $"FY{fyLabel}";
         var seq = await _sequenceAllocator.AllocateNextAsync(_scope.TenantId, branchId, seriesKey, ct);

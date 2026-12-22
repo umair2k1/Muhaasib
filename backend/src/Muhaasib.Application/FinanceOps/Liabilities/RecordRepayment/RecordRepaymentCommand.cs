@@ -8,7 +8,8 @@ public record RecordRepaymentCommand(
     decimal Amount,
     string PaymentMode,
     DateOnly PaymentDate,
-    string? Notes = null) : IRequest<Guid>, IRequiresPermission, IIdempotentRequest
+    string? Notes = null,
+    Guid? PaymentAccountId = null) : IRequest<Guid>, IRequiresPermission, IIdempotentRequest
 {
     public string RequiredPermission => "liabilities:manage";
     public string? IdempotencyKey { get; init; }

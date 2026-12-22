@@ -274,7 +274,8 @@ public record BackupCustomerPaymentDto(
     DateTimeOffset CreatedAt,
     string? DeviceId = null,
     string? OperationId = null,
-    string? IdempotencyKey = null
+    string? IdempotencyKey = null,
+    Guid? PaymentAccountId = null
 );
 
 public record BackupCustomerAccountPaymentDto(
@@ -291,7 +292,8 @@ public record BackupCustomerAccountPaymentDto(
     DateTimeOffset CreatedAt,
     string? DeviceId = null,
     string? OperationId = null,
-    string? IdempotencyKey = null
+    string? IdempotencyKey = null,
+    Guid? PaymentAccountId = null
 );
 
 public record BackupCustomerPaymentAllocationDto(
@@ -503,7 +505,8 @@ public record BackupLiabilityPaymentDto(
     string? Notes,
     DateTimeOffset CreatedAt,
     string? DeviceId = null,
-    string? OperationId = null
+    string? OperationId = null,
+    Guid? PaymentAccountId = null
 );
 
 public record BackupLocationTypeDto(
@@ -999,6 +1002,113 @@ public record BackupCustomerSavingsGiftDto(
     string? Notes,
     DateOnly GivenDate,
     Guid RecordedByUserId,
+    string? DeviceId,
+    string? OperationId,
+    DateTimeOffset CreatedAt
+);
+
+public record BackupFinancialAccountDto(
+    Guid Id,
+    Guid TenantId,
+    string Code,
+    string Name,
+    string AccountType,
+    Guid? BranchId,
+    Guid? OwnerUserId,
+    string? BankName,
+    string? AccountNumberLast4,
+    string? UpiVpa,
+    bool IsSystem,
+    bool IsActive,
+    Guid CreatedByUserId,
+    string? DeviceId,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt
+);
+
+public record BackupInternalTransferDto(
+    Guid Id,
+    Guid TenantId,
+    string TransferNumber,
+    Guid FromAccountId,
+    Guid? FromBranchId,
+    Guid ToAccountId,
+    Guid? ToBranchId,
+    decimal Amount,
+    DateOnly TransferDate,
+    string? Reference,
+    string? Notes,
+    Guid? ReversalOfTransferId,
+    string? ReversalReason,
+    Guid RecordedByUserId,
+    string? DeviceId,
+    string? OperationId,
+    string? IdempotencyKey,
+    DateTimeOffset CreatedAt
+);
+
+public record BackupFinancialAccountLedgerEntryDto(
+    long Id,
+    Guid TenantId,
+    Guid AccountId,
+    Guid? BranchId,
+    string EntryType,
+    decimal Debit,
+    decimal Credit,
+    DateOnly EntryDate,
+    Guid? TransferId,
+    string RefType,
+    string RefId,
+    string? Notes,
+    Guid RecordedByUserId,
+    string? DeviceId,
+    string? OperationId,
+    DateTimeOffset CreatedAt
+);
+
+public record BackupDailyCashSessionDto(
+    Guid Id,
+    Guid TenantId,
+    Guid BranchId,
+    DateOnly BusinessDate,
+    string Status,
+    decimal OpeningCash,
+    string? OpeningNotes,
+    Guid OpenedByUserId,
+    string? OpenedByDeviceId,
+    DateTimeOffset OpenedAt,
+    decimal? ExpectedClosingCash,
+    decimal? CountedClosingCash,
+    decimal? DiscrepancyAmount,
+    string? DiscrepancyReason,
+    Guid? SubmittedByUserId,
+    string? SubmittedByDeviceId,
+    DateTimeOffset? SubmittedAt,
+    Guid? ApprovedByUserId,
+    string? ApprovedByDeviceId,
+    DateTimeOffset? ApprovedAt,
+    string? ApprovalNotes,
+    DateTimeOffset? ClosedAt,
+    int ReopenCount,
+    Guid? LastReopenedByUserId,
+    string? LastReopenedByDeviceId,
+    DateTimeOffset? LastReopenedAt,
+    string? LastReopenReason
+);
+
+public record BackupDailyCashSessionEventDto(
+    long Id,
+    Guid TenantId,
+    Guid SessionId,
+    Guid BranchId,
+    DateOnly BusinessDate,
+    string EventType,
+    decimal? OpeningCash,
+    decimal? ExpectedClosingCash,
+    decimal? CountedClosingCash,
+    decimal? DiscrepancyAmount,
+    string? Reason,
+    Guid ActorUserId,
     string? DeviceId,
     string? OperationId,
     DateTimeOffset CreatedAt

@@ -9,7 +9,7 @@ public static class PaymentComposer
         var payments = requested.Select(p =>
             Muhaasib.Domain.Sales.CustomerPayment.Create(
                 tenantId, saleId, p.Amount, p.PaymentMode, paymentDate, receivedBy,
-                deviceId: deviceId, operationId: operationId))
+                deviceId: deviceId, operationId: operationId, paymentAccountId: p.PaymentAccountId))
             .ToList();
         var total = payments.Sum(p => p.Amount);
         return (payments, total);

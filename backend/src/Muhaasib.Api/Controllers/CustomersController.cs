@@ -202,7 +202,8 @@ public class CustomersController : ControllerBase
             request.Notes,
             request.Allocations,
             request.AutoAllocateFifo,
-            request.FifoBranchId)
+            request.FifoBranchId,
+            request.PaymentAccountId)
         {
             IdempotencyKey = idempotencyKey
         };
@@ -376,7 +377,8 @@ public record RecordCustomerAccountPaymentRequest(
     string? Notes = null,
     IReadOnlyList<PaymentAllocationLineInput>? Allocations = null,
     bool AutoAllocateFifo = false,
-    Guid? FifoBranchId = null);
+    Guid? FifoBranchId = null,
+    Guid? PaymentAccountId = null);
 
 public record AllocateCustomerPaymentRequest(
     IReadOnlyList<PaymentAllocationLineInput> Allocations,

@@ -46,6 +46,9 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
     public async Task<StockInResult> Handle(StockInCommand request, CancellationToken ct)
     {
         var branchId = _branchContext.CurrentBranchId!.Value;
+        await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, branchId, request.PurchaseDate, ct);
+        await Muhaasib.Application.Cash.CashHelper.ValidateOptionalPaymentAccountAsync(
+            _db, _scope.TenantId, request.PaymentAccountId, request.PaymentMode, branchId, ct);
 
         var branchCaps = await LocationTypeResolver.LoadAuthoritativeCapabilitiesAsync(_db, _scope.TenantId, branchId, ct);
         if (!branchCaps.Branch.IsActive)

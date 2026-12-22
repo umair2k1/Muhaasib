@@ -71,6 +71,8 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
         var branchId = _branchContext.CurrentBranchId
             ?? throw new DomainValidationException("branch_context_required", "Branch context is required for an exchange.");
 
+        await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, branchId, _clock.BusinessDate, ct);
+
         var branch = await LocationTypeResolver.EnsurePosCheckoutAllowedAsync(_db, _scope.TenantId, branchId, ct);
 
         var originalSale = await _db.Set<Sale>()

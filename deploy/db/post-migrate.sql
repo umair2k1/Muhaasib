@@ -7,7 +7,7 @@ BEGIN
       'inventory_movements','inventory_transfer_receipts','inventory_transfer_discrepancies','customer_payments',
       'customer_account_payments','customer_payment_allocations','customer_payment_allocation_reversals','payment_reminders','liability_payments',
       'wasooli_collections','wasooli_worker_cash_ledger_entries','employee_advance_ledger_entries',
-      'customer_savings_ledger_entries'] LOOP
+      'customer_savings_ledger_entries','financial_account_ledger_entries','internal_transfers','daily_cash_session_events'] LOOP
     IF to_regclass('public.' || t) IS NOT NULL THEN
       EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON public.%I FROM storeos_app', t);
     END IF;
@@ -31,6 +31,11 @@ BEGIN
         RAISE EXCEPTION 'Tenant mismatch for delete_tenant_data_for_restore' USING ERRCODE = '42501';
     END IF;
     DELETE FROM public.document_attachments WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.daily_cash_session_events WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.daily_cash_sessions WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.financial_account_ledger_entries WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.internal_transfers WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.financial_accounts WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_savings_gifts WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_savings_ledger_entries WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_savings_accounts WHERE tenant_id = p_tenant_id;

@@ -88,6 +88,11 @@ public class MuhaasibDbContext : DbContext, Muhaasib.Application.Abstractions.IA
     public DbSet<Muhaasib.Domain.Savings.CustomerSavingsAccount> CustomerSavingsAccounts => Set<Muhaasib.Domain.Savings.CustomerSavingsAccount>();
     public DbSet<Muhaasib.Domain.Savings.CustomerSavingsLedgerEntry> CustomerSavingsLedgerEntries => Set<Muhaasib.Domain.Savings.CustomerSavingsLedgerEntry>();
     public DbSet<Muhaasib.Domain.Savings.CustomerSavingsGift> CustomerSavingsGifts => Set<Muhaasib.Domain.Savings.CustomerSavingsGift>();
+    public DbSet<Muhaasib.Domain.Cash.FinancialAccount> FinancialAccounts => Set<Muhaasib.Domain.Cash.FinancialAccount>();
+    public DbSet<Muhaasib.Domain.Cash.InternalTransfer> InternalTransfers => Set<Muhaasib.Domain.Cash.InternalTransfer>();
+    public DbSet<Muhaasib.Domain.Cash.FinancialAccountLedgerEntry> FinancialAccountLedgerEntries => Set<Muhaasib.Domain.Cash.FinancialAccountLedgerEntry>();
+    public DbSet<Muhaasib.Domain.Cash.DailyCashSession> DailyCashSessions => Set<Muhaasib.Domain.Cash.DailyCashSession>();
+    public DbSet<Muhaasib.Domain.Cash.DailyCashSessionEvent> DailyCashSessionEvents => Set<Muhaasib.Domain.Cash.DailyCashSessionEvent>();
     public Task<int> ExecuteRawSqlAsync(string sql, object[] parameters, CancellationToken ct = default)
         => Database.ExecuteSqlRawAsync(sql, parameters, ct);
 

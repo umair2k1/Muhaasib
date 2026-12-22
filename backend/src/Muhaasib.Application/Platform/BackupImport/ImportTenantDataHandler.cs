@@ -8,6 +8,7 @@ using Muhaasib.Application.Customers;
 using Muhaasib.Application.Platform.BackupExport;
 using Muhaasib.Application.Security;
 using Muhaasib.Domain.Approvals;
+using Muhaasib.Domain.Cash;
 using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.Devices;
@@ -467,6 +468,51 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             return new ImportResultDto(false, new(), savingsGiftParseError);
         }
+        if (!TryDeserializeTable<BackupFinancialAccountDto>(
+            request.Backup.FinancialAccounts,
+            out var financialAccountDtos,
+            out var financialAccountParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Financial account rows"))
+        {
+            return new ImportResultDto(false, new(), financialAccountParseError);
+        }
+        if (!TryDeserializeTable<BackupInternalTransferDto>(
+            request.Backup.InternalTransfers,
+            out var internalTransferDtos,
+            out var internalTransferParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Internal transfer rows"))
+        {
+            return new ImportResultDto(false, new(), internalTransferParseError);
+        }
+        if (!TryDeserializeTable<BackupFinancialAccountLedgerEntryDto>(
+            request.Backup.FinancialAccountLedgerEntries,
+            out var financialAccountLedgerDtos,
+            out var financialAccountLedgerParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Financial account ledger rows"))
+        {
+            return new ImportResultDto(false, new(), financialAccountLedgerParseError);
+        }
+        if (!TryDeserializeTable<BackupDailyCashSessionDto>(
+            request.Backup.DailyCashSessions,
+            out var dailyCashSessionDtos,
+            out var dailyCashSessionParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Daily cash session rows"))
+        {
+            return new ImportResultDto(false, new(), dailyCashSessionParseError);
+        }
+        if (!TryDeserializeTable<BackupDailyCashSessionEventDto>(
+            request.Backup.DailyCashSessionEvents,
+            out var dailyCashSessionEventDtos,
+            out var dailyCashSessionEventParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Daily cash session event rows"))
+        {
+            return new ImportResultDto(false, new(), dailyCashSessionEventParseError);
+        }
         var custLedgerDtos = DeserializeTable<BackupCustomerLedgerEntryDto>(request.Backup.CustomerLedgerEntries);
         var supplierTxnDtos = DeserializeTable<BackupSupplierTransactionDto>(request.Backup.SupplierTransactions);
         var supplierLedgerDtos = DeserializeTable<BackupSupplierLedgerEntryDto>(request.Backup.SupplierLedgerEntries);
@@ -522,6 +568,11 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             || HasForeignTenant(workerCashLedgerDtos, x => x.TenantId)
             || HasForeignTenant(employeeAdvanceDtos, x => x.TenantId)
             || HasForeignTenant(employeeAdvanceLedgerDtos, x => x.TenantId)
+            || HasForeignTenant(financialAccountDtos, x => x.TenantId)
+            || HasForeignTenant(internalTransferDtos, x => x.TenantId)
+            || HasForeignTenant(financialAccountLedgerDtos, x => x.TenantId)
+            || HasForeignTenant(dailyCashSessionDtos, x => x.TenantId)
+            || HasForeignTenant(dailyCashSessionEventDtos, x => x.TenantId)
             || HasForeignTenant(custLedgerDtos, x => x.TenantId)
             || HasForeignTenant(supplierTxnDtos, x => x.TenantId)
             || HasForeignTenant(supplierLedgerDtos, x => x.TenantId)
@@ -564,7 +615,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 custAccountPaymentEntities.Add(CustomerAccountPayment.Rehydrate(
                     cap.Id, cap.TenantId, cap.CustomerId, cap.BranchId, cap.Amount, cap.PaymentMode,
                     cap.PaymentDate, cap.Reference, cap.Notes, cap.ReceivedBy, cap.CreatedAt,
-                    cap.DeviceId, cap.OperationId, cap.IdempotencyKey));
+                    cap.DeviceId, cap.OperationId, cap.IdempotencyKey, cap.PaymentAccountId));
             }
             catch (DomainValidationException ex)
             {
@@ -747,6 +798,91 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             }
         }
 
+        var financialAccountEntities = new List<FinancialAccount>(financialAccountDtos.Count);
+        foreach (var fa in financialAccountDtos)
+        {
+            try
+            {
+                financialAccountEntities.Add(FinancialAccount.Rehydrate(
+                    fa.Id, fa.TenantId, fa.Code, fa.Name, fa.AccountType, fa.BranchId, fa.OwnerUserId,
+                    fa.BankName, fa.AccountNumberLast4, fa.UpiVpa, fa.IsSystem, fa.IsActive,
+                    fa.CreatedByUserId, fa.DeviceId, fa.CreatedAt, fa.UpdatedAt));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
+        var internalTransferEntities = new List<InternalTransfer>(internalTransferDtos.Count);
+        foreach (var it in internalTransferDtos)
+        {
+            try
+            {
+                internalTransferEntities.Add(InternalTransfer.Rehydrate(
+                    it.Id, it.TenantId, it.TransferNumber, it.FromAccountId, it.FromBranchId,
+                    it.ToAccountId, it.ToBranchId, it.Amount, it.TransferDate, it.Reference,
+                    it.Notes, it.ReversalOfTransferId, it.ReversalReason, it.RecordedByUserId,
+                    it.DeviceId, it.OperationId, it.IdempotencyKey, it.CreatedAt));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
+        var financialAccountLedgerEntities = new List<FinancialAccountLedgerEntry>(financialAccountLedgerDtos.Count);
+        foreach (var fl in financialAccountLedgerDtos)
+        {
+            try
+            {
+                financialAccountLedgerEntities.Add(FinancialAccountLedgerEntry.Rehydrate(
+                    0, fl.TenantId, fl.AccountId, fl.BranchId, fl.EntryType, fl.Debit, fl.Credit,
+                    fl.EntryDate, fl.TransferId, fl.RefType, fl.RefId, fl.Notes, fl.RecordedByUserId,
+                    fl.DeviceId, fl.OperationId, fl.CreatedAt));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
+        var dailyCashSessionEntities = new List<DailyCashSession>(dailyCashSessionDtos.Count);
+        foreach (var ds in dailyCashSessionDtos)
+        {
+            try
+            {
+                dailyCashSessionEntities.Add(DailyCashSession.Rehydrate(
+                    ds.Id, ds.TenantId, ds.BranchId, ds.BusinessDate, ds.Status, ds.OpeningCash,
+                    ds.OpeningNotes, ds.OpenedByUserId, ds.OpenedByDeviceId, ds.OpenedAt,
+                    ds.ExpectedClosingCash, ds.CountedClosingCash, ds.DiscrepancyAmount, ds.DiscrepancyReason,
+                    ds.SubmittedByUserId, ds.SubmittedByDeviceId, ds.SubmittedAt,
+                    ds.ApprovedByUserId, ds.ApprovedByDeviceId, ds.ApprovedAt, ds.ApprovalNotes,
+                    ds.ClosedAt, ds.ReopenCount, ds.LastReopenedByUserId, ds.LastReopenedByDeviceId,
+                    ds.LastReopenedAt, ds.LastReopenReason));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
+        var dailyCashSessionEventEntities = new List<DailyCashSessionEvent>(dailyCashSessionEventDtos.Count);
+        foreach (var de in dailyCashSessionEventDtos)
+        {
+            try
+            {
+                dailyCashSessionEventEntities.Add(DailyCashSessionEvent.Rehydrate(
+                    0, de.TenantId, de.SessionId, de.BranchId, de.BusinessDate, de.EventType,
+                    de.OpeningCash, de.ExpectedClosingCash, de.CountedClosingCash, de.DiscrepancyAmount,
+                    de.Reason, de.ActorUserId, de.DeviceId, de.OperationId, de.CreatedAt));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
         var employeeAdvanceEntities = new List<EmployeeAdvance>(employeeAdvanceDtos.Count);
         foreach (var ea in employeeAdvanceDtos)
         {
@@ -833,6 +969,9 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             CustomerSavingsAccounts: savingsAccountEntities.Select(sa => sa.Id).ToHashSet(),
             CustomerSavingsLedgerEntries: savingsLedgerEntities.Select(sl => sl.Id).ToHashSet(),
             CustomerSavingsGifts: savingsGiftEntities.Select(sg => sg.Id).ToHashSet(),
+            FinancialAccounts: financialAccountEntities.Select(a => a.Id).ToHashSet(),
+            InternalTransfers: internalTransferEntities.Select(t => t.Id).ToHashSet(),
+            DailyCashSessions: dailyCashSessionEntities.Select(s => s.Id).ToHashSet(),
             Customers: customerDtos.Select(c => c.Id).ToHashSet(),
             SupplierTransactions: supplierTxnDtos.Select(st => st.Id).ToHashSet(),
             SupplierReturns: supplierReturnDtos.Select(sr => sr.Id).ToHashSet(),
@@ -1280,6 +1419,77 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             {
                 return new ImportResultDto(false, new(), "invalid_backup_data: Customer savings transfer pair is unbalanced or mismatched.");
             }
+        }
+
+        // Pre-validate FinancialAccounts, InternalTransfers, ledger entries, DailyCashSessions & events before deletion.
+        if (financialAccountEntities.GroupBy(a => a.Id).Any(g => g.Count() > 1)
+            || financialAccountEntities.GroupBy(a => a.Code).Any(g => g.Count() > 1)
+            || internalTransferEntities.GroupBy(t => t.Id).Any(g => g.Count() > 1)
+            || internalTransferEntities.GroupBy(t => t.TransferNumber).Any(g => g.Count() > 1)
+            || dailyCashSessionEntities.GroupBy(s => s.Id).Any(g => g.Count() > 1)
+            || dailyCashSessionEntities.GroupBy(s => (s.BranchId, s.BusinessDate)).Any(g => g.Count() > 1))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Backup contains duplicate cash/financial account records.");
+        }
+
+        var financialAccountIds = financialAccountEntities.Select(a => a.Id).ToHashSet();
+        var internalTransferIds = internalTransferEntities.Select(t => t.Id).ToHashSet();
+        var dailyCashSessionIds = dailyCashSessionEntities.Select(s => s.Id).ToHashSet();
+
+        if (financialAccountEntities.Any(a =>
+                !importedUserIds.Contains(a.CreatedByUserId)
+                || (a.BranchId.HasValue && !importedBranchIds.Contains(a.BranchId.Value))
+                || (a.OwnerUserId.HasValue && !importedUserIds.Contains(a.OwnerUserId.Value))))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Financial account references an invalid or cross-tenant user or branch.");
+        }
+
+        if (internalTransferEntities.Any(t =>
+                !financialAccountIds.Contains(t.FromAccountId)
+                || !financialAccountIds.Contains(t.ToAccountId)
+                || !importedUserIds.Contains(t.RecordedByUserId)
+                || (t.FromBranchId.HasValue && !importedBranchIds.Contains(t.FromBranchId.Value))
+                || (t.ToBranchId.HasValue && !importedBranchIds.Contains(t.ToBranchId.Value))
+                || (t.ReversalOfTransferId.HasValue && !internalTransferIds.Contains(t.ReversalOfTransferId.Value))))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Internal transfer references an invalid or cross-tenant account, branch, user, or transfer.");
+        }
+
+        if (financialAccountLedgerEntities.Any(e =>
+                !financialAccountIds.Contains(e.AccountId)
+                || !importedUserIds.Contains(e.RecordedByUserId)
+                || (e.BranchId.HasValue && !importedBranchIds.Contains(e.BranchId.Value))
+                || (e.TransferId.HasValue && !internalTransferIds.Contains(e.TransferId.Value))))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Financial account ledger entry references an invalid or cross-tenant record.");
+        }
+
+        foreach (var transferGroup in financialAccountLedgerEntities.Where(e => e.TransferId.HasValue).GroupBy(e => e.TransferId!.Value))
+        {
+            var debits = transferGroup.Sum(e => e.Debit);
+            var credits = transferGroup.Sum(e => e.Credit);
+            if (debits != credits)
+            {
+                return new ImportResultDto(false, new(), "invalid_backup_data: Internal transfer ledger entries are unbalanced.");
+            }
+        }
+
+        if (dailyCashSessionEntities.Any(s =>
+                !importedBranchIds.Contains(s.BranchId)
+                || !importedUserIds.Contains(s.OpenedByUserId)
+                || (s.SubmittedByUserId.HasValue && !importedUserIds.Contains(s.SubmittedByUserId.Value))
+                || (s.ApprovedByUserId.HasValue && !importedUserIds.Contains(s.ApprovedByUserId.Value))
+                || (s.LastReopenedByUserId.HasValue && !importedUserIds.Contains(s.LastReopenedByUserId.Value))))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Daily cash session references an invalid or cross-tenant branch or user.");
+        }
+
+        if (dailyCashSessionEventEntities.Any(e =>
+                !dailyCashSessionIds.Contains(e.SessionId)
+                || !importedBranchIds.Contains(e.BranchId)
+                || !importedUserIds.Contains(e.ActorUserId)))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Daily cash session event references an invalid or cross-tenant session, branch, or user.");
         }
 
         var savingsLedgerByAccount = savingsLedgerEntities.GroupBy(e => e.SavingsAccountId);
@@ -2156,7 +2366,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             var custPaymentEntities = custPaymentDtos.Select(cp => CustomerPayment.Rehydrate(
                 cp.Id, cp.TenantId, cp.SaleId, cp.Amount, cp.PaymentMode, cp.PaymentDate, cp.ReceivedBy, cp.CreatedAt,
-                cp.DeviceId, cp.OperationId, cp.IdempotencyKey
+                cp.DeviceId, cp.OperationId, cp.IdempotencyKey, cp.PaymentAccountId
             )).ToList();
             await _db.Set<CustomerPayment>().AddRangeAsync(custPaymentEntities, ct);
             counts["customer_payments"] = custPaymentEntities.Count;
@@ -2412,10 +2622,46 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             var liabilityPaymentEntities = liabilityPaymentDtos.Select(lp => LiabilityPayment.Rehydrate(
                 lp.Id, lp.TenantId, lp.LiabilityId, lp.Amount, lp.PaymentMode,
-                lp.PaymentDate, lp.Notes, lp.CreatedAt, lp.DeviceId, lp.OperationId
+                lp.PaymentDate, lp.Notes, lp.CreatedAt, lp.DeviceId, lp.OperationId,
+                lp.PaymentAccountId
             )).ToList();
             await _db.Set<LiabilityPayment>().AddRangeAsync(liabilityPaymentEntities, ct);
             counts["liability_payments"] = liabilityPaymentEntities.Count;
+        }
+
+        // Financial accounts, internal transfers (base before reversals), ledger entries, daily cash sessions & events
+        if (financialAccountEntities.Count > 0)
+        {
+            await _db.Set<FinancialAccount>().AddRangeAsync(financialAccountEntities, ct);
+            counts["financial_accounts"] = financialAccountEntities.Count;
+        }
+        if (internalTransferEntities.Count > 0)
+        {
+            var baseTransfers = internalTransferEntities.Where(t => !t.ReversalOfTransferId.HasValue).ToList();
+            var reversalTransfers = internalTransferEntities.Where(t => t.ReversalOfTransferId.HasValue).ToList();
+            if (baseTransfers.Count > 0)
+                await _db.Set<InternalTransfer>().AddRangeAsync(baseTransfers, ct);
+            if (reversalTransfers.Count > 0)
+            {
+                await _db.SaveChangesAsync(ct);
+                await _db.Set<InternalTransfer>().AddRangeAsync(reversalTransfers, ct);
+            }
+            counts["internal_transfers"] = internalTransferEntities.Count;
+        }
+        if (financialAccountLedgerEntities.Count > 0)
+        {
+            await _db.Set<FinancialAccountLedgerEntry>().AddRangeAsync(financialAccountLedgerEntities, ct);
+            counts["financial_account_ledger_entries"] = financialAccountLedgerEntities.Count;
+        }
+        if (dailyCashSessionEntities.Count > 0)
+        {
+            await _db.Set<DailyCashSession>().AddRangeAsync(dailyCashSessionEntities, ct);
+            counts["daily_cash_sessions"] = dailyCashSessionEntities.Count;
+        }
+        if (dailyCashSessionEventEntities.Count > 0)
+        {
+            await _db.Set<DailyCashSessionEvent>().AddRangeAsync(dailyCashSessionEventEntities, ct);
+            counts["daily_cash_session_events"] = dailyCashSessionEventEntities.Count;
         }
 
         // Devices (already validated pre-delete)
@@ -2568,6 +2814,9 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         HashSet<Guid> CustomerSavingsAccounts,
         HashSet<Guid> CustomerSavingsLedgerEntries,
         HashSet<Guid> CustomerSavingsGifts,
+        HashSet<Guid> FinancialAccounts,
+        HashSet<Guid> InternalTransfers,
+        HashSet<Guid> DailyCashSessions,
         HashSet<Guid> Customers,
         HashSet<Guid> SupplierTransactions,
         HashSet<Guid> SupplierReturns,
@@ -2831,6 +3080,21 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
 
             if (endpoint is "savings.enroll" or "savings.close")
                 return TryReadGuidProperty(root, "id", out var saId) && ids.CustomerSavingsAccounts.Contains(saId);
+
+            if (endpoint == "cash.accounts.create")
+                return TryReadGuidProperty(root, "id", out var faId) && ids.FinancialAccounts.Contains(faId);
+
+            if (endpoint == "cash.transfers.create" || endpoint.StartsWith("cash.transfers.reverse:", StringComparison.Ordinal))
+                return TryReadGuidProperty(root, "id", out var trId) && ids.InternalTransfers.Contains(trId);
+
+            if (endpoint == "cash.sessions.open"
+                || endpoint.StartsWith("cash.sessions.submit:", StringComparison.Ordinal)
+                || endpoint.StartsWith("cash.sessions.approve:", StringComparison.Ordinal)
+                || endpoint.StartsWith("cash.sessions.reject:", StringComparison.Ordinal)
+                || endpoint.StartsWith("cash.sessions.reopen:", StringComparison.Ordinal))
+            {
+                return TryReadGuidProperty(root, "id", out var csId) && ids.DailyCashSessions.Contains(csId);
+            }
 
             if (endpoint == "savings.gift")
                 return TryReadGuidProperty(root, "id", out var sgId) && ids.CustomerSavingsGifts.Contains(sgId);

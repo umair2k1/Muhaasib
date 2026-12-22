@@ -105,6 +105,10 @@ public class ReverseEmployeeAdvanceLedgerEntryHandler : IRequestHandler<ReverseE
 
         var now = _clock.UtcNow;
         var reversalDate = request.ReversalDate ?? _clock.BusinessDate;
+        if (original.BranchId.HasValue && string.Equals(original.PaymentMode, Muhaasib.Domain.FinanceOps.ExpensePaymentMode.Cash, StringComparison.OrdinalIgnoreCase))
+        {
+            await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, original.BranchId.Value, reversalDate, ct);
+        }
         if (reversalDate < original.EntryDate)
         {
             throw new DomainValidationException(

@@ -94,6 +94,10 @@ public class RecordCustomerAccountPaymentHandler
         var paymentDate = _clock.BusinessDate;
         var now = _clock.UtcNow;
 
+        await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, branchId, paymentDate, ct);
+        await Muhaasib.Application.Cash.CashHelper.ValidateOptionalPaymentAccountAsync(
+            _db, _scope.TenantId, request.PaymentAccountId, request.PaymentMode, branchId, ct);
+
         var payment = CustomerAccountPayment.Create(
             _scope.TenantId,
             request.CustomerId,
@@ -107,7 +111,8 @@ public class RecordCustomerAccountPaymentHandler
             now,
             deviceId,
             operationId,
-            idempotencyKey);
+            idempotencyKey,
+            request.PaymentAccountId);
 
         await _db.Set<CustomerAccountPayment>().AddAsync(payment, ct);
 

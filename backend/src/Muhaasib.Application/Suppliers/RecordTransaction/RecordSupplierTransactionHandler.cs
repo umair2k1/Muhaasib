@@ -52,6 +52,12 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
         }
 
         var txnDate = request.TxnDate == default ? _clock.BusinessDate : request.TxnDate;
+        if (_branchContext.CurrentBranchId.HasValue)
+        {
+            await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, _branchContext.CurrentBranchId.Value, txnDate, ct);
+        }
+        await Muhaasib.Application.Cash.CashHelper.ValidateOptionalPaymentAccountAsync(
+            _db, _scope.TenantId, request.PaymentAccountId, request.PaymentMode, _branchContext.CurrentBranchId, ct);
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
         var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext);
         var normalizedAmount = Money.Round2(request.Amount);

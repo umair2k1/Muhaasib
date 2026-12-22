@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Approvals;
+using Muhaasib.Domain.Cash;
 using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.Devices;
@@ -232,7 +233,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .AsNoTracking()
             .Select(cp => new BackupCustomerPaymentDto(
                 cp.Id, cp.TenantId, cp.SaleId, cp.Amount, cp.PaymentMode, cp.PaymentDate,
-                cp.ReceivedBy, cp.CreatedAt, cp.DeviceId, cp.OperationId, cp.IdempotencyKey
+                cp.ReceivedBy, cp.CreatedAt, cp.DeviceId, cp.OperationId, cp.IdempotencyKey,
+                cp.PaymentAccountId
             ))
             .ToArrayAsync(ct);
 
@@ -242,7 +244,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .Select(cap => new BackupCustomerAccountPaymentDto(
                 cap.Id, cap.TenantId, cap.CustomerId, cap.BranchId, cap.Amount, cap.PaymentMode,
                 cap.PaymentDate, cap.Reference, cap.Notes, cap.ReceivedBy, cap.CreatedAt,
-                cap.DeviceId, cap.OperationId, cap.IdempotencyKey
+                cap.DeviceId, cap.OperationId, cap.IdempotencyKey, cap.PaymentAccountId
             ))
             .ToArrayAsync(ct);
 
@@ -374,7 +376,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .AsNoTracking()
             .Select(lp => new BackupLiabilityPaymentDto(
                 lp.Id, lp.TenantId, lp.LiabilityId, lp.Amount, lp.PaymentMode,
-                lp.PaymentDate, lp.Notes, lp.CreatedAt, lp.DeviceId, lp.OperationId
+                lp.PaymentDate, lp.Notes, lp.CreatedAt, lp.DeviceId, lp.OperationId,
+                lp.PaymentAccountId
             ))
             .ToArrayAsync(ct);
 
@@ -656,6 +659,64 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             ))
             .ToArrayAsync(ct);
 
+        var financialAccounts = await _db.Set<FinancialAccount>().IgnoreQueryFilters()
+            .Where(a => a.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(a => a.CreatedAt)
+            .ThenBy(a => a.Id)
+            .Select(a => new BackupFinancialAccountDto(
+                a.Id, a.TenantId, a.Code, a.Name, a.AccountType, a.BranchId, a.OwnerUserId,
+                a.BankName, a.AccountNumberLast4, a.UpiVpa, a.IsSystem, a.IsActive,
+                a.CreatedByUserId, a.DeviceId, a.CreatedAt, a.UpdatedAt))
+            .ToArrayAsync(ct);
+
+        var internalTransfers = await _db.Set<InternalTransfer>().IgnoreQueryFilters()
+            .Where(t => t.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(t => t.CreatedAt)
+            .ThenBy(t => t.Id)
+            .Select(t => new BackupInternalTransferDto(
+                t.Id, t.TenantId, t.TransferNumber, t.FromAccountId, t.FromBranchId,
+                t.ToAccountId, t.ToBranchId, t.Amount, t.TransferDate, t.Reference,
+                t.Notes, t.ReversalOfTransferId, t.ReversalReason, t.RecordedByUserId,
+                t.DeviceId, t.OperationId, t.IdempotencyKey, t.CreatedAt))
+            .ToArrayAsync(ct);
+
+        var financialAccountLedgerEntries = await _db.Set<FinancialAccountLedgerEntry>().IgnoreQueryFilters()
+            .Where(e => e.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(e => e.Id)
+            .Select(e => new BackupFinancialAccountLedgerEntryDto(
+                e.Id, e.TenantId, e.AccountId, e.BranchId, e.EntryType, e.Debit, e.Credit,
+                e.EntryDate, e.TransferId, e.RefType, e.RefId, e.Notes, e.RecordedByUserId,
+                e.DeviceId, e.OperationId, e.CreatedAt))
+            .ToArrayAsync(ct);
+
+        var dailyCashSessions = await _db.Set<DailyCashSession>().IgnoreQueryFilters()
+            .Where(s => s.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(s => s.BusinessDate)
+            .ThenBy(s => s.BranchId)
+            .Select(s => new BackupDailyCashSessionDto(
+                s.Id, s.TenantId, s.BranchId, s.BusinessDate, s.Status, s.OpeningCash,
+                s.OpeningNotes, s.OpenedByUserId, s.OpenedByDeviceId, s.OpenedAt,
+                s.ExpectedClosingCash, s.CountedClosingCash, s.DiscrepancyAmount, s.DiscrepancyReason,
+                s.SubmittedByUserId, s.SubmittedByDeviceId, s.SubmittedAt,
+                s.ApprovedByUserId, s.ApprovedByDeviceId, s.ApprovedAt, s.ApprovalNotes,
+                s.ClosedAt, s.ReopenCount, s.LastReopenedByUserId, s.LastReopenedByDeviceId,
+                s.LastReopenedAt, s.LastReopenReason))
+            .ToArrayAsync(ct);
+
+        var dailyCashSessionEvents = await _db.Set<DailyCashSessionEvent>().IgnoreQueryFilters()
+            .Where(e => e.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(e => e.Id)
+            .Select(e => new BackupDailyCashSessionEventDto(
+                e.Id, e.TenantId, e.SessionId, e.BranchId, e.BusinessDate, e.EventType,
+                e.OpeningCash, e.ExpectedClosingCash, e.CountedClosingCash, e.DiscrepancyAmount,
+                e.Reason, e.ActorUserId, e.DeviceId, e.OperationId, e.CreatedAt))
+            .ToArrayAsync(ct);
+
         var exportedAt = _clock.UtcNow;
         var dto = new TenantBackupDto(
             "2.0",
@@ -718,7 +779,12 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             employeeAdvanceLedgerEntries.Cast<object>().ToArray(),
             customerSavingsAccounts.Cast<object>().ToArray(),
             customerSavingsLedgerEntries.Cast<object>().ToArray(),
-            customerSavingsGifts.Cast<object>().ToArray()
+            customerSavingsGifts.Cast<object>().ToArray(),
+            financialAccounts.Cast<object>().ToArray(),
+            internalTransfers.Cast<object>().ToArray(),
+            financialAccountLedgerEntries.Cast<object>().ToArray(),
+            dailyCashSessions.Cast<object>().ToArray(),
+            dailyCashSessionEvents.Cast<object>().ToArray()
         );
 
         var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions

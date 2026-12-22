@@ -18,7 +18,8 @@ public record CheckoutCartLine(
 
 public record CheckoutPayment(
     string PaymentMode,
-    decimal Amount);
+    decimal Amount,
+    Guid? PaymentAccountId = null);
 
 public record CheckoutCommand(
     IReadOnlyList<CheckoutCartLine> Lines,

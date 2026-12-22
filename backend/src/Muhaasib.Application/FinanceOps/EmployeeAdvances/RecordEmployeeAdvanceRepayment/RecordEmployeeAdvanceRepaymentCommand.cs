@@ -160,6 +160,12 @@ public class RecordEmployeeAdvanceRepaymentHandler : IRequestHandler<RecordEmplo
 
         var now = _clock.UtcNow;
         var entryDate = request.EntryDate ?? _clock.BusinessDate;
+        if (branchId.HasValue && entryType == EmployeeAdvanceLedgerEntryType.Repayment)
+        {
+            await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, branchId.Value, entryDate, ct);
+        }
+        await Muhaasib.Application.Cash.CashHelper.ValidateOptionalPaymentAccountAsync(
+            _db, _scope.TenantId, request.PaymentAccountId, request.PaymentMode, branchId, ct);
         if (advance.DisbursementDate.HasValue && entryDate < advance.DisbursementDate.Value)
         {
             throw new DomainValidationException(

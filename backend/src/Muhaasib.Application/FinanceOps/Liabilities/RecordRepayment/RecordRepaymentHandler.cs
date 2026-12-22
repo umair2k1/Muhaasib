@@ -44,6 +44,9 @@ public class RecordRepaymentHandler : IRequestHandler<RecordRepaymentCommand, Gu
                 $"Repayment amount {request.Amount} exceeds current balance {currentBalance}.");
         }
 
+        await Muhaasib.Application.Cash.CashHelper.ValidateOptionalPaymentAccountAsync(
+            _db, _scope.TenantId, request.PaymentAccountId, request.PaymentMode, null, ct);
+
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
         var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext);
 
@@ -55,7 +58,8 @@ public class RecordRepaymentHandler : IRequestHandler<RecordRepaymentCommand, Gu
             request.PaymentDate,
             request.Notes,
             deviceId: deviceId,
-            operationId: operationId);
+            operationId: operationId,
+            paymentAccountId: request.PaymentAccountId);
 
         await _db.Set<LiabilityPayment>().AddAsync(payment, ct);
         await _db.SaveChangesAsync(ct);

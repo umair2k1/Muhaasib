@@ -84,6 +84,9 @@ public class RecordSavingsDepositHandler : IRequestHandler<RecordSavingsDepositC
 
         var now = _clock.UtcNow;
         var entryDate = request.EntryDate ?? _clock.BusinessDate;
+        await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, branchId, entryDate, ct);
+        await Muhaasib.Application.Cash.CashHelper.ValidateOptionalPaymentAccountAsync(
+            _db, _scope.TenantId, request.PaymentAccountId, mode, branchId, ct);
 
         var account = await SavingsHelper.GetOrCreateActiveAccountAsync(
             _db, _scope.TenantId, request.CustomerId, _scope.UserId, deviceId, now, ct);

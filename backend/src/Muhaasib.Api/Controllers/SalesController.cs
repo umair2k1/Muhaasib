@@ -146,7 +146,7 @@ public class SalesController : ControllerBase
     }
 
 
-    public record RecordPaymentBody(decimal Amount, string PaymentMode);
+    public record RecordPaymentBody(decimal Amount, string PaymentMode, Guid? PaymentAccountId = null);
 
     [HttpPost("{id:guid}/payments")]
     public async Task<ActionResult<RecordPaymentResult>> RecordPayment(
@@ -156,7 +156,7 @@ public class SalesController : ControllerBase
         [FromServices] IdempotencyReplayFlag replayFlag,
         CancellationToken ct)
     {
-        var command = new RecordPaymentCommand(id, body.Amount, body.PaymentMode)
+        var command = new RecordPaymentCommand(id, body.Amount, body.PaymentMode, body.PaymentAccountId)
         {
             IdempotencyKey = idempotencyKey
         };
