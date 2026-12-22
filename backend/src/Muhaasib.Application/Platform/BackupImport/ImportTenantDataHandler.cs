@@ -1434,7 +1434,41 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
 
         var financialAccountIds = financialAccountEntities.Select(a => a.Id).ToHashSet();
         var internalTransferIds = internalTransferEntities.Select(t => t.Id).ToHashSet();
+        var internalTransfersById = internalTransferEntities.ToDictionary(t => t.Id);
         var dailyCashSessionIds = dailyCashSessionEntities.Select(s => s.Id).ToHashSet();
+
+        // Distinguish a pre-cash legacy 2.0 backup from an explicit restore with empty cash arrays:
+        // block deleting existing cash history when all five cash collections were omitted (null).
+        var allCashCollectionsOmitted = request.Backup.FinancialAccounts is null
+            && request.Backup.InternalTransfers is null
+            && request.Backup.FinancialAccountLedgerEntries is null
+            && request.Backup.DailyCashSessions is null
+            && request.Backup.DailyCashSessionEvents is null;
+        if (allCashCollectionsOmitted)
+        {
+            var hasExistingCashData = await _db.Set<FinancialAccount>().IgnoreQueryFilters().AsNoTracking().AnyAsync(a => a.TenantId == tenantId, ct)
+                || await _db.Set<InternalTransfer>().IgnoreQueryFilters().AsNoTracking().AnyAsync(t => t.TenantId == tenantId, ct)
+                || await _db.Set<DailyCashSession>().IgnoreQueryFilters().AsNoTracking().AnyAsync(s => s.TenantId == tenantId, ct);
+            if (hasExistingCashData)
+            {
+                return new ImportResultDto(
+                    false,
+                    new(),
+                    "legacy_backup_missing_cash_data: Cannot overwrite existing financial accounts, transfers, or daily cash sessions with a backup that omits cash collections. Supply a cash-capable backup (or explicit empty arrays to intentionally clear cash history).");
+            }
+        }
+
+        if (request.Backup.FinancialAccounts is not null)
+        {
+            var missingPaymentAccountRef =
+                custPaymentDtos.Any(cp => cp.PaymentAccountId.HasValue && !financialAccountIds.Contains(cp.PaymentAccountId.Value))
+                || custAccountPaymentDtos.Any(cap => cap.PaymentAccountId.HasValue && !financialAccountIds.Contains(cap.PaymentAccountId.Value))
+                || liabilityPaymentDtos.Any(lp => lp.PaymentAccountId.HasValue && !financialAccountIds.Contains(lp.PaymentAccountId.Value));
+            if (missingPaymentAccountRef)
+            {
+                return new ImportResultDto(false, new(), "invalid_backup_reference: One or more payments reference a missing financial account ID.");
+            }
+        }
 
         if (financialAccountEntities.Any(a =>
                 !importedUserIds.Contains(a.CreatedByUserId)
@@ -1444,15 +1478,31 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             return new ImportResultDto(false, new(), "invalid_backup_reference: Financial account references an invalid or cross-tenant user or branch.");
         }
 
-        if (internalTransferEntities.Any(t =>
-                !financialAccountIds.Contains(t.FromAccountId)
+        foreach (var t in internalTransferEntities)
+        {
+            if (!financialAccountIds.Contains(t.FromAccountId)
                 || !financialAccountIds.Contains(t.ToAccountId)
                 || !importedUserIds.Contains(t.RecordedByUserId)
                 || (t.FromBranchId.HasValue && !importedBranchIds.Contains(t.FromBranchId.Value))
-                || (t.ToBranchId.HasValue && !importedBranchIds.Contains(t.ToBranchId.Value))
-                || (t.ReversalOfTransferId.HasValue && !internalTransferIds.Contains(t.ReversalOfTransferId.Value))))
-        {
-            return new ImportResultDto(false, new(), "invalid_backup_reference: Internal transfer references an invalid or cross-tenant account, branch, user, or transfer.");
+                || (t.ToBranchId.HasValue && !importedBranchIds.Contains(t.ToBranchId.Value)))
+            {
+                return new ImportResultDto(false, new(), "invalid_backup_reference: Internal transfer references an invalid or cross-tenant account, branch, or user.");
+            }
+
+            if (t.ReversalOfTransferId.HasValue)
+            {
+                if (!internalTransfersById.TryGetValue(t.ReversalOfTransferId.Value, out var orig)
+                    || orig.ReversalOfTransferId.HasValue
+                    || t.Amount != orig.Amount
+                    || t.FromAccountId != orig.ToAccountId
+                    || t.ToAccountId != orig.FromAccountId
+                    || t.FromBranchId != orig.ToBranchId
+                    || t.ToBranchId != orig.FromBranchId
+                    || t.TransferDate < orig.TransferDate)
+                {
+                    return new ImportResultDto(false, new(), "invalid_backup_data: Internal transfer reversal does not match its original transfer.");
+                }
+            }
         }
 
         if (financialAccountLedgerEntities.Any(e =>
@@ -1464,13 +1514,35 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             return new ImportResultDto(false, new(), "invalid_backup_reference: Financial account ledger entry references an invalid or cross-tenant record.");
         }
 
-        foreach (var transferGroup in financialAccountLedgerEntities.Where(e => e.TransferId.HasValue).GroupBy(e => e.TransferId!.Value))
+        var ledgerByTransferId = financialAccountLedgerEntities
+            .Where(e => e.TransferId.HasValue)
+            .GroupBy(e => e.TransferId!.Value)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        foreach (var t in internalTransferEntities)
         {
-            var debits = transferGroup.Sum(e => e.Debit);
-            var credits = transferGroup.Sum(e => e.Credit);
-            if (debits != credits)
+            if (!ledgerByTransferId.TryGetValue(t.Id, out var pair) || pair.Count != 2)
             {
-                return new ImportResultDto(false, new(), "invalid_backup_data: Internal transfer ledger entries are unbalanced.");
+                return new ImportResultDto(false, new(), "invalid_backup_data: Every internal transfer must have an exact 2-entry balanced ledger pair.");
+            }
+
+            var expectedOutType = t.ReversalOfTransferId.HasValue
+                ? FinancialAccountLedgerEntryType.TransferReversalOut
+                : FinancialAccountLedgerEntryType.TransferOut;
+            var expectedInType = t.ReversalOfTransferId.HasValue
+                ? FinancialAccountLedgerEntryType.TransferReversalIn
+                : FinancialAccountLedgerEntryType.TransferIn;
+
+            var outRow = pair.SingleOrDefault(e => e.EntryType == expectedOutType);
+            var inRow = pair.SingleOrDefault(e => e.EntryType == expectedInType);
+            if (outRow is null || inRow is null
+                || outRow.AccountId != t.FromAccountId || outRow.BranchId != t.FromBranchId
+                || inRow.AccountId != t.ToAccountId || inRow.BranchId != t.ToBranchId
+                || outRow.Credit != t.Amount || outRow.Debit != 0m
+                || inRow.Debit != t.Amount || inRow.Credit != 0m
+                || outRow.EntryDate != t.TransferDate || inRow.EntryDate != t.TransferDate)
+            {
+                return new ImportResultDto(false, new(), "invalid_backup_data: Internal transfer ledger entries do not match transfer accounts, direction, date, or amount.");
             }
         }
 

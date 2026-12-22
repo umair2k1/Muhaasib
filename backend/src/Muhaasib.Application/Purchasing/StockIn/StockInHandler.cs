@@ -219,7 +219,20 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
                     request.PurchaseDate,
                     paymentTxn.Id.ToString(),
                     ct);
+                await Muhaasib.Application.Cash.CashHelper.RecordPaymentAccountEntryAsync(
+                    _db, _scope.TenantId, purchase.PaymentAccountId, branchId,
+                    isInflow: false, purchase.AmountPaid, request.PurchaseDate,
+                    "SupplierPayment", paymentTxn.Id.ToString(), $"Upfront payment for purchase {purchase.Id}",
+                    _scope.UserId, deviceId, operationId, now, ct);
             }
+        }
+        else if (purchase.AmountPaid > 0m)
+        {
+            await Muhaasib.Application.Cash.CashHelper.RecordPaymentAccountEntryAsync(
+                _db, _scope.TenantId, purchase.PaymentAccountId, branchId,
+                isInflow: false, purchase.AmountPaid, request.PurchaseDate,
+                "PurchasePayment", purchase.Id.ToString(), $"Unregistered purchase {purchase.Id}",
+                _scope.UserId, deviceId, operationId, now, ct);
         }
 
         await _audit.WriteAsync(branchId, "purchase.stock_in", "Purchase", purchase.Id.ToString(),

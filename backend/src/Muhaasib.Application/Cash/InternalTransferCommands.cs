@@ -105,10 +105,10 @@ public class CreateInternalTransferHandler : IRequestHandler<CreateInternalTrans
 
         var transferDate = request.TransferDate ?? _clock.BusinessDate;
 
-        // Closed-day enforcement for every shop branch touched by this transfer
-        if (fromAccount.AccountType == FinancialAccountType.ShopCash && fromAccount.BranchId.HasValue)
+        // Closed-day enforcement for every branch-linked account touched by this transfer
+        if (fromAccount.BranchId.HasValue)
             await DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, fromAccount.BranchId.Value, transferDate, ct);
-        if (toAccount.AccountType == FinancialAccountType.ShopCash && toAccount.BranchId.HasValue)
+        if (toAccount.BranchId.HasValue && toAccount.BranchId != fromAccount.BranchId)
             await DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, toAccount.BranchId.Value, transferDate, ct);
 
         var now = _clock.UtcNow;
@@ -244,24 +244,10 @@ public class ReverseInternalTransferHandler : IRequestHandler<ReverseInternalTra
         if (reversalDate < original.TransferDate)
             throw new DomainValidationException("reversal_date_before_entry", "Reversal date cannot be earlier than the original transfer date.");
 
-        var accounts = await _db.Set<FinancialAccount>()
-            .IgnoreQueryFilters()
-            .AsNoTracking()
-            .Where(a => a.TenantId == _scope.TenantId
-                && (a.Id == original.FromAccountId || a.Id == original.ToAccountId))
-            .ToDictionaryAsync(a => a.Id, ct);
-
-        if (accounts.TryGetValue(original.FromAccountId, out var origFrom)
-            && origFrom.AccountType == FinancialAccountType.ShopCash && origFrom.BranchId.HasValue)
-        {
-            await DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, origFrom.BranchId.Value, reversalDate, ct);
-        }
-
-        if (accounts.TryGetValue(original.ToAccountId, out var origTo)
-            && origTo.AccountType == FinancialAccountType.ShopCash && origTo.BranchId.HasValue)
-        {
-            await DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, origTo.BranchId.Value, reversalDate, ct);
-        }
+        if (original.FromBranchId.HasValue)
+            await DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, original.FromBranchId.Value, reversalDate, ct);
+        if (original.ToBranchId.HasValue && original.ToBranchId != original.FromBranchId)
+            await DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, original.ToBranchId.Value, reversalDate, ct);
 
         var now = _clock.UtcNow;
         var reversalNumber = CashHelper.GenerateTransferNumber(reversalDate, Guid.NewGuid());

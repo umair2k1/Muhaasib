@@ -115,6 +115,11 @@ public class RecordCustomerAccountPaymentHandler
             request.PaymentAccountId);
 
         await _db.Set<CustomerAccountPayment>().AddAsync(payment, ct);
+        await Muhaasib.Application.Cash.CashHelper.RecordPaymentAccountEntryAsync(
+            _db, _scope.TenantId, payment.PaymentAccountId, payment.BranchId,
+            isInflow: true, payment.Amount, paymentDate,
+            "CustomerAccountPayment", payment.Id.ToString(), payment.Notes ?? payment.Reference,
+            _scope.UserId, deviceId, operationId, now, ct);
 
         // Immediately reduce consolidated and receiving-shop ledger balance without touching other shops.
         await _ledgerService.RecordAccountPaymentCreditAsync(

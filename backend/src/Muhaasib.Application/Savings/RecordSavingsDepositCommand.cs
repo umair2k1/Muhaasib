@@ -98,6 +98,11 @@ public class RecordSavingsDepositHandler : IRequestHandler<RecordSavingsDepositC
 
         account.Touch(now);
         await _db.Set<CustomerSavingsLedgerEntry>().AddAsync(entry, ct);
+        await Muhaasib.Application.Cash.CashHelper.RecordPaymentAccountEntryAsync(
+            _db, _scope.TenantId, entry.PaymentAccountId, branchId,
+            isInflow: true, entry.Credit, entryDate,
+            "SavingsDeposit", entry.Id.ToString(), entry.Notes ?? entry.Reference,
+            _scope.UserId, deviceId, operationId, now, ct);
 
         await _audit.WriteAsync(
             branchId,

@@ -94,6 +94,11 @@ public class CreateExpenseHandler : IRequestHandler<CreateExpenseCommand, Guid>
             approvalRequestId: approvedCheck?.Approval.Id);
 
         await _db.Set<Expense>().AddAsync(expense, ct);
+        await Muhaasib.Application.Cash.CashHelper.RecordPaymentAccountEntryAsync(
+            _db, _scope.TenantId, expense.PaymentAccountId, branchId,
+            isInflow: false, expense.Amount, expense.ExpenseDate,
+            "Expense", expense.Id.ToString(), expense.Description,
+            _scope.UserId, deviceId, operationId, expense.CreatedAt, ct);
 
         if (approvedCheck is not null)
         {

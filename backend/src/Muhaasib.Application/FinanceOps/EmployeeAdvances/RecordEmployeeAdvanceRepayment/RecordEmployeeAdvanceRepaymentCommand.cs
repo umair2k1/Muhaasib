@@ -160,7 +160,7 @@ public class RecordEmployeeAdvanceRepaymentHandler : IRequestHandler<RecordEmplo
 
         var now = _clock.UtcNow;
         var entryDate = request.EntryDate ?? _clock.BusinessDate;
-        if (branchId.HasValue && entryType == EmployeeAdvanceLedgerEntryType.Repayment)
+        if (branchId.HasValue)
         {
             await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, branchId.Value, entryDate, ct);
         }
@@ -195,6 +195,14 @@ public class RecordEmployeeAdvanceRepaymentHandler : IRequestHandler<RecordEmplo
         advance.ReconcileBalanceStatus(newOutstanding, now);
 
         await _db.Set<EmployeeAdvanceLedgerEntry>().AddAsync(entry, ct);
+        if (entryType == EmployeeAdvanceLedgerEntryType.Repayment)
+        {
+            await Muhaasib.Application.Cash.CashHelper.RecordPaymentAccountEntryAsync(
+                _db, _scope.TenantId, entry.PaymentAccountId, branchId,
+                isInflow: true, entry.Credit, entryDate,
+                "EmployeeAdvanceRepayment", entry.Id.ToString(), entry.Notes ?? entry.Reference,
+                _scope.UserId, deviceId, operationId, now, ct);
+        }
 
         await _audit.WriteAsync(
             branchId: branchId,

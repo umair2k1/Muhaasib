@@ -277,6 +277,11 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
         foreach (var p in payments)
         {
             await _db.Set<CustomerPayment>().AddAsync(p, ct);
+            await Muhaasib.Application.Cash.CashHelper.RecordPaymentAccountEntryAsync(
+                _db, _scope.TenantId, p.PaymentAccountId, branchId,
+                isInflow: true, p.Amount, businessDate,
+                "CustomerPayment", p.Id.ToString(), $"Estimate conversion {newSale.InvoiceNumber}",
+                _scope.UserId, deviceId, operationId, now, ct);
         }
 
         if (totalPaid > 0)

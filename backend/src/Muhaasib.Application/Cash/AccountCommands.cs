@@ -69,6 +69,13 @@ public class CreateFinancialAccountHandler : IRequestHandler<CreateFinancialAcco
         var normalizedType = FinancialAccountType.ValidateOrThrow(request.AccountType);
         var normalizedCode = FinancialAccount.NormalizeCode(request.Code);
 
+        if (CashHelper.IsReservedSystemCode(normalizedCode))
+        {
+            throw new DomainValidationException(
+                "reserved_financial_account_code",
+                $"Account code '{normalizedCode}' is reserved for system accounts.");
+        }
+
         var codeExists = await _db.Set<FinancialAccount>()
             .IgnoreQueryFilters()
             .AsNoTracking()

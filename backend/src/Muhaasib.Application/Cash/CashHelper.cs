@@ -97,9 +97,71 @@ public static class CashHelper
         return branch;
     }
 
+    public static readonly IReadOnlySet<string> ReservedControlCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "CLR-PENDING",
+        "CLR-CARD",
+        "CTL-SUP-PAY",
+        "CTL-SAV-LIAB"
+    };
+
+    public static bool IsReservedSystemCode(string normalizedCode)
+        => ReservedControlCodes.Contains(normalizedCode)
+            || normalizedCode.StartsWith("CASH-", StringComparison.OrdinalIgnoreCase);
+
+    public static async Task<bool> HasLiveOwnerOrPermissionAsync(
+        IReportingDbContext db,
+        Guid tenantId,
+        Guid userId,
+        string permissionCode,
+        CancellationToken ct)
+    {
+        if (await db.Set<UserRoleAssignment>().IgnoreQueryFilters().AsNoTracking()
+                .Join(db.Set<Role>().IgnoreQueryFilters().AsNoTracking(),
+                    ura => ura.RoleId,
+                    r => r.Id,
+                    (ura, r) => new { ura.UserId, r.TenantId, r.IsOwner })
+                .AnyAsync(x => x.TenantId == tenantId && x.UserId == userId && x.IsOwner, ct))
+        {
+            return true;
+        }
+
+        return await db.Set<UserRoleAssignment>().IgnoreQueryFilters().AsNoTracking()
+            .Join(db.Set<Role>().IgnoreQueryFilters().AsNoTracking(),
+                ura => ura.RoleId,
+                r => r.Id,
+                (ura, r) => new { ura.UserId, ura.RoleId, r.TenantId })
+            .Where(x => x.TenantId == tenantId && x.UserId == userId)
+            .Join(db.Set<RolePermission>().IgnoreQueryFilters().AsNoTracking(),
+                x => x.RoleId,
+                rp => rp.RoleId,
+                (_, rp) => rp.PermissionCode)
+            .AnyAsync(code => code == permissionCode, ct);
+    }
+
+    private static async Task<string> ResolveAvailableSystemCodeAsync(
+        IAppDbContext db,
+        Guid tenantId,
+        string baseCode,
+        CancellationToken ct)
+    {
+        var candidate = baseCode;
+        var suffix = 2;
+        while (await db.Set<FinancialAccount>().IgnoreQueryFilters().AsNoTracking()
+                   .AnyAsync(a => a.TenantId == tenantId && a.Code == candidate, ct)
+               || db.ChangeTracker.Entries<FinancialAccount>()
+                   .Any(e => e.Entity.TenantId == tenantId && e.Entity.Code == candidate))
+        {
+            var suffixText = $"-{suffix++}";
+            var maxPrefix = Math.Max(1, CashLimits.MaxCodeLength - suffixText.Length);
+            candidate = $"{baseCode[..Math.Min(baseCode.Length, maxPrefix)]}{suffixText}";
+        }
+        return candidate;
+    }
+
     /// <summary>
     /// Ensures the tenant has its canonical ShopCash account for the given branch (checking ChangeTracker first).
-    /// Safe inside transactions with unique indexes.
+    /// Safe inside transactions with unique indexes and resolves legacy code collisions cleanly.
     /// </summary>
     public static async Task<FinancialAccount> EnsureShopCashAccountAsync(
         IAppDbContext db,
@@ -125,7 +187,7 @@ public static class CashHelper
         if (existing is not null)
             return existing;
 
-        var code = $"CASH-{branch.Code.ToUpperInvariant()}";
+        var code = await ResolveAvailableSystemCodeAsync(db, tenantId, $"CASH-{branch.Code.ToUpperInvariant()}", ct);
         var account = FinancialAccount.Create(
             tenantId,
             code,
@@ -143,6 +205,7 @@ public static class CashHelper
 
     /// <summary>
     /// Ensures the tenant's built-in clearing and control accounts exist (idempotent).
+    /// Uses fallback code suffixes if a legacy account already occupies the canonical code.
     /// </summary>
     public static async Task EnsureSystemControlAccountsAsync(
         IAppDbContext db,
@@ -181,18 +244,10 @@ public static class CashHelper
             if (existingKeys.Contains((type, null)))
                 continue;
 
-            var codeTaken = await db.Set<FinancialAccount>()
-                .IgnoreQueryFilters()
-                .AsNoTracking()
-                .AnyAsync(a => a.TenantId == tenantId && a.Code == code, ct)
-                || db.ChangeTracker.Entries<FinancialAccount>()
-                    .Any(e => e.Entity.TenantId == tenantId && e.Entity.Code == code);
-            if (codeTaken)
-                continue;
-
+            var availableCode = await ResolveAvailableSystemCodeAsync(db, tenantId, code, ct);
             var acct = FinancialAccount.Create(
                 tenantId,
-                code,
+                availableCode,
                 name,
                 type,
                 actorUserId,
@@ -218,6 +273,48 @@ public static class CashHelper
             await EnsureShopCashAccountAsync(db, tenantId, branch, actorUserId, now, deviceId, ct);
             existingKeys.Add((FinancialAccountType.ShopCash, branch.Id));
         }
+    }
+
+    /// <summary>
+    /// Appends a linked <see cref="FinancialAccountLedgerEntry"/> when a receipt/payment explicitly
+    /// targets a <see cref="FinancialAccount"/> so account balances and statements stay authoritative.
+    /// </summary>
+    public static async Task RecordPaymentAccountEntryAsync(
+        IAppDbContext db,
+        Guid tenantId,
+        Guid? paymentAccountId,
+        Guid? branchId,
+        bool isInflow,
+        decimal amount,
+        DateOnly entryDate,
+        string refType,
+        string refId,
+        string? notes,
+        Guid recordedByUserId,
+        string? deviceId,
+        string? operationId,
+        DateTimeOffset createdAt,
+        CancellationToken ct)
+    {
+        if (!paymentAccountId.HasValue || amount <= 0m)
+            return;
+
+        var entry = FinancialAccountLedgerEntry.CreateSingle(
+            tenantId,
+            paymentAccountId.Value,
+            branchId,
+            isInflow ? FinancialAccountLedgerEntryType.PaymentIn : FinancialAccountLedgerEntryType.PaymentOut,
+            amount,
+            entryDate,
+            refType,
+            refId,
+            notes,
+            recordedByUserId,
+            deviceId,
+            operationId,
+            createdAt);
+
+        await db.Set<FinancialAccountLedgerEntry>().AddAsync(entry, ct);
     }
 
     /// <summary>
@@ -254,11 +351,11 @@ public static class CashHelper
                 $"Control account type '{account.AccountType}' cannot be used directly as a payment account.");
         }
 
-        if (account.AccountType == FinancialAccountType.ShopCash && branchId.HasValue && account.BranchId != branchId.Value)
+        if (account.BranchId.HasValue && branchId.HasValue && account.BranchId.Value != branchId.Value)
         {
             throw new DomainValidationException(
                 "payment_account_branch_mismatch",
-                $"ShopCash account '{account.Name}' belongs to a different branch.");
+                $"Financial account '{account.Name}' belongs to a different branch.");
         }
 
         if (!string.IsNullOrWhiteSpace(paymentMode))

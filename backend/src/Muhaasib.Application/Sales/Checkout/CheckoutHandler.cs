@@ -493,6 +493,11 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         foreach (var payment in payments)
         {
             await _db.Set<CustomerPayment>().AddAsync(payment, ct);
+            await Muhaasib.Application.Cash.CashHelper.RecordPaymentAccountEntryAsync(
+                _db, _scope.TenantId, payment.PaymentAccountId, branchId,
+                isInflow: true, payment.Amount, businessDate,
+                "CustomerPayment", payment.Id.ToString(), $"Sale {sale.InvoiceNumber}",
+                _scope.UserId, deviceId, operationId, saleDate, ct);
         }
 
         if (totalPaid > 0)

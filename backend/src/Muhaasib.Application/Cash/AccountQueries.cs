@@ -3,6 +3,10 @@ using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Cash;
 using Muhaasib.Domain.Exceptions;
+using Muhaasib.Domain.Identity;
+using Muhaasib.Domain.Savings;
+using Muhaasib.Domain.Suppliers;
+using Muhaasib.Domain.Wasooli;
 
 namespace Muhaasib.Application.Cash;
 
@@ -31,6 +35,9 @@ public class GetFinancialAccountsHandler
         if (!_scope.IsAuthenticated)
             throw new DomainException("unauthenticated", "Authentication is required.");
 
+        var isWasooliManager = await CashHelper.HasLiveOwnerOrPermissionAsync(
+            _db, _scope.TenantId, _scope.UserId, PermissionCatalog.WasooliManage, ct);
+
         var query = _db.Set<FinancialAccount>()
             .AsNoTracking()
             .Where(a => a.TenantId == _scope.TenantId);
@@ -47,6 +54,14 @@ public class GetFinancialAccountsHandler
         if (!_scope.AllBranches)
         {
             query = query.Where(a => !a.BranchId.HasValue || _scope.BranchIds.Contains(a.BranchId.Value));
+        }
+
+        // Enforce Wasooli worker-ownership rule before reading dedicated worker-cash balances (CWE-862).
+        if (!isWasooliManager)
+        {
+            query = query.Where(a =>
+                a.AccountType != FinancialAccountType.WorkerCash
+                || a.OwnerUserId == _scope.UserId);
         }
 
         if (request.BranchId.HasValue)
@@ -96,16 +111,49 @@ public class GetFinancialAccountLedgerHandler
         if (!_scope.AllBranches && account.BranchId.HasValue && !_scope.BranchIds.Contains(account.BranchId.Value))
             throw new DomainException("forbidden", "You do not have access to this account's branch.");
 
+        if (account.AccountType == FinancialAccountType.WorkerCash)
+        {
+            var isWasooliManager = await CashHelper.HasLiveOwnerOrPermissionAsync(
+                _db, _scope.TenantId, _scope.UserId, PermissionCatalog.WasooliManage, ct);
+            if (!isWasooliManager && account.OwnerUserId != _scope.UserId)
+                throw new DomainException("forbidden", "Workers can only view their own cash-in-hand ledger.");
+        }
+
         var accountDto = (await CashHelper.BuildAccountDtosAsync(_db, _scope.TenantId, new[] { account }, ct))[0];
 
+        if (account.AccountType == FinancialAccountType.WorkerCash && account.OwnerUserId.HasValue)
+        {
+            return await BuildWorkerCashStatementAsync(account, accountDto, request.FromDate, request.ToDate, ct);
+        }
+
+        if (account.AccountType == FinancialAccountType.SupplierPayables)
+        {
+            return await BuildSupplierPayablesStatementAsync(account, accountDto, request.FromDate, request.ToDate, ct);
+        }
+
+        if (account.AccountType == FinancialAccountType.CustomerSavingsLiability)
+        {
+            return await BuildSavingsLiabilityStatementAsync(account, accountDto, request.FromDate, request.ToDate, ct);
+        }
+
+        return await BuildStandardAccountStatementAsync(account, accountDto, request.FromDate, request.ToDate, ct);
+    }
+
+    private async Task<FinancialAccountLedgerResponseDto> BuildStandardAccountStatementAsync(
+        FinancialAccount account,
+        FinancialAccountDto accountDto,
+        DateOnly? fromDate,
+        DateOnly? toDate,
+        CancellationToken ct)
+    {
         decimal openingBalance = 0m;
-        if (request.FromDate.HasValue)
+        if (fromDate.HasValue)
         {
             openingBalance = await _db.Set<FinancialAccountLedgerEntry>()
                 .AsNoTracking()
                 .Where(e => e.TenantId == _scope.TenantId
                     && e.AccountId == account.Id
-                    && e.EntryDate < request.FromDate.Value)
+                    && e.EntryDate < fromDate.Value)
                 .SumAsync(e => (decimal?)(e.Debit - e.Credit), ct) ?? 0m;
         }
 
@@ -113,10 +161,10 @@ public class GetFinancialAccountLedgerHandler
             .AsNoTracking()
             .Where(e => e.TenantId == _scope.TenantId && e.AccountId == account.Id);
 
-        if (request.FromDate.HasValue)
-            entriesQuery = entriesQuery.Where(e => e.EntryDate >= request.FromDate.Value);
-        if (request.ToDate.HasValue)
-            entriesQuery = entriesQuery.Where(e => e.EntryDate <= request.ToDate.Value);
+        if (fromDate.HasValue)
+            entriesQuery = entriesQuery.Where(e => e.EntryDate >= fromDate.Value);
+        if (toDate.HasValue)
+            entriesQuery = entriesQuery.Where(e => e.EntryDate <= toDate.Value);
 
         var rows = await entriesQuery
             .OrderBy(e => e.EntryDate)
@@ -150,5 +198,114 @@ public class GetFinancialAccountLedgerHandler
         }
 
         return new FinancialAccountLedgerResponseDto(accountDto, dtos, openingBalance, running);
+    }
+
+    private async Task<FinancialAccountLedgerResponseDto> BuildWorkerCashStatementAsync(
+        FinancialAccount account,
+        FinancialAccountDto accountDto,
+        DateOnly? fromDate,
+        DateOnly? toDate,
+        CancellationToken ct)
+    {
+        var workerId = account.OwnerUserId!.Value;
+        decimal opening = fromDate.HasValue
+            ? await _db.Set<WorkerCashLedgerEntry>()
+                .AsNoTracking()
+                .Where(e => e.TenantId == _scope.TenantId && e.WorkerUserId == workerId && e.EntryDate < fromDate.Value)
+                .SumAsync(e => (decimal?)(e.Debit - e.Credit), ct) ?? 0m
+            : 0m;
+
+        var query = _db.Set<WorkerCashLedgerEntry>()
+            .AsNoTracking()
+            .Where(e => e.TenantId == _scope.TenantId && e.WorkerUserId == workerId);
+        if (fromDate.HasValue) query = query.Where(e => e.EntryDate >= fromDate.Value);
+        if (toDate.HasValue) query = query.Where(e => e.EntryDate <= toDate.Value);
+
+        var rows = await query.OrderBy(e => e.EntryDate).ThenBy(e => e.Id).ToListAsync(ct);
+        decimal running = opening;
+        var dtos = rows.Select(r =>
+        {
+            running += r.Debit - r.Credit;
+            return new FinancialAccountLedgerEntryDto(
+                r.Id, account.Id, account.Code, account.Name, r.BranchId,
+                r.EntryType, r.Debit, r.Credit, running, r.EntryDate,
+                null, "WorkerCashLedger", r.RefId, null, r.RecordedByUserId,
+                r.DeviceId, r.OperationId, r.CreatedAt);
+        }).ToList();
+
+        return new FinancialAccountLedgerResponseDto(accountDto, dtos, opening, running);
+    }
+
+    private async Task<FinancialAccountLedgerResponseDto> BuildSupplierPayablesStatementAsync(
+        FinancialAccount account,
+        FinancialAccountDto accountDto,
+        DateOnly? fromDate,
+        DateOnly? toDate,
+        CancellationToken ct)
+    {
+        // SupplierPayables normal balance is Credit - Debit.
+        decimal opening = fromDate.HasValue
+            ? await _db.Set<SupplierLedgerEntry>()
+                .AsNoTracking()
+                .Where(e => e.TenantId == _scope.TenantId && e.EntryDate < fromDate.Value)
+                .SumAsync(e => (decimal?)(e.Credit - e.Debit), ct) ?? 0m
+            : 0m;
+
+        var query = _db.Set<SupplierLedgerEntry>()
+            .AsNoTracking()
+            .Where(e => e.TenantId == _scope.TenantId);
+        if (fromDate.HasValue) query = query.Where(e => e.EntryDate >= fromDate.Value);
+        if (toDate.HasValue) query = query.Where(e => e.EntryDate <= toDate.Value);
+
+        var rows = await query.OrderBy(e => e.EntryDate).ThenBy(e => e.Id).ToListAsync(ct);
+        decimal running = opening;
+        var dtos = rows.Select(r =>
+        {
+            running += r.Credit - r.Debit;
+            return new FinancialAccountLedgerEntryDto(
+                r.Id, account.Id, account.Code, account.Name, r.BranchId,
+                r.EntryType, r.Debit, r.Credit, running, r.EntryDate,
+                null, "SupplierLedger", r.RefId ?? r.SupplierId.ToString(), null, account.CreatedByUserId,
+                null, null, r.CreatedAt);
+        }).ToList();
+
+        return new FinancialAccountLedgerResponseDto(accountDto, dtos, opening, running);
+    }
+
+    private async Task<FinancialAccountLedgerResponseDto> BuildSavingsLiabilityStatementAsync(
+        FinancialAccount account,
+        FinancialAccountDto accountDto,
+        DateOnly? fromDate,
+        DateOnly? toDate,
+        CancellationToken ct)
+    {
+        // CustomerSavingsLiability normal balance is Credit - Debit.
+        decimal opening = fromDate.HasValue
+            ? await _db.Set<CustomerSavingsLedgerEntry>()
+                .AsNoTracking()
+                .Where(e => e.TenantId == _scope.TenantId && e.EntryDate < fromDate.Value)
+                .SumAsync(e => (decimal?)(e.Credit - e.Debit), ct) ?? 0m
+            : 0m;
+
+        var query = _db.Set<CustomerSavingsLedgerEntry>()
+            .AsNoTracking()
+            .Where(e => e.TenantId == _scope.TenantId);
+        if (fromDate.HasValue) query = query.Where(e => e.EntryDate >= fromDate.Value);
+        if (toDate.HasValue) query = query.Where(e => e.EntryDate <= toDate.Value);
+
+        var rows = await query.OrderBy(e => e.EntryDate).ThenBy(e => e.CreatedAt).ThenBy(e => e.Id).ToListAsync(ct);
+        long seq = 0;
+        decimal running = opening;
+        var dtos = rows.Select(r =>
+        {
+            running += r.Credit - r.Debit;
+            return new FinancialAccountLedgerEntryDto(
+                ++seq, account.Id, account.Code, account.Name, r.BranchId,
+                r.EntryType, r.Debit, r.Credit, running, r.EntryDate,
+                null, "CustomerSavingsLedger", r.Id.ToString(), r.Notes, r.RecordedByUserId,
+                r.DeviceId, r.OperationId, r.CreatedAt);
+        }).ToList();
+
+        return new FinancialAccountLedgerResponseDto(accountDto, dtos, opening, running);
     }
 }

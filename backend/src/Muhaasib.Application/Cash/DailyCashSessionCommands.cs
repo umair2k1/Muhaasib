@@ -246,6 +246,19 @@ public record ApproveDailyCashClosingCommand(
     public bool IdempotencyRequired => true;
 }
 
+public class ApproveDailyCashClosingValidator : AbstractValidator<ApproveDailyCashClosingCommand>
+{
+    public ApproveDailyCashClosingValidator()
+    {
+        RuleFor(x => x.SessionId).NotEmpty();
+        RuleFor(x => x.ExpectedRowVersion)
+            .NotNull()
+            .WithErrorCode("expected_row_version_required")
+            .WithMessage("ExpectedRowVersion is required to bind approval to the reviewed pending submission.");
+        RuleFor(x => x.Notes).MaximumLength(CashLimits.MaxNotesLength).When(x => x.Notes is not null);
+    }
+}
+
 public class ApproveDailyCashClosingHandler : IRequestHandler<ApproveDailyCashClosingCommand, DailyCashSessionDto>
 {
     private readonly IAppDbContext _db;

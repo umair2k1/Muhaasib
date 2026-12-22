@@ -125,6 +125,11 @@ public class RecordSupplierTransactionHandler : IRequestHandler<RecordSupplierTr
                     txnDate,
                     transaction.Id.ToString(),
                     ct);
+                await Muhaasib.Application.Cash.CashHelper.RecordPaymentAccountEntryAsync(
+                    _db, _scope.TenantId, transaction.PaymentAccountId, _branchContext.CurrentBranchId,
+                    isInflow: false, normalizedAmount, txnDate,
+                    "SupplierPayment", transaction.Id.ToString(), transaction.Notes ?? transaction.ReferenceNo,
+                    _scope.UserId, deviceId, operationId, transaction.CreatedAt, ct);
                 break;
             case SupplierTransactionType.OpeningBalance:
                 await _ledgerService.RecordOpeningBalanceAsync(

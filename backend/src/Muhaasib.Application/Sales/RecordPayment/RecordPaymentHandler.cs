@@ -115,6 +115,11 @@ public class RecordPaymentHandler : IRequestHandler<RecordPaymentCommand, Record
             request.PaymentAccountId);
 
         await _db.Set<CustomerPayment>().AddAsync(payment, ct);
+        await Muhaasib.Application.Cash.CashHelper.RecordPaymentAccountEntryAsync(
+            _db, _scope.TenantId, payment.PaymentAccountId, sale.BranchId,
+            isInflow: true, payment.Amount, paymentDate,
+            "CustomerPayment", payment.Id.ToString(), $"Payment on {sale.InvoiceNumber}",
+            _scope.UserId, deviceId, operationId, payment.CreatedAt, ct);
 
         sale.ApplyPayment(request.Amount);
 

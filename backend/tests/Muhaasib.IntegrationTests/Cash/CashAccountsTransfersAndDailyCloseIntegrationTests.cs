@@ -278,7 +278,9 @@ public class CashAccountsTransfersAndDailyCloseIntegrationTests : IAsyncLifetime
         var bankLedger = (await owner.GetFromJsonAsync<FinancialAccountLedgerResponseDto>($"/api/cash/accounts/{bank.Id}/ledger", JsonOpts))!;
         bankLedger.ClosingBalance.Should().Be(3000m);
         var shopALedger = (await owner.GetFromJsonAsync<FinancialAccountLedgerResponseDto>($"/api/cash/accounts/{shopACash.Id}/ledger", JsonOpts))!;
-        shopALedger.ClosingBalance.Should().Be(-3000m);
+        // Attributed cash movements now post directly to ShopCash ledger:
+        // +5000 (cash sale) + 2000 (cust payment) - 1000 (expense) - 3000 (bank deposit) = +3000
+        shopALedger.ClosingBalance.Should().Be(3000m);
 
         var dailySales = (await owner.GetFromJsonAsync<DailySalesReportDto>($"/api/reports/daily-sales?date={today:yyyy-MM-dd}&branchIds={_shopAId}", JsonOpts))!;
         dailySales.Sales.Revenue.Should().Be(5000m); // ₹3,000 internal transfer is NOT income!
@@ -355,14 +357,36 @@ public class CashAccountsTransfersAndDailyCloseIntegrationTests : IAsyncLifetime
         pending.CountedClosingCash.Should().Be(12850m);
         pending.DiscrepancyAmount.Should().Be(-150m);
 
-        // Worker cannot approve discrepancy (403)
+        // Reserved system code rejected on custom account creation (409)
+        var reservedResp = await owner.SendAsync(WithIdem(HttpMethod.Post, "/api/cash/accounts",
+            new { code = "CLR-PENDING", name = "Duplicate Reserved", accountType = "Bank" }));
+        reservedResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await reservedResp.Content.ReadAsStringAsync()).Should().Contain("reserved_financial_account_code");
+
+        // Owner creates a branchless WorkerCash account for Owner; worker cannot read Owner's WorkerCash balance (CWE-862)
+        var ownerWorkerCashResp = await owner.SendAsync(WithIdem(HttpMethod.Post, "/api/cash/accounts",
+            new { code = "WCASH-OWN", name = "Owner Wallet", accountType = "WorkerCash", ownerUserId = _ownerId }));
+        ownerWorkerCashResp.StatusCode.Should().Be(HttpStatusCode.Created, await ownerWorkerCashResp.Content.ReadAsStringAsync());
+        var ownerWorkerCash = (await ownerWorkerCashResp.Content.ReadFromJsonAsync<FinancialAccountDto>(JsonOpts))!;
+
+        var workerList = (await worker.GetFromJsonAsync<IReadOnlyList<FinancialAccountDto>>("/api/cash/accounts", JsonOpts))!;
+        workerList.Should().NotContain(a => a.Id == ownerWorkerCash.Id);
+        var workerLedgerAttempt = await worker.GetAsync($"/api/cash/accounts/{ownerWorkerCash.Id}/ledger");
+        workerLedgerAttempt.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // Worker cannot approve discrepancy without Owner role (403)
         var workerApprove = await worker.SendAsync(WithIdem(HttpMethod.Post, $"/api/cash/sessions/{session.Id}/approve",
-            new { notes = "Self approve" }));
+            new { notes = "Self approve", expectedRowVersion = pending.RowVersion }));
         workerApprove.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // Owner approval requires ExpectedRowVersion bound to reviewed submission
+        var missingVerApprove = await owner.SendAsync(WithIdem(HttpMethod.Post, $"/api/cash/sessions/{session.Id}/approve",
+            new { notes = "No rowVersion" }));
+        missingVerApprove.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
         // Owner approves -> Closed
         var approveResp = await owner.SendAsync(WithIdem(HttpMethod.Post, $"/api/cash/sessions/{session.Id}/approve",
-            new { notes = "Approved shortage" }));
+            new { notes = "Approved shortage", expectedRowVersion = pending.RowVersion }));
         approveResp.StatusCode.Should().Be(HttpStatusCode.OK, await approveResp.Content.ReadAsStringAsync());
         var closed = (await approveResp.Content.ReadFromJsonAsync<DailyCashSessionDto>(JsonOpts))!;
         closed.Status.Should().Be(DailyCashSessionStatus.Closed);
@@ -441,9 +465,22 @@ public class CashAccountsTransfersAndDailyCloseIntegrationTests : IAsyncLifetime
         var backup = (await exportResp.Content.ReadFromJsonAsync<TenantBackupDto>(JsonOpts))!;
         backup.FinancialAccounts.Should().NotBeNullOrEmpty();
         backup.InternalTransfers.Should().HaveCount(2);
-        backup.FinancialAccountLedgerEntries.Should().HaveCount(4);
+        backup.FinancialAccountLedgerEntries.Should().HaveCount(7); // 3 attributed payments + 2 transfer + 2 reversal
         backup.DailyCashSessions.Should().HaveCount(1);
         backup.DailyCashSessionEvents.Should().HaveCount(4);
+
+        // Pre-cash backup omitting all 5 cash collections must be rejected when cash data exists
+        var legacyBackup = backup with
+        {
+            FinancialAccounts = null,
+            InternalTransfers = null,
+            FinancialAccountLedgerEntries = null,
+            DailyCashSessions = null,
+            DailyCashSessionEvents = null
+        };
+        var legacyImportResp = await owner.SendAsync(WithIdem(HttpMethod.Post, "/api/tenant/import", legacyBackup));
+        legacyImportResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await legacyImportResp.Content.ReadAsStringAsync()).Should().Contain("legacy_backup_missing_cash_data");
 
         var importResp = await owner.SendAsync(WithIdem(HttpMethod.Post, "/api/tenant/import", backup));
         importResp.StatusCode.Should().Be(HttpStatusCode.OK, await importResp.Content.ReadAsStringAsync());

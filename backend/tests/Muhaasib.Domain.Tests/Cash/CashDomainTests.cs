@@ -157,4 +157,45 @@ public class CashDomainTests
         Assert.Equal(OwnerId, matched.ApprovedByUserId);
         Assert.NotNull(matched.ClosedAt);
     }
+
+    [Fact]
+    public void DailyCashSession_Rehydrate_RejectsCorruptClosingSnapshot()
+    {
+        // Closed with mismatched discrepancy and missing approval metadata
+        Assert.Throws<DomainValidationException>(() =>
+            DailyCashSession.Rehydrate(
+                Guid.NewGuid(), TenantId, BranchA, Today, DailyCashSessionStatus.Closed,
+                1000m, null, UserId, "dev-1", Now,
+                expectedClosingCash: 100m, countedClosingCash: 90m, discrepancyAmount: 0m,
+                discrepancyReason: null, submittedByUserId: UserId, submittedByDeviceId: "dev-1",
+                submittedAt: Now, approvedByUserId: null, approvedByDeviceId: null,
+                approvedAt: null, approvalNotes: null, closedAt: Now,
+                reopenCount: 0, lastReopenedByUserId: null, lastReopenedByDeviceId: null,
+                lastReopenedAt: null, lastReopenReason: null));
+
+        // Closed with non-zero discrepancy but missing owner approval
+        Assert.Throws<DomainValidationException>(() =>
+            DailyCashSession.Rehydrate(
+                Guid.NewGuid(), TenantId, BranchA, Today, DailyCashSessionStatus.Closed,
+                1000m, null, UserId, "dev-1", Now,
+                expectedClosingCash: 100m, countedClosingCash: 90m, discrepancyAmount: -10m,
+                discrepancyReason: "Short", submittedByUserId: UserId, submittedByDeviceId: "dev-1",
+                submittedAt: Now, approvedByUserId: null, approvedByDeviceId: null,
+                approvedAt: null, approvalNotes: null, closedAt: Now,
+                reopenCount: 0, lastReopenedByUserId: null, lastReopenedByDeviceId: null,
+                lastReopenedAt: null, lastReopenReason: null));
+
+        // Valid reopened Open session remains accepted
+        var reopened = DailyCashSession.Rehydrate(
+            Guid.NewGuid(), TenantId, BranchA, Today, DailyCashSessionStatus.Open,
+            1000m, null, UserId, "dev-1", Now,
+            expectedClosingCash: 100m, countedClosingCash: 100m, discrepancyAmount: 0m,
+            discrepancyReason: null, submittedByUserId: UserId, submittedByDeviceId: "dev-1",
+            submittedAt: Now, approvedByUserId: null, approvedByDeviceId: null,
+            approvedAt: null, approvalNotes: null, closedAt: null,
+            reopenCount: 1, lastReopenedByUserId: OwnerId, lastReopenedByDeviceId: "dev-owner",
+            lastReopenedAt: Now, lastReopenReason: "Fix late posting");
+        Assert.Equal(DailyCashSessionStatus.Open, reopened.Status);
+        Assert.Equal(1, reopened.ReopenCount);
+    }
 }

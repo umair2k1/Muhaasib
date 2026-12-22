@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Cash;
 using Muhaasib.Domain.Exceptions;
+using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Tenancy;
 
 namespace Muhaasib.Application.Reporting.DayEndClosing;
@@ -35,7 +36,21 @@ public class GetDayEndClosingReportHandler
             .FirstOrDefaultAsync(b => b.TenantId == _scope.TenantId && b.Id == request.BranchId, ct)
             ?? throw new DomainValidationException("branch_not_found", $"Branch '{request.BranchId}' was not found.");
 
+        var canManageWasooli = await CashHelper.HasLiveOwnerOrPermissionAsync(
+            _db, _scope.TenantId, _scope.UserId, PermissionCatalog.WasooliManage, ct);
+        var canCollectWasooli = canManageWasooli || await CashHelper.HasLiveOwnerOrPermissionAsync(
+            _db, _scope.TenantId, _scope.UserId, PermissionCatalog.WasooliCollect, ct);
+        var canViewLiabilities = await CashHelper.HasLiveOwnerOrPermissionAsync(
+            _db, _scope.TenantId, _scope.UserId, PermissionCatalog.LiabilitiesManage, ct);
+
         return await DayEndCashCalculator.BuildFullReportAsync(
-            _db, _scope.TenantId, branch, request.Date, ct);
+            _db,
+            _scope.TenantId,
+            branch,
+            request.Date,
+            ct,
+            canManageWasooli: canManageWasooli,
+            restrictedWorkerUserId: !canManageWasooli && canCollectWasooli ? _scope.UserId : null,
+            canViewLiabilities: canViewLiabilities);
     }
 }

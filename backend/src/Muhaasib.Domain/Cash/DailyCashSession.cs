@@ -112,6 +112,71 @@ public class DailyCashSession
         if (reopenCount < 0)
             throw new DomainValidationException("invalid_cash_session_record", "Reopen count cannot be negative.");
 
+        var normalizedDiscrepancyReason = FinancialAccount.NormalizeOptional(
+            discrepancyReason, CashLimits.MaxReasonLength, "invalid_discrepancy_reason", "Discrepancy reason");
+
+        if (canonicalStatus == DailyCashSessionStatus.Closed)
+        {
+            if (!expectedClosingCash.HasValue || !countedClosingCash.HasValue || !discrepancyAmount.HasValue || !closedAt.HasValue)
+            {
+                throw new DomainValidationException(
+                    "invalid_cash_session_record",
+                    "Closed daily cash sessions must include expected, counted, discrepancy amounts, and closed timestamp.");
+            }
+
+            var expected = ValidateExact2dp(expectedClosingCash.Value, "invalid_expected_cash", "Expected closing cash");
+            var counted = ValidateNonNegative2dp(countedClosingCash.Value, "invalid_counted_cash", "Counted closing cash");
+            var discrepancy = ValidateExact2dp(discrepancyAmount.Value, "invalid_cash_session_record", "Discrepancy amount");
+            if (discrepancy != Money.Round2(counted - expected))
+            {
+                throw new DomainValidationException(
+                    "invalid_cash_session_record",
+                    "Closing discrepancy must equal counted closing cash minus expected closing cash.");
+            }
+
+            if (discrepancy != 0m)
+            {
+                if (string.IsNullOrWhiteSpace(normalizedDiscrepancyReason))
+                {
+                    throw new DomainValidationException(
+                        "invalid_cash_session_record",
+                        "Closed sessions with a discrepancy must include a discrepancy reason.");
+                }
+                if (!approvedByUserId.HasValue || approvedByUserId.Value == Guid.Empty || !approvedAt.HasValue)
+                {
+                    throw new DomainValidationException(
+                        "invalid_cash_session_record",
+                        "Closed sessions with a discrepancy must include owner approval metadata.");
+                }
+            }
+        }
+        else if (canonicalStatus == DailyCashSessionStatus.PendingApproval)
+        {
+            if (!expectedClosingCash.HasValue || !countedClosingCash.HasValue || !discrepancyAmount.HasValue || closedAt.HasValue)
+            {
+                throw new DomainValidationException(
+                    "invalid_cash_session_record",
+                    "PendingApproval sessions must include expected, counted, and discrepancy amounts without a closed timestamp.");
+            }
+
+            var expected = ValidateExact2dp(expectedClosingCash.Value, "invalid_expected_cash", "Expected closing cash");
+            var counted = ValidateNonNegative2dp(countedClosingCash.Value, "invalid_counted_cash", "Counted closing cash");
+            var discrepancy = ValidateExact2dp(discrepancyAmount.Value, "invalid_cash_session_record", "Discrepancy amount");
+            if (discrepancy == 0m || discrepancy != Money.Round2(counted - expected))
+            {
+                throw new DomainValidationException(
+                    "invalid_cash_session_record",
+                    "PendingApproval sessions must have a non-zero discrepancy equal to counted minus expected.");
+            }
+
+            if (string.IsNullOrWhiteSpace(normalizedDiscrepancyReason))
+            {
+                throw new DomainValidationException(
+                    "invalid_cash_session_record",
+                    "PendingApproval sessions must include a discrepancy reason.");
+            }
+        }
+
         return new DailyCashSession
         {
             Id = id,
@@ -127,7 +192,7 @@ public class DailyCashSession
             ExpectedClosingCash = expectedClosingCash,
             CountedClosingCash = countedClosingCash,
             DiscrepancyAmount = discrepancyAmount,
-            DiscrepancyReason = FinancialAccount.NormalizeOptional(discrepancyReason, CashLimits.MaxReasonLength, "invalid_discrepancy_reason", "Discrepancy reason"),
+            DiscrepancyReason = normalizedDiscrepancyReason,
             SubmittedByUserId = submittedByUserId,
             SubmittedByDeviceId = AttributionNormalizer.Normalize(submittedByDeviceId),
             SubmittedAt = submittedAt,

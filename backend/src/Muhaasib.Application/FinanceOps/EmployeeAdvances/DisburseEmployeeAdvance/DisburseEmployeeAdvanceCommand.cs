@@ -135,6 +135,11 @@ public class DisburseEmployeeAdvanceHandler : IRequestHandler<DisburseEmployeeAd
             createdAt: now);
 
         await _db.Set<EmployeeAdvanceLedgerEntry>().AddAsync(entry, ct);
+        await Muhaasib.Application.Cash.CashHelper.RecordPaymentAccountEntryAsync(
+            _db, _scope.TenantId, entry.PaymentAccountId, branchId,
+            isInflow: false, entry.Debit, disbursementDate,
+            "EmployeeAdvanceDisbursement", entry.Id.ToString(), entry.Notes ?? entry.Reference,
+            _scope.UserId, deviceId, operationId, now, ct);
 
         await _audit.WriteAsync(
             branchId: branchId,
