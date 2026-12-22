@@ -144,8 +144,21 @@ public class EmployeeAdvancesController : ControllerBase
     public async Task<ActionResult<EmployeeAdvanceDto>> Cancel(
         Guid id,
         [FromBody] CancelEmployeeAdvanceBody body,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
         CancellationToken ct = default)
-        => Ok(await _mediator.Send(new CancelEmployeeAdvanceCommand(id, body.Reason, body.ExpectedRowVersion), ct));
+    {
+        var result = await _mediator.Send(new CancelEmployeeAdvanceCommand(
+            id,
+            body.Reason,
+            body.ExpectedRowVersion)
+        {
+            IdempotencyKey = idempotencyKey
+        }, ct);
+
+        this.ApplyIdempotentReplayHeader(replayFlag);
+        return Ok(result);
+    }
 }
 
 public record CreateEmployeeAdvanceBody(

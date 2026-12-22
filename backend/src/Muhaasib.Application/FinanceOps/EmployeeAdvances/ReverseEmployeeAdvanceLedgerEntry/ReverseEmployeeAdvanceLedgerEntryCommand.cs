@@ -105,6 +105,12 @@ public class ReverseEmployeeAdvanceLedgerEntryHandler : IRequestHandler<ReverseE
 
         var now = _clock.UtcNow;
         var reversalDate = request.ReversalDate ?? _clock.BusinessDate;
+        if (reversalDate < original.EntryDate)
+        {
+            throw new DomainValidationException(
+                "reversal_date_before_entry",
+                "Reversal date cannot be earlier than the original ledger entry date.");
+        }
 
         EmployeeAdvanceLedgerEntry reversal;
         decimal outstandingAfter;

@@ -72,8 +72,8 @@ public class EmployeeAdvance
 
         var normalizedType = EmployeeAdvanceType.ValidateOrThrow(advanceType);
         var roundedAmount = Money.Round2(principalAmount);
-        if (roundedAmount <= 0m)
-            throw new DomainValidationException("invalid_advance_amount", "Advance principal amount must be greater than zero.");
+        if (roundedAmount <= 0m || roundedAmount > EmployeeAdvanceLimits.MaxAmount)
+            throw new DomainValidationException("invalid_advance_amount", $"Advance principal amount must be greater than zero and at most {EmployeeAdvanceLimits.MaxAmount:F2}.");
         if (advanceDate == default)
             throw new DomainValidationException("advance_date_required", "Advance date is required.");
 
@@ -144,8 +144,8 @@ public class EmployeeAdvance
         var normalizedType = EmployeeAdvanceType.ValidateOrThrow(advanceType);
         var normalizedStatus = EmployeeAdvanceStatus.ValidateOrThrow(status);
         var roundedPrincipal = Money.Round2(principalAmount);
-        if (roundedPrincipal <= 0m)
-            throw new DomainValidationException("invalid_employee_advance_record", "Employee advance principal must be greater than zero.");
+        if (roundedPrincipal <= 0m || roundedPrincipal > EmployeeAdvanceLimits.MaxAmount)
+            throw new DomainValidationException("invalid_employee_advance_record", $"Employee advance principal must be greater than zero and at most {EmployeeAdvanceLimits.MaxAmount:F2}.");
         if (advanceDate == default)
             throw new DomainValidationException("invalid_employee_advance_record", "Employee advance date is required.");
 
@@ -234,6 +234,8 @@ public class EmployeeAdvance
             throw new DomainValidationException("invalid_payment_account_id", "Payment account ID cannot be empty.");
         if (disbursementDate == default)
             throw new DomainValidationException("advance_disbursement_date_required", "Disbursement date is required.");
+        if (disbursementDate < AdvanceDate)
+            throw new DomainValidationException("disbursement_date_before_advance_date", "Disbursement date cannot be earlier than the advance date.");
 
         var normalizedDeviceId = AttributionNormalizer.Normalize(ownerDeviceId);
         if (string.IsNullOrWhiteSpace(normalizedDeviceId))
@@ -303,17 +305,19 @@ public class EmployeeAdvance
         if (rounded < 0m)
             throw new DomainValidationException("repayment_exceeds_outstanding", "Repayment or deduction cannot exceed the outstanding advance balance.");
 
+        // Always advance UpdatedAt by at least 1 microsecond so PostgreSQL emits an UPDATE
+        // and bumps xmin/RowVersion even for partial balance changes that keep Status = Disbursed.
+        UpdatedAt = now > UpdatedAt ? now : UpdatedAt.AddTicks(10);
+
         if (Status == EmployeeAdvanceStatus.Disbursed && rounded == 0m)
         {
             Status = EmployeeAdvanceStatus.Settled;
             SettledAt = now;
-            UpdatedAt = now;
         }
         else if (Status == EmployeeAdvanceStatus.Settled && rounded > 0m)
         {
             Status = EmployeeAdvanceStatus.Disbursed;
             SettledAt = null;
-            UpdatedAt = now;
         }
     }
 

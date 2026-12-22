@@ -39,7 +39,9 @@ public class RecordEmployeeAdvanceRepaymentValidator : AbstractValidator<RecordE
                 || string.Equals(t?.Trim(), EmployeeAdvanceLedgerEntryType.SalaryDeduction, StringComparison.OrdinalIgnoreCase))
             .WithErrorCode("invalid_advance_ledger_entry_type")
             .WithMessage("EntryType must be Repayment or SalaryDeduction.");
-        RuleFor(x => x.Amount).GreaterThan(0m).WithErrorCode("invalid_advance_amount");
+        RuleFor(x => x.Amount)
+            .GreaterThan(0m).WithErrorCode("invalid_advance_amount")
+            .LessThanOrEqualTo(EmployeeAdvanceLimits.MaxAmount).WithErrorCode("invalid_advance_amount");
         RuleFor(x => x.PaymentMode)
             .NotEmpty()
             .When(x => string.Equals(x.EntryType?.Trim(), EmployeeAdvanceLedgerEntryType.Repayment, StringComparison.OrdinalIgnoreCase))
@@ -158,6 +160,12 @@ public class RecordEmployeeAdvanceRepaymentHandler : IRequestHandler<RecordEmplo
 
         var now = _clock.UtcNow;
         var entryDate = request.EntryDate ?? _clock.BusinessDate;
+        if (advance.DisbursementDate.HasValue && entryDate < advance.DisbursementDate.Value)
+        {
+            throw new DomainValidationException(
+                "repayment_date_before_disbursement",
+                "Repayment or salary deduction date cannot be earlier than the disbursement date.");
+        }
 
         var entry = EmployeeAdvanceLedgerEntry.Create(
             tenantId: _scope.TenantId,

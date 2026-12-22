@@ -17,11 +17,13 @@ public class GetEmployeeAdvanceBalancesReportHandler
 {
     private readonly IAppDbContext _db;
     private readonly IAccessScope _scope;
+    private readonly IBusinessClock _clock;
 
-    public GetEmployeeAdvanceBalancesReportHandler(IAppDbContext db, IAccessScope scope)
+    public GetEmployeeAdvanceBalancesReportHandler(IAppDbContext db, IAccessScope scope, IBusinessClock clock)
     {
         _db = db;
         _scope = scope;
+        _clock = clock;
     }
 
     public async Task<EmployeeAdvanceBalancesReportDto> Handle(
@@ -30,7 +32,10 @@ public class GetEmployeeAdvanceBalancesReportHandler
     {
         var advancesQuery = _db.Set<EmployeeAdvance>()
             .AsNoTracking()
-            .Where(a => a.TenantId == _scope.TenantId && a.Status != EmployeeAdvanceStatus.Cancelled);
+            .Where(a => a.TenantId == _scope.TenantId);
+
+        if (!request.AsOfDate.HasValue)
+            advancesQuery = advancesQuery.Where(a => a.Status != EmployeeAdvanceStatus.Cancelled);
 
         if (request.EmployeeUserId.HasValue)
             advancesQuery = advancesQuery.Where(a => a.EmployeeUserId == request.EmployeeUserId.Value);
@@ -39,7 +44,14 @@ public class GetEmployeeAdvanceBalancesReportHandler
             advancesQuery = advancesQuery.Where(a => a.BranchId == request.BranchId.Value);
 
         if (request.AsOfDate.HasValue)
-            advancesQuery = advancesQuery.Where(a => a.AdvanceDate <= request.AsOfDate.Value);
+        {
+            var asOf = request.AsOfDate.Value;
+            advancesQuery = advancesQuery.Where(a =>
+                a.AdvanceDate <= asOf
+                || _db.Set<EmployeeAdvanceLedgerEntry>()
+                    .IgnoreQueryFilters()
+                    .Any(e => e.TenantId == _scope.TenantId && e.AdvanceId == a.Id && e.EntryDate <= asOf));
+        }
 
         var advances = await advancesQuery
             .OrderBy(a => a.EmployeeUserId)
@@ -63,12 +75,15 @@ public class GetEmployeeAdvanceBalancesReportHandler
                 .Select(e => new { e.Id, e.AdvanceId, e.EntryType, e.Debit, e.Credit, e.ReversedEntryId })
                 .ToListAsync(ct);
 
-        var totalsByAdvance = entries
+        var entriesByAdvance = entries
             .GroupBy(e => e.AdvanceId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        var totalsByAdvance = entriesByAdvance
             .ToDictionary(
-                g => g.Key,
-                g => EmployeeAdvanceHelper.ComputeTotalsFromEntries(
-                    g.Select(e => (e.Id, e.EntryType, e.Debit, e.Credit, e.ReversedEntryId))));
+                kv => kv.Key,
+                kv => EmployeeAdvanceHelper.ComputeTotalsFromEntries(
+                    kv.Value.Select(e => (e.Id, e.EntryType, e.Debit, e.Credit, e.ReversedEntryId))));
 
         var userNames = await EmployeeAdvanceHelper.LoadUserNamesAsync(
             _db, _scope.TenantId, advances.Select(a => a.EmployeeUserId), ct);
@@ -96,11 +111,25 @@ public class GetEmployeeAdvanceBalancesReportHandler
 
             foreach (var a in group)
             {
+                var advEntries = entriesByAdvance.GetValueOrDefault(a.Id);
                 var t = totalsByAdvance.GetValueOrDefault(a.Id, new AdvanceLedgerTotals(0m, 0m, 0m, 0m));
 
                 var effectiveStatus = a.Status;
                 if (request.AsOfDate.HasValue)
                 {
+                    var asOf = request.AsOfDate.Value;
+                    var hasDisbursementReversal = advEntries?.Any(e => e.EntryType == EmployeeAdvanceLedgerEntryType.DisbursementReversal) == true;
+                    if (hasDisbursementReversal)
+                        continue;
+
+                    if ((advEntries is null || advEntries.Count == 0)
+                        && a.Status == EmployeeAdvanceStatus.Cancelled
+                        && a.CancelledAt.HasValue
+                        && DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(a.CancelledAt.Value, _clock.BusinessTimeZone).DateTime) <= asOf)
+                    {
+                        continue;
+                    }
+
                     if (t.NetDisbursed == 0m && t.Outstanding == 0m)
                         effectiveStatus = EmployeeAdvanceStatus.Approved;
                     else if (t.Outstanding == 0m)

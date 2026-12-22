@@ -12,7 +12,12 @@ public record CancelEmployeeAdvanceCommand(
     Guid AdvanceId,
     string Reason,
     uint? ExpectedRowVersion = null)
-    : IRequest<EmployeeAdvanceDto>, IRequiresOwner, IOnlineOnlyOperation, ISerializableRequest;
+    : IRequest<EmployeeAdvanceDto>, IRequiresOwner, IOnlineOnlyOperation, ISerializableRequest, IIdempotentRequest
+{
+    public string? IdempotencyKey { get; init; }
+    public string IdempotencyScope => "employee-advances.cancel";
+    public bool IdempotencyRequired => false;
+}
 
 public class CancelEmployeeAdvanceValidator : AbstractValidator<CancelEmployeeAdvanceCommand>
 {

@@ -188,4 +188,51 @@ public class EmployeeAdvanceDomainTests
             null, null, null, null, Now)))
             .Should().Throw<DomainValidationException>().Which.Code.Should().Be("invalid_employee_advance_record");
     }
+
+    [Fact]
+    public void PrecisionBounds_DisbursementDate_And_PartialBalanceVersionAdvance()
+    {
+        var tenantId = Guid.NewGuid();
+        var empId = Guid.NewGuid();
+        var ownerId = Guid.NewGuid();
+
+        // Exact max numeric(18,2) allowed; overflow rejected on create, rehydrate, and ledger
+        var maxAdv = EmployeeAdvance.CreateApproved(
+            tenantId, empId, null, EmployeeAdvanceType.EmployeeLoan, EmployeeAdvanceLimits.MaxAmount, Today, null, ownerId, "D1", Now);
+        maxAdv.PrincipalAmount.Should().Be(EmployeeAdvanceLimits.MaxAmount);
+
+        ((Action)(() => EmployeeAdvance.CreateApproved(
+            tenantId, empId, null, EmployeeAdvanceType.EmployeeLoan, EmployeeAdvanceLimits.MaxAmount + 0.01m, Today, null, ownerId, "D1", Now)))
+            .Should().Throw<DomainValidationException>().Which.Code.Should().Be("invalid_advance_amount");
+
+        ((Action)(() => EmployeeAdvance.Rehydrate(
+            Guid.NewGuid(), tenantId, empId, null, EmployeeAdvanceType.EmployeeLoan, EmployeeAdvanceLimits.MaxAmount + 0.01m, Today,
+            EmployeeAdvanceStatus.Approved, null, ownerId, "D1", Now, ownerId, "D1", Now,
+            null, null, null, null, null, null, null, null, null, null, null, null, Now)))
+            .Should().Throw<DomainValidationException>().Which.Code.Should().Be("invalid_employee_advance_record");
+
+        var maxEntry = EmployeeAdvanceLedgerEntry.Create(
+            tenantId, maxAdv.Id, empId, null, EmployeeAdvanceLedgerEntryType.Disbursement,
+            EmployeeAdvanceLimits.MaxAmount, Today, "Cash", null, null, null, null, null, ownerId, "D1", null, Now);
+        maxEntry.Debit.Should().Be(EmployeeAdvanceLimits.MaxAmount);
+
+        ((Action)(() => EmployeeAdvanceLedgerEntry.Create(
+            tenantId, maxAdv.Id, empId, null, EmployeeAdvanceLedgerEntryType.Disbursement,
+            EmployeeAdvanceLimits.MaxAmount + 0.01m, Today, "Cash", null, null, null, null, null, ownerId, "D1", null, Now)))
+            .Should().Throw<DomainValidationException>().Which.Code.Should().Be("invalid_advance_amount");
+
+        // Disbursement date before AdvanceDate rejected
+        var adv = EmployeeAdvance.CreateApproved(
+            tenantId, empId, null, EmployeeAdvanceType.SalaryAdvance, 1000m, Today, null, ownerId, "D1", Now);
+        ((Action)(() => adv.MarkDisbursed(ownerId, "D1", null, Today.AddDays(-1), "Cash", null, null, Now)))
+            .Should().Throw<DomainValidationException>().Which.Code.Should().Be("disbursement_date_before_advance_date");
+
+        adv.MarkDisbursed(ownerId, "D1", null, Today, "Cash", null, null, Now);
+        var updatedAtAfterDisburse = adv.UpdatedAt;
+
+        // Partial balance change still advances UpdatedAt even with same clock timestamp
+        adv.ReconcileBalanceStatus(800m, Now);
+        adv.Status.Should().Be(EmployeeAdvanceStatus.Disbursed);
+        adv.UpdatedAt.Should().BeAfter(updatedAtAfterDisburse);
+    }
 }

@@ -663,8 +663,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             try
             {
-                if (decimal.Round(ea.PrincipalAmount, 2) != ea.PrincipalAmount)
-                    return new ImportResultDto(false, new(), "invalid_backup_data: Employee advance principal must have at most 2 decimal places.");
+                if (decimal.Round(ea.PrincipalAmount, 2) != ea.PrincipalAmount || ea.PrincipalAmount > EmployeeAdvanceLimits.MaxAmount)
+                    return new ImportResultDto(false, new(), "invalid_backup_data: Employee advance principal must have at most 2 decimal places and fit numeric(18,2).");
 
                 employeeAdvanceEntities.Add(EmployeeAdvance.Rehydrate(
                     ea.Id, ea.TenantId, ea.EmployeeUserId, ea.BranchId, ea.AdvanceType, ea.PrincipalAmount,
@@ -686,8 +686,11 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             try
             {
-                if (decimal.Round(eal.Debit, 2) != eal.Debit || decimal.Round(eal.Credit, 2) != eal.Credit)
-                    return new ImportResultDto(false, new(), "invalid_backup_data: Employee advance ledger amounts must have at most 2 decimal places.");
+                if (decimal.Round(eal.Debit, 2) != eal.Debit
+                    || decimal.Round(eal.Credit, 2) != eal.Credit
+                    || eal.Debit > EmployeeAdvanceLimits.MaxAmount
+                    || eal.Credit > EmployeeAdvanceLimits.MaxAmount)
+                    return new ImportResultDto(false, new(), "invalid_backup_data: Employee advance ledger amounts must have at most 2 decimal places and fit numeric(18,2).");
 
                 employeeAdvanceLedgerEntities.Add(EmployeeAdvanceLedgerEntry.Rehydrate(
                     eal.Id, eal.TenantId, eal.AdvanceId, eal.EmployeeUserId, eal.BranchId, eal.EntryType,
@@ -2467,7 +2470,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             if (endpoint.StartsWith("wasooli.deposits.reject:", StringComparison.Ordinal))
                 return TryReadGuidProperty(root, "id", out var rwdId) && ids.RejectedWasooliDeposits.Contains(rwdId);
 
-            if (endpoint == "employee-advances.create")
+            if (endpoint == "employee-advances.create" || endpoint == "employee-advances.cancel")
                 return TryReadGuidProperty(root, "id", out var eaId) && ids.EmployeeAdvances.Contains(eaId);
 
             if (endpoint == "employee-advances.disburse"

@@ -292,6 +292,9 @@ public static class ErrorCatalog
         ["cancel_reason_required"] = HttpStatusCode.UnprocessableEntity,
         ["reversal_reason_required"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_reversal_reason"] = HttpStatusCode.UnprocessableEntity,
+        ["disbursement_date_before_advance_date"] = HttpStatusCode.UnprocessableEntity,
+        ["repayment_date_before_disbursement"] = HttpStatusCode.UnprocessableEntity,
+        ["reversal_date_before_entry"] = HttpStatusCode.UnprocessableEntity,
     };
 
     public static HttpStatusCode StatusFor(string code)

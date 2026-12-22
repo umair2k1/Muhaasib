@@ -58,8 +58,8 @@ public class EmployeeAdvanceLedgerEntry
 
         var normalizedType = EmployeeAdvanceLedgerEntryType.ValidateOrThrow(entryType);
         var roundedAmount = Money.Round2(amount);
-        if (roundedAmount <= 0m)
-            throw new DomainValidationException("invalid_advance_amount", "Ledger entry amount must be greater than zero.");
+        if (roundedAmount <= 0m || roundedAmount > EmployeeAdvanceLimits.MaxAmount)
+            throw new DomainValidationException("invalid_advance_amount", $"Ledger entry amount must be greater than zero and at most {EmployeeAdvanceLimits.MaxAmount:F2}.");
 
         var (debit, credit) = normalizedType switch
         {
@@ -165,6 +165,8 @@ public class EmployeeAdvanceLedgerEntry
         if (entryDate == default)
             throw new DomainValidationException("advance_entry_date_required", "Ledger entry date is required.");
 
+        if (debit < 0m || credit < 0m || debit > EmployeeAdvanceLimits.MaxAmount || credit > EmployeeAdvanceLimits.MaxAmount)
+            throw new DomainValidationException("invalid_employee_advance_record", $"Ledger entry debit and credit must be between 0 and {EmployeeAdvanceLimits.MaxAmount:F2}.");
         var isDebitType = entryType is EmployeeAdvanceLedgerEntryType.Disbursement
             or EmployeeAdvanceLedgerEntryType.RepaymentReversal;
         if (isDebitType && (debit <= 0m || credit != 0m))

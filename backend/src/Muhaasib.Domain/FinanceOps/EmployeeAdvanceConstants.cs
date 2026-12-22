@@ -121,6 +121,7 @@ public static class EmployeeAdvanceLedgerEntryType
 
 public static class EmployeeAdvanceLimits
 {
+    public const decimal MaxAmount = 9999999999999999.99m;
     public const int MaxNotesLength = 1000;
     public const int MaxReferenceLength = 128;
     public const int MaxReasonLength = 500;

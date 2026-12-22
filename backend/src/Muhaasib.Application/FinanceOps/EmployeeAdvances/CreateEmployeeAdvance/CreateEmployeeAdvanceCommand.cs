@@ -29,7 +29,9 @@ public class CreateEmployeeAdvanceValidator : AbstractValidator<CreateEmployeeAd
             .NotEmpty().WithErrorCode("invalid_advance_type")
             .Must(EmployeeAdvanceType.IsValid).WithErrorCode("invalid_advance_type")
             .WithMessage("AdvanceType must be SalaryAdvance or EmployeeLoan.");
-        RuleFor(x => x.PrincipalAmount).GreaterThan(0m).WithErrorCode("invalid_advance_amount");
+        RuleFor(x => x.PrincipalAmount)
+            .GreaterThan(0m).WithErrorCode("invalid_advance_amount")
+            .LessThanOrEqualTo(EmployeeAdvanceLimits.MaxAmount).WithErrorCode("invalid_advance_amount");
         RuleFor(x => x.Notes).MaximumLength(EmployeeAdvanceLimits.MaxNotesLength).WithErrorCode("invalid_advance_notes");
         RuleFor(x => x.BranchId)
             .Must(id => !id.HasValue || id.Value != Guid.Empty)

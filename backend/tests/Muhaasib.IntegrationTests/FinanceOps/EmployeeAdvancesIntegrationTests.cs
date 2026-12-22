@@ -536,4 +536,173 @@ public class EmployeeAdvancesIntegrationTests : IAsyncLifetime
         missingLedgerReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
         (await ownerClient.SendAsync(missingLedgerReq)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
+
+    [Fact]
+    public async Task ReviewFixes_IdempotentCancel_ChronologicalDates_CutoffReport_RowVersionBump_And_MaxAmount()
+    {
+        var ownerClient = await CreateClientAsync("owner@ea11.test", "ea11-owner-dev", _shopId);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddMinutes(330));
+
+        // 1. Oversized amount rejected as validation error (not 500)
+        var overflowResp = await ownerClient.PostAsJsonAsync("/api/employee-advances", new
+        {
+            employeeUserId = _worker1Id,
+            advanceType = "EmployeeLoan",
+            principalAmount = 10000000000000000m,
+            advanceDate = today,
+            branchId = _shopId
+        });
+        ((int)overflowResp.StatusCode).Should().BeOneOf(400, 422);
+
+        // 2. Idempotent cancel replay
+        var cancelable = (await (await ownerClient.PostAsJsonAsync("/api/employee-advances", new
+        {
+            employeeUserId = _worker1Id,
+            advanceType = "SalaryAdvance",
+            principalAmount = 1000m,
+            advanceDate = today,
+            branchId = _shopId
+        })).Content.ReadFromJsonAsync<EmployeeAdvanceDto>(JsonOpts))!;
+
+        var cancelKey = Guid.NewGuid().ToString();
+        using var cancelReq1 = new HttpRequestMessage(HttpMethod.Post, $"/api/employee-advances/{cancelable.Id}/cancel")
+        {
+            Content = JsonContent.Create(new { reason = "Entered twice" })
+        };
+        cancelReq1.Headers.Add("Idempotency-Key", cancelKey);
+        var cancelResp1 = await ownerClient.SendAsync(cancelReq1);
+        cancelResp1.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using var cancelReq2 = new HttpRequestMessage(HttpMethod.Post, $"/api/employee-advances/{cancelable.Id}/cancel")
+        {
+            Content = JsonContent.Create(new { reason = "Entered twice" })
+        };
+        cancelReq2.Headers.Add("Idempotency-Key", cancelKey);
+        var cancelResp2 = await ownerClient.SendAsync(cancelReq2);
+        cancelResp2.StatusCode.Should().Be(HttpStatusCode.OK);
+        cancelResp2.Headers.TryGetValues("Idempotent-Replayed", out var replayVals).Should().BeTrue();
+        replayVals!.Should().Contain("true");
+
+        // 3. Chronological date guards + RowVersion bump on partial repayment
+        var adv = (await (await ownerClient.PostAsJsonAsync("/api/employee-advances", new
+        {
+            employeeUserId = _worker1Id,
+            advanceType = "EmployeeLoan",
+            principalAmount = 1000m,
+            advanceDate = today.AddDays(-2),
+            branchId = _shopId
+        })).Content.ReadFromJsonAsync<EmployeeAdvanceDto>(JsonOpts))!;
+
+        var backdatedDisb = await ownerClient.PostAsJsonAsync($"/api/employee-advances/{adv.Id}/disburse", new
+        {
+            paymentMode = "Cash",
+            disbursementDate = today.AddDays(-3)
+        });
+        backdatedDisb.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await backdatedDisb.Content.ReadAsStringAsync()).Should().Contain("disbursement_date_before_advance_date");
+
+        var disb = (await (await ownerClient.PostAsJsonAsync($"/api/employee-advances/{adv.Id}/disburse", new
+        {
+            paymentMode = "Cash",
+            disbursementDate = today.AddDays(-2)
+        })).Content.ReadFromJsonAsync<EmployeeAdvanceDetailDto>(JsonOpts))!;
+        var versionAfterDisburse = disb.Advance.RowVersion;
+
+        var backdatedRepay = await ownerClient.PostAsJsonAsync($"/api/employee-advances/{adv.Id}/repayments", new
+        {
+            entryType = "Repayment",
+            amount = 200m,
+            entryDate = today.AddDays(-3),
+            paymentMode = "Cash"
+        });
+        backdatedRepay.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await backdatedRepay.Content.ReadAsStringAsync()).Should().Contain("repayment_date_before_disbursement");
+
+        var partialRepay = (await (await ownerClient.PostAsJsonAsync($"/api/employee-advances/{adv.Id}/repayments", new
+        {
+            entryType = "Repayment",
+            amount = 200m,
+            entryDate = today.AddDays(-1),
+            paymentMode = "Cash",
+            expectedRowVersion = versionAfterDisburse
+        })).Content.ReadFromJsonAsync<EmployeeAdvanceDetailDto>(JsonOpts))!;
+        partialRepay.Advance.OutstandingBalance.Should().Be(800m);
+        partialRepay.Advance.RowVersion.Should().NotBe(versionAfterDisburse);
+
+        // Stale request using pre-repayment RowVersion is rejected
+        var staleRepay = await ownerClient.PostAsJsonAsync($"/api/employee-advances/{adv.Id}/repayments", new
+        {
+            entryType = "Repayment",
+            amount = 100m,
+            entryDate = today,
+            paymentMode = "Cash",
+            expectedRowVersion = versionAfterDisburse
+        });
+        staleRepay.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await staleRepay.Content.ReadAsStringAsync()).Should().Contain("employee_advance_stale_state");
+
+        // Reversal dated before original entry date is rejected
+        var repayEntryId = partialRepay.Entries.Single(e => e.EntryType == EmployeeAdvanceLedgerEntryType.Repayment).Id;
+        var backdatedRev = await ownerClient.PostAsJsonAsync($"/api/employee-advances/{adv.Id}/entries/{repayEntryId}/reverse", new
+        {
+            reason = "Wrong date",
+            reversalDate = today.AddDays(-2)
+        });
+        backdatedRev.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await backdatedRev.Content.ReadAsStringAsync()).Should().Contain("reversal_date_before_entry");
+
+        // Valid reversal of repayment, then reverse disbursement on today
+        var validRepayRev = await ownerClient.PostAsJsonAsync($"/api/employee-advances/{adv.Id}/entries/{repayEntryId}/reverse", new
+        {
+            reason = "Undo repayment",
+            reversalDate = today.AddDays(-1)
+        });
+        validRepayRev.StatusCode.Should().Be(HttpStatusCode.OK);
+        var revDetail = (await validRepayRev.Content.ReadFromJsonAsync<EmployeeAdvanceDetailDto>(JsonOpts))!;
+        revDetail.Advance.RowVersion.Should().NotBe(partialRepay.Advance.RowVersion);
+
+        var disbEntryId = revDetail.Entries.Single(e => e.EntryType == EmployeeAdvanceLedgerEntryType.Disbursement).Id;
+        var disbRev = await ownerClient.PostAsJsonAsync($"/api/employee-advances/{adv.Id}/entries/{disbEntryId}/reverse", new
+        {
+            reason = "Wrong recipient",
+            reversalDate = today
+        });
+        disbRev.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 4. Historical cutoff report: visible on Day - 1 with 1000 outstanding, excluded on Day 0 and unfiltered
+        var currentReport = (await ownerClient.GetFromJsonAsync<EmployeeAdvanceBalancesReportDto>(
+            "/api/reports/employee-advances", JsonOpts))!;
+        currentReport.TotalOutstanding.Should().Be(0m);
+        currentReport.Employees.Should().BeEmpty();
+
+        var asOfYesterday = (await ownerClient.GetFromJsonAsync<EmployeeAdvanceBalancesReportDto>(
+            $"/api/reports/employee-advances?asOfDate={today.AddDays(-1):yyyy-MM-dd}", JsonOpts))!;
+        asOfYesterday.TotalDisbursed.Should().Be(1000m);
+        asOfYesterday.TotalOutstanding.Should().Be(1000m);
+        asOfYesterday.ActiveLoanCount.Should().Be(1);
+
+        var asOfToday = (await ownerClient.GetFromJsonAsync<EmployeeAdvanceBalancesReportDto>(
+            $"/api/reports/employee-advances?asOfDate={today:yyyy-MM-dd}", JsonOpts))!;
+        asOfToday.TotalOutstanding.Should().Be(0m);
+        asOfToday.Employees.Should().BeEmpty();
+
+        // 5. Backup import rejects oversized numeric(18,2) PrincipalAmount before tenant cleanup
+        var exportResp = await ownerClient.PostAsync("/api/tenant/export", null);
+        var backupDto = (await exportResp.Content.ReadFromJsonAsync<TenantBackupDto>(JsonOpts))!;
+        var mutatedAdvances = backupDto.EmployeeAdvances!.Select(elem =>
+        {
+            var je = (JsonElement)elem;
+            var dict = JsonSerializer.Deserialize<Dictionary<string, object?>>(je.GetRawText())!;
+            dict["principalAmount"] = 10000000000000000m;
+            return (object)dict;
+        }).ToArray();
+        var overflowBackup = backupDto with { EmployeeAdvances = mutatedAdvances };
+        using var overflowImportReq = new HttpRequestMessage(HttpMethod.Post, "/api/tenant/import")
+        {
+            Content = JsonContent.Create(overflowBackup)
+        };
+        overflowImportReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var overflowImportResp = await ownerClient.SendAsync(overflowImportReq);
+        overflowImportResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
 }
