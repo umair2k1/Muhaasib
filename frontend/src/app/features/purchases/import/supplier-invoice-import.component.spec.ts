@@ -47,7 +47,7 @@ describe('SupplierInvoiceImportComponent', () => {
 
     vi.spyOn(inventoryClient, 'categories').mockReturnValue(of(['Pressure Cooker', 'Mixer Grinder', 'Kitchen Accessories']));
     vi.spyOn(suppliersClient, 'list').mockReturnValue(of(createFileResponse({ items: [] })));
-    vi.spyOn(purchasesClient, 'stockIn').mockReturnValue(of(createFileResponse({ success: true })));
+    vi.spyOn(purchasesClient, 'stockIn').mockReturnValue(of({ purchaseId: 'pur-1' }));
 
     fixture = TestBed.createComponent(SupplierInvoiceImportComponent);
     component = fixture.componentInstance;
@@ -180,7 +180,7 @@ describe('SupplierInvoiceImportComponent', () => {
     };
 
     vi.spyOn(importsClient, 'importSupplierInvoice').mockReturnValue(of(createFileResponse(importPayload)));
-    const stockInSpy = vi.spyOn(purchasesClient, 'stockIn').mockReturnValue(of(createFileResponse({ success: true })));
+    const stockInSpy = vi.spyOn(purchasesClient, 'stockIn').mockReturnValue(of({ purchaseId: 'pur-1' }));
 
     component.supplierId.set('sup-101');
     component.supplierInvoiceNo.set('INV-2026-003');
@@ -247,7 +247,7 @@ describe('SupplierInvoiceImportComponent', () => {
     };
 
     vi.spyOn(importsClient, 'importSupplierInvoice').mockReturnValue(of(createFileResponse(importPayload)));
-    const stockInSpy = vi.spyOn(purchasesClient, 'stockIn').mockReturnValue(of(createFileResponse({ success: true })));
+    const stockInSpy = vi.spyOn(purchasesClient, 'stockIn').mockReturnValue(of({ purchaseId: 'pur-1' }));
 
     const http = TestBed.inject(HttpClient);
     const postSpy = vi.spyOn(http, 'post').mockReturnValue(of({ id: 'new-moto-id-123' }));

@@ -91,8 +91,10 @@ export class ApprovalsAdminComponent implements OnInit {
     if (!this.branchesClient) return;
     try {
       const resp = await firstValueFrom(this.branchesClient.list());
-      const parsed = await this.parseFileResponse<ApprovalBranchOption[]>(resp);
-      this.branches.set(Array.isArray(parsed) ? parsed : []);
+      const options: ApprovalBranchOption[] = Array.isArray(resp)
+        ? resp.map(b => ({ id: b.id ?? '', code: b.code ?? '', name: b.name ?? '' }))
+        : [];
+      this.branches.set(options);
     } catch {
       // Optional branch list filter
     }

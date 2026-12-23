@@ -3,7 +3,7 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO storeos_app;
 DO $$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['audit_log','client_diagnostic_reports','customer_ledger_entries','supplier_ledger_entries',
+  FOREACH t IN ARRAY ARRAY['audit_log','client_diagnostic_reports','diagnostic_log_entries','customer_ledger_entries','supplier_ledger_entries',
       'inventory_movements','inventory_transfer_receipts','inventory_transfer_discrepancies','customer_payments',
       'customer_account_payments','customer_payment_allocations','customer_payment_allocation_reversals','payment_reminders','liability_payments',
       'wasooli_collections','wasooli_worker_cash_ledger_entries','employee_advance_ledger_entries',
@@ -110,8 +110,8 @@ BEGIN
     DELETE FROM public.location_types WHERE tenant_id = p_tenant_id;
     DELETE FROM public.client_diagnostic_reports WHERE tenant_id = p_tenant_id;
     DELETE FROM public.idempotency_keys WHERE tenant_id = p_tenant_id AND endpoint <> 'tenant.import';
-    -- backup_records, backup_alerts, and backup_delivery_receipts are intentionally preserved (like audit_log)
-    -- so restoring an older snapshot never wipes backup history, failure alerts, or delivery evidence.
+    -- backup_records, backup_alerts, backup_delivery_receipts, and diagnostic_log_entries are intentionally preserved (like audit_log)
+    -- so restoring an older snapshot never wipes backup history, failure alerts, delivery evidence, or diagnostic logs.
 END;
 $$;
 

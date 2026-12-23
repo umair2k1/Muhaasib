@@ -41,6 +41,7 @@ public class MuhaasibDbContext : DbContext, Muhaasib.Application.Abstractions.IA
     public DbSet<BackupAlert> BackupAlerts => Set<BackupAlert>();
     public DbSet<BackupDeliveryReceipt> BackupDeliveryReceipts => Set<BackupDeliveryReceipt>();
     public DbSet<ClientDiagnosticReport> ClientDiagnosticReports => Set<ClientDiagnosticReport>();
+    public DbSet<DiagnosticLogEntry> DiagnosticLogEntries => Set<DiagnosticLogEntry>();
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
     public DbSet<ProductCategory> ProductCategories => Set<ProductCategory>();
     public DbSet<CategoryAttribute> CategoryAttributes => Set<CategoryAttribute>();

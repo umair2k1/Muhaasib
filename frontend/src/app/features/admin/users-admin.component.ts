@@ -138,8 +138,10 @@ export class UsersAdminComponent implements OnInit {
   async loadBranches(): Promise<void> {
     try {
       const resp = await firstValueFrom(this.branchesClient.list());
-      const parsed = await this.parseFileResponse<BranchOption[]>(resp);
-      this.branches.set(Array.isArray(parsed) ? parsed : []);
+      const options: BranchOption[] = Array.isArray(resp)
+        ? resp.map(b => ({ id: b.id ?? '', code: b.code ?? '', name: b.name ?? '' }))
+        : [];
+      this.branches.set(options);
     } catch {
       // Non-critical
     }

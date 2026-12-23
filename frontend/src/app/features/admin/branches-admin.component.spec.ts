@@ -66,13 +66,20 @@ describe('BranchesAdminComponent', () => {
     locationTypesClient = TestBed.inject(LocationTypesClient);
 
     vi.spyOn(branchesClient, 'list').mockReturnValue(
-      of(createFileResponse(mockBranches))
+      of(mockBranches.map(b => ({
+        ...b,
+        address: b.address ?? undefined,
+        phone: b.phone ?? undefined,
+        email: b.email ?? undefined,
+        gstin: b.gstin ?? undefined,
+        locationTypeId: b.locationTypeId ?? undefined
+      })))
     );
     vi.spyOn(branchesClient, 'create').mockReturnValue(
-      of(createFileResponse({ id: 'branch-2' }))
+      of({ id: 'branch-2' })
     );
     vi.spyOn(branchesClient, 'update').mockReturnValue(
-      of(createFileResponse({}))
+      of(undefined)
     );
     vi.spyOn(locationTypesClient, 'list').mockReturnValue(
       of(createFileResponse([

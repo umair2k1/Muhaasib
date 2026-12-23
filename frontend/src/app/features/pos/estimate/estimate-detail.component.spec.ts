@@ -115,7 +115,7 @@ describe('EstimateDetailComponent', () => {
       headers: {}
     };
 
-    const convertSpy = vi.spyOn(posClient, 'convertEstimate').mockReturnValue(of(mockResponse));
+    const convertSpy = vi.spyOn(posClient, 'convertEstimate').mockReturnValue(of(JSON.parse(convertPayload)));
     const toastSpy = vi.spyOn(toastService, 'success');
 
     // 4. Trigger convert

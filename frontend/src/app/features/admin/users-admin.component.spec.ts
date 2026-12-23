@@ -81,7 +81,7 @@ describe('UsersAdminComponent', () => {
       of(createFileResponse(mockRoles))
     );
     vi.spyOn(branchesClient, 'list').mockReturnValue(
-      of(createFileResponse(mockBranches))
+      of(mockBranches)
     );
     vi.spyOn(usersClient, 'create').mockReturnValue(
       of(createFileResponse({ id: 'user-2' }))

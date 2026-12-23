@@ -224,9 +224,14 @@ builder.Services.AddScoped<Muhaasib.Infrastructure.Security.MutableBranchContext
 builder.Services.AddScoped<Muhaasib.Application.Abstractions.IBranchContext>(
     sp => sp.GetRequiredService<Muhaasib.Infrastructure.Security.MutableBranchContext>());
 
-// Correlation Context Accessor (P-112) & Operation Context (#41)
+// Correlation Context Accessor (P-112), Operation Context (#41) & Diagnostic Log Pipeline (#33)
 builder.Services.AddScoped<Muhaasib.Application.Abstractions.ICorrelationContextAccessor, Muhaasib.Infrastructure.Observability.CorrelationContextAccessor>();
 builder.Services.AddScoped<Muhaasib.Application.Abstractions.IOperationContext, Muhaasib.Infrastructure.Observability.OperationContext>();
+builder.Services.AddSingleton<Muhaasib.Infrastructure.Observability.DiagnosticLogQueue>();
+builder.Services.AddSingleton<Muhaasib.Application.Abstractions.IDiagnosticLogQueue>(
+    sp => sp.GetRequiredService<Muhaasib.Infrastructure.Observability.DiagnosticLogQueue>());
+builder.Services.AddSingleton<Serilog.Core.ILogEventSink, Muhaasib.Infrastructure.Observability.DiagnosticLogSink>();
+builder.Services.AddHostedService<Muhaasib.Infrastructure.Observability.DiagnosticLogWriterService>();
 
 // CORS Scaffolding (Plan §13.1: localhost:4200 and 127.0.0.1:4200 for local frontend dev)
 builder.Services.AddCors(options =>
