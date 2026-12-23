@@ -1,7 +1,9 @@
 using MediatR;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.Customers;
 using Muhaasib.Application.Platform;
+using Muhaasib.Application.Realtime;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.Exceptions;
 
@@ -12,12 +14,18 @@ public class SetCreditLimitPolicyHandler : IRequestHandler<SetCreditLimitPolicyC
     private readonly IAppDbContext _db;
     private readonly IAccessScope _scope;
     private readonly IAuditWriter _audit;
+    private readonly TransactionPostCommitContext? _postCommit;
 
-    public SetCreditLimitPolicyHandler(IAppDbContext db, IAccessScope scope, IAuditWriter audit)
+    public SetCreditLimitPolicyHandler(
+        IAppDbContext db,
+        IAccessScope scope,
+        IAuditWriter audit,
+        TransactionPostCommitContext? postCommit = null)
     {
         _db = db;
         _scope = scope;
         _audit = audit;
+        _postCommit = postCommit;
     }
 
     public async Task<CreditLimitPolicyDto> Handle(SetCreditLimitPolicyCommand request, CancellationToken ct)
@@ -35,6 +43,8 @@ public class SetCreditLimitPolicyHandler : IRequestHandler<SetCreditLimitPolicyC
             DO UPDATE SET value = EXCLUDED.value",
             new object[] { _scope.TenantId, CreditLimitPolicySupport.SettingKey, valueJson },
             ct);
+
+        _postCommit?.EnqueueRealtimeRefresh(_scope.TenantId, RealtimeEventScopes.Settings, branchId: null);
 
         await _audit.WriteAsync(
             branchId: null,

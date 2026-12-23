@@ -1,6 +1,5 @@
 package com.muhaasib.app.core.network
 
-import com.muhaasib.app.core.security.SessionVault
 import com.muhaasib.app.di.IoDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -20,6 +19,7 @@ import okhttp3.Request
 import java.io.BufferedReader
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.coroutineContext
@@ -65,7 +65,7 @@ data class SseFrame(
  * Ignores comment lines (keepalives) and joins multi-line data fields with '\n'.
  */
 object SseEventParser {
-    fun parseFrames(reader: BufferedReader, onFrame: (SseFrame) -> Unit) {
+    inline fun parseFrames(reader: BufferedReader, onFrame: (SseFrame) -> Unit) {
         var currentId: String? = null
         var currentEvent: String? = null
         val dataLines = mutableListOf<String>()
@@ -137,8 +137,9 @@ object SseEventParser {
 }
 
 /**
- * Authenticated OkHttp SSE streaming client with Last-Event-ID recovery, session-generation
- * fencing, bounded exponential backoff with jitter, and graceful polling fallback.
+ * Authenticated OkHttp SSE streaming client with finite inactivity timeout (>25s keepalive),
+ * Last-Event-ID recovery, loop-owned cleanup, session-generation fencing, backpressure-safe
+ * delivery, bounded exponential backoff with jitter, and graceful polling fallback.
  */
 @Singleton
 class RealtimeRefreshClient @Inject constructor(
@@ -147,10 +148,17 @@ class RealtimeRefreshClient @Inject constructor(
 ) {
     private val streamingClient: OkHttpClient by lazy {
         apiProvider.okHttpClient.newBuilder()
-            .readTimeout(0, TimeUnit.MILLISECONDS)
+            // Server emits keepalive comments every 25s; a 45s read timeout detects stalled sockets
+            // and triggers reconnect / POLLING_FALLBACK instead of hanging indefinitely.
+            .readTimeout(STREAM_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .retryOnConnectionFailure(false)
             .build()
     }
+
+    private data class ActiveLoopCall(
+        val ownerToken: Any,
+        val call: okhttp3.Call? = null,
+    )
 
     private val _connectionState = MutableStateFlow(RealtimeConnectionState.DISCONNECTED)
     val connectionState: StateFlow<RealtimeConnectionState> = _connectionState.asStateFlow()
@@ -158,8 +166,7 @@ class RealtimeRefreshClient @Inject constructor(
     private val _events = MutableSharedFlow<RealtimeStreamEvent>(extraBufferCapacity = 32)
     val events: SharedFlow<RealtimeStreamEvent> = _events.asSharedFlow()
 
-    @Volatile
-    private var activeCall: okhttp3.Call? = null
+    private val activeOwner = AtomicReference<ActiveLoopCall?>(null)
 
     @Volatile
     private var lastEventId: String? = null
@@ -173,6 +180,8 @@ class RealtimeRefreshClient @Inject constructor(
      * whenever push is unavailable or fails repeatedly.
      */
     suspend fun runSubscriptionLoop(expectedGeneration: Long) = withContext(ioDispatcher) {
+        val ownerToken = Any()
+        activeOwner.getAndSet(ActiveLoopCall(ownerToken))?.call?.cancel()
         var attempt = 0
         var serverUnavailable = false
 
@@ -181,16 +190,19 @@ class RealtimeRefreshClient @Inject constructor(
                 val (currentGen, session) = apiProvider.sessionVault.snapshotWithGeneration()
                 if (currentGen != expectedGeneration || session == null) {
                     resetCursorIfChanged(currentGen)
-                    _connectionState.value = RealtimeConnectionState.DISCONNECTED
+                    setStateIfOwner(ownerToken, RealtimeConnectionState.DISCONNECTED)
                     return@withContext
                 }
 
                 resetCursorIfChanged(currentGen)
-                _connectionState.value = if (serverUnavailable || attempt >= MAX_FAILURES_BEFORE_POLLING) {
-                    RealtimeConnectionState.POLLING_FALLBACK
-                } else {
-                    RealtimeConnectionState.CONNECTING
-                }
+                setStateIfOwner(
+                    ownerToken,
+                    if (serverUnavailable || attempt >= MAX_FAILURES_BEFORE_POLLING) {
+                        RealtimeConnectionState.POLLING_FALLBACK
+                    } else {
+                        RealtimeConnectionState.CONNECTING
+                    },
+                )
 
                 val streamUrl = session.serverBaseUrl.ifBlank { apiProvider.sessionVault.getServerBaseUrl() }
                     .trimEnd('/') + "/api/realtime/events"
@@ -206,7 +218,7 @@ class RealtimeRefreshClient @Inject constructor(
                 }
 
                 val outcome = try {
-                    executeStreamRequest(requestBuilder.build(), expectedGeneration) { connected ->
+                    executeStreamRequest(requestBuilder.build(), expectedGeneration, ownerToken) { connected ->
                         if (connected) {
                             attempt = 0
                             serverUnavailable = false
@@ -215,35 +227,38 @@ class RealtimeRefreshClient @Inject constructor(
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (_: SessionGenerationMismatchException) {
-                    _connectionState.value = RealtimeConnectionState.DISCONNECTED
+                    setStateIfOwner(ownerToken, RealtimeConnectionState.DISCONNECTED)
                     return@withContext
                 } catch (_: IOException) {
                     StreamOutcome.TRANSIENT_FAILURE
                 }
 
                 if (apiProvider.sessionVault.currentGeneration() != expectedGeneration) {
-                    _connectionState.value = RealtimeConnectionState.DISCONNECTED
+                    setStateIfOwner(ownerToken, RealtimeConnectionState.DISCONNECTED)
                     return@withContext
                 }
 
                 when (outcome) {
                     StreamOutcome.STOP_AUTH -> {
-                        _connectionState.value = RealtimeConnectionState.DISCONNECTED
+                        setStateIfOwner(ownerToken, RealtimeConnectionState.DISCONNECTED)
                         return@withContext
                     }
                     StreamOutcome.FALLBACK_POLLING -> {
                         serverUnavailable = true
                         attempt += 1
-                        _connectionState.value = RealtimeConnectionState.POLLING_FALLBACK
+                        setStateIfOwner(ownerToken, RealtimeConnectionState.POLLING_FALLBACK)
                         delay(POLLING_PROBE_DELAY_MS)
                     }
                     StreamOutcome.TRANSIENT_FAILURE -> {
                         attempt += 1
-                        _connectionState.value = if (attempt >= MAX_FAILURES_BEFORE_POLLING) {
-                            RealtimeConnectionState.POLLING_FALLBACK
-                        } else {
-                            RealtimeConnectionState.DISCONNECTED
-                        }
+                        setStateIfOwner(
+                            ownerToken,
+                            if (attempt >= MAX_FAILURES_BEFORE_POLLING) {
+                                RealtimeConnectionState.POLLING_FALLBACK
+                            } else {
+                                RealtimeConnectionState.DISCONNECTED
+                            },
+                        )
                         delay(computeBackoffMs(attempt))
                     }
                     StreamOutcome.CLEAN_CLOSE -> {
@@ -252,19 +267,37 @@ class RealtimeRefreshClient @Inject constructor(
                 }
             }
         } finally {
-            cancelActiveCall()
-            _connectionState.value = RealtimeConnectionState.DISCONNECTED
+            // Only clear shared call/state if this loop is still the active owner so a retired
+            // loop's finally block never cancels or clobbers a replacement loop.
+            val current = activeOwner.get()
+            if (current != null && current.ownerToken === ownerToken) {
+                if (activeOwner.compareAndSet(current, null)) {
+                    current.call?.cancel()
+                    _connectionState.value = RealtimeConnectionState.DISCONNECTED
+                }
+            }
         }
     }
 
     fun cancelActiveCall() {
-        activeCall?.cancel()
-        activeCall = null
+        val prev = activeOwner.getAndSet(null)
+        prev?.call?.cancel()
+        if (prev != null) {
+            _connectionState.value = RealtimeConnectionState.DISCONNECTED
+        }
     }
 
     fun clearCursor() {
         lastEventId = null
         lastCursorGeneration = -1L
+    }
+
+    internal fun currentCursorForTest(): String? = lastEventId
+
+    private fun setStateIfOwner(ownerToken: Any, state: RealtimeConnectionState) {
+        if (activeOwner.get()?.ownerToken === ownerToken) {
+            _connectionState.value = state
+        }
     }
 
     private fun resetCursorIfChanged(currentGen: Long) {
@@ -277,10 +310,14 @@ class RealtimeRefreshClient @Inject constructor(
     private suspend fun executeStreamRequest(
         request: Request,
         expectedGeneration: Long,
+        ownerToken: Any,
         onConnected: (Boolean) -> Unit,
     ): StreamOutcome {
         val call = streamingClient.newCall(request)
-        activeCall = call
+        if (!installCallIfOwner(ownerToken, call)) {
+            call.cancel()
+            return StreamOutcome.CLEAN_CLOSE
+        }
         return try {
             call.execute().use { response ->
                 if (!response.isSuccessful) {
@@ -304,26 +341,26 @@ class RealtimeRefreshClient @Inject constructor(
                             return@parseFrames
                         }
                         val streamEvent = SseEventParser.decodeStreamEvent(frame) ?: return@parseFrames
+                        // Deliver with suspending backpressure so hints are never dropped and
+                        // lastEventId never advances past an undelivered event.
+                        _events.emit(streamEvent)
                         when (streamEvent) {
                             is RealtimeStreamEvent.Connected -> {
                                 onConnected(true)
-                                _connectionState.value = RealtimeConnectionState.CONNECTED
+                                setStateIfOwner(ownerToken, RealtimeConnectionState.CONNECTED)
                                 if (!streamEvent.eventId.isNullOrBlank()) {
                                     lastEventId = streamEvent.eventId
                                 }
-                                _events.tryEmit(streamEvent)
                             }
                             is RealtimeStreamEvent.Refresh -> {
                                 if (!streamEvent.eventId.isNullOrBlank()) {
                                     lastEventId = streamEvent.eventId
                                 }
-                                _events.tryEmit(streamEvent)
                             }
                             is RealtimeStreamEvent.Resync -> {
                                 if (!streamEvent.eventId.isNullOrBlank()) {
                                     lastEventId = streamEvent.eventId
                                 }
-                                _events.tryEmit(streamEvent)
                             }
                         }
                     }
@@ -331,8 +368,21 @@ class RealtimeRefreshClient @Inject constructor(
                 StreamOutcome.CLEAN_CLOSE
             }
         } finally {
-            if (activeCall === call) {
-                activeCall = null
+            val current = activeOwner.get()
+            if (current != null && current.ownerToken === ownerToken && current.call === call) {
+                activeOwner.compareAndSet(current, ActiveLoopCall(ownerToken, null))
+            }
+        }
+    }
+
+    private fun installCallIfOwner(ownerToken: Any, call: okhttp3.Call): Boolean {
+        while (true) {
+            val current = activeOwner.get()
+            if (current == null || current.ownerToken !== ownerToken) {
+                return false
+            }
+            if (activeOwner.compareAndSet(current, ActiveLoopCall(ownerToken, call))) {
+                return true
             }
         }
     }
@@ -345,6 +395,7 @@ class RealtimeRefreshClient @Inject constructor(
     }
 
     companion object {
+        const val STREAM_READ_TIMEOUT_SECONDS = 45L
         const val BASE_BACKOFF_MS = 1_000L
         const val MAX_BACKOFF_MS = 30_000L
         const val MAX_FAILURES_BEFORE_POLLING = 3

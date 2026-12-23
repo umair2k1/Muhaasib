@@ -95,34 +95,47 @@ public class RealtimeEventHubUnitTests
     public void Subscribe_WithLastEventId_ReplaysRecentEvents_AndFlagsResyncWhenMissingOrStaleOrFuture()
     {
         var clock = new FixedClock();
-        var hub = new RealtimeEventHub(clock, bufferSize: 16);
+        var hub = new RealtimeEventHub(clock, bufferSize: 16, hubGeneration: "hub1");
         var tenantId = Guid.NewGuid();
         var ctx = MakeContext(tenantId, Guid.NewGuid(), "dev-1");
 
         using var initial = hub.Subscribe(ctx, null, CancellationToken.None);
         initial.InitialEvent.ResyncRequired.Should().BeTrue();
+        initial.InitialEvent.EventId.Should().Be("hub1:0");
 
         hub.Publish(tenantId, [RealtimeEventScopes.Sales], null, "dev-a", clock.UtcNow);
         hub.Publish(tenantId, [RealtimeEventScopes.Inventory], null, "dev-a", clock.UtcNow);
 
-        using var caughtUp = hub.Subscribe(ctx, "1", CancellationToken.None);
+        // Connected cursor MUST stay at client's accepted cursor ("hub1:1") while replay of "hub1:2" is pending.
+        using var caughtUp = hub.Subscribe(ctx, "hub1:1", CancellationToken.None);
         caughtUp.InitialEvent.ResyncRequired.Should().BeFalse();
+        caughtUp.InitialEvent.EventId.Should().Be("hub1:1");
         caughtUp.MissedEvents.Should().HaveCount(1);
-        caughtUp.MissedEvents[0].EventId.Should().Be("2");
+        caughtUp.MissedEvents[0].EventId.Should().Be("hub1:2");
         caughtUp.MissedEvents[0].Scopes.Should().BeEquivalentTo([RealtimeEventScopes.Inventory]);
 
-        // Future cursor (e.g., server restarted) must request full resync.
-        using var future = hub.Subscribe(ctx, "999", CancellationToken.None);
+        // Mismatched hub generation (e.g., server restarted with same sequence number) must request full resync.
+        using var wrongGen = hub.Subscribe(ctx, "oldhub:1", CancellationToken.None);
+        wrongGen.InitialEvent.ResyncRequired.Should().BeTrue();
+        wrongGen.MissedEvents.Should().BeEmpty();
+
+        // Bare legacy numeric cursor without hub generation must request resync.
+        using var bareCursor = hub.Subscribe(ctx, "1", CancellationToken.None);
+        bareCursor.InitialEvent.ResyncRequired.Should().BeTrue();
+        bareCursor.MissedEvents.Should().BeEmpty();
+
+        // Future cursor must request full resync.
+        using var future = hub.Subscribe(ctx, "hub1:999", CancellationToken.None);
         future.InitialEvent.ResyncRequired.Should().BeTrue();
         future.MissedEvents.Should().BeEmpty();
 
-        // Overflow ring buffer (>16 events) so cursor "1" is evicted -> must request resync.
+        // Overflow ring buffer (>16 events) so cursor "hub1:1" is evicted -> must request resync.
         for (int i = 0; i < 20; i++)
         {
             hub.Publish(tenantId, [RealtimeEventScopes.Customers], null, "dev-a", clock.UtcNow);
         }
 
-        using var evicted = hub.Subscribe(ctx, "1", CancellationToken.None);
+        using var evicted = hub.Subscribe(ctx, "hub1:1", CancellationToken.None);
         evicted.InitialEvent.ResyncRequired.Should().BeTrue();
         evicted.MissedEvents.Should().BeEmpty();
     }
@@ -316,7 +329,7 @@ public class RealtimePushIntegrationTests : IAsyncLifetime
             tenantId,
             allBranches,
             new[] { branchId },
-            isOwner ? ["pos:checkout", "inventory:manage", "approvals:decide", "devices:manage"] : ["pos:checkout"],
+            isOwner ? ["pos:checkout", "inventory:manage", "approvals:decide", "devices:manage", "settings:manage"] : ["pos:checkout"],
             tokenVersion: 1,
             isOwner,
             deviceId);
@@ -638,5 +651,30 @@ public class RealtimePushIntegrationTests : IAsyncLifetime
         var approvedEvt = await ReadNextSseEventAsync(readerA, cts.Token);
         approvedEvt.EventName.Should().Be(RealtimeEventTypes.Refresh);
         approvedEvt.Payload.Scopes.Should().Contain(RealtimeEventScopes.Approvals);
+    }
+
+    [Fact]
+    public async Task RawSqlSettingPatch_EmitsSettingsRefreshEventAfterCommit()
+    {
+        var tokenA = IssueToken(_tenantAId, _ownerAId, _branchA1Id, DeviceA);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var streamA = await OpenSseAsync(tokenA, DeviceA, ct: cts.Token);
+        using var readerA = new StreamReader(await streamA.Content.ReadAsStreamAsync(cts.Token));
+        await ReadNextSseEventAsync(readerA, cts.Token);
+
+        var patchReq = new HttpRequestMessage(HttpMethod.Patch, "/api/settings/shop_profile")
+        {
+            Content = JsonContent.Create(new { shopName = "Updated Kitchenware" })
+        };
+        patchReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenA);
+        patchReq.Headers.Add("X-Branch-Id", _branchA1Id.ToString());
+        patchReq.Headers.Add("X-Device-Id", DeviceA);
+        var patchRes = await _client.SendAsync(patchReq, cts.Token);
+        patchRes.StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var settingsEvt = await ReadNextSseEventAsync(readerA, cts.Token);
+        settingsEvt.EventName.Should().Be(RealtimeEventTypes.Refresh);
+        settingsEvt.Payload.Scopes.Should().Contain(RealtimeEventScopes.Settings);
     }
 }

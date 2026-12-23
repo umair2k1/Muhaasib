@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Muhaasib.Api.Middleware;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.Realtime;
 using Muhaasib.Application.Realtime.AuthorizeRealtimeSubscription;
 
@@ -23,15 +24,24 @@ public class RealtimeController : ControllerBase
     private readonly IMediator _mediator;
     private readonly IRealtimeEventStream _stream;
     private readonly IBusinessClock _clock;
+    private readonly IAccessScope _scope;
+    private readonly TokenVersionCacheCoordinator _tokenVersionCoordinator;
+    private readonly DeviceStatusCacheCoordinator _deviceStatusCoordinator;
 
     public RealtimeController(
         IMediator mediator,
         IRealtimeEventStream stream,
-        IBusinessClock clock)
+        IBusinessClock clock,
+        IAccessScope scope,
+        TokenVersionCacheCoordinator tokenVersionCoordinator,
+        DeviceStatusCacheCoordinator deviceStatusCoordinator)
     {
         _mediator = mediator;
         _stream = stream;
         _clock = clock;
+        _scope = scope;
+        _tokenVersionCoordinator = tokenVersionCoordinator;
+        _deviceStatusCoordinator = deviceStatusCoordinator;
     }
 
     [HttpGet("events")]
@@ -45,11 +55,40 @@ public class RealtimeController : ControllerBase
         [FromHeader(Name = "Last-Event-ID")] string? lastEventId,
         CancellationToken ct)
     {
+        var tokenExpiresAt = ParseTokenExpiryDeadline();
+        if (tokenExpiresAt.HasValue && tokenExpiresAt.Value <= _clock.UtcNow)
+        {
+            Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return;
+        }
+
+        // Capture invalidation epochs BEFORE live-DB auth so a revocation committing between
+        // authorization and hub registration cannot leave a stale subscription alive.
+        var preAuthUserEpoch = _scope.IsAuthenticated && _scope.UserId != Guid.Empty
+            ? _tokenVersionCoordinator.GetEpoch(_scope.UserId)
+            : (long?)null;
+        var preAuthDeviceId = _scope.DeviceId;
+        var preAuthDeviceEpoch = _scope.IsAuthenticated
+            && _scope.TenantId != Guid.Empty
+            && !string.IsNullOrWhiteSpace(preAuthDeviceId)
+            ? _deviceStatusCoordinator.GetEpoch(_scope.TenantId, preAuthDeviceId)
+            : (long?)null;
+
         // Authorize and check live token version / device approval BEFORE flushing SSE headers.
         var context = await _mediator.Send(new AuthorizeRealtimeSubscriptionQuery(branchId), ct);
 
-        using var expiryCts = CreateTokenExpiryCts(ct);
-        using var subscription = _stream.Subscribe(context, lastEventId, expiryCts.Token);
+        using var subscription = _stream.Subscribe(context, lastEventId, ct);
+
+        // Re-check invalidation epochs AFTER registering in the hub (post-subscribe revocations
+        // already find and cancel the entry via DisconnectUser/DisconnectDevice).
+        if ((preAuthUserEpoch.HasValue && _tokenVersionCoordinator.GetEpoch(context.UserId) != preAuthUserEpoch.Value)
+            || (preAuthDeviceEpoch.HasValue
+                && string.Equals(preAuthDeviceId, context.DeviceId, StringComparison.Ordinal)
+                && _deviceStatusCoordinator.GetEpoch(context.TenantId, context.DeviceId) != preAuthDeviceEpoch.Value))
+        {
+            Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return;
+        }
 
         Response.StatusCode = StatusCodes.Status200OK;
         Response.ContentType = "text/event-stream; charset=utf-8";
@@ -68,8 +107,22 @@ public class RealtimeController : ControllerBase
 
             while (!streamCt.IsCancellationRequested)
             {
+                var waitInterval = KeepaliveInterval;
+                if (tokenExpiresAt.HasValue)
+                {
+                    var remaining = tokenExpiresAt.Value - _clock.UtcNow;
+                    if (remaining <= TimeSpan.Zero)
+                    {
+                        break;
+                    }
+                    if (remaining < waitInterval)
+                    {
+                        waitInterval = remaining;
+                    }
+                }
+
                 using var keepaliveCts = CancellationTokenSource.CreateLinkedTokenSource(streamCt);
-                keepaliveCts.CancelAfter(KeepaliveInterval);
+                keepaliveCts.CancelAfter(waitInterval);
                 try
                 {
                     var hasData = await subscription.Reader.WaitToReadAsync(keepaliveCts.Token);
@@ -80,11 +133,19 @@ public class RealtimeController : ControllerBase
 
                     while (subscription.Reader.TryRead(out var nextEvent))
                     {
+                        if (tokenExpiresAt.HasValue && tokenExpiresAt.Value <= _clock.UtcNow)
+                        {
+                            return;
+                        }
                         await WriteEventAsync(nextEvent, streamCt);
                     }
                 }
                 catch (OperationCanceledException) when (!streamCt.IsCancellationRequested)
                 {
+                    if (tokenExpiresAt.HasValue && tokenExpiresAt.Value <= _clock.UtcNow)
+                    {
+                        break;
+                    }
                     await Response.WriteAsync(": keepalive\n\n", streamCt);
                     await Response.Body.FlushAsync(streamCt);
                 }
@@ -96,24 +157,14 @@ public class RealtimeController : ControllerBase
         }
     }
 
-    private CancellationTokenSource CreateTokenExpiryCts(CancellationToken requestCt)
+    private DateTimeOffset? ParseTokenExpiryDeadline()
     {
-        var linked = CancellationTokenSource.CreateLinkedTokenSource(requestCt);
         var expClaim = User.FindFirst("exp")?.Value;
         if (long.TryParse(expClaim, out var expSeconds))
         {
-            var remaining = DateTimeOffset.FromUnixTimeSeconds(expSeconds) - _clock.UtcNow;
-            if (remaining <= TimeSpan.Zero)
-            {
-                linked.Cancel();
-            }
-            else if (remaining < TimeSpan.FromDays(1))
-            {
-                linked.CancelAfter(remaining);
-            }
+            return DateTimeOffset.FromUnixTimeSeconds(expSeconds);
         }
-
-        return linked;
+        return null;
     }
 
     private async Task WriteEventAsync(RealtimeRefreshEvent evt, CancellationToken ct)

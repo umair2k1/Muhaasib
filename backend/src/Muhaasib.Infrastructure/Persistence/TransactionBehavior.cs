@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Behaviors;
+using Muhaasib.Application.Realtime;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Infrastructure.Observability;
 
@@ -20,13 +21,19 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
     private readonly DeviceStatusCacheCoordinator? _deviceStatusCoordinator;
     private readonly TransactionPostCommitContext? _postCommit;
     private readonly IOperationContext? _operationContext;
+    private readonly IRealtimeEventPublisher? _realtimePublisher;
+    private readonly IBusinessClock? _clock;
+    private readonly IClientRequestContext? _clientContext;
 
     public TransactionBehavior(IServiceProvider services, IAccessScope scope,
         ILogger<TransactionBehavior<TRequest, TResponse>> logger,
         TokenVersionCacheCoordinator? tokenVersionCoordinator = null,
         TransactionPostCommitContext? postCommit = null,
         DeviceStatusCacheCoordinator? deviceStatusCoordinator = null,
-        IOperationContext? operationContext = null)
+        IOperationContext? operationContext = null,
+        IRealtimeEventPublisher? realtimePublisher = null,
+        IBusinessClock? clock = null,
+        IClientRequestContext? clientContext = null)
     {
         _services = services;
         _scope = scope;
@@ -35,6 +42,9 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
         _postCommit = postCommit;
         _deviceStatusCoordinator = deviceStatusCoordinator;
         _operationContext = operationContext;
+        _realtimePublisher = realtimePublisher;
+        _clock = clock;
+        _clientContext = clientContext;
     }
 
     public async Task<TResponse> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken ct)
@@ -107,6 +117,7 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
             commitAttempted = true;
             await tx.CommitAsync(ct);
             _postCommit?.FlushAfterCommit();
+            FlushQueuedRealtimeRefreshes();
             return response;
         }
         catch
@@ -152,6 +163,38 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
                 _postCommit.DeviceStatusSnapshotEpoch = null;
             }
             if (writeTx != null) await writeTx.DisposeAsync();
+        }
+    }
+
+    private void FlushQueuedRealtimeRefreshes()
+    {
+        if (_postCommit is null || _realtimePublisher is null)
+        {
+            return;
+        }
+
+        var queued = _postCommit.ConsumeRealtimeRefreshes();
+        if (queued.Count == 0)
+        {
+            return;
+        }
+
+        var occurredAt = _clock?.UtcNow ?? TimeProvider.System.GetUtcNow();
+        var sourceDeviceId = _clientContext is not null
+            ? RequestAttribution.ResolveDeviceId(_scope, _clientContext)
+            : _scope.DeviceId;
+
+        foreach (var group in queued.GroupBy(x => (x.TenantId, x.BranchId)))
+        {
+            try
+            {
+                var scopes = group.Select(x => x.Scope).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+                _realtimePublisher.Publish(group.Key.TenantId, scopes, group.Key.BranchId, sourceDeviceId, occurredAt);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to publish post-commit realtime refresh for tenant {TenantId}.", group.Key.TenantId);
+            }
         }
     }
 }

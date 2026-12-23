@@ -8,8 +8,9 @@ namespace Muhaasib.Infrastructure.Realtime;
 
 /// <summary>
 /// Thread-safe, tenant-isolated in-memory SSE pub/sub broker for single-business deployments.
-/// Tracks monotonic per-tenant sequences and a bounded replay ring buffer for reconnect catch-up.
-/// Overflowing slow subscribers are flagged for an explicit resync event rather than blocking writers.
+/// Tracks per-hub generation + monotonic per-tenant sequences and a bounded replay ring buffer
+/// for reconnect catch-up. Fan-out occurs inside the tenant lock so sequence delivery order is
+/// strictly monotonic. Overflowing slow subscribers receive an explicit resync marker.
 /// </summary>
 public sealed class RealtimeEventHub : IRealtimeEventPublisher, IRealtimeEventStream
 {
@@ -19,17 +20,24 @@ public sealed class RealtimeEventHub : IRealtimeEventPublisher, IRealtimeEventSt
     private readonly int _bufferSize;
     private readonly int _subscriberCapacity;
     private readonly IBusinessClock _clock;
+    private readonly string _hubGeneration;
     private readonly ConcurrentDictionary<Guid, TenantChannelState> _tenants = new();
 
     public RealtimeEventHub(
         IBusinessClock clock,
         int bufferSize = DefaultBufferSize,
-        int subscriberCapacity = DefaultSubscriberCapacity)
+        int subscriberCapacity = DefaultSubscriberCapacity,
+        string? hubGeneration = null)
     {
         _clock = clock;
         _bufferSize = Math.Max(16, bufferSize);
         _subscriberCapacity = Math.Max(8, subscriberCapacity);
+        _hubGeneration = string.IsNullOrWhiteSpace(hubGeneration)
+            ? Guid.NewGuid().ToString("N")[..8]
+            : hubGeneration.Trim();
     }
+
+    public string HubGeneration => _hubGeneration;
 
     public RealtimeSubscriptionHandle Subscribe(
         RealtimeSubscriptionContext context,
@@ -58,8 +66,13 @@ public sealed class RealtimeEventHub : IRealtimeEventPublisher, IRealtimeEventSt
             tenantState.Subscribers[subscriberId] = entry;
         }
 
+        // Do not checkpoint past buffered replay events until they are actually flushed to the wire.
+        var initialCursor = missed.Count > 0
+            ? lastEventId!.Trim()
+            : FormatEventId(currentSeq);
+
         var initialEvent = new RealtimeRefreshEvent(
-            EventId: currentSeq.ToString(CultureInfo.InvariantCulture),
+            EventId: initialCursor,
             Type: RealtimeEventTypes.Connected,
             Scopes: resyncRequired ? [RealtimeEventScopes.All] : [],
             BranchId: context.FilterBranchId,
@@ -100,14 +113,14 @@ public sealed class RealtimeEventHub : IRealtimeEventPublisher, IRealtimeEventSt
         }
 
         var tenantState = _tenants.GetOrAdd(tenantId, _ => new TenantChannelState());
-        List<SubscriberEntry> targets;
-        RealtimeRefreshEvent refreshEvent;
 
+        // Deliver inside SyncRoot so subscribers observe strictly monotonic sequence ordering.
+        // EnqueueForSubscriber only takes per-subscriber WriteLock and uses non-blocking TryWrite/TryRead.
         lock (tenantState.SyncRoot)
         {
             var seq = ++tenantState.Sequence;
-            refreshEvent = new RealtimeRefreshEvent(
-                EventId: seq.ToString(CultureInfo.InvariantCulture),
+            var refreshEvent = new RealtimeRefreshEvent(
+                EventId: FormatEventId(seq),
                 Type: RealtimeEventTypes.Refresh,
                 Scopes: normalizedScopes,
                 BranchId: branchId,
@@ -121,14 +134,13 @@ public sealed class RealtimeEventHub : IRealtimeEventPublisher, IRealtimeEventSt
                 tenantState.Buffer.Dequeue();
             }
 
-            targets = tenantState.Subscribers.Values
-                .Where(sub => CanReceive(sub.Context, branchId))
-                .ToList();
-        }
-
-        foreach (var target in targets)
-        {
-            EnqueueForSubscriber(target, refreshEvent);
+            foreach (var target in tenantState.Subscribers.Values)
+            {
+                if (CanReceive(target.Context, branchId))
+                {
+                    EnqueueForSubscriber(target, refreshEvent);
+                }
+            }
         }
     }
 
@@ -189,6 +201,33 @@ public sealed class RealtimeEventHub : IRealtimeEventPublisher, IRealtimeEventSt
         {
             CancelEntry(entry);
         }
+    }
+
+    private string FormatEventId(long sequence)
+        => $"{_hubGeneration}:{sequence.ToString(CultureInfo.InvariantCulture)}";
+
+    private bool TryParseEventId(string? raw, out long sequence)
+    {
+        sequence = 0;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var trimmed = raw.Trim();
+        var sep = trimmed.IndexOf(':');
+        if (sep <= 0 || sep >= trimmed.Length - 1)
+        {
+            return false;
+        }
+
+        var generation = trimmed[..sep];
+        if (!string.Equals(generation, _hubGeneration, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return long.TryParse(trimmed[(sep + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out sequence);
     }
 
     private void EnqueueForSubscriber(SubscriberEntry target, RealtimeRefreshEvent refreshEvent)
@@ -260,26 +299,20 @@ public sealed class RealtimeEventHub : IRealtimeEventPublisher, IRealtimeEventSt
         }
     }
 
-    private static bool ResolveMissedEventsLocked(
+    private bool ResolveMissedEventsLocked(
         TenantChannelState state,
         SubscriberEntry entry,
         string? lastEventId,
         long currentSeq,
         List<RealtimeRefreshEvent> missed)
     {
-        if (string.IsNullOrWhiteSpace(lastEventId))
-        {
-            return true;
-        }
-
-        if (!long.TryParse(lastEventId.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var lastSeq))
+        if (!TryParseEventId(lastEventId, out var lastSeq))
         {
             return true;
         }
 
         if (lastSeq > currentSeq)
         {
-            // Server restart or sequence reset — client must re-fetch authoritative state.
             return true;
         }
 

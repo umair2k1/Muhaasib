@@ -148,7 +148,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             MuhaasibTheme {
-                MuhaasibRoot()
+                MuhaasibRoot(
+                    realtimeRefreshSignals = if (::realtimeSyncCoordinator.isInitialized) {
+                        realtimeSyncCoordinator.refreshSignals
+                    } else {
+                        null
+                    },
+                )
             }
         }
     }
@@ -174,6 +180,7 @@ internal fun MuhaasibRoot(
     sessionViewModel: SessionViewModel = hiltViewModel(),
     sessionStoreHolder: SessionScopedViewModelStoreHolder = viewModel(),
     bindings: RootScreenBindings = remember { RootScreenBindings() },
+    realtimeRefreshSignals: kotlinx.coroutines.flow.SharedFlow<Set<String>>? = null,
 ) {
     val shellState by sessionViewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -535,6 +542,18 @@ internal fun MuhaasibRoot(
                     val settingsState by vm.uiState.collectAsStateWithLifecycle()
                     LaunchedEffect(vm) {
                         vm.messages.collect { snackbarHostState.showSnackbar(it) }
+                    }
+                    LaunchedEffect(vm, realtimeRefreshSignals, session.isOwner) {
+                        if (session.isOwner && realtimeRefreshSignals != null) {
+                            realtimeRefreshSignals.collect { scopes ->
+                                if ("all" in scopes || "settings" in scopes || "branches" in scopes) {
+                                    vm.loadOwnerSettingsIfOwner()
+                                }
+                                if ("all" in scopes || "devices" in scopes) {
+                                    vm.loadDevicesIfOwner()
+                                }
+                            }
+                        }
                     }
                     SettingsAndDevicesScreen(
                         state = settingsState,

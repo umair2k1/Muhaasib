@@ -277,48 +277,72 @@ class RealtimePushRefreshTests {
     }
 
     @Test
-    fun realtimeClient_fallsBackToPolling_on404AndClearsCursorOnGenerationChange() = runBlocking {
-        val gen = seedSession()
-        server.enqueue(MockResponse().setResponseCode(404).setBody("Not Found"))
+    fun realtimeClient_fallsBackToPolling_on404AndResetsCursorOnGenerationChange() = runBlocking {
+        val gen1 = seedSession()
+        val requestCount = AtomicInteger(0)
+        val receivedLastEventIds = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                receivedLastEventIds.add(request.getHeader("Last-Event-ID").orEmpty())
+                return when (requestCount.incrementAndGet()) {
+                    1 -> MockResponse()
+                        .setResponseCode(200)
+                        .setHeader("Content-Type", "text/event-stream; charset=utf-8")
+                        .setBody("id: hub1:5\nevent: connected\ndata: {\"eventId\":\"hub1:5\",\"type\":\"connected\",\"scopes\":[],\"resyncRequired\":false}\n\n")
+                    else -> MockResponse().setResponseCode(404).setBody("Not Found")
+                }
+            }
+        }
 
         val client = RealtimeRefreshClient(apiProvider)
-        val loopJob = launch { client.runSubscriptionLoop(gen) }
-
+        val loop1 = launch { client.runSubscriptionLoop(gen1) }
         withTimeout(3_000L) {
             client.connectionState.first { it == RealtimeConnectionState.POLLING_FALLBACK }
         }
+        assertEquals("hub1:5", client.currentCursorForTest())
         assertEquals(RealtimeConnectionState.POLLING_FALLBACK, client.connectionState.value)
 
-        // Changing generation stops the old loop cleanly.
-        sessionVault.clearSession()
-        client.cancelActiveCall()
-        loopJob.cancel()
+        // Start a brand-new session generation; cursor must reset so the next request has no Last-Event-ID.
+        loop1.cancel()
+        val gen2 = seedSession()
+        val loop2 = launch { client.runSubscriptionLoop(gen2) }
+        withTimeout(3_000L) {
+            while (requestCount.get() < 3) {
+                kotlinx.coroutines.delay(25L)
+            }
+        }
+        loop2.cancel()
         withTimeout(3_000L) {
             client.connectionState.first { it == RealtimeConnectionState.DISCONNECTED }
         }
-        assertEquals(RealtimeConnectionState.DISCONNECTED, client.connectionState.value)
+        assertEquals("", receivedLastEventIds.last())
+        assertNull(client.currentCursorForTest())
     }
 
     @Test
-    fun realtimeCoordinator_refetchesAuthoritativeDataOnConnectAndRefresh_invariant22() = runTest {
+    fun realtimeCoordinator_connectedEventTriggersAuthoritativeRefetch_andCatalogRefreshesInventory() = runBlocking {
         seedSession(branchId = "branch-1")
         val branchesCalls = AtomicInteger(0)
         val productsCalls = AtomicInteger(0)
         val inventoryCalls = AtomicInteger(0)
         val customersCalls = AtomicInteger(0)
         val salesCalls = AtomicInteger(0)
+        val sseDelivered = java.util.concurrent.atomic.AtomicBoolean(false)
 
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.requestUrl?.encodedPath.orEmpty()
                 return when {
-                    path == "/api/realtime/events" -> MockResponse()
-                        .setResponseCode(200)
-                        .setHeader("Content-Type", "text/event-stream; charset=utf-8")
-                        .setBody(
-                            "id: 1\nevent: connected\ndata: {\"eventId\":\"1\",\"type\":\"connected\",\"scopes\":[],\"resyncRequired\":false}\n\n" +
-                                "id: 2\nevent: refresh\ndata: {\"eventId\":\"2\",\"type\":\"refresh\",\"scopes\":[\"sales\"],\"branchId\":\"branch-1\"}\n\n",
-                        )
+                    path == "/api/realtime/events" -> {
+                        if (sseDelivered.compareAndSet(false, true)) {
+                            MockResponse()
+                                .setResponseCode(200)
+                                .setHeader("Content-Type", "text/event-stream; charset=utf-8")
+                                .setBody("id: hub1:1\nevent: connected\ndata: {\"eventId\":\"hub1:1\",\"type\":\"connected\",\"scopes\":[],\"resyncRequired\":false}\n\n")
+                        } else {
+                            MockResponse().setResponseCode(404).setBody("Not Found")
+                        }
+                    }
                     path == "/api/branches" -> {
                         branchesCalls.incrementAndGet()
                         MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json")
@@ -350,28 +374,106 @@ class RealtimePushRefreshTests {
         }
 
         val coordinator = createCoordinator().apply {
-            debounceWindowMs = 10L
+            debounceWindowMs = 20L
+        }
+        val scope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default,
+        )
+        try {
+            coordinator.startWithScope(scope)
+            withTimeout(5_000L) {
+                while (salesCalls.get() < 1) {
+                    kotlinx.coroutines.delay(25L)
+                }
+            }
+            assertEquals(1, branchesCalls.get())
+            assertEquals(1, productsCalls.get())
+            assertEquals(1, inventoryCalls.get())
+            assertEquals(1, customersCalls.get())
+            assertEquals(1, salesCalls.get())
+
+            // A catalog hint must refresh BOTH products and the active branch inventory projection (POS prices).
+            val failedCatalog = coordinator.executeAuthoritativeRefresh(setOf("catalog"))
+            assertTrue(failedCatalog.isEmpty())
+            assertEquals(1, branchesCalls.get())
+            assertEquals(2, productsCalls.get())
+            assertEquals(2, inventoryCalls.get())
+            assertEquals(1, customersCalls.get())
+            assertEquals(1, salesCalls.get())
+
+            // Background cleanup must stop an active CONNECTING / CONNECTED / POLLING_FALLBACK stream.
+            withTimeout(3_000L) {
+                coordinator.connectionState.first { it != RealtimeConnectionState.DISCONNECTED }
+            }
+            coordinator.onAppBackground()
+            withTimeout(3_000L) {
+                coordinator.connectionState.first { it == RealtimeConnectionState.DISCONNECTED }
+            }
+            assertEquals(RealtimeConnectionState.DISCONNECTED, coordinator.connectionState.value)
+        } finally {
+            coordinator.onAppBackground()
+            scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        }
+    }
+
+    @Test
+    fun realtimeCoordinator_retriesOnlyFailedScopesWithBackoff() = runBlocking {
+        seedSession(branchId = "branch-1")
+        val inventoryCalls = AtomicInteger(0)
+        val customersCalls = AtomicInteger(0)
+        val salesCalls = AtomicInteger(0)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when (request.requestUrl?.encodedPath.orEmpty()) {
+                    "/api/realtime/events" -> MockResponse().setResponseCode(404)
+                    "/api/inventory" -> {
+                        if (inventoryCalls.incrementAndGet() == 1) {
+                            MockResponse().setResponseCode(503).setBody("{\"code\":\"unavailable\"}")
+                        } else {
+                            MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json")
+                                .setBody("{\"items\":[],\"totalCount\":0,\"page\":1,\"pageSize\":100}")
+                        }
+                    }
+                    "/api/customers" -> {
+                        customersCalls.incrementAndGet()
+                        MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json")
+                            .setBody("{\"items\":[],\"totalCount\":0,\"page\":1,\"pageSize\":100}")
+                    }
+                    "/api/sales" -> {
+                        salesCalls.incrementAndGet()
+                        MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json")
+                            .setBody("{\"items\":[],\"totalCount\":0,\"page\":1,\"pageSize\":100}")
+                    }
+                    else -> MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json")
+                        .setBody("{\"items\":[],\"totalCount\":0,\"page\":1,\"pageSize\":100}")
+                }
+            }
         }
 
-        // Execute authoritative refresh directly for a "connected" (all) signal and a "sales" refresh signal.
-        coordinator.executeAuthoritativeRefresh(setOf(RealtimeSyncCoordinator.SCOPE_ALL))
-        assertEquals(1, branchesCalls.get())
-        assertEquals(1, productsCalls.get())
-        assertEquals(1, inventoryCalls.get())
-        assertEquals(1, customersCalls.get())
-        assertEquals(1, salesCalls.get())
-
-        // A sales refresh must re-fetch inventory, customers, and sales — NOT branches or full catalog.
-        coordinator.executeAuthoritativeRefresh(setOf("sales"))
-        assertEquals(1, branchesCalls.get())
-        assertEquals(1, productsCalls.get())
-        assertEquals(2, inventoryCalls.get())
-        assertEquals(2, customersCalls.get())
-        assertEquals(2, salesCalls.get())
-
-        // Backgrounding stops active stream cleanly.
-        coordinator.onAppBackground()
-        assertEquals(RealtimeConnectionState.DISCONNECTED, coordinator.connectionState.value)
+        val coordinator = createCoordinator().apply {
+            debounceWindowMs = 20L
+            retryBaseBackoffMs = 40L
+        }
+        val scope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default,
+        )
+        try {
+            coordinator.startWithScope(scope)
+            coordinator.enqueueRefresh(setOf("sales"))
+            withTimeout(5_000L) {
+                while (inventoryCalls.get() < 2) {
+                    kotlinx.coroutines.delay(25L)
+                }
+            }
+            kotlinx.coroutines.delay(150L)
+            assertEquals("Only failed inventory scope should retry", 2, inventoryCalls.get())
+            assertEquals("Succeeded customers scope must not repeat", 1, customersCalls.get())
+            assertEquals("Succeeded sales scope must not repeat", 1, salesCalls.get())
+        } finally {
+            coordinator.onAppBackground()
+            scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        }
     }
 
     @Test

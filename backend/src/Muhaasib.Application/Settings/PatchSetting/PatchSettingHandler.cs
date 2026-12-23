@@ -1,8 +1,10 @@
 using MediatR;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.Customers;
 using Muhaasib.Application.Identity;
 using Muhaasib.Application.Platform;
+using Muhaasib.Application.Realtime;
 using Muhaasib.Application.Savings;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Savings;
@@ -14,12 +16,18 @@ public class PatchSettingHandler : IRequestHandler<PatchSettingCommand, Unit>
     private readonly IAppDbContext _db;
     private readonly IAccessScope _scope;
     private readonly IAuditWriter _audit;
+    private readonly TransactionPostCommitContext? _postCommit;
 
-    public PatchSettingHandler(IAppDbContext db, IAccessScope scope, IAuditWriter audit)
+    public PatchSettingHandler(
+        IAppDbContext db,
+        IAccessScope scope,
+        IAuditWriter audit,
+        TransactionPostCommitContext? postCommit = null)
     {
         _db = db;
         _scope = scope;
         _audit = audit;
+        _postCommit = postCommit;
     }
 
     public async Task<Unit> Handle(PatchSettingCommand request, CancellationToken ct)
@@ -82,6 +90,8 @@ public class PatchSettingHandler : IRequestHandler<PatchSettingCommand, Unit>
                 new object[] { _scope.TenantId, request.BranchId.Value, key, valueJson },
                 ct);
         }
+
+        _postCommit?.EnqueueRealtimeRefresh(_scope.TenantId, RealtimeEventScopes.Settings, request.BranchId);
 
         if (normalizedCreditLimitMode is not null)
         {

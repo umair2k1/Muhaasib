@@ -1,5 +1,6 @@
 package com.muhaasib.app.data.realtime
 
+import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.core.network.NetworkMonitor
 import com.muhaasib.app.core.network.RealtimeConnectionState
 import com.muhaasib.app.core.network.RealtimeRefreshClient
@@ -30,12 +31,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.min
 
 /**
  * Lifecycle-aware coordinator connecting authenticated foreground devices to the server SSE
  * refresh stream, integrating with §17.4 foreground sync on connectivity return, enforcing
- * authoritative re-fetch on reconnect (invariant 22), and falling back to periodic polling
- * when push is unavailable.
+ * authoritative re-fetch on reconnect (invariant 22), retrying only failed scopes with backoff,
+ * and falling back to periodic polling when push is unavailable.
  */
 @Singleton
 class RealtimeSyncCoordinator @Inject constructor(
@@ -61,6 +63,7 @@ class RealtimeSyncCoordinator @Inject constructor(
     private var debounceJob: Job? = null
     private var activeGeneration: Long = -1L
     private var wasOnline: Boolean = false
+    private var failedRetryAttempt: Int = 0
 
     private val _refreshSignals = MutableSharedFlow<Set<String>>(extraBufferCapacity = 16)
     val refreshSignals: SharedFlow<Set<String>> = _refreshSignals.asSharedFlow()
@@ -69,6 +72,7 @@ class RealtimeSyncCoordinator @Inject constructor(
 
     internal var debounceWindowMs: Long = DEFAULT_DEBOUNCE_MS
     internal var pollIntervalMs: Long = DEFAULT_POLL_INTERVAL_MS
+    internal var retryBaseBackoffMs: Long = DEFAULT_RETRY_BASE_MS
 
     fun onAppForeground() {
         isForeground.value = true
@@ -126,6 +130,7 @@ class RealtimeSyncCoordinator @Inject constructor(
 
                     if (!key.signedIn) {
                         activeGeneration = -1L
+                        failedRetryAttempt = 0
                         realtimeClient.clearCursor()
                         stopStreamingJobs()
                         return@collect
@@ -139,6 +144,7 @@ class RealtimeSyncCoordinator @Inject constructor(
                     if (activeGeneration != key.generation) {
                         val hadPreviousSession = activeGeneration != -1L
                         activeGeneration = key.generation
+                        failedRetryAttempt = 0
                         realtimeClient.clearCursor()
                         stopStreamingJobs(clearPendingRefresh = hadPreviousSession)
                     }
@@ -193,6 +199,7 @@ class RealtimeSyncCoordinator @Inject constructor(
         if (clearPendingRefresh) {
             synchronized(pendingLock) {
                 pendingScopes.clear()
+                failedRetryAttempt = 0
                 debounceJob?.cancel()
                 debounceJob = null
             }
@@ -204,16 +211,17 @@ class RealtimeSyncCoordinator @Inject constructor(
         realtimeClient.cancelActiveCall()
     }
 
-    internal fun enqueueRefresh(scopes: Set<String>) {
+    internal fun enqueueRefresh(scopes: Set<String>, delayMs: Long = debounceWindowMs) {
         if (scopes.isEmpty()) return
         val scope = coordinatorScope ?: return
         synchronized(pendingLock) {
             pendingScopes.addAll(scopes)
             if (debounceJob?.isActive == true) return
             debounceJob = scope.launch {
+                var nextDelay = delayMs
                 try {
                     while (isActive) {
-                        delay(debounceWindowMs)
+                        delay(nextDelay)
                         val batch = synchronized(pendingLock) {
                             if (pendingScopes.isEmpty()) {
                                 debounceJob = null
@@ -223,11 +231,21 @@ class RealtimeSyncCoordinator @Inject constructor(
                             pendingScopes.clear()
                             copy
                         }
-                        executeAuthoritativeRefresh(batch)
+                        val failedScopes = executeAuthoritativeRefresh(batch)
                         synchronized(pendingLock) {
-                            if (pendingScopes.isEmpty()) {
-                                debounceJob = null
-                                return@launch
+                            if (failedScopes.isNotEmpty() && isForeground.value && networkMonitor.isOnline.value) {
+                                pendingScopes.addAll(failedScopes)
+                                failedRetryAttempt += 1
+                                nextDelay = computeRetryDelayMs(failedRetryAttempt)
+                            } else {
+                                if (failedScopes.isEmpty()) {
+                                    failedRetryAttempt = 0
+                                }
+                                if (pendingScopes.isEmpty()) {
+                                    debounceJob = null
+                                    return@launch
+                                }
+                                nextDelay = debounceWindowMs
                             }
                         }
                     }
@@ -240,49 +258,75 @@ class RealtimeSyncCoordinator @Inject constructor(
         }
     }
 
-    internal suspend fun executeAuthoritativeRefresh(scopes: Set<String>) {
-        refreshMutex.withLock {
+    /**
+     * Refreshes the requested authoritative scopes and returns only those that failed
+     * so callers can retry failed scopes with backoff without repeating successful fetches.
+     */
+    internal suspend fun executeAuthoritativeRefresh(scopes: Set<String>): Set<String> {
+        return refreshMutex.withLock {
             val (expectedGen, session) = authRepository.sessionSnapshotWithGeneration()
-            if (session == null || !networkMonitor.isOnline.value) return
+            if (session == null || !networkMonitor.isOnline.value) return@withLock emptySet()
 
             val refreshAll = SCOPE_ALL in scopes
             val shouldBranches = refreshAll || "branches" in scopes || "settings" in scopes || "devices" in scopes
             val shouldCatalog = refreshAll || "catalog" in scopes
-            val shouldInventory = refreshAll || "inventory" in scopes || "sales" in scopes || "sync" in scopes
+            // Product price/name/tax updates emit "catalog" without touching BranchInventory;
+            // POS reads InventoryCache, so refresh branch inventory projection on catalog hints too.
+            val shouldInventory = refreshAll || "catalog" in scopes || "inventory" in scopes || "sales" in scopes || "sync" in scopes
             val shouldCustomers = refreshAll || "customers" in scopes || "sales" in scopes || "sync" in scopes
             val shouldSales = refreshAll || "sales" in scopes || "sync" in scopes
+            val shouldNotifyUi = refreshAll || "settings" in scopes || "devices" in scopes || "branches" in scopes
+
+            val failedScopes = mutableSetOf<String>()
 
             if (shouldBranches) {
-                authRepository.syncBranches()
+                if (authRepository.syncBranches() is AppResult.Failure) {
+                    failedScopes.add("branches")
+                }
             }
             val (postBranchGen, postBranchSession) = authRepository.sessionSnapshotWithGeneration()
-            if (postBranchGen != expectedGen) return
+            if (postBranchGen != expectedGen) return@withLock emptySet()
             // Re-read activeBranchId after branch reconciliation so deactivated/reassigned branches aren't queried.
             val activeBranchId = postBranchSession?.activeBranchId
 
             if (shouldCatalog) {
-                catalogueRepository.syncProducts()
+                if (catalogueRepository.syncProducts() is AppResult.Failure) {
+                    failedScopes.add("catalog")
+                }
             }
-            if (authRepository.sessionSnapshotWithGeneration().first != expectedGen) return
+            if (authRepository.sessionSnapshotWithGeneration().first != expectedGen) return@withLock emptySet()
 
             if (shouldInventory && !activeBranchId.isNullOrBlank()) {
-                catalogueRepository.syncBranchInventory(activeBranchId)
+                if (catalogueRepository.syncBranchInventory(activeBranchId) is AppResult.Failure) {
+                    failedScopes.add("inventory")
+                }
             }
-            if (authRepository.sessionSnapshotWithGeneration().first != expectedGen) return
+            if (authRepository.sessionSnapshotWithGeneration().first != expectedGen) return@withLock emptySet()
 
             if (shouldCustomers) {
-                customerRepository.syncCustomers()
+                if (customerRepository.syncCustomers() is AppResult.Failure) {
+                    failedScopes.add("customers")
+                }
             }
-            if (authRepository.sessionSnapshotWithGeneration().first != expectedGen) return
+            if (authRepository.sessionSnapshotWithGeneration().first != expectedGen) return@withLock emptySet()
 
             if (shouldSales && !activeBranchId.isNullOrBlank()) {
-                posAndSalesRepository.syncSalesForBranch(activeBranchId)
+                if (posAndSalesRepository.syncSalesForBranch(activeBranchId) is AppResult.Failure) {
+                    failedScopes.add("sales")
+                }
             }
 
-            if (authRepository.sessionSnapshotWithGeneration().first == expectedGen) {
+            if (authRepository.sessionSnapshotWithGeneration().first == expectedGen && shouldNotifyUi) {
                 _refreshSignals.tryEmit(scopes)
             }
+
+            failedScopes
         }
+    }
+
+    private fun computeRetryDelayMs(attempt: Int): Long {
+        val exp = min(attempt.coerceAtLeast(1) - 1, 5)
+        return min(MAX_RETRY_BACKOFF_MS, retryBaseBackoffMs * (1L shl exp))
     }
 
     private data class ActiveKey(
@@ -295,6 +339,8 @@ class RealtimeSyncCoordinator @Inject constructor(
     companion object {
         const val SCOPE_ALL = "all"
         const val DEFAULT_DEBOUNCE_MS = 250L
+        const val DEFAULT_RETRY_BASE_MS = 1_000L
+        const val MAX_RETRY_BACKOFF_MS = 30_000L
         const val DEFAULT_POLL_INTERVAL_MS = 60_000L
     }
 }
