@@ -14,7 +14,7 @@ When updating `#N`'s issue body or posting implementation notes via `--notes`, i
 
 - Verified branch & commit SHA
 - UTC timestamp
-- Pass/fail table of all executed checks (`Guardrails`, `Migration Immutability`, `Layering`, `Release Build`, `Domain Tests`, `Integration Tests (PostgreSQL + RLS)`, `Concurrency Tests`, `Tooling Tests`, `OpenAPI Spec Drift Check`, `Android Gradle` as applicable; `Frontend Build`, `Vitest`, `Playwright E2E`, and `OpenAPI TypeScript Client Drift Check` only when `--with-frontend` is passed in Phase 7)
+- Pass/fail table of all executed checks (`Guardrails`, `Migration Immutability`, `Layering`, `Release Build`, `Domain Tests`, `Integration Tests (PostgreSQL + RLS)`, `Concurrency Tests`, `Tooling Tests`, `OpenAPI Spec Drift Check`, `Android Gradle` as applicable; `Frontend Build`, `Vitest`, `Playwright E2E`, and `OpenAPI TypeScript Client Drift Check` only when `--with-frontend` is passed for post-pilot web work)
 - Exact observed test counts (never estimated or skipped)
 
 ## 3. Conflict / Logic-Gap Escalation Format (`muhaasib_dev.py block`)

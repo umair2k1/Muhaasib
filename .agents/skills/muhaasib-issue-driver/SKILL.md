@@ -28,7 +28,7 @@ Follow this 7-stage loop strictly for every GitHub issue (`#2`–`#42`). Never s
 ## Stage 2 — Mandatory Conflict & Logic-Gap Gate (Before Coding)
 
 Check for ANY of the following before writing production code:
-- Contradiction between issue `#N`, `requirements.md`, `AGENTS.md`, `CODING_STANDARDS.md`, or existing code. *(Note: per `requirements.md` §1 & §25, `frontend/` Angular work is deferred to Phase 7; if a Phase 1–6 issue body mentions Angular/web UI, treat web UI as deferred to Phase 7 and implement backend + Android scope only unless the user explicitly asks otherwise.)*
+- Contradiction between issue `#N`, `requirements.md`, `AGENTS.md`, `CODING_STANDARDS.md`, or existing code. *(Note: per `requirements.md` §1 & §25, `frontend/` Angular work is deferred to **post-pilot**, and Android parity Waves 0–D `#82`–`#94` are **Phase 7**; if an active issue body mentions Angular/web UI, treat web UI as post-pilot and implement backend + Android scope only unless the user explicitly asks otherwise.)*
 - Ambiguous accounting, GST/tax rounding, credit/savings/wasooli treatment, or offline sync conflict rule (never guess business rules).
 - Open human decisions (`O-01`, `O-02` in `docs/prompts/_shared/DECISIONS.md`) or unrecorded breaking schema/API trade-offs.
 - Missing prerequisite discovered in the codebase that is not yet captured in GitHub issues.
@@ -51,16 +51,16 @@ If ANY gap or conflict is found:
 
 ## Stage 4 — Implement & Keep Issue Docs Current
 
-1. Implement vertical slices cleanly (`Domain` -> `Application` -> `Infrastructure` -> `Api` -> OpenAPI spec export via `./backend/src/Muhaasib.Api/generate-client.sh` -> `android/` when applicable). **Do not** implement Angular UI features, edit `frontend/`, run Vitest/Playwright, or regenerate `generated-client.ts` during Phases 1–6 (`frontend/` is dormant until Phase 7).
-2. Add comprehensive unit tests (`Domain.Tests`) and real PostgreSQL integration/concurrency tests (`IntegrationTests`, `ConcurrencyTests`), plus Android tests where touched (skip `frontend/` Vitest/Playwright until Phase 7).
+1. Implement vertical slices cleanly (`Domain` -> `Application` -> `Infrastructure` -> `Api` -> OpenAPI spec export via `./backend/src/Muhaasib.Api/generate-client.sh` -> `android/` when applicable). **Do not** implement Angular UI features, edit `frontend/`, run Vitest/Playwright, or regenerate `generated-client.ts` on active issues (`frontend/` is deferred to **post-pilot**).
+2. Add comprehensive unit tests (`Domain.Tests`) and real PostgreSQL integration/concurrency tests (`IntegrationTests`, `ConcurrencyTests`), plus Android tests where touched (skip `frontend/` Vitest/Playwright until post-pilot).
 3. If implementation uncovers new sub-gaps, split scope, or changes acceptance criteria, update `#N` (and `#1` / file linked follow-up issues + update `tools/issue_graph.json`) right away.
 4. **Local inner-loop environment (matching `muhaasib_dev.py`):**
    - Prepend .NET SDK & tools: `export PATH="$HOME/.dotnet:$HOME/.dotnet/tools:$PATH"`
    - EF Core migrations require explicit context: `--context Muhaasib.Infrastructure.Persistence.MuhaasibDbContext`
    - Filtered PostgreSQL integration tests on rootless Podman require: `DOCKER_HOST="unix:///run/user/$(id -u)/podman/podman.sock" TESTCONTAINERS_RYUK_DISABLED=true dotnet test ...`
-   - *(Phase 7 / `--with-frontend` only)* Direct Vitest runs on Node >= 25 require: `NODE_OPTIONS="--no-experimental-webstorage" npm test --prefix frontend -- --watch=false`
+   - *(Post-pilot / `--with-frontend` only)* Direct Vitest runs on Node >= 25 require: `NODE_OPTIONS="--no-experimental-webstorage" npm test --prefix frontend -- --watch=false`
    - Recursive code searches must exclude build/dependency folders: `grep -rn --exclude-dir=bin --exclude-dir=obj --exclude-dir=node_modules ...`
-   - When API contracts change, run `./backend/src/Muhaasib.Api/generate-client.sh` and commit the updated `frontend/src/app/core/api/openapi.json` **before** running `verify <N>` (pass `--with-frontend` only in Phase 7 to regenerate `generated-client.ts`).
+   - When API contracts change, run `./backend/src/Muhaasib.Api/generate-client.sh` and commit the updated `frontend/src/app/core/api/openapi.json` **before** running `verify <N>` (pass `--with-frontend` only for post-pilot web work to regenerate `generated-client.ts`).
 
 ## Stage 5 — Mandatory Diff Self-Review
 
@@ -69,8 +69,8 @@ If ANY gap or conflict is found:
   - No `float`/`double` for money, no `DateTime.Now`/`UtcNow`, no mutating/deleting posted ledger rows, no negative stock, no secrets in logs, no edits to existing applied EF migrations.
 - Before running the full verification suite, run fast pre-flight checks (~60s total) so trivial failures never burn a full ~7.5m run:
   1. `python3 -c 'import tools.muhaasib_dev as m; r = m.scan_forbidden_patterns(); assert r.passed, r.output_excerpt'`
-  2. Export OpenAPI spec (`./backend/src/Muhaasib.Api/generate-client.sh`) if any controller, endpoint, or DTO changed (do not regenerate `generated-client.ts` during Phases 1–6).
-  3. Targeted domain/integration (or Android) specs covering the modified slice (skip `frontend/` Vitest/Playwright until Phase 7).
+  2. Export OpenAPI spec (`./backend/src/Muhaasib.Api/generate-client.sh`) if any controller, endpoint, or DTO changed (do not regenerate `generated-client.ts` until post-pilot).
+  3. Targeted domain/integration (or Android) specs covering the modified slice (skip `frontend/` Vitest/Playwright until post-pilot).
 - Fix all self-review findings before running verification.
 
 ## Stage 6 — Verify & Publish Proof

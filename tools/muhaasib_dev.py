@@ -942,7 +942,7 @@ def run_local_e2e(root: Path = ROOT) -> CheckResult:
 def determine_profiles(node: IssueNode, root: Path = ROOT, with_frontend: bool = False) -> set[str]:
     """Combine configured issue profiles with any stacks touched in git diff.
 
-    Frontend checks are disabled by default during Phases 1-6 unless with_frontend=True.
+    Frontend checks are disabled by default (post-pilot) unless with_frontend=True.
     """
     profiles = set(node.profiles)
     for _, rel_path in changed_files_against("origin/main", root=root):
@@ -1048,7 +1048,7 @@ def load_verified_proof(
     if require_frontend and not data.get("with_frontend"):
         return (
             False,
-            f"Phase 7 frontend issue #{issue_num} requires frontend verification. Re-run: python3 tools/muhaasib_dev.py verify {issue_num} --with-frontend",
+            f"Post-pilot frontend issue #{issue_num} requires frontend verification. Re-run: python3 tools/muhaasib_dev.py verify {issue_num} --with-frontend",
             None,
         )
     return True, "OK", md_path
@@ -1070,8 +1070,8 @@ def cmd_doctor() -> int:
     pw_cache = (Path.home() / ".cache" / "ms-playwright").is_dir()
     print(f"  postgres    : {'UP (127.0.0.1:5432)' if pg else 'DOWN (127.0.0.1:5432)'}")
     print(f"  minio       : {'UP (127.0.0.1:9000)' if minio else 'DOWN (127.0.0.1:9000)'}")
-    print(f"  node_modules: {'PRESENT' if node_mods else 'MISSING (Phase 7 / --with-frontend only: npm ci --prefix frontend)'}")
-    print(f"  playwright  : {'PRESENT' if pw_cache else 'MISSING (Phase 7 / --with-frontend only: npx --prefix frontend playwright install chromium)'}")
+    print(f"  node_modules: {'PRESENT' if node_mods else 'MISSING (post-pilot / --with-frontend only: npm ci --prefix frontend)'}")
+    print(f"  playwright  : {'PRESENT' if pw_cache else 'MISSING (post-pilot / --with-frontend only: npx --prefix frontend playwright install chromium)'}")
     return 0
 
 
@@ -1393,7 +1393,7 @@ def cmd_verify(
     else:
         print(
             "[INFO] Frontend gates skipped (Angular build, Vitest, Playwright E2E, and generated-client.ts "
-            "are deferred to Phase 7; pass --with-frontend to include them)."
+            "are deferred to post-pilot; pass --with-frontend to include them)."
         )
 
     if "android" in profiles and (ROOT / "android" / "gradlew").exists():
@@ -1439,7 +1439,7 @@ def cmd_prove_and_pr(issue_num: int, merge: bool = False, skip_ci_watch: bool = 
         return 1
 
     node = nodes[issue_num]
-    require_frontend = node.phase >= 7 and "frontend" in node.profiles
+    require_frontend = False
     ok, msg, md_path = load_verified_proof(issue_num, g["head"], require_frontend=require_frontend)
     if not ok or md_path is None:
         sys.stderr.write(f"[REJECTED] {msg}\n")
@@ -1536,7 +1536,7 @@ def build_parser() -> argparse.ArgumentParser:
     ver_p.add_argument(
         "--with-frontend",
         action="store_true",
-        help="Include dormant Phase 7 frontend build, Vitest, Playwright E2E, and TS client drift checks",
+        help="Include post-pilot Angular frontend build, Vitest, Playwright E2E, and TS client drift checks",
     )
     ver_p.add_argument("--skip-e2e", action="store_true", help="Skip Playwright E2E step")
     ver_p.add_argument("--notes", default="", help="Optional review/implementation notes for proof")

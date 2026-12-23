@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Export the OpenAPI contract snapshot (frontend/src/app/core/api/openapi.json)
 # directly from Muhaasib.Api without requiring Node/Angular tooling.
-# Pass --with-frontend in Phase 7 to also regenerate generated-client.ts via NSwag.
+# Pass --with-frontend for post-pilot web work to also regenerate generated-client.ts via NSwag.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 API_PROJECT="$REPO_ROOT/backend/src/Muhaasib.Api/Muhaasib.Api.csproj"
