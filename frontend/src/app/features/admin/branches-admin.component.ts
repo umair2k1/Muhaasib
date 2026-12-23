@@ -100,8 +100,7 @@ export class BranchesAdminComponent implements OnInit {
     this.errorMessage.set(null);
     try {
       const resp = await firstValueFrom(this.branchesClient.list());
-      const parsed = await this.parseFileResponse<BranchItem[]>(resp);
-      this.branches.set(Array.isArray(parsed) ? parsed : []);
+      this.branches.set(Array.isArray(resp) ? resp as BranchItem[] : []);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to load branches.';
       this.errorMessage.set(msg);

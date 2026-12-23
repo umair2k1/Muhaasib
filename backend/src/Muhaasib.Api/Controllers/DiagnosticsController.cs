@@ -25,4 +25,69 @@ public class DiagnosticsController : ControllerBase
         this.ApplyIdempotentReplayHeader(replayFlag);
         return Ok(result);
     }
+
+    [HttpGet("logs")]
+    [ProducesResponseType(typeof(DiagnosticLogsPageDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<DiagnosticLogsPageDto>> SearchLogs(
+        [FromQuery] string? correlationId,
+        [FromQuery] string? operationId,
+        [FromQuery] string? deviceId,
+        [FromQuery] Guid? userId,
+        [FromQuery] string? module,
+        [FromQuery] string? severity,
+        [FromQuery] string? source,
+        [FromQuery] DateTimeOffset? from,
+        [FromQuery] DateTimeOffset? to,
+        [FromQuery] string? search,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken ct = default)
+    {
+        var result = await _mediator.Send(new GetDiagnosticLogsQuery(
+            correlationId,
+            operationId,
+            deviceId,
+            userId,
+            module,
+            severity,
+            source,
+            from,
+            to,
+            search,
+            page,
+            pageSize), ct);
+        return Ok(result);
+    }
+
+    [HttpGet("export")]
+    [Produces("application/json")]
+    public async Task<IActionResult> ExportBundle(
+        [FromQuery] string? correlationId,
+        [FromQuery] string? operationId,
+        [FromQuery] string? deviceId,
+        [FromQuery] Guid? userId,
+        [FromQuery] string? module,
+        [FromQuery] string? severity,
+        [FromQuery] string? source,
+        [FromQuery] DateTimeOffset? from,
+        [FromQuery] DateTimeOffset? to,
+        [FromQuery] string? search,
+        [FromQuery] int limit = 1000,
+        CancellationToken ct = default)
+    {
+        var result = await _mediator.Send(new ExportDiagnosticsBundleQuery(
+            correlationId,
+            operationId,
+            deviceId,
+            userId,
+            module,
+            severity,
+            source,
+            from,
+            to,
+            search,
+            limit), ct);
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return File(result.Content, result.ContentType, result.FileName);
+    }
 }

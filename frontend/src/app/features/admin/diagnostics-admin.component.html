@@ -1,0 +1,286 @@
+<div class="admin-container">
+  <div class="page-header">
+    <div class="header-titles">
+      <div class="admin-nav-bar">
+        <a routerLink="/admin/branches" class="nav-tab">Branches &amp; Locations</a>
+        <a routerLink="/admin/users" class="nav-tab">Users &amp; Roles</a>
+        <a routerLink="/admin/roles" class="nav-tab">Permission Matrix</a>
+        <a routerLink="/admin/approvals" class="nav-tab">Approvals</a>
+        @if (authStore.isOwner()) {
+        <a routerLink="/admin/devices" class="nav-tab">Devices</a>
+        <a routerLink="/admin/diagnostics" class="nav-tab active">Diagnostics</a>
+        }
+      </div>
+      <h1 class="page-title">System Diagnostics &amp; Logs</h1>
+      <p class="page-subtitle">
+        Owner-only search across structured backend logs and uploaded Android client error reports
+      </p>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="btn btn-primary btn-export-bundle"
+        [disabled]="isExporting() || isLoading()"
+        (click)="exportBundle()"
+        data-testid="export-diagnostics-btn">
+        @if (isExporting()) { Exporting... } @else { Export Bundle (JSON) }
+      </button>
+    </div>
+  </div>
+
+  <div class="privacy-banner" role="note" data-testid="diagnostics-privacy-banner">
+    <strong>Privacy &amp; Safety Notice (§20.4):</strong>
+    Secrets, tokens, encryption keys, payment credentials, and customer personal data (phone, email, PAN, Aadhaar, GSTIN, UPI ID)
+    are automatically redacted before display and export. Logging failures never block billing or payment transactions.
+  </div>
+
+  <section class="card filters-card">
+    <form (ngSubmit)="applyFilters()">
+      <div class="filters-grid">
+        <div class="filter-field filter-field-wide">
+          <label for="diagCorrelationId">Correlation ID</label>
+          <input id="diagCorrelationId" name="correlationId" type="text" class="form-control font-mono"
+            [ngModel]="correlationId()" (ngModelChange)="correlationId.set($event)"
+            placeholder="Paste correlation ID from a failed bill or error..." />
+        </div>
+
+        <div class="filter-field">
+          <label for="diagOperationId">Operation ID</label>
+          <input id="diagOperationId" name="operationId" type="text" class="form-control font-mono"
+            [ngModel]="operationId()" (ngModelChange)="operationId.set($event)"
+            placeholder="Client operation ID" />
+        </div>
+
+        <div class="filter-field">
+          <label for="diagDeviceId">Device ID</label>
+          <input id="diagDeviceId" name="deviceId" type="text" class="form-control font-mono"
+            [ngModel]="deviceId()" (ngModelChange)="deviceId.set($event)"
+            placeholder="e.g. android-pos-01" />
+        </div>
+
+        <div class="filter-field">
+          <label for="diagUserId">User ID</label>
+          <input id="diagUserId" name="userId" type="text" class="form-control font-mono"
+            [ngModel]="userId()" (ngModelChange)="userId.set($event)"
+            placeholder="User GUID" />
+        </div>
+
+        <div class="filter-field">
+          <label for="diagModule">Module</label>
+          <input id="diagModule" name="module" type="text" class="form-control"
+            [ngModel]="module()" (ngModelChange)="module.set($event)"
+            placeholder="Sales, Sync, Transfers..." />
+        </div>
+
+        <div class="filter-field">
+          <label for="diagSeverity">Severity</label>
+          <select id="diagSeverity" name="severity" class="form-control"
+            [ngModel]="severity()" (ngModelChange)="severity.set($event)">
+            <option value="">All severities</option>
+            <option value="Information">Information</option>
+            <option value="Warning">Warning</option>
+            <option value="Error">Error</option>
+            <option value="Critical">Critical</option>
+            <option value="Fatal">Fatal</option>
+            <option value="Debug">Debug</option>
+          </select>
+        </div>
+
+        <div class="filter-field">
+          <label for="diagSource">Source</label>
+          <select id="diagSource" name="source" class="form-control"
+            [ngModel]="source()" (ngModelChange)="source.set($event)">
+            <option value="all">All (Server + Client)</option>
+            <option value="server">Server Logs</option>
+            <option value="client">Client Reports</option>
+          </select>
+        </div>
+
+        <div class="filter-field">
+          <label for="diagFrom">From (Local Time)</label>
+          <input id="diagFrom" name="from" type="datetime-local" class="form-control"
+            [ngModel]="from()" (ngModelChange)="from.set($event)" />
+        </div>
+
+        <div class="filter-field">
+          <label for="diagTo">To (Local Time)</label>
+          <input id="diagTo" name="to" type="datetime-local" class="form-control"
+            [ngModel]="to()" (ngModelChange)="to.set($event)" />
+        </div>
+
+        <div class="filter-field filter-field-wide">
+          <label for="diagSearch">Search Message / Error Code / Action</label>
+          <input id="diagSearch" name="search" type="text" class="form-control"
+            [ngModel]="search()" (ngModelChange)="search.set($event)"
+            placeholder="Keyword or error code..." />
+        </div>
+      </div>
+
+      <div class="filters-actions">
+        <span class="text-xs text-muted">
+          @if (!isLoading()) {
+            Showing {{ entries().length }} of {{ totalCount() }} matching entries
+          }
+        </span>
+        <div class="btn-group">
+          <button type="button" class="btn btn-outline btn-clear-filters" (click)="clearFilters()" [disabled]="isLoading()">
+            Clear
+          </button>
+          <button type="submit" class="btn btn-primary btn-search-logs" [disabled]="isLoading()">
+            @if (isLoading()) { Searching... } @else { Search Logs }
+          </button>
+        </div>
+      </div>
+    </form>
+  </section>
+
+  @if (errorMessage()) {
+  <div class="alert alert-danger" role="alert">
+    {{ errorMessage() }}
+  </div>
+  }
+
+  <section class="card table-card">
+    @if (isLoading()) {
+    <div class="loading-state">
+      <span>Loading diagnostic logs...</span>
+    </div>
+    }
+
+    @if (!isLoading() && entries().length === 0) {
+    <div class="empty-state" data-testid="diagnostics-empty-state">
+      <p>No diagnostic entries match the selected filters.</p>
+    </div>
+    }
+
+    @if (!isLoading() && entries().length > 0) {
+    <div class="table-responsive">
+      <table class="diagnostics-table">
+        <thead>
+          <tr>
+            <th>Time (IST)</th>
+            <th>Source</th>
+            <th>Severity</th>
+            <th>Module / Action</th>
+            <th>Message &amp; Error Code</th>
+            <th>Correlation / Operation</th>
+            <th>Device / User</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (entry of entries(); track entry.id) {
+          <tr class="diagnostic-row"
+            [class.expanded]="expandedId() === entry.id"
+            [attr.data-correlation-id]="entry.correlationId || ''"
+            (click)="toggleExpand(entry.id)">
+            <td class="text-xs" style="white-space: nowrap;">
+              {{ entry.occurredAt | istDate:'DD-MMM-YYYY HH:mm:ss' }}
+            </td>
+            <td>
+              <span class="badge"
+                [class.badge-source-server]="entry.source === 'server'"
+                [class.badge-source-client]="entry.source === 'client'">
+                {{ entry.source === 'client' ? 'Client' : 'Server' }}
+              </span>
+            </td>
+            <td>
+              <span class="badge" [ngClass]="severityClass(entry.severity)">
+                {{ entry.severity }}
+              </span>
+            </td>
+            <td>
+              <div class="font-semibold">{{ entry.module || '—' }}</div>
+              @if (entry.action || entry.category) {
+              <div class="text-xs text-muted">{{ entry.action || entry.category }}</div>
+              }
+            </td>
+            <td class="msg-cell">
+              <div>{{ entry.message }}</div>
+              <div class="text-xs text-muted">
+                @if (entry.errorCode) {
+                <span class="font-mono text-danger">{{ entry.errorCode }}</span>
+                }
+                @if (entry.statusCode) {
+                <span> · HTTP {{ entry.statusCode }}</span>
+                }
+                @if (entry.endpoint) {
+                <span class="font-mono"> · {{ entry.method }} {{ entry.endpoint }}</span>
+                }
+              </div>
+            </td>
+            <td class="text-xs font-mono">
+              @if (entry.correlationId) {
+              <div>{{ entry.correlationId }}</div>
+              } @else {
+              <div class="text-muted">—</div>
+              }
+              @if (entry.operationId) {
+              <div class="text-muted">op: {{ entry.operationId }}</div>
+              }
+            </td>
+            <td class="text-xs">
+              <div>{{ entry.userDisplayName || entry.userId || '—' }}</div>
+              @if (entry.deviceId) {
+              <div class="text-muted font-mono">{{ entry.deviceId }}</div>
+              }
+            </td>
+          </tr>
+
+          @if (expandedId() === entry.id) {
+          <tr class="detail-row">
+            <td colspan="7">
+              <div class="detail-grid">
+                <div class="detail-item"><span class="detail-label">Entry ID:</span><span class="font-mono">{{ entry.id }}</span></div>
+                <div class="detail-item"><span class="detail-label">Correlation ID:</span><span class="font-mono">{{ entry.correlationId || '—' }}</span></div>
+                <div class="detail-item"><span class="detail-label">Operation ID:</span><span class="font-mono">{{ entry.operationId || '—' }}</span></div>
+                <div class="detail-item"><span class="detail-label">App Version:</span><span class="font-mono">{{ entry.appVersion || '—' }}</span></div>
+                <div class="detail-item"><span class="detail-label">Backend Version:</span><span class="font-mono">{{ entry.backendVersion || '—' }}</span></div>
+                <div class="detail-item"><span class="detail-label">Sync State:</span><span>{{ entry.syncState || '—' }}</span></div>
+                <div class="detail-item"><span class="detail-label">Retry Count:</span><span>{{ entry.retryCount ?? '—' }}</span></div>
+                <div class="detail-item"><span class="detail-label">Category:</span><span>{{ entry.category || '—' }}</span></div>
+              </div>
+
+              @if (entry.exception) {
+              <div style="margin-bottom: 0.75rem;">
+                <div class="text-xs font-semibold">Exception</div>
+                <pre class="code-block">{{ entry.exception }}</pre>
+              </div>
+              }
+
+              @if (entry.stackTrace) {
+              <div style="margin-bottom: 0.75rem;">
+                <div class="text-xs font-semibold">Stack Trace</div>
+                <pre class="code-block">{{ entry.stackTrace }}</pre>
+              </div>
+              }
+
+              @if (entry.metadataJson) {
+              <div>
+                <div class="text-xs font-semibold">Redacted Metadata / Properties</div>
+                <pre class="code-block">{{ formatJson(entry.metadataJson) }}</pre>
+              </div>
+              }
+            </td>
+          </tr>
+          }
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <div class="pagination-bar">
+      <span>Page {{ page() }} · Total {{ totalCount() }}</span>
+      <div class="btn-group">
+        <button type="button" class="btn btn-outline btn-sm"
+          [disabled]="page() <= 1 || isLoading()"
+          (click)="prevPage()">
+          Previous
+        </button>
+        <button type="button" class="btn btn-outline btn-sm"
+          [disabled]="!hasMore() || isLoading()"
+          (click)="nextPage()">
+          Next
+        </button>
+      </div>
+    </div>
+    }
+  </section>
+</div>

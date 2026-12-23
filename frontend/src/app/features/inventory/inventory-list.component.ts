@@ -178,8 +178,8 @@ export class InventoryListComponent implements OnInit, OnDestroy {
         )
       );
 
-      const parsed = await this.parseInventoryResponse(response);
-      let list = parsed.items || [];
+      const parsed = response ?? { items: [], totalCount: 0, page: 1, pageSize: 50 };
+      let list = (parsed.items || []) as InventoryLineDto[];
 
       // Apply client-side sorting if needed
       list = this.applySorting(list, this.sortBy(), this.sortDirection());

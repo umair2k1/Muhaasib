@@ -10,6 +10,12 @@ namespace Muhaasib.Domain.Platform;
 public static partial class LogRedactor
 {
     public const string RedactedValue = "[REDACTED]";
+    public const string RedactedEmailValue = "[EMAIL_REDACTED]";
+    public const string RedactedPhoneValue = "[PHONE_REDACTED]";
+    public const string RedactedAadhaarValue = "[AADHAAR_REDACTED]";
+    public const string RedactedPanValue = "[PAN_REDACTED]";
+    public const string RedactedGstinValue = "[GSTIN_REDACTED]";
+    public const string RedactedUpiValue = "[UPI_REDACTED]";
 
     private static readonly string[] SensitiveKeySubstrings =
     [
@@ -65,8 +71,65 @@ public static partial class LogRedactor
         "pin"
     ];
 
+    public static readonly string[] PiiKeyNormalizedNames =
+    [
+        "phone",
+        "phonenumber",
+        "mobile",
+        "mobilenumber",
+        "contactnumber",
+        "email",
+        "emailaddress",
+        "address",
+        "street",
+        "streetaddress",
+        "pincode",
+        "postalcode",
+        "customername",
+        "customerphone",
+        "customeremail",
+        "customeraddress",
+        "fullname",
+        "pan",
+        "pannumber",
+        "aadhaar",
+        "aadhaarnumber",
+        "aadhar",
+        "aadharnumber",
+        "gstin",
+        "upiid",
+        "vpa",
+        "bankaccount",
+        "bankaccountnumber",
+        "accountnumber",
+        "ifsc",
+        "ifsccode"
+    ];
+
+    private static readonly HashSet<string> PiiKeySet = new(PiiKeyNormalizedNames, StringComparer.OrdinalIgnoreCase);
+
     [GeneratedRegex(@"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9\-._~+/=]{6,}")]
     private static partial Regex AuthSchemePattern();
+
+    [GeneratedRegex(@"(?i)(?<![A-Za-z0-9.\-_])[A-Za-z0-9.\-_]{2,}@(?:upi|ybl|okaxis|okhdfcbank|okicici|oksbi|paytm|ibl|axl|apl|fbl|icici|sbi|hdfcbank|kotak|axisbank)(?![A-Za-z0-9.\-_])")]
+    private static partial Regex UpiVpaPattern();
+
+    [GeneratedRegex(@"(?i)(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?![A-Za-z0-9._%+-])")]
+    private static partial Regex EmailPattern();
+
+    [GeneratedRegex(@"(?<![A-Za-z0-9])\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z](?![A-Za-z0-9])")]
+    private static partial Regex GstinPattern();
+
+    [GeneratedRegex(@"(?<![A-Za-z0-9])[A-Z]{5}\d{4}[A-Z](?![A-Za-z0-9])")]
+    private static partial Regex PanPattern();
+
+    [GeneratedRegex(@"(?<![A-Za-z0-9\-.])\d{4}[\s-]\d{4}[\s-]\d{4}(?![A-Za-z0-9\-.])")]
+    private static partial Regex AadhaarPattern();
+
+    // Matches Indian/international phone numbers (+91 98765 43210, 98765-43210, 9876543210)
+    // while avoiding UUIDs, ISO timestamps, and decimal monetary values.
+    [GeneratedRegex(@"(?<![A-Za-z0-9_\-.])(?:\+\d{1,3}[\s-]?)?(?:\d{5}[\s-]\d{5}|\d{3}[\s-]\d{3}[\s-]\d{4}|\d{10,12})(?![A-Za-z0-9_\-.])")]
+    private static partial Regex PhonePattern();
 
     [GeneratedRegex(@"(?i)\b(passphrase|recovery_passphrase|recoveryPassphrase|replacement_recovery_passphrase|replacementRecoveryPassphrase|seed_phrase|seedPhrase|mnemonic)(?>\s*)([=:])(?>\s*)(?!""|'|\[REDACTED\])(?>\)+(?=[^\s,;}\]\)\r\n])|[^\s,;}\]\)\r\n])+(?:(?>\s+)(?![{\[\(<""']|[A-Za-z0-9_.-]+(?>\s*)[=:])(?>\)+(?=[^\s,;}\]\)\r\n])|[^\s,;}\]\)\r\n])+)*")]
     private static partial Regex UnquotedMultiwordSecretPattern();
@@ -103,6 +166,18 @@ public static partial class LogRedactor
         return false;
     }
 
+    public static bool IsPiiKey(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+            return false;
+
+        var normalized = key.Replace("_", string.Empty, StringComparison.Ordinal)
+            .Replace("-", string.Empty, StringComparison.Ordinal)
+            .Trim();
+
+        return PiiKeySet.Contains(normalized);
+    }
+
     public static string RedactText(string? input)
     {
         if (string.IsNullOrEmpty(input))
@@ -121,6 +196,37 @@ public static partial class LogRedactor
         return sanitized;
     }
 
+    public static string MaskPiiText(string? input)
+    {
+        if (string.IsNullOrEmpty(input))
+            return string.Empty;
+
+        var sanitized = GstinPattern().Replace(input, RedactedGstinValue);
+        sanitized = PanPattern().Replace(sanitized, RedactedPanValue);
+        sanitized = UpiVpaPattern().Replace(sanitized, RedactedUpiValue);
+        sanitized = EmailPattern().Replace(sanitized, RedactedEmailValue);
+        sanitized = AadhaarPattern().Replace(sanitized, RedactedAadhaarValue);
+        sanitized = PhonePattern().Replace(sanitized, RedactedPhoneValue);
+        return sanitized;
+    }
+
+    public static string RedactDiagnosticsText(string? input)
+    {
+        if (string.IsNullOrEmpty(input))
+            return string.Empty;
+
+        return MaskPiiText(RedactText(input));
+    }
+
+    public static string? RedactDiagnosticsNullableText(string? input, int maxLength)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+            return null;
+
+        var redacted = RedactDiagnosticsText(input.Trim());
+        return redacted.Length <= maxLength ? redacted : redacted[..maxLength];
+    }
+
     public static string? RedactNullableText(string? input, int maxLength)
     {
         if (string.IsNullOrWhiteSpace(input))
@@ -130,7 +236,11 @@ public static partial class LogRedactor
         return redacted.Length <= maxLength ? redacted : redacted[..maxLength];
     }
 
-    public static string? RedactJson(string? rawJson)
+    public static string? RedactJson(string? rawJson) => RedactJsonInternal(rawJson, redactPii: false);
+
+    public static string? RedactDiagnosticsJson(string? rawJson) => RedactJsonInternal(rawJson, redactPii: true);
+
+    private static string? RedactJsonInternal(string? rawJson, bool redactPii)
     {
         if (string.IsNullOrWhiteSpace(rawJson))
             return null;
@@ -141,7 +251,7 @@ public static partial class LogRedactor
             using var stream = new MemoryStream();
             using (var writer = new Utf8JsonWriter(stream))
             {
-                WriteRedactedElement(writer, doc.RootElement);
+                WriteRedactedElement(writer, doc.RootElement, redactPii);
             }
             return System.Text.Encoding.UTF8.GetString(stream.ToArray());
         }
@@ -151,7 +261,7 @@ public static partial class LogRedactor
         }
     }
 
-    private static void WriteRedactedElement(Utf8JsonWriter writer, JsonElement element)
+    private static void WriteRedactedElement(Utf8JsonWriter writer, JsonElement element, bool redactPii)
     {
         switch (element.ValueKind)
         {
@@ -164,13 +274,13 @@ public static partial class LogRedactor
                         continue;
                     }
                     writer.WritePropertyName(prop.Name);
-                    if (IsSensitiveKey(prop.Name))
+                    if (IsSensitiveKey(prop.Name) || (redactPii && IsPiiKey(prop.Name)))
                     {
                         writer.WriteStringValue(RedactedValue);
                     }
                     else
                     {
-                        WriteRedactedElement(writer, prop.Value);
+                        WriteRedactedElement(writer, prop.Value, redactPii);
                     }
                 }
                 writer.WriteEndObject();
@@ -180,14 +290,14 @@ public static partial class LogRedactor
                 writer.WriteStartArray();
                 foreach (var item in element.EnumerateArray())
                 {
-                    WriteRedactedElement(writer, item);
+                    WriteRedactedElement(writer, item, redactPii);
                 }
                 writer.WriteEndArray();
                 break;
 
             case JsonValueKind.String:
-                var str = element.GetString() ?? string.Empty;
-                writer.WriteStringValue(RedactText(str.Replace("\0", string.Empty, StringComparison.Ordinal)));
+                var str = (element.GetString() ?? string.Empty).Replace("\0", string.Empty, StringComparison.Ordinal);
+                writer.WriteStringValue(redactPii ? RedactDiagnosticsText(str) : RedactText(str));
                 break;
 
             default:

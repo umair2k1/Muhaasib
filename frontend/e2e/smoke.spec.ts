@@ -431,4 +431,76 @@ test.describe.serial('Muhaasib full smoke walkthrough', () => {
     await expect(page.locator('tr.device-row', { hasText: 'E2E Secondary Terminal' }).first()).toBeVisible({ timeout: 10000 });
   });
 
+  test('diagnostics: client error correlation ID surfaces in owner search with PII redaction and bundle export', async () => {
+    const authData = await page.evaluate(() => {
+      const authRaw = localStorage.getItem('muhaasib_auth_state');
+      const deviceId = localStorage.getItem('muhaasib_device_id') || '';
+      const parsed = authRaw ? JSON.parse(authRaw) : null;
+      return {
+        accessToken: parsed?.accessToken || '',
+        branchId: parsed?.branchIds?.[0] || '',
+        deviceId
+      };
+    });
+
+    expect(authData.accessToken).toBeTruthy();
+
+    const corrId = `e2e-diag-${Date.now()}`;
+    const opId = `e2e-op-${Date.now()}`;
+    const uploadResp = await page.request.post('/api/diagnostics/client-errors', {
+      headers: {
+        Authorization: `Bearer ${authData.accessToken}`,
+        'X-Device-Id': authData.deviceId,
+        ...(authData.branchId ? { 'X-Branch-Id': authData.branchId } : {}),
+        'Idempotency-Key': `e2e-idem-${Date.now()}`
+      },
+      data: {
+        reports: [
+          {
+            severity: 'Error',
+            category: 'e2e_smoke',
+            module: 'Sync',
+            message: 'E2E bill sync failure for rajesh@example.com phone 9876543210 password=E2eSecretPassword!',
+            occurredAt: new Date().toISOString(),
+            action: 'UploadOutbox',
+            errorCode: 'e2e_sync_error',
+            correlationId: corrId,
+            operationId: opId,
+            syncState: 'NEEDS_ATTENTION',
+            retryCount: 1,
+            metadataJson: JSON.stringify({ customerName: 'Rajesh E2E', api_key: 'e2e-secret-key', marker: 'e2e-ok' })
+          }
+        ]
+      }
+    });
+    expect(uploadResp.ok()).toBeTruthy();
+
+    await page.goto('/admin/diagnostics');
+    await expect(page.locator('h1.page-title')).toContainText('System Diagnostics');
+    await expect(page.locator('[data-testid="diagnostics-privacy-banner"]')).toContainText('automatically redacted');
+
+    await page.fill('#diagCorrelationId', corrId);
+    await page.click('button.btn-search-logs');
+
+    const row = page.locator(`tr.diagnostic-row[data-correlation-id="${corrId}"]`).first();
+    await expect(row).toBeVisible({ timeout: 10000 });
+    await expect(row).toContainText('e2e_sync_error');
+    await expect(row).not.toContainText('rajesh@example.com');
+    await expect(row).not.toContainText('9876543210');
+    await expect(row).not.toContainText('E2eSecretPassword!');
+
+    await row.click();
+    const detailRow = page.locator('tr.detail-row').first();
+    await expect(detailRow).toBeVisible();
+    await expect(detailRow).toContainText(opId);
+    await expect(detailRow).not.toContainText('Rajesh E2E');
+    await expect(detailRow).not.toContainText('e2e-secret-key');
+    await expect(detailRow).toContainText('e2e-ok');
+
+    const downloadPromise = page.waitForEvent('download');
+    await page.click('[data-testid="export-diagnostics-btn"]');
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(/^muhaasib-diagnostics-.*\.json$/);
+  });
+
 });

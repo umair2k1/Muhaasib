@@ -92,7 +92,7 @@ describe('InventoryListComponent', () => {
     inventoryClient = TestBed.inject(InventoryClient);
     router = TestBed.inject(Router);
 
-    vi.spyOn(inventoryClient, 'list').mockReturnValue(of(mockFileResponse));
+    vi.spyOn(inventoryClient, 'list').mockReturnValue(of(JSON.parse(mockResponsePayload)));
     vi.spyOn(inventoryClient, 'categories').mockReturnValue(of(['Pressure Cooker', 'Kitchen Accessories']));
     vi.spyOn(router, 'navigate').mockImplementation(async (_commands, extras) => {
       if (extras?.queryParams) {

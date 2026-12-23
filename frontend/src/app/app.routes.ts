@@ -113,6 +113,11 @@ export const routes: Routes = [
             path: 'devices',
             loadComponent: () => import('./features/admin/devices-admin.component').then(m => m.DevicesAdminComponent),
             canActivate: [ownerGuard]
+          },
+          {
+            path: 'diagnostics',
+            loadComponent: () => import('./features/admin/diagnostics-admin.component').then(m => m.DiagnosticsAdminComponent),
+            canActivate: [ownerGuard]
           }
         ]
       },

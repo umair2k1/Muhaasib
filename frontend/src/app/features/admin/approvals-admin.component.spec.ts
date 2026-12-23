@@ -95,7 +95,7 @@ describe('ApprovalsAdminComponent', () => {
     branchesClient = TestBed.inject(BranchesClient);
 
     vi.spyOn(branchesClient, 'list').mockReturnValue(
-      of(createFileResponse([{ id: 'b-1', code: 'B01', name: 'Main Branch' }]))
+      of([{ id: 'b-1', code: 'B01', name: 'Main Branch' }])
     );
     vi.spyOn(approvalsClient, 'list').mockReturnValue(
       of({ items: mockApprovals, totalCount: 2, page: 1, pageSize: 50 })

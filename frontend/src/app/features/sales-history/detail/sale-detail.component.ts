@@ -68,9 +68,8 @@ export class SaleDetailComponent implements OnInit {
 
   loadBranches(): void {
     this.branchesClient.list().subscribe({
-      next: async (resp) => {
-        const list = await this.parseFileResponse<ReturnLocationOption[]>(resp);
-        this.branches.set(list ?? []);
+      next: (resp) => {
+        this.branches.set(Array.isArray(resp) ? resp as ReturnLocationOption[] : []);
       },
       error: () => {
         // Non-fatal; return location chooser only appears when origin branch metadata is loaded as non-inventory/inactive.

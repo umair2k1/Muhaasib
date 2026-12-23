@@ -52,7 +52,7 @@ describe('CustomersListComponent', () => {
 
     customersClient = TestBed.inject(CustomersClient);
     vi.spyOn(customersClient, 'getCustomers').mockReturnValue(of(mockCustomersPage));
-    vi.spyOn(customersClient, 'createCustomer').mockReturnValue(of('cust-3'));
+    vi.spyOn(customersClient, 'createCustomer').mockReturnValue(of({ id: 'cust-3' }));
 
     fixture = TestBed.createComponent(CustomersListComponent);
     component = fixture.componentInstance;
@@ -84,7 +84,7 @@ describe('CustomersListComponent', () => {
   });
 
   it('submits create customer command and refreshes list', async () => {
-    const createSpy = vi.spyOn(customersClient, 'createCustomer').mockReturnValue(of('cust-new'));
+    const createSpy = vi.spyOn(customersClient, 'createCustomer').mockReturnValue(of({ id: 'cust-new' }));
     const listSpy = vi.spyOn(customersClient, 'getCustomers').mockReturnValue(of(mockCustomersPage));
 
     component.openCreateModal();

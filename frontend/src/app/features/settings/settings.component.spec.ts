@@ -94,7 +94,7 @@ describe('SettingsComponent', () => {
       return of(createFileResponse(null));
     });
     vi.spyOn(authClient, 'changePassword').mockReturnValue(
-      of(createFileResponse({}))
+      of(undefined)
     );
 
     fixture = TestBed.createComponent(SettingsComponent);

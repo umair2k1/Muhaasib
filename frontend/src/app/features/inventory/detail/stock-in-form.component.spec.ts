@@ -34,7 +34,7 @@ describe('StockInFormComponent', () => {
     purchasesClient = TestBed.inject(PurchasesClient);
     toastService = TestBed.inject(ToastService);
 
-    vi.spyOn(purchasesClient, 'stockIn').mockReturnValue(of(mockFileResponse));
+    vi.spyOn(purchasesClient, 'stockIn').mockReturnValue(of({ purchaseId: 'pur-1', newStockQty: 1 }));
 
     fixture = TestBed.createComponent(StockInFormComponent);
     component = fixture.componentInstance;

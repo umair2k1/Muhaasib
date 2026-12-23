@@ -100,7 +100,7 @@ describe('CheckoutService', () => {
 
     vi.spyOn(posClient, 'checkout').mockReturnValue(of(mockSuccessCheckoutResponse));
     vi.spyOn(salesClient, 'getInvoicePdf').mockReturnValue(of(mockPdfResponse));
-    const createCustomerSpy = vi.spyOn(customersClient, 'createCustomer').mockReturnValue(of('new-cust-uuid'));
+    const createCustomerSpy = vi.spyOn(customersClient, 'createCustomer').mockReturnValue(of({ id: 'new-cust-uuid' }));
     const toastSuccessSpy = vi.spyOn(toastService, 'success');
 
     const result = await service.checkout({

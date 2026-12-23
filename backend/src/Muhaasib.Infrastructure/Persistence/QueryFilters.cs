@@ -56,6 +56,7 @@ public static class QueryFilters
         ApplyFilter<BackupAlert>(modelBuilder, scopeAccess, (ba, s) => ba.TenantId == s.TenantId);
         ApplyFilter<BackupDeliveryReceipt>(modelBuilder, scopeAccess, (bd, s) => bd.TenantId == s.TenantId);
         ApplyFilter<ClientDiagnosticReport>(modelBuilder, scopeAccess, (r, s) => r.TenantId == s.TenantId && (r.BranchId == null || s.AllBranches || s.BranchIds.Contains(r.BranchId.Value)));
+        ApplyFilter<DiagnosticLogEntry>(modelBuilder, scopeAccess, (d, s) => d.TenantId == s.TenantId);
         ApplyFilter<IdempotencyRecord>(modelBuilder, scopeAccess, (i, s) => i.TenantId == s.TenantId);
         ApplyFilter<ProductCategory>(modelBuilder, scopeAccess, (pc, s) => pc.TenantId == s.TenantId);
         ApplyFilter<CategoryAttribute>(modelBuilder, scopeAccess, (ca, s) => ca.TenantId == s.TenantId);

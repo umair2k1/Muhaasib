@@ -44,7 +44,7 @@ describe('TransferOutComponent', () => {
     ]);
     branchContext.setCurrentBranchId('branch-a', 'Main Branch (Branch A)');
 
-    vi.spyOn(transfersClient, 'transferOut').mockReturnValue(of(mockFileResponse));
+    vi.spyOn(transfersClient, 'transferOut').mockReturnValue(of(undefined));
 
     fixture = TestBed.createComponent(TransferOutComponent);
     component = fixture.componentInstance;
@@ -60,7 +60,7 @@ describe('TransferOutComponent', () => {
   });
 
   it('transfer-out submits correctly with the required command payload shape', async () => {
-    const transferSpy = vi.spyOn(transfersClient, 'transferOut').mockReturnValue(of(mockFileResponse));
+    const transferSpy = vi.spyOn(transfersClient, 'transferOut').mockReturnValue(of(undefined));
 
     component.toBranchId.set('branch-b');
     component.productId.set('prod-pixel-9');
@@ -86,8 +86,8 @@ describe('TransferOutComponent', () => {
   it('retains idempotency key across failed retry, rotates on payload change, and clears on success', async () => {
     const transferSpy = vi.spyOn(transfersClient, 'transferOut')
       .mockReturnValueOnce(throwError(() => new Error('network lost')))
-      .mockReturnValueOnce(of(mockFileResponse))
-      .mockReturnValueOnce(of(mockFileResponse));
+      .mockReturnValueOnce(of(undefined))
+      .mockReturnValueOnce(of(undefined));
 
     component.toBranchId.set('branch-b');
     component.productId.set('prod-1');

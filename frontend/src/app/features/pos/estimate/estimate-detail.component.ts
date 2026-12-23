@@ -106,13 +106,12 @@ export class EstimateDetailComponent implements OnInit {
     this.isConverting.set(true);
 
     try {
-      const response = await firstValueFrom(
+      const parsed = await firstValueFrom(
         this.posClient.convertEstimate(id, { payments: this.payments() })
       );
 
-      const parsed = await this.parseFileResponseJson(response);
-      const newSaleId = parsed.saleId || parsed.newSaleId || parsed.id;
-      const invoiceNumber = parsed.invoiceNumber || 'Tax Invoice';
+      const newSaleId = parsed?.saleId;
+      const invoiceNumber = parsed?.invoiceNumber || 'Tax Invoice';
 
       this.toastService.success(`Estimate converted to invoice (${invoiceNumber})`);
 
