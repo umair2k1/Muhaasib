@@ -2,6 +2,8 @@ package com.muhaasib.app.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,11 +51,14 @@ import androidx.compose.ui.window.DialogProperties
 import com.muhaasib.app.R
 import com.muhaasib.app.api.generated.models.BranchDto
 import com.muhaasib.app.api.generated.models.DeviceDto
+import com.muhaasib.app.core.i18n.AppLocale
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.ShopProfilePayload
 import com.muhaasib.app.ui.components.ApiErrorBanner
 import com.muhaasib.app.ui.components.StatusChip
+import com.muhaasib.app.ui.components.localizedLocationTypeLabel
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsAndDevicesScreen(
     state: SettingsUiState,
@@ -93,6 +98,10 @@ fun SettingsAndDevicesScreen(
     onRevokeDevice: (DeviceDto) -> Unit,
     onSignOut: () -> Unit,
     onDismissError: () -> Unit,
+    activeLocale: AppLocale = AppLocale.ENGLISH,
+    localeSaveError: AppLocale? = null,
+    onSelectLocale: (AppLocale) -> Unit = {},
+    onRetrySaveLocale: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val session = state.session
@@ -143,7 +152,9 @@ fun SettingsAndDevicesScreen(
                         FilterChip(
                             selected = branch.id == session?.activeBranchId,
                             onClick = { onSwitchBranch(branch.id) },
-                            label = { Text("${branch.name} (${branch.code} • ${branch.locationType})") },
+                            label = {
+                                Text("${branch.name} (${branch.code} • ${localizedLocationTypeLabel(branch.locationType)})")
+                            },
                         )
                     }
                 }
@@ -181,10 +192,10 @@ fun SettingsAndDevicesScreen(
                         } else {
                             Text(profile.shopName, fontWeight = FontWeight.SemiBold)
                             profile.gstin?.takeIf { it.isNotBlank() }?.let {
-                                Text("GSTIN: $it", style = MaterialTheme.typography.bodySmall)
+                                Text(stringResource(R.string.settings_gstin_value, it), style = MaterialTheme.typography.bodySmall)
                             }
                             profile.phone?.takeIf { it.isNotBlank() }?.let {
-                                Text("Phone: $it", style = MaterialTheme.typography.bodySmall)
+                                Text(stringResource(R.string.settings_phone_value, it), style = MaterialTheme.typography.bodySmall)
                             }
                             profile.address?.takeIf { it.isNotBlank() }?.let {
                                 Text(it, style = MaterialTheme.typography.bodySmall)
@@ -234,8 +245,19 @@ fun SettingsAndDevicesScreen(
                                             text = "${branch.name.orEmpty()} (${branch.code.orEmpty()})",
                                             fontWeight = FontWeight.SemiBold,
                                         )
+                                        val activeStatusLabel = stringResource(
+                                            if (branch.isActive == true) {
+                                                R.string.settings_branch_status_active
+                                            } else {
+                                                R.string.settings_branch_status_inactive
+                                            },
+                                        )
                                         Text(
-                                            text = "${branch.locationType ?: "Shop"} • ${if (branch.isActive == true) "Active" else "Inactive"}",
+                                            text = stringResource(
+                                                R.string.settings_branch_meta,
+                                                localizedLocationTypeLabel(branch.locationType ?: "Shop"),
+                                                activeStatusLabel,
+                                            ),
                                             style = MaterialTheme.typography.bodySmall,
                                         )
                                         branch.address?.takeIf { it.isNotBlank() }?.let {
@@ -365,6 +387,48 @@ fun SettingsAndDevicesScreen(
                                         Text(stringResource(R.string.device_revoke))
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.language_section_title), fontWeight = FontWeight.Bold)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        AppLocale.entries.forEach { locale ->
+                            FilterChip(
+                                selected = activeLocale == locale,
+                                onClick = { onSelectLocale(locale) },
+                                label = { Text(locale.nativeName) },
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.language_rtl_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (localeSaveError != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.language_save_failed_message, localeSaveError.nativeName),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = onRetrySaveLocale) {
+                                Text(stringResource(R.string.action_retry))
                             }
                         }
                     }
@@ -609,7 +673,7 @@ private fun BranchEditorDialog(
                         FilterChip(
                             selected = locationType == lt,
                             onClick = { locationType = lt },
-                            label = { Text(lt) },
+                            label = { Text(localizedLocationTypeLabel(lt)) },
                         )
                     }
                 }

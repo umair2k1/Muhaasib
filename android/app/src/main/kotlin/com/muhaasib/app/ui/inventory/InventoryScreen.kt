@@ -63,6 +63,8 @@ import com.muhaasib.app.data.local.ProductCacheEntity
 import com.muhaasib.app.ui.components.ApiErrorBanner
 import com.muhaasib.app.ui.components.BarcodeScannerDialog
 import com.muhaasib.app.ui.components.Formatters
+import com.muhaasib.app.ui.components.formatIsolatedSignedDelta
+import com.muhaasib.app.ui.components.localizedLocationTypeLabel
 import com.muhaasib.app.ui.components.StatusChip
 import com.muhaasib.app.ui.components.SyncFreshnessBar
 import java.util.UUID
@@ -269,9 +271,9 @@ fun InventoryScreen(
                                     val pendingDelta = state.provisionalDeltaByBranchProduct[item.branchId to item.productId] ?: 0
                                     if (pendingDelta != 0) {
                                         val estStock = (item.stockQty + pendingDelta).coerceAtLeast(0)
-                                        val deltaText = if (pendingDelta > 0) "+$pendingDelta" else "$pendingDelta"
+                                        val deltaText = formatIsolatedSignedDelta(pendingDelta)
                                         Text(
-                                            text = "Pending offline movement: $deltaText • Provisional est: $estStock (not yet server-confirmed)",
+                                            text = stringResource(R.string.inventory_provisional_delta, deltaText, estStock),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.tertiary,
                                         )
@@ -329,7 +331,7 @@ fun InventoryScreen(
                                     Text(
                                         text = listOfNotNull(
                                             product.category,
-                                            product.hsnCode?.takeIf { it.isNotBlank() }?.let { "HSN $it" },
+                                            product.hsnCode?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.inventory_hsn_prefix, it) },
                                         ).joinToString(" • "),
                                         style = MaterialTheme.typography.bodySmall,
                                     )
@@ -338,7 +340,7 @@ fun InventoryScreen(
                                             R.string.inventory_product_prices,
                                             Formatters.currency(product.sellPrice),
                                             Formatters.currency(product.purchasePrice),
-                                            if (product.isTaxable) "${product.gstRate.toPlainString()}%" else "Exempt",
+                                            if (product.isTaxable) "${product.gstRate.toPlainString()}%" else stringResource(R.string.inventory_tax_exempt),
                                         ),
                                         style = MaterialTheme.typography.bodySmall,
                                     )
@@ -802,7 +804,7 @@ private fun StockInDialog(
 
                 Box(modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(
-                        value = selectedBranch?.let { "${it.name} (${it.locationType})" }.orEmpty(),
+                        value = selectedBranch?.let { "${it.name} (${localizedLocationTypeLabel(it.locationType)})" }.orEmpty(),
                         onValueChange = {},
                         readOnly = true,
                         label = { Text(stringResource(R.string.inventory_stock_in_branch)) },
@@ -819,7 +821,7 @@ private fun StockInDialog(
                     ) {
                         branches.forEach { branch ->
                             DropdownMenuItem(
-                                text = { Text("${branch.name} (${branch.locationType})") },
+                                text = { Text("${branch.name} (${localizedLocationTypeLabel(branch.locationType)})") },
                                 onClick = {
                                     selectedBranch = branch
                                     branchExpanded = false

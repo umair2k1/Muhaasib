@@ -37,7 +37,8 @@ class IssueGraphTests(unittest.TestCase):
                     node.profiles,
                     f"Phase {node.phase} issue #{node.number} must not include 'frontend' until Phase 7",
                 )
-        for p7_num in (14, 29, 33):
+        # #14 is scoped to Android-only per user decision (Angular deferred); #29 and #33 retain frontend.
+        for p7_num in (29, 33):
             self.assertIn("frontend", nodes[p7_num].profiles)
 
     def test_validate_issue_graph_rejects_cycles(self) -> None:

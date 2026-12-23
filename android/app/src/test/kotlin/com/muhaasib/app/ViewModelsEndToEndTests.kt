@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.muhaasib.app.core.i18n.AppLocale
+import com.muhaasib.app.core.i18n.LocalePreferences
 import com.muhaasib.app.core.network.DeviceIdentityProvider
 import com.muhaasib.app.core.network.MuhaasibApiProvider
 import com.muhaasib.app.core.network.MuhaasibHeadersInterceptor
@@ -724,7 +726,7 @@ class ViewModelsEndToEndTests {
                 else -> MockResponse().setResponseCode(404)
             }
         }
-        val sessionVm = track(SessionViewModel(authRepo, networkMonitor, sessionEventBus))
+        val sessionVm = track(SessionViewModel(authRepo, networkMonitor, sessionEventBus, LocalePreferences(vault)))
         val errState = sessionVm.state.awaitState { it.branchLoadError != null }
         assertEquals(1, errState.branches.size)
         assertNotNull(errState.branchLoadError)
@@ -1468,7 +1470,7 @@ class ViewModelsEndToEndTests {
             assertEquals("Approved", finalSettings.devices.single().status)
 
             // Failed durable sign-out surfaces local_signout_failed on SettingsViewModel & SessionViewModel
-            val sessionVm = track(SessionViewModel(authRepo, networkMonitor, sessionEventBus))
+            val sessionVm = track(SessionViewModel(authRepo, networkMonitor, sessionEventBus, LocalePreferences(vault)))
             val sessionMsgs = MutableStateFlow<List<String>>(emptyList())
             val msgJob = launch { sessionVm.snackbarMessages.collect { msg -> sessionMsgs.update { it + msg } } }
             try {
@@ -1538,7 +1540,7 @@ class ViewModelsEndToEndTests {
                 clock,
                 cacheCoordinator,
             )
-            val cleanupSessionVm = track(SessionViewModel(cleanupAuthRepo, networkMonitor, sessionEventBus))
+            val cleanupSessionVm = track(SessionViewModel(cleanupAuthRepo, networkMonitor, sessionEventBus, LocalePreferences(vault)))
             cleanupSessionVm.signOut()
             val withCleanupErr = cleanupSessionVm.state.awaitState { it.session == null && it.signedOutCleanupError?.code == "local_cache_purge_failed" }
             assertEquals("local_cache_purge_failed", withCleanupErr.signedOutCleanupError?.code)
@@ -2418,7 +2420,7 @@ class ViewModelsEndToEndTests {
                 else -> section5Base.dispatch(request)
             }
         }
-        val sessionVm = track(SessionViewModel(authRepo, networkMonitor, sessionEventBus))
+        val sessionVm = track(SessionViewModel(authRepo, networkMonitor, sessionEventBus, LocalePreferences(vault)))
         val effectsList = mutableListOf<String>()
         val effectsJob = launch { sessionVm.snackbarMessages.collect { effectsList.add(it) } }
         try {
@@ -2801,5 +2803,59 @@ class ViewModelsEndToEndTests {
         vm.createBranch("S99", "Rogue Shop", null, null, null, null, "Shop")
         val err2 = vm.uiState.awaitState { it.settingsActionError?.code == "forbidden" }
         assertEquals("forbidden", err2.settingsActionError?.code)
+    }
+
+    @Test
+    fun sessionViewModel_selectLocale_handlesPersistenceFailureRetryAndStaleSignInScope() = runBlocking {
+        val localePrefs = LocalePreferences(vault)
+        localePrefs.setLocale(AppLocale.HINDI, userId = "u-owner")
+        sessionVault.saveNewSession(
+            StoredSession(
+                accessToken = "tok-owner",
+                refreshToken = "ref-owner",
+                expiresAt = "2099-01-01T00:00:00Z",
+                userId = "u-owner",
+                displayName = "Owner",
+                tenantId = "t1",
+                allBranches = true,
+                branchIds = listOf("shop-1"),
+                permissions = emptyList(),
+                isOwner = true,
+                deviceId = "dev-owner",
+                activeBranchId = "shop-1",
+                serverBaseUrl = server.url("/").toString(),
+            ),
+        )
+        val sessionVm = track(
+            com.muhaasib.app.ui.session.SessionViewModel(
+                authRepo,
+                networkMonitor,
+                sessionEventBus,
+                localePrefs,
+            ),
+        )
+        sessionVm.state.awaitState { it.activeLocale == AppLocale.HINDI }
+
+        // Stale login-screen tap (expectedUserId = null) after sign-in must NOT overwrite u-owner's preference.
+        val staleOutcome = sessionVm.selectLocale(AppLocale.URDU, expectedUserId = null)
+        assertEquals(com.muhaasib.app.ui.session.LocaleSelectionOutcome.STALE_SESSION, staleOutcome)
+        assertEquals(AppLocale.HINDI, localePrefs.storedLocaleForUser("u-owner"))
+        assertEquals(AppLocale.HINDI, sessionVm.state.value.activeLocale)
+
+        // Failed durable write updates live locale immediately while surfacing localeSaveError.
+        vault.failWrites = true
+        val failOutcome = sessionVm.selectLocale(AppLocale.URDU, expectedUserId = "u-owner")
+        assertEquals(com.muhaasib.app.ui.session.LocaleSelectionOutcome.PERSISTENCE_FAILED, failOutcome)
+        val failedState = sessionVm.state.awaitState { it.localeSaveError == AppLocale.URDU }
+        assertEquals(AppLocale.URDU, failedState.activeLocale)
+        assertEquals(AppLocale.HINDI, localePrefs.storedLocaleForUser("u-owner"))
+
+        // Retry succeeds once vault accepts writes again and clears localeSaveError.
+        vault.failWrites = false
+        val retryOutcome = sessionVm.retrySaveLocale()
+        assertEquals(com.muhaasib.app.ui.session.LocaleSelectionOutcome.SAVED, retryOutcome)
+        val savedState = sessionVm.state.awaitState { it.localeSaveError == null }
+        assertEquals(AppLocale.URDU, savedState.activeLocale)
+        assertEquals(AppLocale.URDU, localePrefs.storedLocaleForUser("u-owner"))
     }
 }

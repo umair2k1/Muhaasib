@@ -246,4 +246,60 @@
     <string name="due_date_clear_button">Clear</string>
     <string name="due_date_updated_success">Due date updated.</string>
     <string name="sales_due_date_label">Due Date: %1$s</string>
+
+    <!-- Localization / Language Switcher (§15) -->
+    <string name="language_section_title">Language</string>
+    <string name="language_picker_label">Select Language</string>
+    <string name="language_saved_message">Language updated to %1$s</string>
+    <string name="language_save_failed_message">Language changed to %1$s for now, but could not be saved. Retry to persist across restarts.</string>
+    <string name="language_rtl_hint">Urdu uses right-to-left (RTL) layout. Business data stays unchanged.</string>
+    <string name="location_type_shop">Shop</string>
+    <string name="location_type_godown">Godown</string>
+    <string name="location_type_service_counter">Service Counter</string>
+
+    <!-- Sync Queue & Offline POS -->
+    <string name="error_details_clip_label">Muhaasib Error Details</string>
+    <string name="sync_status_syncing_count">Syncing (%1$d)</string>
+    <string name="sync_status_pending_count">Pending sync (%1$d)</string>
+    <string name="sync_status_needs_attention_count">Needs attention (%1$d)</string>
+    <string name="sync_status_all_synced">All synced</string>
+    <string name="sync_pending_verification_banner">%1$d UPI/Card payment(s) pending verification (upload ≠ verified)</string>
+    <string name="sync_open_queue_button">Queue</string>
+    <string name="sync_queue_title">Sync Queue</string>
+    <string name="sync_queue_summary">Pending: %1$d • Needs attention: %2$d • Value: %3$s</string>
+    <string name="sync_now_button">Sync Now</string>
+    <string name="sync_verification_note">Note: Upload completion (SYNCED) is distinct from UPI/Card payment verification (PENDING_VERIFICATION).</string>
+    <string name="sync_dismiss_button">Dismiss</string>
+    <string name="sync_queue_empty">No queued offline operations.</string>
+    <string name="sync_op_amount_ref">Amount: %1$s • Ref: %2$s</string>
+    <string name="sync_op_created_shop">Created: %1$s • Shop: %2$s</string>
+    <string name="sync_op_tenant_scope">Tenant</string>
+    <string name="sync_op_user_device">User: %1$s • Device: %2$s</string>
+    <string name="sync_op_payment_verification">Payment verification: PENDING_VERIFICATION (%1$s)</string>
+    <string name="sync_op_electronic_fallback">Electronic</string>
+    <string name="sync_op_last_attempt">Last attempt: %1$s • Retries: %2$d</string>
+    <string name="sync_op_reason">Reason (%1$s): %2$s</string>
+    <string name="sync_op_error_fallback">error</string>
+    <string name="sync_op_owner_review">Owner Review: #%1$s (requested status: %2$s)</string>
+    <string name="sync_op_status_pending">Pending</string>
+    <string name="sync_op_request_owner_review">Request Owner Review</string>
+    <string name="pos_offline_mode_notice">Offline mode: sale will be saved locally with a permanent offline invoice number and queued for sync.</string>
+    <string name="pos_save_offline_sale">Save Offline Sale (%1$s)</string>
+    <string name="pos_offline_receipt_title">Saved Offline (Pending Sync)</string>
+    <string name="pos_offline_receipt_invoice">Offline Invoice: %1$s</string>
+    <string name="pos_offline_payment_pending_note">Electronic payment (UPI/Card) is marked PENDING_VERIFICATION until reconciled online.</string>
+    <string name="pos_queue_limit_title">Offline Queue Limit Reached</string>
+    <string name="pos_queue_limit_stats">Pending count: %1$d • Pending value: %2$s</string>
+    <string name="pos_queue_limit_hint">If this real-world sale already occurred, you can save it with Owner Review.</string>
+    <string name="pos_save_with_owner_review">Save with Owner Review</string>
+
+    <!-- Inventory & Settings Extracted Labels -->
+    <string name="inventory_provisional_delta">Pending offline movement: %1$s • Provisional est: %2$d (not yet server-confirmed)</string>
+    <string name="inventory_hsn_prefix">HSN %1$s</string>
+    <string name="inventory_tax_exempt">Exempt</string>
+    <string name="settings_gstin_value">GSTIN: %1$s</string>
+    <string name="settings_phone_value">Phone: %1$s</string>
+    <string name="settings_branch_status_active">Active</string>
+    <string name="settings_branch_status_inactive">Inactive</string>
+    <string name="settings_branch_meta">%1$s • %2$s</string>
 </resources>

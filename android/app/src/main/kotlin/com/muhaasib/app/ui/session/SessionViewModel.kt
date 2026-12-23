@@ -2,6 +2,8 @@ package com.muhaasib.app.ui.session
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.muhaasib.app.core.i18n.AppLocale
+import com.muhaasib.app.core.i18n.LocalePreferences
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.core.network.NetworkMonitor
@@ -15,10 +17,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+enum class LocaleSelectionOutcome {
+    SAVED,
+    PERSISTENCE_FAILED,
+    STALE_SESSION,
+}
 
 data class AppShellState(
     val session: StoredSession? = null,
@@ -26,6 +36,8 @@ data class AppShellState(
     val branches: List<BranchEntity> = emptyList(),
     val activeBranch: BranchEntity? = null,
     val isOnline: Boolean = true,
+    val activeLocale: AppLocale = AppLocale.ENGLISH,
+    val localeSaveError: AppLocale? = null,
     val branchLoadError: ApiError? = null,
     val signedOutCleanupError: ApiError? = null,
 )
@@ -35,11 +47,13 @@ class SessionViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     networkMonitor: NetworkMonitor,
     sessionEventBus: SessionEventBus,
+    private val localePreferences: LocalePreferences,
 ) : ViewModel() {
 
     private val _effects = Channel<String>(Channel.BUFFERED)
     val snackbarMessages = _effects.receiveAsFlow()
     private val _branchLoadError = MutableStateFlow<ApiError?>(null)
+    private val _localeSaveError = MutableStateFlow<AppLocale?>(null)
 
     @androidx.annotation.VisibleForTesting
     internal var onExpiredEventHandledForTest: (() -> Unit)? = null
@@ -51,6 +65,8 @@ class SessionViewModel @Inject constructor(
         networkMonitor.isOnline,
         _branchLoadError,
         authRepository.pendingCleanupError,
+        localePreferences.activeLocale,
+        _localeSaveError,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val session = values[0] as StoredSession?
@@ -60,6 +76,8 @@ class SessionViewModel @Inject constructor(
         val isOnline = values[3] as Boolean
         val branchError = values[4] as ApiError?
         val cleanupError = values[5] as ApiError?
+        val activeLocale = values[6] as AppLocale
+        val localeSaveError = values[7] as AppLocale?
         val activeBranch = AuthRepository.resolveDisplayedActiveBranch(session, branches)
         AppShellState(
             session = session,
@@ -67,6 +85,8 @@ class SessionViewModel @Inject constructor(
             branches = branches,
             activeBranch = activeBranch,
             isOnline = isOnline,
+            activeLocale = activeLocale,
+            localeSaveError = localeSaveError,
             branchLoadError = branchError,
             signedOutCleanupError = cleanupError,
         )
@@ -77,11 +97,21 @@ class SessionViewModel @Inject constructor(
             session = authRepository.session.value,
             sessionGeneration = authRepository.sessionGeneration.value,
             isOnline = networkMonitor.isOnline.value,
+            activeLocale = localePreferences.activateUser(authRepository.session.value?.userId),
             signedOutCleanupError = authRepository.pendingCleanupError.value,
         ),
     )
 
     init {
+        viewModelScope.launch {
+            authRepository.session
+                .map { it?.userId }
+                .distinctUntilChanged()
+                .collect { userId ->
+                    _localeSaveError.value = null
+                    localePreferences.activateUser(userId)
+                }
+        }
         viewModelScope.launch {
             if (authRepository.session.value == null) {
                 when (val purge = authRepository.purgeCacheIfSignedOut()) {
@@ -118,6 +148,33 @@ class SessionViewModel @Inject constructor(
 
     fun selectBranch(branchId: String) {
         authRepository.selectBranch(branchId)
+    }
+
+    /**
+     * Updates the live UI locale and persists it for [expectedUserId] only if the active session
+     * owner still matches [expectedUserId], preventing a stale login-screen tap from overwriting
+     * a newly signed-in user's explicit preference.
+     */
+    fun selectLocale(
+        locale: AppLocale,
+        expectedUserId: String? = authRepository.session.value?.userId,
+    ): LocaleSelectionOutcome {
+        val currentUserId = authRepository.session.value?.userId
+        if (currentUserId != expectedUserId) {
+            return LocaleSelectionOutcome.STALE_SESSION
+        }
+        val persisted = localePreferences.setLocale(locale, expectedUserId)
+        _localeSaveError.value = if (persisted) null else locale
+        return if (persisted) {
+            LocaleSelectionOutcome.SAVED
+        } else {
+            LocaleSelectionOutcome.PERSISTENCE_FAILED
+        }
+    }
+
+    fun retrySaveLocale(): LocaleSelectionOutcome {
+        val pending = _localeSaveError.value ?: return LocaleSelectionOutcome.SAVED
+        return selectLocale(pending, authRepository.session.value?.userId)
     }
 
     fun refreshProfileAndBranches() {

@@ -341,7 +341,7 @@
       "depends_on": [16, 38],
       "blocked_by_human": [],
       "later_phase": false,
-      "profiles": ["frontend", "android"]
+      "profiles": ["android"]
     },
     "29": {
       "phase": 7,
