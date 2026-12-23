@@ -447,12 +447,13 @@ test.describe.serial('Muhaasib full smoke walkthrough', () => {
 
     const corrId = `e2e-diag-${Date.now()}`;
     const opId = `e2e-op-${Date.now()}`;
+    const idemKey = crypto.randomUUID();
     const uploadResp = await page.request.post('/api/diagnostics/client-errors', {
       headers: {
         Authorization: `Bearer ${authData.accessToken}`,
         'X-Device-Id': authData.deviceId,
         ...(authData.branchId ? { 'X-Branch-Id': authData.branchId } : {}),
-        'Idempotency-Key': `e2e-idem-${Date.now()}`
+        'Idempotency-Key': idemKey
       },
       data: {
         reports: [
@@ -473,7 +474,7 @@ test.describe.serial('Muhaasib full smoke walkthrough', () => {
         ]
       }
     });
-    expect(uploadResp.ok()).toBeTruthy();
+    expect(uploadResp.ok(), `client-errors upload failed (${uploadResp.status()}): ${await uploadResp.text()}`).toBeTruthy();
 
     await page.goto('/admin/diagnostics');
     await expect(page.locator('h1.page-title')).toContainText('System Diagnostics');
