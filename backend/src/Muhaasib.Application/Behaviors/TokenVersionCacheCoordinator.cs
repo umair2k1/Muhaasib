@@ -75,10 +75,17 @@ public sealed class EpochCacheCoordinator<TKey, TValue> where TKey : notnull
 public sealed class TokenVersionCacheCoordinator
 {
     private readonly EpochCacheCoordinator<Guid, int?> _inner = new(CacheKey);
+    private Action<Guid>? _invalidationListener;
 
     public long GetEpoch(Guid userId) => _inner.GetEpoch(userId);
 
-    public void Invalidate(Guid userId, IMemoryCache cache) => _inner.Invalidate(userId, cache);
+    public void SetInvalidationListener(Action<Guid>? listener) => _invalidationListener = listener;
+
+    public void Invalidate(Guid userId, IMemoryCache cache)
+    {
+        _inner.Invalidate(userId, cache);
+        _invalidationListener?.Invoke(userId);
+    }
 
     public bool TrySetCached(Guid userId, int? version, long expectedEpoch, IMemoryCache cache, TimeSpan ttl)
         => _inner.TrySetCached(userId, version, expectedEpoch, cache, ttl);
@@ -110,11 +117,17 @@ public sealed class DeviceStatusCacheCoordinator
 {
     private readonly EpochCacheCoordinator<(Guid TenantId, string DeviceId), string?> _inner =
         new(k => CacheKey(k.TenantId, k.DeviceId));
+    private Action<Guid, string>? _invalidationListener;
 
     public long GetEpoch(Guid tenantId, string deviceId) => _inner.GetEpoch((tenantId, deviceId));
 
+    public void SetInvalidationListener(Action<Guid, string>? listener) => _invalidationListener = listener;
+
     public void Invalidate(Guid tenantId, string deviceId, IMemoryCache cache)
-        => _inner.Invalidate((tenantId, deviceId), cache);
+    {
+        _inner.Invalidate((tenantId, deviceId), cache);
+        _invalidationListener?.Invoke(tenantId, deviceId);
+    }
 
     public bool TrySetCached(Guid tenantId, string deviceId, string? status, long expectedEpoch, IMemoryCache cache, TimeSpan ttl)
         => _inner.TrySetCached((tenantId, deviceId), status, expectedEpoch, cache, ttl);

@@ -70,10 +70,13 @@ builder.Services.AddRateLimiter(options =>
 
 // Database & EF Core (P-101, P-109)
 builder.Services.AddScoped<Muhaasib.Infrastructure.Persistence.RlsSessionInterceptor>();
+builder.Services.AddScoped<Muhaasib.Infrastructure.Realtime.RealtimeRefreshSaveChangesInterceptor>();
 builder.Services.AddDbContext<MuhaasibDbContext>((sp, options) =>
 {
     options.UseNpgsql(builder.Configuration.GetConnectionString("Default"));
-    options.AddInterceptors(sp.GetRequiredService<Muhaasib.Infrastructure.Persistence.RlsSessionInterceptor>());
+    options.AddInterceptors(
+        sp.GetRequiredService<Muhaasib.Infrastructure.Persistence.RlsSessionInterceptor>(),
+        sp.GetRequiredService<Muhaasib.Infrastructure.Realtime.RealtimeRefreshSaveChangesInterceptor>());
 });
 builder.Services.AddDbContext<Muhaasib.Infrastructure.Persistence.ReportingDbContext>((sp, options) =>
 {
@@ -146,8 +149,26 @@ builder.Services.AddScoped<Muhaasib.Application.Platform.Backups.IBackupArtifact
 builder.Services.AddHangfireConfiguration(builder.Configuration);
 // MediatR Pipeline & Behaviors (P-109, P-114, P-307)
 builder.Services.AddMemoryCache();
-builder.Services.AddSingleton<Muhaasib.Application.Behaviors.TokenVersionCacheCoordinator>();
-builder.Services.AddSingleton<Muhaasib.Application.Behaviors.DeviceStatusCacheCoordinator>();
+// Real-time SSE Push Refresh Hub (§16.1, §24, invariant 22)
+builder.Services.AddSingleton<Muhaasib.Infrastructure.Realtime.RealtimeEventHub>();
+builder.Services.AddSingleton<Muhaasib.Application.Realtime.IRealtimeEventPublisher>(
+    sp => sp.GetRequiredService<Muhaasib.Infrastructure.Realtime.RealtimeEventHub>());
+builder.Services.AddSingleton<Muhaasib.Application.Realtime.IRealtimeEventStream>(
+    sp => sp.GetRequiredService<Muhaasib.Infrastructure.Realtime.RealtimeEventHub>());
+builder.Services.AddSingleton(sp =>
+{
+    var coordinator = new Muhaasib.Application.Behaviors.TokenVersionCacheCoordinator();
+    var publisher = sp.GetRequiredService<Muhaasib.Application.Realtime.IRealtimeEventPublisher>();
+    coordinator.SetInvalidationListener(publisher.DisconnectUser);
+    return coordinator;
+});
+builder.Services.AddSingleton(sp =>
+{
+    var coordinator = new Muhaasib.Application.Behaviors.DeviceStatusCacheCoordinator();
+    var publisher = sp.GetRequiredService<Muhaasib.Application.Realtime.IRealtimeEventPublisher>();
+    coordinator.SetInvalidationListener(publisher.DisconnectDevice);
+    return coordinator;
+});
 builder.Services.AddScoped<Muhaasib.Application.Behaviors.TransactionPostCommitContext>();
 builder.Services.AddMediatR(cfg =>
 {

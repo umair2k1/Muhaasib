@@ -36,6 +36,7 @@ CLASSIFICATION: dict[str, tuple[str, str]] = {
     "Manifest": ("system", "core"),
     "OfflineSync": ("system", "core"),
     "Platform": ("system", "core"),
+    "Realtime": ("system", "core"),
     # Wave A — Daily Money & Owner Control
     "Approvals": ("daily-shop", "wave-a"),
     "Cash": ("daily-shop", "wave-a"),

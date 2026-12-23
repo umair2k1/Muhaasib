@@ -80,7 +80,9 @@ import com.muhaasib.app.ui.sync.GlobalSyncStatusBar
 import com.muhaasib.app.ui.sync.SyncQueueScreen
 import com.muhaasib.app.ui.sync.SyncQueueViewModel
 import com.muhaasib.app.ui.theme.MuhaasibTheme
+import com.muhaasib.app.data.realtime.RealtimeSyncCoordinator
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 private enum class AppTab(val labelRes: Int, val icon: ImageVector) {
     POS(R.string.nav_pos, Icons.Default.PointOfSale),
@@ -139,6 +141,9 @@ internal data class RootScreenBindings(
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    @Inject
+    lateinit var realtimeSyncCoordinator: RealtimeSyncCoordinator
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -146,6 +151,20 @@ class MainActivity : ComponentActivity() {
                 MuhaasibRoot()
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (::realtimeSyncCoordinator.isInitialized) {
+            realtimeSyncCoordinator.onAppForeground()
+        }
+    }
+
+    override fun onStop() {
+        if (::realtimeSyncCoordinator.isInitialized) {
+            realtimeSyncCoordinator.onAppBackground()
+        }
+        super.onStop()
     }
 }
 
