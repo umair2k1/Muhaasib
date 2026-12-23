@@ -38,6 +38,7 @@ public sealed class RestoreDrillJob
 
             foreach (var tenantId in tenantIds)
             {
+                ct.ThrowIfCancellationRequested();
                 try
                 {
                     var result = await _backupService.VerifyLatestBackupAsync(
@@ -46,12 +47,17 @@ public sealed class RestoreDrillJob
                         correlationId: correlationId,
                         ct: ct);
 
+                    ct.ThrowIfCancellationRequested();
                     if (result.Status == BackupVerificationStatus.Failed)
                     {
                         _logger.LogError(
                             "Weekly restore drill FAILED for tenant {TenantId} backup {BackupId}: {Summary}",
                             tenantId, result.BackupRecordId, result.Summary);
                     }
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
                 }
                 catch (Exception ex)
                 {

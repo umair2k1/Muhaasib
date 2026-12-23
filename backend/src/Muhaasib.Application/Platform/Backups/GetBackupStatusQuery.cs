@@ -30,19 +30,42 @@ public sealed class GetBackupStatusHandler : IRequestHandler<GetBackupStatusQuer
         var tenantId = _scope.TenantId;
         var currentDeviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
 
-        var recentRecords = await _db.Set<BackupRecord>()
+        var recordsQuery = _db.Set<BackupRecord>()
             .AsNoTracking()
-            .Where(b => b.TenantId == tenantId)
-            .OrderByDescending(b => b.CompletedAt)
-            .Take(200)
-            .ToListAsync(ct);
+            .Where(b => b.TenantId == tenantId);
 
-        var recordIds = recentRecords.Select(r => r.Id).ToArray();
-        var receipts = recordIds.Length == 0
+        // Query each summary slot directly so newer backups never evict older weekly/verified records.
+        var latestDaily = await recordsQuery
+            .Where(b => b.Cadence == BackupCadence.Daily)
+            .OrderByDescending(b => b.CompletedAt)
+            .FirstOrDefaultAsync(ct);
+
+        var latestWeekly = await recordsQuery
+            .Where(b => b.Cadence == BackupCadence.Weekly)
+            .OrderByDescending(b => b.CompletedAt)
+            .FirstOrDefaultAsync(ct);
+
+        var latestSucceeded = await recordsQuery
+            .Where(b => b.Status == BackupStatus.Succeeded)
+            .OrderByDescending(b => b.CompletedAt)
+            .FirstOrDefaultAsync(ct);
+
+        var latestVerified = await recordsQuery
+            .Where(b => b.LastVerifiedAt != null)
+            .OrderByDescending(b => b.LastVerifiedAt)
+            .FirstOrDefaultAsync(ct);
+
+        var selectedIds = new[] { latestDaily?.Id, latestWeekly?.Id, latestSucceeded?.Id, latestVerified?.Id }
+            .Where(id => id.HasValue)
+            .Select(id => id!.Value)
+            .Distinct()
+            .ToArray();
+
+        var receipts = selectedIds.Length == 0
             ? new List<BackupDeliveryReceipt>()
             : await _db.Set<BackupDeliveryReceipt>()
                 .AsNoTracking()
-                .Where(r => r.TenantId == tenantId && recordIds.Contains(r.BackupRecordId))
+                .Where(r => r.TenantId == tenantId && selectedIds.Contains(r.BackupRecordId))
                 .ToListAsync(ct);
 
         var receiptCountByBackup = receipts
@@ -51,7 +74,7 @@ public sealed class GetBackupStatusHandler : IRequestHandler<GetBackupStatusQuer
         var downloadedByMe = string.IsNullOrWhiteSpace(currentDeviceId)
             ? new HashSet<Guid>()
             : receipts
-                .Where(r => string.Equals(r.DeviceId, currentDeviceId, StringComparison.OrdinalIgnoreCase))
+                .Where(r => string.Equals(r.DeviceId, currentDeviceId, StringComparison.Ordinal))
                 .Select(r => r.BackupRecordId)
                 .ToHashSet();
 
@@ -61,14 +84,6 @@ public sealed class GetBackupStatusHandler : IRequestHandler<GetBackupStatusQuer
                 r,
                 downloadedByMe.Contains(r.Id),
                 receiptCountByBackup.GetValueOrDefault(r.Id, 0));
-
-        var latestDaily = recentRecords.FirstOrDefault(r => r.Cadence == BackupCadence.Daily);
-        var latestWeekly = recentRecords.FirstOrDefault(r => r.Cadence == BackupCadence.Weekly);
-        var latestSucceeded = recentRecords.FirstOrDefault(r => r.Status == BackupStatus.Succeeded);
-        var latestVerified = recentRecords
-            .Where(r => r.LastVerifiedAt.HasValue)
-            .OrderByDescending(r => r.LastVerifiedAt)
-            .FirstOrDefault();
 
         var recoveryKeyConfigured = await _db.Set<TenantEncryptionKey>()
             .AsNoTracking()
@@ -107,14 +122,14 @@ public sealed class GetBackupStatusHandler : IRequestHandler<GetBackupStatusQuer
             .Where(r => r.TenantId == tenantId)
             .GroupBy(r => r.DeviceId)
             .Select(g => new { DeviceId = g.Key, LastDownloadedAt = g.Max(x => x.DownloadedAt) })
-            .ToDictionaryAsync(x => x.DeviceId, x => x.LastDownloadedAt, StringComparer.OrdinalIgnoreCase, ct);
+            .ToDictionaryAsync(x => x.DeviceId, x => x.LastDownloadedAt, StringComparer.Ordinal, ct);
 
         var latestSucceededDeviceIds = latestSucceeded is null
-            ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            ? new HashSet<string>(StringComparer.Ordinal)
             : receipts
                 .Where(r => r.BackupRecordId == latestSucceeded.Id)
                 .Select(r => r.DeviceId)
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                .ToHashSet(StringComparer.Ordinal);
 
         var distribution = activeApprovedDevices
             .Select(d => new BackupDeviceDistributionDto(

@@ -222,9 +222,10 @@ public class AutomatedEncryptedBackupTests : IAsyncLifetime
         var acked = await ackResp.Content.ReadFromJsonAsync<BackupAlertDto>();
         acked!.AcknowledgedAt.Should().NotBeNull();
 
-        // Owner triggers manual encrypted backup over HTTP (verifies HttpAccessScope path)
+        // Owner triggers manual encrypted backup over HTTP with Idempotency-Key (atomic commit + replay check)
+        var manualKey = Guid.NewGuid().ToString("D");
         using var manualReq = NewAuthedRequest(HttpMethod.Post, "/api/platform/backups/run-now", ownerToken, OwnerDeviceId,
-            new { cadence = "Manual" }, idempotencyKey: Guid.NewGuid().ToString("D"));
+            new { cadence = "Manual" }, idempotencyKey: manualKey);
         var manualResp = await _client.SendAsync(manualReq);
         var manualBody = await manualResp.Content.ReadAsStringAsync();
         manualResp.StatusCode.Should().Be(HttpStatusCode.OK, because: manualBody);
@@ -232,6 +233,129 @@ public class AutomatedEncryptedBackupTests : IAsyncLifetime
         manualDto!.Cadence.Should().Be(BackupCadence.Manual);
         manualDto.Status.Should().Be(BackupStatus.Succeeded);
         manualDto.IsEncrypted.Should().BeTrue();
+
+        using var replayReq = NewAuthedRequest(HttpMethod.Post, "/api/platform/backups/run-now", ownerToken, OwnerDeviceId,
+            new { cadence = "Manual" }, idempotencyKey: manualKey);
+        var replayResp = await _client.SendAsync(replayReq);
+        replayResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var replayDto = await replayResp.Content.ReadFromJsonAsync<BackupRecordDto>();
+        replayDto!.Id.Should().Be(manualDto.Id, "retrying with the same Idempotency-Key must return the committed backup record");
+    }
+
+    [Fact]
+    public async Task GetBackupStatus_TracksCaseSensitiveDeviceIdsDistinctly_WithoutCrashing()
+    {
+        _storage.Reset();
+        _notifier.Reset();
+
+        using var localFactory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("ConnectionStrings:Default", _fixture.AppConnectionString);
+            builder.UseSetting("ConnectionStrings:Reporting", _fixture.AppConnectionString);
+            builder.UseSetting("Encryption:MasterKeyId", TestMasterKeyId);
+            builder.UseSetting("Encryption:MasterKey", TestMasterKeySecret);
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<IObjectStorageService>();
+                services.AddSingleton<IObjectStorageService>(_storage);
+                services.RemoveAll<IBackupFailureNotifier>();
+                services.AddSingleton<IBackupFailureNotifier>(_notifier);
+            });
+        });
+        using var localClient = localFactory.CreateClient();
+
+        // Insert CaseDev-A and casedev-a directly so auth rate-limiting isn't triggered inside the test
+        var now = DateTimeOffset.UtcNow;
+        var userId = await usingDbUserId();
+        var upperDev = Muhaasib.Domain.Devices.Device.Rehydrate(
+            Guid.NewGuid(), _tenantId, "CaseDev-A", "Case Upper", "Android", Muhaasib.Domain.Devices.DeviceStatus.Approved,
+            userId, now, userId, now, null, null, null);
+        var lowerDev = Muhaasib.Domain.Devices.Device.Rehydrate(
+            Guid.NewGuid(), _tenantId, "casedev-a", "Case Lower", "Android", Muhaasib.Domain.Devices.DeviceStatus.Approved,
+            userId, now, userId, now, null, null, null);
+        BackupRecordDto created;
+        await using (var scope = localFactory.Services.CreateAsyncScope())
+        {
+            var svc = scope.ServiceProvider.GetRequiredService<IBackupArtifactService>();
+            created = await svc.CreateEncryptedBackupAsync(_tenantId, BackupCadence.Daily);
+        }
+
+        await using (var db = CreateOwnerDbContext())
+        {
+            await db.Devices.AddRangeAsync(upperDev, lowerDev);
+            await db.BackupDeliveryReceipts.AddAsync(
+                BackupDeliveryReceipt.Create(_tenantId, created.Id, "CaseDev-A", userId, now));
+            await db.SaveChangesAsync();
+        }
+
+        async Task<Guid> usingDbUserId()
+        {
+            await using var udb = CreateOwnerDbContext();
+            return await udb.Users.IgnoreQueryFilters().Where(u => u.TenantId == _tenantId).Select(u => u.Id).FirstAsync();
+        }
+
+        using var loginReq = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login")
+        {
+            Content = JsonContent.Create(new { email = OwnerEmail, password = _ownerPassword, tenantId = _tenantId })
+        };
+        loginReq.Headers.Add("X-Device-Id", "CaseDev-A");
+        var loginResp = await localClient.SendAsync(loginReq);
+        loginResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var token = (await loginResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString()!;
+
+        using var statusReq = NewAuthedRequest(HttpMethod.Get, "/api/platform/backups/status", token, "CaseDev-A");
+        var status = await (await localClient.SendAsync(statusReq)).Content.ReadFromJsonAsync<BackupStatusSummaryDto>();
+        status!.ActiveApprovedDevices.Single(d => d.DeviceId == "CaseDev-A").HasDownloadedLatest.Should().BeTrue();
+        status.ActiveApprovedDevices.Single(d => d.DeviceId == "casedev-a").HasDownloadedLatest.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RestoreDrill_WhenNoBackupExists_PersistsAlertAndNotifiesWebhook()
+    {
+        _storage.Reset();
+        _notifier.Reset();
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var svc = scope.ServiceProvider.GetRequiredService<IBackupArtifactService>();
+        var act = async () => await svc.VerifyLatestBackupAsync(_tenantId);
+        await act.Should().ThrowAsync<Muhaasib.Domain.Exceptions.DomainException>()
+            .Where(ex => ex.Code == "backup_not_found");
+
+        await using var db = CreateOwnerDbContext();
+        var alert = await db.BackupAlerts.IgnoreQueryFilters()
+            .FirstOrDefaultAsync(a => a.TenantId == _tenantId && a.BackupRecordId == null && a.AlertType == "backup_restore_drill_failed");
+        alert.Should().NotBeNull();
+        _notifier.Alerts.Should().Contain(a => a.TenantId == _tenantId && a.AlertType == "backup_restore_drill_failed");
+    }
+
+    [Fact]
+    public async Task RestoreDrill_WithScratchDatabase_RestoresAndValidatesInvariants()
+    {
+        _storage.Reset();
+        _notifier.Reset();
+
+        using var scratchFactory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("ConnectionStrings:Default", _fixture.AppConnectionString);
+            builder.UseSetting("ConnectionStrings:Reporting", _fixture.AppConnectionString);
+            builder.UseSetting("Encryption:MasterKeyId", TestMasterKeyId);
+            builder.UseSetting("Encryption:MasterKey", TestMasterKeySecret);
+            builder.UseSetting("Backups:ScratchRestoreConnectionString", _fixture.OwnerConnectionString);
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<IObjectStorageService>();
+                services.AddSingleton<IObjectStorageService>(_storage);
+                services.RemoveAll<IBackupFailureNotifier>();
+                services.AddSingleton<IBackupFailureNotifier>(_notifier);
+            });
+        });
+
+        await using var scope = scratchFactory.Services.CreateAsyncScope();
+        var svc = scope.ServiceProvider.GetRequiredService<IBackupArtifactService>();
+        var created = await svc.CreateEncryptedBackupAsync(_tenantId, BackupCadence.Daily);
+        var drill = await svc.VerifyLatestBackupAsync(_tenantId, created.Id);
+        drill.Status.Should().Be(BackupVerificationStatus.Passed);
+        drill.Summary.Should().Contain("mode=scratch_restore");
     }
 
     [Fact]

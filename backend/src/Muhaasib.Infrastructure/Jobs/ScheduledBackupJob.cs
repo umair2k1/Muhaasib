@@ -43,6 +43,7 @@ public sealed class ScheduledBackupJob
 
             foreach (var tenantId in tenantIds)
             {
+                ct.ThrowIfCancellationRequested();
                 try
                 {
                     await _backupService.CreateEncryptedBackupAsync(
@@ -52,6 +53,10 @@ public sealed class ScheduledBackupJob
                         triggeredByDeviceId: null,
                         correlationId: correlationId,
                         ct: ct);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
                 }
                 catch (Exception ex)
                 {

@@ -1,3 +1,4 @@
+using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Platform;
 
 namespace Muhaasib.Application.Platform.Backups;
@@ -14,6 +15,21 @@ public interface IBackupArtifactService
     /// in an isolated transaction and invokes <see cref="IBackupFailureNotifier"/>.
     /// </summary>
     Task<BackupRecordDto> CreateEncryptedBackupAsync(
+        Guid tenantId,
+        string cadence,
+        Guid? triggeredByUserId = null,
+        string? triggeredByDeviceId = null,
+        string? correlationId = null,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Runs an encrypted backup committing the succeeded <see cref="BackupRecord"/> and audit entry
+    /// in the caller's database context/transaction so it commits atomically with an outer idempotency key.
+    /// On failure, performs compensating object cleanup and persists failure alerts in an isolated transaction.
+    /// </summary>
+    Task<BackupRecordDto> CreateEncryptedBackupInCurrentTransactionAsync(
+        IAppDbContext db,
+        IAuditWriter audit,
         Guid tenantId,
         string cadence,
         Guid? triggeredByUserId = null,

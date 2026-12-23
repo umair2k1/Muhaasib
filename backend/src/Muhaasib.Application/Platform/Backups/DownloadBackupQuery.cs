@@ -1,5 +1,6 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Platform;
@@ -21,6 +22,7 @@ public sealed class DownloadBackupHandler : IRequestHandler<DownloadBackupQuery,
     private readonly IObjectStorageService _objectStorage;
     private readonly IBusinessClock _clock;
     private readonly IAuditWriter _audit;
+    private readonly BackupOptions _backupOptions;
 
     public DownloadBackupHandler(
         IAppDbContext db,
@@ -28,7 +30,8 @@ public sealed class DownloadBackupHandler : IRequestHandler<DownloadBackupQuery,
         IClientRequestContext clientContext,
         IObjectStorageService objectStorage,
         IBusinessClock clock,
-        IAuditWriter audit)
+        IAuditWriter audit,
+        IOptions<BackupOptions>? backupOptions = null)
     {
         _db = db;
         _scope = scope;
@@ -36,6 +39,7 @@ public sealed class DownloadBackupHandler : IRequestHandler<DownloadBackupQuery,
         _objectStorage = objectStorage;
         _clock = clock;
         _audit = audit;
+        _backupOptions = backupOptions?.Value ?? new BackupOptions();
     }
 
     public async Task<BackupDownloadResult> Handle(DownloadBackupQuery request, CancellationToken ct)
@@ -59,9 +63,16 @@ public sealed class DownloadBackupHandler : IRequestHandler<DownloadBackupQuery,
             throw new DomainException("backup_not_downloadable", "Only succeeded encrypted backups can be downloaded.");
         }
 
+        var maxBytes = _backupOptions.MaxBackupArtifactBytes;
+        if (maxBytes > 0 && record.SizeBytes.HasValue && record.SizeBytes.Value > maxBytes)
+            throw new DomainException("backup_artifact_too_large", $"Encrypted backup exceeds the configured maximum download size ({maxBytes} bytes).");
+
         var stored = await _objectStorage.GetAsync(record.StorageBucket, record.StorageKey, ct);
         if (stored is null || stored.Content.Length == 0)
             throw new DomainException("backup_not_found", "Encrypted backup artifact is missing from object storage.");
+
+        if (maxBytes > 0 && stored.Content.LongLength > maxBytes)
+            throw new DomainException("backup_artifact_too_large", $"Encrypted backup exceeds the configured maximum download size ({maxBytes} bytes).");
 
         var actualCiphertextHash = BackupPackageHelper.ComputeSha256Hex(stored.Content);
         if (!string.Equals(actualCiphertextHash, record.CiphertextSha256, StringComparison.OrdinalIgnoreCase))

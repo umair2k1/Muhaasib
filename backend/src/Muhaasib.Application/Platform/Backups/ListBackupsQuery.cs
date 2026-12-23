@@ -85,7 +85,7 @@ public sealed class ListBackupsHandler : IRequestHandler<ListBackupsQuery, IRead
         var downloadedByMe = string.IsNullOrWhiteSpace(currentDeviceId)
             ? new HashSet<Guid>()
             : receipts
-                .Where(r => string.Equals(r.DeviceId, currentDeviceId, StringComparison.OrdinalIgnoreCase))
+                .Where(r => string.Equals(r.DeviceId, currentDeviceId, StringComparison.Ordinal))
                 .Select(r => r.BackupRecordId)
                 .ToHashSet();
 

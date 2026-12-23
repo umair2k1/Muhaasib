@@ -26,17 +26,23 @@ public sealed class RunBackupNowValidator : AbstractValidator<RunBackupNowComman
 
 public sealed class RunBackupNowHandler : IRequestHandler<RunBackupNowCommand, BackupRecordDto>
 {
+    private readonly IAppDbContext _db;
+    private readonly IAuditWriter _audit;
     private readonly IBackupArtifactService _backupService;
     private readonly IAccessScope _scope;
     private readonly IClientRequestContext _clientContext;
     private readonly ICorrelationContextAccessor _correlation;
 
     public RunBackupNowHandler(
+        IAppDbContext db,
+        IAuditWriter audit,
         IBackupArtifactService backupService,
         IAccessScope scope,
         IClientRequestContext clientContext,
         ICorrelationContextAccessor correlation)
     {
+        _db = db;
+        _audit = audit;
         _backupService = backupService;
         _scope = scope;
         _clientContext = clientContext;
@@ -47,7 +53,9 @@ public sealed class RunBackupNowHandler : IRequestHandler<RunBackupNowCommand, B
     {
         var cadence = BackupCadence.Normalize(request.Cadence);
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
-        return _backupService.CreateEncryptedBackupAsync(
+        return _backupService.CreateEncryptedBackupInCurrentTransactionAsync(
+            _db,
+            _audit,
             _scope.TenantId,
             cadence,
             triggeredByUserId: _scope.UserId,

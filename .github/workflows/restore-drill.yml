@@ -2,7 +2,7 @@ name: Automated Restore Drill
 
 on:
   schedule:
-    - cron: "0 3 * * 0" # 03:00 UTC every Sunday (weekly drill; plus monthly on 1st via workflow_dispatch or schedule)
+    - cron: "0 3 * * 0" # 03:00 UTC every Sunday
   workflow_dispatch: {} # allow manual trigger too
 
 jobs:
@@ -33,11 +33,12 @@ jobs:
           STOREOS_MIGRATIONS_CONNECTION: "Host=localhost;Port=5432;Database=storeos;Username=storeos;Password=storeos_dev_password"
         run: dotnet run --project tools/seed -- --tenant-name "Restore Drill Seed" --subdomain drillspec
 
-      - name: Export encrypted backup envelope with integrity metadata
+      - name: Export encrypted backup envelope with recovery wrapping
         env:
           STOREOS_MIGRATIONS_CONNECTION: "Host=localhost;Port=5432;Database=storeos;Username=storeos;Password=storeos_dev_password"
           Encryption__MasterKey: "restore-drill-ephemeral-master-key-32-bytes-minimum!"
           Encryption__MasterKeyId: "mk-drill-v1"
+          MUHAASIB_RECOVERY_PASSPHRASE: "restore-drill-ephemeral-recovery-passphrase-2026!"
         run: dotnet run --project backend/src/Muhaasib.Api -- --export-encrypted-backup-and-exit --cadence weekly --backup-path restore-drill-backup.envelope.json
 
       - name: Wipe database
@@ -54,11 +55,21 @@ jobs:
           dotnet ef database update --project backend/src/Muhaasib.Infrastructure --startup-project backend/src/Muhaasib.Api --context Muhaasib.Infrastructure.Persistence.MuhaasibDbContext
           sh deploy/db/apply-post-migrate.sh
 
-      - name: Verify encrypted envelope artifact
+      - name: Decrypt, verify integrity metadata, and restore the saved artifact
+        env:
+          STOREOS_MIGRATIONS_CONNECTION: "Host=localhost;Port=5432;Database=storeos;Username=storeos;Password=storeos_dev_password"
+          MUHAASIB_RECOVERY_PASSPHRASE: "restore-drill-ephemeral-recovery-passphrase-2026!"
         run: |
-          test -s restore-drill-backup.envelope.json
-          python3 -c "import json; d = json.load(open('restore-drill-backup.envelope.json')); assert d.get('ciphertext') and d.get('payloadKind') == 'tenant_backup', 'Invalid encrypted envelope'"
-          echo "Encrypted envelope artifact verified (AES-256-GCM ciphertext present)."
+          dotnet run --project backend/src/Muhaasib.Api -- \
+            --decrypt-envelope-and-exit \
+            --envelope-path restore-drill-backup.envelope.json \
+            --output-path restore-drill-decrypted.json
+          dotnet run --project backend/src/Muhaasib.Api -- \
+            --verify-backup-and-exit \
+            --backup-path restore-drill-decrypted.json
+          dotnet run --project backend/src/Muhaasib.Api -- \
+            --import-backup-and-exit \
+            --backup-path restore-drill-decrypted.json
 
       - name: Encrypted backup, restore drill & append-only ledger assertions
         run: dotnet test backend/tests/Muhaasib.IntegrationTests --filter "RestoreDrillReconciliationTests|AutomatedEncryptedBackupTests"

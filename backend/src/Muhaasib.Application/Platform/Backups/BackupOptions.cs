@@ -12,4 +12,10 @@ public sealed class BackupOptions
 
     /// <summary>Maximum allowed encrypted envelope size in bytes for owner-device downloads / drills.</summary>
     public int MaxBackupArtifactBytes { get; set; } = 100 * 1024 * 1024;
+
+    /// <summary>
+    /// Optional PostgreSQL connection string for an isolated scratch database used by restore drills (§19).
+    /// When configured, drills perform a full restore + ledger verification inside the scratch database.
+    /// </summary>
+    public string? ScratchRestoreConnectionString { get; set; }
 }

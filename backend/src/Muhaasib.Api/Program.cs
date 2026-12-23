@@ -571,6 +571,7 @@ public partial class Program
                     backup);
                 var packageBytes = Muhaasib.Application.Platform.Backups.BackupPackageHelper.SerializePackage(package);
 
+                var envRecoveryPassphrase = Environment.GetEnvironmentVariable("MUHAASIB_RECOVERY_PASSPHRASE");
                 var activeKey = await db.TenantEncryptionKeys.IgnoreQueryFilters()
                     .FirstOrDefaultAsync(k => k.TenantId == tenant.Id && k.Status == Muhaasib.Domain.Security.EncryptionKeyStatus.Active);
                 if (activeKey is null)
@@ -600,9 +601,13 @@ public partial class Program
                     try
                     {
                         var wrapped = crypto.WrapWithServerMasterKey(tenant.Id, nextVersion, keyBytes);
+                        RecoveryWrappingBundle? initRecovery = !string.IsNullOrWhiteSpace(envRecoveryPassphrase)
+                            ? crypto.WrapWithRecoveryPassphrase(tenant.Id, nextVersion, keyBytes, envRecoveryPassphrase)
+                            : null;
                         activeKey = Muhaasib.Domain.Security.TenantEncryptionKey.CreateActive(
                             tenant.Id, nextVersion, wrapped.MasterKeyId, wrapped.KeyFingerprint,
-                            wrapped.WrappedKey, ownerUserId.Value, createdByDeviceId: null, clock.UtcNow);
+                            wrapped.WrappedKey, ownerUserId.Value, createdByDeviceId: null, clock.UtcNow,
+                            initRecovery?.WrappedKey, initRecovery?.SaltBase64, initRecovery?.KdfParamsJson);
                         await db.TenantEncryptionKeys.AddAsync(activeKey);
                         await db.SaveChangesAsync();
                     }
@@ -619,7 +624,9 @@ public partial class Program
                 {
                     RecoveryWrappingBundle? recoveryBundle = activeKey.HasRecoveryWrapping
                         ? new RecoveryWrappingBundle(activeKey.RecoveryWrappedKey!, activeKey.RecoveryKdfSalt!, activeKey.RecoveryKdfParams!)
-                        : null;
+                        : (!string.IsNullOrWhiteSpace(envRecoveryPassphrase)
+                            ? crypto.WrapWithRecoveryPassphrase(tenant.Id, activeKey.KeyVersion, tenantKeyBytes, envRecoveryPassphrase)
+                            : null);
                     var envelope = crypto.EncryptPayload(
                         packageBytes,
                         tenant.Id,

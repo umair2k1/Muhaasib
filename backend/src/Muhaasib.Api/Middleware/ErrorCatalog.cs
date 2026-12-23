@@ -411,6 +411,7 @@ public static class ErrorCatalog
         ["backup_tenant_not_found"] = HttpStatusCode.NotFound,
         ["backup_not_downloadable"] = HttpStatusCode.UnprocessableEntity,
         ["backup_integrity_check_failed"] = HttpStatusCode.UnprocessableEntity,
+        ["backup_artifact_too_large"] = HttpStatusCode.UnprocessableEntity,
         ["backup_schema_mismatch"] = HttpStatusCode.UnprocessableEntity,
         ["backup_migration_mismatch"] = HttpStatusCode.UnprocessableEntity,
         ["backup_encryption_key_unavailable"] = HttpStatusCode.UnprocessableEntity,

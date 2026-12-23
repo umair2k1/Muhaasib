@@ -62,8 +62,18 @@ Registered in `HangfireSetup` (`backend/src/Muhaasib.Api/Jobs/HangfireSetup.cs`)
   6. Rotate tenant encryption key (`POST /api/security/keys/rotate`) and verify recovery (`POST /api/security/keys/recovery/verify`).
 
 > **Retention Caveat (§18.2 / §19):** Device revocation blocks future downloads and server decryption under revoked keys, but cannot delete encrypted envelopes already downloaded onto a lost device prior to revocation.
+>
+> **Post-Restore Key Dependency Note:** Restoring an older snapshot replaces `tenant_encryption_keys` with the snapshot's key rows (while preserving `backup_records`, `backup_alerts`, and `backup_delivery_receipts`). If newer backups were created under a rotated key version absent from the older snapshot, those newer backups remain decryptable offline via Owner Recovery Passphrase (when recovery-wrapped) and will report `backup_encryption_key_unavailable` on server drills until the key version is present. Always take a fresh encrypted backup immediately after restore and key rotation.
+>
+> **Download Receipt Semantics:** `BackupDeliveryReceipt` records server-side download initiation after passing SHA-256 verification and authorization checks. An interrupted network transfer can still record a server-side receipt; confirm full file arrival on the owner device.
 
-## 4. Failure Alerting
+## 4. Restore-Drill Modes & Attachment Store Readiness
+
+- Every restore drill verifies ciphertext SHA-256, AES-256-GCM decryption, plaintext SHA-256, schema/migration compatibility, snapshot invariants (non-negative stock), and **every referenced `DocumentAttachment` object's existence and `storageSha256` in object storage**.
+- When `Backups:ScratchRestoreConnectionString` is configured (isolated scratch PostgreSQL database), `RestoreDrillJob` and `POST /api/platform/backups/drill/run-now` execute a full `ImportTenantDataHandler` restore inside a rolled-back transaction and assert restored ledger/stock invariants (`mode=scratch_restore`). Otherwise the drill runs `mode=envelope_and_invariants`, while CI (`.github/workflows/restore-drill.yml`) performs a full post-wipe decrypt → verify → import of the exact exported envelope artifact every Sunday.
+- If a tenant has no succeeded backup at all when a drill runs, a `Critical` `BackupAlert` (`backup_record_id = NULL`) is still persisted and dispatched to the webhook.
+
+## 5. Failure Alerting
 
 - Backup and restore-drill failures are **never silent**:
   - `BackupArtifactService` persists a failed `BackupRecord` (or marks verification `Failed`) and inserts a `Critical` `BackupAlert` in an **isolated transaction** so failures survive rollback.
@@ -71,7 +81,7 @@ Registered in `HangfireSetup` (`backend/src/Muhaasib.Api/Jobs/HangfireSetup.cs`)
   - Unacknowledged alerts surface in `GET /api/platform/backups/status` and `GET /api/platform/backups/alerts`, and owners acknowledge them via `POST /api/platform/backups/alerts/{id}/acknowledge`.
   - If `Backups:FailureAlertWebhookUrl` is configured, `WebhookBackupFailureNotifier` posts a scrubbed JSON alert payload (best-effort, network faults isolated).
 
-## 5. Pre-Production Restore Drill Checklist
+## 6. Pre-Production Restore Drill Checklist
 
 1. Ensure the CI workflow `.github/workflows/restore-drill.yml` passes cleanly on `main`.
 2. Ensure `AutomatedEncryptedBackupTests` and `RestoreDrillReconciliationTests` pass against real PostgreSQL.
