@@ -858,19 +858,22 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             inventoryCostHistories.Cast<object>().ToArray()
         );
 
-        var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions
+        if (request.UploadPlaintextToStorage)
         {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-            WriteIndented = false
-        });
+            var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(dto, new JsonSerializerOptions
+            {
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+                WriteIndented = false
+            });
 
-        var timestamp = exportedAt.ToString("yyyyMMddHHmmss");
-        var key = $"{tenantId}/backup-{timestamp}.json";
-        var backupsBucket = string.IsNullOrWhiteSpace(_storageOptions.BackupsBucket)
-            ? "muhaasib-backups"
-            : _storageOptions.BackupsBucket;
+            var timestamp = exportedAt.ToString("yyyyMMddHHmmss");
+            var key = $"{tenantId}/backup-{timestamp}.json";
+            var backupsBucket = string.IsNullOrWhiteSpace(_storageOptions.BackupsBucket)
+                ? "muhaasib-backups"
+                : _storageOptions.BackupsBucket;
 
-        await _objectStorage.UploadAsync(backupsBucket, key, jsonBytes, "application/json", ct);
+            await _objectStorage.UploadAsync(backupsBucket, key, jsonBytes, "application/json", ct);
+        }
 
         return dto;
     }

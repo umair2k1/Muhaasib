@@ -4460,6 +4460,288 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.ToTable("audit_log", "public");
                 });
 
+            modelBuilder.Entity("Muhaasib.Domain.Platform.BackupAlert", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("AcknowledgedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("acknowledged_at");
+
+                    b.Property<string>("AcknowledgedByDeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("acknowledged_by_device_id");
+
+                    b.Property<Guid?>("AcknowledgedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("acknowledged_by_user_id");
+
+                    b.Property<string>("AlertType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("alert_type");
+
+                    b.Property<Guid?>("BackupRecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("backup_record_id");
+
+                    b.Property<string>("CorrelationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("correlation_id");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("message");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<string>("Severity")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("severity");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BackupRecordId");
+
+                    b.HasIndex("TenantId", "AcknowledgedAt")
+                        .HasDatabaseName("ix_backup_alerts_tenant_unacked")
+                        .HasFilter("acknowledged_at IS NULL");
+
+                    b.HasIndex("TenantId", "OccurredAt")
+                        .HasDatabaseName("ix_backup_alerts_tenant_occurred_at");
+
+                    b.ToTable("backup_alerts", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_backup_alerts_ack_tuple", "(acknowledged_at IS NULL AND acknowledged_by_user_id IS NULL) OR (acknowledged_at IS NOT NULL AND acknowledged_by_user_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_backup_alerts_severity", "severity IN ('Warning','Critical')");
+                        });
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Platform.BackupDeliveryReceipt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BackupRecordId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("backup_record_id");
+
+                    b.Property<string>("DeviceId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("device_id");
+
+                    b.Property<DateTimeOffset>("DownloadedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("downloaded_at");
+
+                    b.Property<Guid>("DownloadedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("downloaded_by_user_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BackupRecordId");
+
+                    b.HasIndex("TenantId", "BackupRecordId", "DeviceId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_backup_delivery_receipts_tenant_backup_device");
+
+                    b.ToTable("backup_delivery_receipts", "public");
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Platform.BackupRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("BranchCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("branch_count");
+
+                    b.Property<string>("BusinessName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("business_name");
+
+                    b.Property<string>("Cadence")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("cadence");
+
+                    b.Property<string>("CiphertextSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("ciphertext_sha256");
+
+                    b.Property<DateTimeOffset>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
+                    b.Property<string>("CorrelationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("correlation_id");
+
+                    b.Property<string>("DbMigrationVersion")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("db_migration_version");
+
+                    b.Property<string>("EncryptionEnvelopeVersion")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("encryption_envelope_version");
+
+                    b.Property<int?>("EncryptionKeyVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("encryption_key_version");
+
+                    b.Property<string>("FailureCode")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("failure_code");
+
+                    b.Property<string>("FailureMessage")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("failure_message");
+
+                    b.Property<bool>("HasRecoveryWrapping")
+                        .HasColumnType("boolean")
+                        .HasColumnName("has_recovery_wrapping");
+
+                    b.Property<bool>("IsEncrypted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_encrypted");
+
+                    b.Property<string>("LastVerificationStatus")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("last_verification_status");
+
+                    b.Property<string>("LastVerificationSummary")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("last_verification_summary");
+
+                    b.Property<DateTimeOffset?>("LastVerifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_verified_at");
+
+                    b.Property<string>("PlaintextSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("plaintext_sha256");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<string>("SchemaVersion")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("schema_version");
+
+                    b.Property<long?>("SizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size_bytes");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("StorageBucket")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("storage_bucket");
+
+                    b.Property<string>("StorageKey")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("storage_key");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("TriggeredByDeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("triggered_by_device_id");
+
+                    b.Property<Guid?>("TriggeredByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("triggered_by_user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "CompletedAt")
+                        .HasDatabaseName("ix_backup_records_tenant_completed_at");
+
+                    b.HasIndex("TenantId", "Cadence", "Status", "CompletedAt")
+                        .HasDatabaseName("ix_backup_records_tenant_cadence_status");
+
+                    b.ToTable("backup_records", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_backup_records_branch_count", "branch_count >= 0");
+
+                            t.HasCheckConstraint("ck_backup_records_cadence", "cadence IN ('Daily','Weekly','Manual')");
+
+                            t.HasCheckConstraint("ck_backup_records_size_bytes", "size_bytes IS NULL OR size_bytes >= 0");
+
+                            t.HasCheckConstraint("ck_backup_records_status", "status IN ('Succeeded','Failed')");
+
+                            t.HasCheckConstraint("ck_backup_records_succeeded_artifact", "(status = 'Succeeded' AND is_encrypted = true AND storage_bucket IS NOT NULL AND storage_key IS NOT NULL AND plaintext_sha256 IS NOT NULL AND ciphertext_sha256 IS NOT NULL AND encryption_key_version IS NOT NULL AND encryption_key_version >= 1) OR (status = 'Failed')");
+
+                            t.HasCheckConstraint("ck_backup_records_verification_status", "last_verification_status IS NULL OR last_verification_status IN ('Passed','Failed')");
+                        });
+                });
+
             modelBuilder.Entity("Muhaasib.Domain.Platform.ClientDiagnosticReport", b =>
                 {
                     b.Property<Guid>("Id")
@@ -8194,6 +8476,44 @@ namespace Muhaasib.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Muhaasib.Domain.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Platform.BackupAlert", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Platform.BackupRecord", null)
+                        .WithMany()
+                        .HasForeignKey("BackupRecordId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Platform.BackupDeliveryReceipt", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Platform.BackupRecord", null)
+                        .WithMany()
+                        .HasForeignKey("BackupRecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Platform.BackupRecord", b =>
+                {
                     b.HasOne("Muhaasib.Domain.Tenancy.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")

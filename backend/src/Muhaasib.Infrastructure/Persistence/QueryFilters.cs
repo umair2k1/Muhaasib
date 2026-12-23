@@ -52,6 +52,9 @@ public static class QueryFilters
         ApplyFilter<TenantEncryptionKey>(modelBuilder, scopeAccess, (k, s) => k.TenantId == s.TenantId);
         ApplyFilter<Muhaasib.Domain.Documents.DocumentAttachment>(modelBuilder, scopeAccess, (d, s) => d.TenantId == s.TenantId && (d.BranchId == null || s.AllBranches || s.BranchIds.Contains(d.BranchId.Value)));
         ApplyFilter<AuditLogEntry>(modelBuilder, scopeAccess, (a, s) => a.TenantId == s.TenantId && (a.BranchId == null || s.AllBranches || s.BranchIds.Contains(a.BranchId.Value)));
+        ApplyFilter<BackupRecord>(modelBuilder, scopeAccess, (br, s) => br.TenantId == s.TenantId);
+        ApplyFilter<BackupAlert>(modelBuilder, scopeAccess, (ba, s) => ba.TenantId == s.TenantId);
+        ApplyFilter<BackupDeliveryReceipt>(modelBuilder, scopeAccess, (bd, s) => bd.TenantId == s.TenantId);
         ApplyFilter<ClientDiagnosticReport>(modelBuilder, scopeAccess, (r, s) => r.TenantId == s.TenantId && (r.BranchId == null || s.AllBranches || s.BranchIds.Contains(r.BranchId.Value)));
         ApplyFilter<IdempotencyRecord>(modelBuilder, scopeAccess, (i, s) => i.TenantId == s.TenantId);
         ApplyFilter<ProductCategory>(modelBuilder, scopeAccess, (pc, s) => pc.TenantId == s.TenantId);
