@@ -32,12 +32,26 @@ try
 
     if (!string.IsNullOrWhiteSpace(options.BaseUrl))
     {
+        if (!Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var targetUri)
+            || (targetUri.Scheme != Uri.UriSchemeHttp && targetUri.Scheme != Uri.UriSchemeHttps))
+        {
+            throw new ArgumentException("--base-url must be a valid absolute http:// or https:// URI.");
+        }
+
+        if (targetUri.Scheme == Uri.UriSchemeHttp && !targetUri.IsLoopback)
+        {
+            throw new ArgumentException(
+                "Non-loopback --base-url targets must use https:// to avoid transmitting bearer tokens in cleartext.");
+        }
+
         if (string.IsNullOrWhiteSpace(options.OwnerConnectionString))
             throw new ArgumentException("--owner-cs is required when using --base-url (to seed target-scale data).");
 
         ownerCs = options.OwnerConnectionString;
         appCs = options.AppConnectionString ?? ownerCs;
         baseUrl = options.BaseUrl;
+        Console.WriteLine($"Checking external API readiness at {baseUrl}/health/ready before seeding...");
+        await WaitForApiHealthyAsync(baseUrl, apiProcess: null, cts.Token);
         envSummary = $"External API ({baseUrl})";
     }
     else
@@ -109,7 +123,7 @@ try
         StartedAtUtc: startedAt,
         GitCommit: gitCommit,
         EnvironmentSummary: envSummary,
-        Options: options,
+        Options: options.ToReportSnapshot(),
         SeedDurationMs: seedDurationMs,
         ApiStartupMs: apiStartupMs,
         Operations: ops,
@@ -167,9 +181,25 @@ static Process StartApiProcess(string repoRoot, string baseUrl, string appConnec
     var apiDll = Path.Combine(repoRoot, "backend", "src", "Muhaasib.Api", "bin", "Release", "net10.0", "Muhaasib.Api.dll");
     var apiWorkDir = Path.Combine(repoRoot, "backend", "src", "Muhaasib.Api");
 
-    var psi = File.Exists(apiDll)
-        ? new ProcessStartInfo("dotnet", $"\"{apiDll}\"")
-        : new ProcessStartInfo("dotnet", $"run --project \"{apiProject}\" -c Release --no-launch-profile");
+    if (!options.SkipApiBuild)
+    {
+        Console.WriteLine("Building Muhaasib.Api (Release) from current checkout...");
+        var buildPsi = new ProcessStartInfo("dotnet", $"build \"{apiProject}\" -c Release --nologo")
+        {
+            WorkingDirectory = repoRoot,
+            UseShellExecute = false
+        };
+        using var buildProc = Process.Start(buildPsi)
+            ?? throw new InvalidOperationException("Failed to start dotnet build for Muhaasib.Api.");
+        buildProc.WaitForExit();
+        if (buildProc.ExitCode != 0)
+            throw new InvalidOperationException($"dotnet build Muhaasib.Api failed with exit code {buildProc.ExitCode}.");
+    }
+
+    if (!File.Exists(apiDll))
+        throw new FileNotFoundException("Muhaasib.Api Release binary not found; remove --skip-api-build.", apiDll);
+
+    var psi = new ProcessStartInfo("dotnet", $"\"{apiDll}\"");
 
     psi.WorkingDirectory = apiWorkDir;
     psi.RedirectStandardOutput = true;
@@ -205,13 +235,13 @@ static Process StartApiProcess(string repoRoot, string baseUrl, string appConnec
     return proc;
 }
 
-static async Task WaitForApiHealthyAsync(string baseUrl, Process apiProcess, CancellationToken ct)
+static async Task WaitForApiHealthyAsync(string baseUrl, Process? apiProcess, CancellationToken ct)
 {
     using var client = new HttpClient { BaseAddress = new Uri(baseUrl), Timeout = TimeSpan.FromSeconds(2) };
     var deadline = Stopwatch.GetTimestamp() + (Stopwatch.Frequency * 45);
     while (Stopwatch.GetTimestamp() < deadline)
     {
-        if (apiProcess.HasExited)
+        if (apiProcess is not null && apiProcess.HasExited)
             throw new InvalidOperationException($"Muhaasib.Api exited prematurely with code {apiProcess.ExitCode}.");
         try
         {
@@ -266,7 +296,18 @@ static string GetGitCommit(string repoRoot)
         if (proc is null) return "unknown";
         var output = proc.StandardOutput.ReadToEnd().Trim();
         proc.WaitForExit(3000);
-        return string.IsNullOrWhiteSpace(output) ? "unknown" : output;
+        if (string.IsNullOrWhiteSpace(output)) return "unknown";
+
+        var statusPsi = new ProcessStartInfo("git", "status --porcelain")
+        {
+            WorkingDirectory = repoRoot,
+            RedirectStandardOutput = true,
+            UseShellExecute = false
+        };
+        using var statusProc = Process.Start(statusPsi);
+        var dirty = statusProc is not null && !string.IsNullOrWhiteSpace(statusProc.StandardOutput.ReadToEnd());
+        statusProc?.WaitForExit(3000);
+        return dirty ? $"{output} (dirty)" : output;
     }
     catch
     {

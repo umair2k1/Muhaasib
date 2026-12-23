@@ -28,7 +28,8 @@ public sealed record OperationSummary(
     int IdempotentReplayCount,
     int DiscrepancyCount,
     int RetryCount,
-    IReadOnlyDictionary<string, int> SampleErrors);
+    IReadOnlyDictionary<string, int> SampleErrors,
+    bool Unmeasured = false);
 
 public sealed record DrainScenarioSummary(
     int QueuedBills,
@@ -42,21 +43,27 @@ public sealed record DrainScenarioSummary(
     int ServerErrorCount,
     int RateLimitedCount,
     int ClientErrorCount,
+    int AttemptServerErrorCount,
+    int AttemptRateLimitedCount,
+    int AttemptTransportErrorCount,
     int TotalRetries,
     int MaxRetriesOnSingleBill,
     long TotalDrainMs,
     long DrainBudgetMs,
     decimal BillsPerSecond,
+    int SseStreamsExpected,
     int SseStreamsOpened,
-    int SseEventsReceived,
+    int SseConnectedEventsReceived,
+    int SseRefreshEventsReceived,
     int SseDisconnectErrors,
+    bool DrainCompleted,
     bool Passed);
 
 public sealed record LoadTestReport(
     DateTimeOffset StartedAtUtc,
     string GitCommit,
     string EnvironmentSummary,
-    LoadTestOptions Options,
+    ReportOptionsSnapshot Options,
     long SeedDurationMs,
     long ApiStartupMs,
     IReadOnlyList<OperationSummary> Operations,
@@ -158,12 +165,68 @@ public sealed class MetricsCollector
 
         foreach (var op in orderedNames)
         {
+            budgetLookup.TryGetValue(op, out var budget);
+            long maxP95 = budget?.MaxP95Ms ?? 1000;
+            string source = budget?.Source ?? "Default";
+
             if (!_buckets.TryGetValue(op, out var bucket))
+            {
+                summaries.Add(new OperationSummary(
+                    Operation: op,
+                    TotalCount: 0,
+                    SuccessCount: 0,
+                    ClientErrorCount: 0,
+                    ServerErrorCount: 0,
+                    RateLimitedCount: 0,
+                    MinMs: 0,
+                    P50Ms: 0,
+                    P95Ms: 0,
+                    P99Ms: 0,
+                    MaxMs: 0,
+                    AvgMs: 0,
+                    BudgetP95Ms: maxP95,
+                    BudgetSource: source,
+                    Passed: false,
+                    IdempotentReplayCount: 0,
+                    DiscrepancyCount: 0,
+                    RetryCount: 0,
+                    SampleErrors: new Dictionary<string, int>(StringComparer.Ordinal)
+                    {
+                        ["unmeasured: 0 samples recorded"] = 1
+                    },
+                    Unmeasured: true));
                 continue;
+            }
 
             var values = bucket.LatenciesMs.ToArray();
             if (values.Length == 0)
+            {
+                summaries.Add(new OperationSummary(
+                    Operation: op,
+                    TotalCount: 0,
+                    SuccessCount: 0,
+                    ClientErrorCount: 0,
+                    ServerErrorCount: 0,
+                    RateLimitedCount: 0,
+                    MinMs: 0,
+                    P50Ms: 0,
+                    P95Ms: 0,
+                    P99Ms: 0,
+                    MaxMs: 0,
+                    AvgMs: 0,
+                    BudgetP95Ms: maxP95,
+                    BudgetSource: source,
+                    Passed: false,
+                    IdempotentReplayCount: 0,
+                    DiscrepancyCount: 0,
+                    RetryCount: 0,
+                    SampleErrors: new Dictionary<string, int>(StringComparer.Ordinal)
+                    {
+                        ["unmeasured: 0 samples recorded"] = 1
+                    },
+                    Unmeasured: true));
                 continue;
+            }
 
             Array.Sort(values);
             long min = values[0];
@@ -174,10 +237,6 @@ public sealed class MetricsCollector
             long p50 = Percentile(values, 50);
             long p95 = Percentile(values, 95);
             long p99 = Percentile(values, 99);
-
-            budgetLookup.TryGetValue(op, out var budget);
-            long maxP95 = budget?.MaxP95Ms ?? 1000;
-            string source = budget?.Source ?? "Default";
 
             bool passed = p95 <= maxP95 && bucket.ServerError == 0 && bucket.ClientError == 0 && bucket.RateLimited == 0;
 
@@ -200,7 +259,8 @@ public sealed class MetricsCollector
                 IdempotentReplayCount: bucket.IdempotentReplay,
                 DiscrepancyCount: bucket.Discrepancy,
                 RetryCount: bucket.Retries,
-                SampleErrors: new Dictionary<string, int>(bucket.ErrorSamples, StringComparer.Ordinal)));
+                SampleErrors: new Dictionary<string, int>(bucket.ErrorSamples, StringComparer.Ordinal),
+                Unmeasured: false));
         }
 
         return summaries;
@@ -222,7 +282,7 @@ public static class ReportFormatter
         sb.AppendLine("# Muhaasib Performance Baseline Report (#34)");
         sb.AppendLine();
         sb.AppendLine($"- **Date (UTC):** {report.StartedAtUtc:yyyy-MM-dd HH:mm:ss}Z");
-        sb.AppendLine($"- **Git Commit:** `{report.GitCommit}`");
+        sb.AppendLine($"- **Git Revision (API & Harness):** `{report.GitCommit}`");
         sb.AppendLine($"- **Environment:** {report.EnvironmentSummary}");
         sb.AppendLine($"- **Scale:** {report.Options.ShopCount} shops (+ 1 central godown), {report.Options.DeviceCount} devices, {report.Options.SkuCount:N0} SKUs, {report.Options.CustomerCount:N0} customers, {report.Options.SupplierCount:N0} suppliers");
         sb.AppendLine($"- **Seed Duration:** {report.SeedDurationMs:N0} ms | **API Startup:** {report.ApiStartupMs:N0} ms");
@@ -240,8 +300,9 @@ public static class ReportFormatter
         sb.AppendLine("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |");
         foreach (var op in report.Operations)
         {
+            var statusLabel = op.Unmeasured ? "UNMEASURED (FAIL)" : (op.Passed ? "PASS" : "FAIL");
             sb.AppendLine(
-                $"| `{op.Operation}` | {op.TotalCount} | {op.SuccessCount} | {op.ClientErrorCount} | {op.RateLimitedCount} | {op.ServerErrorCount} | {op.MinMs} | {op.P50Ms} | {op.P95Ms} | {op.P99Ms} | {op.MaxMs} | <= {op.BudgetP95Ms} ms | {(op.Passed ? "PASS" : "FAIL")} |");
+                $"| `{op.Operation}` | {op.TotalCount} | {op.SuccessCount} | {op.ClientErrorCount} | {op.RateLimitedCount} | {op.ServerErrorCount} | {op.MinMs} | {op.P50Ms} | {op.P95Ms} | {op.P99Ms} | {op.MaxMs} | <= {op.BudgetP95Ms} ms | {statusLabel} |");
         }
         sb.AppendLine();
 
@@ -268,10 +329,18 @@ public static class ReportFormatter
         sb.AppendLine($"- **Contention Bills (same SKU across sibling devices):** {d.ContentionBillsSent}");
         sb.AppendLine($"- **Zero-Stock Discrepancy Bills:** {d.DiscrepancyBillsSent} sent, {d.DiscrepancyReturnedCount} returned `HasStockDiscrepancies=true`");
         sb.AppendLine($"- **Accepted (2xx):** {d.Accepted2xxCount} | **Idempotent Replays:** {d.IdempotentReplayCount}");
-        sb.AppendLine($"- **Errors:** 4xx={d.ClientErrorCount}, 429={d.RateLimitedCount}, 5xx/Deadlock={d.ServerErrorCount}");
+        sb.AppendLine($"- **Final Bill Errors:** 4xx={d.ClientErrorCount}, 429={d.RateLimitedCount}, 5xx/Transport={d.ServerErrorCount}");
+        sb.AppendLine($"- **Attempt-Level Transient Failures (incl. recovered retries):** 429={d.AttemptRateLimitedCount}, 5xx={d.AttemptServerErrorCount}, transport={d.AttemptTransportErrorCount}");
         sb.AppendLine($"- **Retries:** total={d.TotalRetries}, max on single bill={d.MaxRetriesOnSingleBill}");
-        sb.AppendLine($"- **Wall-Clock Drain Time:** {d.TotalDrainMs:N0} ms (budget <= {d.DrainBudgetMs:N0} ms) — **{d.BillsPerSecond:F2} bills/sec**");
-        sb.AppendLine($"- **Realtime SSE Fan-Out:** {d.SseStreamsOpened} streams opened, {d.SseEventsReceived} refresh events received, {d.SseDisconnectErrors} stream errors");
+        if (d.DrainCompleted)
+        {
+            sb.AppendLine($"- **Wall-Clock Completed Drain Time:** {d.TotalDrainMs:N0} ms (budget <= {d.DrainBudgetMs:N0} ms) — **{d.BillsPerSecond:F2} bills/sec** (includes intentional duplicate retries)");
+        }
+        else
+        {
+            sb.AppendLine($"- **Wall-Clock Attempt Time (incomplete drain):** {d.TotalDrainMs:N0} ms (budget <= {d.DrainBudgetMs:N0} ms) — **{d.BillsPerSecond:F2} attempts/sec** (includes failed checkouts and intentional duplicate retries; completed drain time not measured)");
+        }
+        sb.AppendLine($"- **Realtime SSE Fan-Out:** {d.SseStreamsOpened}/{d.SseStreamsExpected} streams opened, {d.SseConnectedEventsReceived} connected events, {d.SseRefreshEventsReceived} workload refresh events received, {d.SseDisconnectErrors} stream errors");
         sb.AppendLine();
 
         sb.AppendLine("## Findings & Follow-Up Tickets");

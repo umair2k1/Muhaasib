@@ -214,7 +214,8 @@ public sealed class LoadTestRunner
         Console.WriteLine($"Scenario B: Opening {_env.Devices.Count} live SSE streams and draining {_options.OfflineDrainBills} queued bills...");
         var sseCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         int sseOpened = 0;
-        int sseEvents = 0;
+        int sseConnectedEvents = 0;
+        int sseRefreshEvents = 0;
         int sseErrors = 0;
 
         var sseReady = new List<Task>(_env.Devices.Count);
@@ -246,13 +247,36 @@ public sealed class LoadTestRunner
 
                     await using var stream = await resp.Content.ReadAsStreamAsync(sseCts.Token);
                     using var reader = new StreamReader(stream);
+                    string currentEvent = string.Empty;
                     while (!sseCts.Token.IsCancellationRequested)
                     {
                         var line = await reader.ReadLineAsync(sseCts.Token);
-                        if (line is null) break;
-                        if (line.StartsWith("data:", StringComparison.Ordinal))
+                        if (line is null)
                         {
-                            Interlocked.Increment(ref sseEvents);
+                            if (!sseCts.Token.IsCancellationRequested)
+                            {
+                                Interlocked.Increment(ref sseErrors);
+                            }
+                            break;
+                        }
+                        if (line.StartsWith("event:", StringComparison.Ordinal))
+                        {
+                            currentEvent = line["event:".Length..].Trim();
+                        }
+                        else if (line.StartsWith("data:", StringComparison.Ordinal))
+                        {
+                            if (string.Equals(currentEvent, "connected", StringComparison.OrdinalIgnoreCase))
+                            {
+                                Interlocked.Increment(ref sseConnectedEvents);
+                            }
+                            else if (string.Equals(currentEvent, "refresh", StringComparison.OrdinalIgnoreCase))
+                            {
+                                Interlocked.Increment(ref sseRefreshEvents);
+                            }
+                        }
+                        else if (line.Length == 0)
+                        {
+                            currentEvent = string.Empty;
                         }
                     }
                 }
@@ -332,6 +356,9 @@ public sealed class LoadTestRunner
         int drain4xx = 0;
         int drain429 = 0;
         int drain5xx = 0;
+        int attempt429 = 0;
+        int attempt5xx = 0;
+        int attemptTransportErrors = 0;
         int totalRetries = 0;
         int maxRetriesSingle = 0;
 
@@ -354,7 +381,7 @@ public sealed class LoadTestRunner
                     },
                     null, record: true, ct);
 
-                // Bounded exponential backoff (max 3 retries on transient 5xx/429 only; never retry permanent 4xx)
+                // Bounded exponential backoff (max 3 retries on transient 5xx/429/transport only; never retry permanent 4xx)
                 int attempt = 0;
                 int retries = 0;
                 int statusCode = 0;
@@ -366,7 +393,14 @@ public sealed class LoadTestRunner
                 while (true)
                 {
                     attempt++;
-                    using var req = CreateRequest(HttpMethod.Post, "/api/pos/checkout", device, item.Cmd, item.IdemKey);
+                    using var req = CreateRequest(
+                        HttpMethod.Post,
+                        "/api/pos/checkout",
+                        device,
+                        item.Cmd,
+                        item.IdemKey,
+                        offlineSync: true,
+                        retryCount: attempt - 1);
                     try
                     {
                         using var resp = await _sharedClient.SendAsync(req, ct);
@@ -385,6 +419,9 @@ public sealed class LoadTestRunner
                         var errBody = await resp.Content.ReadAsStringAsync(ct);
                         errSample = TrimError(errBody);
 
+                        if (statusCode == 429) Interlocked.Increment(ref attempt429);
+                        else if (statusCode >= 500) Interlocked.Increment(ref attempt5xx);
+
                         bool isTransient = statusCode >= 500 || statusCode == 429;
                         if (!isTransient || attempt >= 4)
                             break;
@@ -392,9 +429,14 @@ public sealed class LoadTestRunner
                         retries++;
                         await Task.Delay(TimeSpan.FromMilliseconds(100 * attempt), ct);
                     }
-                    catch (Exception ex) when (attempt < 4 && !ct.IsCancellationRequested)
+                    catch (Exception ex) when (!ct.IsCancellationRequested)
                     {
+                        statusCode = 0;
                         errSample = ex.GetType().Name;
+                        Interlocked.Increment(ref attemptTransportErrors);
+                        if (attempt >= 4)
+                            break;
+
                         retries++;
                         await Task.Delay(TimeSpan.FromMilliseconds(100 * attempt), ct);
                     }
@@ -434,13 +476,17 @@ public sealed class LoadTestRunner
             : 0m;
 
         const long drainBudgetMs = 60_000;
+        bool drainCompleted = drain5xx == 0 && drain429 == 0 && drain4xx == 0;
+        bool sseHealthy = sseOpened == _env.Devices.Count && sseErrors == 0 && sseRefreshEvents > 0;
         bool drainPassed = totalDrainMs <= drainBudgetMs
-            && drain5xx == 0
-            && drain429 == 0
-            && drain4xx == 0
+            && drainCompleted
+            && attempt5xx == 0
+            && attempt429 == 0
+            && attemptTransportErrors == 0
             && maxRetriesSingle <= 3
             && replayCount == dupRetriesSent
-            && discrepancyReturned == discrepancyBillsSent;
+            && discrepancyReturned == discrepancyBillsSent
+            && sseHealthy;
 
         var drainSummary = new DrainScenarioSummary(
             QueuedBills: _options.OfflineDrainBills,
@@ -454,20 +500,31 @@ public sealed class LoadTestRunner
             ServerErrorCount: drain5xx,
             RateLimitedCount: drain429,
             ClientErrorCount: drain4xx,
+            AttemptServerErrorCount: attempt5xx,
+            AttemptRateLimitedCount: attempt429,
+            AttemptTransportErrorCount: attemptTransportErrors,
             TotalRetries: totalRetries,
             MaxRetriesOnSingleBill: maxRetriesSingle,
             TotalDrainMs: totalDrainMs,
             DrainBudgetMs: drainBudgetMs,
             BillsPerSecond: billsPerSecond,
+            SseStreamsExpected: _env.Devices.Count,
             SseStreamsOpened: sseOpened,
-            SseEventsReceived: sseEvents,
+            SseConnectedEventsReceived: sseConnectedEvents,
+            SseRefreshEventsReceived: sseRefreshEvents,
             SseDisconnectErrors: sseErrors,
+            DrainCompleted: drainCompleted,
             Passed: drainPassed);
 
         var ops = _metrics.BuildSummaries();
         var findings = new List<string>();
         foreach (var op in ops.Where(o => !o.Passed))
         {
+            if (op.Unmeasured)
+            {
+                findings.Add($"`{op.Operation}` was unmeasured (0 samples recorded).");
+                continue;
+            }
             if (op.P95Ms > op.BudgetP95Ms)
                 findings.Add($"`{op.Operation}` P95 {op.P95Ms} ms exceeded budget <= {op.BudgetP95Ms} ms ({op.BudgetSource}).");
             if (op.ServerErrorCount > 0)
@@ -480,12 +537,18 @@ public sealed class LoadTestRunner
 
         if (totalDrainMs > drainBudgetMs)
             findings.Add($"Offline backlog drain took {totalDrainMs} ms (exceeded <= {drainBudgetMs} ms budget).");
+        if (attempt5xx > 0 || attempt429 > 0 || attemptTransportErrors > 0)
+            findings.Add($"Scenario B attempt-level transient failures: 5xx={attempt5xx}, 429={attempt429}, transport={attemptTransportErrors}.");
         if (replayCount != dupRetriesSent)
             findings.Add($"Idempotent replay mismatch: expected {dupRetriesSent}, observed {replayCount}.");
         if (discrepancyReturned != discrepancyBillsSent)
             findings.Add($"Zero-stock discrepancy mismatch: expected {discrepancyBillsSent}, observed {discrepancyReturned}.");
+        if (sseOpened != _env.Devices.Count)
+            findings.Add($"Realtime SSE fan-out opened only {sseOpened}/{_env.Devices.Count} expected streams.");
         if (sseErrors > 0)
             findings.Add($"Realtime SSE fan-out recorded {sseErrors} stream error(s) out of {_env.Devices.Count} devices.");
+        if (sseRefreshEvents == 0)
+            findings.Add("Realtime SSE fan-out received 0 workload refresh events during backlog drain.");
 
         return (ops, drainSummary, findings);
     }
@@ -533,7 +596,9 @@ public sealed class LoadTestRunner
         string path,
         SeededDevice device,
         object? payload = null,
-        string? idempotencyKey = null)
+        string? idempotencyKey = null,
+        bool offlineSync = false,
+        int retryCount = 0)
     {
         var req = new HttpRequestMessage(method, path);
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", device.AccessToken);
@@ -541,6 +606,14 @@ public sealed class LoadTestRunner
         req.Headers.Add("X-Device-Id", device.DeviceId);
         if (!string.IsNullOrWhiteSpace(idempotencyKey))
             req.Headers.Add("Idempotency-Key", idempotencyKey);
+        if (offlineSync)
+        {
+            req.Headers.Add("X-Offline-Sync", "true");
+            req.Headers.Add("X-Sync-Mode", "offline");
+            if (!string.IsNullOrWhiteSpace(idempotencyKey))
+                req.Headers.Add("X-Operation-Id", idempotencyKey);
+            req.Headers.Add("X-Retry-Count", retryCount.ToString());
+        }
         if (payload is not null)
             req.Content = JsonContent.Create(payload, options: JsonOptions);
         return req;

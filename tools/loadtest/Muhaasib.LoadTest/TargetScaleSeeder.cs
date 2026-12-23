@@ -71,7 +71,7 @@ public static class TargetScaleSeeder
         var suffix = Guid.NewGuid().ToString("N")[..8];
         var subdomain = $"loadtest-{suffix}";
         var ownerEmail = $"owner@{subdomain}.example";
-        var ownerPassword = $"Lt@{suffix}99!";
+        var ownerPassword = GenerateRandomPassword();
 
         var dbOptions = new DbContextOptionsBuilder<MuhaasibDbContext>()
             .UseNpgsql(ownerConnectionString)
@@ -85,7 +85,7 @@ public static class TargetScaleSeeder
             Subdomain: subdomain,
             OwnerEmail: ownerEmail,
             OwnerName: "LoadTest Owner",
-            BranchCode: "SH1",
+            BranchCode: "S1",
             BranchName: "Shop 1",
             Gstin: "27AAAAA0000A1Z5",
             Timezone: "Asia/Kolkata",
@@ -101,10 +101,10 @@ public static class TargetScaleSeeder
         var godownType = await db.LocationTypes.IgnoreQueryFilters()
             .FirstAsync(lt => lt.TenantId == tenantId && lt.Code == LocationTypeCodes.Godown, ct);
 
-        var shopBranches = new List<(Guid Id, string Code)> { (provResult.BranchId, "SH1") };
+        var shopBranches = new List<(Guid Id, string Code)> { (provResult.BranchId, "S1") };
         for (int i = 2; i <= options.ShopCount; i++)
         {
-            var code = $"SH{i}";
+            var code = $"S{i}";
             var branch = Branch.Create(
                 tenantId, code, $"Shop {i}",
                 locationType: LocationTypeCodes.Shop,
@@ -428,5 +428,11 @@ public static class TargetScaleSeeder
             signingCredentials: creds);
 
         return new JwtSecurityTokenHandler().WriteToken(token);
+    }
+
+    private static string GenerateRandomPassword()
+    {
+        var bytes = System.Security.Cryptography.RandomNumberGenerator.GetBytes(18);
+        return $"Lt!{Convert.ToBase64String(bytes)}9a";
     }
 }

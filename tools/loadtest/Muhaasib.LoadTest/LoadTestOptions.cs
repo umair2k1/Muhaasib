@@ -1,5 +1,19 @@
 namespace Muhaasib.LoadTest;
 
+public sealed record ReportOptionsSnapshot(
+    int ShopCount,
+    int DeviceCount,
+    int SkuCount,
+    int CustomerCount,
+    int SupplierCount,
+    int SteadyStateBills,
+    int OfflineDrainBills,
+    int PurchaseProbes,
+    int ReportProbes,
+    int WarmupIterations,
+    bool ExternalTarget,
+    bool SkipApiBuild);
+
 public sealed class LoadTestOptions
 {
     public int ShopCount { get; init; } = 5;
@@ -20,6 +34,21 @@ public sealed class LoadTestOptions
     public string JwtSigningKey { get; init; } = "loadtest-ephemeral-signing-key-min-32-bytes-long-0001!!";
     public string JwtIssuer { get; init; } = "muhaasib-cloud";
     public string JwtAudience { get; init; } = "muhaasib-cloud-clients";
+    public bool SkipApiBuild { get; init; }
+
+    public ReportOptionsSnapshot ToReportSnapshot() => new(
+        ShopCount: ShopCount,
+        DeviceCount: DeviceCount,
+        SkuCount: SkuCount,
+        CustomerCount: CustomerCount,
+        SupplierCount: SupplierCount,
+        SteadyStateBills: SteadyStateBills,
+        OfflineDrainBills: OfflineDrainBills,
+        PurchaseProbes: PurchaseProbes,
+        ReportProbes: ReportProbes,
+        WarmupIterations: WarmupIterations,
+        ExternalTarget: !string.IsNullOrWhiteSpace(BaseUrl),
+        SkipApiBuild: SkipApiBuild);
 
     public static LoadTestOptions Parse(string[] args)
     {
@@ -51,6 +80,9 @@ public sealed class LoadTestOptions
         string? GetStr(string key) =>
             map.TryGetValue(key, out var raw) && !string.IsNullOrWhiteSpace(raw) ? raw.Trim() : null;
 
+        bool GetBool(string key) =>
+            map.TryGetValue(key, out var raw) && bool.TryParse(raw, out var val) && val;
+
         var jwtKey = GetStr("jwt-signing-key") ?? Environment.GetEnvironmentVariable("Jwt__SigningKey");
 
         return new LoadTestOptions
@@ -74,7 +106,8 @@ public sealed class LoadTestOptions
                 ? "loadtest-ephemeral-signing-key-min-32-bytes-long-0001!!"
                 : jwtKey,
             JwtIssuer = GetStr("jwt-issuer") ?? "muhaasib-cloud",
-            JwtAudience = GetStr("jwt-audience") ?? "muhaasib-cloud-clients"
+            JwtAudience = GetStr("jwt-audience") ?? "muhaasib-cloud-clients",
+            SkipApiBuild = GetBool("skip-api-build")
         };
     }
 }

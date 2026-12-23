@@ -27,7 +27,7 @@ dotnet run --project tools/loadtest/Muhaasib.LoadTest -c Release -- \
 
 ## Run Against an Existing API Deployment (Pre-Go-Live Gate)
 
-Use a disposable/blank staging database (single-business mode allows only one active business per database):
+Use a disposable/blank staging database (single-business mode allows only one active business per database). Non-loopback targets **must** use `https://`:
 
 ```bash
 dotnet run --project tools/loadtest/Muhaasib.LoadTest -c Release -- \
@@ -41,7 +41,7 @@ dotnet run --project tools/loadtest/Muhaasib.LoadTest -c Release -- \
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `--shops` | `5` | Number of shop branches (plus 1 central godown) |
+| `--shops` | `5` | Number of shop branches (plus 1 central godown; valid range 2–10) |
 | `--devices` | `10` | Number of concurrent users/approved devices |
 | `--skus` | `5000` | Number of seeded products/variants/barcodes |
 | `--customers` | `200` | Number of shared customers |
@@ -50,8 +50,9 @@ dotnet run --project tools/loadtest/Muhaasib.LoadTest -c Release -- \
 | `--offline-bills` | `550` | Scenario B queued bills drained concurrently on reconnect |
 | `--purchases` | `20` | Watch-list pooled WAC purchase probes (`#4`) |
 | `--reports` | `10` | Watch-list report probes (`day-end-closing`, `dashboard`) |
+| `--skip-api-build` | `false` | Reuse an existing `Muhaasib.Api` Release build instead of rebuilding from the current checkout |
 | `--report-md` | *(none)* | Output path for Markdown report |
-| `--report-json` | *(none)* | Output path for JSON report |
+| `--report-json` | *(none)* | Output path for JSON report (credentials are excluded from report output) |
 
 ## Exit Code
 
