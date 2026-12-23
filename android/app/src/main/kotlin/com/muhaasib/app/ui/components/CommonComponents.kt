@@ -180,7 +180,9 @@ fun ApiErrorBanner(
                             screenOverride = screenContext,
                         )
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        clipboard?.setPrimaryClip(ClipData.newPlainText("Muhaasib Error Details", payload))
+                        clipboard?.setPrimaryClip(
+                            ClipData.newPlainText(context.getString(R.string.error_details_clip_label), payload),
+                        )
                         copied = true
                         Toast.makeText(context, context.getString(R.string.error_copied), Toast.LENGTH_SHORT).show()
                     },

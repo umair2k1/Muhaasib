@@ -40,6 +40,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.muhaasib.app.api.generated.models.CustomerDetailDto
 import com.muhaasib.app.api.generated.models.SaleDetailDto
 import com.muhaasib.app.api.generated.models.SaleSummaryDto
+import com.muhaasib.app.core.i18n.LocalePreferences
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.DeviceIdentityProvider
 import com.muhaasib.app.core.network.MuhaasibApiProvider
@@ -216,7 +217,7 @@ class MainActivitySessionIsolationTests {
     private fun testVmFactory(): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T = when (modelClass) {
-            SessionViewModel::class.java -> SessionViewModel(authRepo, networkMonitor, sessionEventBus) as T
+            SessionViewModel::class.java -> SessionViewModel(authRepo, networkMonitor, sessionEventBus, LocalePreferences(vault)) as T
             LoginViewModel::class.java -> LoginViewModel(authRepo) as T
             PosViewModel::class.java -> PosViewModel(authRepo, catalogueRepo, customerRepo, salesRepo, clock, networkMonitor, outboxRepo, syncScheduler, barcodeRepo) as T
             CustomersViewModel::class.java -> CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler) as T

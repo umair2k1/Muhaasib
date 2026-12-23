@@ -13,10 +13,12 @@ import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PointOfSale
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -33,12 +35,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.muhaasib.app.core.diagnostics.ErrorDiagnosticContext
+import com.muhaasib.app.core.i18n.AppLocale
 import com.muhaasib.app.core.network.ApiError
+import kotlinx.coroutines.launch
 import com.muhaasib.app.ui.components.ApiErrorBanner
 import com.muhaasib.app.ui.components.LocalErrorDiagnosticContext
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -146,6 +155,22 @@ internal fun MuhaasibRoot(
 ) {
     val shellState by sessionViewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+    val baseContext = LocalContext.current
+    val activeLocale = shellState.activeLocale
+    val localizedContext = remember(baseContext, activeLocale) {
+        activeLocale.createLocalizedContext(baseContext)
+    }
+    val layoutDirection = if (activeLocale.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+    val onSelectLocaleWithFeedback: (AppLocale) -> Unit = { locale ->
+        sessionViewModel.selectLocale(locale)
+        val feedbackContext = locale.createLocalizedContext(baseContext)
+        coroutineScope.launch {
+            snackbarHostState.showSnackbar(
+                feedbackContext.getString(R.string.language_saved_message, locale.nativeName),
+            )
+        }
+    }
 
     LaunchedEffect(Unit) {
         sessionViewModel.snackbarMessages.collect { msg ->
@@ -167,6 +192,11 @@ internal fun MuhaasibRoot(
     }
     val appVersionLabel = remember { "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})" }
 
+    CompositionLocalProvider(
+        LocalContext provides localizedContext,
+        LocalConfiguration provides localizedContext.resources.configuration,
+        LocalLayoutDirection provides layoutDirection,
+    ) {
     if (session == null) {
         val loginViewModel = bindings.loginViewModel()
         val loginState by loginViewModel.uiState.collectAsStateWithLifecycle()
@@ -189,18 +219,21 @@ internal fun MuhaasibRoot(
                     onPasswordChanged = loginViewModel::onPasswordChanged,
                     onSignIn = loginViewModel::signIn,
                     onRequestEnrollment = loginViewModel::requestEnrollment,
+                    activeLocale = activeLocale,
+                    onSelectLocale = onSelectLocaleWithFeedback,
                     cleanupError = shellState.signedOutCleanupError,
                     onRetryCleanup = sessionViewModel::retryPendingCleanup,
                     modifier = Modifier.padding(padding),
                 )
             }
         }
-        return
+        return@CompositionLocalProvider
     }
 
     var currentTab by rememberSaveable(shellState.sessionGeneration) { mutableStateOf(AppTab.POS) }
     var showSyncQueue by rememberSaveable(shellState.sessionGeneration) { mutableStateOf(false) }
     var branchMenuExpanded by remember { mutableStateOf(false) }
+    var languageMenuExpanded by remember { mutableStateOf(false) }
     val parentOwner = LocalViewModelStoreOwner.current
     val sessionStoreOwner = remember(shellState.sessionGeneration, parentOwner) {
         sessionStoreHolder.ownerFor(shellState.sessionGeneration, parentOwner)
@@ -244,6 +277,33 @@ internal fun MuhaasibRoot(
                     )
                 },
                 actions = {
+                    Box {
+                        IconButton(onClick = { languageMenuExpanded = true }) {
+                            Icon(
+                                imageVector = Icons.Default.Translate,
+                                contentDescription = stringResource(R.string.language_picker_label),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = languageMenuExpanded,
+                            onDismissRequest = { languageMenuExpanded = false },
+                        ) {
+                            AppLocale.entries.forEach { locale ->
+                                val label = if (locale == activeLocale) {
+                                    "✓ ${locale.nativeName}"
+                                } else {
+                                    locale.nativeName
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(label) },
+                                    onClick = {
+                                        onSelectLocaleWithFeedback(locale)
+                                        languageMenuExpanded = false
+                                    },
+                                )
+                            }
+                        }
+                    }
                     if (shellState.branches.isNotEmpty()) {
                         Box {
                             TextButton(onClick = { branchMenuExpanded = true }) {
@@ -446,11 +506,14 @@ internal fun MuhaasibRoot(
                         onRevokeDevice = vm::revokeDevice,
                         onSignOut = sessionViewModel::signOut,
                         onDismissError = vm::dismissError,
+                        activeLocale = activeLocale,
+                        onSelectLocale = onSelectLocaleWithFeedback,
                     )
                 }
             }
             }
         }
+    }
     }
     }
 }

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.muhaasib.app.core.i18n.LocalePreferences
 import com.muhaasib.app.core.network.DeviceIdentityProvider
 import com.muhaasib.app.core.network.MuhaasibApiProvider
 import com.muhaasib.app.core.network.MuhaasibHeadersInterceptor
@@ -724,7 +725,7 @@ class ViewModelsEndToEndTests {
                 else -> MockResponse().setResponseCode(404)
             }
         }
-        val sessionVm = track(SessionViewModel(authRepo, networkMonitor, sessionEventBus))
+        val sessionVm = track(SessionViewModel(authRepo, networkMonitor, sessionEventBus, LocalePreferences(vault)))
         val errState = sessionVm.state.awaitState { it.branchLoadError != null }
         assertEquals(1, errState.branches.size)
         assertNotNull(errState.branchLoadError)
@@ -1468,7 +1469,7 @@ class ViewModelsEndToEndTests {
             assertEquals("Approved", finalSettings.devices.single().status)
 
             // Failed durable sign-out surfaces local_signout_failed on SettingsViewModel & SessionViewModel
-            val sessionVm = track(SessionViewModel(authRepo, networkMonitor, sessionEventBus))
+            val sessionVm = track(SessionViewModel(authRepo, networkMonitor, sessionEventBus, LocalePreferences(vault)))
             val sessionMsgs = MutableStateFlow<List<String>>(emptyList())
             val msgJob = launch { sessionVm.snackbarMessages.collect { msg -> sessionMsgs.update { it + msg } } }
             try {
@@ -1538,7 +1539,7 @@ class ViewModelsEndToEndTests {
                 clock,
                 cacheCoordinator,
             )
-            val cleanupSessionVm = track(SessionViewModel(cleanupAuthRepo, networkMonitor, sessionEventBus))
+            val cleanupSessionVm = track(SessionViewModel(cleanupAuthRepo, networkMonitor, sessionEventBus, LocalePreferences(vault)))
             cleanupSessionVm.signOut()
             val withCleanupErr = cleanupSessionVm.state.awaitState { it.session == null && it.signedOutCleanupError?.code == "local_cache_purge_failed" }
             assertEquals("local_cache_purge_failed", withCleanupErr.signedOutCleanupError?.code)
@@ -2418,7 +2419,7 @@ class ViewModelsEndToEndTests {
                 else -> section5Base.dispatch(request)
             }
         }
-        val sessionVm = track(SessionViewModel(authRepo, networkMonitor, sessionEventBus))
+        val sessionVm = track(SessionViewModel(authRepo, networkMonitor, sessionEventBus, LocalePreferences(vault)))
         val effectsList = mutableListOf<String>()
         val effectsJob = launch { sessionVm.snackbarMessages.collect { effectsList.add(it) } }
         try {

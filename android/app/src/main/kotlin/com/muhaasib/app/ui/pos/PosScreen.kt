@@ -436,7 +436,7 @@ fun PosScreen(
                     val canBillOnBranch = activeBranch?.maintainsCashBalance == true
                     if (!state.isOnline) {
                         Text(
-                            text = "Offline mode: sale will be saved locally with a permanent offline invoice number and queued for sync.",
+                            text = stringResource(R.string.pos_offline_mode_notice),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.secondary,
                         )
@@ -458,7 +458,7 @@ fun PosScreen(
                             if (state.isOnline) {
                                 stringResource(R.string.pos_complete_sale, Formatters.currency(state.estimatedNetTotal))
                             } else {
-                                "Save Offline Sale (${Formatters.currency(state.estimatedNetTotal)})"
+                                stringResource(R.string.pos_save_offline_sale, Formatters.currency(state.estimatedNetTotal))
                             },
                         )
                     }
@@ -600,16 +600,16 @@ fun PosScreen(
     if (offlineReceipt != null) {
         AlertDialog(
             onDismissRequest = onDismissOfflineReceipt,
-            title = { Text("Saved Offline (Pending Sync)") },
+            title = { Text(stringResource(R.string.pos_offline_receipt_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Offline Invoice: ${offlineReceipt.localInvoiceNumber}", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.pos_offline_receipt_invoice, offlineReceipt.localInvoiceNumber), fontWeight = FontWeight.Bold)
                     Text(stringResource(R.string.pos_receipt_total, Formatters.currency(offlineReceipt.grandTotal)))
                     Text(stringResource(R.string.pos_receipt_paid, Formatters.currency(offlineReceipt.amountPaid)))
                     Text(stringResource(R.string.pos_receipt_balance, Formatters.currency(offlineReceipt.balance)))
                     if (offlineReceipt.paymentVerificationStatus == PaymentVerificationStatuses.PENDING_VERIFICATION) {
                         Text(
-                            text = "Electronic payment (UPI/Card) is marked PENDING_VERIFICATION until reconciled online.",
+                            text = stringResource(R.string.pos_offline_payment_pending_note),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.tertiary,
                         )
@@ -635,23 +635,27 @@ fun PosScreen(
     if (limitPrompt != null) {
         AlertDialog(
             onDismissRequest = onDismissQueueLimitPrompt,
-            title = { Text("Offline Queue Limit Reached") },
+            title = { Text(stringResource(R.string.pos_queue_limit_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(limitPrompt.reason)
                     Text(
-                        text = "Pending count: ${limitPrompt.pendingCount} • Pending value: ${Formatters.currency(limitPrompt.pendingValue)}",
+                        text = stringResource(
+                            R.string.pos_queue_limit_stats,
+                            limitPrompt.pendingCount,
+                            Formatters.currency(limitPrompt.pendingValue),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Text(
-                        text = "If this real-world sale already occurred, you can save it with Owner Review.",
+                        text = stringResource(R.string.pos_queue_limit_hint),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
             },
             confirmButton = {
                 Button(onClick = onConfirmSaveWithOwnerReview) {
-                    Text("Save with Owner Review")
+                    Text(stringResource(R.string.pos_save_with_owner_review))
                 }
             },
             dismissButton = {

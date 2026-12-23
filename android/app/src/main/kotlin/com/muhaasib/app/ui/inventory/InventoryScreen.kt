@@ -271,7 +271,7 @@ fun InventoryScreen(
                                         val estStock = (item.stockQty + pendingDelta).coerceAtLeast(0)
                                         val deltaText = if (pendingDelta > 0) "+$pendingDelta" else "$pendingDelta"
                                         Text(
-                                            text = "Pending offline movement: $deltaText • Provisional est: $estStock (not yet server-confirmed)",
+                                            text = stringResource(R.string.inventory_provisional_delta, deltaText, estStock),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.tertiary,
                                         )
@@ -329,7 +329,7 @@ fun InventoryScreen(
                                     Text(
                                         text = listOfNotNull(
                                             product.category,
-                                            product.hsnCode?.takeIf { it.isNotBlank() }?.let { "HSN $it" },
+                                            product.hsnCode?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.inventory_hsn_prefix, it) },
                                         ).joinToString(" • "),
                                         style = MaterialTheme.typography.bodySmall,
                                     )
@@ -338,7 +338,7 @@ fun InventoryScreen(
                                             R.string.inventory_product_prices,
                                             Formatters.currency(product.sellPrice),
                                             Formatters.currency(product.purchasePrice),
-                                            if (product.isTaxable) "${product.gstRate.toPlainString()}%" else "Exempt",
+                                            if (product.isTaxable) "${product.gstRate.toPlainString()}%" else stringResource(R.string.inventory_tax_exempt),
                                         ),
                                         style = MaterialTheme.typography.bodySmall,
                                     )

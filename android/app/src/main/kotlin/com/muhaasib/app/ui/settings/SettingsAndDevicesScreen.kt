@@ -2,6 +2,8 @@ package com.muhaasib.app.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,11 +51,13 @@ import androidx.compose.ui.window.DialogProperties
 import com.muhaasib.app.R
 import com.muhaasib.app.api.generated.models.BranchDto
 import com.muhaasib.app.api.generated.models.DeviceDto
+import com.muhaasib.app.core.i18n.AppLocale
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.ShopProfilePayload
 import com.muhaasib.app.ui.components.ApiErrorBanner
 import com.muhaasib.app.ui.components.StatusChip
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsAndDevicesScreen(
     state: SettingsUiState,
@@ -93,6 +97,8 @@ fun SettingsAndDevicesScreen(
     onRevokeDevice: (DeviceDto) -> Unit,
     onSignOut: () -> Unit,
     onDismissError: () -> Unit,
+    activeLocale: AppLocale = AppLocale.ENGLISH,
+    onSelectLocale: (AppLocale) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val session = state.session
@@ -181,10 +187,10 @@ fun SettingsAndDevicesScreen(
                         } else {
                             Text(profile.shopName, fontWeight = FontWeight.SemiBold)
                             profile.gstin?.takeIf { it.isNotBlank() }?.let {
-                                Text("GSTIN: $it", style = MaterialTheme.typography.bodySmall)
+                                Text(stringResource(R.string.settings_gstin_value, it), style = MaterialTheme.typography.bodySmall)
                             }
                             profile.phone?.takeIf { it.isNotBlank() }?.let {
-                                Text("Phone: $it", style = MaterialTheme.typography.bodySmall)
+                                Text(stringResource(R.string.settings_phone_value, it), style = MaterialTheme.typography.bodySmall)
                             }
                             profile.address?.takeIf { it.isNotBlank() }?.let {
                                 Text(it, style = MaterialTheme.typography.bodySmall)
@@ -234,8 +240,19 @@ fun SettingsAndDevicesScreen(
                                             text = "${branch.name.orEmpty()} (${branch.code.orEmpty()})",
                                             fontWeight = FontWeight.SemiBold,
                                         )
+                                        val activeStatusLabel = stringResource(
+                                            if (branch.isActive == true) {
+                                                R.string.settings_branch_status_active
+                                            } else {
+                                                R.string.settings_branch_status_inactive
+                                            },
+                                        )
                                         Text(
-                                            text = "${branch.locationType ?: "Shop"} • ${if (branch.isActive == true) "Active" else "Inactive"}",
+                                            text = stringResource(
+                                                R.string.settings_branch_meta,
+                                                branch.locationType ?: "Shop",
+                                                activeStatusLabel,
+                                            ),
                                             style = MaterialTheme.typography.bodySmall,
                                         )
                                         branch.address?.takeIf { it.isNotBlank() }?.let {
@@ -368,6 +385,31 @@ fun SettingsAndDevicesScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.language_section_title), fontWeight = FontWeight.Bold)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        AppLocale.entries.forEach { locale ->
+                            FilterChip(
+                                selected = activeLocale == locale,
+                                onClick = { onSelectLocale(locale) },
+                                label = { Text(locale.nativeName) },
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.language_rtl_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }

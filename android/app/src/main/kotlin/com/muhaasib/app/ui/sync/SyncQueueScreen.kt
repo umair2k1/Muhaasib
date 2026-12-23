@@ -20,8 +20,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.muhaasib.app.R
 import com.muhaasib.app.data.local.OutboxOperationEntity
 import com.muhaasib.app.data.local.OutboxStatuses
 import com.muhaasib.app.data.local.PaymentVerificationStatuses
@@ -38,12 +40,15 @@ fun GlobalSyncStatusBar(
     modifier: Modifier = Modifier,
 ) {
     val label = when (status.badgeState) {
-        GlobalSyncBadgeState.ONLINE -> "Online"
-        GlobalSyncBadgeState.OFFLINE -> "Offline"
-        GlobalSyncBadgeState.SYNCING -> "Syncing (${status.syncingCount})"
-        GlobalSyncBadgeState.PENDING_SYNC -> "Pending sync (${status.pendingCount})"
-        GlobalSyncBadgeState.NEEDS_ATTENTION -> "Needs attention (${status.needsAttentionCount + status.failedCount})"
-        GlobalSyncBadgeState.ALL_SYNCED -> "All synced"
+        GlobalSyncBadgeState.ONLINE -> stringResource(R.string.status_online)
+        GlobalSyncBadgeState.OFFLINE -> stringResource(R.string.status_offline)
+        GlobalSyncBadgeState.SYNCING -> stringResource(R.string.sync_status_syncing_count, status.syncingCount)
+        GlobalSyncBadgeState.PENDING_SYNC -> stringResource(R.string.sync_status_pending_count, status.pendingCount)
+        GlobalSyncBadgeState.NEEDS_ATTENTION -> stringResource(
+            R.string.sync_status_needs_attention_count,
+            status.needsAttentionCount + status.failedCount,
+        )
+        GlobalSyncBadgeState.ALL_SYNCED -> stringResource(R.string.sync_status_all_synced)
     }
     val containerColor = when (status.badgeState) {
         GlobalSyncBadgeState.NEEDS_ATTENTION -> MaterialTheme.colorScheme.errorContainer
@@ -69,7 +74,7 @@ fun GlobalSyncStatusBar(
                 Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                 if (status.pendingVerificationCount > 0) {
                     Text(
-                        text = "${status.pendingVerificationCount} UPI/Card payment(s) pending verification (upload ≠ verified)",
+                        text = stringResource(R.string.sync_pending_verification_banner, status.pendingVerificationCount),
                         style = MaterialTheme.typography.labelSmall,
                     )
                 }
@@ -82,7 +87,7 @@ fun GlobalSyncStatusBar(
                 }
             }
             TextButton(onClick = onOpenQueue) {
-                Text("Queue")
+                Text(stringResource(R.string.sync_open_queue_button))
             }
         }
     }
@@ -115,18 +120,23 @@ fun SyncQueueScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Sync Queue", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.sync_queue_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text(
-                            text = "Pending: ${state.globalStatus.pendingCount} • Needs attention: ${state.globalStatus.needsAttentionCount} • Value: ${Formatters.currency(state.globalStatus.pendingValue)}",
+                            text = stringResource(
+                                R.string.sync_queue_summary,
+                                state.globalStatus.pendingCount,
+                                state.globalStatus.needsAttentionCount,
+                                Formatters.currency(state.globalStatus.pendingValue),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
                     Button(onClick = onSyncNow, enabled = !state.isManualSyncing) {
-                        Text(if (state.isManualSyncing) "Syncing…" else "Sync Now")
+                        Text(stringResource(if (state.isManualSyncing) R.string.status_syncing else R.string.sync_now_button))
                     }
                 }
                 Text(
-                    text = "Note: Upload completion (SYNCED) is distinct from UPI/Card payment verification (PENDING_VERIFICATION).",
+                    text = stringResource(R.string.sync_verification_note),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -148,7 +158,7 @@ fun SyncQueueScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(state.statusMessage, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                    TextButton(onClick = onDismissStatusMessage) { Text("Dismiss") }
+                    TextButton(onClick = onDismissStatusMessage) { Text(stringResource(R.string.sync_dismiss_button)) }
                 }
             }
         }
@@ -156,7 +166,7 @@ fun SyncQueueScreen(
         if (state.operations.isEmpty()) {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "No queued offline operations.",
+                    text = stringResource(R.string.sync_queue_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(16.dp),
                 )
@@ -204,41 +214,68 @@ private fun SyncOperationCard(
 
             if (op.amount != null) {
                 Text(
-                    text = "Amount: ${Formatters.currency(op.amount)} • Ref: ${op.serverReference ?: op.operationId.take(8)}",
+                    text = stringResource(
+                        R.string.sync_op_amount_ref,
+                        Formatters.currency(op.amount),
+                        op.serverReference ?: op.operationId.take(8),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
             Text(
-                text = "Created: ${Formatters.syncTimestamp(op.createdAtEpochMs) ?: "-"} • Shop: ${op.branchId ?: "Tenant"}",
+                text = stringResource(
+                    R.string.sync_op_created_shop,
+                    Formatters.syncTimestamp(op.createdAtEpochMs) ?: "-",
+                    op.branchId ?: stringResource(R.string.sync_op_tenant_scope),
+                ),
                 style = MaterialTheme.typography.bodySmall,
             )
             Text(
-                text = "User: ${op.userId ?: "-"} • Device: ${op.deviceId ?: "-"}",
+                text = stringResource(
+                    R.string.sync_op_user_device,
+                    op.userId ?: "-",
+                    op.deviceId ?: "-",
+                ),
                 style = MaterialTheme.typography.bodySmall,
             )
             if (op.paymentVerificationStatus == PaymentVerificationStatuses.PENDING_VERIFICATION) {
                 Text(
-                    text = "Payment verification: PENDING_VERIFICATION (${op.paymentMode ?: "Electronic"})",
+                    text = stringResource(
+                        R.string.sync_op_payment_verification,
+                        op.paymentMode ?: stringResource(R.string.sync_op_electronic_fallback),
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.tertiary,
                 )
             }
             if (op.lastAttemptAtEpochMs != null) {
                 Text(
-                    text = "Last attempt: ${Formatters.syncTimestamp(op.lastAttemptAtEpochMs) ?: "-"} • Retries: ${op.retryCount}",
+                    text = stringResource(
+                        R.string.sync_op_last_attempt,
+                        Formatters.syncTimestamp(op.lastAttemptAtEpochMs) ?: "-",
+                        op.retryCount,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
             if (!op.lastErrorMessage.isNullOrBlank()) {
                 Text(
-                    text = "Reason (${op.lastErrorCode ?: "error"}): ${op.lastErrorMessage}",
+                    text = stringResource(
+                        R.string.sync_op_reason,
+                        op.lastErrorCode ?: stringResource(R.string.sync_op_error_fallback),
+                        op.lastErrorMessage,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
             }
             if (!op.approvalRequestId.isNullOrBlank()) {
                 Text(
-                    text = "Owner Review: #${op.approvalRequestId} (requested status: ${op.approvalStatus ?: "Pending"})",
+                    text = stringResource(
+                        R.string.sync_op_owner_review,
+                        op.approvalRequestId,
+                        op.approvalStatus ?: stringResource(R.string.sync_op_status_pending),
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                 )
             }
@@ -247,7 +284,7 @@ private fun SyncOperationCard(
                 Spacer(modifier = Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = onRetry) {
-                        Text("Retry")
+                        Text(stringResource(R.string.action_retry))
                     }
                     val canRequestReview = op.needsOwnerReview && (
                         op.approvalRequestId.isNullOrBlank() ||
@@ -262,7 +299,7 @@ private fun SyncOperationCard(
                         )
                     if (canRequestReview) {
                         Button(onClick = onRequestOwnerReview, enabled = isOnline) {
-                            Text("Request Owner Review")
+                            Text(stringResource(R.string.sync_op_request_owner_review))
                         }
                     }
                 }
