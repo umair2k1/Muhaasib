@@ -136,6 +136,12 @@ builder.Services.AddSingleton<IAmazonS3>(s3Client);
 builder.Services.AddScoped<Muhaasib.Application.Abstractions.IObjectStorageService, Muhaasib.Infrastructure.Platform.MinioObjectStorageService>();
 builder.Services.AddHostedService<Muhaasib.Infrastructure.Platform.ObjectStorageBucketInitializer>();
 
+// Automated Encrypted Backups & Restore Drills (§19)
+builder.Services.Configure<Muhaasib.Application.Platform.Backups.BackupOptions>(
+    builder.Configuration.GetSection(Muhaasib.Application.Platform.Backups.BackupOptions.SectionName));
+builder.Services.AddSingleton<Muhaasib.Application.Platform.Backups.IBackupFailureNotifier, Muhaasib.Infrastructure.Platform.WebhookBackupFailureNotifier>();
+builder.Services.AddScoped<Muhaasib.Application.Platform.Backups.IBackupArtifactService, Muhaasib.Infrastructure.Platform.BackupArtifactService>();
+
 // Hangfire Background Jobs (P-905, P-906)
 builder.Services.AddHangfireConfiguration(builder.Configuration);
 // MediatR Pipeline & Behaviors (P-109, P-114, P-307)
@@ -311,6 +317,8 @@ if (args.Contains("--export-openapi-and-exit"))
 app.UseHangfireConfiguration();
 
 if (args.Contains("--export-backup-and-exit")
+    || args.Contains("--export-encrypted-backup-and-exit")
+    || args.Contains("--verify-backup-and-exit")
     || args.Contains("--import-backup-and-exit")
     || args.Contains("--decrypt-envelope-and-exit")
     || args.Contains("--rewrap-master-key-and-exit"))
@@ -355,6 +363,7 @@ public partial class Program
     public static async Task<int> ExecuteCliModeAsync(string[] args, IServiceProvider services)
     {
         string backupPath = "restore-drill-backup.json";
+        string backupCadence = Muhaasib.Domain.Platform.BackupCadence.Manual;
         string? envelopePath = null;
         string? outputPath = null;
         string? connectionString = null;
@@ -365,6 +374,8 @@ public partial class Program
         {
             if (args[i] == "--backup-path" && i + 1 < args.Length)
                 backupPath = args[++i];
+            else if (args[i] == "--cadence" && i + 1 < args.Length)
+                backupCadence = args[++i];
             else if (args[i] == "--envelope-path" && i + 1 < args.Length)
                 envelopePath = args[++i];
             else if (args[i] == "--output-path" && i + 1 < args.Length)
@@ -516,24 +527,158 @@ public partial class Program
                 Console.WriteLine($"Re-wrapped {totalRewrapped} tenant encryption key(s) under active master key.");
                 return 0;
             }
-            if (args.Contains("--export-backup-and-exit"))
+            if (args.Contains("--export-encrypted-backup-and-exit"))
             {
-                Muhaasib.Domain.Tenancy.Tenant? tenant = null;
-                if (targetTenantId.HasValue)
+                var tenant = await ResolveCliTenantAsync(db, targetTenantId, targetSubdomain);
+                if (tenant == null)
                 {
-                    tenant = await db.Tenants.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Id == targetTenantId.Value);
-                }
-                else if (!string.IsNullOrWhiteSpace(targetSubdomain))
-                {
-                    tenant = await db.Tenants.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Subdomain == targetSubdomain);
-                }
-                else
-                {
-                    tenant = await db.Tenants.IgnoreQueryFilters()
-                        .OrderByDescending(t => t.IsActive)
-                        .FirstOrDefaultAsync();
+                    Console.Error.WriteLine("No tenant found to export.");
+                    return 1;
                 }
 
+                var cadence = Muhaasib.Domain.Platform.BackupCadence.Normalize(backupCadence);
+                var accessScope = new DrillAccessScope(tenant.Id);
+                var storage = scope.ServiceProvider.GetRequiredService<IObjectStorageService>();
+                var clock = scope.ServiceProvider.GetRequiredService<IBusinessClock>();
+                var crypto = scope.ServiceProvider.GetRequiredService<IHybridEncryptionService>();
+                var storageOpts = scope.ServiceProvider.GetService<Microsoft.Extensions.Options.IOptions<ObjectStorageOptions>>();
+                var exportHandler = new ExportTenantDataHandler(db, accessScope, storage, clock, storageOpts);
+
+                await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
+                await db.ExecuteRawSqlAsync("SET LOCAL app.all_branches = 'true'", Array.Empty<object>(), CancellationToken.None);
+
+                var branchCount = await db.Branches.IgnoreQueryFilters()
+                    .AsNoTracking()
+                    .CountAsync(b => b.TenantId == tenant.Id);
+                var migrationVersion = db.Database.GetMigrations().LastOrDefault() ?? "unknown";
+
+                var backup = await exportHandler.Handle(new ExportTenantDataCommand(UploadPlaintextToStorage: false), CancellationToken.None);
+                var bodyBytes = Muhaasib.Application.Platform.Backups.BackupPackageHelper.SerializeBackupDto(backup);
+                var plaintextSha256 = Muhaasib.Application.Platform.Backups.BackupPackageHelper.ComputeSha256Hex(bodyBytes);
+                var metadata = new Muhaasib.Domain.Platform.BackupIntegrityMetadata(
+                    backup.SchemaVersion,
+                    migrationVersion,
+                    tenant.Id,
+                    tenant.Name,
+                    branchCount,
+                    backup.ExportedAt,
+                    cadence,
+                    plaintextSha256);
+
+                var package = new Muhaasib.Application.Platform.Backups.BackupPackageDto(
+                    Muhaasib.Application.Platform.Backups.BackupConstants.PackageFormatVersion,
+                    metadata,
+                    backup);
+                var packageBytes = Muhaasib.Application.Platform.Backups.BackupPackageHelper.SerializePackage(package);
+
+                var activeKey = await db.TenantEncryptionKeys.IgnoreQueryFilters()
+                    .FirstOrDefaultAsync(k => k.TenantId == tenant.Id && k.Status == Muhaasib.Domain.Security.EncryptionKeyStatus.Active);
+                if (activeKey is null)
+                {
+                    var ownerUserId = await (
+                        from ura in db.UserRoleAssignments.AsNoTracking()
+                        join r in db.Roles.IgnoreQueryFilters().AsNoTracking() on ura.RoleId equals r.Id
+                        join u in db.Users.IgnoreQueryFilters().AsNoTracking() on ura.UserId equals u.Id
+                        where u.TenantId == tenant.Id && r.TenantId == tenant.Id && u.IsActive && r.Name == "Owner"
+                        select (Guid?)u.Id).FirstOrDefaultAsync()
+                        ?? await db.Users.IgnoreQueryFilters().AsNoTracking()
+                            .Where(u => u.TenantId == tenant.Id)
+                            .OrderBy(u => u.CreatedAt)
+                            .Select(u => (Guid?)u.Id)
+                            .FirstOrDefaultAsync();
+                    if (!ownerUserId.HasValue)
+                    {
+                        Console.Error.WriteLine("Cannot initialize encryption key: no user exists for tenant.");
+                        return 1;
+                    }
+
+                    var nextVersion = (await db.TenantEncryptionKeys.IgnoreQueryFilters()
+                        .Where(k => k.TenantId == tenant.Id)
+                        .Select(k => (int?)k.KeyVersion)
+                        .MaxAsync() ?? 0) + 1;
+                    var keyBytes = crypto.GenerateKeyBytes();
+                    try
+                    {
+                        var wrapped = crypto.WrapWithServerMasterKey(tenant.Id, nextVersion, keyBytes);
+                        activeKey = Muhaasib.Domain.Security.TenantEncryptionKey.CreateActive(
+                            tenant.Id, nextVersion, wrapped.MasterKeyId, wrapped.KeyFingerprint,
+                            wrapped.WrappedKey, ownerUserId.Value, createdByDeviceId: null, clock.UtcNow);
+                        await db.TenantEncryptionKeys.AddAsync(activeKey);
+                        await db.SaveChangesAsync();
+                    }
+                    finally
+                    {
+                        Array.Clear(keyBytes);
+                    }
+                }
+
+                var tenantKeyBytes = crypto.UnwrapWithServerMasterKey(
+                    tenant.Id, activeKey.KeyVersion, activeKey.MasterKeyId, activeKey.ServerWrappedKey);
+                byte[] envelopeBytes;
+                try
+                {
+                    RecoveryWrappingBundle? recoveryBundle = activeKey.HasRecoveryWrapping
+                        ? new RecoveryWrappingBundle(activeKey.RecoveryWrappedKey!, activeKey.RecoveryKdfSalt!, activeKey.RecoveryKdfParams!)
+                        : null;
+                    var envelope = crypto.EncryptPayload(
+                        packageBytes,
+                        tenant.Id,
+                        activeKey.KeyVersion,
+                        tenantKeyBytes,
+                        activeKey.KeyFingerprint,
+                        Muhaasib.Application.Platform.Backups.BackupConstants.PayloadKind,
+                        backup.ExportedAt,
+                        recoveryBundle);
+                    envelopeBytes = JsonSerializer.SerializeToUtf8Bytes(envelope, new JsonSerializerOptions
+                    {
+                        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+                        WriteIndented = true
+                    });
+                }
+                finally
+                {
+                    Array.Clear(tenantKeyBytes);
+                }
+
+                await tx.CommitAsync();
+                await File.WriteAllBytesAsync(backupPath, envelopeBytes);
+                Console.WriteLine($"Exported encrypted backup for tenant {tenant.Id} (key v{activeKey.KeyVersion}, migration {migrationVersion}, sha256 {plaintextSha256}) to {backupPath}");
+                return 0;
+            }
+
+            if (args.Contains("--verify-backup-and-exit"))
+            {
+                if (!File.Exists(backupPath))
+                {
+                    Console.Error.WriteLine($"Backup file '{backupPath}' not found.");
+                    return 1;
+                }
+
+                var rawBytes = await File.ReadAllBytesAsync(backupPath);
+                var (backup, metadata, rawBackupBytes, parseErrorCode, parseErrorMessage) =
+                    Muhaasib.Application.Platform.Backups.BackupPackageHelper.TryParseBackupJson(rawBytes);
+                if (backup is null)
+                {
+                    Console.Error.WriteLine($"Backup verification failed ({parseErrorCode}): {parseErrorMessage}");
+                    return 1;
+                }
+
+                var knownMigrations = db.Database.GetMigrations().ToHashSet(StringComparer.Ordinal);
+                var validation = Muhaasib.Application.Platform.Backups.BackupPackageHelper.ValidatePackage(
+                    backup, metadata, knownMigrations, expectedTenantId: targetTenantId, rawBackupBytes: rawBackupBytes);
+                if (!validation.IsValid)
+                {
+                    Console.Error.WriteLine($"Backup verification failed ({validation.ErrorCode}): {validation.ErrorMessage}");
+                    return 1;
+                }
+
+                Console.WriteLine($"Backup verified OK (tenant={backup.TenantId}, schema={backup.SchemaVersion}, migration={metadata?.DbMigrationVersion ?? "legacy-raw"}).");
+                return 0;
+            }
+
+            if (args.Contains("--export-backup-and-exit"))
+            {
+                var tenant = await ResolveCliTenantAsync(db, targetTenantId, targetSubdomain);
                 if (tenant == null)
                 {
                     Console.Error.WriteLine("No tenant found to export.");
@@ -564,13 +709,21 @@ public partial class Program
                     return 1;
                 }
 
-                var json = await File.ReadAllTextAsync(backupPath);
-                var backup = JsonSerializer.Deserialize<TenantBackupDto>(
-                    json,
-                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                var rawBytes = await File.ReadAllBytesAsync(backupPath);
+                var (backup, metadata, rawBackupBytes, parseErrorCode, parseErrorMessage) =
+                    Muhaasib.Application.Platform.Backups.BackupPackageHelper.TryParseBackupJson(rawBytes);
                 if (backup == null)
                 {
-                    Console.Error.WriteLine("Failed to deserialize backup file.");
+                    Console.Error.WriteLine($"Restore aborted ({parseErrorCode}): {parseErrorMessage}");
+                    return 1;
+                }
+
+                var knownMigrations = db.Database.GetMigrations().ToHashSet(StringComparer.Ordinal);
+                var validation = Muhaasib.Application.Platform.Backups.BackupPackageHelper.ValidatePackage(
+                    backup, metadata, knownMigrations, expectedTenantId: targetTenantId, rawBackupBytes: rawBackupBytes);
+                if (!validation.IsValid)
+                {
+                    Console.Error.WriteLine($"Restore aborted before modifying database ({validation.ErrorCode}): {validation.ErrorMessage}");
                     return 1;
                 }
 
@@ -601,6 +754,20 @@ public partial class Program
                 await db.DisposeAsync();
             }
         }
+    }
+
+    private static async Task<Muhaasib.Domain.Tenancy.Tenant?> ResolveCliTenantAsync(
+        MuhaasibDbContext db,
+        Guid? targetTenantId,
+        string? targetSubdomain)
+    {
+        if (targetTenantId.HasValue)
+            return await db.Tenants.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Id == targetTenantId.Value);
+        if (!string.IsNullOrWhiteSpace(targetSubdomain))
+            return await db.Tenants.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Subdomain == targetSubdomain);
+        return await db.Tenants.IgnoreQueryFilters()
+            .OrderByDescending(t => t.IsActive)
+            .FirstOrDefaultAsync();
     }
 }
 

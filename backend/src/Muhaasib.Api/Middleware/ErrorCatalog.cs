@@ -405,6 +405,19 @@ public static class ErrorCatalog
         ["invalid_opening_balance_batch"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_opening_balance_line"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_opening_balance_journal"] = HttpStatusCode.UnprocessableEntity,
+        // Automated encrypted backups & restore drills (§19)
+        ["backup_not_found"] = HttpStatusCode.NotFound,
+        ["backup_alert_not_found"] = HttpStatusCode.NotFound,
+        ["backup_tenant_not_found"] = HttpStatusCode.NotFound,
+        ["backup_not_downloadable"] = HttpStatusCode.UnprocessableEntity,
+        ["backup_integrity_check_failed"] = HttpStatusCode.UnprocessableEntity,
+        ["backup_schema_mismatch"] = HttpStatusCode.UnprocessableEntity,
+        ["backup_migration_mismatch"] = HttpStatusCode.UnprocessableEntity,
+        ["backup_encryption_key_unavailable"] = HttpStatusCode.UnprocessableEntity,
+        ["backup_alert_already_acknowledged"] = HttpStatusCode.Conflict,
+        ["invalid_backup_record"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_backup_alert"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_backup_delivery"] = HttpStatusCode.UnprocessableEntity,
     };
 
     public static HttpStatusCode StatusFor(string code)

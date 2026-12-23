@@ -29,6 +29,8 @@ public static class HangfireSetup
 
         services.AddScoped<ReconciliationJob>();
         services.AddScoped<IdempotencyKeyPurgeJob>();
+        services.AddScoped<ScheduledBackupJob>();
+        services.AddScoped<RestoreDrillJob>();
         return services;
     }
 
@@ -45,6 +47,21 @@ public static class HangfireSetup
                 "idempotency-key-purge",
                 job => job.RunAsync(CancellationToken.None),
                 Cron.Daily);
+
+            RecurringJob.AddOrUpdate<ScheduledBackupJob>(
+                "daily-encrypted-backup",
+                job => job.RunDailyAsync(Guid.NewGuid().ToString("D"), CancellationToken.None),
+                Cron.Daily(2, 0));
+
+            RecurringJob.AddOrUpdate<ScheduledBackupJob>(
+                "weekly-encrypted-backup",
+                job => job.RunWeeklyAsync(Guid.NewGuid().ToString("D"), CancellationToken.None),
+                Cron.Weekly(DayOfWeek.Sunday, 3, 0));
+
+            RecurringJob.AddOrUpdate<RestoreDrillJob>(
+                "weekly-restore-drill",
+                job => job.RunAsync(Guid.NewGuid().ToString("D"), CancellationToken.None),
+                Cron.Weekly(DayOfWeek.Sunday, 4, 0));
         }
         catch
         {

@@ -6794,6 +6794,284 @@
         }
       }
     },
+    "/api/platform/backups/status": {
+      "get": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "Platform_GetBackupStatus",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupStatusSummaryDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/platform/backups": {
+      "get": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "Platform_ListBackups",
+        "parameters": [
+          {
+            "name": "cadence",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50
+            },
+            "x-position": 3
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BackupRecordDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/platform/backups/{id}/download": {
+      "get": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "Platform_DownloadBackup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/platform/backups/run-now": {
+      "post": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "Platform_RunBackupNow",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunBackupNowBody"
+              }
+            }
+          },
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupRecordDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/platform/backups/drill/run-now": {
+      "post": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "Platform_RunRestoreDrillNow",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunRestoreDrillBody"
+              }
+            }
+          },
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupDrillResultDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/platform/backups/alerts": {
+      "get": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "Platform_ListBackupAlerts",
+        "parameters": [
+          {
+            "name": "unacknowledgedOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "x-position": 1
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50
+            },
+            "x-position": 2
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BackupAlertDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/platform/backups/alerts/{id}/acknowledge": {
+      "post": {
+        "tags": [
+          "Platform"
+        ],
+        "operationId": "Platform_AcknowledgeBackupAlert",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupAlertDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tenants/me/logo": {
       "post": {
         "tags": [
@@ -19222,6 +19500,297 @@
             "type": "array",
             "nullable": true,
             "items": {}
+          }
+        }
+      },
+      "BackupStatusSummaryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "latestDailyBackup": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BackupRecordDto"
+              }
+            ]
+          },
+          "latestWeeklyBackup": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BackupRecordDto"
+              }
+            ]
+          },
+          "latestSucceededBackup": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BackupRecordDto"
+              }
+            ]
+          },
+          "latestVerifiedBackup": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BackupRecordDto"
+              }
+            ]
+          },
+          "recoveryKeyConfigured": {
+            "type": "boolean"
+          },
+          "unacknowledgedAlertCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unacknowledgedAlerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackupAlertDto"
+            }
+          },
+          "activeApprovedDevices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackupDeviceDistributionDto"
+            }
+          },
+          "revokedDeviceCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "BackupRecordDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "cadence": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "triggeredByUserId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "triggeredByDeviceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "correlationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "schemaVersion": {
+            "type": "string"
+          },
+          "dbMigrationVersion": {
+            "type": "string"
+          },
+          "businessName": {
+            "type": "string"
+          },
+          "branchCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "plaintextSha256": {
+            "type": "string",
+            "nullable": true
+          },
+          "ciphertextSha256": {
+            "type": "string",
+            "nullable": true
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "isEncrypted": {
+            "type": "boolean"
+          },
+          "encryptionKeyVersion": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "encryptionEnvelopeVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "hasRecoveryWrapping": {
+            "type": "boolean"
+          },
+          "lastVerifiedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "lastVerificationStatus": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastVerificationSummary": {
+            "type": "string",
+            "nullable": true
+          },
+          "failureCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "failureMessage": {
+            "type": "string",
+            "nullable": true
+          },
+          "downloadedByCurrentDevice": {
+            "type": "boolean"
+          },
+          "deliveredDeviceCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "BackupAlertDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "backupRecordId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "severity": {
+            "type": "string"
+          },
+          "alertType": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "correlationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "acknowledgedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "acknowledgedByUserId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "acknowledgedByDeviceId": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "BackupDeviceDistributionDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "deviceId": {
+            "type": "string"
+          },
+          "friendlyName": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "hasDownloadedLatest": {
+            "type": "boolean"
+          },
+          "lastDownloadedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "RunBackupNowBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cadence": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "BackupDrillResultDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "backupRecordId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "verifiedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "schemaVersion": {
+            "type": "string"
+          },
+          "dbMigrationVersion": {
+            "type": "string"
+          },
+          "encryptionKeyVersion": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "hasRecoveryWrapping": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RunRestoreDrillBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "backupRecordId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
           }
         }
       },

@@ -16,6 +16,15 @@ BEGIN
   IF to_regclass('public.document_attachments') IS NOT NULL THEN
     REVOKE DELETE, TRUNCATE ON public.document_attachments FROM storeos_app;
   END IF;
+  IF to_regclass('public.backup_records') IS NOT NULL THEN
+    REVOKE DELETE, TRUNCATE ON public.backup_records FROM storeos_app;
+  END IF;
+  IF to_regclass('public.backup_alerts') IS NOT NULL THEN
+    REVOKE DELETE, TRUNCATE ON public.backup_alerts FROM storeos_app;
+  END IF;
+  IF to_regclass('public.backup_delivery_receipts') IS NOT NULL THEN
+    REVOKE UPDATE, DELETE, TRUNCATE ON public.backup_delivery_receipts FROM storeos_app;
+  END IF;
   IF to_regclass('public."__EFMigrationsHistory"') IS NOT NULL THEN
     REVOKE ALL ON public."__EFMigrationsHistory" FROM storeos_app;
   END IF;
@@ -101,6 +110,8 @@ BEGIN
     DELETE FROM public.location_types WHERE tenant_id = p_tenant_id;
     DELETE FROM public.client_diagnostic_reports WHERE tenant_id = p_tenant_id;
     DELETE FROM public.idempotency_keys WHERE tenant_id = p_tenant_id AND endpoint <> 'tenant.import';
+    -- backup_records, backup_alerts, and backup_delivery_receipts are intentionally preserved (like audit_log)
+    -- so restoring an older snapshot never wipes backup history, failure alerts, or delivery evidence.
 END;
 $$;
 
