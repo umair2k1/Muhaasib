@@ -350,7 +350,7 @@
       "depends_on": [16, 17],
       "blocked_by_human": [],
       "later_phase": false,
-      "profiles": ["backend", "frontend", "android"]
+      "profiles": ["backend", "android"]
     },
     "33": {
       "phase": 7,

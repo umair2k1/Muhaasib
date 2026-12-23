@@ -80,7 +80,9 @@ import com.muhaasib.app.ui.sync.GlobalSyncStatusBar
 import com.muhaasib.app.ui.sync.SyncQueueScreen
 import com.muhaasib.app.ui.sync.SyncQueueViewModel
 import com.muhaasib.app.ui.theme.MuhaasibTheme
+import com.muhaasib.app.data.realtime.RealtimeSyncCoordinator
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 private enum class AppTab(val labelRes: Int, val icon: ImageVector) {
     POS(R.string.nav_pos, Icons.Default.PointOfSale),
@@ -139,13 +141,36 @@ internal data class RootScreenBindings(
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    @Inject
+    lateinit var realtimeSyncCoordinator: RealtimeSyncCoordinator
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             MuhaasibTheme {
-                MuhaasibRoot()
+                MuhaasibRoot(
+                    realtimeRefreshSignals = if (::realtimeSyncCoordinator.isInitialized) {
+                        realtimeSyncCoordinator.refreshSignals
+                    } else {
+                        null
+                    },
+                )
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (::realtimeSyncCoordinator.isInitialized) {
+            realtimeSyncCoordinator.onAppForeground()
+        }
+    }
+
+    override fun onStop() {
+        if (::realtimeSyncCoordinator.isInitialized) {
+            realtimeSyncCoordinator.onAppBackground()
+        }
+        super.onStop()
     }
 }
 
@@ -155,6 +180,7 @@ internal fun MuhaasibRoot(
     sessionViewModel: SessionViewModel = hiltViewModel(),
     sessionStoreHolder: SessionScopedViewModelStoreHolder = viewModel(),
     bindings: RootScreenBindings = remember { RootScreenBindings() },
+    realtimeRefreshSignals: kotlinx.coroutines.flow.SharedFlow<Set<String>>? = null,
 ) {
     val shellState by sessionViewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -516,6 +542,18 @@ internal fun MuhaasibRoot(
                     val settingsState by vm.uiState.collectAsStateWithLifecycle()
                     LaunchedEffect(vm) {
                         vm.messages.collect { snackbarHostState.showSnackbar(it) }
+                    }
+                    LaunchedEffect(vm, realtimeRefreshSignals, session.isOwner) {
+                        if (session.isOwner && realtimeRefreshSignals != null) {
+                            realtimeRefreshSignals.collect { scopes ->
+                                if ("all" in scopes || "settings" in scopes || "branches" in scopes) {
+                                    vm.loadOwnerSettingsIfOwner()
+                                }
+                                if ("all" in scopes || "devices" in scopes) {
+                                    vm.loadDevicesIfOwner()
+                                }
+                            }
+                        }
                     }
                     SettingsAndDevicesScreen(
                         state = settingsState,

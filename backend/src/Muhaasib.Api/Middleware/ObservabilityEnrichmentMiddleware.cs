@@ -84,12 +84,13 @@ public sealed class ObservabilityEnrichmentMiddleware
             using (LogContext.PushProperty("StatusCode", statusCode))
             using (LogContext.PushProperty("ErrorCode", errorCode))
             {
+                var isRealtimeStream = path.StartsWith("/api/realtime/events", StringComparison.OrdinalIgnoreCase);
                 if (statusCode >= 500)
                 {
                     _logger.LogError("HTTP {Method} {Endpoint} failed with {StatusCode} in {ElapsedMs} ms",
                         context.Request.Method, path, statusCode, elapsedMs);
                 }
-                else if (statusCode >= 400 || elapsedMs >= SlowRequestThresholdMs)
+                else if (statusCode >= 400 || (!isRealtimeStream && elapsedMs >= SlowRequestThresholdMs))
                 {
                     _logger.LogWarning("HTTP {Method} {Endpoint} completed with {StatusCode} in {ElapsedMs} ms",
                         context.Request.Method, path, statusCode, elapsedMs);

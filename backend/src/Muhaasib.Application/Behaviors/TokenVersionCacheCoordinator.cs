@@ -75,10 +75,17 @@ public sealed class EpochCacheCoordinator<TKey, TValue> where TKey : notnull
 public sealed class TokenVersionCacheCoordinator
 {
     private readonly EpochCacheCoordinator<Guid, int?> _inner = new(CacheKey);
+    private Action<Guid>? _invalidationListener;
 
     public long GetEpoch(Guid userId) => _inner.GetEpoch(userId);
 
-    public void Invalidate(Guid userId, IMemoryCache cache) => _inner.Invalidate(userId, cache);
+    public void SetInvalidationListener(Action<Guid>? listener) => _invalidationListener = listener;
+
+    public void Invalidate(Guid userId, IMemoryCache cache)
+    {
+        _inner.Invalidate(userId, cache);
+        _invalidationListener?.Invoke(userId);
+    }
 
     public bool TrySetCached(Guid userId, int? version, long expectedEpoch, IMemoryCache cache, TimeSpan ttl)
         => _inner.TrySetCached(userId, version, expectedEpoch, cache, ttl);
@@ -110,11 +117,17 @@ public sealed class DeviceStatusCacheCoordinator
 {
     private readonly EpochCacheCoordinator<(Guid TenantId, string DeviceId), string?> _inner =
         new(k => CacheKey(k.TenantId, k.DeviceId));
+    private Action<Guid, string>? _invalidationListener;
 
     public long GetEpoch(Guid tenantId, string deviceId) => _inner.GetEpoch((tenantId, deviceId));
 
+    public void SetInvalidationListener(Action<Guid, string>? listener) => _invalidationListener = listener;
+
     public void Invalidate(Guid tenantId, string deviceId, IMemoryCache cache)
-        => _inner.Invalidate((tenantId, deviceId), cache);
+    {
+        _inner.Invalidate((tenantId, deviceId), cache);
+        _invalidationListener?.Invoke(tenantId, deviceId);
+    }
 
     public bool TrySetCached(Guid tenantId, string deviceId, string? status, long expectedEpoch, IMemoryCache cache, TimeSpan ttl)
         => _inner.TrySetCached((tenantId, deviceId), status, expectedEpoch, cache, ttl);
@@ -147,11 +160,36 @@ public sealed class TransactionPostCommitContext
 {
     private readonly List<Action> _callbacks = new();
     private readonly List<Func<Task>> _rollbackCallbacks = new();
+    private readonly List<(Guid TenantId, string Scope, Guid? BranchId)> _realtimeRefreshes = new();
 
     public long? TokenVersionSnapshotEpoch { get; set; }
     public (Guid TenantId, string DeviceId, long Epoch)? DeviceStatusSnapshotEpoch { get; set; }
 
     public void Enqueue(Action callback) => _callbacks.Add(callback);
+
+    /// <summary>
+    /// Queues a display-trigger refresh hint for raw-SQL writes bypassed by EF change tracking.
+    /// Published strictly after TransactionBehavior commits.
+    /// </summary>
+    public void EnqueueRealtimeRefresh(Guid tenantId, string scope, Guid? branchId = null)
+    {
+        if (tenantId != Guid.Empty && !string.IsNullOrWhiteSpace(scope))
+        {
+            _realtimeRefreshes.Add((tenantId, scope.Trim(), branchId));
+        }
+    }
+
+    public IReadOnlyList<(Guid TenantId, string Scope, Guid? BranchId)> ConsumeRealtimeRefreshes()
+    {
+        if (_realtimeRefreshes.Count == 0)
+        {
+            return Array.Empty<(Guid, string, Guid?)>();
+        }
+
+        var copy = _realtimeRefreshes.ToArray();
+        _realtimeRefreshes.Clear();
+        return copy;
+    }
 
     /// <summary>
     /// Registers an asynchronous compensation callback (e.g. deleting an uncommitted S3 blob)
@@ -175,6 +213,7 @@ public sealed class TransactionPostCommitContext
         var pending = _rollbackCallbacks.ToArray();
         _callbacks.Clear();
         _rollbackCallbacks.Clear();
+        _realtimeRefreshes.Clear();
         foreach (var callback in pending)
         {
             try
@@ -192,5 +231,6 @@ public sealed class TransactionPostCommitContext
     {
         _callbacks.Clear();
         _rollbackCallbacks.Clear();
+        _realtimeRefreshes.Clear();
     }
 }
