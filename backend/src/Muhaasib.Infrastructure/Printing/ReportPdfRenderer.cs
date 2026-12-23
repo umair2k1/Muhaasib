@@ -882,6 +882,27 @@ public class ReportPdfRenderer
                     }
                 });
 
+                if (dto.ByCategory.Count > 0)
+                {
+                    col.Item().PaddingTop(10).Text("BY CATEGORY").FontSize(9).Bold();
+                    col.Item().PaddingTop(2).Table(t =>
+                    {
+                        t.ColumnsDefinition(c => { c.RelativeColumn(3); c.ConstantColumn(60); c.ConstantColumn(90); });
+                        t.Header(h =>
+                        {
+                            h.Cell().Element(PdfHeaderCell).Text("Category").Bold();
+                            h.Cell().Element(PdfHeaderCell).AlignCenter().Text("Qty Sold").Bold();
+                            h.Cell().Element(PdfHeaderCell).AlignRight().Text("Revenue").Bold();
+                        });
+                        foreach (var cRow in dto.ByCategory)
+                        {
+                            t.Cell().Element(PdfRowCell).Text(cRow.Category);
+                            t.Cell().Element(PdfRowCell).AlignCenter().Text(cRow.ItemsSold.ToString());
+                            t.Cell().Element(PdfRowCell).AlignRight().Text($"₹{cRow.Revenue:N2}");
+                        }
+                    });
+                }
+
                 if (dto.ByProductVariant.Count > 0)
                 {
                     col.Item().PaddingTop(10).Text($"BY PRODUCT / VARIANT ({dto.ByProductVariant.Count})").FontSize(9).Bold();

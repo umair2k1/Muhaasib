@@ -1,11 +1,13 @@
 using System.IO.Compression;
 using FluentAssertions;
+using Muhaasib.Application.Reporting;
 using Muhaasib.Application.Reporting.DailySales;
 using Muhaasib.Application.Reporting.DateRangeSales;
 using Muhaasib.Application.Reporting.DiscountsAndReturns;
 using Muhaasib.Application.Reporting.ProfitAndLoss;
 using Muhaasib.Application.Reporting.StockAdjustments;
 using Muhaasib.Application.Reporting.SupplierOutstanding;
+using Muhaasib.Domain.Sales;
 
 namespace Muhaasib.Domain.Tests.Reporting;
 
@@ -72,6 +74,40 @@ public class OperationalAndPnlReportsExportAndValidatorTests
         new GetProfitAndLossReportValidator().Validate(new GetProfitAndLossReportQuery(d1, d2)).IsValid.Should().BeFalse();
         new GetProfitAndLossReportValidator().Validate(new GetProfitAndLossReportQuery(d2, dFar)).IsValid.Should().BeFalse();
         new GetProfitAndLossReportValidator().Validate(new GetProfitAndLossReportQuery(d2, d1)).IsValid.Should().BeTrue();
+
+        // DateOnly.MaxValue cannot be advanced by 1 day for exclusive UTC range bounds.
+        var maxDate = DateOnly.MaxValue;
+        new GetDateRangeSalesReportValidator().Validate(new GetDateRangeSalesReportQuery(maxDate, maxDate)).IsValid.Should().BeFalse();
+        new GetDiscountsAndReturnsReportValidator().Validate(new GetDiscountsAndReturnsReportQuery(maxDate, maxDate)).IsValid.Should().BeFalse();
+        new GetStockAdjustmentsReportValidator().Validate(new GetStockAdjustmentsReportQuery(maxDate, maxDate)).IsValid.Should().BeFalse();
+        new GetProfitAndLossReportValidator().Validate(new GetProfitAndLossReportQuery(maxDate, maxDate)).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void AllocateInvoiceTotalsAcrossLines_NeverProducesNegativeSharesAndReconcilesHeaderGst()
+    {
+        // 6 lines of 0.01 sharing GrandTotal 0.03 must never produce a negative share.
+        var tinyShares = ReportAggregationHelpers.AllocateNonNegativeShares(
+            0.03m, new[] { 0.01m, 0.01m, 0.01m, 0.01m, 0.01m, 0.01m });
+        tinyShares.Should().OnlyContain(s => s >= 0m);
+        tinyShares.Sum().Should().Be(0.03m);
+
+        // Invoice with pre-discount line GST 305.08 (152.54 + 152.54) and 200 bill discount => header GST 274.58.
+        var tenantId = Guid.NewGuid();
+        var branchId = Guid.NewGuid();
+        var sale = Sale.CreateTaxInvoice(
+            tenantId, branchId, "INV-1", DateTimeOffset.UtcNow, null, "Walk-in", null,
+            1525.42m, 137.29m, 137.29m, 1800m, 200m, 1800m, PaymentMode.Cash, null, null, Guid.NewGuid());
+        var line1 = SaleItem.Create(tenantId, sale.Id, Guid.NewGuid(), "Item A", "Cat", 1, 1000m, 600m, "7615", false, 847.46m, 76.27m, 76.27m, null);
+        var line2 = SaleItem.Create(tenantId, sale.Id, Guid.NewGuid(), "Item B", "Cat", 1, 1000m, 600m, "7615", false, 847.46m, 76.27m, 76.27m, null);
+
+        var allocated = ReportAggregationHelpers.AllocateInvoiceTotalsAcrossLines(
+            new[] { sale },
+            new Dictionary<Guid, List<SaleItem>> { [sale.Id] = new() { line1, line2 } });
+
+        allocated.Values.Sum(v => v.Revenue).Should().Be(1800m);
+        allocated.Values.Sum(v => v.Gst).Should().Be(274.58m);
+        allocated.Values.Should().OnlyContain(v => v.Revenue >= 0m && v.Gst >= 0m);
     }
 
     [Fact]

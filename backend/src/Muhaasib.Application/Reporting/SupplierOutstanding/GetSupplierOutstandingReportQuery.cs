@@ -2,7 +2,9 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Cash;
 using Muhaasib.Domain.Exceptions;
+using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Suppliers;
 
 namespace Muhaasib.Application.Reporting.SupplierOutstanding;
@@ -75,6 +77,14 @@ public class GetSupplierOutstandingReportHandler
 
     public async Task<SupplierOutstandingReportDto> Handle(GetSupplierOutstandingReportQuery request, CancellationToken ct)
     {
+        if (!_scope.IsAuthenticated)
+            throw new DomainException("unauthenticated", "Authentication is required.");
+
+        var canViewSuppliers = await CashHelper.HasLiveOwnerOrPermissionAsync(
+            _db, _scope.TenantId, _scope.UserId, PermissionCatalog.PurchasesManage, ct);
+        if (!canViewSuppliers)
+            throw new DomainException("forbidden", "Supplier outstanding report requires Owner access or purchases:manage permission.");
+
         if (request.BranchId.HasValue && !_scope.AllBranches && !_scope.BranchIds.Contains(request.BranchId.Value))
             throw new DomainException("forbidden", "You do not have access to this branch.");
 
@@ -149,7 +159,7 @@ public class GetSupplierOutstandingReportHandler
             var totalDebits = ls?.TotalDebits ?? 0m;
             var currentPayable = totalCredits - totalDebits;
 
-            if (!request.IncludeZeroBalance && currentPayable == 0m && purchases == 0m && payments == 0m && returns == 0m && opening == 0m)
+            if (!request.IncludeZeroBalance && currentPayable == 0m)
                 continue;
 
             rows.Add(new SupplierOutstandingRowDto(

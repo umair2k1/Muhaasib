@@ -36,6 +36,10 @@ public class GetProfitAndLossReportValidator : AbstractValidator<GetProfitAndLos
             .LessThanOrEqualTo(x => x.To)
             .WithMessage("Start date must be on or before end date.");
 
+        RuleFor(x => x.To)
+            .LessThan(DateOnly.MaxValue)
+            .WithMessage("End date must be earlier than 9999-12-31.");
+
         RuleFor(x => x)
             .Must(x => x.To.DayNumber - x.From.DayNumber < ReportAggregationHelpers.MaxRangeDays)
             .When(x => x.From <= x.To)
@@ -189,43 +193,37 @@ public class GetProfitAndLossReportHandler : IRequestHandler<GetProfitAndLossRep
                          && s.SaleDate >= startUtc
                          && s.SaleDate < endUtc
                          && branchIds.Contains(s.BranchId))
-                .Select(s => new SaleHeaderRow(s.Id, s.BranchId, s.GrandTotal, s.Discount, s.SavingsBenefitDiscountAmount))
+                .Select(s => new SaleHeaderRow(s.Id, s.BranchId, s.SaleDate, s.GrandTotal, s.Discount, s.SavingsBenefitDiscountAmount))
                 .ToListAsync(ct);
 
         var saleIds = sales.Select(s => s.Id).ToList();
+        var saleDateById = sales.ToDictionary(s => s.Id, s => s.SaleDate);
         var saleLines = saleIds.Count == 0
             ? new List<SaleLineRow>()
             : await _db.Set<SaleItem>().AsNoTracking()
                 .Where(si => saleIds.Contains(si.SaleId))
-                .Select(si => new SaleLineRow(si.SaleId, si.ProductId, si.ProductVariantId, si.Qty, si.IsGift, si.PurchasePriceSnapshot, si.DiscountAmount))
+                .Select(si => new SaleLineRow(si.Id, si.SaleId, si.ProductId, si.ProductVariantId, si.Qty, si.IsGift, si.PurchasePriceSnapshot, si.DiscountAmount))
                 .ToListAsync(ct);
 
-        var missingCostProductIds = saleLines
-            .Where(l => !l.IsGift && !l.PurchasePriceSnapshot.HasValue && l.ProductId.HasValue)
-            .Select(l => l.ProductId!.Value)
-            .Distinct()
-            .ToList();
-
-        var poolLookup = missingCostProductIds.Count == 0
-            ? new Dictionary<(Guid, Guid?), decimal>()
-            : await _db.Set<InventoryCostPool>().AsNoTracking()
-                .Where(cp => missingCostProductIds.Contains(cp.ProductId))
-                .ToDictionaryAsync(cp => (cp.ProductId, cp.ProductVariantId), cp => cp.AverageUnitCost, ct);
+        // Resolve null-snapshot costs strictly as of SaleDate (never using current live InventoryCostPool).
+        var datedFallbackCosts = await ReportAggregationHelpers.ResolveDatedFallbackUnitCostsAsync(
+            _db,
+            saleLines.Select(l => (l.Id, l.SaleId, saleDateById[l.SaleId], l.ProductId, l.ProductVariantId, l.IsGift, l.PurchasePriceSnapshot)),
+            ct);
 
         decimal ResolveLineCost(SaleLineRow l)
         {
             if (l.IsGift) return 0m;
             if (l.PurchasePriceSnapshot.HasValue) return l.Qty * l.PurchasePriceSnapshot.Value;
-            if (l.ProductId.HasValue && poolLookup.TryGetValue((l.ProductId.Value, l.ProductVariantId), out var wac))
-                return l.Qty * wac;
-            return 0m;
+            return l.Qty * datedFallbackCosts.GetValueOrDefault(l.Id, 0m);
         }
 
         // 2. Sales returns / voids / exchange reversals on event date (exact match to CompleteBusinessLedger).
         var reversals = await ReportAggregationHelpers.LoadSalesReversalsAsync(
             _db, request.From, request.To, startUtc, endUtc, tz, branchIds, ct);
 
-        // 3. Returned inventory COGS in period (sellable returns reduce COGS; damaged returns shown separately).
+        // 3. Returned inventory COGS in period — valued at the ORIGINAL sale's recognized unit cost,
+        //    never at the destination branch's current cost (prevents negative NetCogs on full returns).
         var returnMovements = branchIds.Count == 0
             ? new List<ReturnMovementRow>()
             : await _db.Set<InventoryMovement>().AsNoTracking()
@@ -236,10 +234,67 @@ public class GetProfitAndLossReportHandler : IRequestHandler<GetProfitAndLossRep
                          && m.CreatedAt >= startUtc
                          && m.CreatedAt < endUtc
                          && branchIds.Contains(m.BranchId))
-                .Select(m => new ReturnMovementRow(m.BranchId, m.MovementType, m.QtyDelta, m.UnitCost))
+                .Select(m => new ReturnMovementRow(m.BranchId, m.MovementType, m.RefId, m.ProductId, m.ProductVariantId, m.QtyDelta, m.UnitCost))
                 .ToListAsync(ct);
 
-        // 4. Purchase returns (`SupplierReturn` + `SupplierReturnItem`).
+        var returnSaleIds = returnMovements
+            .Select(m => Guid.TryParse(m.RefId, out var sid) ? (Guid?)sid : null)
+            .Where(sid => sid.HasValue)
+            .Select(sid => sid!.Value)
+            .Distinct()
+            .ToList();
+
+        var originalReturnSaleDates = returnSaleIds.Count == 0
+            ? new Dictionary<Guid, DateTimeOffset>()
+            : await _db.Set<Sale>().AsNoTracking()
+                .Where(s => returnSaleIds.Contains(s.Id))
+                .ToDictionaryAsync(s => s.Id, s => s.SaleDate, ct);
+
+        var originalReturnSaleLines = returnSaleIds.Count == 0
+            ? new List<SaleLineRow>()
+            : await _db.Set<SaleItem>().AsNoTracking()
+                .Where(si => returnSaleIds.Contains(si.SaleId) && !si.IsGift)
+                .Select(si => new SaleLineRow(si.Id, si.SaleId, si.ProductId, si.ProductVariantId, si.Qty, si.IsGift, si.PurchasePriceSnapshot, si.DiscountAmount))
+                .ToListAsync(ct);
+
+        var originalReturnFallbackCosts = originalReturnSaleLines.Count == 0
+            ? new Dictionary<Guid, decimal>()
+            : await ReportAggregationHelpers.ResolveDatedFallbackUnitCostsAsync(
+                _db,
+                originalReturnSaleLines
+                    .Where(l => originalReturnSaleDates.ContainsKey(l.SaleId))
+                    .Select(l => (l.Id, l.SaleId, originalReturnSaleDates[l.SaleId], l.ProductId, l.ProductVariantId, l.IsGift, l.PurchasePriceSnapshot)),
+                ct);
+
+        decimal ResolveOriginalReturnUnitCost(ReturnMovementRow m)
+        {
+            if (Guid.TryParse(m.RefId, out var origSaleId))
+            {
+                var exactLines = originalReturnSaleLines
+                    .Where(l => l.SaleId == origSaleId && l.ProductId == m.ProductId && l.ProductVariantId == m.ProductVariantId)
+                    .ToList();
+                if (exactLines.Count == 0)
+                {
+                    exactLines = originalReturnSaleLines
+                        .Where(l => l.SaleId == origSaleId && l.ProductId == m.ProductId)
+                        .ToList();
+                }
+
+                var totalQty = exactLines.Sum(l => l.Qty);
+                if (totalQty > 0)
+                {
+                    var totalCost = exactLines.Sum(l => l.PurchasePriceSnapshot.HasValue
+                        ? l.Qty * l.PurchasePriceSnapshot.Value
+                        : l.Qty * originalReturnFallbackCosts.GetValueOrDefault(l.Id, 0m));
+                    return Money.Round2(totalCost / totalQty);
+                }
+            }
+
+            return m.UnitCost;
+        }
+
+        // 4. Purchase returns (`SupplierReturn`): derive cost basis for stocked items from posted
+        //    SupplierReturn inventory movements (not the caller-supplied SupplierReturnItem.PurchasePrice).
         var purchaseReturns = branchIds.Count == 0
             ? new List<PurchaseReturnRow>()
             : await _db.Set<SupplierReturn>().AsNoTracking()
@@ -250,12 +305,40 @@ public class GetProfitAndLossReportHandler : IRequestHandler<GetProfitAndLossRep
                 .ToListAsync(ct);
 
         var prIds = purchaseReturns.Select(pr => pr.Id).ToList();
-        var prCostBasisByReturnId = prIds.Count == 0
-            ? new Dictionary<Guid, decimal>()
-            : await _db.Set<SupplierReturnItem>().AsNoTracking()
+        var prRefIds = prIds.Select(id => id.ToString()).ToList();
+
+        var prMovementsByRefId = prRefIds.Count == 0
+            ? new Dictionary<string, decimal>(StringComparer.Ordinal)
+            : await _db.Set<InventoryMovement>().AsNoTracking()
+                .Where(m => m.MovementType == MovementType.SupplierReturn
+                         && m.RefType == "SupplierReturn"
+                         && prRefIds.Contains(m.RefId))
+                .GroupBy(m => m.RefId)
+                .ToDictionaryAsync(
+                    g => g.Key,
+                    g => g.Sum(m => Math.Abs(m.QtyDelta) * m.UnitCost),
+                    StringComparer.Ordinal,
+                    ct);
+
+        var prItemsByReturnId = prIds.Count == 0
+            ? new Dictionary<Guid, List<PurchaseReturnItemCostRow>>()
+            : (await _db.Set<SupplierReturnItem>().AsNoTracking()
                 .Where(i => prIds.Contains(i.ReturnId))
+                .Select(i => new PurchaseReturnItemCostRow(i.ReturnId, i.ProductId, i.Qty, i.PurchasePrice))
+                .ToListAsync(ct))
                 .GroupBy(i => i.ReturnId)
-                .ToDictionaryAsync(g => g.Key, g => g.Sum(i => i.Qty * i.PurchasePrice), ct);
+                .ToDictionary(g => g.Key, g => g.ToList());
+
+        decimal ResolvePurchaseReturnCostBasis(Guid returnId)
+        {
+            var items = prItemsByReturnId.GetValueOrDefault(returnId) ?? new List<PurchaseReturnItemCostRow>();
+            var nonStockCost = items.Where(i => !i.ProductId.HasValue).Sum(i => i.Qty * i.PurchasePrice);
+            if (prMovementsByRefId.TryGetValue(returnId.ToString(), out var postedStockCost))
+                return postedStockCost + nonStockCost;
+
+            // Legacy stocked return without inventory movement rows: fall back to stored PurchasePrice.
+            return items.Sum(i => i.Qty * i.PurchasePrice);
+        }
 
         // 5. Operating expenses (`Expense`).
         var expensesQuery = _db.Set<Expense>().AsNoTracking()
@@ -389,14 +472,14 @@ public class GetProfitAndLossReportHandler : IRequestHandler<GetProfitAndLossRep
             var bMovements = movementsByBranch.GetValueOrDefault(branch.Id) ?? new List<ReturnMovementRow>();
             var bReturnedSellableCogs = bMovements
                 .Where(m => m.MovementType == MovementType.SaleVoid || m.MovementType == MovementType.SaleRefund)
-                .Sum(m => m.QtyDelta * m.UnitCost);
+                .Sum(m => m.QtyDelta * ResolveOriginalReturnUnitCost(m));
             var bReturnedDamagedValue = bMovements
                 .Where(m => m.MovementType == MovementType.SaleRefundDamaged)
-                .Sum(m => m.QtyDelta * m.UnitCost);
+                .Sum(m => m.QtyDelta * ResolveOriginalReturnUnitCost(m));
 
             var bPrs = prByBranch.GetValueOrDefault(branch.Id) ?? new List<PurchaseReturnRow>();
             var bPrTotal = bPrs.Sum(pr => pr.TotalAmount);
-            var bPrCost = bPrs.Sum(pr => prCostBasisByReturnId.GetValueOrDefault(pr.Id));
+            var bPrCost = bPrs.Sum(pr => ResolvePurchaseReturnCostBasis(pr.Id));
 
             var metrics = ProfitAndLossCalculator.Compute(
                 grossSalesRevenueAfterDiscounts: bRevenue,
@@ -442,8 +525,9 @@ public class GetProfitAndLossReportHandler : IRequestHandler<GetProfitAndLossRep
                 CustomerPaymentsReceived: invoicePaymentsReceived + accountPaymentsReceived));
     }
 
-    private sealed record SaleHeaderRow(Guid Id, Guid BranchId, decimal GrandTotal, decimal Discount, decimal SavingsBenefitDiscountAmount);
-    private sealed record SaleLineRow(Guid SaleId, Guid? ProductId, Guid? ProductVariantId, int Qty, bool IsGift, decimal? PurchasePriceSnapshot, decimal DiscountAmount);
-    private sealed record ReturnMovementRow(Guid BranchId, string MovementType, int QtyDelta, decimal UnitCost);
+    private sealed record SaleHeaderRow(Guid Id, Guid BranchId, DateTimeOffset SaleDate, decimal GrandTotal, decimal Discount, decimal SavingsBenefitDiscountAmount);
+    private sealed record SaleLineRow(Guid Id, Guid SaleId, Guid? ProductId, Guid? ProductVariantId, int Qty, bool IsGift, decimal? PurchasePriceSnapshot, decimal DiscountAmount);
+    private sealed record ReturnMovementRow(Guid BranchId, string MovementType, string RefId, Guid ProductId, Guid? ProductVariantId, int QtyDelta, decimal UnitCost);
     private sealed record PurchaseReturnRow(Guid Id, Guid BranchId, decimal TotalAmount);
+    private sealed record PurchaseReturnItemCostRow(Guid ReturnId, Guid? ProductId, int Qty, decimal PurchasePrice);
 }

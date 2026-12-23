@@ -4,8 +4,10 @@ using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.OpeningBalances;
 using Muhaasib.Application.Reporting.DailySales;
+using Muhaasib.Domain.Common;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.Exceptions;
+using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Platform;
 using Muhaasib.Domain.Sales;
 using Muhaasib.Domain.Tenancy;
@@ -21,6 +23,8 @@ public record SalesMetrics(
     int ItemsSold);
 
 public record AuthorizedBranch(Guid Id, string Name);
+
+public record AllocatedLineTotals(decimal Revenue, decimal Gst);
 
 public record SalesReversalEntry(
     DateOnly Date,
@@ -199,66 +203,199 @@ public static class ReportAggregationHelpers
     }
 
     /// <summary>
-    /// Allocates invoice-level discounts proportionally across positive line items so line revenues
-    /// reconcile exactly to <c>Sale.GrandTotal</c>.
+    /// Allocates invoice-level discounted revenue and GST proportionally across positive line items
+    /// using floor-to-cents plus largest-remainder distribution so shares are never negative and
+    /// reconcile exactly to <c>Sale.GrandTotal</c> and <c>Sale.TotalCgst + Sale.TotalSgst</c>.
     /// </summary>
-    public static Dictionary<Guid, decimal> AllocateInvoiceDiscountAcrossLines(
+    public static Dictionary<Guid, AllocatedLineTotals> AllocateInvoiceTotalsAcrossLines(
         IEnumerable<Sale> sales,
         IReadOnlyDictionary<Guid, List<SaleItem>> linesBySaleId)
     {
-        var result = new Dictionary<Guid, decimal>();
+        var result = new Dictionary<Guid, AllocatedLineTotals>();
         foreach (var sale in sales)
         {
             if (!linesBySaleId.TryGetValue(sale.Id, out var saleLines) || saleLines.Count == 0)
                 continue;
 
-            var lineGrossTotal = saleLines.Sum(l => l.Taxable + l.Cgst + l.Sgst);
-            if (lineGrossTotal == sale.GrandTotal || lineGrossTotal <= 0m)
-            {
-                foreach (var l in saleLines)
-                {
-                    result[l.Id] = l.Taxable + l.Cgst + l.Sgst;
-                }
-                continue;
-            }
+            var lineGrossWeights = saleLines.Select(l => Math.Max(0m, l.Taxable + l.Cgst + l.Sgst)).ToArray();
+            var lineGstWeights = saleLines.Select(l => Math.Max(0m, l.Cgst + l.Sgst)).ToArray();
+            var headerGst = Math.Max(0m, sale.TotalCgst + sale.TotalSgst);
 
-            var lastPositiveIndex = -1;
-            for (var i = saleLines.Count - 1; i >= 0; i--)
-            {
-                if (saleLines[i].Taxable + saleLines[i].Cgst + saleLines[i].Sgst > 0m)
-                {
-                    lastPositiveIndex = i;
-                    break;
-                }
-            }
+            var revShares = AllocateNonNegativeShares(Math.Max(0m, sale.GrandTotal), lineGrossWeights);
+            var gstShares = AllocateNonNegativeShares(headerGst, lineGstWeights);
 
-            var remaining = sale.GrandTotal;
             for (var i = 0; i < saleLines.Count; i++)
             {
-                var line = saleLines[i];
-                var gross = line.Taxable + line.Cgst + line.Sgst;
-                if (gross <= 0m)
-                {
-                    result[line.Id] = 0m;
-                    continue;
-                }
-
-                var share = i == lastPositiveIndex
-                    ? remaining
-                    : decimal.Round(sale.GrandTotal * gross / lineGrossTotal, 2, MidpointRounding.AwayFromZero);
-                result[line.Id] = share;
-                remaining -= share;
+                result[saleLines[i].Id] = new AllocatedLineTotals(revShares[i], gstShares[i]);
             }
         }
 
         return result;
     }
 
+    public static decimal[] AllocateNonNegativeShares(decimal targetTotal, IReadOnlyList<decimal> weights)
+    {
+        var count = weights.Count;
+        var shares = new decimal[count];
+        if (count == 0 || targetTotal <= 0m)
+            return shares;
+
+        var totalWeight = 0m;
+        for (var i = 0; i < count; i++)
+        {
+            if (weights[i] > 0m)
+                totalWeight += weights[i];
+        }
+
+        if (totalWeight <= 0m)
+            return shares;
+
+        // If weights already sum exactly to targetTotal, preserve exact per-line figures.
+        if (totalWeight == targetTotal)
+        {
+            for (var i = 0; i < count; i++)
+                shares[i] = weights[i] > 0m ? weights[i] : 0m;
+            return shares;
+        }
+
+        var targetPaise = (long)Math.Round(targetTotal * 100m, MidpointRounding.AwayFromZero);
+        var basePaise = new long[count];
+        var remainders = new (int Index, decimal Fraction)[count];
+        long assignedPaise = 0;
+
+        for (var i = 0; i < count; i++)
+        {
+            if (weights[i] <= 0m)
+            {
+                remainders[i] = (i, -1m);
+                continue;
+            }
+
+            var exactPaise = targetPaise * weights[i] / totalWeight;
+            var floored = (long)Math.Floor(exactPaise);
+            basePaise[i] = floored;
+            assignedPaise += floored;
+            remainders[i] = (i, exactPaise - floored);
+        }
+
+        var leftover = targetPaise - assignedPaise;
+        if (leftover > 0)
+        {
+            var ordered = remainders
+                .Where(r => r.Fraction >= 0m)
+                .OrderByDescending(r => r.Fraction)
+                .ThenBy(r => r.Index)
+                .ToList();
+
+            var idx = 0;
+            while (leftover > 0 && ordered.Count > 0)
+            {
+                basePaise[ordered[idx].Index]++;
+                leftover--;
+                idx = (idx + 1) % ordered.Count;
+            }
+        }
+
+        for (var i = 0; i < count; i++)
+            shares[i] = basePaise[i] / 100m;
+
+        return shares;
+    }
+
     /// <summary>
-    /// Loads sales void, refund, and exchange reversals in the requested IST date range using the exact
-    /// same authoritative sources as <c>GetCompleteBusinessLedgerHandler</c>:
-    /// named-customer reversals from <c>CustomerLedgerEntry</c>, walk-in voids/refunds from
-    /// <c>AuditLogEntry</c>, and walk-in exchanges from <c>SaleExchange</c>.
+    /// Resolves dated unit costs for non-gift sale lines whose <c>PurchasePriceSnapshot</c> is null,
+    /// strictly as of <c>Sale.SaleDate</c> (never using current live <c>InventoryCostPool</c>, which
+    /// can drift after later purchases). Prefers the posted <c>Sale</c> inventory movement's unit cost,
+    /// then the latest <c>InventoryCostHistory</c> entry with <c>CreatedAt &lt;= SaleDate</c>, and
+    /// finally <c>0m</c> when no historical cost existed at sale time.
+    /// </summary>
+    public static async Task<Dictionary<Guid, decimal>> ResolveDatedFallbackUnitCostsAsync(
+        IReportingDbContext db,
+        IEnumerable<(Guid LineId, Guid SaleId, DateTimeOffset SaleDate, Guid? ProductId, Guid? ProductVariantId, bool IsGift, decimal? PurchasePriceSnapshot)> lines,
+        CancellationToken ct)
+    {
+        var missing = lines
+            .Where(l => !l.IsGift && !l.PurchasePriceSnapshot.HasValue && l.ProductId.HasValue)
+            .ToList();
+
+        var result = new Dictionary<Guid, decimal>(missing.Count);
+        if (missing.Count == 0)
+            return result;
+
+        var saleRefIds = missing.Select(l => l.SaleId.ToString()).Distinct().ToList();
+        var productIds = missing.Select(l => l.ProductId!.Value).Distinct().ToList();
+        var maxSaleDate = missing.Max(l => l.SaleDate);
+
+        var saleMovements = await db.Set<InventoryMovement>().AsNoTracking()
+            .Where(m => m.MovementType == MovementType.Sale
+                     && saleRefIds.Contains(m.RefId)
+                     && productIds.Contains(m.ProductId))
+            .Select(m => new { m.RefId, m.ProductId, m.ProductVariantId, m.QtyDelta, m.UnitCost })
+            .ToListAsync(ct);
+
+        var movementCostByKey = saleMovements
+            .GroupBy(m => (m.RefId, m.ProductId, m.ProductVariantId))
+            .ToDictionary(
+                g => g.Key,
+                g =>
+                {
+                    var totalQty = g.Sum(x => Math.Abs(x.QtyDelta));
+                    return totalQty > 0
+                        ? Money.Round2(g.Sum(x => Math.Abs(x.QtyDelta) * x.UnitCost) / totalQty)
+                        : g.First().UnitCost;
+                });
+
+        var costHistory = await db.Set<InventoryCostHistory>().AsNoTracking()
+            .Where(h => productIds.Contains(h.ProductId) && h.CreatedAt <= maxSaleDate)
+            .OrderByDescending(h => h.CreatedAt)
+            .Select(h => new { h.ProductId, h.ProductVariantId, h.NewAvgCost, h.CreatedAt })
+            .ToListAsync(ct);
+
+        var historyByKey = costHistory
+            .GroupBy(h => (h.ProductId, h.ProductVariantId))
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        foreach (var line in missing)
+        {
+            var prodId = line.ProductId!.Value;
+            var mvKey = (line.SaleId.ToString(), prodId, line.ProductVariantId);
+            if (movementCostByKey.TryGetValue(mvKey, out var mvCost))
+            {
+                result[line.LineId] = mvCost;
+                continue;
+            }
+
+            if (historyByKey.TryGetValue((prodId, line.ProductVariantId), out var exactHist))
+            {
+                var asOf = exactHist.FirstOrDefault(h => h.CreatedAt <= line.SaleDate);
+                if (asOf is not null)
+                {
+                    result[line.LineId] = asOf.NewAvgCost;
+                    continue;
+                }
+            }
+
+            if (line.ProductVariantId.HasValue
+                && historyByKey.TryGetValue((prodId, null), out var prodHist))
+            {
+                var asOf = prodHist.FirstOrDefault(h => h.CreatedAt <= line.SaleDate);
+                if (asOf is not null)
+                {
+                    result[line.LineId] = asOf.NewAvgCost;
+                    continue;
+                }
+            }
+
+            result[line.LineId] = 0m;
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Loads sales void, refund, and exchange reversals in the requested IST date range.
+    /// Named-customer exchanges written by <c>ExchangeSaleHandler</c> through <c>RecordRefundCreditAsync</c>
+    /// are reclassified from <c>Refund</c> to <c>ExchangeReturn</c> (1:1 consumption, zero double-counting).
     /// </summary>
     public static async Task<List<SalesReversalEntry>> LoadSalesReversalsAsync(
         IReportingDbContext db,
@@ -284,7 +421,7 @@ public static class ReportAggregationHelpers
                      && e.EntryDate < endExclusiveDate
                      && e.BranchId.HasValue
                      && allowedBranches.Contains(e.BranchId.Value))
-            .Select(e => new { e.Id, e.CustomerId, e.BranchId, e.EntryType, e.Credit, e.EntryDate, e.RefId, e.CreatedAt })
+            .Select(e => new { e.Id, e.CustomerId, e.SaleId, e.BranchId, e.EntryType, e.Credit, e.EntryDate, e.RefId, e.CreatedAt })
             .ToListAsync(ct);
 
         var customerIds = reversals.Select(r => r.CustomerId).Distinct().ToList();
@@ -294,19 +431,55 @@ public static class ReportAggregationHelpers
                 .Where(c => customerIds.Contains(c.Id))
                 .ToDictionaryAsync(c => c.Id, c => c.Name, ct);
 
+        var exchanges = await db.Set<SaleExchange>().AsNoTracking()
+            .Where(ex => ex.CreatedAt >= startUtc
+                      && ex.CreatedAt < endUtc
+                      && allowedBranches.Contains(ex.BranchId))
+            .Select(ex => new { ex.Id, ex.OriginalSaleId, ex.BranchId, ex.ReturnAmount, ex.Reason, ex.CreatedAt })
+            .ToListAsync(ct);
+
+        // Index exchanges by (OriginalSaleId, localDate, ReturnAmount) for 1:1 matching with named-customer Refund ledger entries.
+        var unmatchedExchanges = exchanges
+            .Select(ex => new
+            {
+                Exchange = ex,
+                Date = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(ex.CreatedAt, tz).DateTime)
+            })
+            .ToList();
+        var matchedExchangeIds = new HashSet<Guid>();
+
         foreach (var r in reversals)
         {
+            var returnType = r.EntryType;
+            var description = r.EntryType == CustomerLedgerEntryType.InvoiceVoid
+                ? "Invoice void reversal"
+                : "Sales refund reversal";
+
+            if (r.EntryType == CustomerLedgerEntryType.Refund && r.SaleId.HasValue)
+            {
+                var matched = unmatchedExchanges.FirstOrDefault(x =>
+                    !matchedExchangeIds.Contains(x.Exchange.Id)
+                    && x.Exchange.OriginalSaleId == r.SaleId.Value
+                    && x.Date == r.EntryDate
+                    && x.Exchange.ReturnAmount == r.Credit);
+
+                if (matched is not null)
+                {
+                    matchedExchangeIds.Add(matched.Exchange.Id);
+                    returnType = "ExchangeReturn";
+                    description = $"Customer exchange return - {matched.Exchange.Reason}";
+                }
+            }
+
             entries.Add(new SalesReversalEntry(
                 Date: r.EntryDate,
                 OccurredAt: r.CreatedAt,
                 BranchId: r.BranchId!.Value,
-                ReturnType: r.EntryType,
+                ReturnType: returnType,
                 ReferenceId: r.RefId ?? r.Id.ToString(),
                 CustomerName: customerNames.GetValueOrDefault(r.CustomerId),
                 Amount: r.Credit,
-                Description: r.EntryType == CustomerLedgerEntryType.InvoiceVoid
-                    ? "Invoice void reversal"
-                    : "Sales refund reversal"));
+                Description: description));
         }
 
         var walkInAuditEvents = await db.Set<AuditLogEntry>().AsNoTracking()
@@ -324,15 +497,12 @@ public static class ReportAggregationHelpers
                 auditSaleIds.Add(sid);
         }
 
-        var walkInExchanges = await db.Set<SaleExchange>().AsNoTracking()
-            .Where(ex => ex.CreatedAt >= startUtc
-                      && ex.CreatedAt < endUtc
-                      && allowedBranches.Contains(ex.BranchId))
-            .Select(ex => new { ex.Id, ex.OriginalSaleId, ex.BranchId, ex.ReturnAmount, ex.Reason, ex.CreatedAt })
-            .ToListAsync(ct);
+        var remainingExchanges = unmatchedExchanges
+            .Where(x => !matchedExchangeIds.Contains(x.Exchange.Id))
+            .ToList();
 
         var candidateWalkInIds = auditSaleIds
-            .Concat(walkInExchanges.Select(ex => ex.OriginalSaleId))
+            .Concat(remainingExchanges.Select(x => x.Exchange.OriginalSaleId))
             .Distinct()
             .ToList();
 
@@ -388,19 +558,18 @@ public static class ReportAggregationHelpers
             }
         }
 
-        foreach (var ex in walkInExchanges)
+        foreach (var x in remainingExchanges)
         {
-            if (!walkInSales.TryGetValue(ex.OriginalSaleId, out var ws)) continue;
-            var eventDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(ex.CreatedAt, tz).DateTime);
+            if (!walkInSales.TryGetValue(x.Exchange.OriginalSaleId, out var ws)) continue;
             entries.Add(new SalesReversalEntry(
-                Date: eventDate,
-                OccurredAt: ex.CreatedAt,
+                Date: x.Date,
+                OccurredAt: x.Exchange.CreatedAt,
                 BranchId: ws.BranchId,
                 ReturnType: "ExchangeReturn",
                 ReferenceId: ws.InvoiceNumber,
                 CustomerName: ws.CustomerName ?? "Walk-in",
-                Amount: ex.ReturnAmount,
-                Description: $"Walk-in exchange return {ws.InvoiceNumber} - {ex.Reason}"));
+                Amount: x.Exchange.ReturnAmount,
+                Description: $"Walk-in exchange return {ws.InvoiceNumber} - {x.Exchange.Reason}"));
         }
 
         return entries;
@@ -449,6 +618,29 @@ public static class ReportAggregationHelpers
             return null;
         }
         return null;
+    }
+
+    public static (bool Present, Guid? Value) TryReadGuidProperty(string? json, string propertyName)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return (false, null);
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return (false, null);
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                if (!string.Equals(prop.Name, propertyName, StringComparison.OrdinalIgnoreCase)) continue;
+                if (prop.Value.ValueKind == JsonValueKind.Null) return (true, null);
+                if (prop.Value.ValueKind == JsonValueKind.String && Guid.TryParse(prop.Value.GetString(), out var g))
+                    return (true, g);
+                return (true, null);
+            }
+        }
+        catch (JsonException)
+        {
+            return (false, null);
+        }
+        return (false, null);
     }
 
     public static string EscapeCsvText(string? value)

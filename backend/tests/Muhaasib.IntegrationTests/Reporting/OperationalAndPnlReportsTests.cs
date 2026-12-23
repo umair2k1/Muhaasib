@@ -145,8 +145,17 @@ public class OperationalAndPnlReportsTests : IAsyncLifetime
         db.Products.AddRange(cooker, flask);
         db.ProductVariants.Add(cookerVariant);
 
-        // Cost pool for fallback WAC check
-        db.InventoryCostPools.Add(InventoryCostPool.Create(_tenantId, flask.Id, null, 650m, 10, ToUtc(_day1, 8, 0)));
+        // Cost pool & dated cost history: 650 at sale time (day1 08:00), later purchase raises live pool to 999 (day3 18:00).
+        // Null-snapshot lines MUST use the dated 650 cost, never the later 999 live pool cost.
+        db.InventoryCostPools.Add(InventoryCostPool.Create(_tenantId, flask.Id, null, 999m, 20, ToUtc(_day3, 18, 0)));
+        var day1Recalc = new PooledWacRecalculation(0m, 650m, 0, 10, 10, 0m, 6500m, 6500m, 650m);
+        var day1Alloc = new LandedCostAllocation(6500m, 0m, 0m, 0m, 0m, 6500m, 650m);
+        db.Set<InventoryCostHistory>().Add(InventoryCostHistory.Create(
+            _tenantId, _branchAId, flask.Id, null, null, day1Recalc, 650m, day1Alloc, _ownerUserId, ToUtc(_day1, 8, 0)));
+        var day3Recalc = new PooledWacRecalculation(650m, 999m, 10, 10, 20, 6500m, 13480m, 19980m, 1348m);
+        var day3Alloc = new LandedCostAllocation(13480m, 0m, 0m, 0m, 0m, 13480m, 1348m);
+        db.Set<InventoryCostHistory>().Add(InventoryCostHistory.Create(
+            _tenantId, _branchAId, flask.Id, null, null, day3Recalc, 1348m, day3Alloc, _ownerUserId, ToUtc(_day3, 18, 0)));
 
         // Customers
         var customer = Customer.Create(_tenantId, "Kiran Shah", "9811111111", null);
@@ -183,10 +192,12 @@ public class OperationalAndPnlReportsTests : IAsyncLifetime
             1000m, 600m, "9617", false, 1694.92m, 152.54m, 152.54m, null));
         db.CustomerPayments.Add(CustomerPayment.Create(_tenantId, sale2.Id, 2000m, PaymentMode.UPI, _day2, _ownerUserId, ToUtc(_day2, 11, 0)));
 
-        // Named-customer partial refund on Day 2 for Branch A (₹500) + sellable return movement (cost ₹300)
+        // Named-customer partial refund on Day 2 for Branch A (₹500) + sellable return movement
+        // Note: destination inventory cost is 450, but Sale 1 Flask's original recognized cost is 650 (dated history).
+        // P&L MUST reverse original sale recognized cost (650), NOT destination movement UnitCost (450)!
         db.CustomerLedgerEntries.Add(CustomerLedgerEntry.CreateCredit(_tenantId, customer.Id, sale1.Id, CustomerLedgerEntryType.Refund, 500m, _branchAId, _day2, sale1.InvoiceNumber, ToUtc(_day2, 14, 0)));
-        db.InventoryMovements.Add(InventoryMovement.Create(_tenantId, _branchAId, flask.Id, null, MovementType.SaleRefund, 1, 300m, "SaleRefund", sale1.Id.ToString(), _ownerUserId, ToUtc(_day2, 14, 0)));
-        // Damaged return movement (info only — NOT deducted from COGS)
+        db.InventoryMovements.Add(InventoryMovement.Create(_tenantId, _branchAId, flask.Id, null, MovementType.SaleRefund, 1, 450m, "SaleRefund", sale1.Id.ToString(), _ownerUserId, ToUtc(_day2, 14, 0)));
+        // Damaged return movement (info only — NOT deducted from COGS; original recognized cost = 1200)
         db.InventoryMovements.Add(InventoryMovement.Create(_tenantId, _branchAId, cooker.Id, null, MovementType.SaleRefundDamaged, 1, 150m, "SaleRefund", sale1.Id.ToString(), _ownerUserId, ToUtc(_day2, 15, 0)));
 
         // Walk-in void on Day 3 for Branch B (₹400) via AuditLogEntry
@@ -218,15 +229,23 @@ public class OperationalAndPnlReportsTests : IAsyncLifetime
         db.SupplierLedgerEntries.Add(SupplierLedgerEntry.CreateCredit(_tenantId, supplierB.Id, _branchBId, SupplierLedgerEntryType.Bill, 1000m, _day1, "BILL-2", ToUtc(_day1, 9, 45)));
         db.SupplierLedgerEntries.Add(SupplierLedgerEntry.CreateDebit(_tenantId, supplierB.Id, _branchBId, SupplierLedgerEntryType.Payment, 1300m, _day2, "PAY-2", ToUtc(_day2, 12, 30)));
 
-        // Supplier return on Branch A: return credit 600 vs cost basis 550 => P&L variance +50
+        // Supplier return on Branch A: return credit 600 vs posted movement cost 550 (even though item PurchasePrice is 600) => P&L variance +50
         var supRet = SupplierReturn.Create(_tenantId, _branchAId, "SHA-R-20261105-001", _day2, supplierA.Id, supplierA.Phone, supplierA.Address, SettlementType.PayableDeduction, "Defective handle", null, _ownerUserId, ToUtc(_day2, 13, 0));
-        supRet.AddItem(flask.Id, flask.Name, 1, 550m, 600m);
+        supRet.AddItem(flask.Id, flask.Name, 1, 600m, 600m);
         db.SupplierReturns.Add(supRet);
+        db.InventoryMovements.Add(InventoryMovement.Create(
+            _tenantId, _branchAId, flask.Id, null, MovementType.SupplierReturn, -1, 550m, "SupplierReturn", supRet.Id.ToString(), _ownerUserId, ToUtc(_day2, 13, 0)));
 
-        // Stock adjustments history: manual adjustment (+audit), stock count variance (+session), damaged write-off (+audit)
+        // Settled supplier (bill 100 + payment 100 => CurrentPayable = 0) to verify includeZeroBalance=false excludes it.
+        var settledSup = Supplier.Create(_tenantId, "Settled Co", "9000000003", "Delhi", "Misc", null, ToUtc(_day1, 9, 0));
+        db.Suppliers.Add(settledSup);
+        db.SupplierLedgerEntries.Add(SupplierLedgerEntry.CreateCredit(_tenantId, settledSup.Id, _branchAId, SupplierLedgerEntryType.Bill, 100m, _day1, "BILL-SET", ToUtc(_day1, 9, 50)));
+        db.SupplierLedgerEntries.Add(SupplierLedgerEntry.CreateDebit(_tenantId, settledSup.Id, _branchAId, SupplierLedgerEntryType.Payment, 100m, _day2, "PAY-SET", ToUtc(_day2, 12, 50)));
+
+        // Stock adjustments history: manual adjustment (+audit RefId), stock count variance (+session), damaged write-off (+audit)
         var adjAt = ToUtc(_day2, 16, 0);
         db.InventoryMovements.Add(InventoryMovement.Create(_tenantId, _branchAId, cooker.Id, null, MovementType.Adjustment, 5, 1200m, "Adjustment", "adj-1", _ownerUserId, adjAt, deviceId: "DEV-A1", operationId: "OP-ADJ-1", productVariantId: cookerVariant.Id));
-        db.AuditLogEntries.Add(AuditLogEntry.Create(_tenantId, _branchAId, "corr-adj", _ownerUserId, "inventory.adjusted", "Product", cooker.Id.ToString(), """{"Reason":"Found extra stock on shelf"}""", adjAt, deviceId: "DEV-A1", operationId: "OP-ADJ-1"));
+        db.AuditLogEntries.Add(AuditLogEntry.Create(_tenantId, _branchAId, "corr-adj", _ownerUserId, "inventory.adjusted", "Product", cooker.Id.ToString(), """{"RefId":"adj-1","QtyDelta":5,"Reason":"Found extra stock on shelf"}""", adjAt, deviceId: "DEV-A1", operationId: "OP-ADJ-1"));
 
         var countSession = StockCountSession.Create(_tenantId, _branchBId, "CNT-20261106-001", _ownerUserId, ToUtc(_day2, 17, 0), notes: "Monthly physical count");
         countSession.AddOrUpdateLine(flask.Id, null, 10, 8, 600m, "Short by 2");
@@ -236,11 +255,30 @@ public class OperationalAndPnlReportsTests : IAsyncLifetime
 
         var dmgAt = ToUtc(_day3, 11, 0);
         db.InventoryMovements.Add(InventoryMovement.Create(_tenantId, _branchAId, flask.Id, null, MovementType.DamagedAdjustment, -1, 600m, "DamagedStock", "dmg-1", _ownerUserId, dmgAt, deviceId: "DEV-A2", operationId: "OP-DMG-1"));
-        db.AuditLogEntries.Add(AuditLogEntry.Create(_tenantId, _branchAId, "corr-dmg", _ownerUserId, "inventory.damaged_recorded", "Product", flask.Id.ToString(), """{"Action":"WriteOffDamaged","Reason":"Cracked lid"}""", dmgAt, deviceId: "DEV-A2", operationId: "OP-DMG-1"));
+        db.AuditLogEntries.Add(AuditLogEntry.Create(_tenantId, _branchAId, "corr-dmg", _ownerUserId, "inventory.damaged_recorded", "Product", flask.Id.ToString(), """{"RefId":"dmg-1","Action":"WriteOffDamaged","QtyDelta":-1,"Reason":"Cracked lid"}""", dmgAt, deviceId: "DEV-A2", operationId: "OP-DMG-1"));
 
         // Expenses: Branch A = 400, Business-wide (null branch) = 100 => Total = 500
         db.Expenses.Add(Expense.Create(_tenantId, _branchAId, "Shop Electricity", 400m, "Utilities", _day2, null, _ownerUserId, ToUtc(_day2, 12, 0)));
         db.Expenses.Add(Expense.Create(_tenantId, null, "Software Renewal", 100m, "Overhead", _day2, null, _ownerUserId, ToUtc(_day2, 12, 5)));
+
+        // Named-customer even exchange (SaleExchange + Refund ledger credit 600 + replacement sale 600 settled via ExchangeCreditApplied)
+        // Verifies: (a) ExchangeCreditApplied lowers OutstandingAmount without entering CollectedAmount,
+        //           (b) named-customer exchange is classified as ExchangeReturn (not Refund, no double counting).
+        var exSale = Sale.CreateTaxInvoice(
+            _tenantId, _branchAId, "INV-OP-EX-REP", ToUtc(_day3, 12, 0),
+            customer.Id, customer.Name, null,
+            508.47m, 45.76m, 45.77m, 600m, 0m, 0m, PaymentMode.Cash, null, null, _ownerUserId, ToUtc(_day3, 12, 0));
+        exSale.ApplyExchangeCredit(600m);
+        db.Sales.Add(exSale);
+        db.SaleItems.Add(SaleItem.Create(
+            _tenantId, exSale.Id, flask.Id, flask.Name, flask.Category, 1,
+            600m, 400m, "9617", false, 508.47m, 45.76m, 45.77m, null));
+        db.SaleExchanges.Add(SaleExchange.Create(
+            _tenantId, _branchAId, sale1.Id, exSale.Id, _branchAId,
+            600m, 600m, 0m, null, "Color swap", _ownerUserId, ToUtc(_day3, 12, 0)));
+        db.CustomerLedgerEntries.Add(CustomerLedgerEntry.CreateCredit(
+            _tenantId, customer.Id, sale1.Id, CustomerLedgerEntryType.Refund,
+            600m, _branchAId, _day3, sale1.InvoiceNumber, ToUtc(_day3, 12, 0)));
 
         // Non-P&L items that MUST be strictly excluded from P&L profit:
         // 1) Customer savings deposit ₹1,500
@@ -284,6 +322,7 @@ public class OperationalAndPnlReportsTests : IAsyncLifetime
             "DELETE FROM inventory_movements WHERE tenant_id = @tId; " +
             "DELETE FROM stock_count_lines WHERE tenant_id = @tId; " +
             "DELETE FROM stock_count_sessions WHERE tenant_id = @tId; " +
+            "DELETE FROM inventory_cost_history WHERE tenant_id = @tId; " +
             "DELETE FROM inventory_cost_pools WHERE tenant_id = @tId; " +
             "DELETE FROM supplier_return_items WHERE tenant_id = @tId; " +
             "DELETE FROM supplier_returns WHERE tenant_id = @tId; " +
@@ -296,6 +335,7 @@ public class OperationalAndPnlReportsTests : IAsyncLifetime
             "DELETE FROM customer_savings_ledger_entries WHERE tenant_id = @tId; " +
             "DELETE FROM customer_savings_accounts WHERE tenant_id = @tId; " +
             "DELETE FROM expenses WHERE tenant_id = @tId; " +
+            "DELETE FROM sale_exchanges WHERE tenant_id = @tId; " +
             "DELETE FROM customer_payments WHERE tenant_id = @tId; " +
             "DELETE FROM customer_ledger_entries WHERE tenant_id = @tId; " +
             "DELETE FROM sale_items WHERE tenant_id = @tId; " +
@@ -340,17 +380,22 @@ public class OperationalAndPnlReportsTests : IAsyncLifetime
         drs.CollectedAmount.Should().Be(monthly.CollectedAmount);
         drs.SavingsDepositsCollected.Should().Be(1500m);
 
-        // Variant & pooled WAC fallback verified
+        // Variant & dated cost history verified (header GST on Sale 1 is 411.86, NOT pre-discount line sum 442.37)
         var cookerRow = drs.ByProductVariant.Single(p => p.ProductId == _cookerId);
         cookerRow.ProductVariantId.Should().Be(_cookerVariantId);
         cookerRow.VariantName.Should().Be("5L Red");
         cookerRow.Sku.Should().Be("PC-5L-RED");
         cookerRow.LineDiscountAmount.Should().Be(100m);
+        drs.Sales.GstCollected.Should().Be(716.94m + 91.53m); // Sale 1 (411.86) + Sale 2 (305.08) + Exchange replacement (91.53)
+        drs.ByProductVariant.Sum(p => p.GstCollected).Should().Be(808.47m);
+        drs.Sales.BuyingCost.Should().Be(3450m); // 1200 cooker + 650 flask (dated day1 cost, NOT day3 999) + 1200 sale2 flasks + 400 exSale
+        drs.CollectedAmount.Should().Be(4000m); // ExchangeCreditApplied (600) is NOT new tender collected
+        drs.OutstandingAmount.Should().Be(700m); // Sale 1 (2700-2000=700) + Sale 2 (0) + exSale (600-600 exchange credit = 0)
 
         // Branch filter
         var branchA = await _client.GetFromJsonAsync<DateRangeSalesReportDto>(
             $"/api/reports/date-range-sales?from=2026-11-01&to=2026-11-30&branchIds={_branchAId}");
-        branchA!.Sales.Revenue.Should().Be(2700m);
+        branchA!.Sales.Revenue.Should().Be(3300m); // 2700 + 600 exchange replacement
         branchA.ByBranch.Should().ContainSingle(b => b.BranchId == _branchAId);
 
         // Category filter marks IsLineFiltered and keeps payments zeroed
@@ -387,8 +432,9 @@ public class OperationalAndPnlReportsTests : IAsyncLifetime
         report.Discounts.DiscountedInvoiceCount.Should().Be(1);
 
         report.RefundsTotal.Should().Be(500m);
+        report.ExchangeReturnsTotal.Should().Be(600m); // named-customer exchange reclassified from Refund, zero double count
         report.VoidReversalsTotal.Should().Be(400m);
-        report.SalesReturnsTotal.Should().Be(900m);
+        report.SalesReturnsTotal.Should().Be(1500m);
         report.PurchaseReturnCount.Should().Be(1);
         report.PurchaseReturnsTotal.Should().Be(600m);
 
@@ -400,7 +446,7 @@ public class OperationalAndPnlReportsTests : IAsyncLifetime
         // Branch filter
         var branchA = await _client.GetFromJsonAsync<DiscountsAndReturnsReportDto>(
             $"/api/reports/discounts-returns?from=2026-11-01&to=2026-11-30&branchIds={_branchAId}");
-        branchA!.SalesReturnsTotal.Should().Be(500m);
+        branchA!.SalesReturnsTotal.Should().Be(1100m); // 500 refund + 600 exchange return
         branchA.PurchaseReturnsTotal.Should().Be(600m);
     }
 
@@ -414,7 +460,7 @@ public class OperationalAndPnlReportsTests : IAsyncLifetime
             "/api/reports/supplier-outstanding");
 
         consolidated.Should().NotBeNull();
-        consolidated!.TotalSuppliers.Should().Be(2);
+        consolidated!.TotalSuppliers.Should().Be(2); // Settled Co (CurrentPayable=0) excluded when includeZeroBalance=false
         consolidated.TotalOpeningBalance.Should().Be(1000m);
         consolidated.TotalPurchases.Should().Be(6000m);
         consolidated.TotalPayments.Should().Be(3300m);
@@ -423,16 +469,22 @@ public class OperationalAndPnlReportsTests : IAsyncLifetime
         consolidated.TotalAdvanceCredit.Should().Be(300m);
         consolidated.NetPayableBalance.Should().Be(3100m);
 
+        var withZero = await _client.GetFromJsonAsync<SupplierOutstandingReportDto>(
+            "/api/reports/supplier-outstanding?includeZeroBalance=true");
+        withZero!.TotalSuppliers.Should().Be(3);
+
         var supA = consolidated.Suppliers.Single(s => s.SupplierId == _supplierAId);
         supA.CurrentPayable.Should().Be(3400m);
         var supB = consolidated.Suppliers.Single(s => s.SupplierId == _supplierBId);
         supB.AdvanceCredit.Should().Be(300m);
 
-        // Worker restricted to Branch A gets 403 when querying Branch B
+        // Worker without purchases:manage gets 403 even on consolidated or branch-scoped views
         var workerToken = await LoginAsync($"worker-{_workerNoPermUserId:N}@muhaasib.test", "Password123!");
         SetAuth(workerToken);
         var forbidden = await _client.GetAsync($"/api/reports/supplier-outstanding?branchId={_branchBId}");
         forbidden.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var forbiddenConsolidated = await _client.GetAsync("/api/reports/supplier-outstanding?includeZeroBalance=true");
+        forbiddenConsolidated.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]
@@ -468,6 +520,16 @@ public class OperationalAndPnlReportsTests : IAsyncLifetime
         var onlyDamaged = await _client.GetFromJsonAsync<StockAdjustmentsReportDto>(
             "/api/reports/stock-adjustments?from=2026-11-01&to=2026-11-30&movementTypes=DamagedAdjustment");
         onlyDamaged!.Entries.Should().ContainSingle(e => e.MovementType == MovementType.DamagedAdjustment);
+
+        // Worker without inventory:cost:view / reports:profit:view sees redacted UnitCost & ValueDelta across rows and summaries
+        var workerToken = await LoginAsync($"worker-{_workerNoPermUserId:N}@muhaasib.test", "Password123!");
+        SetAuth(workerToken);
+        var redacted = await _client.GetFromJsonAsync<StockAdjustmentsReportDto>(
+            "/api/reports/stock-adjustments?from=2026-11-01&to=2026-11-30");
+        redacted!.NetValueDelta.Should().Be(0m);
+        redacted.ByMovementType.Should().OnlyContain(t => t.NetValueDelta == 0m);
+        redacted.ByBranch.Should().OnlyContain(b => b.NetValueDelta == 0m);
+        redacted.Entries.Should().OnlyContain(e => e.UnitCost == 0m && e.ValueDelta == 0m);
     }
 
     [Fact]
@@ -495,20 +557,21 @@ public class OperationalAndPnlReportsTests : IAsyncLifetime
         pnl.Summary.LineDiscounts.Should().Be(100m);
         pnl.Summary.RegularBillDiscounts.Should().Be(150m);
         pnl.Summary.SavingsBenefitDiscounts.Should().Be(50m);
-        pnl.Summary.GrossSalesBeforeDiscounts.Should().Be(5400m);
+        pnl.Summary.GrossSalesBeforeDiscounts.Should().Be(6000m);
 
-        // COGS uses pooled WAC fallback for Flask on Sale 1 (650) + Cooker (1200) + Sale 2 Flasks (1200) = 3050
-        // Returned sellable COGS = 300 => NetCogs = 2750; Damaged return (150) is NOT deducted
-        pnl.Summary.GrossCogs.Should().Be(3050m);
-        pnl.Summary.ReturnedSellableCogs.Should().Be(300m);
-        pnl.Summary.ReturnedDamagedValue.Should().Be(150m);
-        pnl.Summary.NetCogs.Should().Be(2750m);
+        // COGS uses dated cost history for Flask on Sale 1 (650, NOT day3 999) + Cooker (1200) + Sale 2 Flasks (1200) + exSale (400) = 3450
+        // Returned sellable COGS reverses ORIGINAL Sale 1 Flask cost (650, NOT destination movement cost 450) => NetCogs = 2800
+        // Damaged return reverses ORIGINAL Sale 1 Cooker cost (1200, info only — NOT deducted from NetCogs)
+        pnl.Summary.GrossCogs.Should().Be(3450m);
+        pnl.Summary.ReturnedSellableCogs.Should().Be(650m);
+        pnl.Summary.ReturnedDamagedValue.Should().Be(1200m);
+        pnl.Summary.NetCogs.Should().Be(2800m);
 
-        // Purchase return variance = 600 - 550 = +50
+        // Purchase return variance = 600 credit - 550 posted SupplierReturn movement cost (NOT item PurchasePrice 600) = +50
         pnl.Summary.PurchaseReturnVariance.Should().Be(50m);
-        // GrossProfit = 4200 - 2750 + 50 = 1500; NetProfit = 1500 - 500 = 1000
-        pnl.Summary.GrossProfit.Should().Be(1500m);
-        pnl.Summary.NetProfit.Should().Be(1000m);
+        // GrossProfit = (5700 - 1500 = 4200) - 2800 + 50 = 1450; NetProfit = 1450 - 500 = 950
+        pnl.Summary.GrossProfit.Should().Be(1450m);
+        pnl.Summary.NetProfit.Should().Be(950m);
         pnl.UnassignedOperatingExpenses.Should().Be(100m);
 
         // Excluded non-P&L items surfaced for owner without affecting NetProfit
@@ -529,7 +592,7 @@ public class OperationalAndPnlReportsTests : IAsyncLifetime
         SetAuth(managerToken);
         var managerPnl = await _client.GetFromJsonAsync<ProfitAndLossReportDto>(
             "/api/reports/profit-and-loss?from=2026-11-01&to=2026-11-30");
-        managerPnl!.Summary.NetProfit.Should().Be(1000m);
+        managerPnl!.Summary.NetProfit.Should().Be(950m);
         managerPnl.ExcludedNonPnlItems.EmployeeAdvancesDisbursed.Should().Be(0m);
         managerPnl.ExcludedNonPnlItems.EmployeeAdvancesRepaid.Should().Be(0m);
     }

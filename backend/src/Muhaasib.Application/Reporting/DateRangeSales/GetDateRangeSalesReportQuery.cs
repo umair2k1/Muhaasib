@@ -33,6 +33,10 @@ public class GetDateRangeSalesReportValidator : AbstractValidator<GetDateRangeSa
             .LessThanOrEqualTo(x => x.To)
             .WithMessage("Start date must be on or before end date.");
 
+        RuleFor(x => x.To)
+            .LessThan(DateOnly.MaxValue)
+            .WithMessage("End date must be earlier than 9999-12-31.");
+
         RuleFor(x => x)
             .Must(x => x.To.DayNumber - x.From.DayNumber < ReportAggregationHelpers.MaxRangeDays)
             .When(x => x.From <= x.To)
@@ -127,7 +131,7 @@ public class GetDateRangeSalesReportHandler : IRequestHandler<GetDateRangeSalesR
                 .ToListAsync(ct);
 
         var linesBySaleId = allLines.GroupBy(l => l.SaleId).ToDictionary(g => g.Key, g => g.ToList());
-        var allocatedLineRevenue = ReportAggregationHelpers.AllocateInvoiceDiscountAcrossLines(sales, linesBySaleId);
+        var allocatedLineTotals = ReportAggregationHelpers.AllocateInvoiceTotalsAcrossLines(sales, linesBySaleId);
 
         var filteredLines = allLines.AsEnumerable();
         if (normalizedCategory is not null)
@@ -146,26 +150,17 @@ public class GetDateRangeSalesReportHandler : IRequestHandler<GetDateRangeSalesR
         var canViewCost = canViewProfit || await CashHelper.HasLiveOwnerOrPermissionAsync(
             _db, _scope.TenantId, _scope.UserId, PermissionCatalog.InventoryCostView, ct);
 
-        // Fallback to pooled WAC if a legacy sale line lacks a snapshot.
-        var missingSnapshotProductIds = lines
-            .Where(l => !l.IsGift && !l.PurchasePriceSnapshot.HasValue && l.ProductId.HasValue)
-            .Select(l => l.ProductId!.Value)
-            .Distinct()
-            .ToList();
-
-        var poolLookup = missingSnapshotProductIds.Count == 0
-            ? new Dictionary<(Guid, Guid?), decimal>()
-            : await _db.Set<InventoryCostPool>().AsNoTracking()
-                .Where(cp => missingSnapshotProductIds.Contains(cp.ProductId))
-                .ToDictionaryAsync(cp => (cp.ProductId, cp.ProductVariantId), cp => cp.AverageUnitCost, ct);
+        // Resolve null-snapshot costs strictly as of SaleDate (never using current live InventoryCostPool).
+        var datedFallbackCosts = await ReportAggregationHelpers.ResolveDatedFallbackUnitCostsAsync(
+            _db,
+            lines.Select(l => (l.Id, l.SaleId, saleById[l.SaleId].SaleDate, l.ProductId, l.ProductVariantId, l.IsGift, l.PurchasePriceSnapshot)),
+            ct);
 
         decimal ResolveLineCost(SaleItem l)
         {
             if (l.IsGift) return 0m;
             if (l.PurchasePriceSnapshot.HasValue) return l.Qty * l.PurchasePriceSnapshot.Value;
-            if (l.ProductId.HasValue && poolLookup.TryGetValue((l.ProductId.Value, l.ProductVariantId), out var wac))
-                return l.Qty * wac;
-            return 0m;
+            return l.Qty * datedFallbackCosts.GetValueOrDefault(l.Id, 0m);
         }
 
         // Load invoice-level payment and savings data only when line filters are absent
@@ -262,6 +257,10 @@ public class GetDateRangeSalesReportHandler : IRequestHandler<GetDateRangeSalesR
             .GroupBy(l => saleById[l.SaleId].BranchId)
             .ToDictionary(g => g.Key, g => g.ToList());
 
+        var exchangeCreditByBranch = sales
+            .GroupBy(s => s.BranchId)
+            .ToDictionary(g => g.Key, g => g.Sum(s => s.ExchangeCreditApplied));
+
         var byBranch = new List<DateRangeBranchSalesDto>(branches.Count);
         foreach (var branch in branches)
         {
@@ -269,10 +268,12 @@ public class GetDateRangeSalesReportHandler : IRequestHandler<GetDateRangeSalesR
             var bLines = filteredLinesByBranch.GetValueOrDefault(branch.Id) ?? new List<SaleItem>();
 
             decimal bRevenue = isLineFiltered
-                ? bLines.Sum(l => allocatedLineRevenue.GetValueOrDefault(l.Id, l.Taxable + l.Cgst + l.Sgst))
+                ? bLines.Sum(l => allocatedLineTotals.TryGetValue(l.Id, out var t) ? t.Revenue : l.Taxable + l.Cgst + l.Sgst)
                 : bSales.Sum(s => s.GrandTotal);
             decimal bCost = bLines.Sum(ResolveLineCost);
-            decimal bGst = bLines.Sum(l => l.Cgst + l.Sgst);
+            decimal bGst = isLineFiltered
+                ? bLines.Sum(l => allocatedLineTotals.TryGetValue(l.Id, out var t) ? t.Gst : l.Cgst + l.Sgst)
+                : bSales.Sum(s => s.TotalCgst + s.TotalSgst);
             int bInvoices = isLineFiltered
                 ? bLines.Select(l => l.SaleId).Distinct().Count()
                 : bSales.Count;
@@ -295,7 +296,8 @@ public class GetDateRangeSalesReportHandler : IRequestHandler<GetDateRangeSalesR
                 : Math.Max(0m,
                     bRevenue
                     - collectedForPeriodSalesByBranch.GetValueOrDefault(branch.Id)
-                    - allocatedForPeriodSalesByBranch.GetValueOrDefault(branch.Id));
+                    - allocatedForPeriodSalesByBranch.GetValueOrDefault(branch.Id)
+                    - exchangeCreditByBranch.GetValueOrDefault(branch.Id));
 
             byBranch.Add(new DateRangeBranchSalesDto(
                 BranchId: branch.Id,
@@ -318,7 +320,7 @@ public class GetDateRangeSalesReportHandler : IRequestHandler<GetDateRangeSalesR
                 g => g.Key,
                 g => new
                 {
-                    Revenue = g.Sum(l => allocatedLineRevenue.GetValueOrDefault(l.Id, l.Taxable + l.Cgst + l.Sgst)),
+                    Revenue = g.Sum(l => allocatedLineTotals.TryGetValue(l.Id, out var t) ? t.Revenue : l.Taxable + l.Cgst + l.Sgst),
                     ItemsSold = g.Where(l => !l.IsGift).Sum(l => l.Qty)
                 });
 
@@ -363,9 +365,9 @@ public class GetDateRangeSalesReportHandler : IRequestHandler<GetDateRangeSalesR
             .GroupBy(l => new { l.ProductId, l.ProductVariantId, l.ItemName, l.Category })
             .Select(g =>
             {
-                var revenue = g.Sum(l => allocatedLineRevenue.GetValueOrDefault(l.Id, l.Taxable + l.Cgst + l.Sgst));
+                var revenue = g.Sum(l => allocatedLineTotals.TryGetValue(l.Id, out var t) ? t.Revenue : l.Taxable + l.Cgst + l.Sgst);
                 var cost = g.Sum(ResolveLineCost);
-                var gst = g.Sum(l => l.Cgst + l.Sgst);
+                var gst = g.Sum(l => allocatedLineTotals.TryGetValue(l.Id, out var t) ? t.Gst : l.Cgst + l.Sgst);
                 var qty = g.Where(l => !l.IsGift).Sum(l => l.Qty);
                 var lineDiscount = g.Sum(l => l.DiscountAmount);
                 var vi = g.Key.ProductVariantId.HasValue && variantInfo.TryGetValue(g.Key.ProductVariantId.Value, out var found)

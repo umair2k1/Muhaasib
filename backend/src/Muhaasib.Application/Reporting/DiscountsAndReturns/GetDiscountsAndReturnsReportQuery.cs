@@ -26,6 +26,10 @@ public class GetDiscountsAndReturnsReportValidator : AbstractValidator<GetDiscou
             .LessThanOrEqualTo(x => x.To)
             .WithMessage("Start date must be on or before end date.");
 
+        RuleFor(x => x.To)
+            .LessThan(DateOnly.MaxValue)
+            .WithMessage("End date must be earlier than 9999-12-31.");
+
         RuleFor(x => x)
             .Must(x => x.To.DayNumber - x.From.DayNumber < ReportAggregationHelpers.MaxRangeDays)
             .When(x => x.From <= x.To)

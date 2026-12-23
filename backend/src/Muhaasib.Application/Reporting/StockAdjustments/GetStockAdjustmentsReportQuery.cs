@@ -2,6 +2,7 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Cash;
 using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Common;
 using Muhaasib.Domain.Identity;
@@ -60,6 +61,10 @@ public class GetStockAdjustmentsReportValidator : AbstractValidator<GetStockAdju
         RuleFor(x => x.From)
             .LessThanOrEqualTo(x => x.To)
             .WithMessage("Start date must be on or before end date.");
+
+        RuleFor(x => x.To)
+            .LessThan(DateOnly.MaxValue)
+            .WithMessage("End date must be earlier than 9999-12-31.");
 
         RuleFor(x => x)
             .Must(x => x.To.DayNumber - x.From.DayNumber < ReportAggregationHelpers.MaxRangeDays)
@@ -247,6 +252,11 @@ public class GetStockAdjustmentsReportHandler
                 .Where(d => discrepancyIds.Contains(d.Id))
                 .ToDictionaryAsync(d => d.Id, d => new DiscrepancyLookup(d.InvoiceNumber, d.ResolutionNotes), ct);
 
+        var canViewCost = await CashHelper.HasLiveOwnerOrPermissionAsync(
+            _db, _scope.TenantId, _scope.UserId, PermissionCatalog.InventoryCostView, ct)
+            || await CashHelper.HasLiveOwnerOrPermissionAsync(
+                _db, _scope.TenantId, _scope.UserId, PermissionCatalog.ReportsProfitView, ct);
+
         var auditEntityIds = productIds.Select(id => id.ToString()).ToList();
         var auditEvents = await _db.Set<AuditLogEntry>().AsNoTracking()
             .Where(a => a.EntityType == "Product"
@@ -254,8 +264,16 @@ public class GetStockAdjustmentsReportHandler
                      && auditEntityIds.Contains(a.EntityId)
                      && a.OccurredAt >= startUtc.AddSeconds(-10)
                      && a.OccurredAt < endUtc.AddSeconds(10))
-            .Select(a => new AuditLookup(a.BranchId, a.EntityId, a.Action, a.OperationId, a.ChangesJson, a.OccurredAt))
+            .Select(a => new AuditLookup(a.BranchId, a.UserId, a.EntityId, a.Action, a.OperationId, a.ChangesJson, a.OccurredAt))
             .ToListAsync(ct);
+
+        var auditByRefId = new Dictionary<string, AuditLookup>(StringComparer.Ordinal);
+        foreach (var a in auditEvents)
+        {
+            var auditRefId = ReportAggregationHelpers.TryReadStringProperty(a.ChangesJson, "RefId");
+            if (!string.IsNullOrWhiteSpace(auditRefId))
+                auditByRefId.TryAdd(auditRefId, a);
+        }
 
         var auditByOp = auditEvents
             .Where(a => !string.IsNullOrWhiteSpace(a.OperationId))
@@ -269,24 +287,58 @@ public class GetStockAdjustmentsReportHandler
                 : "inventory.adjusted";
             var prodKey = m.ProductId.ToString();
 
-            if (!string.IsNullOrWhiteSpace(m.OperationId) && auditByOp.TryGetValue(m.OperationId, out var opMatches))
+            // 1. Prefer deterministic RefId link written by AdjustStockHandler / RecordDamagedStockHandler.
+            if (!string.IsNullOrWhiteSpace(m.RefId)
+                && auditByRefId.TryGetValue(m.RefId, out var byRef)
+                && byRef.EntityId == prodKey
+                && byRef.BranchId == m.BranchId
+                && byRef.Action == expectedAction)
             {
-                var exact = opMatches.FirstOrDefault(a =>
-                    a.EntityId == prodKey && a.BranchId == m.BranchId && a.Action == expectedAction)
-                    ?? opMatches.FirstOrDefault(a => a.EntityId == prodKey && a.BranchId == m.BranchId);
-                if (exact is not null)
-                    return FormatAuditReason(exact.ChangesJson);
+                return FormatAuditReason(byRef.ChangesJson);
             }
 
-            var nearby = auditEvents
+            // 2. Match exact OperationId + actor/variant/action when unambiguous.
+            if (!string.IsNullOrWhiteSpace(m.OperationId) && auditByOp.TryGetValue(m.OperationId, out var opMatches))
+            {
+                var exactCandidates = opMatches
+                    .Where(a => a.EntityId == prodKey
+                             && a.BranchId == m.BranchId
+                             && a.Action == expectedAction
+                             && a.UserId == m.CreatedBy
+                             && VariantMatchesAudit(a.ChangesJson, m.ProductVariantId)
+                             && QtyMatchesAudit(a.ChangesJson, m.MovementType, m.QtyDelta))
+                    .ToList();
+                if (exactCandidates.Count == 1)
+                    return FormatAuditReason(exactCandidates[0].ChangesJson);
+            }
+
+            // 3. Historical fallback without RefId/OperationId: require exact actor, variant, qty, and a single unambiguous event within 10s.
+            var strictNearby = auditEvents
                 .Where(a => a.EntityId == prodKey
                          && a.BranchId == m.BranchId
                          && a.Action == expectedAction
+                         && a.UserId == m.CreatedBy
+                         && VariantMatchesAudit(a.ChangesJson, m.ProductVariantId)
+                         && QtyMatchesAudit(a.ChangesJson, m.MovementType, m.QtyDelta)
                          && Math.Abs((a.OccurredAt - m.CreatedAt).TotalSeconds) <= 10)
-                .OrderBy(a => Math.Abs((a.OccurredAt - m.CreatedAt).TotalSeconds))
-                .FirstOrDefault();
+                .ToList();
 
-            return nearby is null ? null : FormatAuditReason(nearby.ChangesJson);
+            return strictNearby.Count == 1 ? FormatAuditReason(strictNearby[0].ChangesJson) : null;
+        }
+
+        static bool VariantMatchesAudit(string? changesJson, Guid? movementVariantId)
+        {
+            var (present, auditVariantId) = ReportAggregationHelpers.TryReadGuidProperty(changesJson, "ProductVariantId");
+            return !present || auditVariantId == movementVariantId;
+        }
+
+        static bool QtyMatchesAudit(string? changesJson, string movementType, int movementQtyDelta)
+        {
+            var auditQty = ReportAggregationHelpers.TryReadDecimalProperty(changesJson, "QtyDelta");
+            if (!auditQty.HasValue) return true;
+            return movementType == MovementType.DamagedAdjustment
+                ? Math.Abs(auditQty.Value) == Math.Abs(movementQtyDelta)
+                : auditQty.Value == movementQtyDelta;
         }
 
         static string? FormatAuditReason(string? changesJson)
@@ -327,7 +379,8 @@ public class GetStockAdjustmentsReportHandler
                 ? foundVariant
                 : null;
             var localDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(m.CreatedAt, tz).DateTime);
-            var valueDelta = Money.Round2(m.QtyDelta * m.UnitCost);
+            var unitCost = canViewCost ? m.UnitCost : 0m;
+            var valueDelta = canViewCost ? Money.Round2(m.QtyDelta * m.UnitCost) : 0m;
 
             entries.Add(new StockAdjustmentEntryDto(
                 MovementId: m.Id,
@@ -342,7 +395,7 @@ public class GetStockAdjustmentsReportHandler
                 Sku: vi?.Sku,
                 MovementType: m.MovementType,
                 QtyDelta: m.QtyDelta,
-                UnitCost: m.UnitCost,
+                UnitCost: unitCost,
                 ValueDelta: valueDelta,
                 RefType: m.RefType,
                 RefId: m.RefId,
@@ -363,7 +416,7 @@ public class GetStockAdjustmentsReportHandler
                 QtyAdded: g.Where(e => e.QtyDelta > 0).Sum(e => e.QtyDelta),
                 QtyRemoved: g.Where(e => e.QtyDelta < 0).Sum(e => -e.QtyDelta),
                 NetQtyDelta: g.Sum(e => e.QtyDelta),
-                NetValueDelta: g.Sum(e => e.ValueDelta)))
+                NetValueDelta: canViewCost ? g.Sum(e => e.ValueDelta) : 0m))
             .ToList();
 
         var byBranch = entries
@@ -376,7 +429,7 @@ public class GetStockAdjustmentsReportHandler
                 QtyAdded: g.Where(e => e.QtyDelta > 0).Sum(e => e.QtyDelta),
                 QtyRemoved: g.Where(e => e.QtyDelta < 0).Sum(e => -e.QtyDelta),
                 NetQtyDelta: g.Sum(e => e.QtyDelta),
-                NetValueDelta: g.Sum(e => e.ValueDelta)))
+                NetValueDelta: canViewCost ? g.Sum(e => e.ValueDelta) : 0m))
             .ToList();
 
         return new StockAdjustmentsReportDto(
@@ -386,7 +439,7 @@ public class GetStockAdjustmentsReportHandler
             TotalQtyAdded: entries.Where(e => e.QtyDelta > 0).Sum(e => e.QtyDelta),
             TotalQtyRemoved: entries.Where(e => e.QtyDelta < 0).Sum(e => -e.QtyDelta),
             NetQtyDelta: entries.Sum(e => e.QtyDelta),
-            NetValueDelta: entries.Sum(e => e.ValueDelta),
+            NetValueDelta: canViewCost ? entries.Sum(e => e.ValueDelta) : 0m,
             ByMovementType: byMovementType,
             ByBranch: byBranch,
             Entries: entries);
@@ -395,5 +448,5 @@ public class GetStockAdjustmentsReportHandler
     private sealed record VariantLookup(string Name, string Sku);
     private sealed record StockCountLookup(string CountNumber, string? Notes);
     private sealed record DiscrepancyLookup(string InvoiceNumber, string? ResolutionNotes);
-    private sealed record AuditLookup(Guid? BranchId, string EntityId, string Action, string? OperationId, string? ChangesJson, DateTimeOffset OccurredAt);
+    private sealed record AuditLookup(Guid? BranchId, Guid? UserId, string EntityId, string Action, string? OperationId, string? ChangesJson, DateTimeOffset OccurredAt);
 }
