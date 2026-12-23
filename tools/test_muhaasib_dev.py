@@ -28,20 +28,24 @@ class IssueGraphTests(unittest.TestCase):
         self.assertTrue(nodes[18].blocked_by_human)
         self.assertTrue(nodes[35].later_phase)
 
-    def test_phase_1_to_6_issues_exclude_frontend_profile(self) -> None:
+    def test_active_issues_exclude_frontend_profile(self) -> None:
         _, nodes = dev.load_issue_graph()
         for node in nodes.values():
-            if 1 <= node.phase <= 6:
+            if node.number != 33 and 1 <= node.phase <= 7:
                 self.assertNotIn(
                     "frontend",
                     node.profiles,
-                    f"Phase {node.phase} issue #{node.number} must not include 'frontend' until Phase 7",
+                    f"Phase {node.phase} issue #{node.number} must not include 'frontend' (deferred to post-pilot)",
                 )
-        # #14 and #29 are scoped to non-Angular profiles per user decision (Angular deferred); #33 retains frontend.
+        # Android UI parity issues (#82-#94) are promoted to Phase 7 so Android finishes before post-pilot web.
+        for android_num in range(82, 95):
+            self.assertEqual(nodes[android_num].phase, 7)
+            self.assertEqual(nodes[android_num].profiles, ("android",))
+        # #14, #29, and #34 exclude frontend; #33 retains historical frontend profile (already closed).
         self.assertNotIn("frontend", nodes[14].profiles)
         self.assertNotIn("frontend", nodes[29].profiles)
-        for p7_num in (33,):
-            self.assertIn("frontend", nodes[p7_num].profiles)
+        self.assertNotIn("frontend", nodes[34].profiles)
+        self.assertIn("frontend", nodes[33].profiles)
 
     def test_validate_issue_graph_rejects_cycles(self) -> None:
         cyclic = {

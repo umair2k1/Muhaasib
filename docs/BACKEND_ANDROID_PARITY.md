@@ -16,7 +16,7 @@ python3 tools/check_android_parity.py
 * **System / internal controllers:** 3 (`Manifest`, `OfflineSync`, `Platform`) — no standalone screen required
 * **OpenAPI contract:** `frontend/src/app/core/api/openapi.json` → Kotlin Retrofit client (`com.muhaasib.app.api.generated.apis.*`)
 
-> **Why they drifted:** Most Phase 2–5 backend issues were scoped as `profiles: ["backend"]` only, while the Angular `frontend/` web client was deferred to Phase 7.
+> **Why they drifted:** Most Phase 2–5 backend issues were scoped as `profiles: ["backend"]` only, while the Angular `frontend/` web client is deferred to **post-pilot**. Android UI parity (`#82`–`#94`) is now **Phase 7** so Android completes before any post-pilot web work.
 
 ## Controller-by-Controller Matrix
 

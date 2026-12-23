@@ -857,11 +857,15 @@ The initial production release is complete when the following are demonstrated:
 - Priority and operational reports, day-end closing reports and PDF/spreadsheet exports.
 - Encrypted daily/weekly backups, owner-device distribution and verified restore testing.
 
-### Phase 7 — Hardening and future clients
+### Phase 7 — Android UI parity and hardening
 
+- Complete Android UI parity across all user-facing backend modules (Waves 0–D: navigation hub, cash/daily close, owner approvals, expenses, suppliers/purchases/returns, transfers, warranties/categories, wasooli, savings, employee advances, reports/exports, opening balances/imports, admin/diagnostics/documents/liabilities/key management).
 - End-to-end offline queue, multi-device concurrency, stock-conflict and security/key-recovery testing.
 - Load validation against target scale (2–5 shops, up to 10 devices, \~5,000 SKUs, \~300–500 bills/day).
-- Web/desktop client consuming the same API.
+
+### Post-pilot — Future clients and optional modules
+
+- Web/desktop client (Angular `frontend/`) consuming the same API (deferred until Android Phase 7 and pilot are complete).
 - Optional on-device OCR/AI invoice-assistance module.
 
 ## 26. Terminology
