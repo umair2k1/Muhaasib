@@ -221,6 +221,23 @@ fun StatusChip(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+@Composable
+fun localizedLocationTypeLabel(canonicalType: String): String = when (canonicalType) {
+    "Shop" -> stringResource(R.string.location_type_shop)
+    "Godown" -> stringResource(R.string.location_type_godown)
+    "ServiceCounter" -> stringResource(R.string.location_type_service_counter)
+    else -> canonicalType
+}
+
+/**
+ * Wraps signed numeric deltas in Unicode LRI (U+2066) / PDI (U+2069) isolates so RTL locales
+ * (e.g. Urdu) preserve the sign before the digits ("-2" / "+5") rather than mirroring ("2-" / "5+").
+ */
+fun formatIsolatedSignedDelta(delta: Int): String {
+    val signed = if (delta > 0) "+$delta" else "$delta"
+    return "\u2066$signed\u2069"
+}
+
 data class PendingPaymentDraft(
     val saleId: String,
     val amountText: String,

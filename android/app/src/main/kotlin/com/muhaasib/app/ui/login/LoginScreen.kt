@@ -75,6 +75,7 @@ fun LoginScreen(
             AppLocale.entries.forEach { locale ->
                 FilterChip(
                     selected = activeLocale == locale,
+                    enabled = !state.isSubmitting,
                     onClick = { onSelectLocale(locale) },
                     label = { Text(locale.nativeName) },
                 )

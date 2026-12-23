@@ -60,6 +60,7 @@ import com.muhaasib.app.ui.components.BarcodeScannerDialog
 import com.muhaasib.app.ui.components.Formatters
 import com.muhaasib.app.ui.components.HardwareScannerBroadcastEffect
 import com.muhaasib.app.ui.components.SyncFreshnessBar
+import com.muhaasib.app.ui.components.localizedLocationTypeLabel
 
 @Composable
 fun PosScreen(
@@ -136,7 +137,11 @@ fun PosScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = stringResource(R.string.pos_non_shop_warning, activeBranch.name, activeBranch.locationType),
+                        text = stringResource(
+                            R.string.pos_non_shop_warning,
+                            activeBranch.name,
+                            localizedLocationTypeLabel(activeBranch.locationType),
+                        ),
                         modifier = Modifier.padding(10.dp),
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         style = MaterialTheme.typography.bodySmall,

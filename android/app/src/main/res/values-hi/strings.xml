@@ -170,7 +170,7 @@
     <string name="yes_label">हाँ</string>
     <string name="no_label">नहीं</string>
     <string name="pos_live_results_title">लाइव सर्वर परिणाम</string>
-    <string name="pos_cart_subtotal">उपयोग: %1$s</string>
+    <string name="pos_cart_subtotal">उप-योग: %1$s</string>
     <string name="pos_cart_net_total">कुल देय: %1$s</string>
     <string name="pos_customer_picker_title">ग्राहक चुनें</string>
     <string name="pos_no_items_found">इस दुकान के कैश में कोई उत्पाद नहीं मिला। सिंक पर टैप करें।</string>
@@ -236,7 +236,7 @@
     <string name="reminder_copy_message">कॉपी करें</string>
     <string name="reminder_history_header">अनुस्मारक इतिहास</string>
     <string name="reminder_history_empty">अभी कोई भुगतान अनुस्मारक दर्ज नहीं है।</string>
-    <string name="reminder_history_row">%1$s • %2$s द्वारा %3$s</string>
+    <string name="reminder_history_row">%1$s • %2$s को %3$s द्वारा</string>
     <string name="reminder_logged_success">अनुस्मारक भेजा और दर्ज हुआ (%1$s)।</string>
     <string name="reminder_app_unavailable_copied">ऐप उपलब्ध नहीं — संदेश क्लिपबोर्ड पर कॉपी हो गया।</string>
     <string name="reminder_log_requires_online">ऐप खुल गया। इतिहास दर्ज करने के लिए ऑनलाइन आएँ।</string>
@@ -251,7 +251,11 @@
     <string name="language_section_title">भाषा</string>
     <string name="language_picker_label">भाषा चुनें</string>
     <string name="language_saved_message">भाषा बदलकर %1$s कर दी गई</string>
+    <string name="language_save_failed_message">भाषा अभी %1$s कर दी गई है, लेकिन सेव नहीं हो सकी। रीस्टार्ट के बाद रखने के लिए फिर कोशिश करें।</string>
     <string name="language_rtl_hint">उर्दू दाएँ से बाएँ (RTL) लेआउट का उपयोग करती है। व्यापार डेटा नहीं बदलता।</string>
+    <string name="location_type_shop">दुकान</string>
+    <string name="location_type_godown">गोदाम</string>
+    <string name="location_type_service_counter">सर्विस काउंटर</string>
 
     <!-- Sync Queue & Offline POS -->
     <string name="error_details_clip_label">मुहासिब त्रुटि विवरण</string>

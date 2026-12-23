@@ -236,7 +236,7 @@
     <string name="reminder_copy_message">Copy</string>
     <string name="reminder_history_header">Reminder History</string>
     <string name="reminder_history_empty">Abhi koi payment reminder log nahi hua.</string>
-    <string name="reminder_history_row">%1$s • %2$s by %3$s</string>
+    <string name="reminder_history_row">%1$s • %2$s ko %3$s ne</string>
     <string name="reminder_logged_success">Reminder bhejkar log ho gaya (%1$s).</string>
     <string name="reminder_app_unavailable_copied">App nahi mila — message clipboard par copy ho gaya.</string>
     <string name="reminder_log_requires_online">App khul gaya. History log karne ke liye online aayein.</string>
@@ -251,7 +251,11 @@
     <string name="language_section_title">Bhasha (Language)</string>
     <string name="language_picker_label">Bhasha Chunein</string>
     <string name="language_saved_message">Bhasha badalkar %1$s kar di gayi</string>
+    <string name="language_save_failed_message">Bhasha abhi %1$s ho gayi hai, par save nahi ho saki. Restart ke baad rakhne ke liye retry karein.</string>
     <string name="language_rtl_hint">Urdu right-to-left (RTL) layout use karti hai. Business data same rehta hai.</string>
+    <string name="location_type_shop">Dukaan</string>
+    <string name="location_type_godown">Godown</string>
+    <string name="location_type_service_counter">Service Counter</string>
 
     <!-- Sync Queue & Offline POS -->
     <string name="error_details_clip_label">Muhaasib Error Details</string>

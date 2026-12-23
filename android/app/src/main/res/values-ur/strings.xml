@@ -212,10 +212,10 @@
     <string name="pos_due_date_15d">+15 دن</string>
     <string name="pos_due_date_30d">+30 دن</string>
     <string name="customers_tab_all">تمام گاہک</string>
-    <string name="customers_tab_overdue">واجب الادا بل</string>
+    <string name="customers_tab_overdue">میعاد گزرے بل</string>
     <string name="overdue_include_upcoming">آنے والے شامل کریں</string>
     <string name="overdue_include_undated">بغیر تاریخ شامل کریں</string>
-    <string name="overdue_none_found">کوئی واجب الادا بل نہیں ملا۔</string>
+    <string name="overdue_none_found">کوئی میعاد گزرا بل نہیں ملا۔</string>
     <string name="overdue_summary">بقایا: %1$s (%2$d گاہک)</string>
     <string name="overdue_days_badge">%1$d دن تاخیر</string>
     <string name="overdue_due_on">واجب تاریخ: %1$s</string>
@@ -236,7 +236,7 @@
     <string name="reminder_copy_message">کاپی کریں</string>
     <string name="reminder_history_header">یاد دہانی تاریخ</string>
     <string name="reminder_history_empty">ابھی کوئی ادائیگی یاد دہانی درج نہیں ہے۔</string>
-    <string name="reminder_history_row">%1$s • %2$s از %3$s</string>
+    <string name="reminder_history_row">%1$s • %2$s کو %3$s کے ذریعے</string>
     <string name="reminder_logged_success">یاد دہانی بھیج کر لاگ ہو گئی (%1$s)۔</string>
     <string name="reminder_app_unavailable_copied">ایپ دستیاب نہیں — پیغام کلپ بورڈ پر کاپی ہو گیا۔</string>
     <string name="reminder_log_requires_online">ایپ کھل گئی۔ تاریخ لاگ کرنے کے لیے آن لائن آئیں۔</string>
@@ -251,7 +251,11 @@
     <string name="language_section_title">زبان</string>
     <string name="language_picker_label">زبان منتخب کریں</string>
     <string name="language_saved_message">زبان تبدیل کر کے %1$s کر دی گئی</string>
+    <string name="language_save_failed_message">زبان فی الحال %1$s کر دی گئی ہے، لیکن محفوظ نہیں ہو سکی۔ دوبارہ شروع ہونے کے بعد برقرار رکھنے کے لیے دوبارہ کوشش کریں۔</string>
     <string name="language_rtl_hint">اردو دائیں سے بائیں (RTL) ترتیب استعمال کرتی ہے۔ کاروباری ڈیٹا تبدیل نہیں ہوتا۔</string>
+    <string name="location_type_shop">دکان</string>
+    <string name="location_type_godown">گودام</string>
+    <string name="location_type_service_counter">سروس کاؤنٹر</string>
 
     <!-- Sync Queue & Offline POS -->
     <string name="error_details_clip_label">محاسب خرابی کی تفصیل</string>

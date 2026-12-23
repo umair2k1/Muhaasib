@@ -56,6 +56,7 @@ import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.ShopProfilePayload
 import com.muhaasib.app.ui.components.ApiErrorBanner
 import com.muhaasib.app.ui.components.StatusChip
+import com.muhaasib.app.ui.components.localizedLocationTypeLabel
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -98,7 +99,9 @@ fun SettingsAndDevicesScreen(
     onSignOut: () -> Unit,
     onDismissError: () -> Unit,
     activeLocale: AppLocale = AppLocale.ENGLISH,
+    localeSaveError: AppLocale? = null,
     onSelectLocale: (AppLocale) -> Unit = {},
+    onRetrySaveLocale: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val session = state.session
@@ -149,7 +152,9 @@ fun SettingsAndDevicesScreen(
                         FilterChip(
                             selected = branch.id == session?.activeBranchId,
                             onClick = { onSwitchBranch(branch.id) },
-                            label = { Text("${branch.name} (${branch.code} • ${branch.locationType})") },
+                            label = {
+                                Text("${branch.name} (${branch.code} • ${localizedLocationTypeLabel(branch.locationType)})")
+                            },
                         )
                     }
                 }
@@ -250,7 +255,7 @@ fun SettingsAndDevicesScreen(
                                         Text(
                                             text = stringResource(
                                                 R.string.settings_branch_meta,
-                                                branch.locationType ?: "Shop",
+                                                localizedLocationTypeLabel(branch.locationType ?: "Shop"),
                                                 activeStatusLabel,
                                             ),
                                             style = MaterialTheme.typography.bodySmall,
@@ -410,6 +415,23 @@ fun SettingsAndDevicesScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (localeSaveError != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.language_save_failed_message, localeSaveError.nativeName),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = onRetrySaveLocale) {
+                                Text(stringResource(R.string.action_retry))
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -651,7 +673,7 @@ private fun BranchEditorDialog(
                         FilterChip(
                             selected = locationType == lt,
                             onClick = { locationType = lt },
-                            label = { Text(lt) },
+                            label = { Text(localizedLocationTypeLabel(lt)) },
                         )
                     }
                 }

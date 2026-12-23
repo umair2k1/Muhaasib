@@ -27,6 +27,8 @@ import com.muhaasib.app.data.local.OutboxStatuses
 import com.muhaasib.app.data.local.PaymentVerificationStatuses
 import com.muhaasib.app.data.offline.GlobalSyncBadgeState
 import com.muhaasib.app.data.offline.GlobalSyncStatus
+import com.muhaasib.app.ui.components.formatIsolatedSignedDelta
+import com.muhaasib.app.ui.components.localizedLocationTypeLabel
 import com.muhaasib.app.ui.login.LoginScreen
 import com.muhaasib.app.ui.login.LoginUiState
 import com.muhaasib.app.ui.pos.PosScreen
@@ -371,6 +373,66 @@ class LocalizationAndRtlTests {
         composeRule.onNodeWithText("سنک قطار").assertIsDisplayed()
         composeRule.onNodeWithText("ابھی سنک کریں").assertIsDisplayed()
         composeRule.onNodeWithText("مالک کے جائزے کی درخواست کریں").assertIsDisplayed()
+    }
+
+    @Test
+    fun formatIsolatedSignedDelta_wrapsPositiveAndNegativeValuesInBidiIsolates() {
+        assertEquals("\u2066-2\u2069", formatIsolatedSignedDelta(-2))
+        assertEquals("\u2066+5\u2069", formatIsolatedSignedDelta(5))
+        assertEquals("\u20660\u2069", formatIsolatedSignedDelta(0))
+    }
+
+    @Test
+    fun hindiAndUrduSemanticFixes_arePreserved() {
+        val baseContext: Context = ApplicationProvider.getApplicationContext()
+        val hi = AppLocale.HINDI.createLocalizedContext(baseContext)
+        val ur = AppLocale.URDU.createLocalizedContext(baseContext)
+
+        // Hindi subtotal and reminder sender ordering
+        assertEquals("उप-योग: ₹100.00", hi.getString(R.string.pos_cart_subtotal, "₹100.00"))
+        assertEquals("WhatsApp • 2026-12-23 को Ali द्वारा", hi.getString(R.string.reminder_history_row, "WhatsApp", "2026-12-23", "Ali"))
+
+        // Urdu explicit past-due wording (while summary remains outstanding) and reminder sender ordering
+        assertEquals("میعاد گزرے بل", ur.getString(R.string.customers_tab_overdue))
+        assertEquals("کوئی میعاد گزرا بل نہیں ملا۔", ur.getString(R.string.overdue_none_found))
+        assertEquals("بقایا: ₹500.00 (2 گاہک)", ur.getString(R.string.overdue_summary, "₹500.00", 2))
+        assertEquals("WhatsApp • 2026-12-23 کو Ali کے ذریعے", ur.getString(R.string.reminder_history_row, "WhatsApp", "2026-12-23", "Ali"))
+    }
+
+    @Test
+    fun localizedLocationTypeLabel_translatesCanonicalCodesAndPassesCustomTypesThrough() {
+        var activeLocale by mutableStateOf(AppLocale.HINDI)
+        var shopLabel = ""
+        var godownLabel = ""
+        var serviceLabel = ""
+        var customLabel = ""
+
+        composeRule.setContent {
+            val baseContext = LocalContext.current
+            val localizedContext = activeLocale.createLocalizedContext(baseContext)
+            CompositionLocalProvider(
+                LocalContext provides localizedContext,
+                LocalConfiguration provides localizedContext.resources.configuration,
+            ) {
+                shopLabel = localizedLocationTypeLabel("Shop")
+                godownLabel = localizedLocationTypeLabel("Godown")
+                serviceLabel = localizedLocationTypeLabel("ServiceCounter")
+                customLabel = localizedLocationTypeLabel("HomeStorage")
+            }
+        }
+
+        composeRule.waitForIdle()
+        assertEquals("दुकान", shopLabel)
+        assertEquals("गोदाम", godownLabel)
+        assertEquals("सर्विस काउंटर", serviceLabel)
+        assertEquals("HomeStorage", customLabel)
+
+        composeRule.runOnIdle { activeLocale = AppLocale.URDU }
+        composeRule.waitForIdle()
+        assertEquals("دکان", shopLabel)
+        assertEquals("گودام", godownLabel)
+        assertEquals("سروس کاؤنٹر", serviceLabel)
+        assertEquals("HomeStorage", customLabel)
     }
 
     private fun resolveAndroidResDir(): File {

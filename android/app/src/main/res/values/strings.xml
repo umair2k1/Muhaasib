@@ -251,7 +251,11 @@
     <string name="language_section_title">Language</string>
     <string name="language_picker_label">Select Language</string>
     <string name="language_saved_message">Language updated to %1$s</string>
+    <string name="language_save_failed_message">Language changed to %1$s for now, but could not be saved. Retry to persist across restarts.</string>
     <string name="language_rtl_hint">Urdu uses right-to-left (RTL) layout. Business data stays unchanged.</string>
+    <string name="location_type_shop">Shop</string>
+    <string name="location_type_godown">Godown</string>
+    <string name="location_type_service_counter">Service Counter</string>
 
     <!-- Sync Queue & Offline POS -->
     <string name="error_details_clip_label">Muhaasib Error Details</string>

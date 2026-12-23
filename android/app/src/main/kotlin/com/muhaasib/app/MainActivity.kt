@@ -50,6 +50,8 @@ import com.muhaasib.app.core.network.ApiError
 import kotlinx.coroutines.launch
 import com.muhaasib.app.ui.components.ApiErrorBanner
 import com.muhaasib.app.ui.components.LocalErrorDiagnosticContext
+import com.muhaasib.app.ui.components.localizedLocationTypeLabel
+import androidx.compose.material3.SnackbarResult
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.HasDefaultViewModelProviderFactory
 import androidx.lifecycle.ViewModel
@@ -70,6 +72,7 @@ import com.muhaasib.app.ui.pos.PosScreen
 import com.muhaasib.app.ui.pos.PosViewModel
 import com.muhaasib.app.ui.sales.SalesScreen
 import com.muhaasib.app.ui.sales.SalesViewModel
+import com.muhaasib.app.ui.session.LocaleSelectionOutcome
 import com.muhaasib.app.ui.session.SessionViewModel
 import com.muhaasib.app.ui.settings.SettingsAndDevicesScreen
 import com.muhaasib.app.ui.settings.SettingsViewModel
@@ -162,14 +165,33 @@ internal fun MuhaasibRoot(
         activeLocale.createLocalizedContext(baseContext)
     }
     val layoutDirection = if (activeLocale.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
-    val onSelectLocaleWithFeedback: (AppLocale) -> Unit = { locale ->
-        sessionViewModel.selectLocale(locale)
+    fun showLocaleOutcomeFeedback(locale: AppLocale, outcome: LocaleSelectionOutcome) {
         val feedbackContext = locale.createLocalizedContext(baseContext)
-        coroutineScope.launch {
-            snackbarHostState.showSnackbar(
-                feedbackContext.getString(R.string.language_saved_message, locale.nativeName),
-            )
+        when (outcome) {
+            LocaleSelectionOutcome.SAVED -> {
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar(
+                        feedbackContext.getString(R.string.language_saved_message, locale.nativeName),
+                    )
+                }
+            }
+            LocaleSelectionOutcome.PERSISTENCE_FAILED -> {
+                coroutineScope.launch {
+                    val result = snackbarHostState.showSnackbar(
+                        message = feedbackContext.getString(R.string.language_save_failed_message, locale.nativeName),
+                        actionLabel = feedbackContext.getString(R.string.action_retry),
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        showLocaleOutcomeFeedback(locale, sessionViewModel.retrySaveLocale())
+                    }
+                }
+            }
+            LocaleSelectionOutcome.STALE_SESSION -> Unit
         }
+    }
+    val onSelectLocaleForOwner: (AppLocale, String?) -> Unit = { locale, expectedUserId ->
+        val outcome = sessionViewModel.selectLocale(locale, expectedUserId)
+        showLocaleOutcomeFeedback(locale, outcome)
     }
 
     LaunchedEffect(Unit) {
@@ -220,7 +242,7 @@ internal fun MuhaasibRoot(
                     onSignIn = loginViewModel::signIn,
                     onRequestEnrollment = loginViewModel::requestEnrollment,
                     activeLocale = activeLocale,
-                    onSelectLocale = onSelectLocaleWithFeedback,
+                    onSelectLocale = { locale -> onSelectLocaleForOwner(locale, null) },
                     cleanupError = shellState.signedOutCleanupError,
                     onRetryCleanup = sessionViewModel::retryPendingCleanup,
                     modifier = Modifier.padding(padding),
@@ -297,7 +319,7 @@ internal fun MuhaasibRoot(
                                 DropdownMenuItem(
                                     text = { Text(label) },
                                     onClick = {
-                                        onSelectLocaleWithFeedback(locale)
+                                        onSelectLocaleForOwner(locale, session.userId)
                                         languageMenuExpanded = false
                                     },
                                 )
@@ -315,7 +337,9 @@ internal fun MuhaasibRoot(
                             ) {
                                 shellState.branches.forEach { branch ->
                                     DropdownMenuItem(
-                                        text = { Text("${branch.name} (${branch.code} • ${branch.locationType})") },
+                                        text = {
+                                            Text("${branch.name} (${branch.code} • ${localizedLocationTypeLabel(branch.locationType)})")
+                                        },
                                         onClick = {
                                             sessionViewModel.selectBranch(branch.id)
                                             branchMenuExpanded = false
@@ -507,7 +531,14 @@ internal fun MuhaasibRoot(
                         onSignOut = sessionViewModel::signOut,
                         onDismissError = vm::dismissError,
                         activeLocale = activeLocale,
-                        onSelectLocale = onSelectLocaleWithFeedback,
+                        localeSaveError = shellState.localeSaveError,
+                        onSelectLocale = { locale -> onSelectLocaleForOwner(locale, session.userId) },
+                        onRetrySaveLocale = {
+                            val pending = shellState.localeSaveError
+                            if (pending != null) {
+                                showLocaleOutcomeFeedback(pending, sessionViewModel.retrySaveLocale())
+                            }
+                        },
                     )
                 }
             }
