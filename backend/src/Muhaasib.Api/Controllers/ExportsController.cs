@@ -5,9 +5,14 @@ using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.OpeningBalances;
 using Muhaasib.Application.Reporting;
 using Muhaasib.Application.Reporting.BusinessLedger;
+using Muhaasib.Application.Reporting.DateRangeSales;
+using Muhaasib.Application.Reporting.DiscountsAndReturns;
 using Muhaasib.Application.Reporting.Gstr1Export;
 using Muhaasib.Application.Reporting.InventoryExport;
 using Muhaasib.Application.Reporting.MonthlySales;
+using Muhaasib.Application.Reporting.ProfitAndLoss;
+using Muhaasib.Application.Reporting.StockAdjustments;
+using Muhaasib.Application.Reporting.SupplierOutstanding;
 using Muhaasib.Domain.Identity;
 
 namespace Muhaasib.Api.Controllers;
@@ -161,6 +166,159 @@ public class ExportsController : ControllerBase
 
         var csvBytes = ReportAggregationHelpers.ToUtf8CsvBytes(BusinessLedgerExportWriter.ToCsv(result));
         return File(csvBytes, "text/csv; charset=utf-8", $"{fileStem}.csv");
+    }
+
+    [HttpGet("date-range-sales")]
+    public async Task<IActionResult> ExportDateRangeSales(
+        [FromQuery] DateOnly? from = null,
+        [FromQuery] DateOnly? to = null,
+        [FromQuery] Guid[]? branchIds = null,
+        [FromQuery] string? category = null,
+        [FromQuery] Guid? productId = null,
+        [FromQuery] string? format = null,
+        CancellationToken ct = default)
+    {
+        var (startDate, endDate) = ResolveDefaultPeriod(from, to);
+        var result = await _mediator.Send(
+            new GetDateRangeSalesReportQuery(startDate, endDate, branchIds, category, productId), ct);
+
+        return await FormatExportResponseAsync(
+            result,
+            $"date-range-sales-{startDate:yyyyMMdd}-{endDate:yyyyMMdd}",
+            format,
+            branchIds,
+            () => DateRangeSalesExportWriter.ToCsv(result),
+            () => DateRangeSalesExportWriter.ToXlsx(result),
+            (r, b) => r.RenderDateRangeSales(result, b),
+            ct);
+    }
+
+    [HttpGet("discounts-returns")]
+    public async Task<IActionResult> ExportDiscountsAndReturns(
+        [FromQuery] DateOnly? from = null,
+        [FromQuery] DateOnly? to = null,
+        [FromQuery] Guid[]? branchIds = null,
+        [FromQuery] string? format = null,
+        CancellationToken ct = default)
+    {
+        var (startDate, endDate) = ResolveDefaultPeriod(from, to);
+        var result = await _mediator.Send(new GetDiscountsAndReturnsReportQuery(startDate, endDate, branchIds), ct);
+
+        return await FormatExportResponseAsync(
+            result,
+            $"discounts-returns-{startDate:yyyyMMdd}-{endDate:yyyyMMdd}",
+            format,
+            branchIds,
+            () => DiscountsAndReturnsExportWriter.ToCsv(result),
+            () => DiscountsAndReturnsExportWriter.ToXlsx(result),
+            (r, b) => r.RenderDiscountsAndReturns(result, b),
+            ct);
+    }
+
+    [HttpGet("supplier-outstanding")]
+    public async Task<IActionResult> ExportSupplierOutstanding(
+        [FromQuery] Guid? branchId = null,
+        [FromQuery] bool includeZeroBalance = false,
+        [FromQuery] string? search = null,
+        [FromQuery] string? format = null,
+        CancellationToken ct = default)
+    {
+        var result = await _mediator.Send(
+            new GetSupplierOutstandingReportQuery(branchId, includeZeroBalance, search), ct);
+        var branchIds = branchId.HasValue ? new[] { branchId.Value } : null;
+
+        return await FormatExportResponseAsync(
+            result,
+            $"supplier-outstanding-{_clock.BusinessDate:yyyyMMdd}",
+            format,
+            branchIds,
+            () => SupplierOutstandingExportWriter.ToCsv(result),
+            () => SupplierOutstandingExportWriter.ToXlsx(result),
+            (r, b) => r.RenderSupplierOutstanding(result, b),
+            ct);
+    }
+
+    [HttpGet("stock-adjustments")]
+    public async Task<IActionResult> ExportStockAdjustments(
+        [FromQuery] DateOnly? from = null,
+        [FromQuery] DateOnly? to = null,
+        [FromQuery] Guid[]? branchIds = null,
+        [FromQuery] string[]? movementTypes = null,
+        [FromQuery] Guid? productId = null,
+        [FromQuery] Guid? userId = null,
+        [FromQuery] string? deviceId = null,
+        [FromQuery] string? format = null,
+        CancellationToken ct = default)
+    {
+        var (startDate, endDate) = ResolveDefaultPeriod(from, to);
+        var result = await _mediator.Send(
+            new GetStockAdjustmentsReportQuery(startDate, endDate, branchIds, movementTypes, productId, userId, deviceId), ct);
+
+        return await FormatExportResponseAsync(
+            result,
+            $"stock-adjustments-{startDate:yyyyMMdd}-{endDate:yyyyMMdd}",
+            format,
+            branchIds,
+            () => StockAdjustmentsExportWriter.ToCsv(result),
+            () => StockAdjustmentsExportWriter.ToXlsx(result),
+            (r, b) => r.RenderStockAdjustments(result, b),
+            ct);
+    }
+
+    [HttpGet("profit-and-loss")]
+    public async Task<IActionResult> ExportProfitAndLoss(
+        [FromQuery] DateOnly? from = null,
+        [FromQuery] DateOnly? to = null,
+        [FromQuery] Guid[]? branchIds = null,
+        [FromQuery] string? format = null,
+        CancellationToken ct = default)
+    {
+        var (startDate, endDate) = ResolveDefaultPeriod(from, to);
+        var result = await _mediator.Send(new GetProfitAndLossReportQuery(startDate, endDate, branchIds), ct);
+
+        return await FormatExportResponseAsync(
+            result,
+            $"profit-and-loss-{startDate:yyyyMMdd}-{endDate:yyyyMMdd}",
+            format,
+            branchIds,
+            () => ProfitAndLossExportWriter.ToCsv(result),
+            () => ProfitAndLossExportWriter.ToXlsx(result),
+            (r, b) => r.RenderProfitAndLoss(result, b),
+            ct);
+    }
+
+    private (DateOnly StartDate, DateOnly EndDate) ResolveDefaultPeriod(DateOnly? from, DateOnly? to)
+    {
+        var today = _clock.BusinessDate;
+        return (from ?? new DateOnly(today.Year, today.Month, 1), to ?? today);
+    }
+
+    private async Task<IActionResult> FormatExportResponseAsync<T>(
+        T result,
+        string fileStem,
+        string? format,
+        Guid[]? branchIds,
+        Func<string> toCsv,
+        Func<byte[]> toXlsx,
+        Func<Muhaasib.Infrastructure.Printing.ReportPdfRenderer, Muhaasib.Infrastructure.Printing.ShopBranding?, byte[]> toPdf,
+        CancellationToken ct)
+    {
+        if (WantsJson(format))
+            return Ok(result);
+
+        if (string.Equals(format, "xlsx", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(format, "excel", StringComparison.OrdinalIgnoreCase))
+        {
+            return File(toXlsx(), OpeningBalanceXlsxCodec.ContentType, $"{fileStem}.xlsx");
+        }
+
+        if (string.Equals(format, "pdf", StringComparison.OrdinalIgnoreCase))
+        {
+            var pdfBytes = await RenderPdfAsync(branchIds, toPdf, ct);
+            return File(pdfBytes, "application/pdf", $"{fileStem}.pdf");
+        }
+
+        return File(ReportAggregationHelpers.ToUtf8CsvBytes(toCsv()), "text/csv; charset=utf-8", $"{fileStem}.csv");
     }
 
     private bool WantsJson(string? format)

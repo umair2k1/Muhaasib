@@ -83,7 +83,7 @@ public class RecordDamagedStockHandler : IRequestHandler<RecordDamagedStockComma
             "inventory.damaged_recorded",
             "Product",
             request.ProductId.ToString(),
-            new { request.Action, request.QtyDelta, request.Reason, request.ProductVariantId },
+            new { RefId = refId, request.Action, request.QtyDelta, request.Reason, request.ProductVariantId },
             ct);
 
         await _db.SaveChangesAsync(ct);

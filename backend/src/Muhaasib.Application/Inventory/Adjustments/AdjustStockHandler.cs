@@ -50,7 +50,7 @@ public class AdjustStockHandler : IRequestHandler<AdjustStockCommand, AdjustStoc
         }
 
         await _audit.WriteAsync(branchId, "inventory.adjusted", "Product", request.ProductId.ToString(),
-            new { request.QtyDelta, request.Reason, request.ProductVariantId }, ct);
+            new { RefId = refId, request.QtyDelta, request.Reason, request.ProductVariantId }, ct);
 
         await _db.SaveChangesAsync(ct);
 
