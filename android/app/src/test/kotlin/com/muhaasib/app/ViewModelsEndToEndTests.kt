@@ -52,7 +52,9 @@ import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -184,7 +186,13 @@ class ViewModelsEndToEndTests {
     @After
     fun tearDown() {
         try {
-            createdViewModels.forEach { it.viewModelScope.cancel() }
+            val jobs = createdViewModels.mapNotNull { it.viewModelScope.coroutineContext[Job] }
+            jobs.forEach { it.cancel() }
+            runBlocking {
+                withTimeoutOrNull(2_000) {
+                    jobs.forEach { it.join() }
+                }
+            }
             createdViewModels.clear()
             if (::db.isInitialized) {
                 db.close()
@@ -1551,6 +1559,13 @@ class ViewModelsEndToEndTests {
             assertNull(afterCleanupRetry.signedOutCleanupError)
             assertTrue("retryPendingCleanup must remove seeded Room rows", db.productDao().observeProducts("").first().isEmpty())
         } finally {
+            // Drain all active ViewModels before swapping Dispatchers.Main back to avoid TestMainDispatcher races with Room flows.
+            val jobs = createdViewModels.mapNotNull { it.viewModelScope.coroutineContext[Job] }
+            jobs.forEach { it.cancel() }
+            withTimeoutOrNull(2_000) {
+                jobs.forEach { it.join() }
+            }
+            createdViewModels.clear()
             Dispatchers.setMain(mainDispatcher)
             singleThreadMain.close()
         }
