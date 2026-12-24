@@ -11,8 +11,8 @@ python3 tools/check_android_parity.py
 ## Snapshot Summary
 
 * **Total backend controllers:** 37 (287 HTTP endpoints across `api/*`)
-* **User-facing controllers wired on Android:** 11 / 33 (`33.3%`) — 11 generated, 0 hand-written user-facing wrappers, 22 missing
-* **Unwired user-facing endpoints:** 165
+* **User-facing controllers wired on Android:** 12 / 33 (`36.4%`) — 12 generated, 0 hand-written user-facing wrappers, 21 missing
+* **Unwired user-facing endpoints:** 148
 * **System / internal controllers:** 4 (`Manifest`, `OfflineSync`, `Platform`, `Realtime`) — no standalone screen required
 * **OpenAPI contract:** `frontend/src/app/core/api/openapi.json` → Kotlin Retrofit client (`com.muhaasib.app.api.generated.apis.*`)
 
@@ -36,7 +36,7 @@ python3 tools/check_android_parity.py
 | `PlatformController` | `api/tenant` | system | core | `wrapper` |
 | `RealtimeController` | `api/realtime` | system | core | `wrapper` (`RealtimeRefreshClient` SSE streaming) |
 | `ApprovalsController` | `api/approvals` | daily-shop | wave-a | `generated` (no dedicated Inbox UI yet) |
-| `CashController` | `api/cash` | daily-shop | wave-a | `missing` |
+| `CashController` | `api/cash` | daily-shop | wave-a | `generated` (`CashScreen` — wired in `#83`) |
 | `ExpensesController` | `api/expenses` | daily-shop | wave-a | `missing` |
 | `ExpenseCategoriesController` | `api/expense-categories` | owner-setup | wave-a | `missing` |
 | `CategoriesController` | `api/categories` | owner-setup | wave-b | `missing` |
