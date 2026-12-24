@@ -166,10 +166,18 @@ class NavigationAndGeneratedApiTests {
         assertTrue(strippedWorkerGroups.all { it.second.isNotEmpty() })
 
         val profitWorkerIds = ModuleCatalog.visibleModules(
-            sampleSession(isOwner = false, permissions = listOf(BackendPermissions.REPORTS_PROFIT_VIEW, BackendPermissions.SETTINGS_MANAGE)),
+            sampleSession(
+                isOwner = false,
+                permissions = listOf(
+                    BackendPermissions.REPORTS_PROFIT_VIEW,
+                    BackendPermissions.SETTINGS_MANAGE,
+                    BackendPermissions.USERS_MANAGE,
+                    BackendPermissions.BRANCHES_MANAGE,
+                ),
+            ),
         ).map { it.id }.toSet()
         assertTrue(ModuleId.REPORTS in profitWorkerIds)
-        assertTrue(ModuleId.SETUP_ADMIN in profitWorkerIds)
+        assertFalse(ModuleId.SETUP_ADMIN in profitWorkerIds)
         assertFalse(ModuleId.APPROVALS in profitWorkerIds)
         assertFalse(ModuleId.DIAGNOSTICS in profitWorkerIds)
     }

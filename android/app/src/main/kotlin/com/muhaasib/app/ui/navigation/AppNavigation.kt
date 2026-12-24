@@ -229,11 +229,7 @@ object ModuleCatalog {
             subtitleRes = R.string.module_setup_admin_subtitle,
             icon = Icons.Default.AdminPanelSettings,
             route = AppRoutes.SETTINGS,
-            requiredAnyPermissions = setOf(
-                BackendPermissions.SETTINGS_MANAGE,
-                BackendPermissions.USERS_MANAGE,
-                BackendPermissions.BRANCHES_MANAGE,
-            ),
+            ownerOnly = true,
         ),
         ModuleItem(
             id = ModuleId.DIAGNOSTICS,
