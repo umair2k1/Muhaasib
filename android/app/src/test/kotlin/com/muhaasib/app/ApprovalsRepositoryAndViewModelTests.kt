@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -867,5 +868,163 @@ class ApprovalsRepositoryAndViewModelTests {
         assertEquals(0, composeRule.onAllNodesWithText("Approve").fetchSemanticsNodes().size)
         composeRule.onNodeWithText("Review").performClick()
         assertEquals("ps-1", openedId)
+    }
+
+    @Test
+    fun approvalsViewModel_blocksDecisionsDuringDelayedAndFailedDetailReload_andAllowsRetry() = runBlocking {
+        val reloadStarted = CountDownLatch(1)
+        val reloadRelease = CountDownLatch(1)
+        val approveHits = AtomicInteger(0)
+        val detailMode = AtomicInteger(0) // 0=ok Pending, 1=delayed 500, 2=ok Approved
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl?.encodedPath.orEmpty()
+                return when {
+                    path == "/api/approvals" && request.method == "GET" ->
+                        MockResponse().setResponseCode(200).setBody(pagedJson(listOf(approvalJson("d-1")), totalCount = 1))
+                    path == "/api/approvals/d-1/approve" && request.method == "POST" -> {
+                        approveHits.incrementAndGet()
+                        MockResponse()
+                            .setResponseCode(409)
+                            .setHeader("X-Correlation-ID", "corr-delay-1")
+                            .setBody("""{"code":"approval_stale_state","title":"Already decided","correlationId":"corr-delay-1"}""")
+                    }
+                    path == "/api/approvals/d-1" && request.method == "GET" -> when (detailMode.get()) {
+                        0 -> MockResponse().setResponseCode(200).setBody(approvalJson("d-1", decision = "Pending", rowVersion = 7))
+                        1 -> {
+                            reloadStarted.countDown()
+                            reloadRelease.await(5, TimeUnit.SECONDS)
+                            MockResponse().setResponseCode(500).setBody("""{"code":"server_error","title":"Temporary error"}""")
+                        }
+                        else -> MockResponse().setResponseCode(200).setBody(approvalJson("d-1", decision = "Approved", rowVersion = 42))
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        sessionVault.saveNewSession(sampleSession(isOwner = true))
+        val vm = track(ApprovalsViewModel(authRepo, approvalsRepo))
+        withTimeout(5_000) {
+            vm.uiState.first { it.items.map { r -> r.id } == listOf("d-1") && !it.isLoading }
+        }
+        vm.openDetail(vm.uiState.value.items.first())
+        withTimeout(5_000) {
+            vm.uiState.first { it.selectedDetail?.id == "d-1" && !it.isLoadingDetail }
+        }
+
+        // Trigger stale conflict whose detail reload is delayed and then fails
+        detailMode.set(1)
+        vm.approve(vm.uiState.value.selectedDetail!!, "Attempt 1")
+        assertTrue(reloadStarted.await(5, TimeUnit.SECONDS))
+        assertTrue(vm.uiState.value.isLoadingDetail)
+        assertTrue(vm.uiState.value.detailReloadRequired)
+        // Decisions blocked while reload is in flight
+        vm.approve(vm.uiState.value.selectedDetail!!, "Stale during load")
+        assertEquals(1, approveHits.get())
+
+        // Release failing reload -> actions STAY blocked, actionError preserved
+        reloadRelease.countDown()
+        withTimeout(5_000) {
+            vm.uiState.first { !it.isLoadingDetail && it.detailReloadRequired }
+        }
+        assertEquals("approval_stale_state", vm.uiState.value.actionError?.code)
+        vm.reject(vm.uiState.value.selectedDetail!!, "Stale after fail")
+        assertEquals(1, approveHits.get())
+
+        // Retry succeeds -> detail refreshed to Approved / rowVersion=42 and reload flag cleared
+        detailMode.set(2)
+        vm.retrySelectedDetailReload()
+        withTimeout(5_000) {
+            vm.uiState.first { !it.isLoadingDetail && !it.detailReloadRequired }
+        }
+        assertEquals(ApprovalDecisions.APPROVED, vm.uiState.value.selectedDetail?.decision)
+        assertEquals(42, vm.uiState.value.selectedDetail?.rowVersion)
+        assertEquals("corr-delay-1", vm.uiState.value.actionError?.correlationId)
+    }
+
+    @Test
+    fun approvalsScreen_disablesDialogActionsWhenDetailReloadRequired() {
+        var retried = false
+        composeRule.setContent {
+            MuhaasibTheme {
+                ApprovalsScreen(
+                    state = ApprovalsUiState(
+                        session = sampleSession(isOwner = true),
+                        items = listOf(sampleDto("d-1")),
+                        selectedDetail = sampleDto("d-1"),
+                        detailReloadRequired = true,
+                        actionError = ApiError(
+                            code = "approval_stale_state",
+                            message = "Already decided",
+                            correlationId = "corr-btn-1",
+                        ),
+                    ),
+                    onSelectFilter = {},
+                    onSelectOperationType = {},
+                    onSetBranchScoped = {},
+                    onRefresh = {},
+                    onLoadMore = {},
+                    onOpenDetail = {},
+                    onCloseDetail = {},
+                    onRetryDetailReload = { retried = true },
+                    onApprove = { _, _ -> error("Must not invoke approve while reload required") },
+                    onReject = { _, _ -> error("Must not invoke reject while reload required") },
+                    onDismissError = {},
+                    onDismissActionError = {},
+                )
+            }
+        }
+
+        composeRule.onNode(hasText("Approve") and hasAnyAncestor(isDialog())).assertIsNotEnabled()
+        composeRule.onNode(hasText("Reject") and hasAnyAncestor(isDialog())).assertIsNotEnabled()
+        composeRule.onNode(hasText("Retry") and hasAnyAncestor(isDialog())).performClick()
+        assertTrue(retried)
+    }
+
+    @Test
+    fun approvalsViewModel_refreshWithExplicitBranchOverride_neverReadsLaggingUiStateBranch() = runBlocking {
+        val seenBranches = CopyOnWriteArrayList<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl?.encodedPath.orEmpty()
+                val branchId = request.requestUrl?.queryParameter("branchId")
+                val pageSize = request.requestUrl?.queryParameter("pageSize")?.toIntOrNull() ?: 30
+                if (path == "/api/approvals" && request.method == "GET" && pageSize != 1 && branchId != null) {
+                    seenBranches += branchId
+                    return MockResponse().setResponseCode(200).setBody(
+                        pagedJson(listOf(approvalJson("item-$branchId", branchId = branchId)), totalCount = 1),
+                    )
+                }
+                return MockResponse().setResponseCode(200).setBody(pagedJson(emptyList(), totalCount = 0))
+            }
+        }
+
+        db.branchDao().replaceAllWithSync(
+            listOf(
+                BranchEntity("branch-a", "SA", "Shop A", null, null, "Shop", true, true, true, 0L),
+                BranchEntity("branch-b", "SB", "Shop B", null, null, "Shop", true, true, true, 0L),
+            ),
+            0L,
+            db.syncMetadataDao(),
+        )
+        sessionVault.saveNewSession(sampleSession(isOwner = true, activeBranchId = "branch-a"))
+        val vm = track(ApprovalsViewModel(authRepo, approvalsRepo))
+        withTimeout(5_000) {
+            vm.uiState.first { !it.isLoading && it.activeBranch?.id == "branch-a" }
+        }
+        vm.setBranchScoped(true)
+        withTimeout(5_000) {
+            vm.uiState.first { it.items.map { r -> r.id } == listOf("item-branch-a") }
+        }
+
+        // Explicitly pass branch-b while uiState.value.activeBranch is still branch-a
+        assertEquals("branch-a", vm.uiState.value.activeBranch?.id)
+        vm.refresh(branchIdOverride = "branch-b")
+        withTimeout(5_000) {
+            vm.uiState.first { it.items.map { r -> r.id } == listOf("item-branch-b") }
+        }
+        assertTrue(seenBranches.contains("branch-b"))
     }
 }

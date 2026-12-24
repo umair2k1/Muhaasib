@@ -90,6 +90,7 @@ fun ApprovalsScreen(
     onLoadMore: () -> Unit,
     onOpenDetail: (ApprovalRequestDto) -> Unit,
     onCloseDetail: () -> Unit,
+    onRetryDetailReload: () -> Unit = {},
     onApprove: (ApprovalRequestDto, String?) -> Unit,
     onReject: (ApprovalRequestDto, String?) -> Unit,
     onDismissError: () -> Unit,
@@ -356,9 +357,11 @@ fun ApprovalsScreen(
             item = detail,
             timestampFormatter = timestampFormatter,
             isLoadingDetail = state.isLoadingDetail,
+            detailReloadRequired = state.detailReloadRequired,
             isBusy = isBusy,
             actionError = state.actionError,
             onDismissActionError = onDismissActionError,
+            onRetryDetailReload = onRetryDetailReload,
             onApprove = { note -> onApprove(detail, note) },
             onReject = { note -> onReject(detail, note) },
             onDismiss = onCloseDetail,
@@ -622,14 +625,17 @@ private fun ApprovalDetailDialog(
     item: ApprovalRequestDto,
     timestampFormatter: DateTimeFormatter,
     isLoadingDetail: Boolean,
+    detailReloadRequired: Boolean,
     isBusy: Boolean,
     actionError: com.muhaasib.app.core.network.ApiError?,
     onDismissActionError: () -> Unit,
+    onRetryDetailReload: () -> Unit,
     onApprove: (String?) -> Unit,
     onReject: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val isPending = item.decision == ApprovalDecisions.PENDING
+    val actionsBlocked = isBusy || isLoadingDetail || detailReloadRequired
     var note by remember(item.id) { mutableStateOf("") }
 
     AlertDialog(
@@ -672,9 +678,19 @@ private fun ApprovalDetailDialog(
                 if (actionError != null) {
                     ApiErrorBanner(
                         error = actionError,
+                        actionLabel = if (detailReloadRequired && !isLoadingDetail) {
+                            stringResource(R.string.action_retry)
+                        } else {
+                            null
+                        },
+                        onAction = if (detailReloadRequired && !isLoadingDetail) onRetryDetailReload else null,
                         onDismiss = onDismissActionError,
                         screenContext = "Approval Detail",
                     )
+                } else if (detailReloadRequired && !isLoadingDetail) {
+                    OutlinedButton(onClick = onRetryDetailReload) {
+                        Text(stringResource(R.string.action_retry))
+                    }
                 }
 
                 DetailRow(
@@ -828,7 +844,7 @@ private fun ApprovalDetailDialog(
                         onValueChange = { note = it },
                         label = { Text(stringResource(R.string.approvals_note_field_label)) },
                         placeholder = { Text(stringResource(R.string.approvals_note_field_hint)) },
-                        enabled = !isBusy,
+                        enabled = !actionsBlocked,
                         maxLines = 3,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -848,7 +864,7 @@ private fun ApprovalDetailDialog(
                 ) {
                     OutlinedButton(
                         onClick = { onReject(note) },
-                        enabled = !isBusy,
+                        enabled = !actionsBlocked,
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = MaterialTheme.colorScheme.error,
                         ),
@@ -857,7 +873,7 @@ private fun ApprovalDetailDialog(
                     }
                     Button(
                         onClick = { onApprove(note) },
-                        enabled = !isBusy,
+                        enabled = !actionsBlocked,
                     ) {
                         Text(stringResource(R.string.approvals_action_approve))
                     }

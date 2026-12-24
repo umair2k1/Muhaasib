@@ -59,6 +59,7 @@ data class ApprovalsUiState(
     val isLoading: Boolean = false,
     val isLoadingMore: Boolean = false,
     val isLoadingDetail: Boolean = false,
+    val detailReloadRequired: Boolean = false,
     val decidingIds: Set<String> = emptySet(),
     val error: ApiError? = null,
     val actionError: ApiError? = null,
@@ -88,6 +89,7 @@ class ApprovalsViewModel @Inject constructor(
         val isLoading: Boolean = false,
         val isLoadingMore: Boolean = false,
         val isLoadingDetail: Boolean = false,
+        val detailReloadRequired: Boolean = false,
         val decidingIds: Set<String> = emptySet(),
         val error: ApiError? = null,
         val actionError: ApiError? = null,
@@ -135,6 +137,7 @@ class ApprovalsViewModel @Inject constructor(
             isLoading = l.isLoading,
             isLoadingMore = l.isLoadingMore,
             isLoadingDetail = l.isLoadingDetail,
+            detailReloadRequired = l.detailReloadRequired,
             decidingIds = l.decidingIds,
             error = l.error,
             actionError = l.actionError,
@@ -175,11 +178,11 @@ class ApprovalsViewModel @Inject constructor(
                         detailRequestSeq += 1
                         local.value = LocalApprovalsState()
                         if (isOwner) {
-                            refresh()
+                            refresh(branchIdOverride = effectiveBranchId)
                         }
                     } else if (branchChanged && isOwner && local.value.branchScoped) {
                         resetPaginationForQueryChange()
-                        refresh()
+                        refresh(branchIdOverride = effectiveBranchId)
                     }
                 }
         }
@@ -220,10 +223,10 @@ class ApprovalsViewModel @Inject constructor(
         }
     }
 
-    private fun buildCurrentQuery(session: StoredSession): ApprovalListQuery {
+    private fun buildCurrentQuery(session: StoredSession, branchIdOverride: String? = null): ApprovalListQuery {
         val state = local.value
         val branchId = if (state.branchScoped) {
-            uiState.value.activeBranch?.id ?: session.activeBranchId
+            branchIdOverride ?: lastEffectiveBranchId ?: uiState.value.activeBranch?.id ?: session.activeBranchId
         } else {
             null
         }
@@ -234,9 +237,9 @@ class ApprovalsViewModel @Inject constructor(
         )
     }
 
-    fun refresh() {
+    fun refresh(branchIdOverride: String? = null) {
         val (gen, session) = currentOwnerSession() ?: return
-        val query = buildCurrentQuery(session)
+        val query = buildCurrentQuery(session, branchIdOverride = branchIdOverride)
         val seq = ++listRequestSeq
         val isUnfilteredPending = query.decision == ApprovalDecisions.PENDING &&
             query.operationType == null &&
@@ -379,23 +382,48 @@ class ApprovalsViewModel @Inject constructor(
         }
     }
 
+    fun retrySelectedDetailReload() {
+        val (gen, _) = currentOwnerSession() ?: return
+        val id = local.value.selectedDetail?.id?.takeIf { it.isNotBlank() } ?: return
+        if (local.value.isLoadingDetail) return
+        reloadDetailPreservingError(id, gen)
+    }
+
     private fun reloadDetailPreservingError(id: String, expectedGeneration: Long) {
         val seq = ++detailRequestSeq
-        local.update { it.copy(isLoadingDetail = true) }
+        local.update { it.copy(isLoadingDetail = true, detailReloadRequired = true) }
         viewModelScope.launch {
             val result = approvalsRepository.getRequestById(id, expectedGeneration = expectedGeneration)
             if (!isCurrentGeneration(expectedGeneration) || seq != detailRequestSeq) return@launch
             if (local.value.selectedDetail?.id != id) return@launch
             when (result) {
-                is AppResult.Success -> local.update { it.copy(selectedDetail = result.value, isLoadingDetail = false) }
-                is AppResult.Failure -> local.update { it.copy(isLoadingDetail = false) }
+                is AppResult.Success -> local.update {
+                    it.copy(
+                        selectedDetail = result.value,
+                        isLoadingDetail = false,
+                        detailReloadRequired = false,
+                    )
+                }
+                is AppResult.Failure -> local.update {
+                    it.copy(
+                        isLoadingDetail = false,
+                        detailReloadRequired = true,
+                    )
+                }
             }
         }
     }
 
     fun openDetail(item: ApprovalRequestDto) {
         val (gen, _) = currentOwnerSession() ?: return
-        local.update { it.copy(selectedDetail = item, actionError = null, isLoadingDetail = false) }
+        local.update {
+            it.copy(
+                selectedDetail = item,
+                actionError = null,
+                isLoadingDetail = false,
+                detailReloadRequired = false,
+            )
+        }
         val id = item.id?.takeIf { it.isNotBlank() } ?: return
         val seq = ++detailRequestSeq
         local.update { it.copy(isLoadingDetail = true) }
@@ -404,15 +432,34 @@ class ApprovalsViewModel @Inject constructor(
             if (!isCurrentGeneration(gen) || seq != detailRequestSeq) return@launch
             if (local.value.selectedDetail?.id != id) return@launch
             when (result) {
-                is AppResult.Success -> local.update { it.copy(selectedDetail = result.value, isLoadingDetail = false) }
-                is AppResult.Failure -> local.update { it.copy(isLoadingDetail = false, actionError = result.error) }
+                is AppResult.Success -> local.update {
+                    it.copy(
+                        selectedDetail = result.value,
+                        isLoadingDetail = false,
+                        detailReloadRequired = false,
+                    )
+                }
+                is AppResult.Failure -> local.update {
+                    it.copy(
+                        isLoadingDetail = false,
+                        detailReloadRequired = true,
+                        actionError = result.error,
+                    )
+                }
             }
         }
     }
 
     fun closeDetail() {
         detailRequestSeq += 1
-        local.update { it.copy(selectedDetail = null, isLoadingDetail = false, actionError = null) }
+        local.update {
+            it.copy(
+                selectedDetail = null,
+                isLoadingDetail = false,
+                detailReloadRequired = false,
+                actionError = null,
+            )
+        }
     }
 
     fun approve(item: ApprovalRequestDto, comment: String? = null) {
@@ -426,7 +473,10 @@ class ApprovalsViewModel @Inject constructor(
     private fun decide(item: ApprovalRequestDto, approve: Boolean, comment: String?) {
         val (gen, _) = currentOwnerSession() ?: return
         val id = item.id?.takeIf { it.isNotBlank() } ?: return
-        if (id in local.value.decidingIds) return
+        val snapshot = local.value
+        if (id in snapshot.decidingIds) return
+        // Block stale retries while the open detail is still reloading or failed to reload.
+        if (snapshot.selectedDetail?.id == id && (snapshot.isLoadingDetail || snapshot.detailReloadRequired)) return
 
         local.update { it.copy(decidingIds = it.decidingIds + id, actionError = null) }
         viewModelScope.launch {
@@ -455,6 +505,7 @@ class ApprovalsViewModel @Inject constructor(
                         current.copy(
                             decidingIds = current.decidingIds - id,
                             selectedDetail = nextDetail,
+                            detailReloadRequired = if (nextDetail == null) false else current.detailReloadRequired,
                             actionError = null,
                             items = if (current.selectedFilter == ApprovalFilterTab.PENDING) {
                                 current.items.filterNot { it.id == id }
@@ -467,9 +518,17 @@ class ApprovalsViewModel @Inject constructor(
                     refresh()
                 }
                 is AppResult.Failure -> {
-                    local.update { it.copy(decidingIds = it.decidingIds - id, actionError = result.error) }
-                    if (result.error.isStaleApprovalConflict()) {
-                        if (local.value.selectedDetail?.id == id) {
+                    val stale = result.error.isStaleApprovalConflict()
+                    val shouldReloadDetail = stale && local.value.selectedDetail?.id == id
+                    local.update {
+                        it.copy(
+                            decidingIds = it.decidingIds - id,
+                            detailReloadRequired = if (shouldReloadDetail) true else it.detailReloadRequired,
+                            actionError = result.error,
+                        )
+                    }
+                    if (stale) {
+                        if (shouldReloadDetail) {
                             reloadDetailPreservingError(id, gen)
                         }
                         refresh()
