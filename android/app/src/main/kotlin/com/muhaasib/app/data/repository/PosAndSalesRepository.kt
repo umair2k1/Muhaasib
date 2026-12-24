@@ -98,15 +98,10 @@ class PosAndSalesRepository @Inject constructor(
         )
         val pinnedBranchId = branchId?.takeIf { it.isNotBlank() }
         safeApiCall {
-            if (pinnedBranchId != null) {
-                apiProvider.branchScopedPosApi(expectedGeneration).posCheckout(
-                    checkoutCommand = command,
-                    idempotencyKey = idempotencyKey,
-                    branchId = pinnedBranchId,
-                )
-            } else {
-                apiProvider.posApi(expectedGeneration).posCheckout(command, idempotencyKey = idempotencyKey)
-            }
+            apiProvider.posApi(expectedGeneration = expectedGeneration, branchId = pinnedBranchId).posCheckout(
+                checkoutCommand = command,
+                idempotencyKey = idempotencyKey,
+            )
         }
     }
 
@@ -228,20 +223,12 @@ class PosAndSalesRepository @Inject constructor(
         val body = RecordPaymentBody(amount = amount, paymentMode = paymentMode)
         val pinnedBranchId = branchId?.takeIf { it.isNotBlank() }
         try {
-            val response = if (pinnedBranchId != null) {
-                apiProvider.branchScopedSalesApi(expectedGeneration).salesRecordPayment(
-                    id = saleId,
-                    recordPaymentBody = body,
-                    idempotencyKey = idempotencyKey,
-                    branchId = pinnedBranchId,
-                )
-            } else {
-                apiProvider.salesApi(expectedGeneration).salesRecordPayment(
+            val response = apiProvider.salesApi(expectedGeneration = expectedGeneration, branchId = pinnedBranchId)
+                .salesRecordPayment(
                     id = saleId,
                     recordPaymentBody = body,
                     idempotencyKey = idempotencyKey,
                 )
-            }
             if (response.isSuccessful) {
                 val payload = response.body()
                 if (payload != null) {

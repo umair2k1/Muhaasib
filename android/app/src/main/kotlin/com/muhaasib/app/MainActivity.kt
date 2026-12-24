@@ -8,11 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
-import androidx.compose.material.icons.filled.AdminPanelSettings
-import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.People
-import androidx.compose.material.icons.filled.PointOfSale
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -31,19 +27,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
 import com.muhaasib.app.core.diagnostics.ErrorDiagnosticContext
 import com.muhaasib.app.core.i18n.AppLocale
 import com.muhaasib.app.core.network.ApiError
@@ -68,6 +69,11 @@ import com.muhaasib.app.ui.inventory.InventoryScreen
 import com.muhaasib.app.ui.inventory.InventoryViewModel
 import com.muhaasib.app.ui.login.LoginScreen
 import com.muhaasib.app.ui.login.LoginViewModel
+import com.muhaasib.app.ui.navigation.AppRoutes
+import com.muhaasib.app.ui.navigation.BottomNavDestination
+import com.muhaasib.app.ui.navigation.LedgerHubScreen
+import com.muhaasib.app.ui.navigation.LedgerSubTab
+import com.muhaasib.app.ui.navigation.MoreModulesScreen
 import com.muhaasib.app.ui.pos.PosScreen
 import com.muhaasib.app.ui.pos.PosViewModel
 import com.muhaasib.app.ui.sales.SalesScreen
@@ -83,14 +89,6 @@ import com.muhaasib.app.ui.theme.MuhaasibTheme
 import com.muhaasib.app.data.realtime.RealtimeSyncCoordinator
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
-
-private enum class AppTab(val labelRes: Int, val icon: ImageVector) {
-    POS(R.string.nav_pos, Icons.Default.PointOfSale),
-    CUSTOMERS(R.string.nav_customers, Icons.Default.People),
-    SALES(R.string.nav_sales, Icons.AutoMirrored.Filled.ReceiptLong),
-    INVENTORY(R.string.nav_inventory, Icons.Default.Inventory2),
-    SETTINGS(R.string.nav_settings, Icons.Default.AdminPanelSettings),
-}
 
 internal class SessionScopedViewModelStoreHolder : ViewModel() {
     private var activeGeneration: Long? = null
@@ -278,8 +276,7 @@ internal fun MuhaasibRoot(
         return@CompositionLocalProvider
     }
 
-    var currentTab by rememberSaveable(shellState.sessionGeneration) { mutableStateOf(AppTab.POS) }
-    var showSyncQueue by rememberSaveable(shellState.sessionGeneration) { mutableStateOf(false) }
+    var selectedLedgerTab by rememberSaveable(shellState.sessionGeneration) { mutableStateOf(LedgerSubTab.CUSTOMERS) }
     var branchMenuExpanded by remember { mutableStateOf(false) }
     var languageMenuExpanded by remember { mutableStateOf(false) }
     val parentOwner = LocalViewModelStoreOwner.current
@@ -288,7 +285,24 @@ internal fun MuhaasibRoot(
     }
     val syncQueueVm = bindings.syncQueueViewModel?.invoke(sessionStoreOwner)
     val syncQueueState = syncQueueVm?.uiState?.collectAsStateWithLifecycle()?.value
-    val activeScreenContext = if (showSyncQueue) "Sync Queue" else currentTab.name
+
+    key(shellState.sessionGeneration) {
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route ?: AppRoutes.POS
+    val isDetailRoute = currentRoute == AppRoutes.SETTINGS || currentRoute == AppRoutes.SYNC_QUEUE
+    val activeScreenContext = when (currentRoute) {
+        AppRoutes.POS -> "POS"
+        AppRoutes.INVENTORY -> "Inventory"
+        AppRoutes.LEDGER -> when (selectedLedgerTab) {
+            LedgerSubTab.CUSTOMERS -> "Ledger / Customers"
+            LedgerSubTab.SALES -> "Ledger / Sales"
+        }
+        AppRoutes.MORE -> "More / Modules"
+        AppRoutes.SETTINGS -> "Settings & Devices"
+        AppRoutes.SYNC_QUEUE -> "Sync Queue"
+        else -> currentRoute
+    }
     val activeDiagnosticContext = remember(
         activeScreenContext,
         session.serverBaseUrl,
@@ -309,18 +323,42 @@ internal fun MuhaasibRoot(
         )
     }
 
+    fun navigateTopLevel(route: String) {
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
     CompositionLocalProvider(LocalErrorDiagnosticContext provides activeDiagnosticContext) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
+                navigationIcon = {
+                    if (isDetailRoute) {
+                        IconButton(onClick = { navController.popBackStack() }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.action_back),
+                            )
+                        }
+                    }
+                },
                 title = {
                     val active = shellState.activeBranch
                     Text(
-                        text = if (active != null) {
-                            stringResource(R.string.active_shop_label, active.name, active.code)
-                        } else {
-                            stringResource(R.string.app_name)
+                        text = when (currentRoute) {
+                            AppRoutes.SETTINGS -> stringResource(R.string.module_account_title)
+                            AppRoutes.SYNC_QUEUE -> stringResource(R.string.sync_queue_title)
+                            else -> if (active != null) {
+                                stringResource(R.string.active_shop_label, active.name, active.code)
+                            } else {
+                                stringResource(R.string.app_name)
+                            }
                         },
                     )
                 },
@@ -380,15 +418,17 @@ internal fun MuhaasibRoot(
         },
         bottomBar = {
             NavigationBar {
-                AppTab.entries.forEach { tab ->
+                BottomNavDestination.entries.forEach { destination ->
+                    val isSelected = when (destination) {
+                        BottomNavDestination.MORE ->
+                            currentRoute == AppRoutes.MORE || currentRoute == AppRoutes.SETTINGS
+                        else -> currentRoute == destination.route
+                    }
                     NavigationBarItem(
-                        selected = !showSyncQueue && currentTab == tab,
-                        onClick = {
-                            showSyncQueue = false
-                            currentTab = tab
-                        },
-                        icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes)) },
-                        label = { Text(stringResource(tab.labelRes)) },
+                        selected = isSelected,
+                        onClick = { navigateTopLevel(destination.route) },
+                        icon = { Icon(destination.icon, contentDescription = stringResource(destination.labelRes)) },
+                        label = { Text(stringResource(destination.labelRes)) },
                     )
                 }
             }
@@ -398,7 +438,15 @@ internal fun MuhaasibRoot(
             if (syncQueueState != null) {
                 GlobalSyncStatusBar(
                     status = syncQueueState.globalStatus,
-                    onOpenQueue = { showSyncQueue = !showSyncQueue },
+                    onOpenQueue = {
+                        if (currentRoute == AppRoutes.SYNC_QUEUE) {
+                            navController.popBackStack()
+                        } else {
+                            navController.navigate(AppRoutes.SYNC_QUEUE) {
+                                launchSingleTop = true
+                            }
+                        }
+                    },
                 )
             }
             if (shellState.branchLoadError != null || shellState.branches.isEmpty()) {
@@ -415,18 +463,12 @@ internal fun MuhaasibRoot(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                 )
             }
-            if (showSyncQueue && syncQueueVm != null && syncQueueState != null) {
-                SyncQueueScreen(
-                    state = syncQueueState,
-                    onSyncNow = syncQueueVm::syncNow,
-                    onRetryOperation = syncQueueVm::retryOperation,
-                    onRequestOwnerReview = syncQueueVm::requestOwnerReview,
-                    onDismissError = syncQueueVm::dismissError,
-                    onDismissStatusMessage = syncQueueVm::dismissStatusMessage,
-                )
-            } else {
-            when (currentTab) {
-                AppTab.POS -> {
+            NavHost(
+                navController = navController,
+                startDestination = AppRoutes.POS,
+                modifier = Modifier.weight(1f),
+            ) {
+                composable(AppRoutes.POS) {
                     val vm = bindings.posViewModel(sessionStoreOwner)
                     val posState by vm.uiState.collectAsStateWithLifecycle()
                     PosScreen(
@@ -454,63 +496,10 @@ internal fun MuhaasibRoot(
                         onDismissBarcodeMatches = vm::dismissBarcodeMatches,
                     )
                 }
-                AppTab.CUSTOMERS -> {
-                    val vm = bindings.customersViewModel(sessionStoreOwner)
-                    val custState by vm.uiState.collectAsStateWithLifecycle()
-                    LaunchedEffect(vm) {
-                        vm.messages.collect { snackbarHostState.showSnackbar(it) }
-                    }
-                    CustomersScreen(
-                        state = custState,
-                        onSearchQueryChanged = vm::onSearchQueryChanged,
-                        onSyncCustomers = vm::syncCustomers,
-                        onCreateCustomer = vm::createCustomer,
-                        onOpenCustomer = vm::openCustomerAccount,
-                        onRecordPayment = vm::recordBillPayment,
-                        onReconcilePendingRetry = vm::reconcilePendingPayment,
-                        onCloseCustomerAccount = vm::closeCustomerAccount,
-                        onSelectOverdueTab = vm::selectOverdueTab,
-                        onSetOverdueFilters = vm::setOverdueFilters,
-                        onRefreshOverdue = vm::loadOverdueBills,
-                        onLoadMoreOverdue = vm::loadMoreOverdueBills,
-                        onOpenReminderComposer = { cId, cName, cPhone, sId, inv, prefilled ->
-                            vm.openReminderComposer(cId, cName, cPhone, sId, inv, prefilled)
-                        },
-                        onUpdateReminderComposer = vm::updateReminderComposer,
-                        onSendReminder = vm::logSentReminder,
-                        onCloseReminderComposer = vm::closeReminderComposer,
-                        onUpdateSaleDueDate = vm::updateSaleDueDate,
-                        onDismissPaymentError = vm::dismissPaymentDialogError,
-                        onDismissListRefreshError = vm::dismissListRefreshError,
-                        onDismissCreateError = vm::dismissCreateError,
-                        onDismissError = vm::dismissError,
-                    )
-                }
-                AppTab.SALES -> {
-                    val vm = bindings.salesViewModel(sessionStoreOwner)
-                    val salesState by vm.uiState.collectAsStateWithLifecycle()
-                    LaunchedEffect(vm) {
-                        vm.messages.collect { snackbarHostState.showSnackbar(it) }
-                    }
-                    SalesScreen(
-                        state = salesState,
-                        onSearchQueryChanged = vm::onSearchQueryChanged,
-                        onDueOnlyChanged = vm::onDueOnlyChanged,
-                        onSyncSales = vm::syncSales,
-                        onOpenSale = vm::openSaleDetail,
-                        onRecordPayment = vm::recordPayment,
-                        onReconcilePendingRetry = vm::reconcilePendingPayment,
-                        onUpdateSaleDueDate = vm::updateSaleDueDate,
-                        onCloseSaleDetail = vm::closeSaleDetail,
-                        onDismissPaymentError = vm::dismissPaymentDialogError,
-                        onDismissListRefreshError = vm::dismissListRefreshError,
-                        onDismissError = vm::dismissError,
-                    )
-                }
-                AppTab.INVENTORY -> {
+                composable(AppRoutes.INVENTORY) {
                     val vm = bindings.inventoryViewModel(sessionStoreOwner)
                     val invState by vm.uiState.collectAsStateWithLifecycle()
-                    val context = androidx.compose.ui.platform.LocalContext.current
+                    val context = LocalContext.current
                     LaunchedEffect(vm) {
                         vm.messages.collect { snackbarHostState.showSnackbar(it) }
                     }
@@ -537,7 +526,76 @@ internal fun MuhaasibRoot(
                         onCloseBarcodeManager = vm::closeBarcodeManager,
                     )
                 }
-                AppTab.SETTINGS -> {
+                composable(AppRoutes.LEDGER) {
+                    LedgerHubScreen(
+                        selectedTab = selectedLedgerTab,
+                        onSelectTab = { selectedLedgerTab = it },
+                        customersContent = {
+                            val vm = bindings.customersViewModel(sessionStoreOwner)
+                            val custState by vm.uiState.collectAsStateWithLifecycle()
+                            LaunchedEffect(vm) {
+                                vm.messages.collect { snackbarHostState.showSnackbar(it) }
+                            }
+                            CustomersScreen(
+                                state = custState,
+                                onSearchQueryChanged = vm::onSearchQueryChanged,
+                                onSyncCustomers = vm::syncCustomers,
+                                onCreateCustomer = vm::createCustomer,
+                                onOpenCustomer = vm::openCustomerAccount,
+                                onRecordPayment = vm::recordBillPayment,
+                                onReconcilePendingRetry = vm::reconcilePendingPayment,
+                                onCloseCustomerAccount = vm::closeCustomerAccount,
+                                onSelectOverdueTab = vm::selectOverdueTab,
+                                onSetOverdueFilters = vm::setOverdueFilters,
+                                onRefreshOverdue = vm::loadOverdueBills,
+                                onLoadMoreOverdue = vm::loadMoreOverdueBills,
+                                onOpenReminderComposer = { cId, cName, cPhone, sId, inv, prefilled ->
+                                    vm.openReminderComposer(cId, cName, cPhone, sId, inv, prefilled)
+                                },
+                                onUpdateReminderComposer = vm::updateReminderComposer,
+                                onSendReminder = vm::logSentReminder,
+                                onCloseReminderComposer = vm::closeReminderComposer,
+                                onUpdateSaleDueDate = vm::updateSaleDueDate,
+                                onDismissPaymentError = vm::dismissPaymentDialogError,
+                                onDismissListRefreshError = vm::dismissListRefreshError,
+                                onDismissCreateError = vm::dismissCreateError,
+                                onDismissError = vm::dismissError,
+                            )
+                        },
+                        salesContent = {
+                            val vm = bindings.salesViewModel(sessionStoreOwner)
+                            val salesState by vm.uiState.collectAsStateWithLifecycle()
+                            LaunchedEffect(vm) {
+                                vm.messages.collect { snackbarHostState.showSnackbar(it) }
+                            }
+                            SalesScreen(
+                                state = salesState,
+                                onSearchQueryChanged = vm::onSearchQueryChanged,
+                                onDueOnlyChanged = vm::onDueOnlyChanged,
+                                onSyncSales = vm::syncSales,
+                                onOpenSale = vm::openSaleDetail,
+                                onRecordPayment = vm::recordPayment,
+                                onReconcilePendingRetry = vm::reconcilePendingPayment,
+                                onUpdateSaleDueDate = vm::updateSaleDueDate,
+                                onCloseSaleDetail = vm::closeSaleDetail,
+                                onDismissPaymentError = vm::dismissPaymentDialogError,
+                                onDismissListRefreshError = vm::dismissListRefreshError,
+                                onDismissError = vm::dismissError,
+                            )
+                        },
+                    )
+                }
+                composable(AppRoutes.MORE) {
+                    MoreModulesScreen(
+                        session = session,
+                        onOpenRoute = { route ->
+                            navController.navigate(route) {
+                                launchSingleTop = true
+                            }
+                        },
+                    )
+                }
+                composable(AppRoutes.SETTINGS) {
                     val vm = bindings.settingsViewModel(sessionStoreOwner)
                     val settingsState by vm.uiState.collectAsStateWithLifecycle()
                     LaunchedEffect(vm) {
@@ -579,9 +637,21 @@ internal fun MuhaasibRoot(
                         },
                     )
                 }
-            }
+                composable(AppRoutes.SYNC_QUEUE) {
+                    if (syncQueueVm != null && syncQueueState != null) {
+                        SyncQueueScreen(
+                            state = syncQueueState,
+                            onSyncNow = syncQueueVm::syncNow,
+                            onRetryOperation = syncQueueVm::retryOperation,
+                            onRequestOwnerReview = syncQueueVm::requestOwnerReview,
+                            onDismissError = syncQueueVm::dismissError,
+                            onDismissStatusMessage = syncQueueVm::dismissStatusMessage,
+                        )
+                    }
+                }
             }
         }
+    }
     }
     }
     }

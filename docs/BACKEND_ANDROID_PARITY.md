@@ -10,10 +10,10 @@ python3 tools/check_android_parity.py
 
 ## Snapshot Summary
 
-* **Total backend controllers:** 36 (255 HTTP endpoints across `api/*`)
-* **User-facing controllers wired on Android:** 11 / 33 (`33.3%`) — 9 generated, 2 hand-written wrappers (`Purchases`, `Settings`), 22 missing
-* **Unwired user-facing endpoints:** 141
-* **System / internal controllers:** 3 (`Manifest`, `OfflineSync`, `Platform`) — no standalone screen required
+* **Total backend controllers:** 37 (287 HTTP endpoints across `api/*`)
+* **User-facing controllers wired on Android:** 11 / 33 (`33.3%`) — 11 generated, 0 hand-written user-facing wrappers, 22 missing
+* **Unwired user-facing endpoints:** 165
+* **System / internal controllers:** 4 (`Manifest`, `OfflineSync`, `Platform`, `Realtime`) — no standalone screen required
 * **OpenAPI contract:** `frontend/src/app/core/api/openapi.json` → Kotlin Retrofit client (`com.muhaasib.app.api.generated.apis.*`)
 
 > **Why they drifted:** Most Phase 2–5 backend issues were scoped as `profiles: ["backend"]` only, while the Angular `frontend/` web client is deferred to **post-pilot**. Android UI parity (`#82`–`#94`) is now **Phase 7** so Android completes before any post-pilot web work.
@@ -30,16 +30,17 @@ python3 tools/check_android_parity.py
 | `PosController` | `api/pos` | daily-shop | core | `generated` (`PosScreen`) |
 | `ProductsController` | `api/products` | daily-shop | core | `generated` (`InventoryScreen`) |
 | `SalesController` | `api/sales` | daily-shop | core | `generated` (`SalesScreen`) |
-| `SettingsController` | `api/settings` | owner-setup | core | `wrapper` (`ShopSettingsApi` — migrate to generated) |
+| `SettingsController` | `api/settings` | owner-setup | core | `generated` (`SettingsApi` — migrated in `#82`) |
 | `ManifestController` | *(root)* | system | core | `generated` |
 | `OfflineSyncController` | `api/sync` | system | core | `generated` (`SyncQueueScreen`) |
 | `PlatformController` | `api/tenant` | system | core | `wrapper` |
+| `RealtimeController` | `api/realtime` | system | core | `wrapper` (`RealtimeRefreshClient` SSE streaming) |
 | `ApprovalsController` | `api/approvals` | daily-shop | wave-a | `generated` (no dedicated Inbox UI yet) |
 | `CashController` | `api/cash` | daily-shop | wave-a | `missing` |
 | `ExpensesController` | `api/expenses` | daily-shop | wave-a | `missing` |
 | `ExpenseCategoriesController` | `api/expense-categories` | owner-setup | wave-a | `missing` |
 | `CategoriesController` | `api/categories` | owner-setup | wave-b | `missing` |
-| `PurchasesController` | `api/purchases` | daily-shop | wave-b | `wrapper` (`BranchScopedPurchasesApi` — partial stock-in only) |
+| `PurchasesController` | `api/purchases` | daily-shop | wave-b | `generated` (`PurchasesApi` — partial stock-in only; migrated in `#82`) |
 | `SuppliersController` | `api/suppliers` | daily-shop | wave-b | `missing` |
 | `SupplierReturnsController` | `api/supplier-returns` | daily-shop | wave-b | `missing` |
 | `TransfersController` | `api/inventory/transfers` | daily-shop | wave-b | `missing` |
@@ -65,4 +66,4 @@ python3 tools/check_android_parity.py
 2. **Generated client first.** Prefer `com.muhaasib.app.api.generated.apis.*` over hand-written Retrofit interfaces so backend contract changes break the Android build immediately instead of silently drifting.
 3. **Role-aware navigation shell.** Move beyond flat tabs to a permission-gated **More / Modules** hub so owner-only modules stay hidden from workers.
 4. **Error diagnostic parity.** Every new Android screen must use the shared error banner with the copy-error-details button (per `#64`).
-5. **Re-check after every wave.** Run `python3 tools/check_android_parity.py` to verify progress from `33.3%` toward `100%`.
+5. **Re-check after every wave.** Run `python3 tools/check_android_parity.py` on every Android parity PR to verify progress from `33.3%` toward `100%` and confirm hand-written user-facing wrappers stay at `0`.

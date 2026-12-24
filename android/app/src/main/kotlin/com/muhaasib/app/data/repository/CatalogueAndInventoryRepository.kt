@@ -309,7 +309,7 @@ class CatalogueAndInventoryRepository @Inject constructor(
             .toLocalDate()
             .toString()
         val result = safeApiCall {
-            apiProvider.branchScopedPurchasesApi().stockIn(
+            apiProvider.purchasesApi(branchId = branchId).purchasesStockIn(
                 stockInCommand = StockInCommand(
                     productId = productId,
                     qty = qty,
@@ -321,7 +321,6 @@ class CatalogueAndInventoryRepository @Inject constructor(
                     idempotencyKey = idempotencyKey,
                 ),
                 idempotencyKey = idempotencyKey,
-                branchId = branchId,
             )
         }
         if (result is AppResult.Success) {

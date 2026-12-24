@@ -210,3 +210,34 @@ suspend fun <T> safeApiCall(block: suspend () -> Response<T>): AppResult<T> {
         AppResult.Failure(ApiProblemParser.fromException(t))
     }
 }
+
+/**
+ * Executes a Retrofit call whose successful response body is intentionally ignored (e.g. 204 No Content
+ * or generated endpoints typed as [okhttp3.ResponseBody] that return empty/204 responses).
+ */
+suspend fun safeVoidApiCall(block: suspend () -> Response<*>): AppResult<Unit> {
+    return try {
+        val response = block()
+        if (response.isSuccessful) {
+            (response.body() as? java.io.Closeable)?.close()
+            AppResult.Success(Unit)
+        } else {
+            val rawReq = response.raw().request
+            val rawError = response.errorBody()?.string()
+            AppResult.Failure(
+                ApiProblemParser.parseHttpError(
+                    statusCode = response.code(),
+                    rawBody = rawError,
+                    correlationIdHeader = response.headers()["X-Correlation-ID"],
+                    traceIdHeader = response.headers()["X-Trace-ID"] ?: response.headers()["traceparent"],
+                    requestMethod = rawReq.method,
+                    requestPath = rawReq.url.encodedPath,
+                ),
+            )
+        }
+    } catch (c: CancellationException) {
+        throw c
+    } catch (t: Throwable) {
+        AppResult.Failure(ApiProblemParser.fromException(t))
+    }
+}

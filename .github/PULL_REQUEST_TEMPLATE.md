@@ -11,5 +11,6 @@ Closes #<issue-number>
 - [ ] `Muhaasib.Application` has zero references to `Muhaasib.Infrastructure` or `Muhaasib.Api`
 - [ ] Money/cost/tax uses `decimal` / `Money` (`numeric(18,2)`); time uses `TimeProvider` / `IBusinessClock`
 - [ ] No existing applied EF Core migrations were modified; RLS coverage (`RlsCoverageTests`) passes
-- [ ] OpenAPI spec (`openapi.json`) exported cleanly (`backend/src/Muhaasib.Api/generate-client.sh`) if API contracts changed (TypeScript client & `frontend/` deferred to Phase 7)
+- [ ] OpenAPI spec (`openapi.json`) exported cleanly (`backend/src/Muhaasib.Api/generate-client.sh`) if API contracts changed (TypeScript client & `frontend/` deferred to post-pilot)
+- [ ] For Android parity PRs: `python3 tools/check_android_parity.py` and `./gradlew testDebugUnitTest assembleDebug` pass cleanly
 - [ ] Verification proof posted as a comment on the linked GitHub issue bound to the current `HEAD` commit SHA

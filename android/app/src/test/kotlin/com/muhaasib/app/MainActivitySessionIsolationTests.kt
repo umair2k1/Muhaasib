@@ -297,19 +297,24 @@ class MainActivitySessionIsolationTests {
             }
         }
 
-        // 1. Owner A signs in -> opens Sales tab -> opens Sale INV-A1 detail -> checks Admin devices -> leaves INV-A1 open across logout
+        // 1. Owner A signs in -> opens Ledger/Sales -> opens Sale INV-A1 detail -> checks More/Settings devices -> leaves INV-A1 open across logout
         runBlocking { authRepo.login("owner@apex.com", "Pass123!") }
-        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("Sales").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("Ledger").fetchSemanticsNodes().isNotEmpty() }
 
+        composeRule.onNodeWithText("Ledger").performClick()
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("Sales").fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithText("Sales").performClick()
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("INV-A1").fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithText("INV-A1").performClick()
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("Sale INV-A1").fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithText("Sale INV-A1").assertIsDisplayed()
 
-        // Close dialog briefly to inspect Admin tab, load Owner-Managed-Terminal, then switch back and re-open Sale INV-A1
+        // Close dialog briefly to inspect Settings via More hub, load Owner-Managed-Terminal, then switch back and re-open Sale INV-A1
         composeRule.onNodeWithText("Close").performClick()
-        composeRule.onNodeWithText("Admin").performClick()
+        composeRule.onNodeWithText("More").performClick()
+        composeRule.waitUntil(5_000) { composeRule.onAllNodes(hasScrollAction()).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Setup / Admin"))
+        composeRule.onNodeWithText("Setup / Admin").performClick()
         composeRule.waitUntil(5_000) {
             composeRule.onAllNodes(hasScrollAction()).fetchSemanticsNodes().isNotEmpty()
         }
@@ -324,7 +329,8 @@ class MainActivitySessionIsolationTests {
         composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Owner-Managed-Terminal"))
         composeRule.onNodeWithText("Owner-Managed-Terminal").assertIsDisplayed()
 
-        composeRule.onNodeWithText("Sales").performClick()
+        composeRule.onNodeWithText("Ledger").performClick()
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("INV-A1").fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithText("INV-A1").performClick()
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("Sale INV-A1").fetchSemanticsNodes().isNotEmpty() }
         val ownerSalesVm = ViewModelProvider(sessionStoreHolder.ownerFor(sessionVault.currentGeneration(), composeRule.activity), vmFactory)[SalesViewModel::class.java]
@@ -336,14 +342,21 @@ class MainActivitySessionIsolationTests {
 
         currentUserIsOwner = false
         runBlocking { authRepo.login("worker@apex.com", "Pass123!") }
-        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("Sales").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("Ledger").fetchSemanticsNodes().isNotEmpty() }
 
-        // 3. Worker B opens Sales & Admin -> zero Owner A sale detail or Owner A device rows retained!
+        // 3. Worker B opens Ledger/Sales & More (no owner-only Setup / Admin!) -> opens Settings & Account -> zero Owner A data retained!
+        composeRule.onNodeWithText("Ledger").performClick()
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("Sales").fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithText("Sales").performClick()
         composeRule.waitForIdle()
         assertEquals(0, composeRule.onAllNodesWithText("Sale INV-A1").fetchSemanticsNodes().size)
 
-        composeRule.onNodeWithText("Admin").performClick()
+        composeRule.onNodeWithText("More").performClick()
+        composeRule.waitForIdle()
+        assertEquals(0, composeRule.onAllNodesWithText("Setup / Admin").fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithText("Approvals").fetchSemanticsNodes().size)
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Settings & Account"))
+        composeRule.onNodeWithText("Settings & Account").performClick()
         composeRule.waitForIdle()
         assertEquals(0, composeRule.onAllNodesWithText("Owner-Managed-Terminal").fetchSemanticsNodes().size)
         composeRule.onNodeWithText("Only Owner accounts can list, approve, reject, or revoke devices.").assertIsDisplayed()
