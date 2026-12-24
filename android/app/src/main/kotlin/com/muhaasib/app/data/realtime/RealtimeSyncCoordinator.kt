@@ -275,7 +275,7 @@ class RealtimeSyncCoordinator @Inject constructor(
             val shouldInventory = refreshAll || "catalog" in scopes || "inventory" in scopes || "sales" in scopes || "sync" in scopes
             val shouldCustomers = refreshAll || "customers" in scopes || "sales" in scopes || "sync" in scopes
             val shouldSales = refreshAll || "sales" in scopes || "sync" in scopes
-            val shouldNotifyUi = refreshAll || "settings" in scopes || "devices" in scopes || "branches" in scopes
+            val shouldNotifyUi = refreshAll || "settings" in scopes || "devices" in scopes || "branches" in scopes || "approvals" in scopes
 
             val failedScopes = mutableSetOf<String>()
 

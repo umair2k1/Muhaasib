@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -36,6 +37,7 @@ import com.muhaasib.app.ui.components.ApiErrorBanner
 fun MoreModulesScreen(
     session: StoredSession,
     onOpenRoute: (String) -> Unit,
+    moduleBadges: Map<ModuleId, Int> = emptyMap(),
     error: ApiError? = null,
     onDismissError: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -97,6 +99,7 @@ fun MoreModulesScreen(
             items(modules, key = { it.id.name }) { item ->
                 ModuleCard(
                     item = item,
+                    badgeCount = moduleBadges[item.id] ?: 0,
                     onClick = {
                         val target = item.route
                         if (target != null) {
@@ -112,6 +115,7 @@ fun MoreModulesScreen(
 @Composable
 private fun ModuleCard(
     item: ModuleItem,
+    badgeCount: Int = 0,
     onClick: () -> Unit,
 ) {
     val containerColor = if (item.isAvailable) {
@@ -180,6 +184,12 @@ private fun ModuleCard(
                 )
             }
             Spacer(Modifier.width(8.dp))
+            if (badgeCount > 0 && item.isAvailable) {
+                Badge {
+                    Text(if (badgeCount > 99) "99+" else badgeCount.toString())
+                }
+                Spacer(Modifier.width(6.dp))
+            }
             if (item.isAvailable) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,

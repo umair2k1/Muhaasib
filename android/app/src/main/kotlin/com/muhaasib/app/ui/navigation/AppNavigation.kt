@@ -29,6 +29,7 @@ object AppRoutes {
     const val INVENTORY = "inventory"
     const val LEDGER = "ledger"
     const val MORE = "more"
+    const val APPROVALS = "approvals"
     const val CASH = "cash"
     const val SETTINGS = "settings"
     const val SYNC_QUEUE = "sync_queue"
@@ -137,7 +138,7 @@ object ModuleCatalog {
             titleRes = R.string.module_approvals_title,
             subtitleRes = R.string.module_approvals_subtitle,
             icon = Icons.AutoMirrored.Filled.FactCheck,
-            waveBadgeRes = R.string.module_badge_wave_a,
+            route = AppRoutes.APPROVALS,
             ownerOnly = true,
         ),
         ModuleItem(
