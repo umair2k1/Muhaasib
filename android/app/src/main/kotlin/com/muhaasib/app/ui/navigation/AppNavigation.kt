@@ -35,6 +35,7 @@ object AppRoutes {
     const val SUPPLIERS_PURCHASES = "suppliers_purchases"
     const val TRANSFERS = "transfers"
     const val WARRANTIES = "warranties"
+    const val WASOOLI = "wasooli"
     const val SETTINGS = "settings"
     const val SYNC_QUEUE = "sync_queue"
 }
@@ -193,7 +194,7 @@ object ModuleCatalog {
             titleRes = R.string.module_wasooli_title,
             subtitleRes = R.string.module_wasooli_subtitle,
             icon = Icons.AutoMirrored.Filled.Assignment,
-            waveBadgeRes = R.string.module_badge_wave_c,
+            route = AppRoutes.WASOOLI,
             requiredAnyPermissions = setOf(
                 BackendPermissions.WASOOLI_COLLECT,
                 BackendPermissions.WASOOLI_MANAGE,

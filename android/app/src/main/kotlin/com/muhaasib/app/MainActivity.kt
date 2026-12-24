@@ -81,6 +81,9 @@ import com.muhaasib.app.ui.transfers.TransfersViewModel
 import com.muhaasib.app.ui.warranties.WarrantiesScreen
 import com.muhaasib.app.ui.warranties.WarrantiesViewModel
 import com.muhaasib.app.ui.warranties.WarrantyEvent
+import com.muhaasib.app.ui.wasooli.WasooliEvent
+import com.muhaasib.app.ui.wasooli.WasooliScreen
+import com.muhaasib.app.ui.wasooli.WasooliViewModel
 import com.muhaasib.app.ui.customers.CustomersScreen
 import com.muhaasib.app.ui.customers.CustomersViewModel
 import com.muhaasib.app.ui.inventory.InventoryScreen
@@ -158,6 +161,7 @@ internal data class RootScreenBindings(
     val suppliersViewModel: (@Composable (ViewModelStoreOwner) -> SuppliersViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val transfersViewModel: (@Composable (ViewModelStoreOwner) -> TransfersViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val warrantiesViewModel: (@Composable (ViewModelStoreOwner) -> WarrantiesViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
+    val wasooliViewModel: (@Composable (ViewModelStoreOwner) -> WasooliViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val approvalsViewModel: (@Composable (ViewModelStoreOwner) -> ApprovalsViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val syncQueueViewModel: (@Composable (ViewModelStoreOwner) -> SyncQueueViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
 )
@@ -334,6 +338,7 @@ internal fun MuhaasibRoot(
         currentRoute == AppRoutes.SUPPLIERS_PURCHASES ||
         currentRoute == AppRoutes.TRANSFERS ||
         currentRoute == AppRoutes.WARRANTIES ||
+        currentRoute == AppRoutes.WASOOLI ||
         currentRoute == AppRoutes.APPROVALS
     val activeScreenContext = when (currentRoute) {
         AppRoutes.POS -> "POS"
@@ -349,6 +354,7 @@ internal fun MuhaasibRoot(
         AppRoutes.SUPPLIERS_PURCHASES -> "Suppliers & Purchases"
         AppRoutes.TRANSFERS -> "Stock Transfers"
         AppRoutes.WARRANTIES -> "Warranties & Serials"
+        AppRoutes.WASOOLI -> "Wasooli Collections"
         AppRoutes.SETTINGS -> "Settings & Devices"
         AppRoutes.SYNC_QUEUE -> "Sync Queue"
         else -> currentRoute
@@ -408,6 +414,7 @@ internal fun MuhaasibRoot(
                             AppRoutes.SUPPLIERS_PURCHASES -> stringResource(R.string.suppliers_screen_title)
                             AppRoutes.TRANSFERS -> stringResource(R.string.transfers_screen_title)
                             AppRoutes.WARRANTIES -> stringResource(R.string.warranties_screen_title)
+                            AppRoutes.WASOOLI -> stringResource(R.string.wasooli_screen_title)
                             AppRoutes.SETTINGS -> stringResource(R.string.module_account_title)
                             AppRoutes.SYNC_QUEUE -> stringResource(R.string.sync_queue_title)
                             else -> if (active != null) {
@@ -483,6 +490,7 @@ internal fun MuhaasibRoot(
                                 currentRoute == AppRoutes.EXPENSES ||
                                 currentRoute == AppRoutes.SUPPLIERS_PURCHASES ||
                                 currentRoute == AppRoutes.TRANSFERS ||
+                                currentRoute == AppRoutes.WASOOLI ||
                                 currentRoute == AppRoutes.APPROVALS
                         else -> currentRoute == destination.route
                     }
@@ -1006,6 +1014,101 @@ internal fun MuhaasibRoot(
                             onSubmitActivateWarranty = vm::submitActivateWarranty,
                             onDismissListError = vm::dismissListError,
                             onDismissDetailError = vm::dismissDetailError,
+                            onDismissActionError = vm::dismissActionError,
+                        )
+                    }
+                }
+                composable(AppRoutes.WASOOLI) {
+                    val vm = bindings.wasooliViewModel?.invoke(sessionStoreOwner)
+                    val latestContext by rememberUpdatedState(LocalContext.current)
+                    if (vm != null) {
+                        val wasooliState by vm.uiState.collectAsStateWithLifecycle()
+                        LaunchedEffect(vm, realtimeRefreshSignals) {
+                            if (realtimeRefreshSignals != null) {
+                                realtimeRefreshSignals.collect { scopes ->
+                                    if ("all" in scopes || "wasooli" in scopes) {
+                                        vm.refreshAll()
+                                    }
+                                }
+                            }
+                        }
+                        LaunchedEffect(vm) {
+                            vm.events.collect { event ->
+                                val msgRes = when (event) {
+                                    WasooliEvent.ASSIGNMENT_CREATED -> R.string.wasooli_toast_assignment_created
+                                    WasooliEvent.ASSIGNMENT_UPDATED -> R.string.wasooli_toast_assignment_updated
+                                    WasooliEvent.ASSIGNMENT_COMPLETED -> R.string.wasooli_toast_assignment_completed
+                                    WasooliEvent.ASSIGNMENT_CANCELLED -> R.string.wasooli_toast_assignment_cancelled
+                                    WasooliEvent.COLLECTION_RECORDED -> R.string.wasooli_toast_collection_recorded
+                                    WasooliEvent.DIRECT_COLLECTION_RECORDED -> R.string.wasooli_toast_direct_collection_recorded
+                                    WasooliEvent.DEPOSIT_SUBMITTED -> R.string.wasooli_toast_deposit_submitted
+                                    WasooliEvent.DEPOSIT_VERIFIED -> R.string.wasooli_toast_deposit_verified
+                                    WasooliEvent.DEPOSIT_REJECTED -> R.string.wasooli_toast_deposit_rejected
+                                }
+                                snackbarHostState.showSnackbar(latestContext.getString(msgRes))
+                            }
+                        }
+                        WasooliScreen(
+                            state = wasooliState,
+                            onSelectTab = vm::selectTab,
+                            onSetBranchScoped = vm::setBranchScoped,
+                            onSetWorkerFilter = vm::setWorkerFilter,
+                            onSetLedgerWorker = vm::setLedgerWorker,
+                            onSetAssignmentStatusFilter = vm::setAssignmentStatusFilter,
+                            onSetCollectionSourceFilter = vm::setCollectionSourceFilter,
+                            onSetDepositStatusFilter = vm::setDepositStatusFilter,
+                            onRefreshAll = vm::refreshAll,
+                            onSyncCustomers = vm::syncCustomers,
+                            onLoadMoreAssignments = vm::loadMoreAssignments,
+                            onLoadMoreCollections = vm::loadMoreCollections,
+                            onLoadMoreDeposits = vm::loadMoreDeposits,
+                            onOpenAssignmentDetail = vm::openAssignmentDetail,
+                            onCloseAssignmentDetail = vm::closeAssignmentDetail,
+                            onOpenCreateAssignment = vm::openCreateAssignmentDialog,
+                            onUpdateCreateAssignmentDraft = vm::updateCreateAssignmentDraft,
+                            onDismissCreateAssignment = vm::dismissCreateAssignmentDialog,
+                            onDiscardCreateAssignmentRetry = vm::discardCreateAssignmentRetry,
+                            onSubmitCreateAssignment = vm::submitCreateAssignment,
+                            onOpenEditAssignment = vm::openEditAssignmentDialog,
+                            onUpdateEditAssignmentDraft = vm::updateEditAssignmentDraft,
+                            onDismissEditAssignment = vm::dismissEditAssignmentDialog,
+                            onSubmitEditAssignment = vm::submitEditAssignment,
+                            onMarkAssignmentCompleted = vm::markAssignmentCompleted,
+                            onOpenCancelAssignment = vm::openCancelAssignmentDialog,
+                            onUpdateCancelAssignmentReason = vm::updateCancelAssignmentReason,
+                            onDismissCancelAssignment = vm::dismissCancelAssignmentDialog,
+                            onSubmitCancelAssignment = vm::submitCancelAssignment,
+                            onOpenRecordCollection = vm::openRecordCollectionDialog,
+                            onUpdateRecordCollectionDraft = vm::updateRecordCollectionDraft,
+                            onDismissRecordCollection = vm::dismissRecordCollectionDialog,
+                            onDiscardRecordCollectionRetry = vm::discardRecordCollectionRetry,
+                            onSubmitRecordCollection = vm::submitRecordCollection,
+                            onOpenDirectOwnerCollection = vm::openDirectOwnerCollectionDialog,
+                            onUpdateDirectOwnerCollectionDraft = vm::updateDirectOwnerCollectionDraft,
+                            onDismissDirectOwnerCollection = vm::dismissDirectOwnerCollectionDialog,
+                            onDiscardDirectOwnerCollectionRetry = vm::discardDirectOwnerCollectionRetry,
+                            onSubmitDirectOwnerCollection = vm::submitDirectOwnerCollection,
+                            onOpenSubmitDeposit = vm::openSubmitDepositDialog,
+                            onUpdateSubmitDepositDraft = vm::updateSubmitDepositDraft,
+                            onDismissSubmitDeposit = vm::dismissSubmitDepositDialog,
+                            onDiscardSubmitDepositRetry = vm::discardSubmitDepositRetry,
+                            onSubmitDeposit = vm::submitDeposit,
+                            onOpenVerifyDeposit = vm::openVerifyDepositDialog,
+                            onUpdateVerifyDepositDraft = vm::updateVerifyDepositDraft,
+                            onDismissVerifyDeposit = vm::dismissVerifyDepositDialog,
+                            onDiscardVerifyDepositRetry = vm::discardVerifyDepositRetry,
+                            onSubmitVerifyDeposit = vm::submitVerifyDeposit,
+                            onOpenRejectDeposit = vm::openRejectDepositDialog,
+                            onUpdateRejectDepositReason = vm::updateRejectDepositReason,
+                            onDismissRejectDeposit = vm::dismissRejectDepositDialog,
+                            onDiscardRejectDepositRetry = vm::discardRejectDepositRetry,
+                            onSubmitRejectDeposit = vm::submitRejectDeposit,
+                            onDismissAssignmentsError = vm::dismissAssignmentsError,
+                            onDismissAssignmentDetailError = vm::dismissAssignmentDetailError,
+                            onDismissCollectionsError = vm::dismissCollectionsError,
+                            onDismissDepositsError = vm::dismissDepositsError,
+                            onDismissLedgerError = vm::dismissLedgerError,
+                            onDismissReportError = vm::dismissReportError,
                             onDismissActionError = vm::dismissActionError,
                         )
                     }

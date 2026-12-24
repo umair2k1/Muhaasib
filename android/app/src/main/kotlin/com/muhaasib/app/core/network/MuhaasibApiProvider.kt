@@ -22,6 +22,7 @@ import com.muhaasib.app.api.generated.apis.SupplierReturnsApi
 import com.muhaasib.app.api.generated.apis.SuppliersApi
 import com.muhaasib.app.api.generated.apis.TransfersApi
 import com.muhaasib.app.api.generated.apis.WarrantiesApi
+import com.muhaasib.app.api.generated.apis.WasooliApi
 import com.muhaasib.app.api.generated.models.CheckoutCommand
 import com.muhaasib.app.api.generated.models.CheckoutResult
 import com.muhaasib.app.api.generated.models.CreateCustomerCommand
@@ -224,6 +225,8 @@ class MuhaasibApiProvider @Inject constructor(
         retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(TransfersApi::class.java)
     fun warrantiesApi(expectedGeneration: Long? = null, branchId: String? = null): WarrantiesApi =
         retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(WarrantiesApi::class.java)
+    fun wasooliApi(expectedGeneration: Long? = null, branchId: String? = null): WasooliApi =
+        retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(WasooliApi::class.java)
     fun categoriesApi(expectedGeneration: Long? = null): CategoriesApi =
         retrofitFor(expectedGeneration = expectedGeneration).create(CategoriesApi::class.java)
     fun settingsApi(expectedGeneration: Long? = null, branchId: String? = null): SettingsApi =

@@ -145,6 +145,11 @@ public record WasooliWorkerReportRowDto(
     decimal TotalTargetAmount,
     decimal TotalCollectedAgainstAssignments);
 
+public record WasooliWorkerOptionDto(
+    Guid Id,
+    string DisplayName,
+    bool IsActive);
+
 public record WasooliWorkerReportDto(
     string CollectionBasisLabel,
     string Disclaimer,
