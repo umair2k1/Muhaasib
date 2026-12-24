@@ -68,6 +68,9 @@ import com.muhaasib.app.ui.approvals.ApprovalsScreen
 import com.muhaasib.app.ui.approvals.ApprovalsViewModel
 import com.muhaasib.app.ui.cash.CashScreen
 import com.muhaasib.app.ui.cash.CashViewModel
+import com.muhaasib.app.ui.expenses.ExpenseEvent
+import com.muhaasib.app.ui.expenses.ExpensesScreen
+import com.muhaasib.app.ui.expenses.ExpensesViewModel
 import com.muhaasib.app.ui.customers.CustomersScreen
 import com.muhaasib.app.ui.customers.CustomersViewModel
 import com.muhaasib.app.ui.inventory.InventoryScreen
@@ -141,6 +144,7 @@ internal data class RootScreenBindings(
     val inventoryViewModel: @Composable (ViewModelStoreOwner) -> InventoryViewModel = { hiltViewModel(viewModelStoreOwner = it) },
     val settingsViewModel: @Composable (ViewModelStoreOwner) -> SettingsViewModel = { hiltViewModel(viewModelStoreOwner = it) },
     val cashViewModel: @Composable (ViewModelStoreOwner) -> CashViewModel = { hiltViewModel(viewModelStoreOwner = it) },
+    val expensesViewModel: (@Composable (ViewModelStoreOwner) -> ExpensesViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val approvalsViewModel: (@Composable (ViewModelStoreOwner) -> ApprovalsViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val syncQueueViewModel: (@Composable (ViewModelStoreOwner) -> SyncQueueViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
 )
@@ -313,6 +317,7 @@ internal fun MuhaasibRoot(
     val isDetailRoute = currentRoute == AppRoutes.SETTINGS ||
         currentRoute == AppRoutes.SYNC_QUEUE ||
         currentRoute == AppRoutes.CASH ||
+        currentRoute == AppRoutes.EXPENSES ||
         currentRoute == AppRoutes.APPROVALS
     val activeScreenContext = when (currentRoute) {
         AppRoutes.POS -> "POS"
@@ -324,6 +329,7 @@ internal fun MuhaasibRoot(
         AppRoutes.MORE -> "More / Modules"
         AppRoutes.APPROVALS -> "Approvals Inbox"
         AppRoutes.CASH -> "Cash & Daily Close"
+        AppRoutes.EXPENSES -> "Expenses"
         AppRoutes.SETTINGS -> "Settings & Devices"
         AppRoutes.SYNC_QUEUE -> "Sync Queue"
         else -> currentRoute
@@ -379,6 +385,7 @@ internal fun MuhaasibRoot(
                         text = when (currentRoute) {
                             AppRoutes.APPROVALS -> stringResource(R.string.approvals_screen_title)
                             AppRoutes.CASH -> stringResource(R.string.cash_screen_title)
+                            AppRoutes.EXPENSES -> stringResource(R.string.expenses_screen_title)
                             AppRoutes.SETTINGS -> stringResource(R.string.module_account_title)
                             AppRoutes.SYNC_QUEUE -> stringResource(R.string.sync_queue_title)
                             else -> if (active != null) {
@@ -451,6 +458,7 @@ internal fun MuhaasibRoot(
                             currentRoute == AppRoutes.MORE ||
                                 currentRoute == AppRoutes.SETTINGS ||
                                 currentRoute == AppRoutes.CASH ||
+                                currentRoute == AppRoutes.EXPENSES ||
                                 currentRoute == AppRoutes.APPROVALS
                         else -> currentRoute == destination.route
                     }
@@ -716,6 +724,67 @@ internal fun MuhaasibRoot(
                         onDismissError = vm::dismissError,
                         onDismissActionError = vm::dismissActionError,
                     )
+                }
+                composable(AppRoutes.EXPENSES) {
+                    val vm = bindings.expensesViewModel?.invoke(sessionStoreOwner)
+                    val context = LocalContext.current
+                    if (vm != null) {
+                        val expensesState by vm.uiState.collectAsStateWithLifecycle()
+                        LaunchedEffect(vm) {
+                            vm.events.collect { event ->
+                                val msgRes = when (event) {
+                                    ExpenseEvent.EXPENSE_CREATED -> R.string.expenses_toast_created
+                                    ExpenseEvent.EXPENSE_CREATED_ATTACHMENT_FAILED -> R.string.expenses_toast_created_attachment_failed
+                                    ExpenseEvent.ATTACHMENT_UPLOADED -> R.string.expenses_toast_receipt_uploaded
+                                    ExpenseEvent.APPROVAL_REQUESTED -> R.string.expenses_toast_approval_requested
+                                    ExpenseEvent.CATEGORY_CREATED -> R.string.expenses_toast_category_created
+                                    ExpenseEvent.CATEGORY_UPDATED -> R.string.expenses_toast_category_updated
+                                    ExpenseEvent.CATEGORY_DEACTIVATED -> R.string.expenses_toast_category_deactivated
+                                    ExpenseEvent.CATEGORY_ACTIVATED -> R.string.expenses_toast_category_activated
+                                }
+                                snackbarHostState.showSnackbar(context.getString(msgRes))
+                            }
+                        }
+                        ExpensesScreen(
+                            state = expensesState,
+                            activeBranchName = shellState.activeBranch?.name,
+                            onSelectTab = vm::selectTab,
+                            onSelectStatusFilter = vm::selectStatusFilter,
+                            onSetBranchScoped = vm::setBranchScoped,
+                            onSetCategoryFilter = vm::setCategoryFilter,
+                            onApplyDateRange = vm::setDateRange,
+                            onRefresh = vm::refresh,
+                            onLoadMore = vm::loadMore,
+                            onOpenCreateDialog = vm::openCreateExpenseDialog,
+                            onOpenCreateFromApproval = vm::openCreateExpenseFromApproval,
+                            onDismissCreateDialog = vm::dismissCreateDialog,
+                            onDraftDescriptionChanged = vm::updateDraftDescription,
+                            onDraftAmountChanged = vm::updateDraftAmount,
+                            onDraftCategoryChanged = vm::updateDraftCategory,
+                            onDraftDateChanged = vm::updateDraftDate,
+                            onDraftPaymentModeChanged = vm::updateDraftPaymentMode,
+                            onDraftPaymentAccountChanged = vm::updateDraftPaymentAccount,
+                            onDraftNotesChanged = vm::updateDraftNotes,
+                            onDraftApprovalReasonChanged = vm::updateDraftApprovalReason,
+                            onDraftAttachmentSelected = vm::setDraftAttachment,
+                            onDraftAttachmentError = { err -> vm.reportAttachmentError(err) },
+                            onSubmitCreateExpense = vm::submitCreateExpense,
+                            onSubmitApprovalRequest = vm::submitApprovalRequestForDraft,
+                            onOpenExpenseDetail = vm::openExpenseDetail,
+                            onCloseExpenseDetail = vm::closeExpenseDetail,
+                            onUploadDetailAttachment = vm::uploadDetailAttachment,
+                            onRetryDetailAttachmentUpload = vm::retryDetailAttachmentUpload,
+                            onDismissDetailAttachmentError = vm::dismissDetailAttachmentError,
+                            onOpenCreateCategoryDialog = vm::openCreateCategoryDialog,
+                            onOpenEditCategoryDialog = vm::openEditCategoryDialog,
+                            onDismissCategoryDialog = vm::dismissCategoryDialog,
+                            onCategoryNameChanged = vm::updateCategoryNameInput,
+                            onSubmitCategoryDialog = vm::submitCategoryDialog,
+                            onToggleCategoryActive = vm::toggleCategoryActive,
+                            onDismissError = vm::dismissError,
+                            onDismissActionError = vm::dismissActionError,
+                        )
+                    }
                 }
                 composable(AppRoutes.SETTINGS) {
                     val vm = bindings.settingsViewModel(sessionStoreOwner)

@@ -7,6 +7,8 @@ import com.muhaasib.app.api.generated.apis.BranchesApi
 import com.muhaasib.app.api.generated.apis.CashApi
 import com.muhaasib.app.api.generated.apis.CustomersApi
 import com.muhaasib.app.api.generated.apis.DevicesApi
+import com.muhaasib.app.api.generated.apis.ExpenseCategoriesApi
+import com.muhaasib.app.api.generated.apis.ExpensesApi
 import com.muhaasib.app.api.generated.apis.InventoryApi
 import com.muhaasib.app.api.generated.apis.ManifestApi
 import com.muhaasib.app.api.generated.apis.OfflineSyncApi
@@ -217,6 +219,10 @@ class MuhaasibApiProvider @Inject constructor(
         retrofitFor(expectedGeneration = expectedGeneration).create(OfflineSyncApi::class.java)
     fun approvalsApi(expectedGeneration: Long? = null): ApprovalsApi =
         retrofitFor(expectedGeneration = expectedGeneration).create(ApprovalsApi::class.java)
+    fun expensesApi(expectedGeneration: Long? = null, branchId: String? = null): ExpensesApi =
+        retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(ExpensesApi::class.java)
+    fun expenseCategoriesApi(expectedGeneration: Long? = null): ExpenseCategoriesApi =
+        retrofitFor(expectedGeneration = expectedGeneration).create(ExpenseCategoriesApi::class.java)
     fun offlineSyncWriteApi(expectedGeneration: Long? = null): OfflineSyncWriteApi =
         retrofitFor(expectedGeneration = expectedGeneration).create(OfflineSyncWriteApi::class.java)
 }
