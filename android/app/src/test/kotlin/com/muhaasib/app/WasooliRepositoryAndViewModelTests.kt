@@ -588,6 +588,7 @@ class WasooliRepositoryAndViewModelTests {
         }
 
         vm.openSubmitDepositDialog()
+        withTimeout(5_000) { vm.uiState.first { it.submitDepositLedger != null } }
         vm.updateSubmitDepositDraft { it.copy(branchId = "godown-1", declaredAmountText = "500") }
         vm.submitDeposit()
         assertEquals("non_shop_location_not_allowed", vm.uiState.value.submitDepositDraft?.lastError?.code)
@@ -740,5 +741,185 @@ class WasooliRepositoryAndViewModelTests {
         composeRule.onNodeWithText("Sync failed").assertIsDisplayed()
         composeRule.onNodeWithText("Copy details").assertIsDisplayed()
         composeRule.onNodeWithText("Shortfall of ₹500.00 will stay in worker cash-in-hand.").assertIsDisplayed()
+    }
+
+    @Test
+    fun lockedDepositRetry_skipsAvailableCashCheck_andReusesIdempotencyKey() = runBlocking {
+        val attempts = AtomicInteger(0)
+        val keys = CopyOnWriteArrayList<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.method == "POST" && request.path == "/api/wasooli/deposits") {
+                    keys += request.getHeader("Idempotency-Key").orEmpty()
+                    return if (attempts.incrementAndGet() == 1) {
+                        jsonResponse("""{"code":"server_error","title":"Timeout"}""", 500)
+                    } else {
+                        jsonResponse(sampleDepositJson(), 201)
+                    }
+                }
+                return when {
+                    request.path?.startsWith("/api/wasooli/assignments") == true ->
+                        jsonResponse("""{"items":[],"totalCount":0,"page":1,"pageSize":50}""")
+                    request.path?.startsWith("/api/wasooli/collections") == true ->
+                        jsonResponse("""{"items":[],"totalCount":0,"page":1,"pageSize":50}""")
+                    request.path?.startsWith("/api/wasooli/deposits") == true ->
+                        jsonResponse("""{"items":[],"totalCount":0,"page":1,"pageSize":50}""")
+                    request.path?.startsWith("/api/wasooli/cash-ledger") == true -> {
+                        val avail = if (attempts.get() == 0) "1000.00" else "0.00"
+                        jsonResponse(sampleLedgerJson(cashInHand = "1000.00", pending = if (attempts.get() == 0) "0.00" else "1000.00", available = avail))
+                    }
+                    request.path?.startsWith("/api/wasooli/reports/workers") == true ->
+                        jsonResponse(sampleReportJson())
+                    request.path?.startsWith("/api/customers") == true ->
+                        jsonResponse("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                    else -> jsonResponse("{}", 404)
+                }
+            }
+        }
+
+        saveSession("worker-1", "Raju", isOwner = false, allBranches = false, branchIds = listOf("shop-a"), permissions = listOf(BackendPermissions.WASOOLI_COLLECT))
+        val vm = track(WasooliViewModel(authRepo, wasooliRepo, customerRepo))
+        withTimeout(5_000) { vm.uiState.first { it.canCollect && it.branches.size == 3 && it.cashLedger != null } }
+
+        vm.openSubmitDepositDialog()
+        withTimeout(5_000) { vm.uiState.first { it.submitDepositLedger != null } }
+        vm.updateSubmitDepositDraft { it.copy(branchId = "shop-a", declaredAmountText = "1000") }
+        vm.submitDeposit()
+        withTimeout(5_000) { vm.uiState.first { !it.isSubmitting && it.pendingSubmitDepositDraft != null } }
+        assertTrue(vm.uiState.value.submitDepositDraft!!.isLockedForRetry)
+
+        // Reopen after refresh where ledger now shows available = 0.00
+        vm.dismissSubmitDepositDialog()
+        vm.openSubmitDepositDialog()
+        withTimeout(5_000) { vm.uiState.first { it.submitDepositLedger?.availableToDeposit?.compareTo(BigDecimal.ZERO) == 0 } }
+
+        vm.submitDeposit()
+        withTimeout(5_000) { vm.uiState.first { !it.isSubmitting && it.pendingSubmitDepositDraft == null } }
+        assertEquals(2, keys.size)
+        assertEquals(keys[0], keys[1])
+    }
+
+    @Test
+    fun createAssignments_pinsOriginalHeaderBranchOnRetry_andExposesWorkersError() = runBlocking {
+        val branchHeaders = CopyOnWriteArrayList<String>()
+        val keys = CopyOnWriteArrayList<String>()
+        val attempts = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.method == "POST" && request.path == "/api/wasooli/assignments") {
+                    branchHeaders += request.getHeader("X-Branch-Id").orEmpty()
+                    keys += request.getHeader("Idempotency-Key").orEmpty()
+                    return if (attempts.incrementAndGet() == 1) {
+                        jsonResponse("""{"code":"server_error","title":"Lost response"}""", 500)
+                    } else {
+                        jsonResponse("[${sampleAssignmentJson()}]", 201)
+                    }
+                }
+                if (request.path?.startsWith("/api/wasooli/workers") == true) {
+                    return jsonResponse("""{"code":"workers_unavailable","title":"Failed to load workers"}""", 500)
+                }
+                return when {
+                    request.path?.startsWith("/api/wasooli/assignments") == true ->
+                        jsonResponse("""{"items":[],"totalCount":0,"page":1,"pageSize":50}""")
+                    request.path?.startsWith("/api/wasooli/collections") == true ->
+                        jsonResponse("""{"items":[],"totalCount":0,"page":1,"pageSize":50}""")
+                    request.path?.startsWith("/api/wasooli/deposits") == true ->
+                        jsonResponse("""{"items":[],"totalCount":0,"page":1,"pageSize":50}""")
+                    request.path?.startsWith("/api/wasooli/cash-ledger") == true ->
+                        jsonResponse(sampleLedgerJson())
+                    request.path?.startsWith("/api/wasooli/reports/workers") == true ->
+                        jsonResponse(sampleReportJson())
+                    request.path?.startsWith("/api/customers") == true ->
+                        jsonResponse("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                    else -> jsonResponse("{}", 404)
+                }
+            }
+        }
+
+        saveSession("owner-1", "Owner", isOwner = true, allBranches = true, branchIds = listOf("shop-a", "shop-b"), permissions = emptyList())
+        val vm = track(WasooliViewModel(authRepo, wasooliRepo, customerRepo))
+        withTimeout(5_000) { vm.uiState.first { it.isOwner && it.workersError != null } }
+        assertEquals("workers_unavailable", vm.uiState.value.workersError?.code)
+
+        vm.openCreateAssignmentDialog()
+        vm.updateCreateAssignmentDraft { it.copy(workerUserId = "worker-1", customerId = "cust-1", branchId = null) }
+        vm.submitCreateAssignment()
+        withTimeout(5_000) { vm.uiState.first { !it.isSubmitting && it.pendingCreateAssignmentDraft != null } }
+
+        // Simulate branch switch to shop-b before retry
+        sessionVault.updateActiveBranch("shop-b")
+        withTimeout(5_000) { vm.uiState.first { it.activeBranchId == "shop-b" } }
+
+        vm.submitCreateAssignment()
+        withTimeout(5_000) { vm.uiState.first { !it.isSubmitting && it.pendingCreateAssignmentDraft == null } }
+        assertEquals(listOf("shop-a", "shop-a"), branchHeaders)
+        assertEquals(keys[0], keys[1])
+    }
+
+    @Test
+    fun switchingWorkers_invalidatesStaleLedger_reloadsDepositLedger_andGuardsForeignAssignmentCollect() = runBlocking {
+        val ledgerRequests = CopyOnWriteArrayList<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path?.startsWith("/api/wasooli/cash-ledger") == true) {
+                    val workerId = request.requestUrl?.queryParameter("workerUserId") ?: "self"
+                    ledgerRequests += workerId
+                    return if (workerId == "worker-2") {
+                        jsonResponse("""{"code":"ledger_error","title":"Ledger unavailable"}""", 500)
+                    } else {
+                        jsonResponse(sampleLedgerJson(workerId = workerId))
+                    }
+                }
+                return when {
+                    request.path?.startsWith("/api/wasooli/workers") == true ->
+                        jsonResponse("""[{"id":"worker-1","displayName":"Raju","isActive":true},{"id":"worker-2","displayName":"Imran","isActive":true}]""")
+                    request.path?.startsWith("/api/wasooli/assignments") == true ->
+                        jsonResponse("""{"items":[${sampleAssignmentJson(workerId = "worker-2")}],"totalCount":1,"page":1,"pageSize":50}""")
+                    request.path?.startsWith("/api/wasooli/collections") == true ->
+                        jsonResponse("""{"items":[],"totalCount":0,"page":1,"pageSize":50}""")
+                    request.path?.startsWith("/api/wasooli/deposits") == true ->
+                        jsonResponse("""{"items":[],"totalCount":0,"page":1,"pageSize":50}""")
+                    request.path?.startsWith("/api/wasooli/reports/workers") == true ->
+                        jsonResponse(sampleReportJson())
+                    request.path?.startsWith("/api/customers") == true ->
+                        jsonResponse("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                    else -> jsonResponse("{}", 404)
+                }
+            }
+        }
+
+        saveSession("owner-1", "Owner", isOwner = true, allBranches = true, branchIds = listOf("shop-a"), permissions = emptyList())
+        val vm = track(WasooliViewModel(authRepo, wasooliRepo, customerRepo))
+        withTimeout(5_000) { vm.uiState.first { it.isOwner && it.workers.size == 2 && it.assignments.size == 1 } }
+
+        // Manager/Owner cannot open normal collection dialog for another worker's assignment
+        vm.openRecordCollectionDialog(vm.uiState.value.assignments.first())
+        assertNull(vm.uiState.value.recordCollectionDraft)
+
+        // Load worker-1 ledger, then switch to worker-2 (which fails): stale worker-1 ledger must be cleared
+        vm.setLedgerWorker("worker-1")
+        withTimeout(5_000) { vm.uiState.first { it.cashLedger?.workerUserId == "worker-1" } }
+        vm.setLedgerWorker("worker-2")
+        withTimeout(5_000) { vm.uiState.first { !it.isLoadingLedger && it.ledgerError != null } }
+        assertNull(vm.uiState.value.cashLedger)
+
+        // Changing worker inside SubmitDepositDialog reloads submitDepositLedger for that worker
+        vm.openSubmitDepositDialog()
+        vm.updateSubmitDepositDraft { it.copy(workerUserId = "worker-1") }
+        withTimeout(5_000) { vm.uiState.first { it.submitDepositLedger?.workerUserId == "worker-1" } }
+        vm.updateSubmitDepositDraft { it.copy(workerUserId = "worker-2") }
+        withTimeout(5_000) { vm.uiState.first { !it.isLoadingSubmitDepositLedger && it.submitDepositLedgerError != null } }
+        assertNull(vm.uiState.value.submitDepositLedger)
+    }
+
+    @Test
+    fun hindiDiscardAndCancelLabelsAreDistinct() {
+        val baseContext = ApplicationProvider.getApplicationContext<Context>()
+        val config = android.content.res.Configuration(baseContext.resources.configuration)
+        config.setLocale(java.util.Locale("hi"))
+        val hiContext = baseContext.createConfigurationContext(config)
+        val cancel = hiContext.getString(R.string.action_cancel)
+        val discard = hiContext.getString(R.string.wasooli_action_discard)
+        assertTrue("Expected Hindi Discard ($discard) != Cancel ($cancel)", discard != cancel)
     }
 }

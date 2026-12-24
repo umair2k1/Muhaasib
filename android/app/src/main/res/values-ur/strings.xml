@@ -897,4 +897,10 @@
     <string name="wasooli_toast_deposit_rejected">جمع مسترد ہو گیا۔</string>
     <string name="wasooli_loading">لوڈ ہو رہا ہے…</string>
     <string name="wasooli_action_discard">ترک کریں</string>
+    <string name="wasooli_payment_mode_cash">نقد</string>
+    <string name="wasooli_payment_mode_upi">UPI</string>
+    <string name="wasooli_payment_mode_debit_card">ڈیبٹ کارڈ</string>
+    <string name="wasooli_payment_mode_credit_card">کریڈٹ کارڈ</string>
+    <string name="wasooli_payment_mode_card">کارڈ</string>
+    <string name="wasooli_payment_mode_savings">بچت ریڈیمپشن</string>
 </resources>

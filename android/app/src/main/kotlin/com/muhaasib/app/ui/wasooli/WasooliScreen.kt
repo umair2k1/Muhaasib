@@ -107,6 +107,17 @@ private fun collectionSourceLabel(source: String?): String = when (source) {
 }
 
 @Composable
+private fun paymentModeLabel(mode: String?): String = when (mode?.lowercase()) {
+    "cash" -> stringResource(R.string.wasooli_payment_mode_cash)
+    "upi" -> stringResource(R.string.wasooli_payment_mode_upi)
+    "debitcard" -> stringResource(R.string.wasooli_payment_mode_debit_card)
+    "creditcard" -> stringResource(R.string.wasooli_payment_mode_credit_card)
+    "card" -> stringResource(R.string.wasooli_payment_mode_card)
+    "savingsredemption" -> stringResource(R.string.wasooli_payment_mode_savings)
+    else -> mode.orEmpty()
+}
+
+@Composable
 private fun WasooliBadge(text: String) {
     Card(
         colors = CardDefaults.cardColors(
@@ -241,6 +252,8 @@ fun WasooliScreen(
     onDismissLedgerError: () -> Unit,
     onDismissReportError: () -> Unit,
     onDismissActionError: () -> Unit,
+    onRetryWorkers: () -> Unit = {},
+    onDismissWorkersError: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     if (!state.canCollect) {
@@ -325,6 +338,17 @@ fun WasooliScreen(
             )
         }
 
+        if (state.canManage && state.workersError != null) {
+            ApiErrorBanner(
+                error = state.workersError,
+                onDismiss = onDismissWorkersError,
+                actionLabel = stringResource(R.string.action_retry),
+                onAction = onRetryWorkers,
+                screenContext = "Wasooli / Workers",
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+        }
+
         PrimaryScrollableTabRow(selectedTabIndex = state.activeTab.ordinal) {
             Tab(
                 selected = state.activeTab == WasooliTab.ASSIGNMENTS,
@@ -395,6 +419,7 @@ fun WasooliScreen(
     state.selectedAssignment?.let { assignment ->
         AssignmentDetailDialog(
             assignment = assignment,
+            currentUserId = state.currentUserId,
             isLoading = state.isAssignmentDetailLoading,
             error = state.assignmentDetailError,
             canManage = state.canManage,
@@ -426,6 +451,7 @@ fun WasooliScreen(
             state = state,
             onUpdate = onUpdateCreateAssignmentDraft,
             onSyncCustomers = onSyncCustomers,
+            onRetryWorkers = onRetryWorkers,
             onDismiss = onDismissCreateAssignment,
             onDiscardRetry = onDiscardCreateAssignmentRetry,
             onSubmit = onSubmitCreateAssignment,
@@ -475,6 +501,7 @@ fun WasooliScreen(
             state = state,
             onUpdate = onUpdateDirectOwnerCollectionDraft,
             onSyncCustomers = onSyncCustomers,
+            onRetryWorkers = onRetryWorkers,
             onDismiss = onDismissDirectOwnerCollection,
             onDiscardRetry = onDiscardDirectOwnerCollectionRetry,
             onSubmit = onSubmitDirectOwnerCollection,
@@ -674,17 +701,20 @@ private fun AssignmentsTabContent(
                         }
 
                         if (a.status == WasooliAssignmentStatuses.ACTIVE) {
+                            val isOwnAssignment = a.workerUserId == state.currentUserId
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Button(
-                                    onClick = { onOpenRecordCollection(a) },
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(stringResource(R.string.wasooli_action_collect))
+                                if (isOwnAssignment) {
+                                    Button(
+                                        onClick = { onOpenRecordCollection(a) },
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(stringResource(R.string.wasooli_action_collect))
+                                    }
                                 }
                                 if (state.canManage) {
                                     OutlinedButton(onClick = { onOpenEdit(a) }) {
@@ -827,7 +857,7 @@ private fun CollectionsTabContent(
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            WasooliBadge(c.paymentMode.orEmpty())
+                            WasooliBadge(paymentModeLabel(c.paymentMode))
                             WasooliBadge(collectionSourceLabel(c.source))
                             if (c.affectsWorkerCashInHand == true) {
                                 WasooliBadge(stringResource(R.string.wasooli_badge_worker_cash))
@@ -1107,7 +1137,10 @@ private fun CashAndReportTabContent(
                             screenContext = "Wasooli / Cash Ledger",
                         )
                     }
-                    val ledger = state.cashLedger
+                    val targetLedgerWorkerId = if (state.canManage) state.ledgerWorkerId ?: state.currentUserId else state.currentUserId
+                    val ledger = state.cashLedger?.takeIf {
+                        targetLedgerWorkerId == null || it.workerUserId == targetLedgerWorkerId
+                    }
                     if (state.isLoadingLedger && ledger == null) {
                         CircularProgressIndicator(modifier = Modifier.size(24.dp))
                     } else if (ledger != null) {
@@ -1213,7 +1246,10 @@ private fun CashAndReportTabContent(
         }
 
         // Ledger Entries
-        val entries = state.cashLedger?.propertyEntries.orEmpty()
+        val targetLedgerWorkerIdForEntries = if (state.canManage) state.ledgerWorkerId ?: state.currentUserId else state.currentUserId
+        val entries = state.cashLedger?.takeIf {
+            targetLedgerWorkerIdForEntries == null || it.workerUserId == targetLedgerWorkerIdForEntries
+        }?.propertyEntries.orEmpty()
         if (entries.isNotEmpty()) {
             item {
                 Text(
@@ -1270,6 +1306,7 @@ private fun SummaryMetric(label: String, value: String) {
 @Composable
 private fun AssignmentDetailDialog(
     assignment: WasooliAssignmentDto,
+    currentUserId: String?,
     isLoading: Boolean,
     error: com.muhaasib.app.core.network.ApiError?,
     canManage: Boolean,
@@ -1336,7 +1373,7 @@ private fun AssignmentDetailDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("${p.paymentDate.orEmpty()} • ${p.paymentMode.orEmpty()}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                                    Text("${p.paymentDate.orEmpty()} • ${paymentModeLabel(p.paymentMode)}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
                                     Text(
                                         listOfNotNull(p.branchName, formatWasooliTimestamp(p.createdAt)).joinToString(" • "),
                                         style = MaterialTheme.typography.labelSmall,
@@ -1351,7 +1388,7 @@ private fun AssignmentDetailDialog(
             }
         },
         confirmButton = {
-            if (assignment.status == WasooliAssignmentStatuses.ACTIVE) {
+            if (assignment.status == WasooliAssignmentStatuses.ACTIVE && assignment.workerUserId == currentUserId) {
                 Button(onClick = onRecordCollection) {
                     Text(stringResource(R.string.wasooli_action_collect))
                 }
@@ -1378,6 +1415,7 @@ private fun CreateAssignmentDialog(
     state: WasooliUiState,
     onUpdate: ((CreateAssignmentDraft) -> CreateAssignmentDraft) -> Unit,
     onSyncCustomers: () -> Unit,
+    onRetryWorkers: () -> Unit,
     onDismiss: () -> Unit,
     onDiscardRetry: () -> Unit,
     onSubmit: () -> Unit,
@@ -1392,6 +1430,14 @@ private fun CreateAssignmentDialog(
             ) {
                 if (draft.lastError != null) {
                     ApiErrorBanner(error = draft.lastError, screenContext = "Wasooli / Assign")
+                }
+                if (state.workersError != null) {
+                    ApiErrorBanner(
+                        error = state.workersError,
+                        actionLabel = stringResource(R.string.action_retry),
+                        onAction = onRetryWorkers,
+                        screenContext = "Wasooli / Workers",
+                    )
                 }
                 if (draft.isLockedForRetry) {
                     Text(
@@ -1637,11 +1683,12 @@ private fun RecordCollectionDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                val paymentModeLabels = WasooliPaymentModes.supported.associateWith { paymentModeLabel(it) }
                 PickerDropdownField(
                     label = stringResource(R.string.wasooli_field_payment_mode),
-                    selectedLabel = draft.paymentMode,
+                    selectedLabel = paymentModeLabels[draft.paymentMode] ?: draft.paymentMode,
                     items = WasooliPaymentModes.supported,
-                    itemLabel = { it },
+                    itemLabel = { paymentModeLabels[it] ?: it },
                     enabled = !draft.isLockedForRetry,
                     onSelect = { mode -> onUpdate { it.copy(paymentMode = mode) } },
                 )
@@ -1687,6 +1734,7 @@ private fun DirectOwnerCollectionDialog(
     state: WasooliUiState,
     onUpdate: ((DirectOwnerCollectionDraft) -> DirectOwnerCollectionDraft) -> Unit,
     onSyncCustomers: () -> Unit,
+    onRetryWorkers: () -> Unit,
     onDismiss: () -> Unit,
     onDiscardRetry: () -> Unit,
     onSubmit: () -> Unit,
@@ -1702,6 +1750,14 @@ private fun DirectOwnerCollectionDialog(
             ) {
                 if (draft.lastError != null) {
                     ApiErrorBanner(error = draft.lastError, screenContext = "Wasooli / Direct Owner Entry")
+                }
+                if (state.workersError != null) {
+                    ApiErrorBanner(
+                        error = state.workersError,
+                        actionLabel = stringResource(R.string.action_retry),
+                        onAction = onRetryWorkers,
+                        screenContext = "Wasooli / Workers",
+                    )
                 }
                 if (draft.isLockedForRetry) {
                     Text(
@@ -1756,11 +1812,12 @@ private fun DirectOwnerCollectionDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                val paymentModeLabels = WasooliPaymentModes.supported.associateWith { paymentModeLabel(it) }
                 PickerDropdownField(
                     label = stringResource(R.string.wasooli_field_payment_mode),
-                    selectedLabel = draft.paymentMode,
+                    selectedLabel = paymentModeLabels[draft.paymentMode] ?: draft.paymentMode,
                     items = WasooliPaymentModes.supported,
-                    itemLabel = { it },
+                    itemLabel = { paymentModeLabels[it] ?: it },
                     enabled = !draft.isLockedForRetry,
                     onSelect = { mode -> onUpdate { it.copy(paymentMode = mode) } },
                 )
@@ -1845,9 +1902,16 @@ private fun SubmitDepositDialog(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
-                state.cashLedger?.let { ledger ->
+                val matchingDepositLedger = state.submitDepositLedger?.takeIf {
+                    draft.workerUserId == null || it.workerUserId == draft.workerUserId
+                }
+                if (state.isLoadingSubmitDepositLedger && matchingDepositLedger == null) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                } else if (state.submitDepositLedgerError != null && matchingDepositLedger == null) {
+                    ApiErrorBanner(error = state.submitDepositLedgerError, screenContext = "Wasooli / Deposit Ledger")
+                } else if (matchingDepositLedger != null) {
                     Text(
-                        "${stringResource(R.string.wasooli_metric_available)}: ${Formatters.currency(ledger.availableToDeposit)}",
+                        "${stringResource(R.string.wasooli_metric_available)}: ${Formatters.currency(matchingDepositLedger.availableToDeposit)}",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                     )

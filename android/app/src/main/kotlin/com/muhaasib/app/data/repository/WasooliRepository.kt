@@ -137,12 +137,13 @@ class WasooliRepository @Inject constructor(
     suspend fun createAssignments(
         workerUserId: String,
         items: List<WasooliAssignmentItemInput>,
+        headerBranchId: String? = null,
         idempotencyKey: String? = UUID.randomUUID().toString(),
         expectedGeneration: Long? = null,
     ): AppResult<List<WasooliAssignmentDto>> = withContext(ioDispatcher) {
         val gen = expectedGeneration ?: apiProvider.sessionVault.currentGeneration()
         safeApiCall {
-            apiProvider.wasooliApi(expectedGeneration = gen).wasooliCreateAssignments(
+            apiProvider.wasooliApi(expectedGeneration = gen, branchId = headerBranchId).wasooliCreateAssignments(
                 createWasooliAssignmentsBody = CreateWasooliAssignmentsBody(
                     workerUserId = workerUserId,
                     items = items,

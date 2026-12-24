@@ -897,4 +897,10 @@
     <string name="wasooli_toast_deposit_rejected">Deposit reject hua.</string>
     <string name="wasooli_loading">Load ho raha hai…</string>
     <string name="wasooli_action_discard">Discard</string>
+    <string name="wasooli_payment_mode_cash">Cash (Naqad)</string>
+    <string name="wasooli_payment_mode_upi">UPI</string>
+    <string name="wasooli_payment_mode_debit_card">Debit Card</string>
+    <string name="wasooli_payment_mode_credit_card">Credit Card</string>
+    <string name="wasooli_payment_mode_card">Card</string>
+    <string name="wasooli_payment_mode_savings">Savings Redemption</string>
 </resources>

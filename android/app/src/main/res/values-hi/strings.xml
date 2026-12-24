@@ -896,5 +896,11 @@
     <string name="wasooli_toast_deposit_verified">जमा सत्यापित हुआ।</string>
     <string name="wasooli_toast_deposit_rejected">जमा अस्वीकृत हुआ।</string>
     <string name="wasooli_loading">लोड हो रहा है…</string>
-    <string name="wasooli_action_discard">रद्द करें</string>
+    <string name="wasooli_action_discard">पुनः प्रयास हटाएँ</string>
+    <string name="wasooli_payment_mode_cash">नकद</string>
+    <string name="wasooli_payment_mode_upi">UPI</string>
+    <string name="wasooli_payment_mode_debit_card">डेबिट कार्ड</string>
+    <string name="wasooli_payment_mode_credit_card">क्रेडिट कार्ड</string>
+    <string name="wasooli_payment_mode_card">कार्ड</string>
+    <string name="wasooli_payment_mode_savings">बचत रिडेम्प्शन</string>
 </resources>

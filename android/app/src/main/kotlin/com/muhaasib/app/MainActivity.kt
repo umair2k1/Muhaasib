@@ -1110,6 +1110,8 @@ internal fun MuhaasibRoot(
                             onDismissLedgerError = vm::dismissLedgerError,
                             onDismissReportError = vm::dismissReportError,
                             onDismissActionError = vm::dismissActionError,
+                            onRetryWorkers = vm::loadWorkers,
+                            onDismissWorkersError = vm::dismissWorkersError,
                         )
                     }
                 }

@@ -57,6 +57,7 @@ data class CreateAssignmentDraft(
     val workerUserId: String = "",
     val customerId: String = "",
     val branchId: String? = null,
+    val headerBranchId: String? = null,
     val targetAmountText: String = "",
     val dueDateText: String = "",
     val notes: String = "",
@@ -162,6 +163,8 @@ data class WasooliUiState(
     val branches: List<BranchEntity> = emptyList(),
     val customers: List<CustomerCacheEntity> = emptyList(),
     val workers: List<WasooliWorkerOptionDto> = emptyList(),
+    val isLoadingWorkers: Boolean = false,
+    val workersError: ApiError? = null,
     val selectedWorkerFilterId: String? = null,
     val ledgerWorkerId: String? = null,
     val isSyncingCustomers: Boolean = false,
@@ -200,6 +203,9 @@ data class WasooliUiState(
     val cashLedger: WorkerCashLedgerResultDto? = null,
     val isLoadingLedger: Boolean = false,
     val ledgerError: ApiError? = null,
+    val submitDepositLedger: WorkerCashLedgerResultDto? = null,
+    val isLoadingSubmitDepositLedger: Boolean = false,
+    val submitDepositLedgerError: ApiError? = null,
     val workerReport: WasooliWorkerReportDto? = null,
     val isLoadingReport: Boolean = false,
     val reportError: ApiError? = null,
@@ -272,6 +278,7 @@ class WasooliViewModel @Inject constructor(
     private var collectionsSeq = 0L
     private var depositsSeq = 0L
     private var ledgerSeq = 0L
+    private var submitDepositLedgerSeq = 0L
     private var reportSeq = 0L
     private var workersSeq = 0L
     private var detailSeq = 0L
@@ -370,10 +377,15 @@ class WasooliViewModel @Inject constructor(
         if (!state.canManage) return
         val normalized = workerUserId?.takeIf { it.isNotBlank() }
         if (state.selectedWorkerFilterId == normalized) return
+        val nextLedgerWorker = normalized ?: state.currentUserId
+        val ledgerWorkerChanged = nextLedgerWorker != state.ledgerWorkerId
+        if (ledgerWorkerChanged) ledgerSeq++
         _uiState.update {
             it.copy(
                 selectedWorkerFilterId = normalized,
-                ledgerWorkerId = normalized ?: it.currentUserId,
+                ledgerWorkerId = nextLedgerWorker,
+                cashLedger = if (ledgerWorkerChanged) null else it.cashLedger,
+                ledgerError = if (ledgerWorkerChanged) null else it.ledgerError,
             )
         }
         refreshAll()
@@ -383,7 +395,14 @@ class WasooliViewModel @Inject constructor(
         val state = _uiState.value
         if (!state.canManage) return
         if (state.ledgerWorkerId == workerUserId) return
-        _uiState.update { it.copy(ledgerWorkerId = workerUserId) }
+        ledgerSeq++
+        _uiState.update {
+            it.copy(
+                ledgerWorkerId = workerUserId,
+                cashLedger = null,
+                ledgerError = null,
+            )
+        }
         loadCashLedger()
     }
 
@@ -437,13 +456,17 @@ class WasooliViewModel @Inject constructor(
         if (!state.canManage) return
         val seq = ++workersSeq
         val gen = authRepository.sessionSnapshotWithGeneration().first
+        _uiState.update { it.copy(isLoadingWorkers = true, workersError = null) }
         viewModelScope.launch {
             when (val res = wasooliRepository.listWorkers(includeInactive = false, expectedGeneration = gen)) {
                 is AppResult.Success -> {
                     if (seq != workersSeq) return@launch
-                    _uiState.update { it.copy(workers = res.value) }
+                    _uiState.update { it.copy(workers = res.value, isLoadingWorkers = false, workersError = null) }
                 }
-                is AppResult.Failure -> Unit
+                is AppResult.Failure -> {
+                    if (seq != workersSeq) return@launch
+                    _uiState.update { it.copy(isLoadingWorkers = false, workersError = res.error) }
+                }
             }
         }
     }
@@ -683,7 +706,14 @@ class WasooliViewModel @Inject constructor(
         val seq = ++ledgerSeq
         val gen = authRepository.sessionSnapshotWithGeneration().first
         val targetWorkerId = if (state.canManage) state.ledgerWorkerId ?: state.currentUserId else null
-        _uiState.update { it.copy(isLoadingLedger = true, ledgerError = null) }
+        _uiState.update {
+            val staleLedger = it.cashLedger != null && targetWorkerId != null && it.cashLedger.workerUserId != targetWorkerId
+            it.copy(
+                cashLedger = if (staleLedger) null else it.cashLedger,
+                isLoadingLedger = true,
+                ledgerError = null,
+            )
+        }
         viewModelScope.launch {
             val res = wasooliRepository.getWorkerCashLedger(
                 workerUserId = targetWorkerId,
@@ -696,6 +726,43 @@ class WasooliViewModel @Inject constructor(
                 }
                 is AppResult.Failure -> _uiState.update {
                     it.copy(isLoadingLedger = false, ledgerError = res.error)
+                }
+            }
+        }
+    }
+
+    fun loadSubmitDepositLedger(workerUserId: String?) {
+        val state = _uiState.value
+        if (!state.canCollect) return
+        val seq = ++submitDepositLedgerSeq
+        val gen = authRepository.sessionSnapshotWithGeneration().first
+        val targetWorkerId = if (state.canManage) workerUserId ?: state.currentUserId else null
+        _uiState.update {
+            it.copy(
+                submitDepositLedger = null,
+                isLoadingSubmitDepositLedger = true,
+                submitDepositLedgerError = null,
+            )
+        }
+        viewModelScope.launch {
+            val res = wasooliRepository.getWorkerCashLedger(
+                workerUserId = targetWorkerId,
+                expectedGeneration = gen,
+            )
+            if (seq != submitDepositLedgerSeq) return@launch
+            when (res) {
+                is AppResult.Success -> _uiState.update {
+                    it.copy(
+                        submitDepositLedger = res.value,
+                        isLoadingSubmitDepositLedger = false,
+                        submitDepositLedgerError = null,
+                    )
+                }
+                is AppResult.Failure -> _uiState.update {
+                    it.copy(
+                        isLoadingSubmitDepositLedger = false,
+                        submitDepositLedgerError = res.error,
+                    )
                 }
             }
         }
@@ -741,6 +808,7 @@ class WasooliViewModel @Inject constructor(
                 createAssignmentDraft = CreateAssignmentDraft(
                     workerUserId = defaultWorker,
                     branchId = null,
+                    headerBranchId = state.activeBranchId,
                 ),
             )
         }
@@ -799,7 +867,8 @@ class WasooliViewModel @Inject constructor(
         }
 
         val idempotencyKey = draft.idempotencyKey ?: UUID.randomUUID().toString()
-        val lockedDraft = draft.copy(idempotencyKey = idempotencyKey)
+        val pinnedHeaderBranchId = draft.headerBranchId ?: state.activeBranchId
+        val lockedDraft = draft.copy(idempotencyKey = idempotencyKey, headerBranchId = pinnedHeaderBranchId)
         val gen = authRepository.sessionSnapshotWithGeneration().first
         _uiState.update { it.copy(isSubmitting = true, createAssignmentDraft = lockedDraft, actionError = null) }
 
@@ -815,6 +884,7 @@ class WasooliViewModel @Inject constructor(
                         notes = lockedDraft.notes.trim().ifEmpty { null },
                     ),
                 ),
+                headerBranchId = pinnedHeaderBranchId,
                 idempotencyKey = idempotencyKey,
                 expectedGeneration = gen,
             )
@@ -1061,6 +1131,9 @@ class WasooliViewModel @Inject constructor(
     fun openRecordCollectionDialog(assignment: WasooliAssignmentDto? = null) {
         val state = _uiState.value
         if (!state.canCollect) return
+        if (assignment != null && !assignment.workerUserId.isNullOrBlank() && assignment.workerUserId != state.currentUserId) {
+            return
+        }
         val existing = state.pendingRecordCollectionDraft
         if (existing != null) {
             _uiState.update { it.copy(recordCollectionDraft = existing) }
@@ -1314,6 +1387,7 @@ class WasooliViewModel @Inject constructor(
         val existing = state.pendingSubmitDepositDraft
         if (existing != null) {
             _uiState.update { it.copy(submitDepositDraft = existing) }
+            loadSubmitDepositLedger(existing.workerUserId)
             return
         }
         val defaultBranch = state.shopBranches.firstOrNull { it.id == state.activeBranchId }?.id
@@ -1327,25 +1401,56 @@ class WasooliViewModel @Inject constructor(
                 ),
             )
         }
-        if (state.cashLedger == null) {
-            loadCashLedger()
-        }
+        loadSubmitDepositLedger(defaultWorker)
     }
 
     fun updateSubmitDepositDraft(transform: (SubmitDepositDraft) -> SubmitDepositDraft) {
+        var workerToReload: String? = null
+        var shouldReload = false
         _uiState.update { cur ->
             val draft = cur.submitDepositDraft ?: return@update cur
             if (draft.isLockedForRetry) return@update cur
-            cur.copy(submitDepositDraft = transform(draft).copy(lastError = null))
+            val next = transform(draft).copy(lastError = null)
+            if (next.workerUserId != draft.workerUserId) {
+                workerToReload = next.workerUserId
+                shouldReload = true
+                cur.copy(
+                    submitDepositDraft = next,
+                    submitDepositLedger = null,
+                    submitDepositLedgerError = null,
+                )
+            } else {
+                cur.copy(submitDepositDraft = next)
+            }
+        }
+        if (shouldReload) {
+            loadSubmitDepositLedger(workerToReload)
         }
     }
 
     fun dismissSubmitDepositDialog() {
-        _uiState.update { it.copy(submitDepositDraft = null) }
+        submitDepositLedgerSeq++
+        _uiState.update {
+            it.copy(
+                submitDepositDraft = null,
+                submitDepositLedger = null,
+                isLoadingSubmitDepositLedger = false,
+                submitDepositLedgerError = null,
+            )
+        }
     }
 
     fun discardSubmitDepositRetry() {
-        _uiState.update { it.copy(submitDepositDraft = null, pendingSubmitDepositDraft = null) }
+        submitDepositLedgerSeq++
+        _uiState.update {
+            it.copy(
+                submitDepositDraft = null,
+                pendingSubmitDepositDraft = null,
+                submitDepositLedger = null,
+                isLoadingSubmitDepositLedger = false,
+                submitDepositLedgerError = null,
+            )
+        }
     }
 
     fun submitDeposit() {
@@ -1367,14 +1472,19 @@ class WasooliViewModel @Inject constructor(
             return
         }
         val targetWorkerId = if (state.canManage) draft.workerUserId else null
-        val ledger = state.cashLedger
-        if (ledger != null && (targetWorkerId == null || targetWorkerId == ledger.workerUserId)) {
-            val available = ledger.availableToDeposit ?: BigDecimal.ZERO
-            if (amount > available) {
-                _uiState.update {
-                    it.copy(submitDepositDraft = draft.copy(lastError = ApiError("insufficient_worker_cash_in_hand", "Declared deposit exceeds available cash-in-hand (${available.toPlainString()}).")))
+        // Skip local available-cash preflight on locked retries so the retained idempotency key
+        // reaches backend IdempotencyBehavior replay (which runs before the availability check).
+        if (!draft.isLockedForRetry) {
+            val ledger = state.submitDepositLedger
+            val expectedWorkerId = targetWorkerId ?: state.currentUserId
+            if (ledger != null && (expectedWorkerId == null || ledger.workerUserId == expectedWorkerId)) {
+                val available = ledger.availableToDeposit ?: BigDecimal.ZERO
+                if (amount > available) {
+                    _uiState.update {
+                        it.copy(submitDepositDraft = draft.copy(lastError = ApiError("insufficient_worker_cash_in_hand", "Declared deposit exceeds available cash-in-hand (${available.toPlainString()}).")))
+                    }
+                    return
                 }
-                return
             }
         }
         if (draft.notes.trim().length > WasooliLimits.MAX_NOTES_LENGTH) {
@@ -1656,6 +1766,7 @@ class WasooliViewModel @Inject constructor(
     fun dismissCollectionsError() = _uiState.update { it.copy(collectionsError = null) }
     fun dismissDepositsError() = _uiState.update { it.copy(depositsError = null) }
     fun dismissLedgerError() = _uiState.update { it.copy(ledgerError = null) }
+    fun dismissWorkersError() = _uiState.update { it.copy(workersError = null) }
     fun dismissReportError() = _uiState.update { it.copy(reportError = null) }
     fun dismissActionError() = _uiState.update { it.copy(actionError = null) }
 
