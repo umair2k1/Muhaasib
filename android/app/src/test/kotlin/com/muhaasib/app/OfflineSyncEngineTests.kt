@@ -239,7 +239,7 @@ class OfflineSyncEngineTests {
         assertEquals(1, movements.size)
         assertEquals(-2, movements.first().qtyDelta)
 
-        val invVm = InventoryViewModel(authRepo, catalogueRepo, outboxRepo, networkMonitor, barcodeRepo)
+        val invVm = InventoryViewModel(authRepo, catalogueRepo, outboxRepo, networkMonitor, barcodeRepo, com.muhaasib.app.data.repository.CategoriesRepository(apiProvider))
         try {
             val invState = withTimeout(5_000) {
                 invVm.uiState.first { it.provisionalDeltaByBranchProduct["branch-1" to "p1"] == -2 }

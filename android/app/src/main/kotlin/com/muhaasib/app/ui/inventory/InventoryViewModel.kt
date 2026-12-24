@@ -2,7 +2,10 @@ package com.muhaasib.app.ui.inventory
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.muhaasib.app.api.generated.models.CategoryAttributeInput
+import com.muhaasib.app.api.generated.models.CategoryDto
 import com.muhaasib.app.api.generated.models.ProductBarcodeDto
+import com.muhaasib.app.api.generated.models.ProductDto
 import com.muhaasib.app.api.generated.models.ProductVariantDto
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.AppResult
@@ -15,6 +18,9 @@ import com.muhaasib.app.data.offline.OutboxRepository
 import com.muhaasib.app.data.repository.AuthRepository
 import com.muhaasib.app.data.repository.BarcodeRepository
 import com.muhaasib.app.data.repository.CatalogueAndInventoryRepository
+import com.muhaasib.app.data.repository.CategoriesRepository
+import com.muhaasib.app.data.repository.CategoryAttributeDataTypes
+import com.muhaasib.app.data.repository.parseAllowedAttributeValues
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -40,6 +46,28 @@ data class BarcodeManagerState(
     val isLoading: Boolean = false,
 )
 
+data class CategoryManagementState(
+    val categories: List<CategoryDto> = emptyList(),
+    val isLoading: Boolean = false,
+    val searchQuery: String = "",
+    val showInactive: Boolean = true,
+    val error: ApiError? = null,
+    val actionSuccessSeq: Long = 0L,
+    val editingProductDetail: ProductDto? = null,
+    val isEditingProductLoading: Boolean = false,
+) {
+    val activeCategories: List<CategoryDto> get() = categories.filter { it.isActive != false }
+    val filteredCategories: List<CategoryDto>
+        get() {
+            val term = searchQuery.trim().lowercase()
+            return categories.filter { cat ->
+                (showInactive || cat.isActive != false) &&
+                    (term.isEmpty() || cat.name.orEmpty().lowercase().contains(term) ||
+                        cat.description.orEmpty().lowercase().contains(term))
+            }
+        }
+}
+
 data class InventoryUiState(
     val activeBranch: BranchEntity? = null,
     val branches: List<BranchEntity> = emptyList(),
@@ -59,6 +87,7 @@ data class InventoryUiState(
     val actionSuccessSeq: Long = 0L,
     val actionError: ApiError? = null,
     val barcodeManager: BarcodeManagerState? = null,
+    val categoryManagement: CategoryManagementState = CategoryManagementState(),
     val error: ApiError? = null,
 )
 
@@ -70,6 +99,7 @@ class InventoryViewModel @Inject constructor(
     private val outboxRepository: OutboxRepository,
     networkMonitor: NetworkMonitor,
     private val barcodeRepository: BarcodeRepository,
+    private val categoriesRepository: CategoriesRepository,
 ) : ViewModel() {
 
     private val searchQuery = MutableStateFlow("")
@@ -79,9 +109,12 @@ class InventoryViewModel @Inject constructor(
     private val actionSuccessSeq = MutableStateFlow(0L)
     private val actionError = MutableStateFlow<ApiError?>(null)
     private val barcodeManager = MutableStateFlow<BarcodeManagerState?>(null)
+    private val categoryManagement = MutableStateFlow(CategoryManagementState())
     private val error = MutableStateFlow<ApiError?>(null)
     private var managerGeneration = 0L
     private var variantLoadGeneration = 0L
+    private var categoriesRequestSeq = 0L
+    private var productDetailRequestSeq = 0L
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
@@ -145,6 +178,7 @@ class InventoryViewModel @Inject constructor(
         actionSuccessSeq,
         actionError,
         barcodeManager,
+        categoryManagement,
         error,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
@@ -171,7 +205,8 @@ class InventoryViewModel @Inject constructor(
         val successSeq = values[13] as Long
         val actErr = values[14] as ApiError?
         val bcMgr = values[15] as BarcodeManagerState?
-        val apiErr = values[16] as ApiError?
+        val catMgmt = values[16] as CategoryManagementState
+        val apiErr = values[17] as ApiError?
 
         val deltaByBranchProduct = provisional.groupBy { it.branchId to it.productId }
             .mapValues { (_, list) -> list.sumOf { it.qtyDelta } }
@@ -195,6 +230,7 @@ class InventoryViewModel @Inject constructor(
             actionSuccessSeq = successSeq,
             actionError = actErr,
             barcodeManager = bcMgr,
+            categoryManagement = catMgmt,
             error = apiErr,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InventoryUiState())
@@ -227,11 +263,266 @@ class InventoryViewModel @Inject constructor(
         error.value = null
         val productsRes = catalogueRepository.syncProducts()
         val invRes = catalogueRepository.syncBranchInventory(branchId)
+        refreshCategoriesInternal()
         isSyncing.value = false
         if (invRes is AppResult.Failure) {
             error.value = invRes.error
         } else if (productsRes is AppResult.Failure) {
             error.value = productsRes.error
+        }
+    }
+
+    fun onCategorySearchQueryChanged(query: String) {
+        categoryManagement.value = categoryManagement.value.copy(searchQuery = query)
+    }
+
+    fun onShowInactiveCategoriesChanged(showInactive: Boolean) {
+        categoryManagement.value = categoryManagement.value.copy(showInactive = showInactive)
+    }
+
+    fun dismissCategoriesError() {
+        categoryManagement.value = categoryManagement.value.copy(error = null)
+    }
+
+    fun refreshCategories() {
+        viewModelScope.launch { refreshCategoriesInternal() }
+    }
+
+    private suspend fun refreshCategoriesInternal() {
+        val reqSeq = ++categoriesRequestSeq
+        val (capturedGen, _) = authRepository.sessionSnapshotWithGeneration()
+        categoryManagement.value = categoryManagement.value.copy(isLoading = true, error = null)
+        val res = categoriesRepository.listCategories(isActive = null, expectedGeneration = capturedGen)
+        if (authRepository.sessionSnapshotWithGeneration().first != capturedGen || reqSeq != categoriesRequestSeq) {
+            return
+        }
+        when (res) {
+            is AppResult.Failure -> {
+                categoryManagement.value = categoryManagement.value.copy(isLoading = false, error = res.error)
+            }
+            is AppResult.Success -> {
+                categoryManagement.value = categoryManagement.value.copy(
+                    isLoading = false,
+                    categories = res.value,
+                    error = null,
+                )
+            }
+        }
+    }
+
+    fun loadProductDetailForEditor(productId: String?) {
+        val reqSeq = ++productDetailRequestSeq
+        if (productId == null) {
+            categoryManagement.value = categoryManagement.value.copy(
+                editingProductDetail = null,
+                isEditingProductLoading = false,
+            )
+            return
+        }
+        val (capturedGen, _) = authRepository.sessionSnapshotWithGeneration()
+        categoryManagement.value = categoryManagement.value.copy(
+            editingProductDetail = null,
+            isEditingProductLoading = true,
+        )
+        viewModelScope.launch {
+            val res = catalogueRepository.getProductById(productId)
+            if (authRepository.sessionSnapshotWithGeneration().first != capturedGen || reqSeq != productDetailRequestSeq) {
+                return@launch
+            }
+            categoryManagement.value = when (res) {
+                is AppResult.Success -> categoryManagement.value.copy(
+                    editingProductDetail = res.value,
+                    isEditingProductLoading = false,
+                )
+                is AppResult.Failure -> categoryManagement.value.copy(
+                    editingProductDetail = null,
+                    isEditingProductLoading = false,
+                )
+            }
+        }
+    }
+
+    fun clearProductDetailForEditor() {
+        productDetailRequestSeq++
+        categoryManagement.value = categoryManagement.value.copy(
+            editingProductDetail = null,
+            isEditingProductLoading = false,
+        )
+    }
+
+    fun saveCategory(
+        editingId: String?,
+        name: String,
+        description: String,
+        isActive: Boolean,
+        attributes: List<CategoryAttributeDraft>,
+    ) {
+        if (!uiState.value.canManageInventory) {
+            actionError.value = ApiError(
+                code = "forbidden",
+                message = "You do not have permission (inventory:manage) to manage categories.",
+            )
+            return
+        }
+        val trimmedName = name.trim()
+        if (trimmedName.isEmpty() || trimmedName.length > 100) {
+            actionError.value = ApiError(
+                code = "validation_error",
+                message = "Category name is required and must be 100 characters or fewer.",
+            )
+            return
+        }
+        val trimmedDesc = description.trim()
+        if (trimmedDesc.length > 500) {
+            actionError.value = ApiError(
+                code = "validation_error",
+                message = "Category description must be 500 characters or fewer.",
+            )
+            return
+        }
+
+        val mappedAttrs = mutableListOf<CategoryAttributeInput>()
+        val seenKeys = mutableSetOf<String>()
+        for ((idx, attr) in attributes.withIndex()) {
+            val attrName = attr.name.trim()
+            if (attrName.isEmpty() || attrName.length > 100) {
+                actionError.value = ApiError(
+                    code = "validation_error",
+                    message = "Attribute #${idx + 1} name is required (max 100 characters).",
+                )
+                return
+            }
+            val attrKey = attr.key.trim().lowercase().ifEmpty { null }
+            if (attrKey != null && (attrKey.length > 64 || !Regex("^[a-z0-9][a-z0-9_-]*$").matches(attrKey))) {
+                actionError.value = ApiError(
+                    code = "validation_error",
+                    message = "Attribute '$attrName' key must start with a letter/digit and contain only lowercase letters, digits, '_' or '-'.",
+                )
+                return
+            }
+            val effectiveKey = attrKey ?: attrName.lowercase().replace(Regex("[^a-z0-9_-]+"), "_").trim('_').ifEmpty { "attr" }
+            if (!seenKeys.add(effectiveKey)) {
+                actionError.value = ApiError(
+                    code = "validation_error",
+                    message = "Duplicate attribute key '$effectiveKey'.",
+                )
+                return
+            }
+            val attrType = attr.dataType.trim().lowercase()
+            if (attrType !in CategoryAttributeDataTypes.all) {
+                actionError.value = ApiError(
+                    code = "validation_error",
+                    message = "Attribute '$attrName' has an invalid data type '$attrType'.",
+                )
+                return
+            }
+            val attrUnit = attr.unit.trim().ifEmpty { null }
+            if (attrUnit != null && attrUnit.length > 30) {
+                actionError.value = ApiError(
+                    code = "validation_error",
+                    message = "Attribute '$attrName' unit must be 30 characters or fewer.",
+                )
+                return
+            }
+            val allowed = if (attrType == CategoryAttributeDataTypes.ENUM) {
+                val parsed = parseAllowedAttributeValues(attr.allowedValuesText)
+                if (parsed.isEmpty()) {
+                    actionError.value = ApiError(
+                        code = "validation_error",
+                        message = "Enum attribute '$attrName' must define at least one allowed value.",
+                    )
+                    return
+                }
+                parsed
+            } else {
+                null
+            }
+            mappedAttrs.add(
+                CategoryAttributeInput(
+                    key = attrKey,
+                    name = attrName,
+                    dataType = attrType,
+                    isRequired = attr.isRequired,
+                    unit = attrUnit,
+                    allowedValues = allowed,
+                    sortOrder = idx,
+                ),
+            )
+        }
+
+        val (capturedGen, _) = authRepository.sessionSnapshotWithGeneration()
+        viewModelScope.launch {
+            isSubmitting.value = true
+            actionError.value = null
+            val res = if (editingId == null) {
+                categoriesRepository.createCategory(
+                    name = trimmedName,
+                    description = trimmedDesc.ifEmpty { null },
+                    attributes = mappedAttrs,
+                    expectedGeneration = capturedGen,
+                )
+            } else {
+                categoriesRepository.updateCategory(
+                    id = editingId,
+                    name = trimmedName,
+                    description = trimmedDesc,
+                    isActive = isActive,
+                    attributes = mappedAttrs,
+                    expectedGeneration = capturedGen,
+                )
+            }
+            if (authRepository.sessionSnapshotWithGeneration().first != capturedGen) {
+                isSubmitting.value = false
+                return@launch
+            }
+            isSubmitting.value = false
+            when (res) {
+                is AppResult.Failure -> actionError.value = res.error
+                is AppResult.Success<*> -> {
+                    refreshCategoriesInternal()
+                    if (editingId != null) {
+                        catalogueRepository.syncProducts()
+                    }
+                    categoryManagement.value = categoryManagement.value.copy(
+                        actionSuccessSeq = categoryManagement.value.actionSuccessSeq + 1L,
+                    )
+                    _messages.tryEmit(if (editingId == null) "Category created." else "Category updated.")
+                }
+            }
+        }
+    }
+
+    fun toggleCategoryActive(category: CategoryDto) {
+        val id = category.id ?: return
+        if (!uiState.value.canManageInventory) {
+            actionError.value = ApiError(
+                code = "forbidden",
+                message = "You do not have permission (inventory:manage) to update categories.",
+            )
+            return
+        }
+        val targetActive = !(category.isActive ?: true)
+        val (capturedGen, _) = authRepository.sessionSnapshotWithGeneration()
+        viewModelScope.launch {
+            isSubmitting.value = true
+            actionError.value = null
+            val res = categoriesRepository.updateCategory(
+                id = id,
+                isActive = targetActive,
+                expectedGeneration = capturedGen,
+            )
+            if (authRepository.sessionSnapshotWithGeneration().first != capturedGen) {
+                isSubmitting.value = false
+                return@launch
+            }
+            isSubmitting.value = false
+            when (res) {
+                is AppResult.Failure -> actionError.value = res.error
+                is AppResult.Success -> {
+                    refreshCategoriesInternal()
+                    _messages.tryEmit(if (targetActive) "Category activated." else "Category deactivated.")
+                }
+            }
         }
     }
 
@@ -246,6 +537,8 @@ class InventoryViewModel @Inject constructor(
         sellPriceText: String,
         branchOverrideText: String,
         description: String?,
+        categoryId: String? = null,
+        attributeValues: Map<String, String>? = null,
     ) {
         if (!uiState.value.canManageInventory) {
             actionError.value = ApiError(
@@ -286,6 +579,11 @@ class InventoryViewModel @Inject constructor(
             return
         }
 
+        val cleanedAttrValues = attributeValues
+            ?.mapValues { it.value.trim() }
+            ?.filterValues { it.isNotEmpty() }
+            ?.takeIf { it.isNotEmpty() }
+
         val activeBranchId = uiState.value.activeBranch?.id
         viewModelScope.launch {
             isSubmitting.value = true
@@ -302,6 +600,8 @@ class InventoryViewModel @Inject constructor(
                     description = description,
                     branchIdForOverride = activeBranchId,
                     branchSellPriceOverride = branchOverride,
+                    categoryId = categoryId,
+                    attributeValues = cleanedAttrValues,
                 )
             } else {
                 catalogueRepository.updateProduct(
@@ -318,6 +618,8 @@ class InventoryViewModel @Inject constructor(
                     branchIdForOverride = activeBranchId,
                     branchSellPriceOverride = branchOverride,
                     applyBranchOverride = branchOverride != null,
+                    categoryId = categoryId,
+                    attributeValues = cleanedAttrValues ?: attributeValues?.let { emptyMap() },
                 )
             }
             isSubmitting.value = false

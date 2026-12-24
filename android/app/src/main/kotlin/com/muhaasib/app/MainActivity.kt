@@ -78,6 +78,9 @@ import com.muhaasib.app.ui.suppliers.SuppliersViewModel
 import com.muhaasib.app.ui.transfers.TransferEvent
 import com.muhaasib.app.ui.transfers.TransfersScreen
 import com.muhaasib.app.ui.transfers.TransfersViewModel
+import com.muhaasib.app.ui.warranties.WarrantiesScreen
+import com.muhaasib.app.ui.warranties.WarrantiesViewModel
+import com.muhaasib.app.ui.warranties.WarrantyEvent
 import com.muhaasib.app.ui.customers.CustomersScreen
 import com.muhaasib.app.ui.customers.CustomersViewModel
 import com.muhaasib.app.ui.inventory.InventoryScreen
@@ -154,6 +157,7 @@ internal data class RootScreenBindings(
     val expensesViewModel: (@Composable (ViewModelStoreOwner) -> ExpensesViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val suppliersViewModel: (@Composable (ViewModelStoreOwner) -> SuppliersViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val transfersViewModel: (@Composable (ViewModelStoreOwner) -> TransfersViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
+    val warrantiesViewModel: (@Composable (ViewModelStoreOwner) -> WarrantiesViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val approvalsViewModel: (@Composable (ViewModelStoreOwner) -> ApprovalsViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val syncQueueViewModel: (@Composable (ViewModelStoreOwner) -> SyncQueueViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
 )
@@ -329,6 +333,7 @@ internal fun MuhaasibRoot(
         currentRoute == AppRoutes.EXPENSES ||
         currentRoute == AppRoutes.SUPPLIERS_PURCHASES ||
         currentRoute == AppRoutes.TRANSFERS ||
+        currentRoute == AppRoutes.WARRANTIES ||
         currentRoute == AppRoutes.APPROVALS
     val activeScreenContext = when (currentRoute) {
         AppRoutes.POS -> "POS"
@@ -343,6 +348,7 @@ internal fun MuhaasibRoot(
         AppRoutes.EXPENSES -> "Expenses"
         AppRoutes.SUPPLIERS_PURCHASES -> "Suppliers & Purchases"
         AppRoutes.TRANSFERS -> "Stock Transfers"
+        AppRoutes.WARRANTIES -> "Warranties & Serials"
         AppRoutes.SETTINGS -> "Settings & Devices"
         AppRoutes.SYNC_QUEUE -> "Sync Queue"
         else -> currentRoute
@@ -401,6 +407,7 @@ internal fun MuhaasibRoot(
                             AppRoutes.EXPENSES -> stringResource(R.string.expenses_screen_title)
                             AppRoutes.SUPPLIERS_PURCHASES -> stringResource(R.string.suppliers_screen_title)
                             AppRoutes.TRANSFERS -> stringResource(R.string.transfers_screen_title)
+                            AppRoutes.WARRANTIES -> stringResource(R.string.warranties_screen_title)
                             AppRoutes.SETTINGS -> stringResource(R.string.module_account_title)
                             AppRoutes.SYNC_QUEUE -> stringResource(R.string.sync_queue_title)
                             else -> if (active != null) {
@@ -569,6 +576,8 @@ internal fun MuhaasibRoot(
                         onCategorySelected = vm::onCategorySelected,
                         onSync = vm::sync,
                         onSaveProduct = vm::saveProduct,
+                        onOpenProductEditor = { product -> vm.loadProductDetailForEditor(product?.id) },
+                        onCloseProductEditor = vm::clearProductDetailForEditor,
                         onRecordStockIn = vm::recordStockIn,
                         onDismissActionError = vm::dismissActionError,
                         onDismissError = vm::dismissError,
@@ -579,6 +588,12 @@ internal fun MuhaasibRoot(
                         onDeleteVariantBarcode = vm::deleteVariantBarcode,
                         onPrintBarcodeLabel = vm::printBarcodeLabel,
                         onCloseBarcodeManager = vm::closeBarcodeManager,
+                        onCategorySearchChanged = vm::onCategorySearchQueryChanged,
+                        onShowInactiveCategoriesChanged = vm::onShowInactiveCategoriesChanged,
+                        onRefreshCategories = vm::refreshCategories,
+                        onDismissCategoriesError = vm::dismissCategoriesError,
+                        onSaveCategory = vm::saveCategory,
+                        onToggleCategoryActive = vm::toggleCategoryActive,
                     )
                 }
                 composable(AppRoutes.LEDGER) {
@@ -946,6 +961,49 @@ internal fun MuhaasibRoot(
                             onDismissCloseDiscrepancyDialog = vm::dismissCloseDiscrepancyDialog,
                             onDiscardCloseDiscrepancyRetry = vm::discardCloseDiscrepancyRetryAttempt,
                             onSubmitCloseDiscrepancy = vm::submitCloseDiscrepancy,
+                            onDismissListError = vm::dismissListError,
+                            onDismissDetailError = vm::dismissDetailError,
+                            onDismissActionError = vm::dismissActionError,
+                        )
+                    }
+                }
+                composable(AppRoutes.WARRANTIES) {
+                    val vm = bindings.warrantiesViewModel?.invoke(sessionStoreOwner)
+                    val latestContext by rememberUpdatedState(LocalContext.current)
+                    if (vm != null) {
+                        val warrantiesState by vm.uiState.collectAsStateWithLifecycle()
+                        LaunchedEffect(vm) {
+                            vm.events.collect { event ->
+                                val msgRes = when (event) {
+                                    WarrantyEvent.SERIAL_ATTACHED -> R.string.warranties_toast_serial_attached
+                                    WarrantyEvent.SERIAL_ATTACHED_AND_ACTIVATED -> R.string.warranties_toast_serial_attached_activated
+                                    WarrantyEvent.WARRANTY_ACTIVATED -> R.string.warranties_toast_activated
+                                }
+                                snackbarHostState.showSnackbar(latestContext.getString(msgRes))
+                            }
+                        }
+                        WarrantiesScreen(
+                            state = warrantiesState,
+                            onSelectTab = vm::selectTab,
+                            onSetBranchScoped = vm::setBranchScoped,
+                            onSearchQueryChanged = vm::updateSearchQuery,
+                            onApplySearch = vm::applySearch,
+                            onSelectSerialStatus = vm::selectSerialStatus,
+                            onSelectWarrantyStatus = vm::selectWarrantyStatus,
+                            onRefresh = vm::refresh,
+                            onLoadMore = vm::loadMore,
+                            onOpenDetail = vm::openDetail,
+                            onCloseDetail = vm::closeDetail,
+                            onOpenAttachSerial = vm::openAttachSerialDialog,
+                            onUpdateAttachSerial = vm::updateAttachSerialDraft,
+                            onDismissAttachSerial = vm::dismissAttachSerialDialog,
+                            onDiscardAttachRetry = vm::discardAttachRetryAttempt,
+                            onSubmitAttachSerial = vm::submitAttachSerial,
+                            onOpenActivateWarranty = vm::openActivateWarrantyDialog,
+                            onUpdateActivateWarranty = vm::updateActivateWarrantyDraft,
+                            onDismissActivateWarranty = vm::dismissActivateWarrantyDialog,
+                            onDiscardActivateRetry = vm::discardActivateRetryAttempt,
+                            onSubmitActivateWarranty = vm::submitActivateWarranty,
                             onDismissListError = vm::dismissListError,
                             onDismissDetailError = vm::dismissDetailError,
                             onDismissActionError = vm::dismissActionError,

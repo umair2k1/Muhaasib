@@ -26,11 +26,13 @@ import androidx.compose.material.icons.filled.Inventory
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -46,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -57,9 +60,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.muhaasib.app.R
+import com.muhaasib.app.api.generated.models.CategoryDto
+import com.muhaasib.app.api.generated.models.ProductDto
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.data.local.BranchEntity
 import com.muhaasib.app.data.local.ProductCacheEntity
+import com.muhaasib.app.data.repository.CategoryAttributeDataTypes
 import com.muhaasib.app.ui.components.ApiErrorBanner
 import com.muhaasib.app.ui.components.BarcodeScannerDialog
 import com.muhaasib.app.ui.components.Formatters
@@ -72,6 +78,7 @@ import java.util.UUID
 private enum class InventoryViewTab {
     STOCK,
     CATALOGUE,
+    CATEGORIES,
 }
 
 @Composable
@@ -91,7 +98,11 @@ fun InventoryScreen(
         sellPriceText: String,
         branchOverrideText: String,
         description: String?,
-    ) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
+        categoryId: String?,
+        attributeValues: Map<String, String>?,
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _ -> },
+    onOpenProductEditor: (ProductCacheEntity?) -> Unit = {},
+    onCloseProductEditor: () -> Unit = {},
     onRecordStockIn: (
         branchId: String,
         productId: String,
@@ -111,6 +122,18 @@ fun InventoryScreen(
     onDeleteVariantBarcode: (String) -> Unit = {},
     onPrintBarcodeLabel: (String, String) -> Unit = { _, _ -> },
     onCloseBarcodeManager: () -> Unit = {},
+    onCategorySearchChanged: (String) -> Unit = {},
+    onShowInactiveCategoriesChanged: (Boolean) -> Unit = {},
+    onRefreshCategories: () -> Unit = {},
+    onDismissCategoriesError: () -> Unit = {},
+    onSaveCategory: (
+        editingId: String?,
+        name: String,
+        description: String,
+        isActive: Boolean,
+        attributes: List<CategoryAttributeDraft>,
+    ) -> Unit = { _, _, _, _, _ -> },
+    onToggleCategoryActive: (CategoryDto) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var selectedTab by remember { mutableStateOf(InventoryViewTab.STOCK) }
@@ -118,14 +141,23 @@ fun InventoryScreen(
     var editingProduct by remember { mutableStateOf<ProductCacheEntity?>(null) }
     var showStockInDialog by remember { mutableStateOf(false) }
     var preselectedStockInProduct by remember { mutableStateOf<ProductCacheEntity?>(null) }
+    var showCategoryDialog by remember { mutableStateOf(false) }
+    var editingCategory by remember { mutableStateOf<CategoryDto?>(null) }
     var stockInDialogOpenSeq by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(state.actionSuccessSeq) {
         if (state.actionSuccessSeq > 0L) {
             showProductDialog = false
             editingProduct = null
+            onCloseProductEditor()
             showStockInDialog = false
             preselectedStockInProduct = null
+        }
+    }
+    LaunchedEffect(state.categoryManagement.actionSuccessSeq) {
+        if (state.categoryManagement.actionSuccessSeq > 0L) {
+            showCategoryDialog = false
+            editingCategory = null
         }
     }
 
@@ -151,6 +183,7 @@ fun InventoryScreen(
                     Button(
                         onClick = {
                             editingProduct = null
+                            onOpenProductEditor(null)
                             onDismissActionError()
                             showProductDialog = true
                         },
@@ -195,27 +228,40 @@ fun InventoryScreen(
             ApiErrorBanner(error = state.error, onDismiss = onDismissError)
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = selectedTab == InventoryViewTab.STOCK,
-                onClick = { selectedTab = InventoryViewTab.STOCK },
-                label = { Text(stringResource(R.string.inventory_tab_stock, state.items.size)) },
-            )
-            FilterChip(
-                selected = selectedTab == InventoryViewTab.CATALOGUE,
-                onClick = { selectedTab = InventoryViewTab.CATALOGUE },
-                label = { Text(stringResource(R.string.inventory_tab_catalogue, state.products.size)) },
-            )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                FilterChip(
+                    selected = selectedTab == InventoryViewTab.STOCK,
+                    onClick = { selectedTab = InventoryViewTab.STOCK },
+                    label = { Text(stringResource(R.string.inventory_tab_stock, state.items.size)) },
+                )
+            }
+            item {
+                FilterChip(
+                    selected = selectedTab == InventoryViewTab.CATALOGUE,
+                    onClick = { selectedTab = InventoryViewTab.CATALOGUE },
+                    label = { Text(stringResource(R.string.inventory_tab_catalogue, state.products.size)) },
+                )
+            }
+            item {
+                FilterChip(
+                    selected = selectedTab == InventoryViewTab.CATEGORIES,
+                    onClick = { selectedTab = InventoryViewTab.CATEGORIES },
+                    label = { Text(stringResource(R.string.categories_tab_label, state.categoryManagement.categories.size)) },
+                )
+            }
         }
 
-        OutlinedTextField(
-            value = state.searchQuery,
-            onValueChange = onSearchQueryChanged,
-            placeholder = { Text(stringResource(R.string.inventory_search_hint)) },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        if (selectedTab != InventoryViewTab.CATEGORIES) {
+            OutlinedTextField(
+                value = state.searchQuery,
+                onValueChange = onSearchQueryChanged,
+                placeholder = { Text(stringResource(R.string.inventory_search_hint)) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
 
         if (selectedTab == InventoryViewTab.STOCK) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -298,6 +344,7 @@ fun InventoryScreen(
                                             IconButton(
                                                 onClick = {
                                                     editingProduct = matchingProduct
+                                                    onOpenProductEditor(matchingProduct)
                                                     onDismissActionError()
                                                     showProductDialog = true
                                                 },
@@ -311,7 +358,7 @@ fun InventoryScreen(
                         }
                     }
                 }
-            } else {
+            } else if (selectedTab == InventoryViewTab.CATALOGUE) {
                 if (state.products.isEmpty()) {
                     item {
                         Text(stringResource(R.string.inventory_no_products), style = MaterialTheme.typography.bodyMedium)
@@ -370,6 +417,7 @@ fun InventoryScreen(
                                         IconButton(
                                             onClick = {
                                                 editingProduct = product
+                                                onOpenProductEditor(product)
                                                 onDismissActionError()
                                                 showProductDialog = true
                                             },
@@ -382,13 +430,120 @@ fun InventoryScreen(
                         }
                     }
                 }
+            } else {
+                val catMgmt = state.categoryManagement
+                if (catMgmt.error != null) {
+                    item {
+                        ApiErrorBanner(
+                            error = catMgmt.error,
+                            onDismiss = onDismissCategoriesError,
+                            actionLabel = stringResource(R.string.action_retry),
+                            onAction = onRefreshCategories,
+                            screenContext = "Product Categories",
+                        )
+                    }
+                }
+                if (state.actionError != null && !showCategoryDialog && !showProductDialog && !showStockInDialog) {
+                    item {
+                        ApiErrorBanner(
+                            error = state.actionError,
+                            onDismiss = onDismissActionError,
+                            screenContext = "Product Categories",
+                        )
+                    }
+                }
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FilterChip(
+                            selected = catMgmt.showInactive,
+                            onClick = { onShowInactiveCategoriesChanged(!catMgmt.showInactive) },
+                            label = { Text(stringResource(R.string.categories_show_inactive)) },
+                        )
+                        Spacer(Modifier.weight(1f))
+                        IconButton(onClick = onRefreshCategories, enabled = !catMgmt.isLoading) {
+                            Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.action_retry))
+                        }
+                        if (state.canManageInventory) {
+                            Button(
+                                onClick = {
+                                    editingCategory = null
+                                    onDismissActionError()
+                                    showCategoryDialog = true
+                                },
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null)
+                                Spacer(Modifier.width(4.dp))
+                                Text(stringResource(R.string.categories_add_button))
+                            }
+                        }
+                    }
+                }
+                item {
+                    OutlinedTextField(
+                        value = catMgmt.searchQuery,
+                        onValueChange = onCategorySearchChanged,
+                        placeholder = { Text(stringResource(R.string.categories_search_hint)) },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                val filteredCats = catMgmt.filteredCategories
+                if (catMgmt.isLoading && filteredCats.isEmpty()) {
+                    item {
+                        Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                    }
+                } else if (filteredCats.isEmpty()) {
+                    item {
+                        Text(
+                            text = stringResource(R.string.categories_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                } else {
+                    items(filteredCats, key = { it.id ?: it.name.orEmpty() }) { cat ->
+                        ProductCategoryCard(
+                            category = cat,
+                            canManageInventory = state.canManageInventory,
+                            onEdit = {
+                                editingCategory = cat
+                                onDismissActionError()
+                                showCategoryDialog = true
+                            },
+                            onToggleActive = { onToggleCategoryActive(cat) },
+                        )
+                    }
+                }
             }
         }
+    }
+
+    if (showCategoryDialog) {
+        CategoryEditorDialog(
+            editingCategory = editingCategory,
+            isSubmitting = state.isSubmitting,
+            error = state.actionError,
+            onDismissError = onDismissActionError,
+            onDismiss = {
+                showCategoryDialog = false
+                editingCategory = null
+            },
+            onSave = onSaveCategory,
+        )
     }
 
     if (showProductDialog) {
         ProductEditorDialog(
             editingProduct = editingProduct,
+            editingProductDetail = state.categoryManagement.editingProductDetail,
+            isLoadingDetail = state.categoryManagement.isEditingProductLoading,
+            availableCategories = state.categoryManagement.activeCategories,
             activeBranchName = state.activeBranch?.name,
             isSubmitting = state.isSubmitting,
             error = state.actionError,
@@ -396,8 +551,9 @@ fun InventoryScreen(
             onDismiss = {
                 showProductDialog = false
                 editingProduct = null
+                onCloseProductEditor()
             },
-            onSave = { name, category, hsn, gst, taxable, purchase, sell, overridePrice, desc ->
+            onSave = { name, category, hsn, gst, taxable, purchase, sell, overridePrice, desc, catId, attrVals ->
                 onSaveProduct(
                     editingProduct?.id,
                     name,
@@ -409,6 +565,8 @@ fun InventoryScreen(
                     sell,
                     overridePrice,
                     desc,
+                    catId,
+                    attrVals,
                 )
             },
         )
@@ -605,6 +763,9 @@ private fun VariantBarcodesDialog(
 @Composable
 private fun ProductEditorDialog(
     editingProduct: ProductCacheEntity?,
+    editingProductDetail: ProductDto?,
+    isLoadingDetail: Boolean,
+    availableCategories: List<CategoryDto>,
     activeBranchName: String?,
     isSubmitting: Boolean,
     error: ApiError?,
@@ -620,10 +781,34 @@ private fun ProductEditorDialog(
         sellPriceText: String,
         branchOverrideText: String,
         description: String?,
+        categoryId: String?,
+        attributeValues: Map<String, String>?,
     ) -> Unit,
 ) {
     var name by remember(editingProduct) { mutableStateOf(editingProduct?.name.orEmpty()) }
     var category by remember(editingProduct) { mutableStateOf(editingProduct?.category.orEmpty()) }
+    var selectedCategoryId by remember(editingProduct) {
+        mutableStateOf(
+            availableCategories.firstOrNull {
+                it.name.equals(editingProduct?.category, ignoreCase = true)
+            }?.id,
+        )
+    }
+    var categoryMenuExpanded by remember { mutableStateOf(false) }
+    val attributeValues = remember(editingProduct) { mutableStateMapOf<String, String>() }
+    var detailApplied by remember(editingProduct) { mutableStateOf(false) }
+
+    LaunchedEffect(editingProductDetail) {
+        if (!detailApplied && editingProductDetail != null && editingProductDetail.id == editingProduct?.id) {
+            detailApplied = true
+            editingProductDetail.categoryId?.let { selectedCategoryId = it }
+            editingProductDetail.attributeValues?.forEach { (k, v) ->
+                attributeValues[k] = v
+            }
+        }
+    }
+
+    val selectedCategoryDto = availableCategories.firstOrNull { it.id == selectedCategoryId }
     var hsnCode by remember(editingProduct) { mutableStateOf(editingProduct?.hsnCode.orEmpty()) }
     var isTaxable by remember(editingProduct) { mutableStateOf(editingProduct?.isTaxable ?: true) }
     var gstRate by remember(editingProduct) { mutableStateOf(editingProduct?.gstRate?.toPlainString() ?: "18") }
@@ -653,6 +838,9 @@ private fun ProductEditorDialog(
                 if (error != null) {
                     ApiErrorBanner(error = error, onDismiss = onDismissError)
                 }
+                if (isLoadingDetail) {
+                    CircularProgressIndicator()
+                }
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -660,13 +848,112 @@ private fun ProductEditorDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
-                    value = category,
-                    onValueChange = { category = it },
-                    label = { Text(stringResource(R.string.inventory_field_category)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = category,
+                        onValueChange = {
+                            category = it
+                            selectedCategoryId = availableCategories.firstOrNull { cat ->
+                                cat.name.equals(it.trim(), ignoreCase = true)
+                            }?.id
+                        },
+                        label = { Text(stringResource(R.string.inventory_field_category)) },
+                        trailingIcon = if (availableCategories.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { categoryMenuExpanded = true }) {
+                                    Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                                }
+                            }
+                        } else null,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    DropdownMenu(
+                        expanded = categoryMenuExpanded,
+                        onDismissRequest = { categoryMenuExpanded = false },
+                    ) {
+                        availableCategories.forEach { cat ->
+                            DropdownMenuItem(
+                                text = { Text(cat.name.orEmpty()) },
+                                onClick = {
+                                    categoryMenuExpanded = false
+                                    category = cat.name.orEmpty()
+                                    selectedCategoryId = cat.id
+                                },
+                            )
+                        }
+                    }
+                }
+                val categoryAttrs = selectedCategoryDto?.attributes.orEmpty()
+                if (categoryAttrs.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.categories_attributes_header),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    categoryAttrs.forEach { attr ->
+                        val attrKey = attr.key.orEmpty()
+                        val reqMark = if (attr.isRequired == true) " *" else ""
+                        val unitMark = attr.unit?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+                        val labelText = "${attr.name.orEmpty()}$unitMark$reqMark"
+                        val currentVal = attributeValues[attrKey].orEmpty()
+                        if (attr.dataType == CategoryAttributeDataTypes.ENUM && !attr.allowedValues.isNullOrEmpty()) {
+                            var enumExpanded by remember(attrKey) { mutableStateOf(false) }
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                OutlinedTextField(
+                                    value = currentVal,
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    label = { Text(labelText) },
+                                    trailingIcon = {
+                                        IconButton(onClick = { enumExpanded = true }) {
+                                            Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                                        }
+                                    },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                DropdownMenu(
+                                    expanded = enumExpanded,
+                                    onDismissRequest = { enumExpanded = false },
+                                ) {
+                                    if (attr.isRequired != true) {
+                                        DropdownMenuItem(
+                                            text = { Text("—") },
+                                            onClick = {
+                                                enumExpanded = false
+                                                attributeValues.remove(attrKey)
+                                            },
+                                        )
+                                    }
+                                    attr.allowedValues.forEach { option ->
+                                        DropdownMenuItem(
+                                            text = { Text(option) },
+                                            onClick = {
+                                                enumExpanded = false
+                                                attributeValues[attrKey] = option
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            OutlinedTextField(
+                                value = currentVal,
+                                onValueChange = { attributeValues[attrKey] = it },
+                                label = { Text(labelText) },
+                                placeholder = if (attr.dataType == CategoryAttributeDataTypes.DATE) {
+                                    { Text("YYYY-MM-DD") }
+                                } else null,
+                                keyboardOptions = if (attr.dataType == CategoryAttributeDataTypes.NUMBER) {
+                                    KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                                } else KeyboardOptions.Default,
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = hsnCode,
                     onValueChange = { hsnCode = it },
@@ -739,6 +1026,12 @@ private fun ProductEditorDialog(
                         sellPrice,
                         branchOverride,
                         description.ifBlank { null },
+                        selectedCategoryId,
+                        if (selectedCategoryDto != null) {
+                            selectedCategoryDto.attributes.orEmpty()
+                                .mapNotNull { it.key }
+                                .associateWith { key -> attributeValues[key].orEmpty() }
+                        } else null,
                     )
                 },
                 enabled = !isSubmitting,

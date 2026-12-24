@@ -11,8 +11,8 @@ python3 tools/check_android_parity.py
 ## Snapshot Summary
 
 * **Total backend controllers:** 37 (289 HTTP endpoints across `api/*`)
-* **User-facing controllers wired on Android:** 17 / 33 (`51.5%`) — 17 generated, 0 hand-written user-facing wrappers, 16 missing
-* **Unwired user-facing endpoints:** 121
+* **User-facing controllers wired on Android:** 19 / 33 (`57.6%`) — 19 generated, 0 hand-written user-facing wrappers, 14 missing
+* **Unwired user-facing endpoints:** 112
 * **System / internal controllers:** 4 (`Manifest`, `OfflineSync`, `Platform`, `Realtime`) — no standalone screen required
 * **OpenAPI contract:** `frontend/src/app/core/api/openapi.json` → Kotlin Retrofit client (`com.muhaasib.app.api.generated.apis.*`)
 
@@ -39,12 +39,12 @@ python3 tools/check_android_parity.py
 | `CashController` | `api/cash` | daily-shop | wave-a | `generated` (`CashScreen` — wired in `#83`) |
 | `ExpensesController` | `api/expenses` | daily-shop | wave-a | `generated` (`ExpensesScreen` — wired in `#85`) |
 | `ExpenseCategoriesController` | `api/expense-categories` | owner-setup | wave-a | `generated` (`ExpensesScreen` — wired in `#85`) |
-| `CategoriesController` | `api/categories` | owner-setup | wave-b | `missing` |
+| `CategoriesController` | `api/categories` | owner-setup | wave-b | `generated` (`InventoryScreen` Categories tab — wired in `#88`) |
 | `PurchasesController` | `api/purchases` | daily-shop | wave-b | `generated` (`SuppliersAndPurchasesScreen` — full endpoints wired in `#86`) |
 | `SuppliersController` | `api/suppliers` | daily-shop | wave-b | `generated` (`SuppliersAndPurchasesScreen` — wired in `#86`) |
 | `SupplierReturnsController` | `api/supplier-returns` | daily-shop | wave-b | `generated` (`SuppliersAndPurchasesScreen` — wired in `#86`) |
 | `TransfersController` | `api/inventory/transfers` | daily-shop | wave-b | `generated` (`TransfersScreen` — wired in `#87`) |
-| `WarrantiesController` | `api/warranties` | daily-shop | wave-b | `missing` |
+| `WarrantiesController` | `api/warranties` | daily-shop | wave-b | `generated` (`WarrantiesScreen` — wired in `#88`) |
 | `WasooliController` | `api/wasooli` | daily-shop | wave-c | `missing` |
 | `SavingsController` | `api/savings` | daily-shop | wave-c | `missing` |
 | `EmployeeAdvancesController` | `api/employee-advances` | daily-shop | wave-c | `missing` |
