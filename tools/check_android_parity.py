@@ -93,7 +93,8 @@ def scan() -> dict:
         gen_import = f"com.muhaasib.app.api.generated.apis.{name}Api"
         has_generated = gen_import in api_provider
         has_route_ref = bool(base_route) and (f'"{base_route}' in android_code or f"{base_route}/" in android_code)
-        has_wrapper = (not has_generated) and (f"{name}Api" in api_provider or has_route_ref)
+        has_api_token = bool(re.search(rf"\b{re.escape(name)}Api\b", api_provider))
+        has_wrapper = (not has_generated) and (has_api_token or has_route_ref)
 
         if has_generated:
             android_status = "generated"
