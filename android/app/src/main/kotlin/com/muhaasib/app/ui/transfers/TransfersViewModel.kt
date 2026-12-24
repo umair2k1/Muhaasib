@@ -62,6 +62,7 @@ data class CreateTransferDraft(
     val dispatchImmediately: Boolean = true,
     val idempotencyKey: String? = null,
     val isLockedForRetry: Boolean = false,
+    val lastError: ApiError? = null,
 ) {
     val parsedQty: Int? get() = qtyText.trim().toIntOrNull()?.takeIf { it > 0 }
     val parsedImeis: List<String> get() = parseTransferImeis(imeiText)
@@ -82,6 +83,7 @@ data class ReceiveTransferDraft(
     val imeiOutcomes: Map<String, ImeiOutcome> = emptyMap(),
     val idempotencyKey: String? = null,
     val isLockedForRetry: Boolean = false,
+    val lastError: ApiError? = null,
 ) {
     val parsedReceivedQty: Int get() = receivedQtyText.trim().toIntOrNull() ?: -1
     val parsedDamagedQty: Int get() = damagedQtyText.trim().toIntOrNull() ?: -1
@@ -113,6 +115,7 @@ data class CloseDiscrepancyDraft(
     val reason: String = "",
     val idempotencyKey: String? = null,
     val isLockedForRetry: Boolean = false,
+    val lastError: ApiError? = null,
 )
 
 data class TransfersUiState(
@@ -129,6 +132,7 @@ data class TransfersUiState(
     val totalCount: Int = 0,
     val page: Int = 1,
     val pageSize: Int = 50,
+    val hasLoadedCurrentQuery: Boolean = false,
     val isLoading: Boolean = false,
     val isLoadingMore: Boolean = false,
     val isSubmitting: Boolean = false,
@@ -140,12 +144,22 @@ data class TransfersUiState(
     val createDraft: CreateTransferDraft? = null,
     val receiveDraft: ReceiveTransferDraft? = null,
     val closeDiscrepancyDraft: CloseDiscrepancyDraft? = null,
+    val pendingCreateDraft: CreateTransferDraft? = null,
+    val pendingReceiveDrafts: Map<String, ReceiveTransferDraft> = emptyMap(),
+    val pendingCloseDiscrepancyDrafts: Map<String, CloseDiscrepancyDraft> = emptyMap(),
     val products: List<ProductCacheEntity> = emptyList(),
     val branchInventory: List<InventoryCacheEntity> = emptyList(),
     val barcodeMessage: String? = null,
     val pendingDispatchKeyByTransferId: Map<String, String> = emptyMap(),
 ) {
-    val hasMore: Boolean get() = transfers.size < totalCount
+    val hasMore: Boolean get() = hasLoadedCurrentQuery && transfers.size < totalCount
+    val hasPendingCreateRetry: Boolean get() = pendingCreateDraft?.isLockedForRetry == true
+
+    fun hasPendingReceiveRetry(transferId: String?): Boolean =
+        transferId != null && pendingReceiveDrafts[transferId]?.isLockedForRetry == true
+
+    fun hasPendingCloseRetry(transferId: String?): Boolean =
+        transferId != null && pendingCloseDiscrepancyDrafts[transferId]?.isLockedForRetry == true
 
     val availableDestinations: List<BranchEntity>
         get() {
@@ -180,6 +194,8 @@ class TransfersViewModel @Inject constructor(
 
     private var listLoadSeq = 0L
     private var detailLoadSeq = 0L
+    private var createDraftSessionSeq = 0L
+    private var createProductSelectionSeq = 0L
     private var lastObservedBranchId: String? = null
 
     init {
@@ -203,6 +219,7 @@ class TransfersViewModel @Inject constructor(
                 lastObservedBranchId = activeBranch?.id
 
                 _uiState.update { current ->
+                    val resetForBranch = branchChanged && current.branchScoped
                     current.copy(
                         canManageInventory = canManage,
                         isOwner = session?.isOwner == true,
@@ -210,10 +227,14 @@ class TransfersViewModel @Inject constructor(
                         activeBranch = activeBranch,
                         branches = branches,
                         branchScoped = if (!canViewAll) true else current.branchScoped,
+                        transfers = if (resetForBranch) emptyList() else current.transfers,
+                        totalCount = if (resetForBranch) 0 else current.totalCount,
+                        page = if (resetForBranch) 1 else current.page,
+                        hasLoadedCurrentQuery = if (resetForBranch) false else current.hasLoadedCurrentQuery,
                     )
                 }
 
-                if (canManage && (branchChanged || _uiState.value.transfers.isEmpty())) {
+                if (canManage && (branchChanged || !_uiState.value.hasLoadedCurrentQuery)) {
                     refresh()
                 }
             }
@@ -246,20 +267,47 @@ class TransfersViewModel @Inject constructor(
     fun selectStatusFilter(status: String?) {
         val normalized = status?.takeIf { it.isNotBlank() }
         if (_uiState.value.statusFilter == normalized) return
-        _uiState.update { it.copy(statusFilter = normalized) }
+        _uiState.update {
+            it.copy(
+                statusFilter = normalized,
+                transfers = emptyList(),
+                totalCount = 0,
+                page = 1,
+                hasLoadedCurrentQuery = false,
+                listError = null,
+            )
+        }
         loadTransfers(page = 1, append = false)
     }
 
     fun selectDirectionFilter(direction: String) {
         if (_uiState.value.directionFilter == direction) return
-        _uiState.update { it.copy(directionFilter = direction) }
+        _uiState.update {
+            it.copy(
+                directionFilter = direction,
+                transfers = emptyList(),
+                totalCount = 0,
+                page = 1,
+                hasLoadedCurrentQuery = false,
+                listError = null,
+            )
+        }
         loadTransfers(page = 1, append = false)
     }
 
     fun setBranchScoped(scoped: Boolean) {
         if (!_uiState.value.allBranchesAccess) return
         if (_uiState.value.branchScoped == scoped) return
-        _uiState.update { it.copy(branchScoped = scoped) }
+        _uiState.update {
+            it.copy(
+                branchScoped = scoped,
+                transfers = emptyList(),
+                totalCount = 0,
+                page = 1,
+                hasLoadedCurrentQuery = false,
+                listError = null,
+            )
+        }
         loadTransfers(page = 1, append = false)
     }
 
@@ -269,14 +317,24 @@ class TransfersViewModel @Inject constructor(
 
     fun loadMore() {
         val state = _uiState.value
-        if (state.isLoading || state.isLoadingMore || !state.hasMore) return
+        if (state.isLoading || state.isLoadingMore || !state.hasLoadedCurrentQuery || !state.hasMore) return
         loadTransfers(page = state.page + 1, append = true)
     }
 
     fun loadTransfers(page: Int = 1, append: Boolean = false) {
         val state = _uiState.value
+        if (append && !state.hasLoadedCurrentQuery) return
         if (!state.canManageInventory) {
-            _uiState.update { it.copy(isLoading = false, isLoadingMore = false, transfers = emptyList(), totalCount = 0) }
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    isLoadingMore = false,
+                    transfers = emptyList(),
+                    totalCount = 0,
+                    page = 1,
+                    hasLoadedCurrentQuery = false,
+                )
+            }
             return
         }
 
@@ -287,7 +345,16 @@ class TransfersViewModel @Inject constructor(
             else -> null
         }
         if (state.directionFilter != TransferDirections.ALL && requestBranchId.isNullOrBlank()) {
-            _uiState.update { it.copy(transfers = emptyList(), totalCount = 0, isLoading = false, isLoadingMore = false) }
+            _uiState.update {
+                it.copy(
+                    transfers = emptyList(),
+                    totalCount = 0,
+                    page = 1,
+                    hasLoadedCurrentQuery = false,
+                    isLoading = false,
+                    isLoadingMore = false,
+                )
+            }
             return
         }
 
@@ -335,6 +402,7 @@ class TransfersViewModel @Inject constructor(
                             transfers = merged,
                             totalCount = res.value.totalCount ?: merged.size,
                             page = res.value.page ?: page,
+                            hasLoadedCurrentQuery = true,
                         )
                     }
                 }
@@ -375,21 +443,49 @@ class TransfersViewModel @Inject constructor(
     }
 
     fun closeDetail() {
+        val state = _uiState.value
+        if (state.isSubmitting) return
         detailLoadSeq++
-        _uiState.update {
-            it.copy(
+        _uiState.update { current ->
+            val savedReceives = current.receiveDraft
+                ?.takeIf { it.isLockedForRetry }
+                ?.let { current.pendingReceiveDrafts + (it.transferId to it) }
+                ?: current.pendingReceiveDrafts
+            val savedCloses = current.closeDiscrepancyDraft
+                ?.takeIf { it.isLockedForRetry }
+                ?.let { current.pendingCloseDiscrepancyDrafts + (it.transferId to it) }
+                ?: current.pendingCloseDiscrepancyDrafts
+            current.copy(
                 selectedTransfer = null,
                 isLoadingDetail = false,
                 detailError = null,
                 receiveDraft = null,
                 closeDiscrepancyDraft = null,
+                pendingReceiveDrafts = savedReceives,
+                pendingCloseDiscrepancyDrafts = savedCloses,
             )
         }
     }
 
     fun openCreateDialog() {
-        val active = _uiState.value.activeBranch ?: return
-        val defaultDest = _uiState.value.availableDestinations.firstOrNull()?.id
+        val state = _uiState.value
+        val preserved = state.pendingCreateDraft
+        if (preserved != null && preserved.isLockedForRetry) {
+            createDraftSessionSeq++
+            createProductSelectionSeq++
+            _uiState.update {
+                it.copy(
+                    actionError = preserved.lastError,
+                    barcodeMessage = null,
+                    createDraft = preserved,
+                )
+            }
+            return
+        }
+        val active = state.activeBranch ?: return
+        val defaultDest = state.availableDestinations.firstOrNull()?.id
+        createDraftSessionSeq++
+        createProductSelectionSeq++
         _uiState.update {
             it.copy(
                 actionError = null,
@@ -405,20 +501,43 @@ class TransfersViewModel @Inject constructor(
     fun updateCreateDraft(transform: (CreateTransferDraft) -> CreateTransferDraft) {
         _uiState.update { state ->
             val current = state.createDraft ?: return@update state
-            if (current.isLockedForRetry) return@update state
-            state.copy(createDraft = transform(current), actionError = null, barcodeMessage = null)
+            if (state.isSubmitting || current.isLockedForRetry) return@update state
+            val next = transform(current)
+            if (next.productId != current.productId || next.productSearch != current.productSearch) {
+                createProductSelectionSeq++
+            }
+            state.copy(createDraft = next, actionError = null, barcodeMessage = null)
         }
     }
 
     fun dismissCreateDialog() {
-        _uiState.update { it.copy(createDraft = null, actionError = null, barcodeMessage = null) }
+        if (_uiState.value.isSubmitting) return
+        createDraftSessionSeq++
+        createProductSelectionSeq++
+        _uiState.update { state ->
+            val current = state.createDraft
+            val preserved = if (current != null && current.isLockedForRetry) {
+                current.copy(lastError = state.actionError ?: current.lastError)
+            } else {
+                state.pendingCreateDraft
+            }
+            state.copy(
+                createDraft = null,
+                pendingCreateDraft = preserved,
+                actionError = null,
+                barcodeMessage = null,
+            )
+        }
     }
 
     fun discardCreateRetryAttempt() {
+        if (_uiState.value.isSubmitting) return
+        createProductSelectionSeq++
         _uiState.update { state ->
             val current = state.createDraft ?: return@update state
             state.copy(
-                createDraft = current.copy(idempotencyKey = null, isLockedForRetry = false),
+                createDraft = current.copy(idempotencyKey = null, isLockedForRetry = false, lastError = null),
+                pendingCreateDraft = null,
                 actionError = null,
             )
         }
@@ -429,13 +548,25 @@ class TransfersViewModel @Inject constructor(
         if (code.isEmpty()) return
         val state = _uiState.value
         val draft = state.createDraft ?: return
-        if (draft.isLockedForRetry) return
+        if (state.isSubmitting || draft.isLockedForRetry) return
         val branchId = draft.sourceBranchId
         val (capturedGen, _) = authRepository.sessionSnapshotWithGeneration()
+        val capturedDraftSeq = createDraftSessionSeq
+        val capturedSelectionSeq = ++createProductSelectionSeq
 
         viewModelScope.launch {
             val res = barcodeRepository.resolveBarcode(code, branchId, state.isOnline)
-            if (authRepository.sessionSnapshotWithGeneration().first != capturedGen) return@launch
+            val currentState = _uiState.value
+            val currentDraft = currentState.createDraft
+            if (authRepository.sessionSnapshotWithGeneration().first != capturedGen ||
+                createDraftSessionSeq != capturedDraftSeq ||
+                createProductSelectionSeq != capturedSelectionSeq ||
+                currentDraft == null ||
+                currentState.isSubmitting ||
+                currentDraft.isLockedForRetry
+            ) {
+                return@launch
+            }
             when (res) {
                 is AppResult.Failure -> _uiState.update { it.copy(actionError = res.error) }
                 is AppResult.Success -> {
@@ -449,6 +580,7 @@ class TransfersViewModel @Inject constructor(
                             .ifBlank { match.sku ?: match.productId }
                         _uiState.update { s ->
                             val cur = s.createDraft ?: return@update s
+                            if (s.isSubmitting || cur.isLockedForRetry) return@update s
                             s.copy(
                                 barcodeMessage = null,
                                 actionError = null,
@@ -471,7 +603,7 @@ class TransfersViewModel @Inject constructor(
         if (code.isEmpty()) return
         _uiState.update { state ->
             val current = state.createDraft ?: return@update state
-            if (current.isLockedForRetry) return@update state
+            if (state.isSubmitting || current.isLockedForRetry) return@update state
             val existing = parseTransferImeis(current.imeiText)
             if (existing.any { it.equals(code, ignoreCase = true) }) {
                 return@update state.copy(barcodeMessage = "added:$code")
@@ -528,12 +660,15 @@ class TransfersViewModel @Inject constructor(
         }
 
         val idemKey = draft.idempotencyKey ?: UUID.randomUUID().toString()
+        val frozenDraft = draft.copy(idempotencyKey = idemKey, isLockedForRetry = true, lastError = null)
         val (capturedGen, _) = authRepository.sessionSnapshotWithGeneration()
+        createProductSelectionSeq++
         _uiState.update {
             it.copy(
                 isSubmitting = true,
                 actionError = null,
-                createDraft = draft.copy(idempotencyKey = idemKey),
+                createDraft = frozenDraft,
+                pendingCreateDraft = frozenDraft,
             )
         }
 
@@ -555,21 +690,31 @@ class TransfersViewModel @Inject constructor(
             }
             when (res) {
                 is AppResult.Failure -> {
-                    val lockForRetry = !res.error.isDefinitivePreCommitRejection()
+                    val retainForRetry = !res.error.isDefinitivePreCommitRejection()
+                    val updatedDraft = frozenDraft.copy(
+                        idempotencyKey = if (retainForRetry) idemKey else null,
+                        isLockedForRetry = retainForRetry,
+                        lastError = if (retainForRetry) res.error else null,
+                    )
                     _uiState.update { s ->
                         s.copy(
                             isSubmitting = false,
                             actionError = res.error,
-                            createDraft = s.createDraft?.copy(
-                                idempotencyKey = if (lockForRetry) idemKey else null,
-                                isLockedForRetry = lockForRetry,
-                            ),
+                            createDraft = if (s.createDraft != null) updatedDraft else null,
+                            pendingCreateDraft = if (retainForRetry) updatedDraft else null,
                         )
                     }
                 }
                 is AppResult.Success -> {
+                    createDraftSessionSeq++
                     _uiState.update {
-                        it.copy(isSubmitting = false, createDraft = null, actionError = null, barcodeMessage = null)
+                        it.copy(
+                            isSubmitting = false,
+                            createDraft = null,
+                            pendingCreateDraft = null,
+                            actionError = null,
+                            barcodeMessage = null,
+                        )
                     }
                     _events.tryEmit(
                         if (draft.dispatchImmediately) TransferEvent.CREATED_DISPATCHED else TransferEvent.CREATED_DRAFT,
@@ -655,18 +800,31 @@ class TransfersViewModel @Inject constructor(
         val state = _uiState.value
         val detail = state.selectedTransfer ?: return
         val transferId = detail.id ?: return
+        val preserved = state.pendingReceiveDrafts[transferId]
+        if (preserved != null && preserved.isLockedForRetry) {
+            _uiState.update {
+                it.copy(
+                    actionError = preserved.lastError,
+                    barcodeMessage = null,
+                    receiveDraft = preserved,
+                )
+            }
+            return
+        }
+
         val destBranchId = detail.toBranchId ?: return
         val remaining = detail.remainingInTransitQty ?: 0
         if (remaining <= 0) return
 
-        val inTransitImeis = detail.imeis.orEmpty()
-            .filter { it.status == "InTransit" && !it.imei.isNullOrBlank() }
+        // Use transfer-scoped receivable eligibility rather than live IMEI InTransit status
+        val receivableImeis = detail.imeis.orEmpty()
+            .filter { it.isReceivableOnTransfer == true && !it.imei.isNullOrBlank() }
             .map { it.imei!! }
-        val isSerialized = inTransitImeis.isNotEmpty()
+        val isSerialized = receivableImeis.isNotEmpty()
         val initialOutcomes = if (isSerialized && prefillFull) {
-            inTransitImeis.associateWith { ImeiOutcome.RECEIVED }
+            receivableImeis.associateWith { ImeiOutcome.RECEIVED }
         } else {
-            inTransitImeis.associateWith { ImeiOutcome.UNASSIGNED }
+            receivableImeis.associateWith { ImeiOutcome.UNASSIGNED }
         }
 
         _uiState.update {
@@ -678,7 +836,7 @@ class TransfersViewModel @Inject constructor(
                     destinationBranchId = destBranchId,
                     remainingInTransitQty = remaining,
                     isSerialized = isSerialized,
-                    inTransitImeis = inTransitImeis,
+                    inTransitImeis = receivableImeis,
                     receivedQtyText = if (prefillFull) remaining.toString() else "0",
                     imeiOutcomes = initialOutcomes,
                 ),
@@ -689,7 +847,7 @@ class TransfersViewModel @Inject constructor(
     fun updateReceiveDraft(transform: (ReceiveTransferDraft) -> ReceiveTransferDraft) {
         _uiState.update { state ->
             val current = state.receiveDraft ?: return@update state
-            if (current.isLockedForRetry) return@update state
+            if (state.isSubmitting || current.isLockedForRetry) return@update state
             state.copy(receiveDraft = transform(current), actionError = null, barcodeMessage = null)
         }
     }
@@ -697,7 +855,7 @@ class TransfersViewModel @Inject constructor(
     fun setReceiveImeiOutcome(imei: String, outcome: ImeiOutcome) {
         _uiState.update { state ->
             val current = state.receiveDraft ?: return@update state
-            if (current.isLockedForRetry) return@update state
+            if (state.isSubmitting || current.isLockedForRetry) return@update state
             val nextOutcomes = current.imeiOutcomes.toMutableMap().apply {
                 this[imei] = outcome
             }
@@ -720,8 +878,9 @@ class TransfersViewModel @Inject constructor(
     fun scanImeiForReceive(rawCode: String) {
         val code = rawCode.trim()
         if (code.isEmpty()) return
-        val draft = _uiState.value.receiveDraft ?: return
-        if (draft.isLockedForRetry) return
+        val state = _uiState.value
+        val draft = state.receiveDraft ?: return
+        if (state.isSubmitting || draft.isLockedForRetry) return
         val matched = draft.inTransitImeis.firstOrNull { it.equals(code, ignoreCase = true) }
         if (matched == null) {
             _uiState.update { it.copy(barcodeMessage = "imei_not_on_transfer:$code") }
@@ -734,7 +893,7 @@ class TransfersViewModel @Inject constructor(
     fun prefillReceiveFull() {
         _uiState.update { state ->
             val current = state.receiveDraft ?: return@update state
-            if (current.isLockedForRetry) return@update state
+            if (state.isSubmitting || current.isLockedForRetry) return@update state
             val outcomes = if (current.isSerialized) {
                 current.inTransitImeis.associateWith { ImeiOutcome.RECEIVED }
             } else {
@@ -754,14 +913,30 @@ class TransfersViewModel @Inject constructor(
     }
 
     fun dismissReceiveDialog() {
-        _uiState.update { it.copy(receiveDraft = null, actionError = null, barcodeMessage = null) }
+        if (_uiState.value.isSubmitting) return
+        _uiState.update { state ->
+            val current = state.receiveDraft
+            val nextPending = if (current != null && current.isLockedForRetry) {
+                state.pendingReceiveDrafts + (current.transferId to current.copy(lastError = state.actionError ?: current.lastError))
+            } else {
+                state.pendingReceiveDrafts
+            }
+            state.copy(
+                receiveDraft = null,
+                pendingReceiveDrafts = nextPending,
+                actionError = null,
+                barcodeMessage = null,
+            )
+        }
     }
 
     fun discardReceiveRetryAttempt() {
+        if (_uiState.value.isSubmitting) return
         _uiState.update { state ->
             val current = state.receiveDraft ?: return@update state
             state.copy(
-                receiveDraft = current.copy(idempotencyKey = null, isLockedForRetry = false),
+                receiveDraft = current.copy(idempotencyKey = null, isLockedForRetry = false, lastError = null),
+                pendingReceiveDrafts = state.pendingReceiveDrafts - current.transferId,
                 actionError = null,
             )
         }
@@ -881,12 +1056,14 @@ class TransfersViewModel @Inject constructor(
         )
 
         val idemKey = draft.idempotencyKey ?: UUID.randomUUID().toString()
+        val frozenDraft = draft.copy(idempotencyKey = idemKey, isLockedForRetry = true, lastError = null)
         val (capturedGen, _) = authRepository.sessionSnapshotWithGeneration()
         _uiState.update {
             it.copy(
                 isSubmitting = true,
                 actionError = null,
-                receiveDraft = draft.copy(idempotencyKey = idemKey),
+                receiveDraft = frozenDraft,
+                pendingReceiveDrafts = it.pendingReceiveDrafts + (draft.transferId to frozenDraft),
             )
         }
 
@@ -904,21 +1081,34 @@ class TransfersViewModel @Inject constructor(
             }
             when (res) {
                 is AppResult.Failure -> {
-                    val lockForRetry = !res.error.isDefinitivePreCommitRejection()
+                    val retainForRetry = !res.error.isDefinitivePreCommitRejection()
+                    val updatedDraft = frozenDraft.copy(
+                        idempotencyKey = if (retainForRetry) idemKey else null,
+                        isLockedForRetry = retainForRetry,
+                        lastError = if (retainForRetry) res.error else null,
+                    )
                     _uiState.update { s ->
                         s.copy(
                             isSubmitting = false,
                             actionError = res.error,
-                            receiveDraft = s.receiveDraft?.copy(
-                                idempotencyKey = if (lockForRetry) idemKey else null,
-                                isLockedForRetry = lockForRetry,
-                            ),
+                            receiveDraft = if (s.receiveDraft?.transferId == draft.transferId) updatedDraft else s.receiveDraft,
+                            pendingReceiveDrafts = if (retainForRetry) {
+                                s.pendingReceiveDrafts + (draft.transferId to updatedDraft)
+                            } else {
+                                s.pendingReceiveDrafts - draft.transferId
+                            },
                         )
                     }
                 }
                 is AppResult.Success -> {
                     _uiState.update {
-                        it.copy(isSubmitting = false, receiveDraft = null, actionError = null, barcodeMessage = null)
+                        it.copy(
+                            isSubmitting = false,
+                            receiveDraft = null,
+                            pendingReceiveDrafts = it.pendingReceiveDrafts - draft.transferId,
+                            actionError = null,
+                            barcodeMessage = null,
+                        )
                     }
                     _events.tryEmit(TransferEvent.RECEIVED)
                     refresh()
@@ -932,6 +1122,17 @@ class TransfersViewModel @Inject constructor(
         val state = _uiState.value
         val detail = state.selectedTransfer ?: return
         val transferId = detail.id ?: return
+        val preserved = state.pendingCloseDiscrepancyDrafts[transferId]
+        if (preserved != null && preserved.isLockedForRetry) {
+            _uiState.update {
+                it.copy(
+                    actionError = preserved.lastError,
+                    closeDiscrepancyDraft = preserved,
+                )
+            }
+            return
+        }
+
         val branchId = state.activeBranch?.id ?: return
         val remaining = detail.remainingInTransitQty ?: 0
         if (remaining <= 0) return
@@ -951,20 +1152,37 @@ class TransfersViewModel @Inject constructor(
     fun updateCloseDiscrepancyReason(reason: String) {
         _uiState.update { state ->
             val current = state.closeDiscrepancyDraft ?: return@update state
-            if (current.isLockedForRetry) return@update state
+            if (state.isSubmitting || current.isLockedForRetry) return@update state
             state.copy(closeDiscrepancyDraft = current.copy(reason = reason), actionError = null)
         }
     }
 
     fun dismissCloseDiscrepancyDialog() {
-        _uiState.update { it.copy(closeDiscrepancyDraft = null, actionError = null) }
+        if (_uiState.value.isSubmitting) return
+        _uiState.update { state ->
+            val current = state.closeDiscrepancyDraft
+            val nextPending = if (current != null && current.isLockedForRetry) {
+                state.pendingCloseDiscrepancyDrafts + (
+                    current.transferId to current.copy(lastError = state.actionError ?: current.lastError)
+                    )
+            } else {
+                state.pendingCloseDiscrepancyDrafts
+            }
+            state.copy(
+                closeDiscrepancyDraft = null,
+                pendingCloseDiscrepancyDrafts = nextPending,
+                actionError = null,
+            )
+        }
     }
 
     fun discardCloseDiscrepancyRetryAttempt() {
+        if (_uiState.value.isSubmitting) return
         _uiState.update { state ->
             val current = state.closeDiscrepancyDraft ?: return@update state
             state.copy(
-                closeDiscrepancyDraft = current.copy(idempotencyKey = null, isLockedForRetry = false),
+                closeDiscrepancyDraft = current.copy(idempotencyKey = null, isLockedForRetry = false, lastError = null),
+                pendingCloseDiscrepancyDrafts = state.pendingCloseDiscrepancyDrafts - current.transferId,
                 actionError = null,
             )
         }
@@ -987,12 +1205,14 @@ class TransfersViewModel @Inject constructor(
         }
 
         val idemKey = draft.idempotencyKey ?: UUID.randomUUID().toString()
+        val frozenDraft = draft.copy(idempotencyKey = idemKey, isLockedForRetry = true, lastError = null)
         val (capturedGen, _) = authRepository.sessionSnapshotWithGeneration()
         _uiState.update {
             it.copy(
                 isSubmitting = true,
                 actionError = null,
-                closeDiscrepancyDraft = draft.copy(idempotencyKey = idemKey),
+                closeDiscrepancyDraft = frozenDraft,
+                pendingCloseDiscrepancyDrafts = it.pendingCloseDiscrepancyDrafts + (draft.transferId to frozenDraft),
             )
         }
 
@@ -1010,21 +1230,37 @@ class TransfersViewModel @Inject constructor(
             }
             when (res) {
                 is AppResult.Failure -> {
-                    val lockForRetry = !res.error.isDefinitivePreCommitRejection()
+                    val retainForRetry = !res.error.isDefinitivePreCommitRejection()
+                    val updatedDraft = frozenDraft.copy(
+                        idempotencyKey = if (retainForRetry) idemKey else null,
+                        isLockedForRetry = retainForRetry,
+                        lastError = if (retainForRetry) res.error else null,
+                    )
                     _uiState.update { s ->
                         s.copy(
                             isSubmitting = false,
                             actionError = res.error,
-                            closeDiscrepancyDraft = s.closeDiscrepancyDraft?.copy(
-                                idempotencyKey = if (lockForRetry) idemKey else null,
-                                isLockedForRetry = lockForRetry,
-                            ),
+                            closeDiscrepancyDraft = if (s.closeDiscrepancyDraft?.transferId == draft.transferId) {
+                                updatedDraft
+                            } else {
+                                s.closeDiscrepancyDraft
+                            },
+                            pendingCloseDiscrepancyDrafts = if (retainForRetry) {
+                                s.pendingCloseDiscrepancyDrafts + (draft.transferId to updatedDraft)
+                            } else {
+                                s.pendingCloseDiscrepancyDrafts - draft.transferId
+                            },
                         )
                     }
                 }
                 is AppResult.Success -> {
                     _uiState.update {
-                        it.copy(isSubmitting = false, closeDiscrepancyDraft = null, actionError = null)
+                        it.copy(
+                            isSubmitting = false,
+                            closeDiscrepancyDraft = null,
+                            pendingCloseDiscrepancyDrafts = it.pendingCloseDiscrepancyDrafts - draft.transferId,
+                            actionError = null,
+                        )
                     }
                     _events.tryEmit(TransferEvent.DISCREPANCY_CLOSED)
                     refresh()

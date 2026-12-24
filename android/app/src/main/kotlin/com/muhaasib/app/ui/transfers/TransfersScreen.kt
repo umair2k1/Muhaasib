@@ -66,6 +66,7 @@ import com.muhaasib.app.ui.components.BarcodeScannerDialog
 import com.muhaasib.app.ui.components.Formatters
 import com.muhaasib.app.ui.components.HardwareScannerBroadcastEffect
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private enum class TransferScannerMode {
@@ -78,7 +79,7 @@ private enum class TransferScannerMode {
 private val DATE_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd MMM, HH:mm")
 
 private fun formatOffsetDate(value: OffsetDateTime?): String =
-    value?.toLocalDateTime()?.format(DATE_TIME_FMT) ?: "—"
+    value?.atZoneSameInstant(ZoneId.systemDefault())?.format(DATE_TIME_FMT) ?: "—"
 
 @Composable
 private fun localizedTransferStatus(status: String?): String = when (status) {
@@ -293,6 +294,14 @@ fun TransfersScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
+            if (state.hasPendingCreateRetry) {
+                Text(
+                    text = stringResource(R.string.transfers_pending_retry_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
             if (state.listError != null) {
                 ApiErrorBanner(
                     error = state.listError,
@@ -367,6 +376,8 @@ fun TransfersScreen(
                 detailError = state.detailError,
                 actionError = state.actionError,
                 activeBranchId = state.activeBranch?.id,
+                hasPendingReceiveRetry = state.hasPendingReceiveRetry(state.selectedTransfer?.id),
+                hasPendingCloseRetry = state.hasPendingCloseRetry(state.selectedTransfer?.id),
                 branchName = state::branchName,
                 onDismiss = onCloseDetail,
                 onDismissDetailError = onDismissDetailError,
@@ -505,6 +516,8 @@ private fun TransferDetailDialog(
     detailError: ApiError?,
     actionError: ApiError?,
     activeBranchId: String?,
+    hasPendingReceiveRetry: Boolean = false,
+    hasPendingCloseRetry: Boolean = false,
     branchName: (String?) -> String,
     onDismiss: () -> Unit,
     onDismissDetailError: () -> Unit,
@@ -515,7 +528,7 @@ private fun TransferDetailDialog(
     onCloseDiscrepancy: () -> Unit,
 ) {
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
         title = {
             Text(detail?.productName ?: stringResource(R.string.transfers_screen_title))
         },
@@ -636,7 +649,12 @@ private fun TransferDetailDialog(
                             ) {
                                 Column(modifier = Modifier.padding(8.dp)) {
                                     Text(
-                                        text = "+${r.receivedQty ?: 0} good • ${r.damagedQty ?: 0} damaged • ${r.shortQty ?: 0} short",
+                                        text = stringResource(
+                                            R.string.transfers_receipt_line,
+                                            r.receivedQty ?: 0,
+                                            r.damagedQty ?: 0,
+                                            r.shortQty ?: 0,
+                                        ),
                                         style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.Medium,
                                     )
@@ -671,6 +689,13 @@ private fun TransferDetailDialog(
                     }
 
                     // Context actions inside dialog body so mobile layout never clips
+                    if (hasPendingReceiveRetry || hasPendingCloseRetry) {
+                        Text(
+                            text = stringResource(R.string.transfers_pending_retry_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     if (isDraft && activeBranchId == detail.fromBranchId) {
                         Spacer(Modifier.height(4.dp))
                         Button(
@@ -763,7 +788,7 @@ private fun CreateTransferDialog(
     val hasImeiMismatch = imeisCount > 0 && imeisCount != parsedQty
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!state.isSubmitting) onDismiss() },
         title = { Text(stringResource(R.string.transfers_new)) },
         text = {
             Column(
@@ -864,10 +889,12 @@ private fun CreateTransferDialog(
 
                 if (draft.productId != null && !draft.productName.isNullOrBlank()) {
                     val available = state.stockQtyForProduct(draft.productId)
+                    val selectedLabel = stringResource(R.string.transfers_product_selected, draft.productName)
                     Text(
-                        text = buildString {
-                            append(stringResource(R.string.transfers_product_selected, draft.productName))
-                            if (available != null) append(" (Stock: $available)")
+                        text = if (available != null) {
+                            stringResource(R.string.transfers_product_stock_suffix, selectedLabel, available)
+                        } else {
+                            selectedLabel
                         },
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
@@ -892,7 +919,11 @@ private fun CreateTransferDialog(
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
-                                    text = if (avail != null) "${product.name} (Stock: $avail)" else product.name,
+                                    text = if (avail != null) {
+                                        stringResource(R.string.transfers_product_stock_suffix, product.name, avail)
+                                    } else {
+                                        product.name
+                                    },
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -1002,7 +1033,7 @@ private fun ReceiveTransferDialog(
     onDismissActionError: () -> Unit,
 ) {
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
         title = { Text(stringResource(R.string.transfers_receive)) },
         text = {
             Column(
@@ -1229,7 +1260,7 @@ private fun CloseDiscrepancyDialog(
     onDismissActionError: () -> Unit,
 ) {
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
         title = { Text(stringResource(R.string.transfers_close_discrepancy)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

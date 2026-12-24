@@ -74,12 +74,19 @@ public class GetTransferByIdHandler : IRequestHandler<GetTransferByIdQuery, Inve
         if (transfer.ImeiIds is { Length: > 0 })
         {
             var targetIds = transfer.ImeiIds.ToList();
+            var isTransferInTransit = TransferStatus.IsInTransit(transfer.Status);
+            // Match ReceiveTransferHandler's transfer-scoped outstanding IMEI predicate so
+            // units already received and re-dispatched from another branch are excluded.
             imeis = await _db.Set<InventoryImei>()
                 .IgnoreQueryFilters()
                 .AsNoTracking()
                 .Where(i => i.TenantId == _scope.TenantId && targetIds.Contains(i.Id))
                 .OrderBy(i => i.Imei)
-                .Select(i => new TransferImeiDto(i.Id, i.Imei, i.Status))
+                .Select(i => new TransferImeiDto(
+                    i.Id,
+                    i.Imei,
+                    i.Status,
+                    isTransferInTransit && i.BranchId == transfer.FromBranchId && i.Status == ImeiStatus.InTransit))
                 .ToListAsync(ct);
         }
 

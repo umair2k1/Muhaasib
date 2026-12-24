@@ -925,8 +925,9 @@ class ApprovalsRepositoryAndViewModelTests {
         detailMode.set(1)
         vm.approve(vm.uiState.value.selectedDetail!!, "Attempt 1")
         assertTrue(reloadStarted.await(5, TimeUnit.SECONDS))
-        assertTrue(vm.uiState.value.isLoadingDetail)
-        assertTrue(vm.uiState.value.detailReloadRequired)
+        withTimeout(5_000) {
+            vm.uiState.first { it.isLoadingDetail && it.detailReloadRequired }
+        }
         // Decisions blocked while reload is in flight
         vm.approve(vm.uiState.value.selectedDetail!!, "Stale during load")
         assertEquals(1, approveHits.get())

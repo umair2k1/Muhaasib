@@ -714,4 +714,7 @@
     <string name="transfers_toast_dispatched">Transfer dispatch ho gaya.</string>
     <string name="transfers_toast_received">Transfer receipt darj ho gayi.</string>
     <string name="transfers_toast_discrepancy_closed">Transfer discrepancy ke saath band hua.</string>
+    <string name="transfers_receipt_line">+%1$d sahi • %2$d damaged • %3$d short</string>
+    <string name="transfers_product_stock_suffix">%1$s (Stock: %2$d)</string>
+    <string name="transfers_pending_retry_hint">Adhoora request safe hai. Usi key se retry karne ya discard karne ke liye dobara kholein.</string>
 </resources>

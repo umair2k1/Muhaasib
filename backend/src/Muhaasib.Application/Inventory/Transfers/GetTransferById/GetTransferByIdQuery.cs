@@ -26,7 +26,8 @@ public record TransferDiscrepancyDto(
 public record TransferImeiDto(
     Guid Id,
     string Imei,
-    string Status);
+    string Status,
+    bool IsReceivableOnTransfer = false);
 
 public record InventoryTransferDetailDto(
     Guid Id,

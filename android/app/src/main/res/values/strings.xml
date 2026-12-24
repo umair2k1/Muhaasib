@@ -714,4 +714,7 @@
     <string name="transfers_toast_dispatched">Transfer dispatched.</string>
     <string name="transfers_toast_received">Transfer receipt recorded.</string>
     <string name="transfers_toast_discrepancy_closed">Transfer closed with discrepancy.</string>
+    <string name="transfers_receipt_line">+%1$d good • %2$d damaged • %3$d short</string>
+    <string name="transfers_product_stock_suffix">%1$s (Stock: %2$d)</string>
+    <string name="transfers_pending_retry_hint">Unresolved request preserved. Reopen to retry with the same key or discard.</string>
 </resources>

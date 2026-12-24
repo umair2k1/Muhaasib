@@ -714,4 +714,7 @@
     <string name="transfers_toast_dispatched">ٹرانسفر روانہ کر دیا گیا۔</string>
     <string name="transfers_toast_received">ٹرانسفر وصولی درج ہو گئی۔</string>
     <string name="transfers_toast_discrepancy_closed">ٹرانسفر فرق کے ساتھ بند ہو گیا۔</string>
+    <string name="transfers_receipt_line">+%1$d صحیح • %2$d خراب • %3$d کم</string>
+    <string name="transfers_product_stock_suffix">%1$s (اسٹاک: %2$d)</string>
+    <string name="transfers_pending_retry_hint">غیر مکمل درخواست محفوظ ہے۔ اسی کلید سے دوبارہ کوشش کرنے یا حذف کرنے کے لیے دوبارہ کھولیں۔</string>
 </resources>

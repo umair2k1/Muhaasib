@@ -26099,6 +26099,9 @@
           },
           "status": {
             "type": "string"
+          },
+          "isReceivableOnTransfer": {
+            "type": "boolean"
           }
         }
       },

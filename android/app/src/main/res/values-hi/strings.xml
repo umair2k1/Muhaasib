@@ -714,4 +714,7 @@
     <string name="transfers_toast_dispatched">ट्रांसफ़र भेज दिया गया।</string>
     <string name="transfers_toast_received">ट्रांसफ़र प्राप्ति दर्ज हो गई।</string>
     <string name="transfers_toast_discrepancy_closed">ट्रांसफ़र विसंगति के साथ बंद हो गया।</string>
+    <string name="transfers_receipt_line">+%1$d सही • %2$d क्षतिग्रस्त • %3$d कम</string>
+    <string name="transfers_product_stock_suffix">%1$s (स्टॉक: %2$d)</string>
+    <string name="transfers_pending_retry_hint">अनिर्णित अनुरोध सुरक्षित है। उसी कुंजी से पुनः प्रयास करने या हटाने के लिए फिर से खोलें।</string>
 </resources>

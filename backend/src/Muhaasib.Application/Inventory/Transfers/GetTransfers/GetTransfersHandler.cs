@@ -91,8 +91,9 @@ public class GetTransfersHandler : IRequestHandler<GetTransfersQuery, PagedResul
         var page = request.Page < 1 ? 1 : request.Page;
         var pageSize = request.PageSize < 1 ? 50 : Math.Min(request.PageSize, 100);
         var totalCount = await query.CountAsync(ct);
+        var offset = (long)(page - 1) * pageSize;
 
-        if (totalCount == 0 || (page - 1) * pageSize >= totalCount)
+        if (totalCount == 0 || offset >= totalCount)
         {
             return new PagedResult<InventoryTransferDto>(
                 Array.Empty<InventoryTransferDto>(), totalCount, page, pageSize);
@@ -110,7 +111,7 @@ public class GetTransfersHandler : IRequestHandler<GetTransfersQuery, PagedResul
                 ProductName = p != null ? p.Name : null
             }
         )
-            .Skip((page - 1) * pageSize)
+            .Skip((int)offset)
             .Take(pageSize)
             .ToListAsync(ct);
 

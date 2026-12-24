@@ -1,7 +1,11 @@
 package com.muhaasib.app
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.compose.ui.test.assertIsDisplayed
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowNetworkCapabilities
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -124,6 +128,13 @@ class TransfersRepositoryAndViewModelTests {
         )
         val context = ApplicationProvider.getApplicationContext<Context>()
         networkMonitor = NetworkMonitor(context)
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        cm.activeNetwork?.let { active ->
+            val caps = ShadowNetworkCapabilities.newInstance()
+            shadowOf(caps).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            shadowOf(caps).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            networkMonitor.networkCallback.onCapabilitiesChanged(active, caps)
+        }
         db = Room.inMemoryDatabaseBuilder(context, MuhaasibDatabase::class.java)
             .allowMainThreadQueries()
             .build()
@@ -431,7 +442,7 @@ class TransfersRepositoryAndViewModelTests {
                         MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":50}""")
                     request.method == "GET" && path == "/api/inventory/transfers/trf-ser" ->
                         MockResponse().setResponseCode(200).setBody(
-                            """{"id":"trf-ser","fromBranchId":"branch-godown","toBranchId":"branch-shop1","productId":"prod-1","productName":"Phone","qty":2,"receivedQty":0,"damagedQty":0,"shortQty":0,"remainingInTransitQty":2,"unitCost":10000.00,"status":"Pending","createdBy":"u-1","createdAt":"2026-12-24T10:00:00Z","receipts":[],"discrepancies":[],"imeis":[{"id":"i1","imei":"IMEI-111","status":"InTransit"},{"id":"i2","imei":"IMEI-222","status":"InTransit"}]}""",
+                            """{"id":"trf-ser","fromBranchId":"branch-godown","toBranchId":"branch-shop1","productId":"prod-1","productName":"Phone","qty":2,"receivedQty":0,"damagedQty":0,"shortQty":0,"remainingInTransitQty":2,"unitCost":10000.00,"status":"Pending","createdBy":"u-1","createdAt":"2026-12-24T10:00:00Z","receipts":[],"discrepancies":[],"imeis":[{"id":"i1","imei":"IMEI-111","status":"InTransit","isReceivableOnTransfer":true},{"id":"i2","imei":"IMEI-222","status":"InTransit","isReceivableOnTransfer":true},{"id":"i3","imei":"IMEI-REDISPATCHED","status":"InTransit","isReceivableOnTransfer":false}]}""",
                         )
                     request.method == "POST" && path == "/api/inventory/transfers/trf-ser/receive" -> {
                         receiveBody = request.body.readUtf8()
@@ -451,6 +462,8 @@ class TransfersRepositoryAndViewModelTests {
         awaitState(vm) { it.selectedTransfer?.id == "trf-ser" }
 
         vm.openReceiveDialog(prefillFull = false)
+        // Only transfer-scoped receivable IMEIs appear; re-dispatched live InTransit IMEI is excluded
+        assertEquals(listOf("IMEI-111", "IMEI-222"), vm.uiState.value.receiveDraft?.inTransitImeis)
         vm.scanImeiForReceive("imei-111")
         vm.setReceiveImeiOutcome("IMEI-222", ImeiOutcome.DAMAGED)
 
@@ -587,5 +600,146 @@ class TransfersRepositoryAndViewModelTests {
             }
         }
         composeRule.onNodeWithText("You need inventory:manage permission to manage stock transfers.").assertIsDisplayed()
+    }
+
+    @Test
+    fun viewModel_resetsPaginationOnFilterChange_andPreservesRetryDraftAcrossDismiss() = runBlocking {
+        seedSession(activeBranchId = "branch-godown")
+        seedBranchesAndProducts()
+
+        val createKeys = CopyOnWriteArrayList<String?>()
+        val createBodies = CopyOnWriteArrayList<String>()
+        val createAttempts = AtomicInteger(0)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    request.method == "GET" && path.contains("status=Pending") ->
+                        MockResponse().setResponseCode(500).setBody("""{"code":"server_error","title":"Boom"}""")
+                    request.method == "GET" && path.startsWith("/api/inventory/transfers?") ->
+                        MockResponse().setResponseCode(200).setBody(
+                            """{"items":[{"id":"trf-p1","fromBranchId":"branch-godown","toBranchId":"branch-shop1","productId":"prod-1","productName":"Cooker","qty":1,"status":"Draft","createdAt":"2026-12-24T10:00:00Z","receivedQty":0,"damagedQty":0,"shortQty":0,"remainingInTransitQty":0,"unitCost":1000.00}],"totalCount":2,"page":1,"pageSize":1}""",
+                        )
+                    request.method == "POST" && path == "/api/inventory/transfers" -> {
+                        createKeys.add(request.getHeader("Idempotency-Key"))
+                        createBodies.add(request.body.readUtf8())
+                        if (createAttempts.incrementAndGet() == 1) {
+                            MockResponse().setResponseCode(500).setBody("""{"code":"server_error","title":"Lost response"}""")
+                        } else {
+                            MockResponse().setResponseCode(201).setBody("""{"id":"trf-recovered"}""")
+                        }
+                    }
+                    request.method == "GET" && path == "/api/inventory/transfers/trf-recovered" ->
+                        MockResponse().setResponseCode(200).setBody(
+                            """{"id":"trf-recovered","fromBranchId":"branch-godown","toBranchId":"branch-shop1","productId":"prod-1","productName":"Cooker","qty":2,"receivedQty":0,"damagedQty":0,"shortQty":0,"remainingInTransitQty":2,"unitCost":1000.00,"status":"Pending","createdBy":"u-1","createdAt":"2026-12-24T10:00:00Z","receipts":[],"discrepancies":[],"imeis":[]}""",
+                        )
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val vm = TransfersViewModel(authRepo, transfersRepo, catalogueRepo, barcodeRepo, networkMonitor)
+        createdViewModels += vm
+        awaitState(vm) { it.hasLoadedCurrentQuery && it.transfers.size == 1 && it.hasMore }
+
+        // Switching filter clears stale results and blocks loadMore after page-1 failure
+        vm.selectStatusFilter(TransferStatuses.PENDING)
+        awaitState(vm) { !it.isLoading && it.listError != null }
+        assertTrue(vm.uiState.value.transfers.isEmpty())
+        assertFalse(vm.uiState.value.hasLoadedCurrentQuery)
+        assertFalse(vm.uiState.value.hasMore)
+        vm.loadMore()
+        assertFalse(vm.uiState.value.isLoadingMore)
+
+        // Create fails ambiguously -> dismissing dialog preserves locked retry draft & key
+        vm.openCreateDialog()
+        vm.updateCreateDraft { it.copy(productId = "prod-1", productName = "Cooker", qtyText = "2") }
+        vm.submitCreateTransfer()
+        awaitState(vm) { !it.isSubmitting && it.actionError != null }
+        val originalKey = createKeys.first()
+        assertTrue(vm.uiState.value.createDraft?.isLockedForRetry == true)
+
+        vm.dismissCreateDialog()
+        assertNull(vm.uiState.value.createDraft)
+        assertTrue(vm.uiState.value.hasPendingCreateRetry)
+
+        // Reopen restores exact frozen draft; editing is blocked; retry sends same key & body
+        vm.openCreateDialog()
+        assertEquals(originalKey, vm.uiState.value.createDraft?.idempotencyKey)
+        vm.updateCreateDraft { it.copy(qtyText = "9") }
+        assertEquals("2", vm.uiState.value.createDraft?.qtyText)
+
+        vm.submitCreateTransfer()
+        awaitState(vm) { !it.isSubmitting && it.createDraft == null && !it.hasPendingCreateRetry }
+        assertEquals(originalKey, createKeys[1])
+        assertEquals(createBodies[0], createBodies[1])
+    }
+
+    @Test
+    fun viewModel_ignoresStaleBarcodeLookup_andPreservesReceiveRetryAcrossCloseDetail() = runBlocking {
+        seedSession(activeBranchId = "branch-shop1")
+        seedBranchesAndProducts()
+
+        val barcodeLookupStarted = java.util.concurrent.CountDownLatch(1)
+        val barcodeLookupRelease = java.util.concurrent.CountDownLatch(1)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    request.method == "GET" && path.startsWith("/api/inventory/transfers?") ->
+                        MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":50}""")
+                    request.method == "GET" && path.contains("/barcode") -> {
+                        barcodeLookupStarted.countDown()
+                        barcodeLookupRelease.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                        MockResponse().setResponseCode(200).setBody(
+                            """[{"productId":"prod-stale","productVariantId":null,"productName":"Stale Item","sku":"OLD"}]""",
+                        )
+                    }
+                    request.method == "GET" && path == "/api/inventory/transfers/trf-r1" ->
+                        MockResponse().setResponseCode(200).setBody(
+                            """{"id":"trf-r1","fromBranchId":"branch-godown","toBranchId":"branch-shop1","productId":"prod-1","productName":"Cooker","qty":3,"receivedQty":0,"damagedQty":0,"shortQty":0,"remainingInTransitQty":3,"unitCost":1000.00,"status":"Pending","createdBy":"u-1","createdAt":"2026-12-24T10:00:00Z","receipts":[],"discrepancies":[],"imeis":[]}""",
+                        )
+                    request.method == "POST" && path == "/api/inventory/transfers/trf-r1/receive" ->
+                        MockResponse().setResponseCode(500).setBody("""{"code":"server_error","title":"Timeout"}""")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val vm = TransfersViewModel(authRepo, transfersRepo, catalogueRepo, barcodeRepo, networkMonitor)
+        createdViewModels += vm
+        awaitState(vm) { it.activeBranch?.id == "branch-shop1" && it.isOnline }
+
+        // 1. Stale barcode lookup does not overwrite a newer product selection
+        vm.openCreateDialog()
+        vm.scanBarcodeForCreateProduct("890123")
+        assertTrue(barcodeLookupStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        vm.updateCreateDraft { it.copy(productId = "prod-new", productName = "Fresh Selection", productSearch = "Fresh Selection") }
+        barcodeLookupRelease.countDown()
+        kotlinx.coroutines.delay(100)
+        assertEquals("prod-new", vm.uiState.value.createDraft?.productId)
+        assertEquals("Fresh Selection", vm.uiState.value.createDraft?.productName)
+        vm.dismissCreateDialog()
+
+        // 2. Receive ambiguous 500 -> closeDetail preserves locked retry draft & key
+        vm.openDetail("trf-r1")
+        awaitState(vm) { it.selectedTransfer?.id == "trf-r1" }
+        vm.openReceiveDialog(prefillFull = true)
+        vm.submitReceiveTransfer()
+        awaitState(vm) { !it.isSubmitting && it.actionError != null }
+        val recvKey = vm.uiState.value.receiveDraft?.idempotencyKey
+        assertNotNull(recvKey)
+
+        vm.closeDetail()
+        assertNull(vm.uiState.value.selectedTransfer)
+        assertTrue(vm.uiState.value.hasPendingReceiveRetry("trf-r1"))
+
+        vm.openDetail("trf-r1")
+        awaitState(vm) { it.selectedTransfer?.id == "trf-r1" }
+        vm.openReceiveDialog(prefillFull = false)
+        assertEquals(recvKey, vm.uiState.value.receiveDraft?.idempotencyKey)
+        assertEquals("3", vm.uiState.value.receiveDraft?.receivedQtyText)
     }
 }
