@@ -3,11 +3,16 @@ package com.muhaasib.app.data.repository
 import com.muhaasib.app.api.generated.models.BranchDto
 import com.muhaasib.app.api.generated.models.CreateBranchCommand
 import com.muhaasib.app.api.generated.models.UpdateBranchBody
+import com.muhaasib.app.core.network.ApiError
+import com.muhaasib.app.core.network.ApiProblemParser
 import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.core.network.MuhaasibApiProvider
+import com.muhaasib.app.core.network.MuhaasibJson
 import com.muhaasib.app.core.network.ShopProfilePayload
 import com.muhaasib.app.core.network.safeApiCall
+import com.muhaasib.app.core.network.safeVoidApiCall
 import com.muhaasib.app.di.IoDispatcher
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,25 +26,86 @@ class BusinessSettingsRepository @Inject constructor(
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     suspend fun getShopProfile(): AppResult<ShopProfilePayload> = withContext(ioDispatcher) {
-        when (val res = safeApiCall { apiProvider.shopSettingsApi().getShopProfile() }) {
-            is AppResult.Success -> res
-            is AppResult.Failure -> {
-                if (res.error.httpStatus == 404 || res.error.code == "not_found") {
-                    when (val pub = safeApiCall { apiProvider.manifestApi().manifestGetPublicProfile() }) {
-                        is AppResult.Success -> AppResult.Success(
-                            ShopProfilePayload(shopName = pub.value.name.orEmpty()),
-                        )
-                        is AppResult.Failure -> AppResult.Success(ShopProfilePayload())
-                    }
-                } else {
-                    res
-                }
+        val response = try {
+            apiProvider.settingsApi().settingsGetSetting(key = SHOP_PROFILE_KEY)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            return@withContext AppResult.Failure(ApiProblemParser.fromException(t))
+        }
+
+        if (response.isSuccessful) {
+            if (response.code() == 204) {
+                return@withContext AppResult.Success(ShopProfilePayload())
             }
+            val raw = response.body()?.use { it.string() }.orEmpty()
+            if (raw.isBlank()) {
+                return@withContext AppResult.Success(ShopProfilePayload())
+            }
+            return@withContext runCatching {
+                MuhaasibJson.instance.decodeFromString(ShopProfilePayload.serializer(), raw)
+            }.fold(
+                onSuccess = { AppResult.Success(it) },
+                onFailure = { ex ->
+                    val rawReq = response.raw().request
+                    AppResult.Failure(
+                        ApiError(
+                            code = "invalid_response",
+                            message = "Unable to parse shop profile response.",
+                            httpStatus = response.code(),
+                            correlationId = response.headers()["X-Correlation-ID"],
+                            traceId = response.headers()["X-Trace-ID"] ?: response.headers()["traceparent"],
+                            requestMethod = rawReq.method,
+                            requestPath = rawReq.url.encodedPath,
+                            exceptionSummary = ex.message,
+                            occurredAtUtc = java.time.Instant.now().toString(),
+                        ),
+                    )
+                },
+            )
+        }
+
+        if (response.code() == 404) {
+            return@withContext fallbackPublicProfile()
+        }
+
+        val rawReq = response.raw().request
+        val rawError = response.errorBody()?.string()
+        val parsed = ApiProblemParser.parseHttpError(
+            statusCode = response.code(),
+            rawBody = rawError,
+            correlationIdHeader = response.headers()["X-Correlation-ID"],
+            traceIdHeader = response.headers()["X-Trace-ID"] ?: response.headers()["traceparent"],
+            requestMethod = rawReq.method,
+            requestPath = rawReq.url.encodedPath,
+        )
+        if (parsed.code == "not_found") {
+            fallbackPublicProfile()
+        } else {
+            AppResult.Failure(parsed)
         }
     }
 
+    private suspend fun fallbackPublicProfile(): AppResult<ShopProfilePayload> =
+        when (val pub = safeApiCall { apiProvider.manifestApi().manifestGetPublicProfile() }) {
+            is AppResult.Success -> AppResult.Success(
+                ShopProfilePayload(shopName = pub.value.name.orEmpty()),
+            )
+            is AppResult.Failure -> AppResult.Success(ShopProfilePayload())
+        }
+
     suspend fun updateShopProfile(payload: ShopProfilePayload): AppResult<Unit> = withContext(ioDispatcher) {
-        safeApiCall { apiProvider.shopSettingsApi().patchShopProfile(body = payload) }
+        val body = MuhaasibJson.instance.encodeToJsonElement(ShopProfilePayload.serializer(), payload)
+        safeVoidApiCall {
+            apiProvider.settingsApi().settingsPatchSetting(
+                key = SHOP_PROFILE_KEY,
+                body = body,
+            )
+        }
+    }
+
+    companion object {
+        const val SHOP_PROFILE_KEY = "shop_profile"
     }
 
     suspend fun listAllBranches(): AppResult<List<BranchDto>> = withContext(ioDispatcher) {

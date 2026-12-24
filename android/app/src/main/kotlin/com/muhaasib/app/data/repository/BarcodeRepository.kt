@@ -43,11 +43,7 @@ class BarcodeRepository @Inject constructor(
         val fetchSeq = cacheCoordinator.beginScopeFetch(BarcodeCacheDao.SCOPE_BARCODES)
         val now = clock.nowEpochMs()
         val res = safeApiCall {
-            if (!effectiveBranchId.isNullOrBlank()) {
-                apiProvider.branchScopedProductsApi().productsListAllBarcodes(effectiveBranchId)
-            } else {
-                apiProvider.productsApi().productsListAllBarcodes()
-            }
+            apiProvider.productsApi(branchId = effectiveBranchId).productsListAllBarcodes()
         }
         when (res) {
             is AppResult.Failure -> res

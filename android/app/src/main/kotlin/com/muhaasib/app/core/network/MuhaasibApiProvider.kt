@@ -11,68 +11,60 @@ import com.muhaasib.app.api.generated.apis.ManifestApi
 import com.muhaasib.app.api.generated.apis.OfflineSyncApi
 import com.muhaasib.app.api.generated.apis.PosApi
 import com.muhaasib.app.api.generated.apis.ProductsApi
+import com.muhaasib.app.api.generated.apis.PurchasesApi
 import com.muhaasib.app.api.generated.apis.SalesApi
+import com.muhaasib.app.api.generated.apis.SettingsApi
 import com.muhaasib.app.api.generated.models.CheckoutCommand
 import com.muhaasib.app.api.generated.models.CheckoutResult
 import com.muhaasib.app.api.generated.models.CreateCustomerCommand
 import com.muhaasib.app.api.generated.models.CreatedIdResponse
 import com.muhaasib.app.api.generated.models.RecordPaymentBody
 import com.muhaasib.app.api.generated.models.RecordPaymentResult
-import com.muhaasib.app.api.generated.models.StockInCommand
-import com.muhaasib.app.api.generated.models.StockInResult
 import com.muhaasib.app.core.security.SessionVault
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import retrofit2.Converter
 import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.converter.scalars.ScalarsConverterFactory
 import retrofit2.http.Body
-import retrofit2.http.GET
 import retrofit2.http.Header
-import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
-import retrofit2.http.Query
+import java.lang.reflect.Type
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
-interface BranchScopedPosApi {
-    @POST("api/pos/checkout")
-    suspend fun posCheckout(
-        @Body checkoutCommand: CheckoutCommand,
-        @Header("Idempotency-Key") idempotencyKey: String,
-        @Header("X-Branch-Id") branchId: String,
-    ): Response<CheckoutResult>
-}
+private val JSON_MEDIA_TYPE = "application/json".toMediaType()
 
-interface BranchScopedProductsApi {
-    @retrofit2.http.GET("api/products/barcodes")
-    suspend fun productsListAllBarcodes(
-        @Header("X-Branch-Id") branchId: String,
-    ): Response<List<com.muhaasib.app.api.generated.models.ProductBarcodeDto>>
-}
-
-interface BranchScopedSalesApi {
-    @POST("api/sales/{id}/payments")
-    suspend fun salesRecordPayment(
-        @Path("id") id: String,
-        @Body recordPaymentBody: RecordPaymentBody,
-        @Header("Idempotency-Key") idempotencyKey: String,
-        @Header("X-Branch-Id") branchId: String,
-    ): Response<RecordPaymentResult>
-}
-
-interface BranchScopedPurchasesApi {
-    @POST("api/purchases")
-    suspend fun stockIn(
-        @Body stockInCommand: StockInCommand,
-        @Header("Idempotency-Key") idempotencyKey: String,
-        @Header("X-Branch-Id") branchId: String,
-    ): Response<StockInResult>
+/**
+ * Serializes [JsonElement] values passed to OpenAPI-generated dynamic `Any` `@Body` parameters
+ * (such as `SettingsApi.settingsPatchSetting`), failing explicitly for unsupported types.
+ */
+private object JsonElementAnyConverterFactory : Converter.Factory() {
+    override fun requestBodyConverter(
+        type: Type,
+        parameterAnnotations: Array<out Annotation>,
+        methodAnnotations: Array<out Annotation>,
+        retrofit: Retrofit,
+    ): Converter<*, RequestBody>? {
+        if (type != Any::class.java) return null
+        return Converter<Any, RequestBody> { value ->
+            when (value) {
+                is JsonElement -> value.toString().toRequestBody(JSON_MEDIA_TYPE)
+                else -> throw IllegalArgumentException(
+                    "Unsupported dynamic OpenAPI body type: ${value.javaClass.name}. Pass a JsonElement.",
+                )
+            }
+        }
+    }
 }
 
 @Serializable
@@ -86,21 +78,11 @@ data class ShopProfilePayload(
     val invoiceFooter: String? = null,
 )
 
-interface ShopSettingsApi {
-    @GET("api/settings/{key}")
-    suspend fun getShopProfile(
-        @Path("key") key: String = "shop_profile",
-        @Query("branchId") branchId: String? = null,
-    ): Response<ShopProfilePayload>
-
-    @PATCH("api/settings/{key}")
-    suspend fun patchShopProfile(
-        @Path("key") key: String = "shop_profile",
-        @Body body: ShopProfilePayload,
-        @Query("branchId") branchId: String? = null,
-    ): Response<Unit>
-}
-
+/**
+ * Dedicated offline sync write interface retained because offline replay protocol headers
+ * (`X-Operation-Id`, `X-Retry-Count`, `X-Offline-Sync`, `X-Sync-Mode`) are not modeled in
+ * the OpenAPI spec.
+ */
 interface OfflineSyncWriteApi {
     @POST("api/pos/checkout")
     suspend fun syncPosCheckout(
@@ -182,7 +164,8 @@ class MuhaasibApiProvider @Inject constructor(
             .baseUrl(targetBaseUrl)
             .client(okHttpClient)
             .addConverterFactory(ScalarsConverterFactory.create())
-            .addConverterFactory(MuhaasibJson.instance.asConverterFactory("application/json".toMediaType()))
+            .addConverterFactory(JsonElementAnyConverterFactory)
+            .addConverterFactory(MuhaasibJson.instance.asConverterFactory(JSON_MEDIA_TYPE))
             .build()
 
         cachedBaseUrl = targetBaseUrl
@@ -190,19 +173,23 @@ class MuhaasibApiProvider @Inject constructor(
         return created
     }
 
-    private fun retrofitForGeneration(expectedGeneration: Long?): Retrofit {
+    private fun retrofitFor(expectedGeneration: Long? = null, branchId: String? = null): Retrofit {
         val base = retrofit()
-        if (expectedGeneration == null) return base
+        val pinnedBranch = branchId?.trim()?.takeIf { it.isNotEmpty() }
+        if (expectedGeneration == null && pinnedBranch == null) return base
         return base.newBuilder()
             .callFactory { request ->
-                val tagged = if (request.tag(SessionGenerationTag::class.java) != null) {
-                    request
-                } else {
-                    request.newBuilder()
-                        .tag(SessionGenerationTag::class.java, SessionGenerationTag(expectedGeneration))
-                        .build()
+                var builder = request.newBuilder()
+                var modified = false
+                if (expectedGeneration != null && request.tag(SessionGenerationTag::class.java) == null) {
+                    builder = builder.tag(SessionGenerationTag::class.java, SessionGenerationTag(expectedGeneration))
+                    modified = true
                 }
-                okHttpClient.newCall(tagged)
+                if (pinnedBranch != null && request.header("X-Branch-Id").isNullOrBlank()) {
+                    builder = builder.header("X-Branch-Id", pinnedBranch)
+                    modified = true
+                }
+                okHttpClient.newCall(if (modified) builder.build() else request)
             }
             .build()
     }
@@ -210,27 +197,23 @@ class MuhaasibApiProvider @Inject constructor(
     fun authApi(): AuthApi = retrofit().create(AuthApi::class.java)
     fun devicesApi(): DevicesApi = retrofit().create(DevicesApi::class.java)
     fun branchesApi(): BranchesApi = retrofit().create(BranchesApi::class.java)
-    fun productsApi(): ProductsApi = retrofit().create(ProductsApi::class.java)
-    fun branchScopedProductsApi(): BranchScopedProductsApi = retrofit().create(BranchScopedProductsApi::class.java)
+    fun productsApi(branchId: String? = null): ProductsApi =
+        retrofitFor(branchId = branchId).create(ProductsApi::class.java)
     fun inventoryApi(): InventoryApi = retrofit().create(InventoryApi::class.java)
-    fun posApi(expectedGeneration: Long? = null): PosApi =
-        retrofitForGeneration(expectedGeneration).create(PosApi::class.java)
-    fun branchScopedPosApi(expectedGeneration: Long? = null): BranchScopedPosApi =
-        retrofitForGeneration(expectedGeneration).create(BranchScopedPosApi::class.java)
-    fun salesApi(expectedGeneration: Long? = null): SalesApi =
-        retrofitForGeneration(expectedGeneration).create(SalesApi::class.java)
-    fun branchScopedSalesApi(expectedGeneration: Long? = null): BranchScopedSalesApi =
-        retrofitForGeneration(expectedGeneration).create(BranchScopedSalesApi::class.java)
-    fun branchScopedPurchasesApi(): BranchScopedPurchasesApi =
-        retrofit().create(BranchScopedPurchasesApi::class.java)
-    fun shopSettingsApi(): ShopSettingsApi =
-        retrofit().create(ShopSettingsApi::class.java)
+    fun posApi(expectedGeneration: Long? = null, branchId: String? = null): PosApi =
+        retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(PosApi::class.java)
+    fun salesApi(expectedGeneration: Long? = null, branchId: String? = null): SalesApi =
+        retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(SalesApi::class.java)
+    fun purchasesApi(expectedGeneration: Long? = null, branchId: String? = null): PurchasesApi =
+        retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(PurchasesApi::class.java)
+    fun settingsApi(expectedGeneration: Long? = null, branchId: String? = null): SettingsApi =
+        retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(SettingsApi::class.java)
     fun customersApi(): CustomersApi = retrofit().create(CustomersApi::class.java)
     fun manifestApi(): ManifestApi = retrofit().create(ManifestApi::class.java)
     fun offlineSyncApi(expectedGeneration: Long? = null): OfflineSyncApi =
-        retrofitForGeneration(expectedGeneration).create(OfflineSyncApi::class.java)
+        retrofitFor(expectedGeneration = expectedGeneration).create(OfflineSyncApi::class.java)
     fun approvalsApi(expectedGeneration: Long? = null): ApprovalsApi =
-        retrofitForGeneration(expectedGeneration).create(ApprovalsApi::class.java)
+        retrofitFor(expectedGeneration = expectedGeneration).create(ApprovalsApi::class.java)
     fun offlineSyncWriteApi(expectedGeneration: Long? = null): OfflineSyncWriteApi =
-        retrofitForGeneration(expectedGeneration).create(OfflineSyncWriteApi::class.java)
+        retrofitFor(expectedGeneration = expectedGeneration).create(OfflineSyncWriteApi::class.java)
 }
