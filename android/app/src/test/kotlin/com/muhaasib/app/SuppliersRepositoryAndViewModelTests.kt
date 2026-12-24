@@ -286,6 +286,10 @@ class SuppliersRepositoryAndViewModelTests {
                         MockResponse().setResponseCode(200).setBody(
                             """{"returnId":"ret-2","returnNumber":"RET-002","totalAmount":900.00}""",
                         )
+                    request.method == "GET" && path == "/api/supplier-returns" ->
+                        MockResponse().setResponseCode(200).setBody(
+                            """{"items":[{"id":"ret-cash","branchId":"branch-1","returnNumber":"RET-CASH","returnDate":"2026-12-24","supplierId":"sup-1","supplierName":"Apex Distributors","totalQty":1,"totalAmount":900.00,"settlementType":"CashRefund","reason":"Damaged"}],"totalCount":1,"page":1,"pageSize":30}""",
+                        )
                     request.method == "GET" && path == "/api/supplier-returns/ret-2/note.pdf" ->
                         MockResponse().setResponseCode(200)
                             .addHeader("Content-Type", "application/pdf")
@@ -375,6 +379,11 @@ class SuppliersRepositoryAndViewModelTests {
         ) as AppResult.Success).value
         assertEquals("RET-002", createdReturn.returnNumber)
 
+        val listedReturns = (repository.listSupplierReturns(supplierId = "sup-1") as AppResult.Success).value
+        assertEquals(1, listedReturns.totalCount)
+        assertEquals("CashRefund", listedReturns.items.first().settlementType)
+        assertEquals("ret-cash", listedReturns.items.first().id)
+
         val pdfBytes = (repository.downloadReturnNotePdf("ret-2") as AppResult.Success).value
         assertTrue(pdfBytes.contentEquals(validPdf))
         val archived = (repository.archiveReturnNotePdf("ret-2") as AppResult.Success).value
@@ -450,6 +459,18 @@ class SuppliersRepositoryAndViewModelTests {
         val keyAfter500 = afterFirst.transactionDraft!!.idempotencyKey
         assertTrue(afterFirst.transactionDraft!!.hasUnresolvedAttempt)
 
+        // Edits are locked while unresolved attempt is pending
+        vm.updateTransactionDraft { it.copy(amountText = "99999") }
+        assertEquals("50000", vm.uiState.value.transactionDraft!!.amountText)
+
+        // Dismissing & reopening restores the unresolved attempt and original key
+        vm.dismissTransactionDialog()
+        assertNull(vm.uiState.value.transactionDraft)
+        assertEquals(keyAfter500, vm.uiState.value.unresolvedTransactionsBySupplier[supplier.id]?.idempotencyKey)
+        vm.openRecordTransactionDialog(supplier)
+        assertEquals(keyAfter500, vm.uiState.value.transactionDraft!!.idempotencyKey)
+        assertEquals("50000", vm.uiState.value.transactionDraft!!.amountText)
+
         // Attempt 2: 422 approval required -> rotates key (pre-commit rejection) & enables approval button
         vm.submitTransaction()
         val afterSecond = withTimeout(5_000) {
@@ -501,6 +522,8 @@ class SuppliersRepositoryAndViewModelTests {
                         MockResponse().setResponseCode(200).setBody(
                             """{"returnId":"ret-cash-1","returnNumber":"RET-CASH-1","totalAmount":12000.00}""",
                         )
+                    request.method == "GET" && path == "/api/supplier-returns" ->
+                        MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":30}""")
                     request.method == "GET" && path == "/api/suppliers/sup-1/transactions" ->
                         MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":30}""")
                     else -> MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":30}""")
@@ -538,6 +561,113 @@ class SuppliersRepositoryAndViewModelTests {
         }
         assertEquals("RET-CASH-1", afterReturn.visibleReturns.first().returnNumber)
         assertTrue(afterReturn.visibleReturns.first().isSessionCreated)
+    }
+
+    @Test
+    fun repository_paginatesAllSupplierPaymentApprovals_andPinsAttachmentBranch() = runBlocking {
+        val seenUploadBranches = CopyOnWriteArrayList<String?>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl?.encodedPath.orEmpty()
+                return when {
+                    request.method == "GET" && path == "/api/approvals" -> {
+                        val page = request.requestUrl?.queryParameter("page")?.toIntOrNull() ?: 1
+                        if (page == 1) {
+                            MockResponse().setResponseCode(200).setBody(
+                                """{"items":[{"id":"app-1","operationType":"SupplierPaymentThreshold"}],"totalCount":2,"page":1,"pageSize":1}""",
+                            )
+                        } else {
+                            MockResponse().setResponseCode(200).setBody(
+                                """{"items":[{"id":"app-2","operationType":"SupplierPaymentThreshold"}],"totalCount":2,"page":2,"pageSize":1}""",
+                            )
+                        }
+                    }
+                    request.method == "POST" && path == "/api/purchases/pur-9/attachments" -> {
+                        seenUploadBranches.add(request.getHeader("X-Branch-Id"))
+                        MockResponse().setResponseCode(200).setBody("""{"id":"att-9","originalFileName":"inv.png"}""")
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val approvals = (repository.listAllSupplierPaymentApprovals(pageSize = 1) as AppResult.Success).value
+        assertEquals(listOf("app-1", "app-2"), approvals.map { it.id })
+
+        val pngBytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00)
+        assertTrue(repository.uploadPurchaseAttachment("pur-9", "inv.png", "image/png", pngBytes, branchId = "branch-origin") is AppResult.Success)
+        assertEquals(listOf("branch-origin"), seenUploadBranches)
+    }
+
+    @Test
+    fun viewModel_staleReclassifyRefreshesPurchaseAndRotatesKey_andFilterChangeClearsOldRows() = runBlocking {
+        val reclassKeys = CopyOnWriteArrayList<String>()
+        val reclassVersions = CopyOnWriteArrayList<String>()
+        val purchaseListCalls = AtomicInteger(0)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl?.encodedPath.orEmpty()
+                return when {
+                    request.method == "GET" && path == "/api/suppliers" ->
+                        MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":30}""")
+                    request.method == "GET" && path == "/api/cash/accounts" ->
+                        MockResponse().setResponseCode(200).setBody("""[]""")
+                    request.method == "GET" && path == "/api/approvals" ->
+                        MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+                    request.method == "GET" && path == "/api/purchases" -> {
+                        val cls = request.requestUrl?.queryParameter("DocumentClassification")
+                        if (cls == "INVOICED") {
+                            MockResponse().setResponseCode(500).setBody("""{"code":"server_error","title":"Boom"}""")
+                        } else {
+                            val v = if (purchaseListCalls.incrementAndGet() == 1) 3 else 9
+                            MockResponse().setResponseCode(200).setBody(
+                                """{"items":[{"id":"pur-1","branchId":"branch-1","productId":"prod-1","qty":1,"purchaseRate":100.00,"purchaseDate":"2026-12-24","documentClassification":"UNBILLED","rowVersion":$v}],"totalCount":5,"page":1,"pageSize":30}""",
+                            )
+                        }
+                    }
+                    request.method == "GET" && path == "/api/purchases/unbilled" ->
+                        MockResponse().setResponseCode(500).setBody("""{"code":"server_error","title":"Boom"}""")
+                    request.method == "POST" && path == "/api/purchases/pur-1/reclassify-document" -> {
+                        request.getHeader("Idempotency-Key")?.let(reclassKeys::add)
+                        reclassVersions.add(request.body.readUtf8())
+                        if (reclassKeys.size == 1) {
+                            MockResponse().setResponseCode(409).setBody("""{"code":"purchase_stale_state","title":"Stale"}""")
+                        } else {
+                            MockResponse().setResponseCode(200).setBody("""{"id":"pur-1","documentClassification":"INVOICED","supplierInvoiceNo":"INV-77","reclassificationReason":"Arrived","rowVersion":10}""")
+                        }
+                    }
+                    else -> MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":30}""")
+                }
+            }
+        }
+
+        val vm = SuppliersViewModel(repository, catalogueRepository, sessionVault, networkMonitor, clock)
+        createdViewModels += vm
+        val loaded = withTimeout(5_000) { vm.uiState.first { it.purchases.isNotEmpty() } }
+        val purchase = loaded.purchases.first()
+        assertTrue(loaded.purchasesHasMore)
+
+        // Stale reclassification refreshes rowVersion (3 -> 9) and rotates idempotencyKey
+        vm.openReclassifyDialog(purchase)
+        vm.updateReclassifyDraft { it.copy(supplierInvoiceNo = "INV-77", reason = "Arrived") }
+        vm.submitReclassify()
+        val afterStale = withTimeout(5_000) {
+            vm.uiState.first { it.reclassifyDraft?.isSubmitting == false && it.reclassifyDraft?.error?.code == "purchase_stale_state" }
+        }
+        assertEquals(9L, afterStale.reclassifyDraft!!.purchase.rowVersion)
+        assertNotEquals(reclassKeys[0], afterStale.reclassifyDraft!!.idempotencyKey)
+        vm.submitReclassify()
+        withTimeout(5_000) { vm.uiState.first { it.reclassifyDraft == null } }
+        assertTrue(reclassVersions[1].contains("\"expectedRowVersion\":9"))
+
+        // Switching filter to failing INVOICED clears old rows and disables pagination
+        vm.setPurchaseClassificationFilter(PurchaseClassificationFilter.INVOICED)
+        val afterFilterFail = withTimeout(5_000) {
+            vm.uiState.first { !it.isLoadingPurchases && it.purchasesError != null }
+        }
+        assertTrue(afterFilterFail.purchases.isEmpty())
+        assertFalse(afterFilterFail.purchasesHasMore)
     }
 
     @Test
@@ -581,7 +711,7 @@ class SuppliersRepositoryAndViewModelTests {
                     onLoadMorePurchases = {},
                     onOpenNewPurchase = {},
                     onUpdatePurchaseDraft = {},
-                    onSetPurchaseDraftAttachment = { _, _, _ -> },
+                    onSetPurchaseDraftAttachment = { _, _, _, _ -> },
                     onReportAttachmentError = {},
                     onDismissPurchaseDialog = {},
                     onDiscardPurchaseRetry = {},
@@ -589,7 +719,7 @@ class SuppliersRepositoryAndViewModelTests {
                     onRequestPurchaseApproval = {},
                     onOpenPurchaseDetail = {},
                     onClosePurchaseDetail = {},
-                    onUploadDetailAttachment = { _, _, _ -> },
+                    onUploadDetailAttachment = { _, _, _, _ -> },
                     onRetryDetailAttachment = {},
                     onOpenReclassifyDialog = {},
                     onUpdateReclassifyDraft = {},

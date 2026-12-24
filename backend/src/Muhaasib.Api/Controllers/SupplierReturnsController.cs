@@ -5,6 +5,7 @@ using Muhaasib.Application.Suppliers.CreateReturn;
 
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Suppliers.GetReturnById;
+using Muhaasib.Application.Suppliers.GetReturns;
 using Muhaasib.Infrastructure.Printing;
 
 namespace Muhaasib.Api.Controllers;
@@ -16,6 +17,21 @@ public class SupplierReturnsController : ControllerBase
     private readonly IMediator _mediator;
 
     public SupplierReturnsController(IMediator mediator) => _mediator = mediator;
+
+    [HttpGet]
+    [ProducesResponseType(typeof(PagedResult<SupplierReturnSummaryDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PagedResult<SupplierReturnSummaryDto>>> List(
+        [FromQuery] Guid? supplierId = null,
+        [FromQuery] Guid? branchId = null,
+        [FromQuery] string? settlementType = null,
+        [FromQuery] DateOnly? fromDate = null,
+        [FromQuery] DateOnly? toDate = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken ct = default)
+        => Ok(await _mediator.Send(
+            new GetSupplierReturnsQuery(supplierId, branchId, settlementType, fromDate, toDate, page, pageSize),
+            ct));
 
     [HttpPost]
     public async Task<IActionResult> Create(

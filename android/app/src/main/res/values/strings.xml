@@ -573,7 +573,7 @@
     <string name="suppliers_empty_purchases">No purchases found for this filter.</string>
     <string name="suppliers_empty_ledger">No ledger entries yet.</string>
     <string name="suppliers_empty_returns">No supplier returns found for this supplier.</string>
-    <string name="suppliers_returns_hint">Ledger-backed returns (PayableDeduction / PendingCredit) load from supplier history; CashRefund returns stay visible for this session.</string>
+    <string name="suppliers_returns_hint">All supplier returns (PayableDeduction, PendingCredit, and CashRefund) load from server history.</string>
     <string name="suppliers_add_supplier">Add Supplier</string>
     <string name="suppliers_edit_supplier">Edit Supplier</string>
     <string name="suppliers_new_purchase">New Purchase</string>

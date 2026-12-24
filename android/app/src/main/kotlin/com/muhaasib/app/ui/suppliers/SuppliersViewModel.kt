@@ -21,7 +21,6 @@ import com.muhaasib.app.data.repository.LandedCostPreview
 import com.muhaasib.app.data.repository.PurchaseDocumentClassifications
 import com.muhaasib.app.data.repository.PurchaseItemDto
 import com.muhaasib.app.data.repository.SupplierDto
-import com.muhaasib.app.data.repository.SupplierLedgerEntryTypes
 import com.muhaasib.app.data.repository.SupplierPaymentApprovalMetadata
 import com.muhaasib.app.data.repository.SupplierPaymentModes
 import com.muhaasib.app.data.repository.SupplierReturnSettlementTypes
@@ -77,6 +76,7 @@ data class PendingAttachmentUpload(
     val fileName: String,
     val contentType: String,
     val bytes: ByteArray,
+    val branchId: String? = null,
     val idempotencyKey: String = UUID.randomUUID().toString(),
 ) {
     override fun equals(other: Any?): Boolean {
@@ -84,6 +84,7 @@ data class PendingAttachmentUpload(
         if (other !is PendingAttachmentUpload) return false
         return fileName == other.fileName &&
             contentType == other.contentType &&
+            branchId == other.branchId &&
             idempotencyKey == other.idempotencyKey &&
             bytes.contentEquals(other.bytes)
     }
@@ -91,6 +92,7 @@ data class PendingAttachmentUpload(
     override fun hashCode(): Int {
         var result = fileName.hashCode()
         result = 31 * result + contentType.hashCode()
+        result = 31 * result + (branchId?.hashCode() ?: 0)
         result = 31 * result + idempotencyKey.hashCode()
         result = 31 * result + bytes.contentHashCode()
         return result
@@ -120,6 +122,7 @@ data class SupplierTransactionDraft(
     val notes: String = "",
     val approvalRequestId: String? = null,
     val approvalReason: String = "",
+    val branchId: String? = null,
     val idempotencyKey: String = UUID.randomUUID().toString(),
     val isSubmitting: Boolean = false,
     val isRequestingApproval: Boolean = false,
@@ -151,6 +154,7 @@ data class PurchaseFormDraft(
     val approvalReason: String = "",
     val imeisText: String = "",
     val attachment: PendingAttachmentUpload? = null,
+    val branchId: String? = null,
     val idempotencyKey: String = UUID.randomUUID().toString(),
     val isSubmitting: Boolean = false,
     val isRequestingApproval: Boolean = false,
@@ -183,8 +187,10 @@ data class ReclassifyPurchaseDraft(
     val purchase: PurchaseItemDto,
     val supplierInvoiceNo: String = "",
     val reason: String = "",
+    val branchId: String? = null,
     val idempotencyKey: String = UUID.randomUUID().toString(),
     val isSubmitting: Boolean = false,
+    val hasUnresolvedAttempt: Boolean = false,
     val error: ApiError? = null,
 )
 
@@ -205,8 +211,10 @@ data class SupplierReturnDraft(
     val reason: String = "",
     val notes: String = "",
     val lines: List<ReturnLineDraft> = listOf(ReturnLineDraft()),
+    val branchId: String? = null,
     val idempotencyKey: String = UUID.randomUUID().toString(),
     val isSubmitting: Boolean = false,
+    val hasUnresolvedAttempt: Boolean = false,
     val error: ApiError? = null,
 ) {
     val estimatedTotal: BigDecimal
@@ -225,6 +233,7 @@ data class SuppliersUiState(
 
     // Suppliers tab
     val supplierSearch: String = "",
+    val loadedSuppliersQuery: String? = null,
     val suppliers: List<SupplierDto> = emptyList(),
     val suppliersTotalCount: Int = 0,
     val suppliersPage: Int = 1,
@@ -242,16 +251,19 @@ data class SuppliersUiState(
     val isLoadingSupplierDetail: Boolean = false,
     val supplierDetailError: ApiError? = null,
     val transactionDraft: SupplierTransactionDraft? = null,
+    val unresolvedTransactionsBySupplier: Map<String, SupplierTransactionDraft> = emptyMap(),
 
     // Purchases tab
     val purchaseBranchScoped: Boolean = true,
     val purchaseClassificationFilter: PurchaseClassificationFilter = PurchaseClassificationFilter.ALL,
+    val loadedPurchasesQueryKey: String? = null,
     val purchases: List<PurchaseItemDto> = emptyList(),
     val purchasesTotalCount: Int = 0,
     val purchasesPage: Int = 1,
     val isLoadingPurchases: Boolean = false,
     val purchasesError: ApiError? = null,
     val purchaseFormDraft: PurchaseFormDraft? = null,
+    val unresolvedPurchaseDraft: PurchaseFormDraft? = null,
     val selectedPurchase: PurchaseItemDto? = null,
     val selectedPurchaseAttachments: List<DocumentAttachmentDto> = emptyList(),
     val isLoadingPurchaseAttachments: Boolean = false,
@@ -260,15 +272,21 @@ data class SuppliersUiState(
     val failedPurchaseAttachments: Map<String, PendingAttachmentUpload> = emptyMap(),
     val purchaseDetailError: ApiError? = null,
     val reclassifyDraft: ReclassifyPurchaseDraft? = null,
+    val unresolvedReclassifiesByPurchase: Map<String, ReclassifyPurchaseDraft> = emptyMap(),
 
     // Returns tab
     val returnsSupplierId: String? = null,
+    val loadedReturnsSupplierId: String? = null,
     val ledgerReturns: List<SupplierReturnSummary> = emptyList(),
+    val returnsTotalCount: Int = 0,
+    val returnsPage: Int = 1,
     val sessionCreatedReturns: List<SupplierReturnSummary> = emptyList(),
     val isLoadingReturns: Boolean = false,
     val returnsError: ApiError? = null,
     val returnDraft: SupplierReturnDraft? = null,
+    val unresolvedReturnDraft: SupplierReturnDraft? = null,
     val busyReturnId: String? = null,
+    val archiveIdempotencyKeysByReturnId: Map<String, String> = emptyMap(),
 
     // Shared reference data
     val products: List<ProductCacheEntity> = emptyList(),
@@ -278,16 +296,25 @@ data class SuppliersUiState(
     val pendingPaymentApprovals: List<ApprovalRequestDto> = emptyList(),
     val actionError: ApiError? = null,
 ) {
-    val suppliersHasMore: Boolean get() = suppliers.size < suppliersTotalCount
+    val suppliersHasMore: Boolean
+        get() = loadedSuppliersQuery == supplierSearch.trim() && suppliers.size < suppliersTotalCount
     val txnsHasMore: Boolean get() = selectedSupplierTxns.size < selectedSupplierTxnsTotal
-    val purchasesHasMore: Boolean get() = purchases.size < purchasesTotalCount
+    val purchasesHasMore: Boolean
+        get() = loadedPurchasesQueryKey == currentPurchasesQueryKey() && purchases.size < purchasesTotalCount
+    val returnsHasMore: Boolean
+        get() = loadedReturnsSupplierId == returnsSupplierId && ledgerReturns.size < returnsTotalCount
+
+    fun currentPurchasesQueryKey(): String {
+        val branchPart = if (purchaseBranchScoped) activeBranchId.orEmpty() else "*"
+        return "$branchPart|${purchaseClassificationFilter.name}"
+    }
 
     val visibleReturns: List<SupplierReturnSummary>
         get() {
             val targetId = returnsSupplierId
-            val ledgerIds = ledgerReturns.map { it.returnId }.toSet()
+            val loadedIds = ledgerReturns.map { it.returnId }.toSet()
             val sessionExtras = sessionCreatedReturns.filter {
-                it.returnId !in ledgerIds && (targetId == null || it.supplierId == targetId)
+                it.returnId !in loadedIds && (targetId == null || it.supplierId == targetId)
             }
             return sessionExtras + ledgerReturns
         }
@@ -395,7 +422,7 @@ class SuppliersViewModel @Inject constructor(
         when (tab) {
             SuppliersTab.SUPPLIERS -> if (_uiState.value.suppliers.isEmpty()) loadSuppliers(page = 1, append = false)
             SuppliersTab.PURCHASES -> if (_uiState.value.purchases.isEmpty()) loadPurchases(page = 1, append = false)
-            SuppliersTab.RETURNS -> loadReturnsForSelectedSupplier()
+            SuppliersTab.RETURNS -> loadReturnsForSelectedSupplier(page = 1, append = false)
         }
     }
 
@@ -404,7 +431,7 @@ class SuppliersViewModel @Inject constructor(
         loadPurchases(page = 1, append = false)
         refreshReferenceData()
         if (_uiState.value.returnsSupplierId != null) {
-            loadReturnsForSelectedSupplier()
+            loadReturnsForSelectedSupplier(page = 1, append = false)
         }
         _uiState.value.selectedSupplier?.let { openSupplierDetail(it) }
     }
@@ -432,34 +459,20 @@ class SuppliersViewModel @Inject constructor(
         val branchId = session.activeBranchId
         viewModelScope.launch {
             val accountsRes = repository.listPaymentAccounts(branchId = branchId, expectedGeneration = gen)
-            val approvedRes = repository.listSupplierPaymentApprovals(
+            val approvedRes = repository.listAllSupplierPaymentApprovals(
                 decision = ApprovalDecisions.APPROVED,
-                branchId = null,
-                page = 1,
-                pageSize = 50,
                 expectedGeneration = gen,
             )
-            val pendingRes = repository.listSupplierPaymentApprovals(
+            val pendingRes = repository.listAllSupplierPaymentApprovals(
                 decision = ApprovalDecisions.PENDING,
-                branchId = null,
-                page = 1,
-                pageSize = 50,
                 expectedGeneration = gen,
             )
             if (gen != sessionVault.currentGeneration() || reqId != referenceRequestSeq) return@launch
             _uiState.update { current ->
                 current.copy(
                     paymentAccounts = if (accountsRes is AppResult.Success) accountsRes.value else current.paymentAccounts,
-                    approvedPaymentApprovals = if (approvedRes is AppResult.Success) {
-                        approvedRes.value.items.orEmpty()
-                    } else {
-                        current.approvedPaymentApprovals
-                    },
-                    pendingPaymentApprovals = if (pendingRes is AppResult.Success) {
-                        pendingRes.value.items.orEmpty()
-                    } else {
-                        current.pendingPaymentApprovals
-                    },
+                    approvedPaymentApprovals = if (approvedRes is AppResult.Success) approvedRes.value else current.approvedPaymentApprovals,
+                    pendingPaymentApprovals = if (pendingRes is AppResult.Success) pendingRes.value else current.pendingPaymentApprovals,
                 )
             }
         }
@@ -475,8 +488,18 @@ class SuppliersViewModel @Inject constructor(
         val (gen, session) = sessionVault.snapshotWithGeneration()
         if (session == null) return
         val reqId = ++suppliersRequestSeq
-        val search = _uiState.value.supplierSearch
-        _uiState.update { it.copy(isLoadingSuppliers = true, suppliersError = null) }
+        val search = _uiState.value.supplierSearch.trim()
+        val isNewQuery = !append && _uiState.value.loadedSuppliersQuery != search
+        _uiState.update { cur ->
+            cur.copy(
+                suppliers = if (isNewQuery) emptyList() else cur.suppliers,
+                suppliersTotalCount = if (isNewQuery) 0 else cur.suppliersTotalCount,
+                suppliersPage = if (isNewQuery) 1 else cur.suppliersPage,
+                loadedSuppliersQuery = if (isNewQuery) search else cur.loadedSuppliersQuery,
+                isLoadingSuppliers = true,
+                suppliersError = null,
+            )
+        }
         viewModelScope.launch {
             val res = repository.listSuppliers(
                 search = search,
@@ -498,13 +521,14 @@ class SuppliersViewModel @Inject constructor(
                             suppliers = merged,
                             suppliersTotalCount = res.value.totalCount,
                             suppliersPage = res.value.page,
+                            loadedSuppliersQuery = search,
                             isLoadingSuppliers = false,
                             suppliersError = null,
                             returnsSupplierId = nextReturnsSupplier,
                         )
                     }
                     if (_uiState.value.activeTab == SuppliersTab.RETURNS && _uiState.value.returnsSupplierId != null) {
-                        loadReturnsForSelectedSupplier()
+                        loadReturnsForSelectedSupplier(page = 1, append = false)
                     }
                 }
                 is AppResult.Failure -> _uiState.update {
@@ -542,12 +566,15 @@ class SuppliersViewModel @Inject constructor(
     fun updateSupplierForm(transform: (SupplierFormDraft) -> SupplierFormDraft) {
         _uiState.update { cur ->
             val draft = cur.supplierFormDraft ?: return@update cur
+            if (draft.isSubmitting) return@update cur
             cur.copy(supplierFormDraft = transform(draft).copy(error = null))
         }
     }
 
     fun dismissSupplierForm() {
-        _uiState.update { it.copy(supplierFormDraft = null) }
+        _uiState.update { cur ->
+            if (cur.supplierFormDraft?.isSubmitting == true) cur else cur.copy(supplierFormDraft = null)
+        }
     }
 
     fun submitSupplierForm() {
@@ -595,9 +622,19 @@ class SuppliersViewModel @Inject constructor(
                     _events.tryEmit(if (editingId == null) SupplierEvent.SUPPLIER_CREATED else SupplierEvent.SUPPLIER_UPDATED)
                     loadSuppliers(page = 1, append = false)
                     if (editingId != null && _uiState.value.selectedSupplier?.id == editingId) {
+                        val expectedDetailSeq = supplierDetailRequestSeq
                         val updated = repository.getSupplierById(editingId, expectedGeneration = gen)
-                        if (gen == sessionVault.currentGeneration() && updated is AppResult.Success) {
-                            _uiState.update { it.copy(selectedSupplier = updated.value) }
+                        if (gen == sessionVault.currentGeneration() &&
+                            expectedDetailSeq == supplierDetailRequestSeq &&
+                            updated is AppResult.Success
+                        ) {
+                            _uiState.update { cur ->
+                                if (cur.selectedSupplier?.id == editingId) {
+                                    cur.copy(selectedSupplier = updated.value)
+                                } else {
+                                    cur
+                                }
+                            }
                         }
                     }
                 }
@@ -704,13 +741,15 @@ class SuppliersViewModel @Inject constructor(
 
     fun openRecordTransactionDialog(supplier: SupplierDto, initialType: String = SupplierTransactionTypes.PAYMENT) {
         refreshReferenceData()
-        _uiState.update {
-            it.copy(
-                transactionDraft = SupplierTransactionDraft(
+        _uiState.update { cur ->
+            val restored = cur.unresolvedTransactionsBySupplier[supplier.id]
+            cur.copy(
+                transactionDraft = restored ?: SupplierTransactionDraft(
                     supplierId = supplier.id,
                     supplierName = supplier.name,
                     type = initialType,
                     txnDate = todayDateString(),
+                    branchId = cur.activeBranchId,
                 ),
             )
         }
@@ -719,31 +758,43 @@ class SuppliersViewModel @Inject constructor(
     fun updateTransactionDraft(transform: (SupplierTransactionDraft) -> SupplierTransactionDraft) {
         _uiState.update { cur ->
             val draft = cur.transactionDraft ?: return@update cur
-            val updated = transform(draft)
-            cur.copy(transactionDraft = updated.copy(error = null))
+            if (draft.isSubmitting || draft.isRequestingApproval || draft.hasUnresolvedAttempt) return@update cur
+            cur.copy(transactionDraft = transform(draft).copy(error = null))
         }
     }
 
     fun dismissTransactionDialog() {
-        _uiState.update { it.copy(transactionDraft = null) }
+        _uiState.update { cur ->
+            val draft = cur.transactionDraft ?: return@update cur
+            if (draft.isSubmitting || draft.isRequestingApproval) return@update cur
+            val nextUnresolved = if (draft.hasUnresolvedAttempt) {
+                cur.unresolvedTransactionsBySupplier + (draft.supplierId to draft)
+            } else {
+                cur.unresolvedTransactionsBySupplier - draft.supplierId
+            }
+            cur.copy(transactionDraft = null, unresolvedTransactionsBySupplier = nextUnresolved)
+        }
     }
 
     fun discardTransactionRetryAttempt() {
         _uiState.update { cur ->
             val draft = cur.transactionDraft ?: return@update cur
+            if (draft.isSubmitting || draft.isRequestingApproval) return@update cur
             cur.copy(
                 transactionDraft = draft.copy(
                     idempotencyKey = UUID.randomUUID().toString(),
                     hasUnresolvedAttempt = false,
+                    branchId = cur.activeBranchId,
                     error = null,
                 ),
+                unresolvedTransactionsBySupplier = cur.unresolvedTransactionsBySupplier - draft.supplierId,
             )
         }
     }
 
     fun submitTransaction() {
         val draft = _uiState.value.transactionDraft ?: return
-        if (draft.isSubmitting) return
+        if (draft.isSubmitting || draft.isRequestingApproval) return
         val amount = parsePositivePaymentAmount(draft.amountText)
         if (amount == null) {
             _uiState.update {
@@ -779,44 +830,57 @@ class SuppliersViewModel @Inject constructor(
         }
         val (gen, session) = sessionVault.snapshotWithGeneration()
         if (session == null) return
-        _uiState.update { it.copy(transactionDraft = draft.copy(isSubmitting = true, error = null)) }
+        val pinnedBranch = draft.branchId ?: session.activeBranchId
+        val frozenDraft = draft.copy(branchId = pinnedBranch, isSubmitting = true, error = null)
+        _uiState.update { it.copy(transactionDraft = frozenDraft) }
         viewModelScope.launch {
             val res = repository.recordSupplierTransaction(
-                supplierId = draft.supplierId,
-                type = draft.type,
+                supplierId = frozenDraft.supplierId,
+                type = frozenDraft.type,
                 amount = amount,
-                paymentMode = if (isPayment) draft.paymentMode else null,
-                referenceNo = draft.referenceNo,
+                paymentMode = if (isPayment) frozenDraft.paymentMode else null,
+                referenceNo = frozenDraft.referenceNo,
                 txnDate = txnDate,
-                notes = draft.notes,
-                paymentAccountId = if (isPayment) draft.paymentAccountId else null,
-                approvalRequestId = if (isPayment) draft.approvalRequestId else null,
-                branchId = session.activeBranchId,
-                idempotencyKey = draft.idempotencyKey,
+                notes = frozenDraft.notes,
+                paymentAccountId = if (isPayment) frozenDraft.paymentAccountId else null,
+                approvalRequestId = if (isPayment) frozenDraft.approvalRequestId else null,
+                branchId = pinnedBranch,
+                idempotencyKey = frozenDraft.idempotencyKey,
                 expectedGeneration = gen,
             )
             if (gen != sessionVault.currentGeneration()) return@launch
             when (res) {
                 is AppResult.Success -> {
-                    _uiState.update { it.copy(transactionDraft = null) }
+                    _uiState.update { cur ->
+                        cur.copy(
+                            transactionDraft = null,
+                            unresolvedTransactionsBySupplier = cur.unresolvedTransactionsBySupplier - frozenDraft.supplierId,
+                        )
+                    }
                     _events.tryEmit(SupplierEvent.TRANSACTION_RECORDED)
                     refreshReferenceData()
-                    _uiState.value.selectedSupplier?.takeIf { it.id == draft.supplierId }?.let {
+                    _uiState.value.selectedSupplier?.takeIf { it.id == frozenDraft.supplierId }?.let {
                         openSupplierDetail(it)
                     }
                 }
                 is AppResult.Failure -> {
                     val needsApproval = res.error.code == "supplier_payment_approval_required"
                     val rotateKey = res.error.isDefinitivePreCommitRejection()
-                    _uiState.update {
-                        it.copy(
-                            transactionDraft = draft.copy(
-                                isSubmitting = false,
-                                needsOwnerApproval = needsApproval || draft.needsOwnerApproval,
-                                hasUnresolvedAttempt = !rotateKey,
-                                idempotencyKey = if (rotateKey) UUID.randomUUID().toString() else draft.idempotencyKey,
-                                error = res.error,
-                            ),
+                    val updatedDraft = frozenDraft.copy(
+                        isSubmitting = false,
+                        needsOwnerApproval = needsApproval || frozenDraft.needsOwnerApproval,
+                        hasUnresolvedAttempt = !rotateKey,
+                        idempotencyKey = if (rotateKey) UUID.randomUUID().toString() else frozenDraft.idempotencyKey,
+                        error = res.error,
+                    )
+                    _uiState.update { cur ->
+                        cur.copy(
+                            transactionDraft = updatedDraft,
+                            unresolvedTransactionsBySupplier = if (updatedDraft.hasUnresolvedAttempt) {
+                                cur.unresolvedTransactionsBySupplier + (updatedDraft.supplierId to updatedDraft)
+                            } else {
+                                cur.unresolvedTransactionsBySupplier - updatedDraft.supplierId
+                            },
                         )
                     }
                 }
@@ -826,7 +890,7 @@ class SuppliersViewModel @Inject constructor(
 
     fun requestApprovalForTransactionDraft() {
         val draft = _uiState.value.transactionDraft ?: return
-        if (draft.isRequestingApproval) return
+        if (draft.isRequestingApproval || draft.isSubmitting) return
         val amount = parsePositivePaymentAmount(draft.amountText) ?: run {
             _uiState.update {
                 it.copy(
@@ -844,7 +908,7 @@ class SuppliersViewModel @Inject constructor(
             val res = repository.requestSupplierPaymentApproval(
                 amount = amount,
                 supplierId = draft.supplierId,
-                branchId = session.activeBranchId,
+                branchId = draft.branchId ?: session.activeBranchId,
                 reason = draft.approvalReason.ifBlank { "Supplier payment to ${draft.supplierName}" },
                 metadata = SupplierPaymentApprovalMetadata(
                     supplierId = draft.supplierId,
@@ -898,8 +962,19 @@ class SuppliersViewModel @Inject constructor(
         if (session == null) return
         val reqId = ++purchasesRequestSeq
         val st = _uiState.value
+        val queryKey = st.currentPurchasesQueryKey()
+        val isNewQuery = !append && st.loadedPurchasesQueryKey != queryKey
         val branchFilter = if (st.purchaseBranchScoped) session.activeBranchId else null
-        _uiState.update { it.copy(isLoadingPurchases = true, purchasesError = null) }
+        _uiState.update { cur ->
+            cur.copy(
+                purchases = if (isNewQuery) emptyList() else cur.purchases,
+                purchasesTotalCount = if (isNewQuery) 0 else cur.purchasesTotalCount,
+                purchasesPage = if (isNewQuery) 1 else cur.purchasesPage,
+                loadedPurchasesQueryKey = if (isNewQuery) queryKey else cur.loadedPurchasesQueryKey,
+                isLoadingPurchases = true,
+                purchasesError = null,
+            )
+        }
         viewModelScope.launch {
             val res = repository.listPurchases(
                 branchId = branchFilter,
@@ -919,6 +994,7 @@ class SuppliersViewModel @Inject constructor(
                         purchases = merged,
                         purchasesTotalCount = res.value.totalCount,
                         purchasesPage = res.value.page,
+                        loadedPurchasesQueryKey = queryKey,
                         isLoadingPurchases = false,
                         purchasesError = null,
                     )
@@ -938,17 +1014,23 @@ class SuppliersViewModel @Inject constructor(
 
     fun openNewPurchaseDialog() {
         refreshReferenceData()
+        val unresolved = _uiState.value.unresolvedPurchaseDraft
+        if (unresolved != null) {
+            _uiState.update { it.copy(purchaseFormDraft = unresolved) }
+            return
+        }
         if (_uiState.value.products.isEmpty()) {
             syncProductsForPicker()
         }
         val firstProduct = _uiState.value.products.firstOrNull()
-        _uiState.update {
-            it.copy(
+        _uiState.update { cur ->
+            cur.copy(
                 purchaseFormDraft = PurchaseFormDraft(
                     productId = firstProduct?.id.orEmpty(),
                     productName = firstProduct?.name.orEmpty(),
                     purchaseRateText = firstProduct?.purchasePrice?.stripTrailingZeros()?.toPlainString().orEmpty(),
                     purchaseDate = todayDateString(),
+                    branchId = cur.activeBranchId,
                 ),
             )
         }
@@ -957,23 +1039,39 @@ class SuppliersViewModel @Inject constructor(
     fun updatePurchaseDraft(transform: (PurchaseFormDraft) -> PurchaseFormDraft) {
         _uiState.update { cur ->
             val draft = cur.purchaseFormDraft ?: return@update cur
+            if (draft.isSubmitting || draft.isRequestingApproval || draft.hasUnresolvedAttempt) return@update cur
             cur.copy(purchaseFormDraft = transform(draft).copy(error = null))
         }
     }
 
-    fun setPurchaseDraftAttachment(fileName: String, contentType: String, bytes: ByteArray) {
+    fun setPurchaseDraftAttachment(
+        fileName: String,
+        contentType: String,
+        bytes: ByteArray,
+        expectedDraftKey: String? = _uiState.value.purchaseFormDraft?.idempotencyKey,
+    ) {
         val error = ExpenseAttachmentValidator.validate(bytes, contentType)
         _uiState.update { cur ->
             val draft = cur.purchaseFormDraft ?: return@update cur
+            if (expectedDraftKey != null && draft.idempotencyKey != expectedDraftKey) {
+                return@update cur.copy(
+                    actionError = ApiError(
+                        code = "attachment_target_changed",
+                        message = "The purchase draft changed before the file was read.",
+                    ),
+                )
+            }
+            if (draft.isSubmitting || draft.isRequestingApproval || draft.hasUnresolvedAttempt) return@update cur
             if (error != null) {
                 cur.copy(purchaseFormDraft = draft.copy(error = error))
             } else {
-                cur.copy(
-                    purchaseFormDraft = draft.copy(
-                        attachment = PendingAttachmentUpload(fileName, contentType.trim().lowercase(), bytes),
-                        error = null,
-                    ),
+                val upload = PendingAttachmentUpload(
+                    fileName = fileName,
+                    contentType = contentType.trim().lowercase(),
+                    bytes = bytes,
+                    branchId = draft.branchId ?: cur.activeBranchId,
                 )
+                cur.copy(purchaseFormDraft = draft.copy(attachment = upload, error = null))
             }
         }
     }
@@ -990,28 +1088,38 @@ class SuppliersViewModel @Inject constructor(
     }
 
     fun dismissPurchaseDialog() {
-        _uiState.update { it.copy(purchaseFormDraft = null) }
+        _uiState.update { cur ->
+            val draft = cur.purchaseFormDraft ?: return@update cur
+            if (draft.isSubmitting || draft.isRequestingApproval) return@update cur
+            cur.copy(
+                purchaseFormDraft = null,
+                unresolvedPurchaseDraft = if (draft.hasUnresolvedAttempt) draft else null,
+            )
+        }
     }
 
     fun discardPurchaseRetryAttempt() {
         _uiState.update { cur ->
             val draft = cur.purchaseFormDraft ?: return@update cur
+            if (draft.isSubmitting || draft.isRequestingApproval) return@update cur
             cur.copy(
                 purchaseFormDraft = draft.copy(
                     idempotencyKey = UUID.randomUUID().toString(),
                     hasUnresolvedAttempt = false,
+                    branchId = cur.activeBranchId,
                     error = null,
                 ),
+                unresolvedPurchaseDraft = null,
             )
         }
     }
 
     fun submitPurchase() {
         val draft = _uiState.value.purchaseFormDraft ?: return
-        if (draft.isSubmitting) return
+        if (draft.isSubmitting || draft.isRequestingApproval) return
         val (gen, session) = sessionVault.snapshotWithGeneration()
         if (session == null) return
-        val branchId = session.activeBranchId
+        val branchId = draft.branchId ?: session.activeBranchId
         if (branchId.isNullOrBlank()) {
             _uiState.update {
                 it.copy(
@@ -1062,12 +1170,18 @@ class SuppliersViewModel @Inject constructor(
             supplierPaymentApprovalRequestId = if (amountPaid > BigDecimal.ZERO) draft.approvalRequestId else null,
         )
 
-        _uiState.update { it.copy(purchaseFormDraft = draft.copy(isSubmitting = true, error = null)) }
+        val frozenDraft = draft.copy(
+            branchId = branchId,
+            attachment = draft.attachment?.copy(branchId = draft.attachment.branchId ?: branchId),
+            isSubmitting = true,
+            error = null,
+        )
+        _uiState.update { it.copy(purchaseFormDraft = frozenDraft) }
         viewModelScope.launch {
             val stockInRes = repository.stockInPurchase(
                 branchId = branchId,
                 command = command,
-                idempotencyKey = draft.idempotencyKey,
+                idempotencyKey = frozenDraft.idempotencyKey,
                 expectedGeneration = gen,
             )
             if (gen != sessionVault.currentGeneration()) return@launch
@@ -1075,22 +1189,24 @@ class SuppliersViewModel @Inject constructor(
                 is AppResult.Failure -> {
                     val needsApproval = stockInRes.error.code == "supplier_payment_approval_required"
                     val rotateKey = stockInRes.error.isDefinitivePreCommitRejection()
-                    _uiState.update {
-                        it.copy(
-                            purchaseFormDraft = draft.copy(
-                                isSubmitting = false,
-                                needsOwnerApproval = needsApproval || draft.needsOwnerApproval,
-                                hasUnresolvedAttempt = !rotateKey,
-                                idempotencyKey = if (rotateKey) UUID.randomUUID().toString() else draft.idempotencyKey,
-                                error = stockInRes.error,
-                            ),
+                    val updatedDraft = frozenDraft.copy(
+                        isSubmitting = false,
+                        needsOwnerApproval = needsApproval || frozenDraft.needsOwnerApproval,
+                        hasUnresolvedAttempt = !rotateKey,
+                        idempotencyKey = if (rotateKey) UUID.randomUUID().toString() else frozenDraft.idempotencyKey,
+                        error = stockInRes.error,
+                    )
+                    _uiState.update { cur ->
+                        cur.copy(
+                            purchaseFormDraft = updatedDraft,
+                            unresolvedPurchaseDraft = if (updatedDraft.hasUnresolvedAttempt) updatedDraft else null,
                         )
                     }
                 }
                 is AppResult.Success -> {
                     val createdId = stockInRes.value.purchaseId
-                    val pendingAttachment = draft.attachment
-                    _uiState.update { it.copy(purchaseFormDraft = null) }
+                    val pendingAttachment = frozenDraft.attachment?.copy(branchId = branchId)
+                    _uiState.update { it.copy(purchaseFormDraft = null, unresolvedPurchaseDraft = null) }
                     catalogueRepository.syncBranchInventory(branchId)
                     refreshReferenceData()
                     loadPurchases(page = 1, append = false)
@@ -1101,6 +1217,7 @@ class SuppliersViewModel @Inject constructor(
                             fileName = pendingAttachment.fileName,
                             contentType = pendingAttachment.contentType,
                             bytes = pendingAttachment.bytes,
+                            branchId = pendingAttachment.branchId,
                             idempotencyKey = pendingAttachment.idempotencyKey,
                             expectedGeneration = gen,
                         )
@@ -1132,7 +1249,7 @@ class SuppliersViewModel @Inject constructor(
 
     fun requestApprovalForPurchaseDraft() {
         val draft = _uiState.value.purchaseFormDraft ?: return
-        if (draft.isRequestingApproval) return
+        if (draft.isRequestingApproval || draft.isSubmitting) return
         val amountPaid = parsePositivePaymentAmount(draft.amountPaidText) ?: run {
             _uiState.update {
                 it.copy(
@@ -1150,7 +1267,7 @@ class SuppliersViewModel @Inject constructor(
             val res = repository.requestSupplierPaymentApproval(
                 amount = amountPaid,
                 supplierId = draft.supplierId,
-                branchId = session.activeBranchId,
+                branchId = draft.branchId ?: session.activeBranchId,
                 reason = draft.approvalReason.ifBlank { "Upfront purchase payment for ${draft.productName}" },
                 metadata = SupplierPaymentApprovalMetadata(
                     supplierId = draft.supplierId,
@@ -1282,22 +1399,37 @@ class SuppliersViewModel @Inject constructor(
         }
     }
 
-    fun uploadDetailPurchaseAttachment(fileName: String, contentType: String, bytes: ByteArray) {
-        val purchase = _uiState.value.selectedPurchase ?: return
+    fun uploadDetailPurchaseAttachment(
+        purchaseId: String,
+        fileName: String,
+        contentType: String,
+        bytes: ByteArray,
+    ) {
+        val current = _uiState.value
         val error = ExpenseAttachmentValidator.validate(bytes, contentType)
         if (error != null) {
-            _uiState.update { it.copy(purchaseDetailError = error) }
+            _uiState.update { cur ->
+                if (cur.selectedPurchase?.id == purchaseId) cur.copy(purchaseDetailError = error) else cur.copy(actionError = error)
+            }
             return
         }
+        val branchId = current.selectedPurchase?.takeIf { it.id == purchaseId }?.branchId ?: current.activeBranchId
         executeDetailAttachmentUpload(
-            purchase.id,
-            PendingAttachmentUpload(fileName, contentType.trim().lowercase(), bytes),
+            purchaseId,
+            PendingAttachmentUpload(
+                fileName = fileName,
+                contentType = contentType.trim().lowercase(),
+                bytes = bytes,
+                branchId = branchId,
+            ),
         )
     }
 
     fun retryDetailPurchaseAttachment() {
         val purchase = _uiState.value.selectedPurchase ?: return
-        val pending = _uiState.value.failedPurchaseAttachment ?: return
+        val pending = _uiState.value.failedPurchaseAttachments[purchase.id]
+            ?: _uiState.value.failedPurchaseAttachment
+            ?: return
         executeDetailAttachmentUpload(purchase.id, pending)
     }
 
@@ -1305,24 +1437,33 @@ class SuppliersViewModel @Inject constructor(
         if (_uiState.value.isUploadingPurchaseAttachment) return
         val (gen, session) = sessionVault.snapshotWithGeneration()
         if (session == null) return
+        val pinnedBranch = upload.branchId ?: session.activeBranchId
+        val pinnedUpload = upload.copy(branchId = pinnedBranch)
         _uiState.update { it.copy(isUploadingPurchaseAttachment = true, purchaseDetailError = null) }
         viewModelScope.launch {
             val res = repository.uploadPurchaseAttachment(
                 purchaseId = purchaseId,
-                fileName = upload.fileName,
-                contentType = upload.contentType,
-                bytes = upload.bytes,
-                idempotencyKey = upload.idempotencyKey,
+                fileName = pinnedUpload.fileName,
+                contentType = pinnedUpload.contentType,
+                bytes = pinnedUpload.bytes,
+                branchId = pinnedBranch,
+                idempotencyKey = pinnedUpload.idempotencyKey,
                 expectedGeneration = gen,
             )
             if (gen != sessionVault.currentGeneration()) return@launch
             when (res) {
                 is AppResult.Success -> {
                     _events.tryEmit(SupplierEvent.ATTACHMENT_UPLOADED)
+                    val isSamePurchaseNow = _uiState.value.selectedPurchase?.id == purchaseId
+                    if (isSamePurchaseNow) {
+                        // Invalidate any older in-flight GET /attachments so it cannot overwrite the new attachment.
+                        purchaseAttachmentsRequestSeq++
+                    }
                     _uiState.update { cur ->
                         val isSamePurchase = cur.selectedPurchase?.id == purchaseId
                         cur.copy(
                             isUploadingPurchaseAttachment = false,
+                            isLoadingPurchaseAttachments = if (isSamePurchase) false else cur.isLoadingPurchaseAttachments,
                             failedPurchaseAttachments = cur.failedPurchaseAttachments - purchaseId,
                             failedPurchaseAttachment = if (isSamePurchase) null else cur.failedPurchaseAttachment,
                             selectedPurchaseAttachments = if (isSamePurchase) {
@@ -1337,8 +1478,8 @@ class SuppliersViewModel @Inject constructor(
                     val isSamePurchase = cur.selectedPurchase?.id == purchaseId
                     cur.copy(
                         isUploadingPurchaseAttachment = false,
-                        failedPurchaseAttachments = cur.failedPurchaseAttachments + (purchaseId to upload),
-                        failedPurchaseAttachment = if (isSamePurchase) upload else cur.failedPurchaseAttachment,
+                        failedPurchaseAttachments = cur.failedPurchaseAttachments + (purchaseId to pinnedUpload),
+                        failedPurchaseAttachment = if (isSamePurchase) pinnedUpload else cur.failedPurchaseAttachment,
                         purchaseDetailError = if (isSamePurchase) res.error else cur.purchaseDetailError,
                     )
                 }
@@ -1347,11 +1488,13 @@ class SuppliersViewModel @Inject constructor(
     }
 
     fun openReclassifyDialog(purchase: PurchaseItemDto) {
-        _uiState.update {
-            it.copy(
-                reclassifyDraft = ReclassifyPurchaseDraft(
+        _uiState.update { cur ->
+            val restored = cur.unresolvedReclassifiesByPurchase[purchase.id]
+            cur.copy(
+                reclassifyDraft = restored ?: ReclassifyPurchaseDraft(
                     purchase = purchase,
                     supplierInvoiceNo = purchase.supplierInvoiceNo.orEmpty(),
+                    branchId = purchase.branchId ?: cur.activeBranchId,
                 ),
             )
         }
@@ -1360,12 +1503,37 @@ class SuppliersViewModel @Inject constructor(
     fun updateReclassifyDraft(transform: (ReclassifyPurchaseDraft) -> ReclassifyPurchaseDraft) {
         _uiState.update { cur ->
             val draft = cur.reclassifyDraft ?: return@update cur
+            if (draft.isSubmitting || draft.hasUnresolvedAttempt) return@update cur
             cur.copy(reclassifyDraft = transform(draft).copy(error = null))
         }
     }
 
     fun dismissReclassifyDialog() {
-        _uiState.update { it.copy(reclassifyDraft = null) }
+        _uiState.update { cur ->
+            val draft = cur.reclassifyDraft ?: return@update cur
+            if (draft.isSubmitting) return@update cur
+            val nextUnresolved = if (draft.hasUnresolvedAttempt) {
+                cur.unresolvedReclassifiesByPurchase + (draft.purchase.id to draft)
+            } else {
+                cur.unresolvedReclassifiesByPurchase - draft.purchase.id
+            }
+            cur.copy(reclassifyDraft = null, unresolvedReclassifiesByPurchase = nextUnresolved)
+        }
+    }
+
+    fun discardReclassifyRetryAttempt() {
+        _uiState.update { cur ->
+            val draft = cur.reclassifyDraft ?: return@update cur
+            if (draft.isSubmitting) return@update cur
+            cur.copy(
+                reclassifyDraft = draft.copy(
+                    idempotencyKey = UUID.randomUUID().toString(),
+                    hasUnresolvedAttempt = false,
+                    error = null,
+                ),
+                unresolvedReclassifiesByPurchase = cur.unresolvedReclassifiesByPurchase - draft.purchase.id,
+            )
+        }
     }
 
     fun submitReclassify() {
@@ -1399,15 +1567,17 @@ class SuppliersViewModel @Inject constructor(
         }
         val (gen, session) = sessionVault.snapshotWithGeneration()
         if (session == null) return
-        _uiState.update { it.copy(reclassifyDraft = draft.copy(isSubmitting = true, error = null)) }
+        val pinnedBranch = draft.branchId ?: draft.purchase.branchId ?: session.activeBranchId
+        val frozenDraft = draft.copy(branchId = pinnedBranch, isSubmitting = true, error = null)
+        _uiState.update { it.copy(reclassifyDraft = frozenDraft) }
         viewModelScope.launch {
             val res = repository.reclassifyPurchaseDocument(
-                purchaseId = draft.purchase.id,
-                supplierInvoiceNo = draft.supplierInvoiceNo,
-                reason = draft.reason,
-                expectedRowVersion = draft.purchase.toExpectedRowVersionIntOrNull(),
-                branchId = draft.purchase.branchId ?: session.activeBranchId,
-                idempotencyKey = draft.idempotencyKey,
+                purchaseId = frozenDraft.purchase.id,
+                supplierInvoiceNo = frozenDraft.supplierInvoiceNo,
+                reason = frozenDraft.reason,
+                expectedRowVersion = frozenDraft.purchase.toExpectedRowVersionIntOrNull(),
+                branchId = pinnedBranch,
+                idempotencyKey = frozenDraft.idempotencyKey,
                 expectedGeneration = gen,
             )
             if (gen != sessionVault.currentGeneration()) return@launch
@@ -1415,31 +1585,74 @@ class SuppliersViewModel @Inject constructor(
                 is AppResult.Success -> {
                     val updated = res.value
                     _uiState.update { cur ->
-                        val updatedSelected = cur.selectedPurchase?.takeIf { it.id == draft.purchase.id }?.copy(
+                        val updatedSelected = cur.selectedPurchase?.takeIf { it.id == frozenDraft.purchase.id }?.copy(
                             documentClassification = updated.documentClassification ?: PurchaseDocumentClassifications.INVOICED,
-                            supplierInvoiceNo = updated.supplierInvoiceNo ?: draft.supplierInvoiceNo.trim(),
-                            reclassificationReason = updated.reclassificationReason ?: draft.reason.trim(),
+                            supplierInvoiceNo = updated.supplierInvoiceNo ?: frozenDraft.supplierInvoiceNo.trim(),
+                            reclassificationReason = updated.reclassificationReason ?: frozenDraft.reason.trim(),
                             reclassifiedAt = updated.reclassifiedAt,
                             rowVersion = updated.rowVersion?.toLong() ?: cur.selectedPurchase.rowVersion,
                         )
-                        cur.copy(reclassifyDraft = null, selectedPurchase = updatedSelected)
+                        cur.copy(
+                            reclassifyDraft = null,
+                            unresolvedReclassifiesByPurchase = cur.unresolvedReclassifiesByPurchase - frozenDraft.purchase.id,
+                            selectedPurchase = updatedSelected,
+                        )
                     }
                     _events.tryEmit(SupplierEvent.PURCHASE_RECLASSIFIED)
                     loadPurchases(page = 1, append = false)
                 }
                 is AppResult.Failure -> {
-                    val rotateKey = res.error.isDefinitivePreCommitRejection()
-                    _uiState.update {
-                        it.copy(
-                            reclassifyDraft = draft.copy(
-                                isSubmitting = false,
-                                idempotencyKey = if (rotateKey) UUID.randomUUID().toString() else draft.idempotencyKey,
-                                error = res.error,
-                            ),
-                        )
-                    }
                     if (res.error.code == "purchase_stale_state") {
+                        // Fetch fresh purchase row and rotate idempotency key so the retry uses the new rowVersion cleanly.
+                        val refreshedRes = repository.listPurchases(
+                            productId = frozenDraft.purchase.productId,
+                            branchId = frozenDraft.purchase.branchId,
+                            fromDate = frozenDraft.purchase.purchaseDate.takeIf { it.isNotBlank() },
+                            toDate = frozenDraft.purchase.purchaseDate.takeIf { it.isNotBlank() },
+                            page = 1,
+                            pageSize = 100,
+                            expectedGeneration = gen,
+                        )
+                        if (gen != sessionVault.currentGeneration()) return@launch
+                        val freshPurchase = (refreshedRes as? AppResult.Success)
+                            ?.value?.items?.firstOrNull { it.id == frozenDraft.purchase.id }
+                        val updatedDraft = frozenDraft.copy(
+                            purchase = freshPurchase ?: frozenDraft.purchase,
+                            isSubmitting = false,
+                            hasUnresolvedAttempt = false,
+                            idempotencyKey = UUID.randomUUID().toString(),
+                            error = res.error,
+                        )
+                        _uiState.update { cur ->
+                            cur.copy(
+                                reclassifyDraft = updatedDraft,
+                                unresolvedReclassifiesByPurchase = cur.unresolvedReclassifiesByPurchase - frozenDraft.purchase.id,
+                                selectedPurchase = if (freshPurchase != null && cur.selectedPurchase?.id == freshPurchase.id) {
+                                    freshPurchase
+                                } else {
+                                    cur.selectedPurchase
+                                },
+                            )
+                        }
                         loadPurchases(page = 1, append = false)
+                        return@launch
+                    }
+                    val rotateKey = res.error.isDefinitivePreCommitRejection()
+                    val updatedDraft = frozenDraft.copy(
+                        isSubmitting = false,
+                        hasUnresolvedAttempt = !rotateKey,
+                        idempotencyKey = if (rotateKey) UUID.randomUUID().toString() else frozenDraft.idempotencyKey,
+                        error = res.error,
+                    )
+                    _uiState.update { cur ->
+                        cur.copy(
+                            reclassifyDraft = updatedDraft,
+                            unresolvedReclassifiesByPurchase = if (updatedDraft.hasUnresolvedAttempt) {
+                                cur.unresolvedReclassifiesByPurchase + (updatedDraft.purchase.id to updatedDraft)
+                            } else {
+                                cur.unresolvedReclassifiesByPurchase - updatedDraft.purchase.id
+                            },
+                        )
                     }
                 }
             }
@@ -1450,43 +1663,72 @@ class SuppliersViewModel @Inject constructor(
 
     fun selectReturnsSupplier(supplierId: String) {
         if (_uiState.value.returnsSupplierId == supplierId) return
-        _uiState.update { it.copy(returnsSupplierId = supplierId, ledgerReturns = emptyList(), returnsError = null) }
-        loadReturnsForSelectedSupplier()
+        _uiState.update {
+            it.copy(
+                returnsSupplierId = supplierId,
+                loadedReturnsSupplierId = null,
+                ledgerReturns = emptyList(),
+                returnsTotalCount = 0,
+                returnsPage = 1,
+                returnsError = null,
+            )
+        }
+        loadReturnsForSelectedSupplier(page = 1, append = false)
     }
 
-    fun loadReturnsForSelectedSupplier() {
+    fun loadReturnsForSelectedSupplier(page: Int = 1, append: Boolean = false) {
         val supplierId = _uiState.value.returnsSupplierId ?: return
-        val supplierName = _uiState.value.suppliers.find { it.id == supplierId }?.name.orEmpty()
         val (gen, session) = sessionVault.snapshotWithGeneration()
         if (session == null) return
         val reqId = ++returnsRequestSeq
-        _uiState.update { it.copy(isLoadingReturns = true, returnsError = null) }
+        val isNewQuery = !append && _uiState.value.loadedReturnsSupplierId != supplierId
+        _uiState.update { cur ->
+            cur.copy(
+                ledgerReturns = if (isNewQuery) emptyList() else cur.ledgerReturns,
+                returnsTotalCount = if (isNewQuery) 0 else cur.returnsTotalCount,
+                returnsPage = if (isNewQuery) 1 else cur.returnsPage,
+                loadedReturnsSupplierId = if (isNewQuery) supplierId else cur.loadedReturnsSupplierId,
+                isLoadingReturns = true,
+                returnsError = null,
+            )
+        }
         viewModelScope.launch {
-            val res = repository.getSupplierTransactions(
+            val res = repository.listSupplierReturns(
                 supplierId = supplierId,
-                type = SupplierLedgerEntryTypes.RETURN_CREDIT,
-                page = 1,
-                pageSize = 100,
+                page = page,
+                pageSize = SuppliersAndPurchasesRepository.DEFAULT_PAGE_SIZE,
                 expectedGeneration = gen,
             )
             if (gen != sessionVault.currentGeneration() || reqId != returnsRequestSeq) return@launch
             when (res) {
                 is AppResult.Success -> {
-                    val summaries = res.value.items.map { txn ->
+                    val summaries = res.value.items.map { item ->
                         SupplierReturnSummary(
-                            returnId = txn.refId?.takeIf { it.isNotBlank() } ?: txn.id,
-                            supplierId = supplierId,
-                            supplierName = supplierName,
-                            returnNumber = txn.referenceNo.orEmpty().ifBlank { txn.id.take(8) },
-                            returnDate = txn.txnDate,
-                            totalAmount = txn.amount,
-                            settlementType = null,
-                            reason = txn.notes,
+                            returnId = item.id,
+                            supplierId = item.supplierId,
+                            supplierName = item.supplierName,
+                            returnNumber = item.returnNumber.ifBlank { item.id.take(8) },
+                            returnDate = item.returnDate,
+                            totalAmount = item.totalAmount,
+                            settlementType = item.settlementType.takeIf { it.isNotBlank() },
+                            reason = item.reason?.takeIf { it.isNotBlank() } ?: item.notes,
                             isSessionCreated = false,
                         )
                     }
-                    _uiState.update {
-                        it.copy(ledgerReturns = summaries, isLoadingReturns = false, returnsError = null)
+                    _uiState.update { cur ->
+                        val merged = if (append) {
+                            (cur.ledgerReturns + summaries).distinctBy { it.returnId }
+                        } else {
+                            summaries
+                        }
+                        cur.copy(
+                            ledgerReturns = merged,
+                            returnsTotalCount = res.value.totalCount,
+                            returnsPage = res.value.page,
+                            loadedReturnsSupplierId = supplierId,
+                            isLoadingReturns = false,
+                            returnsError = null,
+                        )
                     }
                 }
                 is AppResult.Failure -> _uiState.update {
@@ -1496,13 +1738,25 @@ class SuppliersViewModel @Inject constructor(
         }
     }
 
+    fun loadMoreReturns() {
+        val st = _uiState.value
+        if (st.isLoadingReturns || !st.returnsHasMore) return
+        loadReturnsForSelectedSupplier(page = st.returnsPage + 1, append = true)
+    }
+
     fun openCreateReturnDialog(supplierId: String? = _uiState.value.returnsSupplierId) {
+        val unresolved = _uiState.value.unresolvedReturnDraft
+        if (unresolved != null) {
+            _uiState.update { it.copy(returnDraft = unresolved) }
+            return
+        }
         val targetId = supplierId ?: _uiState.value.suppliers.firstOrNull()?.id.orEmpty()
-        _uiState.update {
-            it.copy(
+        _uiState.update { cur ->
+            cur.copy(
                 returnDraft = SupplierReturnDraft(
                     supplierId = targetId,
                     returnDate = todayDateString(),
+                    branchId = cur.activeBranchId,
                 ),
             )
         }
@@ -1511,6 +1765,7 @@ class SuppliersViewModel @Inject constructor(
     fun updateReturnDraft(transform: (SupplierReturnDraft) -> SupplierReturnDraft) {
         _uiState.update { cur ->
             val draft = cur.returnDraft ?: return@update cur
+            if (draft.isSubmitting || draft.hasUnresolvedAttempt) return@update cur
             cur.copy(returnDraft = transform(draft).copy(error = null))
         }
     }
@@ -1534,7 +1789,30 @@ class SuppliersViewModel @Inject constructor(
     }
 
     fun dismissReturnDialog() {
-        _uiState.update { it.copy(returnDraft = null) }
+        _uiState.update { cur ->
+            val draft = cur.returnDraft ?: return@update cur
+            if (draft.isSubmitting) return@update cur
+            cur.copy(
+                returnDraft = null,
+                unresolvedReturnDraft = if (draft.hasUnresolvedAttempt) draft else null,
+            )
+        }
+    }
+
+    fun discardReturnRetryAttempt() {
+        _uiState.update { cur ->
+            val draft = cur.returnDraft ?: return@update cur
+            if (draft.isSubmitting) return@update cur
+            cur.copy(
+                returnDraft = draft.copy(
+                    idempotencyKey = UUID.randomUUID().toString(),
+                    hasUnresolvedAttempt = false,
+                    branchId = cur.activeBranchId,
+                    error = null,
+                ),
+                unresolvedReturnDraft = null,
+            )
+        }
     }
 
     fun submitSupplierReturn() {
@@ -1542,7 +1820,7 @@ class SuppliersViewModel @Inject constructor(
         if (draft.isSubmitting) return
         val (gen, session) = sessionVault.snapshotWithGeneration()
         if (session == null) return
-        val branchId = session.activeBranchId
+        val branchId = draft.branchId ?: session.activeBranchId
         if (branchId.isNullOrBlank()) {
             _uiState.update {
                 it.copy(returnDraft = draft.copy(error = ApiError("branch_required", "Select an active shop/godown first.")))
@@ -1608,17 +1886,18 @@ class SuppliersViewModel @Inject constructor(
             )
         }
         val supplierName = _uiState.value.suppliers.find { it.id == draft.supplierId }?.name.orEmpty()
-        _uiState.update { it.copy(returnDraft = draft.copy(isSubmitting = true, error = null)) }
+        val frozenDraft = draft.copy(branchId = branchId, isSubmitting = true, error = null)
+        _uiState.update { it.copy(returnDraft = frozenDraft) }
         viewModelScope.launch {
             val res = repository.createSupplierReturn(
                 branchId = branchId,
-                supplierId = draft.supplierId,
+                supplierId = frozenDraft.supplierId,
                 returnDate = returnDate,
                 lines = mappedLines,
-                settlementType = draft.settlementType,
-                reason = draft.reason,
-                notes = draft.notes,
-                idempotencyKey = draft.idempotencyKey,
+                settlementType = frozenDraft.settlementType,
+                reason = frozenDraft.reason,
+                notes = frozenDraft.notes,
+                idempotencyKey = frozenDraft.idempotencyKey,
                 expectedGeneration = gen,
             )
             if (gen != sessionVault.currentGeneration()) return@launch
@@ -1627,36 +1906,40 @@ class SuppliersViewModel @Inject constructor(
                     val created = res.value
                     val summary = SupplierReturnSummary(
                         returnId = created.returnId,
-                        supplierId = draft.supplierId,
+                        supplierId = frozenDraft.supplierId,
                         supplierName = supplierName,
                         returnNumber = created.returnNumber.ifBlank { created.returnId.take(8) },
                         returnDate = returnDate,
                         totalAmount = created.totalAmount,
-                        settlementType = draft.settlementType,
-                        reason = draft.reason.ifBlank { draft.notes.ifBlank { null } },
+                        settlementType = frozenDraft.settlementType,
+                        reason = frozenDraft.reason.ifBlank { frozenDraft.notes.ifBlank { null } },
                         isSessionCreated = true,
                     )
                     _uiState.update { cur ->
                         cur.copy(
                             returnDraft = null,
-                            returnsSupplierId = draft.supplierId,
+                            unresolvedReturnDraft = null,
+                            returnsSupplierId = frozenDraft.supplierId,
                             sessionCreatedReturns = listOf(summary) + cur.sessionCreatedReturns.filterNot { it.returnId == summary.returnId },
                         )
                     }
                     _events.tryEmit(SupplierEvent.RETURN_CREATED)
                     catalogueRepository.syncBranchInventory(branchId)
-                    loadReturnsForSelectedSupplier()
-                    _uiState.value.selectedSupplier?.takeIf { it.id == draft.supplierId }?.let { openSupplierDetail(it) }
+                    loadReturnsForSelectedSupplier(page = 1, append = false)
+                    _uiState.value.selectedSupplier?.takeIf { it.id == frozenDraft.supplierId }?.let { openSupplierDetail(it) }
                 }
                 is AppResult.Failure -> {
                     val rotateKey = res.error.isDefinitivePreCommitRejection()
-                    _uiState.update {
-                        it.copy(
-                            returnDraft = draft.copy(
-                                isSubmitting = false,
-                                idempotencyKey = if (rotateKey) UUID.randomUUID().toString() else draft.idempotencyKey,
-                                error = res.error,
-                            ),
+                    val updatedDraft = frozenDraft.copy(
+                        isSubmitting = false,
+                        hasUnresolvedAttempt = !rotateKey,
+                        idempotencyKey = if (rotateKey) UUID.randomUUID().toString() else frozenDraft.idempotencyKey,
+                        error = res.error,
+                    )
+                    _uiState.update { cur ->
+                        cur.copy(
+                            returnDraft = updatedDraft,
+                            unresolvedReturnDraft = if (updatedDraft.hasUnresolvedAttempt) updatedDraft else null,
                         )
                     }
                 }
@@ -1692,21 +1975,46 @@ class SuppliersViewModel @Inject constructor(
         if (_uiState.value.busyReturnId != null) return
         val (gen, session) = sessionVault.snapshotWithGeneration()
         if (session == null) return
-        _uiState.update { it.copy(busyReturnId = returnSummary.returnId, returnsError = null) }
+        val idempotencyKey = _uiState.value.archiveIdempotencyKeysByReturnId[returnSummary.returnId]
+            ?: UUID.randomUUID().toString()
+        _uiState.update { cur ->
+            cur.copy(
+                busyReturnId = returnSummary.returnId,
+                returnsError = null,
+                archiveIdempotencyKeysByReturnId = cur.archiveIdempotencyKeysByReturnId + (returnSummary.returnId to idempotencyKey),
+            )
+        }
         viewModelScope.launch {
             val res = repository.archiveReturnNotePdf(
                 returnId = returnSummary.returnId,
                 branchId = session.activeBranchId,
+                idempotencyKey = idempotencyKey,
                 expectedGeneration = gen,
             )
             if (gen != sessionVault.currentGeneration()) return@launch
             when (res) {
                 is AppResult.Success -> {
-                    _uiState.update { it.copy(busyReturnId = null) }
+                    _uiState.update { cur ->
+                        cur.copy(
+                            busyReturnId = null,
+                            archiveIdempotencyKeysByReturnId = cur.archiveIdempotencyKeysByReturnId - returnSummary.returnId,
+                        )
+                    }
                     _events.tryEmit(SupplierEvent.RETURN_PDF_ARCHIVED)
                 }
-                is AppResult.Failure -> _uiState.update {
-                    it.copy(busyReturnId = null, returnsError = res.error)
+                is AppResult.Failure -> {
+                    val rotateKey = res.error.isDefinitivePreCommitRejection()
+                    _uiState.update { cur ->
+                        cur.copy(
+                            busyReturnId = null,
+                            archiveIdempotencyKeysByReturnId = if (rotateKey) {
+                                cur.archiveIdempotencyKeysByReturnId - returnSummary.returnId
+                            } else {
+                                cur.archiveIdempotencyKeysByReturnId
+                            },
+                            returnsError = res.error,
+                        )
+                    }
                 }
             }
         }

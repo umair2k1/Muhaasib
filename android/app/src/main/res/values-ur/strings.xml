@@ -573,7 +573,7 @@
     <string name="suppliers_empty_purchases">اس فلٹر کے لیے کوئی خریداری نہیں ملی۔</string>
     <string name="suppliers_empty_ledger">ابھی کوئی لیجر اندراج نہیں ہے۔</string>
     <string name="suppliers_empty_returns">اس سپلائر کے لیے کوئی ریٹرن نہیں ملا۔</string>
-    <string name="suppliers_returns_hint">لیجر ریٹرن (PayableDeduction / PendingCredit) ہسٹری سے لوڈ ہوتے ہیں؛ CashRefund ریٹرن اس سیشن میں دکھائی دیتے ہیں۔</string>
+    <string name="suppliers_returns_hint">تمام سپلائر ریٹرن (PayableDeduction، PendingCredit، اور CashRefund) سرور ہسٹری سے لوڈ ہوتے ہیں۔</string>
     <string name="suppliers_add_supplier">سپلائر شامل کریں</string>
     <string name="suppliers_edit_supplier">سپلائر ترمیم کریں</string>
     <string name="suppliers_new_purchase">نئی خریداری</string>

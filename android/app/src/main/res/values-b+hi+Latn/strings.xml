@@ -573,7 +573,7 @@
     <string name="suppliers_empty_purchases">Is filter ke liye koi purchase nahi mila.</string>
     <string name="suppliers_empty_ledger">Abhi koi ledger entry nahi hai.</string>
     <string name="suppliers_empty_returns">Is supplier ke liye koi return nahi mila.</string>
-    <string name="suppliers_returns_hint">Ledger-backed returns (PayableDeduction / PendingCredit) history se load hote hain; CashRefund returns is session mein dikhte hain.</string>
+    <string name="suppliers_returns_hint">Sabhi supplier returns (PayableDeduction, PendingCredit, aur CashRefund) server history se load hote hain.</string>
     <string name="suppliers_add_supplier">Supplier Jodein</string>
     <string name="suppliers_edit_supplier">Supplier Edit Karein</string>
     <string name="suppliers_new_purchase">Nayi Purchase</string>

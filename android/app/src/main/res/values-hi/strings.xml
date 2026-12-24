@@ -573,7 +573,7 @@
     <string name="suppliers_empty_purchases">इस फ़िल्टर के लिए कोई खरीद नहीं मिली।</string>
     <string name="suppliers_empty_ledger">अभी कोई लेज़र प्रविष्टि नहीं है।</string>
     <string name="suppliers_empty_returns">इस सप्लायर के लिए कोई रिटर्न नहीं मिला।</string>
-    <string name="suppliers_returns_hint">लेज़र आधारित रिटर्न (PayableDeduction / PendingCredit) इतिहास से लोड होते हैं; CashRefund रिटर्न इस सत्र में दिखते हैं।</string>
+    <string name="suppliers_returns_hint">सभी सप्लायर रिटर्न (PayableDeduction, PendingCredit, और CashRefund) सर्वर इतिहास से लोड होते हैं।</string>
     <string name="suppliers_add_supplier">सप्लायर जोड़ें</string>
     <string name="suppliers_edit_supplier">सप्लायर संपादित करें</string>
     <string name="suppliers_new_purchase">नई खरीद</string>

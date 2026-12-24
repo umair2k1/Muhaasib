@@ -101,6 +101,11 @@ import java.io.File
 import java.math.BigDecimal
 import java.util.UUID
 
+private data class AttachmentTarget(
+    val purchaseId: String? = null,
+    val draftKey: String? = null,
+)
+
 @Composable
 fun SuppliersAndPurchasesScreen(
     state: SuppliersUiState,
@@ -133,7 +138,7 @@ fun SuppliersAndPurchasesScreen(
     onLoadMorePurchases: () -> Unit,
     onOpenNewPurchase: () -> Unit,
     onUpdatePurchaseDraft: ((PurchaseFormDraft) -> PurchaseFormDraft) -> Unit,
-    onSetPurchaseDraftAttachment: (String, String, ByteArray) -> Unit,
+    onSetPurchaseDraftAttachment: (String, String, ByteArray, String?) -> Unit,
     onReportAttachmentError: (ApiError) -> Unit,
     onDismissPurchaseDialog: () -> Unit,
     onDiscardPurchaseRetry: () -> Unit,
@@ -141,21 +146,24 @@ fun SuppliersAndPurchasesScreen(
     onRequestPurchaseApproval: () -> Unit,
     onOpenPurchaseDetail: (PurchaseItemDto) -> Unit,
     onClosePurchaseDetail: () -> Unit,
-    onUploadDetailAttachment: (String, String, ByteArray) -> Unit,
+    onUploadDetailAttachment: (String, String, String, ByteArray) -> Unit,
     onRetryDetailAttachment: () -> Unit,
     onOpenReclassifyDialog: (PurchaseItemDto) -> Unit,
     onUpdateReclassifyDraft: ((ReclassifyPurchaseDraft) -> ReclassifyPurchaseDraft) -> Unit,
     onDismissReclassifyDialog: () -> Unit,
+    onDiscardReclassifyRetry: () -> Unit = {},
     onSubmitReclassify: () -> Unit,
     // Returns
     onSelectReturnsSupplier: (String) -> Unit,
     onRefreshReturns: () -> Unit,
+    onLoadMoreReturns: () -> Unit = {},
     onOpenCreateReturn: () -> Unit,
     onUpdateReturnDraft: ((SupplierReturnDraft) -> SupplierReturnDraft) -> Unit,
     onAddReturnLine: () -> Unit,
     onRemoveReturnLine: (String) -> Unit,
     onUpdateReturnLine: (String, (ReturnLineDraft) -> ReturnLineDraft) -> Unit,
     onDismissReturnDialog: () -> Unit,
+    onDiscardReturnRetry: () -> Unit = {},
     onSubmitReturn: () -> Unit,
     onPrintReturnNotePdf: (SupplierReturnSummary) -> Unit,
     onArchiveReturnNotePdf: (SupplierReturnSummary) -> Unit,
@@ -170,22 +178,40 @@ fun SuppliersAndPurchasesScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pendingCaptureFile by remember { mutableStateOf<File?>(null) }
-    var pendingAttachmentTargetIsDetail by remember { mutableStateOf(false) }
+    var pendingAttachmentTarget by remember { mutableStateOf<AttachmentTarget?>(null) }
 
-    val handlePickedBytes: (String, String, ByteArray) -> Unit = { name, mime, bytes ->
-        if (pendingAttachmentTargetIsDetail) {
-            onUploadDetailAttachment(name, mime, bytes)
-        } else {
-            onSetPurchaseDraftAttachment(name, mime, bytes)
+    val handlePickedBytes: (AttachmentTarget?, String, String, ByteArray) -> Unit = { target, name, mime, bytes ->
+        when {
+            target == null -> Unit
+            target.purchaseId != null -> {
+                if (state.selectedPurchase?.id == target.purchaseId) {
+                    onUploadDetailAttachment(target.purchaseId, name, mime, bytes)
+                } else {
+                    onReportAttachmentError(
+                        ApiError("attachment_target_changed", "The purchase changed before the file was read."),
+                    )
+                }
+            }
+            target.draftKey != null -> {
+                if (state.purchaseFormDraft?.idempotencyKey == target.draftKey) {
+                    onSetPurchaseDraftAttachment(name, mime, bytes, target.draftKey)
+                } else {
+                    onReportAttachmentError(
+                        ApiError("attachment_target_changed", "The purchase draft changed before the file was read."),
+                    )
+                }
+            }
         }
     }
 
     val filePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        val capturedTarget = pendingAttachmentTarget
+        pendingAttachmentTarget = null
         if (uri != null) {
             scope.launch {
                 val readResult = withContext(Dispatchers.IO) { readAttachmentUri(context, uri) }
                 readResult.fold(
-                    onSuccess = { (name, mime, bytes) -> handlePickedBytes(name, mime, bytes) },
+                    onSuccess = { (name, mime, bytes) -> handlePickedBytes(capturedTarget, name, mime, bytes) },
                     onFailure = { err ->
                         onReportAttachmentError(
                             ApiError("attachment_read_failed", err.message ?: "Unable to read selected file."),
@@ -198,7 +224,9 @@ fun SuppliersAndPurchasesScreen(
 
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
         val file = pendingCaptureFile
+        val capturedTarget = pendingAttachmentTarget
         pendingCaptureFile = null
+        pendingAttachmentTarget = null
         if (saved && file != null && file.exists()) {
             scope.launch {
                 val bytesResult = withContext(Dispatchers.IO) {
@@ -206,7 +234,7 @@ fun SuppliersAndPurchasesScreen(
                 }
                 bytesResult.fold(
                     onSuccess = { bytes ->
-                        handlePickedBytes("invoice-${System.currentTimeMillis()}.jpg", "image/jpeg", bytes)
+                        handlePickedBytes(capturedTarget, "invoice-${System.currentTimeMillis()}.jpg", "image/jpeg", bytes)
                     },
                     onFailure = { err ->
                         onReportAttachmentError(
@@ -220,17 +248,18 @@ fun SuppliersAndPurchasesScreen(
         }
     }
 
-    val launchCameraCapture: (Boolean) -> Unit = { forDetail ->
-        pendingAttachmentTargetIsDetail = forDetail
+    val launchCameraCapture: (AttachmentTarget) -> Unit = { target ->
+        pendingAttachmentTarget = target
         runCatching {
             val dir = File(context.cacheDir, "receipts").apply { mkdirs() }
             val file = File(dir, "invoice-${UUID.randomUUID()}.jpg")
             pendingCaptureFile = file
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.receipts", file)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
             cameraLauncher.launch(uri)
         }.onFailure { err ->
             pendingCaptureFile?.delete()
             pendingCaptureFile = null
+            pendingAttachmentTarget = null
             onReportAttachmentError(
                 ApiError("camera_unavailable", err.message ?: "Camera is unavailable on this device."),
             )
@@ -238,26 +267,28 @@ fun SuppliersAndPurchasesScreen(
     }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) {
-            launchCameraCapture(pendingAttachmentTargetIsDetail)
+        val target = pendingAttachmentTarget
+        if (granted && target != null) {
+            launchCameraCapture(target)
         } else {
+            pendingAttachmentTarget = null
             onReportAttachmentError(
                 ApiError("camera_permission_denied", context.getString(R.string.expenses_camera_permission_denied)),
             )
         }
     }
 
-    val startCamera: (Boolean) -> Unit = { forDetail ->
-        pendingAttachmentTargetIsDetail = forDetail
+    val startCamera: (AttachmentTarget) -> Unit = { target ->
+        pendingAttachmentTarget = target
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-            launchCameraCapture(forDetail)
+            launchCameraCapture(target)
         } else {
             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
-    val startFilePicker: (Boolean) -> Unit = { forDetail ->
-        pendingAttachmentTargetIsDetail = forDetail
+    val startFilePicker: (AttachmentTarget) -> Unit = { target ->
+        pendingAttachmentTarget = target
         filePickerLauncher.launch("*/*")
     }
 
@@ -341,6 +372,7 @@ fun SuppliersAndPurchasesScreen(
                     state = state,
                     onSelectSupplier = onSelectReturnsSupplier,
                     onRefresh = onRefreshReturns,
+                    onLoadMore = onLoadMoreReturns,
                     onPrintPdf = onPrintReturnNotePdf,
                     onArchivePdf = onArchiveReturnNotePdf,
                     onDismissError = onDismissReturnsError,
@@ -398,8 +430,8 @@ fun SuppliersAndPurchasesScreen(
             isSyncingProducts = state.isSyncingProducts,
             onSyncProducts = onSyncProducts,
             onUpdate = onUpdatePurchaseDraft,
-            onPickAttachment = { startFilePicker(false) },
-            onCaptureAttachment = { startCamera(false) },
+            onPickAttachment = { startFilePicker(AttachmentTarget(draftKey = draft.idempotencyKey)) },
+            onCaptureAttachment = { startCamera(AttachmentTarget(draftKey = draft.idempotencyKey)) },
             onRequestApproval = onRequestPurchaseApproval,
             onDiscardRetry = onDiscardPurchaseRetry,
             onDismiss = onDismissPurchaseDialog,
@@ -417,8 +449,8 @@ fun SuppliersAndPurchasesScreen(
             isUploading = state.isUploadingPurchaseAttachment,
             hasFailedUpload = state.failedPurchaseAttachment != null,
             error = state.purchaseDetailError,
-            onPickAttachment = { startFilePicker(true) },
-            onCaptureAttachment = { startCamera(true) },
+            onPickAttachment = { startFilePicker(AttachmentTarget(purchaseId = purchase.id)) },
+            onCaptureAttachment = { startCamera(AttachmentTarget(purchaseId = purchase.id)) },
             onRetryUpload = onRetryDetailAttachment,
             onOpenReclassify = { onOpenReclassifyDialog(purchase) },
             onDismissError = onDismissPurchaseDetailError,
@@ -430,6 +462,7 @@ fun SuppliersAndPurchasesScreen(
         ReclassifyPurchaseDialog(
             draft = draft,
             onUpdate = onUpdateReclassifyDraft,
+            onDiscardRetry = onDiscardReclassifyRetry,
             onDismiss = onDismissReclassifyDialog,
             onSubmit = onSubmitReclassify,
         )
@@ -444,6 +477,7 @@ fun SuppliersAndPurchasesScreen(
             onAddLine = onAddReturnLine,
             onRemoveLine = onRemoveReturnLine,
             onUpdateLine = onUpdateReturnLine,
+            onDiscardRetry = onDiscardReturnRetry,
             onDismiss = onDismissReturnDialog,
             onSubmit = onSubmitReturn,
         )
@@ -727,6 +761,7 @@ private fun ReturnsTabContent(
     state: SuppliersUiState,
     onSelectSupplier: (String) -> Unit,
     onRefresh: () -> Unit,
+    onLoadMore: () -> Unit,
     onPrintPdf: (SupplierReturnSummary) -> Unit,
     onArchivePdf: (SupplierReturnSummary) -> Unit,
     onDismissError: () -> Unit,
@@ -855,6 +890,17 @@ private fun ReturnsTabContent(
                         }
                     }
                 }
+                if (state.returnsHasMore) {
+                    item("load_more_returns") {
+                        OutlinedButton(
+                            onClick = onLoadMore,
+                            enabled = !state.isLoadingReturns,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        ) {
+                            Text(stringResource(R.string.action_load_more))
+                        }
+                    }
+                }
                 item("returns_spacer") { Spacer(Modifier.height(72.dp)) }
             }
         }
@@ -870,6 +916,7 @@ private fun SupplierFormDialog(
     onDismiss: () -> Unit,
     onSubmit: () -> Unit,
 ) {
+    val inputsEnabled = !draft.isSubmitting
     AlertDialog(
         onDismissRequest = { if (!draft.isSubmitting) onDismiss() },
         title = {
@@ -892,6 +939,7 @@ private fun SupplierFormDialog(
                     onValueChange = { v -> onUpdate { it.copy(name = v) } },
                     label = { Text(stringResource(R.string.suppliers_name_label)) },
                     singleLine = true,
+                    enabled = inputsEnabled,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
@@ -899,6 +947,7 @@ private fun SupplierFormDialog(
                     onValueChange = { v -> onUpdate { it.copy(phone = v) } },
                     label = { Text(stringResource(R.string.suppliers_phone_label)) },
                     singleLine = true,
+                    enabled = inputsEnabled,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -907,18 +956,21 @@ private fun SupplierFormDialog(
                     onValueChange = { v -> onUpdate { it.copy(brandOrCategory = v) } },
                     label = { Text(stringResource(R.string.suppliers_brand_label)) },
                     singleLine = true,
+                    enabled = inputsEnabled,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = draft.address,
                     onValueChange = { v -> onUpdate { it.copy(address = v) } },
                     label = { Text(stringResource(R.string.suppliers_address_label)) },
+                    enabled = inputsEnabled,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = draft.notes,
                     onValueChange = { v -> onUpdate { it.copy(notes = v) } },
                     label = { Text(stringResource(R.string.suppliers_notes_label)) },
+                    enabled = inputsEnabled,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -1085,12 +1137,14 @@ private fun RecordSupplierTransactionDialog(
     onSubmit: () -> Unit,
 ) {
     val isPayment = draft.type == SupplierTransactionTypes.PAYMENT
+    val busy = draft.isSubmitting || draft.isRequestingApproval
+    val inputsEnabled = !busy && !draft.hasUnresolvedAttempt
     val compatibleAccounts = remember(paymentAccounts, draft.paymentMode, branchId) {
         paymentAccounts.filter { SupplierPaymentModes.isAccountCompatible(it, draft.paymentMode, branchId) }
     }
 
     AlertDialog(
-        onDismissRequest = { if (!draft.isSubmitting && !draft.isRequestingApproval) onDismiss() },
+        onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(stringResource(R.string.suppliers_record_transaction)) },
         text = {
             Column(
@@ -1108,6 +1162,7 @@ private fun RecordSupplierTransactionDialog(
                     SupplierTransactionTypes.all.forEach { t ->
                         FilterChip(
                             selected = draft.type == t,
+                            enabled = inputsEnabled,
                             onClick = { onUpdate { it.copy(type = t) } },
                             label = { Text(t) },
                         )
@@ -1118,6 +1173,7 @@ private fun RecordSupplierTransactionDialog(
                     onValueChange = { v -> onUpdate { it.copy(amountText = v) } },
                     label = { Text(stringResource(R.string.suppliers_amount_label)) },
                     singleLine = true,
+                    enabled = inputsEnabled,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1129,6 +1185,7 @@ private fun RecordSupplierTransactionDialog(
                         SupplierPaymentModes.paidModes.forEach { mode ->
                             FilterChip(
                                 selected = draft.paymentMode == mode,
+                                enabled = inputsEnabled,
                                 onClick = { onUpdate { it.copy(paymentMode = mode, paymentAccountId = null) } },
                                 label = { Text(mode) },
                             )
@@ -1138,6 +1195,7 @@ private fun RecordSupplierTransactionDialog(
                         PaymentAccountDropdown(
                             accounts = compatibleAccounts,
                             selectedId = draft.paymentAccountId,
+                            enabled = inputsEnabled,
                             onSelect = { id -> onUpdate { it.copy(paymentAccountId = id) } },
                         )
                     }
@@ -1145,6 +1203,7 @@ private fun RecordSupplierTransactionDialog(
                         ApprovalDropdown(
                             approvals = approvedApprovals,
                             selectedId = draft.approvalRequestId,
+                            enabled = inputsEnabled,
                             onSelect = { id -> onUpdate { it.copy(approvalRequestId = id) } },
                         )
                     }
@@ -1153,11 +1212,12 @@ private fun RecordSupplierTransactionDialog(
                             value = draft.approvalReason,
                             onValueChange = { v -> onUpdate { it.copy(approvalReason = v) } },
                             label = { Text(stringResource(R.string.suppliers_approval_reason_label)) },
+                            enabled = inputsEnabled,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         OutlinedButton(
                             onClick = onRequestApproval,
-                            enabled = !draft.isRequestingApproval && !draft.isSubmitting,
+                            enabled = !busy && !draft.hasUnresolvedAttempt,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(stringResource(R.string.suppliers_request_approval))
@@ -1169,6 +1229,7 @@ private fun RecordSupplierTransactionDialog(
                     onValueChange = { v -> onUpdate { it.copy(txnDate = v) } },
                     label = { Text(stringResource(R.string.suppliers_date_label)) },
                     singleLine = true,
+                    enabled = inputsEnabled,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
@@ -1176,28 +1237,30 @@ private fun RecordSupplierTransactionDialog(
                     onValueChange = { v -> onUpdate { it.copy(referenceNo = v) } },
                     label = { Text(stringResource(R.string.suppliers_reference_label)) },
                     singleLine = true,
+                    enabled = inputsEnabled,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = draft.notes,
                     onValueChange = { v -> onUpdate { it.copy(notes = v) } },
                     label = { Text(stringResource(R.string.suppliers_notes_label)) },
+                    enabled = inputsEnabled,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (draft.hasUnresolvedAttempt) {
-                    TextButton(onClick = onDiscardRetry) {
+                    TextButton(onClick = onDiscardRetry, enabled = !busy) {
                         Text(stringResource(R.string.suppliers_discard_retry))
                     }
                 }
             }
         },
         confirmButton = {
-            Button(onClick = onSubmit, enabled = !draft.isSubmitting && !draft.isRequestingApproval) {
+            Button(onClick = onSubmit, enabled = !busy) {
                 Text(stringResource(R.string.action_save))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !draft.isSubmitting && !draft.isRequestingApproval) {
+            TextButton(onClick = onDismiss, enabled = !busy) {
                 Text(stringResource(R.string.action_cancel))
             }
         },
@@ -1228,12 +1291,14 @@ private fun NewPurchaseDialog(
     val preview = draft.preview
     val amountPaidVal = draft.amountPaidText.trim().toBigDecimalOrNull() ?: BigDecimal.ZERO
     val hasUpfrontPayment = amountPaidVal > BigDecimal.ZERO
+    val busy = draft.isSubmitting || draft.isRequestingApproval
+    val inputsEnabled = !busy && !draft.hasUnresolvedAttempt
     val compatibleAccounts = remember(paymentAccounts, draft.paymentMode, branchId) {
         paymentAccounts.filter { SupplierPaymentModes.isAccountCompatible(it, draft.paymentMode, branchId) }
     }
 
     AlertDialog(
-        onDismissRequest = { if (!draft.isSubmitting && !draft.isRequestingApproval) onDismiss() },
+        onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(stringResource(R.string.suppliers_new_purchase)) },
         text = {
             Column(
@@ -1245,20 +1310,21 @@ private fun NewPurchaseDialog(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ExposedDropdownMenuBox(
-                        expanded = productExpanded,
-                        onExpandedChange = { productExpanded = !productExpanded },
+                        expanded = productExpanded && inputsEnabled,
+                        onExpandedChange = { if (inputsEnabled) productExpanded = !productExpanded },
                         modifier = Modifier.weight(1f),
                     ) {
                         OutlinedTextField(
                             value = draft.productName.ifBlank { stringResource(R.string.suppliers_select_product) },
                             onValueChange = {},
                             readOnly = true,
+                            enabled = inputsEnabled,
                             label = { Text(stringResource(R.string.suppliers_product_label)) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = productExpanded) },
                             modifier = Modifier.menuAnchor().fillMaxWidth(),
                         )
                         ExposedDropdownMenu(
-                            expanded = productExpanded,
+                            expanded = productExpanded && inputsEnabled,
                             onDismissRequest = { productExpanded = false },
                         ) {
                             products.forEach { product ->
@@ -1269,9 +1335,7 @@ private fun NewPurchaseDialog(
                                             it.copy(
                                                 productId = product.id,
                                                 productName = product.name,
-                                                purchaseRateText = it.purchaseRateText.ifBlank {
-                                                    product.purchasePrice.stripTrailingZeros().toPlainString()
-                                                },
+                                                purchaseRateText = product.purchasePrice.stripTrailingZeros().toPlainString(),
                                             )
                                         }
                                         productExpanded = false
@@ -1280,14 +1344,14 @@ private fun NewPurchaseDialog(
                             }
                         }
                     }
-                    IconButton(onClick = onSyncProducts, enabled = !isSyncingProducts) {
+                    IconButton(onClick = onSyncProducts, enabled = !isSyncingProducts && inputsEnabled) {
                         Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.action_refresh))
                     }
                 }
 
                 ExposedDropdownMenuBox(
-                    expanded = supplierExpanded,
-                    onExpandedChange = { supplierExpanded = !supplierExpanded },
+                    expanded = supplierExpanded && inputsEnabled,
+                    onExpandedChange = { if (inputsEnabled) supplierExpanded = !supplierExpanded },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     val supplierLabel = suppliers.find { it.id == draft.supplierId }?.name
@@ -1296,12 +1360,13 @@ private fun NewPurchaseDialog(
                         value = supplierLabel,
                         onValueChange = {},
                         readOnly = true,
+                        enabled = inputsEnabled,
                         label = { Text(stringResource(R.string.suppliers_supplier_label)) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = supplierExpanded) },
                         modifier = Modifier.menuAnchor().fillMaxWidth(),
                     )
                     ExposedDropdownMenu(
-                        expanded = supplierExpanded,
+                        expanded = supplierExpanded && inputsEnabled,
                         onDismissRequest = { supplierExpanded = false },
                     ) {
                         DropdownMenuItem(
@@ -1336,6 +1401,7 @@ private fun NewPurchaseDialog(
                         onValueChange = { v -> onUpdate { it.copy(supplierName = v) } },
                         label = { Text(stringResource(R.string.suppliers_seller_name_label)) },
                         singleLine = true,
+                        enabled = inputsEnabled,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -1346,6 +1412,7 @@ private fun NewPurchaseDialog(
                         onValueChange = { v -> onUpdate { it.copy(qtyText = v) } },
                         label = { Text(stringResource(R.string.suppliers_qty_label)) },
                         singleLine = true,
+                        enabled = inputsEnabled,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f),
                     )
@@ -1354,6 +1421,7 @@ private fun NewPurchaseDialog(
                         onValueChange = { v -> onUpdate { it.copy(purchaseRateText = v) } },
                         label = { Text(stringResource(R.string.suppliers_rate_label)) },
                         singleLine = true,
+                        enabled = inputsEnabled,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f),
                     )
@@ -1363,6 +1431,7 @@ private fun NewPurchaseDialog(
                     PurchaseDocumentClassifications.all.forEach { cls ->
                         FilterChip(
                             selected = draft.documentClassification == cls,
+                            enabled = inputsEnabled,
                             onClick = { onUpdate { it.copy(documentClassification = cls) } },
                             label = { Text(cls) },
                         )
@@ -1375,6 +1444,7 @@ private fun NewPurchaseDialog(
                         onValueChange = { v -> onUpdate { it.copy(supplierInvoiceNo = v) } },
                         label = { Text(stringResource(R.string.suppliers_invoice_no_label)) },
                         singleLine = true,
+                        enabled = inputsEnabled,
                         modifier = Modifier.weight(1f),
                     )
                     OutlinedTextField(
@@ -1382,6 +1452,7 @@ private fun NewPurchaseDialog(
                         onValueChange = { v -> onUpdate { it.copy(purchaseDate = v) } },
                         label = { Text(stringResource(R.string.suppliers_date_label)) },
                         singleLine = true,
+                        enabled = inputsEnabled,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -1393,6 +1464,7 @@ private fun NewPurchaseDialog(
                         onValueChange = { v -> onUpdate { it.copy(freightText = v) } },
                         label = { Text(stringResource(R.string.suppliers_freight_label)) },
                         singleLine = true,
+                        enabled = inputsEnabled,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f),
                     )
@@ -1401,6 +1473,7 @@ private fun NewPurchaseDialog(
                         onValueChange = { v -> onUpdate { it.copy(purchaseDiscountText = v) } },
                         label = { Text(stringResource(R.string.suppliers_discount_label)) },
                         singleLine = true,
+                        enabled = inputsEnabled,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f),
                     )
@@ -1411,6 +1484,7 @@ private fun NewPurchaseDialog(
                         onValueChange = { v -> onUpdate { it.copy(nonCreditableTaxText = v) } },
                         label = { Text(stringResource(R.string.suppliers_tax_label)) },
                         singleLine = true,
+                        enabled = inputsEnabled,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f),
                     )
@@ -1419,6 +1493,7 @@ private fun NewPurchaseDialog(
                         onValueChange = { v -> onUpdate { it.copy(otherAdjustmentsText = v) } },
                         label = { Text(stringResource(R.string.suppliers_adjustments_label)) },
                         singleLine = true,
+                        enabled = inputsEnabled,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -1428,6 +1503,7 @@ private fun NewPurchaseDialog(
                     onValueChange = { v -> onUpdate { it.copy(amountPaidText = v) } },
                     label = { Text(stringResource(R.string.suppliers_amount_paid_label)) },
                     singleLine = true,
+                    enabled = inputsEnabled,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1440,6 +1516,7 @@ private fun NewPurchaseDialog(
                         SupplierPaymentModes.paidModes.forEach { mode ->
                             FilterChip(
                                 selected = draft.paymentMode == mode,
+                                enabled = inputsEnabled,
                                 onClick = { onUpdate { it.copy(paymentMode = mode, paymentAccountId = null) } },
                                 label = { Text(mode) },
                             )
@@ -1449,6 +1526,7 @@ private fun NewPurchaseDialog(
                         PaymentAccountDropdown(
                             accounts = compatibleAccounts,
                             selectedId = draft.paymentAccountId,
+                            enabled = inputsEnabled,
                             onSelect = { id -> onUpdate { it.copy(paymentAccountId = id) } },
                         )
                     }
@@ -1456,6 +1534,7 @@ private fun NewPurchaseDialog(
                         ApprovalDropdown(
                             approvals = approvedApprovals,
                             selectedId = draft.approvalRequestId,
+                            enabled = inputsEnabled,
                             onSelect = { id -> onUpdate { it.copy(approvalRequestId = id) } },
                         )
                     }
@@ -1464,11 +1543,12 @@ private fun NewPurchaseDialog(
                             value = draft.approvalReason,
                             onValueChange = { v -> onUpdate { it.copy(approvalReason = v) } },
                             label = { Text(stringResource(R.string.suppliers_approval_reason_label)) },
+                            enabled = inputsEnabled,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         OutlinedButton(
                             onClick = onRequestApproval,
-                            enabled = !draft.isRequestingApproval && !draft.isSubmitting,
+                            enabled = !busy && !draft.hasUnresolvedAttempt,
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text(stringResource(R.string.suppliers_request_approval)) }
                     }
@@ -1500,16 +1580,17 @@ private fun NewPurchaseDialog(
                     value = draft.imeisText,
                     onValueChange = { v -> onUpdate { it.copy(imeisText = v) } },
                     label = { Text(stringResource(R.string.suppliers_imeis_label)) },
+                    enabled = inputsEnabled,
                     modifier = Modifier.fillMaxWidth(),
                 )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onPickAttachment, modifier = Modifier.weight(1f)) {
+                    OutlinedButton(onClick = onPickAttachment, enabled = inputsEnabled, modifier = Modifier.weight(1f)) {
                         Icon(Icons.Default.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(stringResource(R.string.suppliers_attach_invoice))
                     }
-                    OutlinedButton(onClick = onCaptureAttachment, modifier = Modifier.weight(1f)) {
+                    OutlinedButton(onClick = onCaptureAttachment, enabled = inputsEnabled, modifier = Modifier.weight(1f)) {
                         Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(stringResource(R.string.suppliers_capture_invoice))
@@ -1518,25 +1599,25 @@ private fun NewPurchaseDialog(
                 draft.attachment?.let { att ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                         Text(att.fileName, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { onUpdate { it.copy(attachment = null) } }) {
+                        IconButton(onClick = { onUpdate { it.copy(attachment = null) } }, enabled = inputsEnabled) {
                             Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_close))
                         }
                     }
                 }
                 if (draft.hasUnresolvedAttempt) {
-                    TextButton(onClick = onDiscardRetry) {
+                    TextButton(onClick = onDiscardRetry, enabled = !busy) {
                         Text(stringResource(R.string.suppliers_discard_retry))
                     }
                 }
             }
         },
         confirmButton = {
-            Button(onClick = onSubmit, enabled = !draft.isSubmitting && !draft.isRequestingApproval) {
+            Button(onClick = onSubmit, enabled = !busy) {
                 Text(stringResource(R.string.action_save))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !draft.isSubmitting && !draft.isRequestingApproval) {
+            TextButton(onClick = onDismiss, enabled = !busy) {
                 Text(stringResource(R.string.action_cancel))
             }
         },
@@ -1632,9 +1713,11 @@ private fun PurchaseDetailDialog(
 private fun ReclassifyPurchaseDialog(
     draft: ReclassifyPurchaseDraft,
     onUpdate: ((ReclassifyPurchaseDraft) -> ReclassifyPurchaseDraft) -> Unit,
+    onDiscardRetry: () -> Unit,
     onDismiss: () -> Unit,
     onSubmit: () -> Unit,
 ) {
+    val inputsEnabled = !draft.isSubmitting && !draft.hasUnresolvedAttempt
     AlertDialog(
         onDismissRequest = { if (!draft.isSubmitting) onDismiss() },
         title = { Text(stringResource(R.string.suppliers_reclassify_to_invoiced)) },
@@ -1648,14 +1731,21 @@ private fun ReclassifyPurchaseDialog(
                     onValueChange = { v -> onUpdate { it.copy(supplierInvoiceNo = v) } },
                     label = { Text(stringResource(R.string.suppliers_invoice_no_label)) },
                     singleLine = true,
+                    enabled = inputsEnabled,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = draft.reason,
                     onValueChange = { v -> onUpdate { it.copy(reason = v) } },
                     label = { Text(stringResource(R.string.suppliers_reason_label)) },
+                    enabled = inputsEnabled,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (draft.hasUnresolvedAttempt) {
+                    TextButton(onClick = onDiscardRetry, enabled = !draft.isSubmitting) {
+                        Text(stringResource(R.string.suppliers_discard_retry))
+                    }
+                }
             }
         },
         confirmButton = {
@@ -1681,10 +1771,12 @@ private fun CreateSupplierReturnDialog(
     onAddLine: () -> Unit,
     onRemoveLine: (String) -> Unit,
     onUpdateLine: (String, (ReturnLineDraft) -> ReturnLineDraft) -> Unit,
+    onDiscardRetry: () -> Unit,
     onDismiss: () -> Unit,
     onSubmit: () -> Unit,
 ) {
     var supplierExpanded by remember { mutableStateOf(false) }
+    val inputsEnabled = !draft.isSubmitting && !draft.hasUnresolvedAttempt
     val selectedSupplierName = suppliers.find { it.id == draft.supplierId }?.name
         ?: stringResource(R.string.suppliers_select_supplier)
 
@@ -1700,19 +1792,20 @@ private fun CreateSupplierReturnDialog(
                     ApiErrorBanner(error = draft.error, screenContext = "New Supplier Return")
                 }
                 ExposedDropdownMenuBox(
-                    expanded = supplierExpanded,
-                    onExpandedChange = { supplierExpanded = !supplierExpanded },
+                    expanded = supplierExpanded && inputsEnabled,
+                    onExpandedChange = { if (inputsEnabled) supplierExpanded = !supplierExpanded },
                 ) {
                     OutlinedTextField(
                         value = selectedSupplierName,
                         onValueChange = {},
                         readOnly = true,
+                        enabled = inputsEnabled,
                         label = { Text(stringResource(R.string.suppliers_supplier_label)) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = supplierExpanded) },
                         modifier = Modifier.menuAnchor().fillMaxWidth(),
                     )
                     ExposedDropdownMenu(
-                        expanded = supplierExpanded,
+                        expanded = supplierExpanded && inputsEnabled,
                         onDismissRequest = { supplierExpanded = false },
                     ) {
                         suppliers.forEach { supplier ->
@@ -1731,6 +1824,7 @@ private fun CreateSupplierReturnDialog(
                     onValueChange = { v -> onUpdate { it.copy(returnDate = v) } },
                     label = { Text(stringResource(R.string.suppliers_date_label)) },
                     singleLine = true,
+                    enabled = inputsEnabled,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(
@@ -1740,6 +1834,7 @@ private fun CreateSupplierReturnDialog(
                     SupplierReturnSettlementTypes.all.forEach { type ->
                         FilterChip(
                             selected = draft.settlementType == type,
+                            enabled = inputsEnabled,
                             onClick = { onUpdate { it.copy(settlementType = type) } },
                             label = { Text(type) },
                         )
@@ -1749,12 +1844,14 @@ private fun CreateSupplierReturnDialog(
                     value = draft.reason,
                     onValueChange = { v -> onUpdate { it.copy(reason = v) } },
                     label = { Text(stringResource(R.string.suppliers_reason_label)) },
+                    enabled = inputsEnabled,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = draft.notes,
                     onValueChange = { v -> onUpdate { it.copy(notes = v) } },
                     label = { Text(stringResource(R.string.suppliers_notes_label)) },
+                    enabled = inputsEnabled,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 HorizontalDivider()
@@ -1763,12 +1860,13 @@ private fun CreateSupplierReturnDialog(
                         index = idx,
                         line = line,
                         products = products,
+                        enabled = inputsEnabled,
                         canRemove = draft.lines.size > 1,
                         onRemove = { onRemoveLine(line.localId) },
                         onUpdate = { transform -> onUpdateLine(line.localId, transform) },
                     )
                 }
-                OutlinedButton(onClick = onAddLine, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = onAddLine, enabled = inputsEnabled, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(stringResource(R.string.suppliers_add_return_line))
@@ -1777,6 +1875,11 @@ private fun CreateSupplierReturnDialog(
                     text = stringResource(R.string.suppliers_total_label, Formatters.currency(draft.estimatedTotal)),
                     fontWeight = FontWeight.Bold,
                 )
+                if (draft.hasUnresolvedAttempt) {
+                    TextButton(onClick = onDiscardRetry, enabled = !draft.isSubmitting) {
+                        Text(stringResource(R.string.suppliers_discard_retry))
+                    }
+                }
             }
         },
         confirmButton = {
@@ -1798,6 +1901,7 @@ private fun ReturnLineEditor(
     index: Int,
     line: ReturnLineDraft,
     products: List<ProductCacheEntity>,
+    enabled: Boolean,
     canRemove: Boolean,
     onRemove: () -> Unit,
     onUpdate: ((ReturnLineDraft) -> ReturnLineDraft) -> Unit,
@@ -1812,26 +1916,27 @@ private fun ReturnLineEditor(
             ) {
                 Text("#${index + 1}", fontWeight = FontWeight.SemiBold)
                 if (canRemove) {
-                    IconButton(onClick = onRemove) {
+                    IconButton(onClick = onRemove, enabled = enabled) {
                         Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.action_delete))
                     }
                 }
             }
             if (products.isNotEmpty()) {
                 ExposedDropdownMenuBox(
-                    expanded = productExpanded,
-                    onExpandedChange = { productExpanded = !productExpanded },
+                    expanded = productExpanded && enabled,
+                    onExpandedChange = { if (enabled) productExpanded = !productExpanded },
                 ) {
                     OutlinedTextField(
                         value = products.find { it.id == line.productId }?.name
                             ?: stringResource(R.string.suppliers_select_product_optional),
                         onValueChange = {},
                         readOnly = true,
+                        enabled = enabled,
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = productExpanded) },
                         modifier = Modifier.menuAnchor().fillMaxWidth(),
                     )
                     ExposedDropdownMenu(
-                        expanded = productExpanded,
+                        expanded = productExpanded && enabled,
                         onDismissRequest = { productExpanded = false },
                     ) {
                         DropdownMenuItem(
@@ -1865,6 +1970,7 @@ private fun ReturnLineEditor(
                 onValueChange = { v -> onUpdate { it.copy(itemName = v) } },
                 label = { Text(stringResource(R.string.suppliers_item_name_label)) },
                 singleLine = true,
+                enabled = enabled,
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1873,6 +1979,7 @@ private fun ReturnLineEditor(
                     onValueChange = { v -> onUpdate { it.copy(qtyText = v) } },
                     label = { Text(stringResource(R.string.suppliers_qty_label)) },
                     singleLine = true,
+                    enabled = enabled,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f),
                 )
@@ -1881,6 +1988,7 @@ private fun ReturnLineEditor(
                     onValueChange = { v -> onUpdate { it.copy(returnRateText = v) } },
                     label = { Text(stringResource(R.string.suppliers_return_rate_label)) },
                     singleLine = true,
+                    enabled = enabled,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f),
                 )
@@ -1890,6 +1998,7 @@ private fun ReturnLineEditor(
                 onValueChange = { v -> onUpdate { it.copy(imeisText = v) } },
                 label = { Text(stringResource(R.string.suppliers_imeis_label)) },
                 singleLine = true,
+                enabled = enabled,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -1903,25 +2012,27 @@ private fun ReturnLineEditor(
 private fun PaymentAccountDropdown(
     accounts: List<FinancialAccountDto>,
     selectedId: String?,
+    enabled: Boolean = true,
     onSelect: (String?) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val selectedName = accounts.find { it.id == selectedId }?.name
         ?: stringResource(R.string.suppliers_payment_account_auto)
     ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { expanded = !expanded },
+        expanded = expanded && enabled,
+        onExpandedChange = { if (enabled) expanded = !expanded },
     ) {
         OutlinedTextField(
             value = selectedName,
             onValueChange = {},
             readOnly = true,
+            enabled = enabled,
             label = { Text(stringResource(R.string.suppliers_payment_account_label)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier.menuAnchor().fillMaxWidth(),
         )
         ExposedDropdownMenu(
-            expanded = expanded,
+            expanded = expanded && enabled,
             onDismissRequest = { expanded = false },
         ) {
             DropdownMenuItem(
@@ -1949,6 +2060,7 @@ private fun PaymentAccountDropdown(
 private fun ApprovalDropdown(
     approvals: List<ApprovalRequestDto>,
     selectedId: String?,
+    enabled: Boolean = true,
     onSelect: (String?) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -1956,19 +2068,20 @@ private fun ApprovalDropdown(
         "${Formatters.currency(req.requestedValue)} (${req.id?.take(8).orEmpty()})"
     } ?: stringResource(R.string.suppliers_approval_none)
     ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { expanded = !expanded },
+        expanded = expanded && enabled,
+        onExpandedChange = { if (enabled) expanded = !expanded },
     ) {
         OutlinedTextField(
             value = selectedLabel,
             onValueChange = {},
             readOnly = true,
+            enabled = enabled,
             label = { Text(stringResource(R.string.suppliers_approval_select_label)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier.menuAnchor().fillMaxWidth(),
         )
         ExposedDropdownMenu(
-            expanded = expanded,
+            expanded = expanded && enabled,
             onDismissRequest = { expanded = false },
         ) {
             DropdownMenuItem(

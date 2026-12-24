@@ -10,7 +10,7 @@ python3 tools/check_android_parity.py
 
 ## Snapshot Summary
 
-* **Total backend controllers:** 37 (287 HTTP endpoints across `api/*`)
+* **Total backend controllers:** 37 (288 HTTP endpoints across `api/*`)
 * **User-facing controllers wired on Android:** 16 / 33 (`48.5%`) — 16 generated, 0 hand-written user-facing wrappers, 17 missing
 * **Unwired user-facing endpoints:** 127
 * **System / internal controllers:** 4 (`Manifest`, `OfflineSync`, `Platform`, `Realtime`) — no standalone screen required

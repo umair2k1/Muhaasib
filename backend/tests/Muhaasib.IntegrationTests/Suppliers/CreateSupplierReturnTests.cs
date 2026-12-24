@@ -508,4 +508,60 @@ public class CreateSupplierReturnTests : IAsyncLifetime
         res2!.ReturnNumber.Should().Be("RET-R1-20261007-002");
         res1.ReturnNumber.Should().NotBe(res2.ReturnNumber);
     }
+
+    [Fact]
+    public async Task ListReturns_IncludesCashRefundAndPayableDeduction_WithPaginationAndFiltering()
+    {
+        var token = IssueToken();
+        using var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        client.DefaultRequestHeaders.Add("X-Branch-Id", _branchId.ToString());
+
+        var payableCmd = new CreateSupplierReturnCommand(
+            SupplierId: _supplierId,
+            ReturnDate: new DateOnly(2026, 10, 7),
+            Lines: new[] { new ReturnLineInput(null, "Deducted Item", 1, 100m, 100m) },
+            SettlementType: SettlementType.PayableDeduction,
+            Reason: "Defective batch");
+        var cashCmd = new CreateSupplierReturnCommand(
+            SupplierId: _supplierId,
+            ReturnDate: new DateOnly(2026, 10, 8),
+            Lines: new[] { new ReturnLineInput(null, "Cash Refund Item", 2, 150m, 150m) },
+            SettlementType: SettlementType.CashRefund,
+            Reason: "Instant cash refund");
+
+        var r1 = await client.PostAsJsonAsync("/api/supplier-returns", payableCmd);
+        r1.StatusCode.Should().Be(HttpStatusCode.OK);
+        var createdPayable = (await r1.Content.ReadFromJsonAsync<CreateSupplierReturnResult>(JsonOpts))!;
+
+        var r2 = await client.PostAsJsonAsync("/api/supplier-returns", cashCmd);
+        r2.StatusCode.Should().Be(HttpStatusCode.OK);
+        var createdCash = (await r2.Content.ReadFromJsonAsync<CreateSupplierReturnResult>(JsonOpts))!;
+
+        // Page 1, pageSize 1 -> newest (CashRefund) returned first even with zero ledger entry
+        var page1Resp = await client.GetAsync($"/api/supplier-returns?supplierId={_supplierId}&page=1&pageSize=1");
+        page1Resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var page1 = (await page1Resp.Content.ReadFromJsonAsync<PagedResult<Muhaasib.Application.Suppliers.GetReturns.SupplierReturnSummaryDto>>(JsonOpts))!;
+        page1.TotalCount.Should().Be(2);
+        page1.Items.Should().HaveCount(1);
+        page1.Items[0].Id.Should().Be(createdCash.ReturnId);
+        page1.Items[0].SettlementType.Should().Be(SettlementType.CashRefund);
+        page1.Items[0].TotalAmount.Should().Be(300m);
+
+        // Page 2 -> PayableDeduction returned next
+        var page2Resp = await client.GetAsync($"/api/supplier-returns?supplierId={_supplierId}&page=2&pageSize=1");
+        page2Resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var page2 = (await page2Resp.Content.ReadFromJsonAsync<PagedResult<Muhaasib.Application.Suppliers.GetReturns.SupplierReturnSummaryDto>>(JsonOpts))!;
+        page2.TotalCount.Should().Be(2);
+        page2.Items.Should().HaveCount(1);
+        page2.Items[0].Id.Should().Be(createdPayable.ReturnId);
+        page2.Items[0].SettlementType.Should().Be(SettlementType.PayableDeduction);
+
+        // Filtering by settlementType returns only CashRefund
+        var cashOnlyResp = await client.GetAsync($"/api/supplier-returns?supplierId={_supplierId}&settlementType=CashRefund");
+        cashOnlyResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var cashOnly = (await cashOnlyResp.Content.ReadFromJsonAsync<PagedResult<Muhaasib.Application.Suppliers.GetReturns.SupplierReturnSummaryDto>>(JsonOpts))!;
+        cashOnly.TotalCount.Should().Be(1);
+        cashOnly.Items.Select(x => x.Id).Should().Equal(createdCash.ReturnId);
+    }
 }

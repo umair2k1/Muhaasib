@@ -256,6 +256,31 @@ data class PurchasePagedResultDto(
 )
 
 @Serializable
+data class SupplierReturnSummaryItemDto(
+    val id: String,
+    val branchId: String? = null,
+    val returnNumber: String = "",
+    val returnDate: String = "",
+    val supplierId: String = "",
+    val supplierName: String = "",
+    val totalQty: Int = 0,
+    @Contextual val totalAmount: BigDecimal = BigDecimal.ZERO,
+    val settlementType: String = "",
+    val reason: String? = null,
+    val notes: String? = null,
+    val createdBy: String? = null,
+    @Contextual val createdAt: OffsetDateTime? = null,
+)
+
+@Serializable
+data class SupplierReturnPagedResultDto(
+    val items: List<SupplierReturnSummaryItemDto> = emptyList(),
+    val totalCount: Int = 0,
+    val page: Int = 1,
+    val pageSize: Int = 50,
+)
+
+@Serializable
 data class CreatedSupplierReturnDto(
     val returnId: String,
     val returnNumber: String = "",
@@ -563,6 +588,7 @@ class SuppliersAndPurchasesRepository @Inject constructor(
         fileName: String,
         contentType: String,
         bytes: ByteArray,
+        branchId: String? = null,
         idempotencyKey: String = UUID.randomUUID().toString(),
         expectedGeneration: Long? = null,
     ): AppResult<DocumentAttachmentDto> = withContext(ioDispatcher) {
@@ -578,7 +604,7 @@ class SuppliersAndPurchasesRepository @Inject constructor(
             body = bytes.toRequestBody(canonicalType.toMediaType()),
         )
         safeApiCall {
-            apiProvider.purchasesApi(expectedGeneration = expectedGeneration)
+            apiProvider.purchasesApi(expectedGeneration = expectedGeneration, branchId = branchId)
                 .purchasesUploadAttachment(
                     id = purchaseId,
                     idempotencyKey = idempotencyKey,
@@ -588,6 +614,59 @@ class SuppliersAndPurchasesRepository @Inject constructor(
     }
 
     // ─── Supplier Returns ─────────────────────────────────────────────────────
+
+    suspend fun listSupplierReturns(
+        supplierId: String? = null,
+        branchId: String? = null,
+        settlementType: String? = null,
+        fromDate: String? = null,
+        toDate: String? = null,
+        page: Int = 1,
+        pageSize: Int = DEFAULT_PAGE_SIZE,
+        expectedGeneration: Long? = null,
+    ): AppResult<SupplierReturnPagedResultDto> = withContext(ioDispatcher) {
+        when (
+            val res = safeApiCall {
+                apiProvider.supplierReturnsApi(expectedGeneration = expectedGeneration, branchId = branchId)
+                    .supplierReturnsList(
+                        supplierId = supplierId?.trim()?.takeIf { it.isNotEmpty() },
+                        branchId = branchId?.trim()?.takeIf { it.isNotEmpty() },
+                        settlementType = settlementType?.trim()?.takeIf { it.isNotEmpty() },
+                        fromDate = fromDate?.trim()?.takeIf { it.isNotEmpty() },
+                        toDate = toDate?.trim()?.takeIf { it.isNotEmpty() },
+                        page = page.coerceAtLeast(1),
+                        pageSize = pageSize.coerceIn(1, 100),
+                    )
+            }
+        ) {
+            is AppResult.Failure -> res
+            is AppResult.Success -> AppResult.Success(
+                SupplierReturnPagedResultDto(
+                    items = res.value.items.orEmpty().mapNotNull { dto ->
+                        val id = dto.id?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                        SupplierReturnSummaryItemDto(
+                            id = id,
+                            branchId = dto.branchId,
+                            returnNumber = dto.returnNumber.orEmpty(),
+                            returnDate = dto.returnDate.orEmpty(),
+                            supplierId = dto.supplierId.orEmpty(),
+                            supplierName = dto.supplierName.orEmpty(),
+                            totalQty = dto.totalQty ?: 0,
+                            totalAmount = dto.totalAmount ?: BigDecimal.ZERO,
+                            settlementType = dto.settlementType.orEmpty(),
+                            reason = dto.reason,
+                            notes = dto.notes,
+                            createdBy = dto.createdBy,
+                            createdAt = dto.createdAt,
+                        )
+                    },
+                    totalCount = res.value.totalCount ?: 0,
+                    page = res.value.page ?: page,
+                    pageSize = res.value.pageSize ?: pageSize,
+                ),
+            )
+        }
+    }
 
     suspend fun createSupplierReturn(
         branchId: String,
@@ -698,6 +777,47 @@ class SuppliersAndPurchasesRepository @Inject constructor(
                     pageSize = pageSize.coerceIn(1, 100),
                 )
         }
+    }
+
+    suspend fun listAllSupplierPaymentApprovals(
+        decision: String? = ApprovalDecisions.APPROVED,
+        branchId: String? = null,
+        pageSize: Int = 100,
+        maxPages: Int = 20,
+        expectedGeneration: Long? = null,
+    ): AppResult<List<ApprovalRequestDto>> = withContext(ioDispatcher) {
+        val all = mutableListOf<ApprovalRequestDto>()
+        val seenIds = mutableSetOf<String>()
+        var page = 1
+        while (page <= maxPages) {
+            when (
+                val res = listSupplierPaymentApprovals(
+                    decision = decision,
+                    branchId = branchId,
+                    page = page,
+                    pageSize = pageSize,
+                    expectedGeneration = expectedGeneration,
+                )
+            ) {
+                is AppResult.Failure -> return@withContext res
+                is AppResult.Success -> {
+                    val items = res.value.items.orEmpty()
+                    if (items.isEmpty()) break
+                    var added = 0
+                    for (item in items) {
+                        val id = item.id
+                        if (id == null || seenIds.add(id)) {
+                            all += item
+                            added++
+                        }
+                    }
+                    val totalCount = res.value.totalCount ?: all.size
+                    if (all.size >= totalCount || added == 0 || items.size < pageSize) break
+                    page++
+                }
+            }
+        }
+        AppResult.Success(all)
     }
 
     suspend fun requestSupplierPaymentApproval(
