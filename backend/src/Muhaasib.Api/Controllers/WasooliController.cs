@@ -18,6 +18,7 @@ using Muhaasib.Application.Wasooli.Deposits.SubmitWasooliDeposit;
 using Muhaasib.Application.Wasooli.Deposits.VerifyWasooliDeposit;
 using Muhaasib.Application.Wasooli.Reports.GetWasooliWorkerReport;
 using Muhaasib.Application.Wasooli.Reports.GetWorkerCashLedger;
+using Muhaasib.Application.Wasooli.Workers.GetWasooliWorkers;
 
 namespace Muhaasib.Api.Controllers;
 
@@ -237,6 +238,12 @@ public class WasooliController : ControllerBase
         [FromQuery] DateOnly? toDate = null,
         CancellationToken ct = default)
         => Ok(await _mediator.Send(new GetWorkerCashLedgerQuery(workerUserId, fromDate, toDate), ct));
+
+    [HttpGet("workers")]
+    public async Task<ActionResult<IReadOnlyList<WasooliWorkerOptionDto>>> ListWorkers(
+        [FromQuery] bool includeInactive = false,
+        CancellationToken ct = default)
+        => Ok(await _mediator.Send(new GetWasooliWorkersQuery(includeInactive), ct));
 
     [HttpGet("reports/workers")]
     public async Task<ActionResult<WasooliWorkerReportDto>> GetWorkerReport(

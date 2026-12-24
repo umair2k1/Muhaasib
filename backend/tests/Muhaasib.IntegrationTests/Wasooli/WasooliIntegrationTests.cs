@@ -557,4 +557,38 @@ public class WasooliIntegrationTests : IAsyncLifetime
         ledger.CurrentCashInHand.Should().Be(200m);
         ledger.Entries.Should().HaveCount(2);
     }
+
+    [Fact]
+    public async Task List_Workers_Requires_Manage_Permission_And_Excludes_Inactive_By_Default()
+    {
+        var inactiveUserId = Guid.NewGuid();
+        var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+        await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
+        {
+            var inactive = User.Create(_tenantId, "inactive10@test.com", _hasher.Hash("Password123!"), "Inactive Collector");
+            typeof(User).GetProperty(nameof(User.Id))!.SetValue(inactive, inactiveUserId);
+            inactive.Deactivate();
+            db.Users.Add(inactive);
+            await db.SaveChangesAsync();
+        }
+
+        var owner = await CreateClientAsync("owner10@test.com", "owner10-dev", _shopAId);
+        var worker1 = await CreateClientAsync("worker10a@test.com", "worker10a-dev", _shopAId);
+
+        (await worker1.GetAsync("/api/wasooli/workers")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        var activeResp = await owner.GetAsync("/api/wasooli/workers");
+        activeResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var activeWorkers = (await activeResp.Content.ReadFromJsonAsync<List<WasooliWorkerOptionDto>>(JsonOpts))!;
+        activeWorkers.Select(w => w.Id).Should().Contain(new[] { _ownerId, _worker1Id, _worker2Id });
+        activeWorkers.Select(w => w.Id).Should().NotContain(inactiveUserId);
+        activeWorkers.Should().AllSatisfy(w => w.IsActive.Should().BeTrue());
+
+        var allResp = await owner.GetAsync("/api/wasooli/workers?includeInactive=true");
+        allResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var allWorkers = (await allResp.Content.ReadFromJsonAsync<List<WasooliWorkerOptionDto>>(JsonOpts))!;
+        allWorkers.Should().Contain(w => w.Id == inactiveUserId && !w.IsActive);
+    }
 }
