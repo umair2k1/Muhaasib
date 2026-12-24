@@ -70,6 +70,8 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import java.math.BigDecimal
 import java.time.OffsetDateTime
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -333,9 +335,9 @@ class TransfersRepositoryAndViewModelTests {
         seedSession(activeBranchId = "branch-godown")
         seedBranchesAndProducts()
 
-        val capturedCreateKeys = mutableListOf<String?>()
-        var createCalls = 0
-        val capturedListPaths = mutableListOf<String>()
+        val capturedCreateKeys = CopyOnWriteArrayList<String?>()
+        val createCalls = AtomicInteger(0)
+        val capturedListPaths = CopyOnWriteArrayList<String>()
 
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -349,8 +351,7 @@ class TransfersRepositoryAndViewModelTests {
                     }
                     request.method == "POST" && path == "/api/inventory/transfers" -> {
                         capturedCreateKeys.add(request.getHeader("Idempotency-Key"))
-                        createCalls++
-                        if (createCalls == 1) {
+                        if (createCalls.incrementAndGet() == 1) {
                             MockResponse().setResponseCode(500).setBody("""{"code":"server_error","title":"Temporary failure"}""")
                         } else {
                             MockResponse().setResponseCode(201).setBody("""{"id":"trf-2"}""")
@@ -368,20 +369,30 @@ class TransfersRepositoryAndViewModelTests {
 
         val vm = TransfersViewModel(authRepo, transfersRepo, catalogueRepo, barcodeRepo, networkMonitor)
         createdViewModels += vm
-        val loadedState = awaitState(vm) { it.activeBranch?.id == "branch-godown" && it.branches.size == 3 }
+        val loadedState = awaitState(vm) {
+            it.activeBranch?.id == "branch-godown" && it.branches.size == 3 && !it.isLoading && it.transfers.isNotEmpty()
+        }
 
         // Non-inventory Office and active Godown are excluded from available destinations
         val destIds = loadedState.availableDestinations.map { it.id }
         assertEquals(listOf("branch-shop1"), destIds)
 
         // Status & direction filter changes hit backend with canonical query params
+        capturedListPaths.clear()
         vm.selectStatusFilter(TransferStatuses.PENDING)
-        awaitState(vm) { !it.isLoading && capturedListPaths.any { p -> p.contains("status=Pending") } }
-        assertTrue(capturedListPaths.last().contains("status=Pending"))
+        awaitState(vm) { !it.isLoading && it.statusFilter == TransferStatuses.PENDING }
+        assertTrue(
+            "Expected status=Pending in $capturedListPaths",
+            capturedListPaths.any { it.contains("status=Pending") },
+        )
 
+        capturedListPaths.clear()
         vm.selectDirectionFilter(TransferDirections.OUTGOING)
-        awaitState(vm) { !it.isLoading && capturedListPaths.any { p -> p.contains("direction=outgoing") } }
-        assertTrue(capturedListPaths.last().contains("direction=outgoing"))
+        awaitState(vm) { !it.isLoading && it.directionFilter == TransferDirections.OUTGOING }
+        assertTrue(
+            "Expected direction=outgoing in $capturedListPaths",
+            capturedListPaths.any { it.contains("direction=outgoing") },
+        )
 
         // Create transfer -> 500 locks draft & preserves idempotency key for retry
         vm.openCreateDialog()

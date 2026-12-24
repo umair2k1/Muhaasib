@@ -833,7 +833,20 @@ private fun CreateTransferDialog(
                 ) {
                     OutlinedTextField(
                         value = draft.productSearch,
-                        onValueChange = { q -> onUpdateDraft { it.copy(productSearch = q) } },
+                        onValueChange = { q ->
+                            onUpdateDraft {
+                                if (it.productName != null && q != it.productName) {
+                                    it.copy(
+                                        productSearch = q,
+                                        productId = null,
+                                        productVariantId = null,
+                                        productName = null,
+                                    )
+                                } else {
+                                    it.copy(productSearch = q)
+                                }
+                            }
+                        },
                         label = { Text(stringResource(R.string.transfers_product_search_label)) },
                         singleLine = true,
                         enabled = !draft.isLockedForRetry,
