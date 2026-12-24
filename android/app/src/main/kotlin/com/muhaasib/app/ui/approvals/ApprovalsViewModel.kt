@@ -113,8 +113,14 @@ class ApprovalsViewModel @Inject constructor(
     @Volatile
     private var detailRequestSeq: Long = 0L
 
+    private sealed interface BranchOverride {
+        data object UseObserved : BranchOverride
+        data class Explicit(val branchId: String?) : BranchOverride
+    }
+
     private var lastIdentityKey: Triple<Pair<String?, String?>, Boolean, Long>? = null
     private var lastEffectiveBranchId: String? = null
+    private var hasObservedBranch: Boolean = false
 
     val uiState: StateFlow<ApprovalsUiState> = combine(
         authRepository.session,
@@ -170,6 +176,7 @@ class ApprovalsViewModel @Inject constructor(
                     val branchChanged = effectiveBranchId != lastEffectiveBranchId
                     lastIdentityKey = identityKey
                     lastEffectiveBranchId = effectiveBranchId
+                    hasObservedBranch = true
 
                     if (identityChanged) {
                         listRequestSeq += 1
@@ -178,11 +185,11 @@ class ApprovalsViewModel @Inject constructor(
                         detailRequestSeq += 1
                         local.value = LocalApprovalsState()
                         if (isOwner) {
-                            refresh(branchIdOverride = effectiveBranchId)
+                            refreshInternal(BranchOverride.Explicit(effectiveBranchId))
                         }
                     } else if (branchChanged && isOwner && local.value.branchScoped) {
                         resetPaginationForQueryChange()
-                        refresh(branchIdOverride = effectiveBranchId)
+                        refreshInternal(BranchOverride.Explicit(effectiveBranchId))
                     }
                 }
         }
@@ -223,10 +230,20 @@ class ApprovalsViewModel @Inject constructor(
         }
     }
 
-    private fun buildCurrentQuery(session: StoredSession, branchIdOverride: String? = null): ApprovalListQuery {
+    private fun buildCurrentQuery(
+        session: StoredSession,
+        branchOverride: BranchOverride = BranchOverride.UseObserved,
+    ): ApprovalListQuery {
         val state = local.value
         val branchId = if (state.branchScoped) {
-            branchIdOverride ?: lastEffectiveBranchId ?: uiState.value.activeBranch?.id ?: session.activeBranchId
+            when (branchOverride) {
+                is BranchOverride.Explicit -> branchOverride.branchId
+                BranchOverride.UseObserved -> if (hasObservedBranch) {
+                    lastEffectiveBranchId
+                } else {
+                    uiState.value.activeBranch?.id ?: session.activeBranchId
+                }
+            }
         } else {
             null
         }
@@ -237,9 +254,18 @@ class ApprovalsViewModel @Inject constructor(
         )
     }
 
-    fun refresh(branchIdOverride: String? = null) {
+    fun refresh() {
+        refreshInternal(BranchOverride.UseObserved)
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun refreshWithObservedBranch(branchId: String?) {
+        refreshInternal(BranchOverride.Explicit(branchId))
+    }
+
+    private fun refreshInternal(branchOverride: BranchOverride) {
         val (gen, session) = currentOwnerSession() ?: return
-        val query = buildCurrentQuery(session, branchIdOverride = branchIdOverride)
+        val query = buildCurrentQuery(session, branchOverride = branchOverride)
         val seq = ++listRequestSeq
         val isUnfilteredPending = query.decision == ApprovalDecisions.PENDING &&
             query.operationType == null &&

@@ -875,6 +875,7 @@ class ApprovalsRepositoryAndViewModelTests {
         val reloadStarted = CountDownLatch(1)
         val reloadRelease = CountDownLatch(1)
         val approveHits = AtomicInteger(0)
+        val rejectHits = AtomicInteger(0)
         val detailMode = AtomicInteger(0) // 0=ok Pending, 1=delayed 500, 2=ok Approved
 
         server.dispatcher = object : Dispatcher() {
@@ -889,6 +890,10 @@ class ApprovalsRepositoryAndViewModelTests {
                             .setResponseCode(409)
                             .setHeader("X-Correlation-ID", "corr-delay-1")
                             .setBody("""{"code":"approval_stale_state","title":"Already decided","correlationId":"corr-delay-1"}""")
+                    }
+                    path == "/api/approvals/d-1/reject" && request.method == "POST" -> {
+                        rejectHits.incrementAndGet()
+                        MockResponse().setResponseCode(409).setBody("""{"code":"approval_stale_state","title":"Already decided"}""")
                     }
                     path == "/api/approvals/d-1" && request.method == "GET" -> when (detailMode.get()) {
                         0 -> MockResponse().setResponseCode(200).setBody(approvalJson("d-1", decision = "Pending", rowVersion = 7))
@@ -931,6 +936,8 @@ class ApprovalsRepositoryAndViewModelTests {
         }
         assertEquals("approval_stale_state", vm.uiState.value.actionError?.code)
         vm.reject(vm.uiState.value.selectedDetail!!, "Stale after fail")
+        kotlinx.coroutines.delay(50)
+        assertEquals(0, rejectHits.get())
         assertEquals(1, approveHits.get())
 
         // Retry succeeds -> detail refreshed to Approved / rowVersion=42 and reload flag cleared
@@ -985,16 +992,17 @@ class ApprovalsRepositoryAndViewModelTests {
 
     @Test
     fun approvalsViewModel_refreshWithExplicitBranchOverride_neverReadsLaggingUiStateBranch() = runBlocking {
-        val seenBranches = CopyOnWriteArrayList<String>()
+        val seenBranchParams = CopyOnWriteArrayList<String>()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.requestUrl?.encodedPath.orEmpty()
                 val branchId = request.requestUrl?.queryParameter("branchId")
                 val pageSize = request.requestUrl?.queryParameter("pageSize")?.toIntOrNull() ?: 30
-                if (path == "/api/approvals" && request.method == "GET" && pageSize != 1 && branchId != null) {
-                    seenBranches += branchId
+                if (path == "/api/approvals" && request.method == "GET" && pageSize != 1) {
+                    seenBranchParams += (branchId ?: "<none>")
+                    val id = if (branchId == null) "item-unscoped" else "item-$branchId"
                     return MockResponse().setResponseCode(200).setBody(
-                        pagedJson(listOf(approvalJson("item-$branchId", branchId = branchId)), totalCount = 1),
+                        pagedJson(listOf(approvalJson(id, branchId = branchId ?: "branch-a")), totalCount = 1),
                     )
                 }
                 return MockResponse().setResponseCode(200).setBody(pagedJson(emptyList(), totalCount = 0))
@@ -1021,10 +1029,18 @@ class ApprovalsRepositoryAndViewModelTests {
 
         // Explicitly pass branch-b while uiState.value.activeBranch is still branch-a
         assertEquals("branch-a", vm.uiState.value.activeBranch?.id)
-        vm.refresh(branchIdOverride = "branch-b")
+        vm.refreshWithObservedBranch("branch-b")
         withTimeout(5_000) {
             vm.uiState.first { it.items.map { r -> r.id } == listOf("item-branch-b") }
         }
-        assertTrue(seenBranches.contains("branch-b"))
+        assertTrue(seenBranchParams.contains("branch-b"))
+
+        // Explicitly pass null (cleared active branch) while uiState.value.activeBranch is still branch-a
+        assertEquals("branch-a", vm.uiState.value.activeBranch?.id)
+        vm.refreshWithObservedBranch(null)
+        withTimeout(5_000) {
+            vm.uiState.first { it.items.map { r -> r.id } == listOf("item-unscoped") }
+        }
+        assertEquals("<none>", seenBranchParams.last())
     }
 }
