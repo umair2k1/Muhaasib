@@ -1,0 +1,1723 @@
+package com.muhaasib.app.ui.suppliers
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.muhaasib.app.api.generated.models.ApprovalRequestDto
+import com.muhaasib.app.api.generated.models.DocumentAttachmentDto
+import com.muhaasib.app.api.generated.models.FinancialAccountDto
+import com.muhaasib.app.api.generated.models.ReturnLineInput
+import com.muhaasib.app.api.generated.models.StockInCommand
+import com.muhaasib.app.core.network.ApiError
+import com.muhaasib.app.core.network.AppResult
+import com.muhaasib.app.core.network.ClockProvider
+import com.muhaasib.app.core.network.NetworkMonitor
+import com.muhaasib.app.core.security.SessionVault
+import com.muhaasib.app.data.local.ProductCacheEntity
+import com.muhaasib.app.data.repository.ApprovalDecisions
+import com.muhaasib.app.data.repository.CatalogueAndInventoryRepository
+import com.muhaasib.app.data.repository.ExpenseAttachmentValidator
+import com.muhaasib.app.data.repository.LandedCostMath
+import com.muhaasib.app.data.repository.LandedCostPreview
+import com.muhaasib.app.data.repository.PurchaseDocumentClassifications
+import com.muhaasib.app.data.repository.PurchaseItemDto
+import com.muhaasib.app.data.repository.SupplierDto
+import com.muhaasib.app.data.repository.SupplierLedgerEntryTypes
+import com.muhaasib.app.data.repository.SupplierPaymentApprovalMetadata
+import com.muhaasib.app.data.repository.SupplierPaymentModes
+import com.muhaasib.app.data.repository.SupplierReturnSettlementTypes
+import com.muhaasib.app.data.repository.SupplierReturnSummary
+import com.muhaasib.app.data.repository.SupplierTransactionDto
+import com.muhaasib.app.data.repository.SupplierTransactionTypes
+import com.muhaasib.app.data.repository.SuppliersAndPurchasesRepository
+import com.muhaasib.app.ui.components.parseBoundedNonNegativeMoney
+import com.muhaasib.app.ui.components.parsePositivePaymentAmount
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.UUID
+import javax.inject.Inject
+
+enum class SuppliersTab {
+    SUPPLIERS,
+    PURCHASES,
+    RETURNS,
+}
+
+enum class PurchaseClassificationFilter(val apiValue: String?) {
+    ALL(null),
+    UNBILLED(PurchaseDocumentClassifications.UNBILLED),
+    INVOICED(PurchaseDocumentClassifications.INVOICED),
+}
+
+enum class SupplierEvent {
+    SUPPLIER_CREATED,
+    SUPPLIER_UPDATED,
+    TRANSACTION_RECORDED,
+    PURCHASE_RECORDED,
+    PURCHASE_RECORDED_ATTACHMENT_FAILED,
+    PURCHASE_RECLASSIFIED,
+    ATTACHMENT_UPLOADED,
+    APPROVAL_REQUESTED,
+    RETURN_CREATED,
+    RETURN_PDF_ARCHIVED,
+}
+
+data class PendingAttachmentUpload(
+    val fileName: String,
+    val contentType: String,
+    val bytes: ByteArray,
+    val idempotencyKey: String = UUID.randomUUID().toString(),
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is PendingAttachmentUpload) return false
+        return fileName == other.fileName &&
+            contentType == other.contentType &&
+            idempotencyKey == other.idempotencyKey &&
+            bytes.contentEquals(other.bytes)
+    }
+
+    override fun hashCode(): Int {
+        var result = fileName.hashCode()
+        result = 31 * result + contentType.hashCode()
+        result = 31 * result + idempotencyKey.hashCode()
+        result = 31 * result + bytes.contentHashCode()
+        return result
+    }
+}
+
+data class SupplierFormDraft(
+    val editingSupplierId: String? = null,
+    val name: String = "",
+    val phone: String = "",
+    val address: String = "",
+    val brandOrCategory: String = "",
+    val notes: String = "",
+    val isSubmitting: Boolean = false,
+    val error: ApiError? = null,
+)
+
+data class SupplierTransactionDraft(
+    val supplierId: String = "",
+    val supplierName: String = "",
+    val type: String = SupplierTransactionTypes.PAYMENT,
+    val amountText: String = "",
+    val paymentMode: String = SupplierPaymentModes.CASH,
+    val paymentAccountId: String? = null,
+    val referenceNo: String = "",
+    val txnDate: String = "",
+    val notes: String = "",
+    val approvalRequestId: String? = null,
+    val approvalReason: String = "",
+    val idempotencyKey: String = UUID.randomUUID().toString(),
+    val isSubmitting: Boolean = false,
+    val isRequestingApproval: Boolean = false,
+    val needsOwnerApproval: Boolean = false,
+    val hasUnresolvedAttempt: Boolean = false,
+    val error: ApiError? = null,
+)
+
+data class PurchaseFormDraft(
+    val productId: String = "",
+    val productName: String = "",
+    val supplierId: String? = null,
+    val supplierName: String = "",
+    val supplierPhone: String = "",
+    val supplierAddress: String = "",
+    val qtyText: String = "1",
+    val purchaseRateText: String = "",
+    val purchaseDate: String = "",
+    val documentClassification: String = PurchaseDocumentClassifications.UNBILLED,
+    val supplierInvoiceNo: String = "",
+    val freightText: String = "0",
+    val purchaseDiscountText: String = "0",
+    val nonCreditableTaxText: String = "0",
+    val otherAdjustmentsText: String = "0",
+    val amountPaidText: String = "0",
+    val paymentMode: String = SupplierPaymentModes.CASH,
+    val paymentAccountId: String? = null,
+    val approvalRequestId: String? = null,
+    val approvalReason: String = "",
+    val imeisText: String = "",
+    val attachment: PendingAttachmentUpload? = null,
+    val idempotencyKey: String = UUID.randomUUID().toString(),
+    val isSubmitting: Boolean = false,
+    val isRequestingApproval: Boolean = false,
+    val needsOwnerApproval: Boolean = false,
+    val hasUnresolvedAttempt: Boolean = false,
+    val error: ApiError? = null,
+) {
+    val preview: LandedCostPreview?
+        get() {
+            val qty = qtyText.trim().toIntOrNull() ?: return null
+            val rate = parseBoundedNonNegativeMoney(purchaseRateText) ?: return null
+            val freight = parseBoundedNonNegativeMoney(freightText.ifBlank { "0" }) ?: return null
+            val discount = parseBoundedNonNegativeMoney(purchaseDiscountText.ifBlank { "0" }) ?: return null
+            val tax = parseBoundedNonNegativeMoney(nonCreditableTaxText.ifBlank { "0" }) ?: return null
+            val other = parseSignedMoney(otherAdjustmentsText.ifBlank { "0" }) ?: return null
+            val paid = parseBoundedNonNegativeMoney(amountPaidText.ifBlank { "0" }) ?: return null
+            return LandedCostMath.calculate(
+                qty = qty,
+                purchaseRate = rate,
+                freight = freight,
+                purchaseDiscount = discount,
+                nonCreditableTax = tax,
+                otherAdjustments = other,
+                amountPaid = paid,
+            )
+        }
+}
+
+data class ReclassifyPurchaseDraft(
+    val purchase: PurchaseItemDto,
+    val supplierInvoiceNo: String = "",
+    val reason: String = "",
+    val idempotencyKey: String = UUID.randomUUID().toString(),
+    val isSubmitting: Boolean = false,
+    val error: ApiError? = null,
+)
+
+data class ReturnLineDraft(
+    val localId: String = UUID.randomUUID().toString(),
+    val productId: String? = null,
+    val itemName: String = "",
+    val qtyText: String = "1",
+    val purchasePriceText: String = "0",
+    val returnRateText: String = "0",
+    val imeisText: String = "",
+)
+
+data class SupplierReturnDraft(
+    val supplierId: String = "",
+    val returnDate: String = "",
+    val settlementType: String = SupplierReturnSettlementTypes.PAYABLE_DEDUCTION,
+    val reason: String = "",
+    val notes: String = "",
+    val lines: List<ReturnLineDraft> = listOf(ReturnLineDraft()),
+    val idempotencyKey: String = UUID.randomUUID().toString(),
+    val isSubmitting: Boolean = false,
+    val error: ApiError? = null,
+) {
+    val estimatedTotal: BigDecimal
+        get() = lines.fold(BigDecimal.ZERO) { acc, line ->
+            val qty = line.qtyText.trim().toIntOrNull()?.takeIf { it > 0 } ?: return@fold acc
+            val rate = parseBoundedNonNegativeMoney(line.returnRateText) ?: return@fold acc
+            acc.add(rate.multiply(BigDecimal.valueOf(qty.toLong())))
+        }.setScale(2, RoundingMode.HALF_UP)
+}
+
+data class SuppliersUiState(
+    val activeTab: SuppliersTab = SuppliersTab.SUPPLIERS,
+    val isOnline: Boolean = true,
+    val activeBranchId: String? = null,
+    val isOwner: Boolean = false,
+
+    // Suppliers tab
+    val supplierSearch: String = "",
+    val suppliers: List<SupplierDto> = emptyList(),
+    val suppliersTotalCount: Int = 0,
+    val suppliersPage: Int = 1,
+    val isLoadingSuppliers: Boolean = false,
+    val suppliersError: ApiError? = null,
+    val supplierFormDraft: SupplierFormDraft? = null,
+
+    // Selected supplier detail & ledger
+    val selectedSupplier: SupplierDto? = null,
+    val selectedSupplierPayable: BigDecimal? = null,
+    val selectedSupplierTxns: List<SupplierTransactionDto> = emptyList(),
+    val selectedSupplierTxnsTotal: Int = 0,
+    val selectedSupplierTxnsPage: Int = 1,
+    val ledgerTypeFilter: String? = null,
+    val isLoadingSupplierDetail: Boolean = false,
+    val supplierDetailError: ApiError? = null,
+    val transactionDraft: SupplierTransactionDraft? = null,
+
+    // Purchases tab
+    val purchaseBranchScoped: Boolean = true,
+    val purchaseClassificationFilter: PurchaseClassificationFilter = PurchaseClassificationFilter.ALL,
+    val purchases: List<PurchaseItemDto> = emptyList(),
+    val purchasesTotalCount: Int = 0,
+    val purchasesPage: Int = 1,
+    val isLoadingPurchases: Boolean = false,
+    val purchasesError: ApiError? = null,
+    val purchaseFormDraft: PurchaseFormDraft? = null,
+    val selectedPurchase: PurchaseItemDto? = null,
+    val selectedPurchaseAttachments: List<DocumentAttachmentDto> = emptyList(),
+    val isLoadingPurchaseAttachments: Boolean = false,
+    val isUploadingPurchaseAttachment: Boolean = false,
+    val failedPurchaseAttachment: PendingAttachmentUpload? = null,
+    val failedPurchaseAttachments: Map<String, PendingAttachmentUpload> = emptyMap(),
+    val purchaseDetailError: ApiError? = null,
+    val reclassifyDraft: ReclassifyPurchaseDraft? = null,
+
+    // Returns tab
+    val returnsSupplierId: String? = null,
+    val ledgerReturns: List<SupplierReturnSummary> = emptyList(),
+    val sessionCreatedReturns: List<SupplierReturnSummary> = emptyList(),
+    val isLoadingReturns: Boolean = false,
+    val returnsError: ApiError? = null,
+    val returnDraft: SupplierReturnDraft? = null,
+    val busyReturnId: String? = null,
+
+    // Shared reference data
+    val products: List<ProductCacheEntity> = emptyList(),
+    val isSyncingProducts: Boolean = false,
+    val paymentAccounts: List<FinancialAccountDto> = emptyList(),
+    val approvedPaymentApprovals: List<ApprovalRequestDto> = emptyList(),
+    val pendingPaymentApprovals: List<ApprovalRequestDto> = emptyList(),
+    val actionError: ApiError? = null,
+) {
+    val suppliersHasMore: Boolean get() = suppliers.size < suppliersTotalCount
+    val txnsHasMore: Boolean get() = selectedSupplierTxns.size < selectedSupplierTxnsTotal
+    val purchasesHasMore: Boolean get() = purchases.size < purchasesTotalCount
+
+    val visibleReturns: List<SupplierReturnSummary>
+        get() {
+            val targetId = returnsSupplierId
+            val ledgerIds = ledgerReturns.map { it.returnId }.toSet()
+            val sessionExtras = sessionCreatedReturns.filter {
+                it.returnId !in ledgerIds && (targetId == null || it.supplierId == targetId)
+            }
+            return sessionExtras + ledgerReturns
+        }
+
+    fun approvedApprovalsForSupplier(supplierId: String?): List<ApprovalRequestDto> =
+        approvedPaymentApprovals.filter { req ->
+            val entityId = req.entityId?.trim()?.takeIf { it.isNotEmpty() }
+            entityId == null || supplierId == null || entityId.equals(supplierId, ignoreCase = true)
+        }
+}
+
+private val SIGNED_DECIMAL_REGEX = Regex("""^-?(?:\d{1,12}(?:\.\d{0,6})?|\.\d{1,6})$""")
+private val MAX_MONEY = BigDecimal("999999999999.99")
+
+internal fun parseSignedMoney(rawText: String): BigDecimal? {
+    val trimmed = rawText.trim()
+    if (trimmed.isEmpty() || !SIGNED_DECIMAL_REGEX.matches(trimmed)) return null
+    val parsed = trimmed.toBigDecimalOrNull() ?: return null
+    val rounded = parsed.setScale(2, RoundingMode.HALF_UP)
+    if (rounded.abs() > MAX_MONEY) return null
+    return rounded
+}
+
+internal fun parseImeiList(rawText: String): List<String> =
+    rawText
+        .split(',', '\n', '\r', ';')
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+
+@HiltViewModel
+class SuppliersViewModel @Inject constructor(
+    private val repository: SuppliersAndPurchasesRepository,
+    private val catalogueRepository: CatalogueAndInventoryRepository,
+    private val sessionVault: SessionVault,
+    private val networkMonitor: NetworkMonitor,
+    private val clock: ClockProvider,
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(SuppliersUiState())
+    val uiState: StateFlow<SuppliersUiState> = _uiState.asStateFlow()
+
+    private val _events = MutableSharedFlow<SupplierEvent>(extraBufferCapacity = 8)
+    val events: SharedFlow<SupplierEvent> = _events.asSharedFlow()
+
+    private val _returnNotePdfEvents = MutableSharedFlow<Pair<String, ByteArray>>(extraBufferCapacity = 4)
+    val returnNotePdfEvents: SharedFlow<Pair<String, ByteArray>> = _returnNotePdfEvents.asSharedFlow()
+
+    private var suppliersRequestSeq = 0L
+    private var supplierDetailRequestSeq = 0L
+    private var purchasesRequestSeq = 0L
+    private var purchaseAttachmentsRequestSeq = 0L
+    private var returnsRequestSeq = 0L
+    private var referenceRequestSeq = 0L
+
+    init {
+        val session = sessionVault.getSession()
+        _uiState.update {
+            it.copy(
+                activeBranchId = session?.activeBranchId,
+                isOwner = session?.isOwner == true,
+                isOnline = networkMonitor.isOnline.value,
+            )
+        }
+        viewModelScope.launch {
+            networkMonitor.isOnline.collect { online ->
+                _uiState.update { it.copy(isOnline = online) }
+            }
+        }
+        viewModelScope.launch {
+            sessionVault.sessionFlow.collect { sess ->
+                val previousBranch = _uiState.value.activeBranchId
+                _uiState.update {
+                    it.copy(
+                        activeBranchId = sess?.activeBranchId,
+                        isOwner = sess?.isOwner == true,
+                    )
+                }
+                if (sess != null && sess.activeBranchId != previousBranch) {
+                    refreshReferenceData()
+                    if (_uiState.value.purchaseBranchScoped) {
+                        loadPurchases(page = 1, append = false)
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            catalogueRepository.observeProducts("").collect { cached ->
+                _uiState.update { it.copy(products = cached) }
+            }
+        }
+        refreshAll()
+    }
+
+    private fun todayDateString(): String =
+        Instant.ofEpochMilli(clock.nowEpochMs())
+            .atZone(ZoneId.systemDefault())
+            .toLocalDate()
+            .toString()
+
+    private fun isValidIsoDate(raw: String): Boolean =
+        runCatching { LocalDate.parse(raw.trim()) }.isSuccess
+
+    fun selectTab(tab: SuppliersTab) {
+        _uiState.update { it.copy(activeTab = tab) }
+        when (tab) {
+            SuppliersTab.SUPPLIERS -> if (_uiState.value.suppliers.isEmpty()) loadSuppliers(page = 1, append = false)
+            SuppliersTab.PURCHASES -> if (_uiState.value.purchases.isEmpty()) loadPurchases(page = 1, append = false)
+            SuppliersTab.RETURNS -> loadReturnsForSelectedSupplier()
+        }
+    }
+
+    fun refreshAll() {
+        loadSuppliers(page = 1, append = false)
+        loadPurchases(page = 1, append = false)
+        refreshReferenceData()
+        if (_uiState.value.returnsSupplierId != null) {
+            loadReturnsForSelectedSupplier()
+        }
+        _uiState.value.selectedSupplier?.let { openSupplierDetail(it) }
+    }
+
+    fun syncProductsForPicker() {
+        val (gen, session) = sessionVault.snapshotWithGeneration()
+        if (session == null) return
+        _uiState.update { it.copy(isSyncingProducts = true) }
+        viewModelScope.launch {
+            val res = catalogueRepository.syncProducts()
+            if (gen != sessionVault.currentGeneration()) return@launch
+            _uiState.update {
+                it.copy(
+                    isSyncingProducts = false,
+                    actionError = if (res is AppResult.Failure) res.error else it.actionError,
+                )
+            }
+        }
+    }
+
+    fun refreshReferenceData() {
+        val (gen, session) = sessionVault.snapshotWithGeneration()
+        if (session == null) return
+        val reqId = ++referenceRequestSeq
+        val branchId = session.activeBranchId
+        viewModelScope.launch {
+            val accountsRes = repository.listPaymentAccounts(branchId = branchId, expectedGeneration = gen)
+            val approvedRes = repository.listSupplierPaymentApprovals(
+                decision = ApprovalDecisions.APPROVED,
+                branchId = null,
+                page = 1,
+                pageSize = 50,
+                expectedGeneration = gen,
+            )
+            val pendingRes = repository.listSupplierPaymentApprovals(
+                decision = ApprovalDecisions.PENDING,
+                branchId = null,
+                page = 1,
+                pageSize = 50,
+                expectedGeneration = gen,
+            )
+            if (gen != sessionVault.currentGeneration() || reqId != referenceRequestSeq) return@launch
+            _uiState.update { current ->
+                current.copy(
+                    paymentAccounts = if (accountsRes is AppResult.Success) accountsRes.value else current.paymentAccounts,
+                    approvedPaymentApprovals = if (approvedRes is AppResult.Success) {
+                        approvedRes.value.items.orEmpty()
+                    } else {
+                        current.approvedPaymentApprovals
+                    },
+                    pendingPaymentApprovals = if (pendingRes is AppResult.Success) {
+                        pendingRes.value.items.orEmpty()
+                    } else {
+                        current.pendingPaymentApprovals
+                    },
+                )
+            }
+        }
+    }
+
+    // ─── Suppliers CRUD & Ledger ──────────────────────────────────────────────
+
+    fun updateSupplierSearch(query: String) {
+        _uiState.update { it.copy(supplierSearch = query) }
+    }
+
+    fun loadSuppliers(page: Int = 1, append: Boolean = false) {
+        val (gen, session) = sessionVault.snapshotWithGeneration()
+        if (session == null) return
+        val reqId = ++suppliersRequestSeq
+        val search = _uiState.value.supplierSearch
+        _uiState.update { it.copy(isLoadingSuppliers = true, suppliersError = null) }
+        viewModelScope.launch {
+            val res = repository.listSuppliers(
+                search = search,
+                page = page,
+                expectedGeneration = gen,
+            )
+            if (gen != sessionVault.currentGeneration() || reqId != suppliersRequestSeq) return@launch
+            when (res) {
+                is AppResult.Success -> {
+                    val fetched = res.value.items
+                    _uiState.update { cur ->
+                        val merged = if (append) {
+                            (cur.suppliers + fetched).distinctBy { it.id }
+                        } else {
+                            fetched
+                        }
+                        val nextReturnsSupplier = cur.returnsSupplierId ?: merged.firstOrNull()?.id
+                        cur.copy(
+                            suppliers = merged,
+                            suppliersTotalCount = res.value.totalCount,
+                            suppliersPage = res.value.page,
+                            isLoadingSuppliers = false,
+                            suppliersError = null,
+                            returnsSupplierId = nextReturnsSupplier,
+                        )
+                    }
+                    if (_uiState.value.activeTab == SuppliersTab.RETURNS && _uiState.value.returnsSupplierId != null) {
+                        loadReturnsForSelectedSupplier()
+                    }
+                }
+                is AppResult.Failure -> _uiState.update {
+                    it.copy(isLoadingSuppliers = false, suppliersError = res.error)
+                }
+            }
+        }
+    }
+
+    fun loadMoreSuppliers() {
+        val st = _uiState.value
+        if (st.isLoadingSuppliers || !st.suppliersHasMore) return
+        loadSuppliers(page = st.suppliersPage + 1, append = true)
+    }
+
+    fun openCreateSupplierDialog() {
+        _uiState.update { it.copy(supplierFormDraft = SupplierFormDraft()) }
+    }
+
+    fun openEditSupplierDialog(supplier: SupplierDto) {
+        _uiState.update {
+            it.copy(
+                supplierFormDraft = SupplierFormDraft(
+                    editingSupplierId = supplier.id,
+                    name = supplier.name,
+                    phone = supplier.phone.orEmpty(),
+                    address = supplier.address.orEmpty(),
+                    brandOrCategory = supplier.brandOrCategory.orEmpty(),
+                    notes = supplier.notes.orEmpty(),
+                ),
+            )
+        }
+    }
+
+    fun updateSupplierForm(transform: (SupplierFormDraft) -> SupplierFormDraft) {
+        _uiState.update { cur ->
+            val draft = cur.supplierFormDraft ?: return@update cur
+            cur.copy(supplierFormDraft = transform(draft).copy(error = null))
+        }
+    }
+
+    fun dismissSupplierForm() {
+        _uiState.update { it.copy(supplierFormDraft = null) }
+    }
+
+    fun submitSupplierForm() {
+        val draft = _uiState.value.supplierFormDraft ?: return
+        if (draft.isSubmitting) return
+        if (draft.name.trim().isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    supplierFormDraft = draft.copy(
+                        error = ApiError(code = "supplier_name_required", message = "Supplier name is required."),
+                    ),
+                )
+            }
+            return
+        }
+        val (gen, session) = sessionVault.snapshotWithGeneration()
+        if (session == null) return
+        _uiState.update { it.copy(supplierFormDraft = draft.copy(isSubmitting = true, error = null)) }
+        viewModelScope.launch {
+            val editingId = draft.editingSupplierId
+            val result = if (editingId == null) {
+                repository.createSupplier(
+                    name = draft.name,
+                    phone = draft.phone,
+                    address = draft.address,
+                    brandOrCategory = draft.brandOrCategory,
+                    notes = draft.notes,
+                    expectedGeneration = gen,
+                )
+            } else {
+                repository.updateSupplier(
+                    id = editingId,
+                    name = draft.name,
+                    phone = draft.phone,
+                    address = draft.address,
+                    brandOrCategory = draft.brandOrCategory,
+                    notes = draft.notes,
+                    expectedGeneration = gen,
+                )
+            }
+            if (gen != sessionVault.currentGeneration()) return@launch
+            when (result) {
+                is AppResult.Success -> {
+                    _uiState.update { it.copy(supplierFormDraft = null) }
+                    _events.tryEmit(if (editingId == null) SupplierEvent.SUPPLIER_CREATED else SupplierEvent.SUPPLIER_UPDATED)
+                    loadSuppliers(page = 1, append = false)
+                    if (editingId != null && _uiState.value.selectedSupplier?.id == editingId) {
+                        val updated = repository.getSupplierById(editingId, expectedGeneration = gen)
+                        if (gen == sessionVault.currentGeneration() && updated is AppResult.Success) {
+                            _uiState.update { it.copy(selectedSupplier = updated.value) }
+                        }
+                    }
+                }
+                is AppResult.Failure -> _uiState.update {
+                    it.copy(supplierFormDraft = draft.copy(isSubmitting = false, error = result.error))
+                }
+            }
+        }
+    }
+
+    fun openSupplierDetail(supplier: SupplierDto, typeFilter: String? = _uiState.value.ledgerTypeFilter) {
+        val (gen, session) = sessionVault.snapshotWithGeneration()
+        if (session == null) return
+        val reqId = ++supplierDetailRequestSeq
+        _uiState.update {
+            it.copy(
+                selectedSupplier = supplier,
+                ledgerTypeFilter = typeFilter,
+                isLoadingSupplierDetail = true,
+                supplierDetailError = null,
+            )
+        }
+        viewModelScope.launch {
+            val detailRes = repository.getSupplierById(supplier.id, expectedGeneration = gen)
+            val payableRes = repository.getSupplierPayable(supplier.id, expectedGeneration = gen)
+            val txnsRes = repository.getSupplierTransactions(
+                supplierId = supplier.id,
+                type = typeFilter,
+                page = 1,
+                expectedGeneration = gen,
+            )
+            if (gen != sessionVault.currentGeneration() || reqId != supplierDetailRequestSeq) return@launch
+            val firstError = listOfNotNull(
+                (detailRes as? AppResult.Failure)?.error,
+                (payableRes as? AppResult.Failure)?.error,
+                (txnsRes as? AppResult.Failure)?.error,
+            ).firstOrNull()
+            _uiState.update { cur ->
+                cur.copy(
+                    selectedSupplier = if (detailRes is AppResult.Success) detailRes.value else supplier,
+                    selectedSupplierPayable = if (payableRes is AppResult.Success) payableRes.value.balance else cur.selectedSupplierPayable,
+                    selectedSupplierTxns = if (txnsRes is AppResult.Success) txnsRes.value.items else emptyList(),
+                    selectedSupplierTxnsTotal = if (txnsRes is AppResult.Success) txnsRes.value.totalCount else 0,
+                    selectedSupplierTxnsPage = if (txnsRes is AppResult.Success) txnsRes.value.page else 1,
+                    isLoadingSupplierDetail = false,
+                    supplierDetailError = firstError,
+                )
+            }
+        }
+    }
+
+    fun setLedgerTypeFilter(type: String?) {
+        val supplier = _uiState.value.selectedSupplier ?: return
+        openSupplierDetail(supplier, typeFilter = type)
+    }
+
+    fun loadMoreSupplierTransactions() {
+        val st = _uiState.value
+        val supplier = st.selectedSupplier ?: return
+        if (st.isLoadingSupplierDetail || !st.txnsHasMore) return
+        val (gen, session) = sessionVault.snapshotWithGeneration()
+        if (session == null) return
+        val reqId = ++supplierDetailRequestSeq
+        _uiState.update { it.copy(isLoadingSupplierDetail = true) }
+        viewModelScope.launch {
+            val res = repository.getSupplierTransactions(
+                supplierId = supplier.id,
+                type = st.ledgerTypeFilter,
+                page = st.selectedSupplierTxnsPage + 1,
+                expectedGeneration = gen,
+            )
+            if (gen != sessionVault.currentGeneration() || reqId != supplierDetailRequestSeq) return@launch
+            when (res) {
+                is AppResult.Success -> _uiState.update { cur ->
+                    cur.copy(
+                        selectedSupplierTxns = (cur.selectedSupplierTxns + res.value.items).distinctBy { it.id },
+                        selectedSupplierTxnsTotal = res.value.totalCount,
+                        selectedSupplierTxnsPage = res.value.page,
+                        isLoadingSupplierDetail = false,
+                    )
+                }
+                is AppResult.Failure -> _uiState.update {
+                    it.copy(isLoadingSupplierDetail = false, supplierDetailError = res.error)
+                }
+            }
+        }
+    }
+
+    fun closeSupplierDetail() {
+        supplierDetailRequestSeq++
+        _uiState.update {
+            it.copy(
+                selectedSupplier = null,
+                selectedSupplierPayable = null,
+                selectedSupplierTxns = emptyList(),
+                selectedSupplierTxnsTotal = 0,
+                supplierDetailError = null,
+                ledgerTypeFilter = null,
+            )
+        }
+    }
+
+    // ─── Supplier Payment / Bill / Opening Balance ────────────────────────────
+
+    fun openRecordTransactionDialog(supplier: SupplierDto, initialType: String = SupplierTransactionTypes.PAYMENT) {
+        refreshReferenceData()
+        _uiState.update {
+            it.copy(
+                transactionDraft = SupplierTransactionDraft(
+                    supplierId = supplier.id,
+                    supplierName = supplier.name,
+                    type = initialType,
+                    txnDate = todayDateString(),
+                ),
+            )
+        }
+    }
+
+    fun updateTransactionDraft(transform: (SupplierTransactionDraft) -> SupplierTransactionDraft) {
+        _uiState.update { cur ->
+            val draft = cur.transactionDraft ?: return@update cur
+            val updated = transform(draft)
+            cur.copy(transactionDraft = updated.copy(error = null))
+        }
+    }
+
+    fun dismissTransactionDialog() {
+        _uiState.update { it.copy(transactionDraft = null) }
+    }
+
+    fun discardTransactionRetryAttempt() {
+        _uiState.update { cur ->
+            val draft = cur.transactionDraft ?: return@update cur
+            cur.copy(
+                transactionDraft = draft.copy(
+                    idempotencyKey = UUID.randomUUID().toString(),
+                    hasUnresolvedAttempt = false,
+                    error = null,
+                ),
+            )
+        }
+    }
+
+    fun submitTransaction() {
+        val draft = _uiState.value.transactionDraft ?: return
+        if (draft.isSubmitting) return
+        val amount = parsePositivePaymentAmount(draft.amountText)
+        if (amount == null) {
+            _uiState.update {
+                it.copy(
+                    transactionDraft = draft.copy(
+                        error = ApiError(code = "invalid_amount", message = "Enter a positive amount."),
+                    ),
+                )
+            }
+            return
+        }
+        val txnDate = draft.txnDate.trim().ifEmpty { todayDateString() }
+        if (!isValidIsoDate(txnDate)) {
+            _uiState.update {
+                it.copy(
+                    transactionDraft = draft.copy(
+                        error = ApiError(code = "invalid_date", message = "Enter date in YYYY-MM-DD format."),
+                    ),
+                )
+            }
+            return
+        }
+        val isPayment = draft.type == SupplierTransactionTypes.PAYMENT
+        if (isPayment && draft.paymentMode !in SupplierPaymentModes.paidModes) {
+            _uiState.update {
+                it.copy(
+                    transactionDraft = draft.copy(
+                        error = ApiError(code = "invalid_payment_mode", message = "Select a valid payment mode."),
+                    ),
+                )
+            }
+            return
+        }
+        val (gen, session) = sessionVault.snapshotWithGeneration()
+        if (session == null) return
+        _uiState.update { it.copy(transactionDraft = draft.copy(isSubmitting = true, error = null)) }
+        viewModelScope.launch {
+            val res = repository.recordSupplierTransaction(
+                supplierId = draft.supplierId,
+                type = draft.type,
+                amount = amount,
+                paymentMode = if (isPayment) draft.paymentMode else null,
+                referenceNo = draft.referenceNo,
+                txnDate = txnDate,
+                notes = draft.notes,
+                paymentAccountId = if (isPayment) draft.paymentAccountId else null,
+                approvalRequestId = if (isPayment) draft.approvalRequestId else null,
+                branchId = session.activeBranchId,
+                idempotencyKey = draft.idempotencyKey,
+                expectedGeneration = gen,
+            )
+            if (gen != sessionVault.currentGeneration()) return@launch
+            when (res) {
+                is AppResult.Success -> {
+                    _uiState.update { it.copy(transactionDraft = null) }
+                    _events.tryEmit(SupplierEvent.TRANSACTION_RECORDED)
+                    refreshReferenceData()
+                    _uiState.value.selectedSupplier?.takeIf { it.id == draft.supplierId }?.let {
+                        openSupplierDetail(it)
+                    }
+                }
+                is AppResult.Failure -> {
+                    val needsApproval = res.error.code == "supplier_payment_approval_required"
+                    val rotateKey = res.error.isDefinitivePreCommitRejection()
+                    _uiState.update {
+                        it.copy(
+                            transactionDraft = draft.copy(
+                                isSubmitting = false,
+                                needsOwnerApproval = needsApproval || draft.needsOwnerApproval,
+                                hasUnresolvedAttempt = !rotateKey,
+                                idempotencyKey = if (rotateKey) UUID.randomUUID().toString() else draft.idempotencyKey,
+                                error = res.error,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun requestApprovalForTransactionDraft() {
+        val draft = _uiState.value.transactionDraft ?: return
+        if (draft.isRequestingApproval) return
+        val amount = parsePositivePaymentAmount(draft.amountText) ?: run {
+            _uiState.update {
+                it.copy(
+                    transactionDraft = draft.copy(
+                        error = ApiError(code = "invalid_amount", message = "Enter a valid positive payment amount first."),
+                    ),
+                )
+            }
+            return
+        }
+        val (gen, session) = sessionVault.snapshotWithGeneration()
+        if (session == null) return
+        _uiState.update { it.copy(transactionDraft = draft.copy(isRequestingApproval = true, error = null)) }
+        viewModelScope.launch {
+            val res = repository.requestSupplierPaymentApproval(
+                amount = amount,
+                supplierId = draft.supplierId,
+                branchId = session.activeBranchId,
+                reason = draft.approvalReason.ifBlank { "Supplier payment to ${draft.supplierName}" },
+                metadata = SupplierPaymentApprovalMetadata(
+                    supplierId = draft.supplierId,
+                    supplierName = draft.supplierName,
+                    paymentMode = draft.paymentMode,
+                    paymentAccountId = draft.paymentAccountId,
+                    referenceNo = draft.referenceNo.ifBlank { null },
+                    notes = draft.notes.ifBlank { null },
+                    source = "supplier_transaction",
+                ),
+                expectedGeneration = gen,
+            )
+            if (gen != sessionVault.currentGeneration()) return@launch
+            when (res) {
+                is AppResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            transactionDraft = draft.copy(
+                                isRequestingApproval = false,
+                                needsOwnerApproval = true,
+                                error = null,
+                            ),
+                        )
+                    }
+                    _events.tryEmit(SupplierEvent.APPROVAL_REQUESTED)
+                    refreshReferenceData()
+                }
+                is AppResult.Failure -> _uiState.update {
+                    it.copy(transactionDraft = draft.copy(isRequestingApproval = false, error = res.error))
+                }
+            }
+        }
+    }
+
+    // ─── Purchases ────────────────────────────────────────────────────────────
+
+    fun setPurchaseBranchScoped(scoped: Boolean) {
+        if (_uiState.value.purchaseBranchScoped == scoped) return
+        _uiState.update { it.copy(purchaseBranchScoped = scoped) }
+        loadPurchases(page = 1, append = false)
+    }
+
+    fun setPurchaseClassificationFilter(filter: PurchaseClassificationFilter) {
+        if (_uiState.value.purchaseClassificationFilter == filter) return
+        _uiState.update { it.copy(purchaseClassificationFilter = filter) }
+        loadPurchases(page = 1, append = false)
+    }
+
+    fun loadPurchases(page: Int = 1, append: Boolean = false) {
+        val (gen, session) = sessionVault.snapshotWithGeneration()
+        if (session == null) return
+        val reqId = ++purchasesRequestSeq
+        val st = _uiState.value
+        val branchFilter = if (st.purchaseBranchScoped) session.activeBranchId else null
+        _uiState.update { it.copy(isLoadingPurchases = true, purchasesError = null) }
+        viewModelScope.launch {
+            val res = repository.listPurchases(
+                branchId = branchFilter,
+                documentClassification = st.purchaseClassificationFilter.apiValue,
+                page = page,
+                expectedGeneration = gen,
+            )
+            if (gen != sessionVault.currentGeneration() || reqId != purchasesRequestSeq) return@launch
+            when (res) {
+                is AppResult.Success -> _uiState.update { cur ->
+                    val merged = if (append) {
+                        (cur.purchases + res.value.items).distinctBy { it.id }
+                    } else {
+                        res.value.items
+                    }
+                    cur.copy(
+                        purchases = merged,
+                        purchasesTotalCount = res.value.totalCount,
+                        purchasesPage = res.value.page,
+                        isLoadingPurchases = false,
+                        purchasesError = null,
+                    )
+                }
+                is AppResult.Failure -> _uiState.update {
+                    it.copy(isLoadingPurchases = false, purchasesError = res.error)
+                }
+            }
+        }
+    }
+
+    fun loadMorePurchases() {
+        val st = _uiState.value
+        if (st.isLoadingPurchases || !st.purchasesHasMore) return
+        loadPurchases(page = st.purchasesPage + 1, append = true)
+    }
+
+    fun openNewPurchaseDialog() {
+        refreshReferenceData()
+        if (_uiState.value.products.isEmpty()) {
+            syncProductsForPicker()
+        }
+        val firstProduct = _uiState.value.products.firstOrNull()
+        _uiState.update {
+            it.copy(
+                purchaseFormDraft = PurchaseFormDraft(
+                    productId = firstProduct?.id.orEmpty(),
+                    productName = firstProduct?.name.orEmpty(),
+                    purchaseRateText = firstProduct?.purchasePrice?.stripTrailingZeros()?.toPlainString().orEmpty(),
+                    purchaseDate = todayDateString(),
+                ),
+            )
+        }
+    }
+
+    fun updatePurchaseDraft(transform: (PurchaseFormDraft) -> PurchaseFormDraft) {
+        _uiState.update { cur ->
+            val draft = cur.purchaseFormDraft ?: return@update cur
+            cur.copy(purchaseFormDraft = transform(draft).copy(error = null))
+        }
+    }
+
+    fun setPurchaseDraftAttachment(fileName: String, contentType: String, bytes: ByteArray) {
+        val error = ExpenseAttachmentValidator.validate(bytes, contentType)
+        _uiState.update { cur ->
+            val draft = cur.purchaseFormDraft ?: return@update cur
+            if (error != null) {
+                cur.copy(purchaseFormDraft = draft.copy(error = error))
+            } else {
+                cur.copy(
+                    purchaseFormDraft = draft.copy(
+                        attachment = PendingAttachmentUpload(fileName, contentType.trim().lowercase(), bytes),
+                        error = null,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun reportPurchaseAttachmentError(error: ApiError) {
+        _uiState.update { cur ->
+            val draft = cur.purchaseFormDraft
+            if (draft != null) {
+                cur.copy(purchaseFormDraft = draft.copy(error = error))
+            } else {
+                cur.copy(purchaseDetailError = error)
+            }
+        }
+    }
+
+    fun dismissPurchaseDialog() {
+        _uiState.update { it.copy(purchaseFormDraft = null) }
+    }
+
+    fun discardPurchaseRetryAttempt() {
+        _uiState.update { cur ->
+            val draft = cur.purchaseFormDraft ?: return@update cur
+            cur.copy(
+                purchaseFormDraft = draft.copy(
+                    idempotencyKey = UUID.randomUUID().toString(),
+                    hasUnresolvedAttempt = false,
+                    error = null,
+                ),
+            )
+        }
+    }
+
+    fun submitPurchase() {
+        val draft = _uiState.value.purchaseFormDraft ?: return
+        if (draft.isSubmitting) return
+        val (gen, session) = sessionVault.snapshotWithGeneration()
+        if (session == null) return
+        val branchId = session.activeBranchId
+        if (branchId.isNullOrBlank()) {
+            _uiState.update {
+                it.copy(
+                    purchaseFormDraft = draft.copy(
+                        error = ApiError(code = "branch_required", message = "Select an active shop/godown first."),
+                    ),
+                )
+            }
+            return
+        }
+        val validationError = validatePurchaseDraft(draft)
+        if (validationError != null) {
+            _uiState.update { it.copy(purchaseFormDraft = draft.copy(error = validationError)) }
+            return
+        }
+
+        val qty = draft.qtyText.trim().toInt()
+        val rate = parseBoundedNonNegativeMoney(draft.purchaseRateText)!!
+        val freight = parseBoundedNonNegativeMoney(draft.freightText.ifBlank { "0" })!!
+        val discount = parseBoundedNonNegativeMoney(draft.purchaseDiscountText.ifBlank { "0" })!!
+        val tax = parseBoundedNonNegativeMoney(draft.nonCreditableTaxText.ifBlank { "0" })!!
+        val other = parseSignedMoney(draft.otherAdjustmentsText.ifBlank { "0" })!!
+        val amountPaid = parseBoundedNonNegativeMoney(draft.amountPaidText.ifBlank { "0" })!!
+        val purchaseDate = draft.purchaseDate.trim().ifEmpty { todayDateString() }
+        val imeis = parseImeiList(draft.imeisText)
+        val effectiveMode = if (amountPaid > BigDecimal.ZERO) draft.paymentMode else SupplierPaymentModes.CREDIT
+        val linkedSupplier = draft.supplierId?.trim()?.takeIf { it.isNotEmpty() }
+
+        val command = StockInCommand(
+            productId = draft.productId.trim(),
+            qty = qty,
+            purchaseRate = rate,
+            supplierId = linkedSupplier,
+            supplierName = draft.supplierName.trim().takeIf { it.isNotEmpty() },
+            supplierPhone = draft.supplierPhone.trim().takeIf { it.isNotEmpty() },
+            supplierAddress = draft.supplierAddress.trim().takeIf { it.isNotEmpty() },
+            purchaseDate = purchaseDate,
+            supplierInvoiceNo = draft.supplierInvoiceNo.trim().takeIf { it.isNotEmpty() },
+            imeis = imeis.takeIf { it.isNotEmpty() },
+            freight = freight,
+            purchaseDiscount = discount,
+            nonCreditableTax = tax,
+            otherAdjustments = other,
+            amountPaid = amountPaid,
+            paymentMode = effectiveMode,
+            paymentAccountId = if (amountPaid > BigDecimal.ZERO) draft.paymentAccountId else null,
+            documentClassification = draft.documentClassification,
+            supplierPaymentApprovalRequestId = if (amountPaid > BigDecimal.ZERO) draft.approvalRequestId else null,
+        )
+
+        _uiState.update { it.copy(purchaseFormDraft = draft.copy(isSubmitting = true, error = null)) }
+        viewModelScope.launch {
+            val stockInRes = repository.stockInPurchase(
+                branchId = branchId,
+                command = command,
+                idempotencyKey = draft.idempotencyKey,
+                expectedGeneration = gen,
+            )
+            if (gen != sessionVault.currentGeneration()) return@launch
+            when (stockInRes) {
+                is AppResult.Failure -> {
+                    val needsApproval = stockInRes.error.code == "supplier_payment_approval_required"
+                    val rotateKey = stockInRes.error.isDefinitivePreCommitRejection()
+                    _uiState.update {
+                        it.copy(
+                            purchaseFormDraft = draft.copy(
+                                isSubmitting = false,
+                                needsOwnerApproval = needsApproval || draft.needsOwnerApproval,
+                                hasUnresolvedAttempt = !rotateKey,
+                                idempotencyKey = if (rotateKey) UUID.randomUUID().toString() else draft.idempotencyKey,
+                                error = stockInRes.error,
+                            ),
+                        )
+                    }
+                }
+                is AppResult.Success -> {
+                    val createdId = stockInRes.value.purchaseId
+                    val pendingAttachment = draft.attachment
+                    _uiState.update { it.copy(purchaseFormDraft = null) }
+                    catalogueRepository.syncBranchInventory(branchId)
+                    refreshReferenceData()
+                    loadPurchases(page = 1, append = false)
+
+                    if (pendingAttachment != null && !createdId.isNullOrBlank()) {
+                        val uploadRes = repository.uploadPurchaseAttachment(
+                            purchaseId = createdId,
+                            fileName = pendingAttachment.fileName,
+                            contentType = pendingAttachment.contentType,
+                            bytes = pendingAttachment.bytes,
+                            idempotencyKey = pendingAttachment.idempotencyKey,
+                            expectedGeneration = gen,
+                        )
+                        if (gen != sessionVault.currentGeneration()) return@launch
+                        when (uploadRes) {
+                            is AppResult.Success -> _events.tryEmit(SupplierEvent.PURCHASE_RECORDED)
+                            is AppResult.Failure -> {
+                                _events.tryEmit(SupplierEvent.PURCHASE_RECORDED_ATTACHMENT_FAILED)
+                                _uiState.update { cur ->
+                                    cur.copy(
+                                        failedPurchaseAttachments = cur.failedPurchaseAttachments + (createdId to pendingAttachment),
+                                        failedPurchaseAttachment = if (cur.selectedPurchase?.id == createdId) {
+                                            pendingAttachment
+                                        } else {
+                                            cur.failedPurchaseAttachment
+                                        },
+                                        actionError = uploadRes.error,
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        _events.tryEmit(SupplierEvent.PURCHASE_RECORDED)
+                    }
+                }
+            }
+        }
+    }
+
+    fun requestApprovalForPurchaseDraft() {
+        val draft = _uiState.value.purchaseFormDraft ?: return
+        if (draft.isRequestingApproval) return
+        val amountPaid = parsePositivePaymentAmount(draft.amountPaidText) ?: run {
+            _uiState.update {
+                it.copy(
+                    purchaseFormDraft = draft.copy(
+                        error = ApiError(code = "invalid_amount", message = "Enter a positive upfront amount paid first."),
+                    ),
+                )
+            }
+            return
+        }
+        val (gen, session) = sessionVault.snapshotWithGeneration()
+        if (session == null) return
+        _uiState.update { it.copy(purchaseFormDraft = draft.copy(isRequestingApproval = true, error = null)) }
+        viewModelScope.launch {
+            val res = repository.requestSupplierPaymentApproval(
+                amount = amountPaid,
+                supplierId = draft.supplierId,
+                branchId = session.activeBranchId,
+                reason = draft.approvalReason.ifBlank { "Upfront purchase payment for ${draft.productName}" },
+                metadata = SupplierPaymentApprovalMetadata(
+                    supplierId = draft.supplierId,
+                    supplierName = draft.supplierName.ifBlank { null },
+                    paymentMode = draft.paymentMode,
+                    paymentAccountId = draft.paymentAccountId,
+                    referenceNo = draft.supplierInvoiceNo.ifBlank { null },
+                    source = "purchase_stock_in",
+                ),
+                expectedGeneration = gen,
+            )
+            if (gen != sessionVault.currentGeneration()) return@launch
+            when (res) {
+                is AppResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            purchaseFormDraft = draft.copy(
+                                isRequestingApproval = false,
+                                needsOwnerApproval = true,
+                                error = null,
+                            ),
+                        )
+                    }
+                    _events.tryEmit(SupplierEvent.APPROVAL_REQUESTED)
+                    refreshReferenceData()
+                }
+                is AppResult.Failure -> _uiState.update {
+                    it.copy(purchaseFormDraft = draft.copy(isRequestingApproval = false, error = res.error))
+                }
+            }
+        }
+    }
+
+    private fun validatePurchaseDraft(draft: PurchaseFormDraft): ApiError? {
+        if (draft.productId.isBlank()) {
+            return ApiError(code = "product_required", message = "Select a product.")
+        }
+        val qty = draft.qtyText.trim().toIntOrNull()
+        if (qty == null || qty <= 0) {
+            return ApiError(code = "invalid_qty", message = "Quantity must be greater than zero.")
+        }
+        val rate = parseBoundedNonNegativeMoney(draft.purchaseRateText)
+            ?: return ApiError(code = "invalid_rate", message = "Enter a valid non-negative purchase rate.")
+        val freight = parseBoundedNonNegativeMoney(draft.freightText.ifBlank { "0" })
+            ?: return ApiError(code = "invalid_freight", message = "Enter a valid non-negative freight amount.")
+        val discount = parseBoundedNonNegativeMoney(draft.purchaseDiscountText.ifBlank { "0" })
+            ?: return ApiError(code = "invalid_discount", message = "Enter a valid non-negative discount amount.")
+        val tax = parseBoundedNonNegativeMoney(draft.nonCreditableTaxText.ifBlank { "0" })
+            ?: return ApiError(code = "invalid_tax", message = "Enter a valid non-negative tax amount.")
+        val other = parseSignedMoney(draft.otherAdjustmentsText.ifBlank { "0" })
+            ?: return ApiError(code = "invalid_adjustment", message = "Enter a valid adjustment amount.")
+        val paid = parseBoundedNonNegativeMoney(draft.amountPaidText.ifBlank { "0" })
+            ?: return ApiError(code = "invalid_payment_amount", message = "Enter a valid non-negative amount paid.")
+
+        val preview = LandedCostMath.calculate(qty, rate, freight, discount, tax, other, paid)
+            ?: return ApiError(code = "invalid_landed_cost", message = "Total landed purchase cost cannot be negative.")
+        if (paid > preview.totalLandedCost) {
+            return ApiError(code = "payment_exceeds_total", message = "Amount paid cannot exceed total landed cost.")
+        }
+        if (paid > BigDecimal.ZERO && draft.paymentMode !in SupplierPaymentModes.paidModes) {
+            return ApiError(code = "invalid_payment_mode", message = "Select a valid non-Credit payment mode for upfront payment.")
+        }
+        val date = draft.purchaseDate.trim().ifEmpty { todayDateString() }
+        if (!isValidIsoDate(date)) {
+            return ApiError(code = "invalid_date", message = "Enter purchase date in YYYY-MM-DD format.")
+        }
+        if (draft.documentClassification == PurchaseDocumentClassifications.INVOICED && draft.supplierInvoiceNo.trim().isEmpty()) {
+            return ApiError(
+                code = "supplier_invoice_no_required",
+                message = "Supplier invoice number is required for INVOICED purchases.",
+            )
+        }
+        val imeis = parseImeiList(draft.imeisText)
+        if (imeis.isNotEmpty()) {
+            if (imeis.size != qty) {
+                return ApiError(code = "imei_count_mismatch", message = "IMEI count (${imeis.size}) must match quantity ($qty).")
+            }
+            if (imeis.map { it.lowercase() }.distinct().size != imeis.size) {
+                return ApiError(code = "duplicate_imei", message = "Duplicate IMEIs are not allowed.")
+            }
+        }
+        return null
+    }
+
+    fun openPurchaseDetail(purchase: PurchaseItemDto) {
+        val (gen, session) = sessionVault.snapshotWithGeneration()
+        if (session == null) return
+        val reqId = ++purchaseAttachmentsRequestSeq
+        _uiState.update { cur ->
+            val pendingRetry = cur.failedPurchaseAttachments[purchase.id]
+            cur.copy(
+                selectedPurchase = purchase,
+                selectedPurchaseAttachments = emptyList(),
+                isLoadingPurchaseAttachments = true,
+                failedPurchaseAttachment = pendingRetry,
+                purchaseDetailError = if (pendingRetry != null) {
+                    ApiError(
+                        code = "attachment_upload_pending_retry",
+                        message = "Previous invoice upload (${pendingRetry.fileName}) failed. Tap Retry to upload it.",
+                    )
+                } else {
+                    null
+                },
+            )
+        }
+        viewModelScope.launch {
+            val res = repository.listPurchaseAttachments(purchase.id, expectedGeneration = gen)
+            if (gen != sessionVault.currentGeneration() || reqId != purchaseAttachmentsRequestSeq) return@launch
+            when (res) {
+                is AppResult.Success -> _uiState.update {
+                    it.copy(selectedPurchaseAttachments = res.value, isLoadingPurchaseAttachments = false)
+                }
+                is AppResult.Failure -> _uiState.update {
+                    it.copy(isLoadingPurchaseAttachments = false, purchaseDetailError = res.error)
+                }
+            }
+        }
+    }
+
+    fun closePurchaseDetail() {
+        purchaseAttachmentsRequestSeq++
+        _uiState.update {
+            it.copy(
+                selectedPurchase = null,
+                selectedPurchaseAttachments = emptyList(),
+                failedPurchaseAttachment = null,
+                purchaseDetailError = null,
+            )
+        }
+    }
+
+    fun uploadDetailPurchaseAttachment(fileName: String, contentType: String, bytes: ByteArray) {
+        val purchase = _uiState.value.selectedPurchase ?: return
+        val error = ExpenseAttachmentValidator.validate(bytes, contentType)
+        if (error != null) {
+            _uiState.update { it.copy(purchaseDetailError = error) }
+            return
+        }
+        executeDetailAttachmentUpload(
+            purchase.id,
+            PendingAttachmentUpload(fileName, contentType.trim().lowercase(), bytes),
+        )
+    }
+
+    fun retryDetailPurchaseAttachment() {
+        val purchase = _uiState.value.selectedPurchase ?: return
+        val pending = _uiState.value.failedPurchaseAttachment ?: return
+        executeDetailAttachmentUpload(purchase.id, pending)
+    }
+
+    private fun executeDetailAttachmentUpload(purchaseId: String, upload: PendingAttachmentUpload) {
+        if (_uiState.value.isUploadingPurchaseAttachment) return
+        val (gen, session) = sessionVault.snapshotWithGeneration()
+        if (session == null) return
+        _uiState.update { it.copy(isUploadingPurchaseAttachment = true, purchaseDetailError = null) }
+        viewModelScope.launch {
+            val res = repository.uploadPurchaseAttachment(
+                purchaseId = purchaseId,
+                fileName = upload.fileName,
+                contentType = upload.contentType,
+                bytes = upload.bytes,
+                idempotencyKey = upload.idempotencyKey,
+                expectedGeneration = gen,
+            )
+            if (gen != sessionVault.currentGeneration()) return@launch
+            when (res) {
+                is AppResult.Success -> {
+                    _events.tryEmit(SupplierEvent.ATTACHMENT_UPLOADED)
+                    _uiState.update { cur ->
+                        val isSamePurchase = cur.selectedPurchase?.id == purchaseId
+                        cur.copy(
+                            isUploadingPurchaseAttachment = false,
+                            failedPurchaseAttachments = cur.failedPurchaseAttachments - purchaseId,
+                            failedPurchaseAttachment = if (isSamePurchase) null else cur.failedPurchaseAttachment,
+                            selectedPurchaseAttachments = if (isSamePurchase) {
+                                (cur.selectedPurchaseAttachments + res.value).distinctBy { it.id }
+                            } else {
+                                cur.selectedPurchaseAttachments
+                            },
+                        )
+                    }
+                }
+                is AppResult.Failure -> _uiState.update { cur ->
+                    val isSamePurchase = cur.selectedPurchase?.id == purchaseId
+                    cur.copy(
+                        isUploadingPurchaseAttachment = false,
+                        failedPurchaseAttachments = cur.failedPurchaseAttachments + (purchaseId to upload),
+                        failedPurchaseAttachment = if (isSamePurchase) upload else cur.failedPurchaseAttachment,
+                        purchaseDetailError = if (isSamePurchase) res.error else cur.purchaseDetailError,
+                    )
+                }
+            }
+        }
+    }
+
+    fun openReclassifyDialog(purchase: PurchaseItemDto) {
+        _uiState.update {
+            it.copy(
+                reclassifyDraft = ReclassifyPurchaseDraft(
+                    purchase = purchase,
+                    supplierInvoiceNo = purchase.supplierInvoiceNo.orEmpty(),
+                ),
+            )
+        }
+    }
+
+    fun updateReclassifyDraft(transform: (ReclassifyPurchaseDraft) -> ReclassifyPurchaseDraft) {
+        _uiState.update { cur ->
+            val draft = cur.reclassifyDraft ?: return@update cur
+            cur.copy(reclassifyDraft = transform(draft).copy(error = null))
+        }
+    }
+
+    fun dismissReclassifyDialog() {
+        _uiState.update { it.copy(reclassifyDraft = null) }
+    }
+
+    fun submitReclassify() {
+        val draft = _uiState.value.reclassifyDraft ?: return
+        if (draft.isSubmitting) return
+        if (draft.supplierInvoiceNo.trim().isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    reclassifyDraft = draft.copy(
+                        error = ApiError(
+                            code = "supplier_invoice_no_required",
+                            message = "Supplier invoice number is required.",
+                        ),
+                    ),
+                )
+            }
+            return
+        }
+        if (draft.reason.trim().isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    reclassifyDraft = draft.copy(
+                        error = ApiError(
+                            code = "reclassification_reason_required",
+                            message = "Reason is required to reclassify to INVOICED.",
+                        ),
+                    ),
+                )
+            }
+            return
+        }
+        val (gen, session) = sessionVault.snapshotWithGeneration()
+        if (session == null) return
+        _uiState.update { it.copy(reclassifyDraft = draft.copy(isSubmitting = true, error = null)) }
+        viewModelScope.launch {
+            val res = repository.reclassifyPurchaseDocument(
+                purchaseId = draft.purchase.id,
+                supplierInvoiceNo = draft.supplierInvoiceNo,
+                reason = draft.reason,
+                expectedRowVersion = draft.purchase.toExpectedRowVersionIntOrNull(),
+                branchId = draft.purchase.branchId ?: session.activeBranchId,
+                idempotencyKey = draft.idempotencyKey,
+                expectedGeneration = gen,
+            )
+            if (gen != sessionVault.currentGeneration()) return@launch
+            when (res) {
+                is AppResult.Success -> {
+                    val updated = res.value
+                    _uiState.update { cur ->
+                        val updatedSelected = cur.selectedPurchase?.takeIf { it.id == draft.purchase.id }?.copy(
+                            documentClassification = updated.documentClassification ?: PurchaseDocumentClassifications.INVOICED,
+                            supplierInvoiceNo = updated.supplierInvoiceNo ?: draft.supplierInvoiceNo.trim(),
+                            reclassificationReason = updated.reclassificationReason ?: draft.reason.trim(),
+                            reclassifiedAt = updated.reclassifiedAt,
+                            rowVersion = updated.rowVersion?.toLong() ?: cur.selectedPurchase.rowVersion,
+                        )
+                        cur.copy(reclassifyDraft = null, selectedPurchase = updatedSelected)
+                    }
+                    _events.tryEmit(SupplierEvent.PURCHASE_RECLASSIFIED)
+                    loadPurchases(page = 1, append = false)
+                }
+                is AppResult.Failure -> {
+                    val rotateKey = res.error.isDefinitivePreCommitRejection()
+                    _uiState.update {
+                        it.copy(
+                            reclassifyDraft = draft.copy(
+                                isSubmitting = false,
+                                idempotencyKey = if (rotateKey) UUID.randomUUID().toString() else draft.idempotencyKey,
+                                error = res.error,
+                            ),
+                        )
+                    }
+                    if (res.error.code == "purchase_stale_state") {
+                        loadPurchases(page = 1, append = false)
+                    }
+                }
+            }
+        }
+    }
+
+    // ─── Supplier Returns ─────────────────────────────────────────────────────
+
+    fun selectReturnsSupplier(supplierId: String) {
+        if (_uiState.value.returnsSupplierId == supplierId) return
+        _uiState.update { it.copy(returnsSupplierId = supplierId, ledgerReturns = emptyList(), returnsError = null) }
+        loadReturnsForSelectedSupplier()
+    }
+
+    fun loadReturnsForSelectedSupplier() {
+        val supplierId = _uiState.value.returnsSupplierId ?: return
+        val supplierName = _uiState.value.suppliers.find { it.id == supplierId }?.name.orEmpty()
+        val (gen, session) = sessionVault.snapshotWithGeneration()
+        if (session == null) return
+        val reqId = ++returnsRequestSeq
+        _uiState.update { it.copy(isLoadingReturns = true, returnsError = null) }
+        viewModelScope.launch {
+            val res = repository.getSupplierTransactions(
+                supplierId = supplierId,
+                type = SupplierLedgerEntryTypes.RETURN_CREDIT,
+                page = 1,
+                pageSize = 100,
+                expectedGeneration = gen,
+            )
+            if (gen != sessionVault.currentGeneration() || reqId != returnsRequestSeq) return@launch
+            when (res) {
+                is AppResult.Success -> {
+                    val summaries = res.value.items.map { txn ->
+                        SupplierReturnSummary(
+                            returnId = txn.refId?.takeIf { it.isNotBlank() } ?: txn.id,
+                            supplierId = supplierId,
+                            supplierName = supplierName,
+                            returnNumber = txn.referenceNo.orEmpty().ifBlank { txn.id.take(8) },
+                            returnDate = txn.txnDate,
+                            totalAmount = txn.amount,
+                            settlementType = null,
+                            reason = txn.notes,
+                            isSessionCreated = false,
+                        )
+                    }
+                    _uiState.update {
+                        it.copy(ledgerReturns = summaries, isLoadingReturns = false, returnsError = null)
+                    }
+                }
+                is AppResult.Failure -> _uiState.update {
+                    it.copy(isLoadingReturns = false, returnsError = res.error)
+                }
+            }
+        }
+    }
+
+    fun openCreateReturnDialog(supplierId: String? = _uiState.value.returnsSupplierId) {
+        val targetId = supplierId ?: _uiState.value.suppliers.firstOrNull()?.id.orEmpty()
+        _uiState.update {
+            it.copy(
+                returnDraft = SupplierReturnDraft(
+                    supplierId = targetId,
+                    returnDate = todayDateString(),
+                ),
+            )
+        }
+    }
+
+    fun updateReturnDraft(transform: (SupplierReturnDraft) -> SupplierReturnDraft) {
+        _uiState.update { cur ->
+            val draft = cur.returnDraft ?: return@update cur
+            cur.copy(returnDraft = transform(draft).copy(error = null))
+        }
+    }
+
+    fun addReturnLine() {
+        updateReturnDraft { it.copy(lines = it.lines + ReturnLineDraft()) }
+    }
+
+    fun removeReturnLine(localId: String) {
+        updateReturnDraft { draft ->
+            if (draft.lines.size <= 1) draft else draft.copy(lines = draft.lines.filterNot { it.localId == localId })
+        }
+    }
+
+    fun updateReturnLine(localId: String, transform: (ReturnLineDraft) -> ReturnLineDraft) {
+        updateReturnDraft { draft ->
+            draft.copy(
+                lines = draft.lines.map { if (it.localId == localId) transform(it) else it },
+            )
+        }
+    }
+
+    fun dismissReturnDialog() {
+        _uiState.update { it.copy(returnDraft = null) }
+    }
+
+    fun submitSupplierReturn() {
+        val draft = _uiState.value.returnDraft ?: return
+        if (draft.isSubmitting) return
+        val (gen, session) = sessionVault.snapshotWithGeneration()
+        if (session == null) return
+        val branchId = session.activeBranchId
+        if (branchId.isNullOrBlank()) {
+            _uiState.update {
+                it.copy(returnDraft = draft.copy(error = ApiError("branch_required", "Select an active shop/godown first.")))
+            }
+            return
+        }
+        if (draft.supplierId.isBlank()) {
+            _uiState.update {
+                it.copy(returnDraft = draft.copy(error = ApiError("supplier_required", "Select a supplier.")))
+            }
+            return
+        }
+        val returnDate = draft.returnDate.trim().ifEmpty { todayDateString() }
+        if (!isValidIsoDate(returnDate)) {
+            _uiState.update {
+                it.copy(returnDraft = draft.copy(error = ApiError("invalid_date", "Enter return date in YYYY-MM-DD format.")))
+            }
+            return
+        }
+        val mappedLines = mutableListOf<ReturnLineInput>()
+        for (line in draft.lines) {
+            if (line.itemName.trim().isEmpty()) {
+                _uiState.update {
+                    it.copy(returnDraft = draft.copy(error = ApiError("item_name_required", "Each return line requires an item name.")))
+                }
+                return
+            }
+            val qty = line.qtyText.trim().toIntOrNull()
+            if (qty == null || qty <= 0) {
+                _uiState.update {
+                    it.copy(returnDraft = draft.copy(error = ApiError("invalid_qty", "Return quantity must be greater than zero.")))
+                }
+                return
+            }
+            val purchasePrice = parseBoundedNonNegativeMoney(line.purchasePriceText.ifBlank { "0" })
+                ?: run {
+                    _uiState.update {
+                        it.copy(returnDraft = draft.copy(error = ApiError("invalid_price", "Enter a valid non-negative purchase price.")))
+                    }
+                    return
+                }
+            val returnRate = parseBoundedNonNegativeMoney(line.returnRateText.ifBlank { "0" })
+                ?: run {
+                    _uiState.update {
+                        it.copy(returnDraft = draft.copy(error = ApiError("invalid_rate", "Enter a valid non-negative return rate.")))
+                    }
+                    return
+                }
+            val imeis = parseImeiList(line.imeisText)
+            if (imeis.isNotEmpty() && imeis.size != qty) {
+                _uiState.update {
+                    it.copy(returnDraft = draft.copy(error = ApiError("imei_count_mismatch", "IMEI count must match return quantity.")))
+                }
+                return
+            }
+            mappedLines += ReturnLineInput(
+                productId = line.productId?.trim()?.takeIf { it.isNotEmpty() },
+                itemName = line.itemName.trim(),
+                qty = qty,
+                purchasePrice = purchasePrice,
+                returnRate = returnRate,
+                imeiNumbers = imeis.takeIf { it.isNotEmpty() },
+            )
+        }
+        val supplierName = _uiState.value.suppliers.find { it.id == draft.supplierId }?.name.orEmpty()
+        _uiState.update { it.copy(returnDraft = draft.copy(isSubmitting = true, error = null)) }
+        viewModelScope.launch {
+            val res = repository.createSupplierReturn(
+                branchId = branchId,
+                supplierId = draft.supplierId,
+                returnDate = returnDate,
+                lines = mappedLines,
+                settlementType = draft.settlementType,
+                reason = draft.reason,
+                notes = draft.notes,
+                idempotencyKey = draft.idempotencyKey,
+                expectedGeneration = gen,
+            )
+            if (gen != sessionVault.currentGeneration()) return@launch
+            when (res) {
+                is AppResult.Success -> {
+                    val created = res.value
+                    val summary = SupplierReturnSummary(
+                        returnId = created.returnId,
+                        supplierId = draft.supplierId,
+                        supplierName = supplierName,
+                        returnNumber = created.returnNumber.ifBlank { created.returnId.take(8) },
+                        returnDate = returnDate,
+                        totalAmount = created.totalAmount,
+                        settlementType = draft.settlementType,
+                        reason = draft.reason.ifBlank { draft.notes.ifBlank { null } },
+                        isSessionCreated = true,
+                    )
+                    _uiState.update { cur ->
+                        cur.copy(
+                            returnDraft = null,
+                            returnsSupplierId = draft.supplierId,
+                            sessionCreatedReturns = listOf(summary) + cur.sessionCreatedReturns.filterNot { it.returnId == summary.returnId },
+                        )
+                    }
+                    _events.tryEmit(SupplierEvent.RETURN_CREATED)
+                    catalogueRepository.syncBranchInventory(branchId)
+                    loadReturnsForSelectedSupplier()
+                    _uiState.value.selectedSupplier?.takeIf { it.id == draft.supplierId }?.let { openSupplierDetail(it) }
+                }
+                is AppResult.Failure -> {
+                    val rotateKey = res.error.isDefinitivePreCommitRejection()
+                    _uiState.update {
+                        it.copy(
+                            returnDraft = draft.copy(
+                                isSubmitting = false,
+                                idempotencyKey = if (rotateKey) UUID.randomUUID().toString() else draft.idempotencyKey,
+                                error = res.error,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun printReturnNotePdf(returnSummary: SupplierReturnSummary) {
+        if (_uiState.value.busyReturnId != null) return
+        val (gen, session) = sessionVault.snapshotWithGeneration()
+        if (session == null) return
+        _uiState.update { it.copy(busyReturnId = returnSummary.returnId, returnsError = null) }
+        viewModelScope.launch {
+            val res = repository.downloadReturnNotePdf(
+                returnId = returnSummary.returnId,
+                branchId = session.activeBranchId,
+                expectedGeneration = gen,
+            )
+            if (gen != sessionVault.currentGeneration()) return@launch
+            when (res) {
+                is AppResult.Success -> {
+                    _uiState.update { it.copy(busyReturnId = null) }
+                    _returnNotePdfEvents.tryEmit("return-${returnSummary.returnNumber}" to res.value)
+                }
+                is AppResult.Failure -> _uiState.update {
+                    it.copy(busyReturnId = null, returnsError = res.error)
+                }
+            }
+        }
+    }
+
+    fun archiveReturnNotePdf(returnSummary: SupplierReturnSummary) {
+        if (_uiState.value.busyReturnId != null) return
+        val (gen, session) = sessionVault.snapshotWithGeneration()
+        if (session == null) return
+        _uiState.update { it.copy(busyReturnId = returnSummary.returnId, returnsError = null) }
+        viewModelScope.launch {
+            val res = repository.archiveReturnNotePdf(
+                returnId = returnSummary.returnId,
+                branchId = session.activeBranchId,
+                expectedGeneration = gen,
+            )
+            if (gen != sessionVault.currentGeneration()) return@launch
+            when (res) {
+                is AppResult.Success -> {
+                    _uiState.update { it.copy(busyReturnId = null) }
+                    _events.tryEmit(SupplierEvent.RETURN_PDF_ARCHIVED)
+                }
+                is AppResult.Failure -> _uiState.update {
+                    it.copy(busyReturnId = null, returnsError = res.error)
+                }
+            }
+        }
+    }
+
+    // ─── Error Dismissal ──────────────────────────────────────────────────────
+
+    fun dismissSuppliersError() = _uiState.update { it.copy(suppliersError = null) }
+    fun dismissSupplierDetailError() = _uiState.update { it.copy(supplierDetailError = null) }
+    fun dismissPurchasesError() = _uiState.update { it.copy(purchasesError = null) }
+    fun dismissPurchaseDetailError() = _uiState.update { it.copy(purchaseDetailError = null) }
+    fun dismissReturnsError() = _uiState.update { it.copy(returnsError = null) }
+    fun dismissActionError() = _uiState.update { it.copy(actionError = null) }
+}

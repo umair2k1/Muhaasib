@@ -11,8 +11,8 @@ python3 tools/check_android_parity.py
 ## Snapshot Summary
 
 * **Total backend controllers:** 37 (287 HTTP endpoints across `api/*`)
-* **User-facing controllers wired on Android:** 14 / 33 (`42.4%`) — 14 generated, 0 hand-written user-facing wrappers, 19 missing
-* **Unwired user-facing endpoints:** 138
+* **User-facing controllers wired on Android:** 16 / 33 (`48.5%`) — 16 generated, 0 hand-written user-facing wrappers, 17 missing
+* **Unwired user-facing endpoints:** 127
 * **System / internal controllers:** 4 (`Manifest`, `OfflineSync`, `Platform`, `Realtime`) — no standalone screen required
 * **OpenAPI contract:** `frontend/src/app/core/api/openapi.json` → Kotlin Retrofit client (`com.muhaasib.app.api.generated.apis.*`)
 
@@ -40,9 +40,9 @@ python3 tools/check_android_parity.py
 | `ExpensesController` | `api/expenses` | daily-shop | wave-a | `generated` (`ExpensesScreen` — wired in `#85`) |
 | `ExpenseCategoriesController` | `api/expense-categories` | owner-setup | wave-a | `generated` (`ExpensesScreen` — wired in `#85`) |
 | `CategoriesController` | `api/categories` | owner-setup | wave-b | `missing` |
-| `PurchasesController` | `api/purchases` | daily-shop | wave-b | `generated` (`PurchasesApi` — partial stock-in only; migrated in `#82`) |
-| `SuppliersController` | `api/suppliers` | daily-shop | wave-b | `missing` |
-| `SupplierReturnsController` | `api/supplier-returns` | daily-shop | wave-b | `missing` |
+| `PurchasesController` | `api/purchases` | daily-shop | wave-b | `generated` (`SuppliersAndPurchasesScreen` — full endpoints wired in `#86`) |
+| `SuppliersController` | `api/suppliers` | daily-shop | wave-b | `generated` (`SuppliersAndPurchasesScreen` — wired in `#86`) |
+| `SupplierReturnsController` | `api/supplier-returns` | daily-shop | wave-b | `generated` (`SuppliersAndPurchasesScreen` — wired in `#86`) |
 | `TransfersController` | `api/inventory/transfers` | daily-shop | wave-b | `missing` |
 | `WarrantiesController` | `api/warranties` | daily-shop | wave-b | `missing` |
 | `WasooliController` | `api/wasooli` | daily-shop | wave-c | `missing` |
