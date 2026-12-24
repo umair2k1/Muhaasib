@@ -4,6 +4,7 @@ import com.muhaasib.app.BuildConfig
 import com.muhaasib.app.api.generated.apis.ApprovalsApi
 import com.muhaasib.app.api.generated.apis.AuthApi
 import com.muhaasib.app.api.generated.apis.BranchesApi
+import com.muhaasib.app.api.generated.apis.CashApi
 import com.muhaasib.app.api.generated.apis.CustomersApi
 import com.muhaasib.app.api.generated.apis.DevicesApi
 import com.muhaasib.app.api.generated.apis.InventoryApi
@@ -197,6 +198,8 @@ class MuhaasibApiProvider @Inject constructor(
     fun authApi(): AuthApi = retrofit().create(AuthApi::class.java)
     fun devicesApi(): DevicesApi = retrofit().create(DevicesApi::class.java)
     fun branchesApi(): BranchesApi = retrofit().create(BranchesApi::class.java)
+    fun cashApi(expectedGeneration: Long? = null, branchId: String? = null): CashApi =
+        retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(CashApi::class.java)
     fun productsApi(branchId: String? = null): ProductsApi =
         retrofitFor(branchId = branchId).create(ProductsApi::class.java)
     fun inventoryApi(): InventoryApi = retrofit().create(InventoryApi::class.java)

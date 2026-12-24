@@ -63,6 +63,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.muhaasib.app.ui.cash.CashScreen
+import com.muhaasib.app.ui.cash.CashViewModel
 import com.muhaasib.app.ui.customers.CustomersScreen
 import com.muhaasib.app.ui.customers.CustomersViewModel
 import com.muhaasib.app.ui.inventory.InventoryScreen
@@ -134,6 +136,7 @@ internal data class RootScreenBindings(
     val salesViewModel: @Composable (ViewModelStoreOwner) -> SalesViewModel = { hiltViewModel(viewModelStoreOwner = it) },
     val inventoryViewModel: @Composable (ViewModelStoreOwner) -> InventoryViewModel = { hiltViewModel(viewModelStoreOwner = it) },
     val settingsViewModel: @Composable (ViewModelStoreOwner) -> SettingsViewModel = { hiltViewModel(viewModelStoreOwner = it) },
+    val cashViewModel: @Composable (ViewModelStoreOwner) -> CashViewModel = { hiltViewModel(viewModelStoreOwner = it) },
     val syncQueueViewModel: (@Composable (ViewModelStoreOwner) -> SyncQueueViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
 )
 
@@ -290,7 +293,7 @@ internal fun MuhaasibRoot(
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: AppRoutes.POS
-    val isDetailRoute = currentRoute == AppRoutes.SETTINGS || currentRoute == AppRoutes.SYNC_QUEUE
+    val isDetailRoute = currentRoute == AppRoutes.SETTINGS || currentRoute == AppRoutes.SYNC_QUEUE || currentRoute == AppRoutes.CASH
     val activeScreenContext = when (currentRoute) {
         AppRoutes.POS -> "POS"
         AppRoutes.INVENTORY -> "Inventory"
@@ -299,6 +302,7 @@ internal fun MuhaasibRoot(
             LedgerSubTab.SALES -> "Ledger / Sales"
         }
         AppRoutes.MORE -> "More / Modules"
+        AppRoutes.CASH -> "Cash & Daily Close"
         AppRoutes.SETTINGS -> "Settings & Devices"
         AppRoutes.SYNC_QUEUE -> "Sync Queue"
         else -> currentRoute
@@ -352,6 +356,7 @@ internal fun MuhaasibRoot(
                     val active = shellState.activeBranch
                     Text(
                         text = when (currentRoute) {
+                            AppRoutes.CASH -> stringResource(R.string.cash_screen_title)
                             AppRoutes.SETTINGS -> stringResource(R.string.module_account_title)
                             AppRoutes.SYNC_QUEUE -> stringResource(R.string.sync_queue_title)
                             else -> if (active != null) {
@@ -421,7 +426,7 @@ internal fun MuhaasibRoot(
                 BottomNavDestination.entries.forEach { destination ->
                     val isSelected = when (destination) {
                         BottomNavDestination.MORE ->
-                            currentRoute == AppRoutes.MORE || currentRoute == AppRoutes.SETTINGS
+                            currentRoute == AppRoutes.MORE || currentRoute == AppRoutes.SETTINGS || currentRoute == AppRoutes.CASH
                         else -> currentRoute == destination.route
                     }
                     NavigationBarItem(
@@ -593,6 +598,40 @@ internal fun MuhaasibRoot(
                                 launchSingleTop = true
                             }
                         },
+                    )
+                }
+                composable(AppRoutes.CASH) {
+                    val vm = bindings.cashViewModel(sessionStoreOwner)
+                    val cashState by vm.uiState.collectAsStateWithLifecycle()
+                    LaunchedEffect(vm) {
+                        vm.messages.collect { snackbarHostState.showSnackbar(it) }
+                    }
+                    CashScreen(
+                        state = cashState,
+                        onSelectTab = vm::selectTab,
+                        onSetIncludeInactive = vm::setIncludeInactiveAccounts,
+                        onRefresh = vm::refreshAll,
+                        onEnsureDefaultAccounts = vm::ensureDefaultAccounts,
+                        onCreateAccount = vm::createAccount,
+                        onUpdateAccount = vm::updateAccount,
+                        onToggleAccountStatus = vm::toggleAccountStatus,
+                        onOpenAccountLedger = vm::openAccountLedger,
+                        onCloseAccountLedger = vm::closeAccountLedger,
+                        onPrepareTransfer = vm::prepareTransferConfirmation,
+                        onConfirmTransfer = vm::confirmCreateTransfer,
+                        onDismissTransferConfirmation = vm::dismissTransferConfirmation,
+                        onOpenTransferDetail = vm::openTransferDetail,
+                        onCloseTransferDetail = vm::closeTransferDetail,
+                        onReverseTransfer = vm::reverseTransfer,
+                        onOpenDailySession = vm::openDailySession,
+                        onOpenSessionDetail = vm::openSessionDetail,
+                        onCloseSessionDetail = vm::closeSessionDetail,
+                        onSubmitClosing = vm::submitClosing,
+                        onApproveClosing = vm::approveClosing,
+                        onRejectClosing = vm::rejectClosing,
+                        onReopenSession = vm::reopenSession,
+                        onDismissError = vm::dismissError,
+                        onDismissActionError = vm::dismissActionError,
                     )
                 }
                 composable(AppRoutes.SETTINGS) {

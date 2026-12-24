@@ -29,6 +29,7 @@ object AppRoutes {
     const val INVENTORY = "inventory"
     const val LEDGER = "ledger"
     const val MORE = "more"
+    const val CASH = "cash"
     const val SETTINGS = "settings"
     const val SYNC_QUEUE = "sync_queue"
 }
@@ -114,7 +115,7 @@ object ModuleCatalog {
             titleRes = R.string.module_cash_title,
             subtitleRes = R.string.module_cash_subtitle,
             icon = Icons.Default.AccountBalanceWallet,
-            waveBadgeRes = R.string.module_badge_wave_a,
+            route = AppRoutes.CASH,
             requiredAnyPermissions = setOf(
                 BackendPermissions.WASOOLI_MANAGE,
                 BackendPermissions.WASOOLI_COLLECT,
