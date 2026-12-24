@@ -23,6 +23,12 @@ public record TransferDiscrepancyDto(
     Guid RecordedBy,
     DateTimeOffset RecordedAt);
 
+public record TransferImeiDto(
+    Guid Id,
+    string Imei,
+    string Status,
+    bool IsReceivableOnTransfer = false);
+
 public record InventoryTransferDetailDto(
     Guid Id,
     Guid FromBranchId,
@@ -47,7 +53,8 @@ public record InventoryTransferDetailDto(
     DateTimeOffset? ClosedAt,
     string? CloseReason,
     IReadOnlyList<TransferReceiptDto> Receipts,
-    IReadOnlyList<TransferDiscrepancyDto> Discrepancies);
+    IReadOnlyList<TransferDiscrepancyDto> Discrepancies,
+    IReadOnlyList<TransferImeiDto>? Imeis = null);
 
 public record GetTransferByIdQuery(Guid TransferId)
     : IRequest<InventoryTransferDetailDto>, IRequiresPermission, IRepeatableReadRequest

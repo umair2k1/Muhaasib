@@ -33,6 +33,7 @@ object AppRoutes {
     const val CASH = "cash"
     const val EXPENSES = "expenses"
     const val SUPPLIERS_PURCHASES = "suppliers_purchases"
+    const val TRANSFERS = "transfers"
     const val SETTINGS = "settings"
     const val SYNC_QUEUE = "sync_queue"
 }
@@ -168,7 +169,7 @@ object ModuleCatalog {
             titleRes = R.string.module_transfers_title,
             subtitleRes = R.string.module_transfers_subtitle,
             icon = Icons.Default.SwapHoriz,
-            waveBadgeRes = R.string.module_badge_wave_b,
+            route = AppRoutes.TRANSFERS,
             requiredAnyPermissions = setOf(BackendPermissions.INVENTORY_MANAGE),
         ),
         ModuleItem(

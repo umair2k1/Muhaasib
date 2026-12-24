@@ -925,8 +925,9 @@ class ApprovalsRepositoryAndViewModelTests {
         detailMode.set(1)
         vm.approve(vm.uiState.value.selectedDetail!!, "Attempt 1")
         assertTrue(reloadStarted.await(5, TimeUnit.SECONDS))
-        assertTrue(vm.uiState.value.isLoadingDetail)
-        assertTrue(vm.uiState.value.detailReloadRequired)
+        withTimeout(5_000) {
+            vm.uiState.first { it.isLoadingDetail && it.detailReloadRequired }
+        }
         // Decisions blocked while reload is in flight
         vm.approve(vm.uiState.value.selectedDetail!!, "Stale during load")
         assertEquals(1, approveHits.get())
@@ -1021,8 +1022,13 @@ class ApprovalsRepositoryAndViewModelTests {
         )
         sessionVault.saveNewSession(sampleSession(isOwner = true, activeBranchId = "branch-a"))
         val vm = track(ApprovalsViewModel(authRepo, approvalsRepo))
+        // Wait for init's combine collector to finish its initial unscoped load before switching filters
         withTimeout(5_000) {
-            vm.uiState.first { !it.isLoading && it.activeBranch?.id == "branch-a" }
+            vm.uiState.first {
+                !it.isLoading &&
+                    it.activeBranch?.id == "branch-a" &&
+                    it.items.map { r -> r.id } == listOf("item-unscoped")
+            }
         }
         vm.setBranchScoped(true)
         withTimeout(5_000) {

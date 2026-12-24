@@ -10,9 +10,9 @@ python3 tools/check_android_parity.py
 
 ## Snapshot Summary
 
-* **Total backend controllers:** 37 (288 HTTP endpoints across `api/*`)
-* **User-facing controllers wired on Android:** 16 / 33 (`48.5%`) — 16 generated, 0 hand-written user-facing wrappers, 17 missing
-* **Unwired user-facing endpoints:** 127
+* **Total backend controllers:** 37 (289 HTTP endpoints across `api/*`)
+* **User-facing controllers wired on Android:** 17 / 33 (`51.5%`) — 17 generated, 0 hand-written user-facing wrappers, 16 missing
+* **Unwired user-facing endpoints:** 121
 * **System / internal controllers:** 4 (`Manifest`, `OfflineSync`, `Platform`, `Realtime`) — no standalone screen required
 * **OpenAPI contract:** `frontend/src/app/core/api/openapi.json` → Kotlin Retrofit client (`com.muhaasib.app.api.generated.apis.*`)
 
@@ -43,7 +43,7 @@ python3 tools/check_android_parity.py
 | `PurchasesController` | `api/purchases` | daily-shop | wave-b | `generated` (`SuppliersAndPurchasesScreen` — full endpoints wired in `#86`) |
 | `SuppliersController` | `api/suppliers` | daily-shop | wave-b | `generated` (`SuppliersAndPurchasesScreen` — wired in `#86`) |
 | `SupplierReturnsController` | `api/supplier-returns` | daily-shop | wave-b | `generated` (`SuppliersAndPurchasesScreen` — wired in `#86`) |
-| `TransfersController` | `api/inventory/transfers` | daily-shop | wave-b | `missing` |
+| `TransfersController` | `api/inventory/transfers` | daily-shop | wave-b | `generated` (`TransfersScreen` — wired in `#87`) |
 | `WarrantiesController` | `api/warranties` | daily-shop | wave-b | `missing` |
 | `WasooliController` | `api/wasooli` | daily-shop | wave-c | `missing` |
 | `SavingsController` | `api/savings` | daily-shop | wave-c | `missing` |

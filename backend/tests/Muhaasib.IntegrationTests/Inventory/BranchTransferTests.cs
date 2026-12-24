@@ -499,4 +499,143 @@ public class BranchTransferTests : IAsyncLifetime
         detail.Discrepancies.Should().Contain(d => d.DiscrepancyType == TransferDiscrepancyType.Damaged && d.Qty == 2);
         detail.Discrepancies.Should().Contain(d => d.DiscrepancyType == TransferDiscrepancyType.Shortage && d.Qty == 2);
     }
+
+    [Fact]
+    public async Task ListTransfers_FiltersByStatusDirectionAndBranch_AndDetailIncludesImeis()
+    {
+        var tokenA = IssueToken(_userAId, _branchAId);
+        var tokenB = IssueToken(_userBId, _branchBId);
+        var tokenC = IssueToken(_userCId, _branchCId);
+
+        // 1. Create one Draft (A -> B, with TargetImei) and one Dispatched (A -> B, qty 2)
+        var reqDraft = new HttpRequestMessage(HttpMethod.Post, "/api/inventory/transfers");
+        reqDraft.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenA);
+        reqDraft.Headers.Add(BranchContextMiddleware.HeaderName, _branchAId.ToString());
+        reqDraft.Content = JsonContent.Create(new TransferOutCommand(
+            ToBranchId: _branchBId,
+            ProductId: _prodPhoneId,
+            Qty: 1,
+            ImeiStrings: new[] { TargetImei },
+            DispatchImmediately: false));
+        var resDraft = await _client.SendAsync(reqDraft);
+        resDraft.StatusCode.Should().Be(HttpStatusCode.Created);
+        var draftId = (await resDraft.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        var reqPending = new HttpRequestMessage(HttpMethod.Post, "/api/inventory/transfers");
+        reqPending.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenA);
+        reqPending.Headers.Add(BranchContextMiddleware.HeaderName, _branchAId.ToString());
+        reqPending.Content = JsonContent.Create(new TransferOutCommand(
+            ToBranchId: _branchBId,
+            ProductId: _prodPhoneId,
+            Qty: 2,
+            DispatchImmediately: true));
+        var resPending = await _client.SendAsync(reqPending);
+        resPending.StatusCode.Should().Be(HttpStatusCode.Created);
+        var pendingId = (await resPending.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        // 2. Branch A lists outgoing Draft transfers -> finds draftId only
+        var reqListDraft = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"/api/inventory/transfers?status={TransferStatus.Draft}&direction=outgoing&branchId={_branchAId}");
+        reqListDraft.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenA);
+        reqListDraft.Headers.Add(BranchContextMiddleware.HeaderName, _branchAId.ToString());
+        var resListDraft = await _client.SendAsync(reqListDraft);
+        resListDraft.StatusCode.Should().Be(HttpStatusCode.OK);
+        var draftPage = await resListDraft.Content.ReadFromJsonAsync<PagedResult<InventoryTransferDto>>();
+        draftPage!.Items.Should().ContainSingle(x => x.Id == draftId && x.Status == TransferStatus.Draft);
+
+        // 3. Branch B lists incoming Pending transfers -> finds pendingId only
+        var reqListIncoming = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"/api/inventory/transfers?status={TransferStatus.Pending}&direction=incoming");
+        reqListIncoming.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenB);
+        reqListIncoming.Headers.Add(BranchContextMiddleware.HeaderName, _branchBId.ToString());
+        var resListIncoming = await _client.SendAsync(reqListIncoming);
+        resListIncoming.StatusCode.Should().Be(HttpStatusCode.OK);
+        var incomingPage = await resListIncoming.Content.ReadFromJsonAsync<PagedResult<InventoryTransferDto>>();
+        incomingPage!.Items.Should().ContainSingle(x => x.Id == pendingId && x.Status == TransferStatus.Pending);
+
+        // 4. Branch C cannot query Branch A transfers or view A->B detail
+        var reqForbiddenList = new HttpRequestMessage(HttpMethod.Get, $"/api/inventory/transfers?branchId={_branchAId}");
+        reqForbiddenList.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenC);
+        reqForbiddenList.Headers.Add(BranchContextMiddleware.HeaderName, _branchCId.ToString());
+        (await _client.SendAsync(reqForbiddenList)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        var reqForbiddenDetail = new HttpRequestMessage(HttpMethod.Get, $"/api/inventory/transfers/{draftId}");
+        reqForbiddenDetail.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenC);
+        reqForbiddenDetail.Headers.Add(BranchContextMiddleware.HeaderName, _branchCId.ToString());
+        // RLS hides out-of-branch transfers (404), and handler guard returns 403 if visible
+        (await _client.SendAsync(reqForbiddenDetail)).StatusCode
+            .Should().BeOneOf(HttpStatusCode.NotFound, HttpStatusCode.Forbidden);
+
+        // 5. Invalid status / direction return 422
+        var reqBadStatus = new HttpRequestMessage(HttpMethod.Get, "/api/inventory/transfers?status=Unknown");
+        reqBadStatus.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenA);
+        reqBadStatus.Headers.Add(BranchContextMiddleware.HeaderName, _branchAId.ToString());
+        (await _client.SendAsync(reqBadStatus)).StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+
+        var reqBadDir = new HttpRequestMessage(HttpMethod.Get, "/api/inventory/transfers?direction=sideways");
+        reqBadDir.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenA);
+        reqBadDir.Headers.Add(BranchContextMiddleware.HeaderName, _branchAId.ToString());
+        (await _client.SendAsync(reqBadDir)).StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+
+        // 5b. Overflowing page offset returns empty page instead of wrapping to earlier rows
+        var reqOverflow = new HttpRequestMessage(
+            HttpMethod.Get,
+            "/api/inventory/transfers?page=42949674&pageSize=100");
+        reqOverflow.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenA);
+        reqOverflow.Headers.Add(BranchContextMiddleware.HeaderName, _branchAId.ToString());
+        var resOverflow = await _client.SendAsync(reqOverflow);
+        resOverflow.StatusCode.Should().Be(HttpStatusCode.OK);
+        var overflowPage = await resOverflow.Content.ReadFromJsonAsync<PagedResult<InventoryTransferDto>>();
+        overflowPage!.Items.Should().BeEmpty();
+
+        // 6. Transfer detail for serialized draft exposes Imeis to source branch (RLS hides InStock IMEIs from destination until dispatched)
+        var reqDetailA = new HttpRequestMessage(HttpMethod.Get, $"/api/inventory/transfers/{draftId}");
+        reqDetailA.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenA);
+        reqDetailA.Headers.Add(BranchContextMiddleware.HeaderName, _branchAId.ToString());
+        var resDetailA = await _client.SendAsync(reqDetailA);
+        resDetailA.StatusCode.Should().Be(HttpStatusCode.OK);
+        var detailA = await resDetailA.Content.ReadFromJsonAsync<InventoryTransferDetailDto>();
+        detailA!.Imeis.Should().NotBeNull();
+        detailA.Imeis!.Should().ContainSingle(i => i.Imei == TargetImei && i.Status == ImeiStatus.InStock && !i.IsReceivableOnTransfer);
+
+        // Once dispatched, IMEI becomes InTransit so destination branch sees it as receivable on this transfer
+        var reqDispatch = new HttpRequestMessage(HttpMethod.Post, $"/api/inventory/transfers/{draftId}/dispatch");
+        reqDispatch.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenA);
+        reqDispatch.Headers.Add(BranchContextMiddleware.HeaderName, _branchAId.ToString());
+        (await _client.SendAsync(reqDispatch)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var reqDetailB = new HttpRequestMessage(HttpMethod.Get, $"/api/inventory/transfers/{draftId}");
+        reqDetailB.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenB);
+        reqDetailB.Headers.Add(BranchContextMiddleware.HeaderName, _branchBId.ToString());
+        var resDetailB = await _client.SendAsync(reqDetailB);
+        resDetailB.StatusCode.Should().Be(HttpStatusCode.OK);
+        var detailB = await resDetailB.Content.ReadFromJsonAsync<InventoryTransferDetailDto>();
+        detailB!.Imeis.Should().NotBeNull();
+        detailB.Imeis!.Should().ContainSingle(i => i.Imei == TargetImei && i.Status == ImeiStatus.InTransit && i.IsReceivableOnTransfer);
+
+        // Receive at B and re-dispatch B -> C: original A->B transfer must NOT mark IMEI as receivable even though live status is InTransit
+        var reqRecvB = new HttpRequestMessage(HttpMethod.Post, $"/api/inventory/transfers/{draftId}/receive");
+        reqRecvB.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenB);
+        reqRecvB.Headers.Add(BranchContextMiddleware.HeaderName, _branchBId.ToString());
+        (await _client.SendAsync(reqRecvB)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var reqRedispatch = new HttpRequestMessage(HttpMethod.Post, "/api/inventory/transfers");
+        reqRedispatch.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenB);
+        reqRedispatch.Headers.Add(BranchContextMiddleware.HeaderName, _branchBId.ToString());
+        reqRedispatch.Content = JsonContent.Create(new TransferOutCommand(
+            ToBranchId: _branchCId,
+            ProductId: _prodPhoneId,
+            Qty: 1,
+            ImeiStrings: new[] { TargetImei },
+            DispatchImmediately: true));
+        (await _client.SendAsync(reqRedispatch)).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var reqOldDetail = new HttpRequestMessage(HttpMethod.Get, $"/api/inventory/transfers/{draftId}");
+        reqOldDetail.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenA);
+        reqOldDetail.Headers.Add(BranchContextMiddleware.HeaderName, _branchAId.ToString());
+        var oldDetail = await (await _client.SendAsync(reqOldDetail)).Content.ReadFromJsonAsync<InventoryTransferDetailDto>();
+        oldDetail!.Imeis!.Should().ContainSingle(i => i.Imei == TargetImei && i.Status == ImeiStatus.InTransit && !i.IsReceivableOnTransfer);
+    }
 }

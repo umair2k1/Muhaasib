@@ -75,6 +75,9 @@ import com.muhaasib.app.ui.expenses.ExpensesViewModel
 import com.muhaasib.app.ui.suppliers.SupplierEvent
 import com.muhaasib.app.ui.suppliers.SuppliersAndPurchasesScreen
 import com.muhaasib.app.ui.suppliers.SuppliersViewModel
+import com.muhaasib.app.ui.transfers.TransferEvent
+import com.muhaasib.app.ui.transfers.TransfersScreen
+import com.muhaasib.app.ui.transfers.TransfersViewModel
 import com.muhaasib.app.ui.customers.CustomersScreen
 import com.muhaasib.app.ui.customers.CustomersViewModel
 import com.muhaasib.app.ui.inventory.InventoryScreen
@@ -150,6 +153,7 @@ internal data class RootScreenBindings(
     val cashViewModel: @Composable (ViewModelStoreOwner) -> CashViewModel = { hiltViewModel(viewModelStoreOwner = it) },
     val expensesViewModel: (@Composable (ViewModelStoreOwner) -> ExpensesViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val suppliersViewModel: (@Composable (ViewModelStoreOwner) -> SuppliersViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
+    val transfersViewModel: (@Composable (ViewModelStoreOwner) -> TransfersViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val approvalsViewModel: (@Composable (ViewModelStoreOwner) -> ApprovalsViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val syncQueueViewModel: (@Composable (ViewModelStoreOwner) -> SyncQueueViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
 )
@@ -324,6 +328,7 @@ internal fun MuhaasibRoot(
         currentRoute == AppRoutes.CASH ||
         currentRoute == AppRoutes.EXPENSES ||
         currentRoute == AppRoutes.SUPPLIERS_PURCHASES ||
+        currentRoute == AppRoutes.TRANSFERS ||
         currentRoute == AppRoutes.APPROVALS
     val activeScreenContext = when (currentRoute) {
         AppRoutes.POS -> "POS"
@@ -337,6 +342,7 @@ internal fun MuhaasibRoot(
         AppRoutes.CASH -> "Cash & Daily Close"
         AppRoutes.EXPENSES -> "Expenses"
         AppRoutes.SUPPLIERS_PURCHASES -> "Suppliers & Purchases"
+        AppRoutes.TRANSFERS -> "Stock Transfers"
         AppRoutes.SETTINGS -> "Settings & Devices"
         AppRoutes.SYNC_QUEUE -> "Sync Queue"
         else -> currentRoute
@@ -394,6 +400,7 @@ internal fun MuhaasibRoot(
                             AppRoutes.CASH -> stringResource(R.string.cash_screen_title)
                             AppRoutes.EXPENSES -> stringResource(R.string.expenses_screen_title)
                             AppRoutes.SUPPLIERS_PURCHASES -> stringResource(R.string.suppliers_screen_title)
+                            AppRoutes.TRANSFERS -> stringResource(R.string.transfers_screen_title)
                             AppRoutes.SETTINGS -> stringResource(R.string.module_account_title)
                             AppRoutes.SYNC_QUEUE -> stringResource(R.string.sync_queue_title)
                             else -> if (active != null) {
@@ -468,6 +475,7 @@ internal fun MuhaasibRoot(
                                 currentRoute == AppRoutes.CASH ||
                                 currentRoute == AppRoutes.EXPENSES ||
                                 currentRoute == AppRoutes.SUPPLIERS_PURCHASES ||
+                                currentRoute == AppRoutes.TRANSFERS ||
                                 currentRoute == AppRoutes.APPROVALS
                         else -> currentRoute == destination.route
                     }
@@ -886,6 +894,60 @@ internal fun MuhaasibRoot(
                             onDismissPurchasesError = vm::dismissPurchasesError,
                             onDismissPurchaseDetailError = vm::dismissPurchaseDetailError,
                             onDismissReturnsError = vm::dismissReturnsError,
+                            onDismissActionError = vm::dismissActionError,
+                        )
+                    }
+                }
+                composable(AppRoutes.TRANSFERS) {
+                    val vm = bindings.transfersViewModel?.invoke(sessionStoreOwner)
+                    val latestContext by rememberUpdatedState(LocalContext.current)
+                    if (vm != null) {
+                        val transfersState by vm.uiState.collectAsStateWithLifecycle()
+                        LaunchedEffect(vm) {
+                            vm.events.collect { event ->
+                                val msgRes = when (event) {
+                                    TransferEvent.CREATED_DRAFT -> R.string.transfers_toast_created_draft
+                                    TransferEvent.CREATED_DISPATCHED -> R.string.transfers_toast_created_dispatched
+                                    TransferEvent.DISPATCHED -> R.string.transfers_toast_dispatched
+                                    TransferEvent.RECEIVED -> R.string.transfers_toast_received
+                                    TransferEvent.DISCREPANCY_CLOSED -> R.string.transfers_toast_discrepancy_closed
+                                }
+                                snackbarHostState.showSnackbar(latestContext.getString(msgRes))
+                            }
+                        }
+                        TransfersScreen(
+                            state = transfersState,
+                            onSelectStatusFilter = vm::selectStatusFilter,
+                            onSelectDirectionFilter = vm::selectDirectionFilter,
+                            onSetBranchScoped = vm::setBranchScoped,
+                            onRefresh = vm::refresh,
+                            onLoadMore = vm::loadMore,
+                            onOpenDetail = vm::openDetail,
+                            onCloseDetail = vm::closeDetail,
+                            onOpenCreateDialog = vm::openCreateDialog,
+                            onUpdateCreateDraft = vm::updateCreateDraft,
+                            onDismissCreateDialog = vm::dismissCreateDialog,
+                            onDiscardCreateRetry = vm::discardCreateRetryAttempt,
+                            onSubmitCreate = vm::submitCreateTransfer,
+                            onScanBarcodeForCreateProduct = vm::scanBarcodeForCreateProduct,
+                            onAppendImeiToCreateDraft = vm::appendImeiToCreateDraft,
+                            onSyncProducts = vm::syncProductsForPicker,
+                            onDispatchSelected = vm::dispatchSelectedTransfer,
+                            onOpenReceiveDialog = vm::openReceiveDialog,
+                            onUpdateReceiveDraft = vm::updateReceiveDraft,
+                            onSetReceiveImeiOutcome = vm::setReceiveImeiOutcome,
+                            onScanImeiForReceive = vm::scanImeiForReceive,
+                            onPrefillReceiveFull = vm::prefillReceiveFull,
+                            onDismissReceiveDialog = vm::dismissReceiveDialog,
+                            onDiscardReceiveRetry = vm::discardReceiveRetryAttempt,
+                            onSubmitReceive = vm::submitReceiveTransfer,
+                            onOpenCloseDiscrepancyDialog = vm::openCloseDiscrepancyDialog,
+                            onUpdateCloseDiscrepancyReason = vm::updateCloseDiscrepancyReason,
+                            onDismissCloseDiscrepancyDialog = vm::dismissCloseDiscrepancyDialog,
+                            onDiscardCloseDiscrepancyRetry = vm::discardCloseDiscrepancyRetryAttempt,
+                            onSubmitCloseDiscrepancy = vm::submitCloseDiscrepancy,
+                            onDismissListError = vm::dismissListError,
+                            onDismissDetailError = vm::dismissDetailError,
                             onDismissActionError = vm::dismissActionError,
                         )
                     }
