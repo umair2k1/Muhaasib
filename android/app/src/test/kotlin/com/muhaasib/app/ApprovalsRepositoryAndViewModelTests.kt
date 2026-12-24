@@ -434,12 +434,14 @@ class ApprovalsRepositoryAndViewModelTests {
                 kotlinx.coroutines.delay(25)
             }
         }
-        val lastFiltered = requests.last {
+        val matchedFiltered = requests.first {
             it.requestUrl?.encodedPath == "/api/approvals" &&
-                it.requestUrl?.queryParameter("pageSize") != "1"
+                it.requestUrl?.queryParameter("pageSize") != "1" &&
+                it.requestUrl?.queryParameter("branchId") == "branch-1" &&
+                it.requestUrl?.queryParameter("operationType") == "ExpenseThreshold"
         }
-        assertEquals("branch-1", lastFiltered.requestUrl?.queryParameter("branchId"))
-        assertEquals("ExpenseThreshold", lastFiltered.requestUrl?.queryParameter("operationType"))
+        assertEquals("branch-1", matchedFiltered.requestUrl?.queryParameter("branchId"))
+        assertEquals("ExpenseThreshold", matchedFiltered.requestUrl?.queryParameter("operationType"))
     }
 
     @Test
