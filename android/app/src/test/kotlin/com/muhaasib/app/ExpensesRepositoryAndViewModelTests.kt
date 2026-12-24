@@ -306,7 +306,7 @@ class ExpensesRepositoryAndViewModelTests {
 
         val vm = newVm()
         withTimeout(5_000) {
-            vm.uiState.first { !it.isLoading && it.categories.isNotEmpty() }
+            vm.uiState.first { !it.isLoading && it.categories.isNotEmpty() && it.monthlyTotal != null }
         }
         assertEquals(BigDecimal("1250.50"), vm.uiState.value.monthlyTotal?.totalAmount)
 
@@ -386,7 +386,7 @@ class ExpensesRepositoryAndViewModelTests {
 
         val vm = newVm()
         withTimeout(5_000) {
-            vm.uiState.first { !it.isLoading && it.categories.isNotEmpty() }
+            vm.uiState.first { !it.isLoading && it.categories.isNotEmpty() && it.monthlyTotal != null }
         }
 
         // First attempt hits 422 expense_approval_required
@@ -403,7 +403,11 @@ class ExpensesRepositoryAndViewModelTests {
         vm.updateDraftApprovalReason("Urgent shop AC fix")
         vm.submitApprovalRequestForDraft()
         withTimeout(5_000) {
-            vm.uiState.first { !it.isSubmitting && it.statusFilter == ExpenseStatusFilter.PENDING_APPROVAL }
+            vm.uiState.first {
+                !it.isSubmitting &&
+                    it.statusFilter == ExpenseStatusFilter.PENDING_APPROVAL &&
+                    it.approvedApprovals.isNotEmpty()
+            }
         }
         assertEquals(1, approvalBodies.size)
         assertTrue(approvalBodies[0].contains(ApprovalOperationTypes.EXPENSE_THRESHOLD))
@@ -463,7 +467,7 @@ class ExpensesRepositoryAndViewModelTests {
 
         val vm = newVm()
         withTimeout(5_000) {
-            vm.uiState.first { !it.isLoading && it.categories.isNotEmpty() }
+            vm.uiState.first { !it.isLoading && it.categories.isNotEmpty() && it.monthlyTotal != null }
         }
 
         // Invalid date range rejected cleanly without network call
@@ -852,7 +856,9 @@ class ExpensesRepositoryAndViewModelTests {
                 !it.isLoading &&
                     it.categories.isNotEmpty() &&
                     it.effectiveError?.code == "monthly_total_failed" &&
-                    it.usedApprovalIds.contains("appr-used")
+                    it.usedApprovalIds.contains("appr-used") &&
+                    it.pendingApprovals.size == 1 &&
+                    it.approvedApprovals.any { a -> a.id == "appr-b2" }
             }
         }
 
