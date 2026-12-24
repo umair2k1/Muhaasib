@@ -664,10 +664,216 @@ class ExpensesRepositoryAndViewModelTests {
             }
         }
 
-        // Owner sees Categories tab
+        // Post Expense button is NOT shown for Owner (owners don't consume ExpenseThreshold approvals)
         composeRule.onNodeWithText("Categories").assertIsDisplayed()
+        composeRule.onNodeWithText("Printer toner").assertIsDisplayed()
+        assertEquals(0, composeRule.onAllNodesWithText("Post Expense").fetchSemanticsNodes().size)
+        composeRule.onNodeWithText("Approved for worker — owners post directly via + Add Expense.").assertIsDisplayed()
+        assertNull(postedReq)
+    }
+
+    @Test
+    fun expensesScreen_pendingApprovalTab_allowsWorkerToPostFromApprovedRequest() {
+        val workerSession = StoredSession(
+            accessToken = "t", refreshToken = "r", expiresAt = "2026-12-25T00:00:00Z",
+            userId = "u-w", displayName = "Worker", tenantId = "t1", allBranches = false,
+            branchIds = listOf("b1"), permissions = listOf(BackendPermissions.EXPENSES_MANAGE),
+            isOwner = false, deviceId = "d1", activeBranchId = "b1",
+        )
+        val approvedReq = ApprovalRequestDto(
+            id = "appr-ready",
+            operationType = ApprovalOperationTypes.EXPENSE_THRESHOLD,
+            decision = ApprovalDecisions.APPROVED,
+            requestedValue = BigDecimal("3200.00"),
+            requestReason = "Printer toner",
+        )
+        var postedReq: ApprovalRequestDto? = null
+
+        composeRule.setContent {
+            MuhaasibTheme {
+                ExpensesScreen(
+                    state = ExpensesUiState(
+                        session = workerSession,
+                        activeBranchId = "b1",
+                        statusFilter = ExpenseStatusFilter.PENDING_APPROVAL,
+                        fromDate = "2026-12-01",
+                        toDate = "2026-12-24",
+                        approvedApprovals = listOf(approvedReq),
+                    ),
+                    activeBranchName = "Main Shop",
+                    onSelectTab = {},
+                    onSelectStatusFilter = {},
+                    onSetBranchScoped = {},
+                    onSetCategoryFilter = {},
+                    onApplyDateRange = { _, _ -> },
+                    onRefresh = {},
+                    onLoadMore = {},
+                    onOpenCreateDialog = {},
+                    onOpenCreateFromApproval = { postedReq = it },
+                    onDismissCreateDialog = {},
+                    onDraftDescriptionChanged = {},
+                    onDraftAmountChanged = {},
+                    onDraftCategoryChanged = { _, _ -> },
+                    onDraftDateChanged = {},
+                    onDraftPaymentModeChanged = {},
+                    onDraftPaymentAccountChanged = {},
+                    onDraftNotesChanged = {},
+                    onDraftApprovalReasonChanged = {},
+                    onDraftAttachmentSelected = {},
+                    onDraftAttachmentError = {},
+                    onSubmitCreateExpense = {},
+                    onSubmitApprovalRequest = {},
+                    onOpenExpenseDetail = {},
+                    onCloseExpenseDetail = {},
+                    onUploadDetailAttachment = {},
+                    onRetryDetailAttachmentUpload = {},
+                    onDismissDetailAttachmentError = {},
+                    onOpenCreateCategoryDialog = {},
+                    onOpenEditCategoryDialog = {},
+                    onDismissCategoryDialog = {},
+                    onCategoryNameChanged = {},
+                    onSubmitCategoryDialog = {},
+                    onToggleCategoryActive = {},
+                    onDismissError = {},
+                    onDismissActionError = {},
+                )
+            }
+        }
+
+        assertEquals(0, composeRule.onAllNodesWithText("Categories").fetchSemanticsNodes().size)
         composeRule.onNodeWithText("Printer toner").assertIsDisplayed()
         composeRule.onNodeWithText("Post Expense").assertIsDisplayed().performClick()
         assertEquals("appr-ready", postedReq?.id)
+    }
+
+    @Test
+    fun viewModel_unresolvedCreateAttempt_locksPayloadPreservesKeyAcrossEditAndDismiss() = runBlocking {
+        saveSession(isOwner = false)
+        val keys = CopyOnWriteArrayList<String?>()
+        val failFirst = AtomicInteger(1)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path?.substringBefore('?').orEmpty()
+                return when {
+                    path == "/api/expenses" && request.method == "GET" -> MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":30}""")
+                    path == "/api/expenses/monthly-total" -> MockResponse().setResponseCode(200).setBody("""{"year":2026,"month":12,"totalAmount":0}""")
+                    path == "/api/expense-categories" -> MockResponse().setResponseCode(200).setBody("""[{"id":"cat-1","name":"Stationery","isActive":true}]""")
+                    path == "/api/cash/accounts" -> MockResponse().setResponseCode(200).setBody("""[]""")
+                    path == "/api/approvals" -> MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":30}""")
+                    path == "/api/expenses" && request.method == "POST" -> {
+                        keys.add(request.getHeader("Idempotency-Key"))
+                        if (failFirst.getAndDecrement() > 0) {
+                            MockResponse().setResponseCode(500).setBody("""{"code":"server_error","title":"Timeout after commit"}""")
+                        } else {
+                            MockResponse().setResponseCode(200).setBody("""{"id":"exp-safe-1"}""")
+                        }
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val vm = newVm()
+        withTimeout(5_000) { vm.uiState.first { !it.isLoading && it.categories.isNotEmpty() } }
+
+        vm.openCreateExpenseDialog()
+        vm.updateDraftDescription("Pens")
+        vm.updateDraftAmount("120.00")
+        val originalKey = vm.uiState.value.createDraft.createIdempotencyKey
+        vm.submitCreateExpense()
+        withTimeout(5_000) { vm.uiState.first { !it.isSubmitting && it.createDraft.isOutcomeUnresolved } }
+
+        // Whitespace edit, dismiss, and reopen MUST keep the exact same key and description!
+        vm.updateDraftDescription("Pens   ")
+        assertEquals("Pens", vm.uiState.value.createDraft.description)
+        assertEquals(originalKey, vm.uiState.value.createDraft.createIdempotencyKey)
+        vm.dismissCreateDialog()
+        assertFalse(vm.uiState.value.showCreateDialog)
+        vm.openCreateExpenseDialog()
+        assertTrue(vm.uiState.value.createDraft.isOutcomeUnresolved)
+        assertEquals(originalKey, vm.uiState.value.createDraft.createIdempotencyKey)
+
+        // Retry sends the exact same Idempotency-Key
+        vm.submitCreateExpense()
+        withTimeout(5_000) { vm.uiState.first { !it.isSubmitting && !it.showCreateDialog } }
+        assertEquals(2, keys.size)
+        assertEquals(keys[0], keys[1])
+    }
+
+    @Test
+    fun viewModel_retainsApprovalBranchReceiptAndSurfacesSectionErrorsAndPagination() = runBlocking {
+        saveSession(isOwner = false, activeBranchId = "branch-1")
+        val postBranchHeaders = CopyOnWriteArrayList<String?>()
+        val postBodies = CopyOnWriteArrayList<String>()
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path?.substringBefore('?').orEmpty()
+                val query = request.path?.substringAfter('?', "").orEmpty()
+                return when {
+                    path == "/api/expenses" && request.method == "GET" && query.contains("from=2000-01-01") ->
+                        MockResponse().setResponseCode(200).setBody(
+                            """{"items":[{"id":"e-old","description":"Old","amount":100,"category":"Ops","expenseDate":"2026-01-01","approvalRequestId":"appr-used"}],"totalCount":1,"page":1,"pageSize":100}""",
+                        )
+                    path == "/api/expenses" && request.method == "GET" ->
+                        MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":30}""")
+                    path == "/api/expenses/monthly-total" ->
+                        MockResponse().setResponseCode(500).setBody("""{"code":"monthly_total_failed","title":"Monthly total unavailable"}""")
+                    path == "/api/expense-categories" ->
+                        MockResponse().setResponseCode(200).setBody("""[{"id":"cat-1","name":"Ops","isActive":true}]""")
+                    path == "/api/cash/accounts" ->
+                        MockResponse().setResponseCode(200).setBody("""[]""")
+                    path == "/api/approvals" && request.method == "GET" && query.contains("decision=Pending") && query.contains("page=2") ->
+                        MockResponse().setResponseCode(200).setBody(
+                            """{"items":[{"id":"appr-p2","operationType":"ExpenseThreshold","decision":"Pending","requestedValue":2500}],"totalCount":2,"page":2,"pageSize":30}""",
+                        )
+                    path == "/api/approvals" && request.method == "GET" && query.contains("decision=Pending") ->
+                        MockResponse().setResponseCode(200).setBody(
+                            """{"items":[{"id":"appr-p1","operationType":"ExpenseThreshold","decision":"Pending","requestedValue":1500}],"totalCount":2,"page":1,"pageSize":30}""",
+                        )
+                    path == "/api/approvals" && request.method == "GET" && query.contains("decision=Approved") ->
+                        MockResponse().setResponseCode(200).setBody(
+                            """{"items":[{"id":"appr-used","operationType":"ExpenseThreshold","decision":"Approved","branchId":"branch-2","requestedValue":900},{"id":"appr-b2","operationType":"ExpenseThreshold","decision":"Approved","branchId":"branch-2","requestedValue":4000,"requestReason":"Branch 2 generator"}],"totalCount":2,"page":1,"pageSize":30}""",
+                        )
+                    path == "/api/expenses" && request.method == "POST" -> {
+                        postBranchHeaders.add(request.getHeader("X-Branch-Id"))
+                        postBodies.add(request.body.readUtf8())
+                        MockResponse().setResponseCode(200).setBody("""{"id":"exp-b2"}""")
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val vm = newVm()
+        withTimeout(5_000) {
+            vm.uiState.first {
+                !it.isLoading &&
+                    it.categories.isNotEmpty() &&
+                    it.effectiveError?.code == "monthly_total_failed" &&
+                    it.usedApprovalIds.contains("appr-used")
+            }
+        }
+
+        // Consumed approval outside active date filter is STILL detected
+        assertTrue(vm.uiState.value.usedApprovalIds.contains("appr-used"))
+        // Monthly total failure surfaces in effectiveError
+        assertEquals("monthly_total_failed", vm.uiState.value.effectiveError?.code)
+        // Approval pagination loads page 2
+        assertTrue(vm.uiState.value.hasMorePendingApprovals)
+        vm.loadMoreApprovals(ApprovalDecisions.PENDING)
+        withTimeout(5_000) { vm.uiState.first { it.pendingApprovals.size == 2 } }
+
+        // Posting approval from branch-2 while branch-1 is active sends branch-2!
+        val b2Approval = vm.uiState.value.approvedApprovals.first { it.id == "appr-b2" }
+        vm.openCreateExpenseFromApproval(b2Approval)
+        assertEquals("branch-2", vm.uiState.value.createDraft.approvalBranchId)
+        vm.updateDraftAmount("100.00") // locked — must ignore edits!
+        assertEquals("4000", vm.uiState.value.createDraft.amountText)
+        vm.submitCreateExpense()
+        withTimeout(5_000) { vm.uiState.first { !it.isSubmitting && !it.showCreateDialog } }
+        assertEquals("branch-2", postBranchHeaders.single())
+        assertTrue(postBodies.single().contains("\"branchId\":\"branch-2\""))
     }
 }

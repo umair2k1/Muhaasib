@@ -553,4 +553,12 @@
     <string name="expenses_toast_category_updated">قسم اپ ڈیٹ ہو گئی۔</string>
     <string name="expenses_toast_category_deactivated">قسم غیر فعال کر دی گئی۔</string>
     <string name="expenses_toast_category_activated">قسم فعال کر دی گئی۔</string>
+    <string name="expenses_load_more_approvals">مزید منظوریاں لوڈ کریں</string>
+    <string name="expenses_unresolved_attempt_hint">پچھلی محفوظ کرنے کی کوشش کا نتیجہ واضح نہیں ہوا۔ اسی کلید سے محفوظ دوبارہ کوشش کریں یا فہرست چیک کر کے ہی ختم کریں۔</string>
+    <string name="expenses_retry_save_button">دوبارہ محفوظ کریں</string>
+    <string name="expenses_discard_attempt_button">ختم کریں</string>
+    <string name="expenses_approval_receipt_local_note">رسید منظوری کی درخواست کے ساتھ نہیں بھیجی جاتی؛ منظوری کے بعد خودکار شامل کرنے کے لیے ایپ کھلی رکھیں یا بعد میں خرچ کی تفصیل سے اپ لوڈ کریں۔</string>
+    <string name="expenses_worker_approval_info">ملازم کے لیے منظور شدہ — مالک براہِ راست + خرچ شامل کریں سے درج کرتے ہیں۔</string>
+    <string name="expenses_approval_amount_locked_hint">رقم اور دکان منظور شدہ درخواست کے ساتھ لاک ہیں تاکہ محفوظ کرنے پر استعمال ہو سکے۔</string>
+    <string name="expenses_created_retry_receipt_scope_note">رسید کی دوبارہ کوشش اپ لوڈ ہونے تک اسی اسکرین میں رہتی ہے۔ ایپ بند ہونے پر بعد میں خرچ کی تفصیل سے اپ لوڈ کریں۔</string>
 </resources>

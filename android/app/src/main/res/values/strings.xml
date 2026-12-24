@@ -553,4 +553,12 @@
     <string name="expenses_toast_category_updated">Category updated.</string>
     <string name="expenses_toast_category_deactivated">Category deactivated.</string>
     <string name="expenses_toast_category_activated">Category activated.</string>
+    <string name="expenses_load_more_approvals">Load more approvals</string>
+    <string name="expenses_unresolved_attempt_hint">The last save attempt had an unconfirmed result. Retry to safely reuse the same key, or discard only after checking the list.</string>
+    <string name="expenses_retry_save_button">Retry Save</string>
+    <string name="expenses_discard_attempt_button">Discard</string>
+    <string name="expenses_approval_receipt_local_note">Receipt files are not sent with the approval request; keep this app session open to auto-attach after approval, or upload from Expense Detail later.</string>
+    <string name="expenses_worker_approval_info">Approved for worker — owners post directly via + Add Expense.</string>
+    <string name="expenses_approval_amount_locked_hint">Amount and branch are locked to the approved request so it is consumed on save.</string>
+    <string name="expenses_created_retry_receipt_scope_note">Receipt retry stays in this live screen until uploaded. If the app closes, upload it later from Expense Detail.</string>
 </resources>

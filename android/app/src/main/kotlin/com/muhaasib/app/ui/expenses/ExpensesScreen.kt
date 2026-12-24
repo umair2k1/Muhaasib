@@ -61,7 +61,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -101,9 +106,11 @@ fun ExpensesScreen(
     onApplyDateRange: (String, String) -> Unit,
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
+    onLoadMoreApprovals: (String) -> Unit = {},
     onOpenCreateDialog: () -> Unit,
     onOpenCreateFromApproval: (ApprovalRequestDto) -> Unit,
     onDismissCreateDialog: () -> Unit,
+    onDiscardUnresolvedAttempt: () -> Unit = {},
     onDraftDescriptionChanged: (String) -> Unit,
     onDraftAmountChanged: (String) -> Unit,
     onDraftCategoryChanged: (String?, String) -> Unit,
@@ -132,31 +139,41 @@ fun ExpensesScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     var showDateRangeDialog by remember { mutableStateOf(false) }
 
-    // Camera + file picker target routing (either Quick Expense draft or open Detail dialog)
-    var pendingCaptureFile by remember { mutableStateOf<File?>(null) }
-    var captureForDetail by remember { mutableStateOf(false) }
+    // Persist camera temp-file path and target destination across Activity recreation.
+    var pendingCapturePath by rememberSaveable { mutableStateOf<String?>(null) }
+    var captureForDetail by rememberSaveable { mutableStateOf(false) }
 
     val takePictureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture(),
     ) { saved ->
-        val file = pendingCaptureFile
-        pendingCaptureFile = null
+        val path = pendingCapturePath
+        val forDetail = captureForDetail
+        pendingCapturePath = null
+        val file = path?.let(::File)
         if (saved && file != null && file.exists()) {
-            val readResult = readReceiptFile(file)
-            file.delete()
-            readResult.fold(
-                onSuccess = { attachment ->
-                    if (captureForDetail) onUploadDetailAttachment(attachment)
-                    else onDraftAttachmentSelected(attachment)
-                },
-                onFailure = { ex ->
-                    onDraftAttachmentError(
-                        ApiError("attachment_read_failed", ex.message ?: "Failed to read captured photo."),
-                    )
-                },
-            )
+            coroutineScope.launch {
+                val readResult = withContext(Dispatchers.IO) {
+                    try {
+                        readReceiptFile(file)
+                    } finally {
+                        file.delete()
+                    }
+                }
+                readResult.fold(
+                    onSuccess = { attachment ->
+                        if (forDetail) onUploadDetailAttachment(attachment)
+                        else onDraftAttachmentSelected(attachment)
+                    },
+                    onFailure = { ex ->
+                        onDraftAttachmentError(
+                            ApiError("attachment_read_failed", ex.message ?: "Failed to read captured photo."),
+                        )
+                    },
+                )
+            }
         } else {
             file?.delete()
         }
@@ -167,7 +184,7 @@ fun ExpensesScreen(
         val fileResult = createTempReceiptFile(context)
         fileResult.fold(
             onSuccess = { (file, uri) ->
-                pendingCaptureFile = file
+                pendingCapturePath = file.absolutePath
                 takePictureLauncher.launch(uri)
             },
             onFailure = { ex ->
@@ -210,18 +227,23 @@ fun ExpensesScreen(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val readResult = readReceiptUri(context, uri)
-        readResult.fold(
-            onSuccess = { attachment ->
-                if (captureForDetail) onUploadDetailAttachment(attachment)
-                else onDraftAttachmentSelected(attachment)
-            },
-            onFailure = { ex ->
-                onDraftAttachmentError(
-                    ApiError("attachment_read_failed", ex.message ?: "Failed to read selected file."),
-                )
-            },
-        )
+        val forDetail = captureForDetail
+        coroutineScope.launch {
+            val readResult = withContext(Dispatchers.IO) {
+                readReceiptUri(context, uri)
+            }
+            readResult.fold(
+                onSuccess = { attachment ->
+                    if (forDetail) onUploadDetailAttachment(attachment)
+                    else onDraftAttachmentSelected(attachment)
+                },
+                onFailure = { ex ->
+                    onDraftAttachmentError(
+                        ApiError("attachment_read_failed", ex.message ?: "Failed to read selected file."),
+                    )
+                },
+            )
+        }
     }
 
     val requestPickFile: (Boolean) -> Unit = { forDetail ->
@@ -269,9 +291,9 @@ fun ExpensesScreen(
                 }
             }
 
-            if (state.error != null) {
+            if (state.effectiveError != null) {
                 ApiErrorBanner(
-                    error = state.error,
+                    error = state.effectiveError!!,
                     actionLabel = stringResource(R.string.action_retry),
                     onAction = onRefresh,
                     onDismiss = onDismissError,
@@ -290,6 +312,7 @@ fun ExpensesScreen(
                     onOpenDateRange = { showDateRangeDialog = true },
                     onRefresh = onRefresh,
                     onLoadMore = onLoadMore,
+                    onLoadMoreApprovals = onLoadMoreApprovals,
                     onOpenExpenseDetail = onOpenExpenseDetail,
                     onOpenCreateFromApproval = onOpenCreateFromApproval,
                 )
@@ -339,6 +362,7 @@ fun ExpensesScreen(
             onClearAttachment = { onDraftAttachmentSelected(null) },
             onSubmit = onSubmitCreateExpense,
             onRequestApproval = onSubmitApprovalRequest,
+            onDiscardUnresolved = onDiscardUnresolvedAttempt,
         )
     }
 
@@ -384,6 +408,7 @@ private fun ExpensesListContent(
     onOpenDateRange: () -> Unit,
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
+    onLoadMoreApprovals: (String) -> Unit,
     onOpenExpenseDetail: (ExpenseDto) -> Unit,
     onOpenCreateFromApproval: (ApprovalRequestDto) -> Unit,
 ) {
@@ -515,8 +540,26 @@ private fun ExpensesListContent(
                         ExpenseApprovalCard(
                             approval = approval,
                             isApproved = true,
+                            isOwner = state.isOwner,
                             onPostExpense = { onOpenCreateFromApproval(approval) },
                         )
+                    }
+                    if (state.hasMoreApprovedApprovals) {
+                        item(key = "load-more-approved-approvals") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                OutlinedButton(
+                                    onClick = { onLoadMoreApprovals(com.muhaasib.app.data.repository.ApprovalDecisions.APPROVED) },
+                                    enabled = !state.isLoadingMoreApprovals,
+                                ) {
+                                    Text(stringResource(R.string.expenses_load_more_approvals))
+                                }
+                            }
+                        }
                     }
                 }
                 if (pending.isNotEmpty()) {
@@ -533,8 +576,26 @@ private fun ExpensesListContent(
                         ExpenseApprovalCard(
                             approval = approval,
                             isApproved = false,
+                            isOwner = state.isOwner,
                             onPostExpense = {},
                         )
+                    }
+                    if (state.hasMorePendingApprovals) {
+                        item(key = "load-more-pending-approvals") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                OutlinedButton(
+                                    onClick = { onLoadMoreApprovals(com.muhaasib.app.data.repository.ApprovalDecisions.PENDING) },
+                                    enabled = !state.isLoadingMoreApprovals,
+                                ) {
+                                    Text(stringResource(R.string.expenses_load_more_approvals))
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -757,6 +818,7 @@ private fun ExpenseRowCard(
 private fun ExpenseApprovalCard(
     approval: ApprovalRequestDto,
     isApproved: Boolean,
+    isOwner: Boolean,
     onPostExpense: () -> Unit,
 ) {
     val metadata = remember(approval.metadataJson) { ExpenseApprovalMetadata.parseOrNull(approval.metadataJson) }
@@ -837,11 +899,18 @@ private fun ExpenseApprovalCard(
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }
-                if (isApproved) {
+                if (isApproved && !isOwner) {
                     Button(onClick = onPostExpense) {
                         Text(stringResource(R.string.expenses_post_from_approval))
                     }
                 }
+            }
+            if (isApproved && isOwner) {
+                Text(
+                    text = stringResource(R.string.expenses_worker_approval_info),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -982,10 +1051,12 @@ private fun QuickExpenseDialog(
     onClearAttachment: () -> Unit,
     onSubmit: () -> Unit,
     onRequestApproval: () -> Unit,
+    onDiscardUnresolved: () -> Unit,
 ) {
     var categoryExpanded by remember { mutableStateOf(false) }
     var accountExpanded by remember { mutableStateOf(false) }
     val pendingRetryOnly = !draft.createdExpenseIdPendingAttachment.isNullOrBlank()
+    val fieldsEditable = !isSubmitting && !pendingRetryOnly && !draft.isOutcomeUnresolved
 
     AlertDialog(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
@@ -1015,9 +1086,30 @@ private fun QuickExpenseDialog(
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                     ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.expenses_using_approval_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Text(
+                                text = stringResource(R.string.expenses_approval_amount_locked_hint),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
+                }
+
+                if (draft.isOutcomeUnresolved) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                    ) {
                         Text(
-                            text = stringResource(R.string.expenses_using_approval_hint),
+                            text = stringResource(R.string.expenses_unresolved_attempt_hint),
                             style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.padding(10.dp),
                         )
                     }
@@ -1027,23 +1119,32 @@ private fun QuickExpenseDialog(
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
                     ) {
-                        Text(
-                            text = stringResource(R.string.expenses_created_retry_receipt_hint),
-                            style = MaterialTheme.typography.bodySmall,
+                        Column(
                             modifier = Modifier.padding(10.dp),
-                        )
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.expenses_created_retry_receipt_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Text(
+                                text = stringResource(R.string.expenses_created_retry_receipt_scope_note),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
                     }
                 }
 
                 if (!pendingRetryOnly) {
                     ExposedDropdownMenuBox(
                         expanded = categoryExpanded,
-                        onExpandedChange = { if (!isSubmitting) categoryExpanded = !categoryExpanded },
+                        onExpandedChange = { if (fieldsEditable) categoryExpanded = !categoryExpanded },
                     ) {
                         OutlinedTextField(
                             value = draft.categoryName,
                             onValueChange = {},
                             readOnly = true,
+                            enabled = fieldsEditable,
                             label = { Text(stringResource(R.string.expenses_field_category)) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryExpanded) },
                             modifier = Modifier
@@ -1072,7 +1173,7 @@ private fun QuickExpenseDialog(
                         onValueChange = onDescriptionChanged,
                         label = { Text(stringResource(R.string.expenses_field_description)) },
                         singleLine = true,
-                        enabled = !isSubmitting,
+                        enabled = fieldsEditable,
                         modifier = Modifier.fillMaxWidth(),
                     )
 
@@ -1081,7 +1182,7 @@ private fun QuickExpenseDialog(
                         onValueChange = onAmountChanged,
                         label = { Text(stringResource(R.string.expenses_field_amount)) },
                         singleLine = true,
-                        enabled = !isSubmitting,
+                        enabled = fieldsEditable && !draft.isApprovalLocked,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -1091,7 +1192,7 @@ private fun QuickExpenseDialog(
                         onValueChange = onDateChanged,
                         label = { Text(stringResource(R.string.expenses_field_date)) },
                         singleLine = true,
-                        enabled = !isSubmitting,
+                        enabled = fieldsEditable,
                         modifier = Modifier.fillMaxWidth(),
                     )
 
@@ -1108,7 +1209,8 @@ private fun QuickExpenseDialog(
                         ExpensePaymentModes.all.forEach { mode ->
                             FilterChip(
                                 selected = draft.paymentMode == mode,
-                                onClick = { if (!isSubmitting) onPaymentModeChanged(mode) },
+                                onClick = { if (fieldsEditable) onPaymentModeChanged(mode) },
+                                enabled = fieldsEditable,
                                 label = { Text(mode) },
                             )
                         }
@@ -1116,7 +1218,7 @@ private fun QuickExpenseDialog(
 
                     ExposedDropdownMenuBox(
                         expanded = accountExpanded,
-                        onExpandedChange = { if (!isSubmitting) accountExpanded = !accountExpanded },
+                        onExpandedChange = { if (fieldsEditable) accountExpanded = !accountExpanded },
                     ) {
                         val selectedAccountLabel = compatibleAccounts
                             .firstOrNull { it.id == draft.paymentAccountId }
@@ -1126,6 +1228,7 @@ private fun QuickExpenseDialog(
                             value = selectedAccountLabel,
                             onValueChange = {},
                             readOnly = true,
+                            enabled = fieldsEditable,
                             label = { Text(stringResource(R.string.expenses_field_account)) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = accountExpanded) },
                             modifier = Modifier
@@ -1159,7 +1262,7 @@ private fun QuickExpenseDialog(
                         value = draft.notes,
                         onValueChange = onNotesChanged,
                         label = { Text(stringResource(R.string.expenses_field_notes)) },
-                        enabled = !isSubmitting,
+                        enabled = fieldsEditable,
                         maxLines = 3,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -1176,7 +1279,7 @@ private fun QuickExpenseDialog(
                 ) {
                     OutlinedButton(
                         onClick = onCapturePhoto,
-                        enabled = !isSubmitting,
+                        enabled = !isSubmitting && !draft.isOutcomeUnresolved,
                         modifier = Modifier.weight(1f),
                     ) {
                         Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1185,7 +1288,7 @@ private fun QuickExpenseDialog(
                     }
                     OutlinedButton(
                         onClick = onPickFile,
-                        enabled = !isSubmitting,
+                        enabled = !isSubmitting && !draft.isOutcomeUnresolved,
                         modifier = Modifier.weight(1f),
                     ) {
                         Icon(Icons.Default.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1211,7 +1314,7 @@ private fun QuickExpenseDialog(
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.weight(1f),
                             )
-                            if (!pendingRetryOnly) {
+                            if (!pendingRetryOnly && !draft.isOutcomeUnresolved) {
                                 IconButton(onClick = onClearAttachment, enabled = !isSubmitting) {
                                     Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_close))
                                 }
@@ -1239,6 +1342,12 @@ private fun QuickExpenseDialog(
                                 text = draft.approvalRequiredMessage,
                                 style = MaterialTheme.typography.bodySmall,
                             )
+                            if (draft.attachment != null) {
+                                Text(
+                                    text = stringResource(R.string.expenses_approval_receipt_local_note),
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
                             OutlinedTextField(
                                 value = draft.approvalReason,
                                 onValueChange = onApprovalReasonChanged,
@@ -1267,14 +1376,27 @@ private fun QuickExpenseDialog(
                     when {
                         isSubmitting -> stringResource(R.string.action_saving)
                         pendingRetryOnly -> stringResource(R.string.expenses_retry_upload_button)
+                        draft.isOutcomeUnresolved -> stringResource(R.string.expenses_retry_save_button)
                         else -> stringResource(R.string.action_save)
                     },
                 )
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !isSubmitting) {
-                Text(stringResource(if (pendingRetryOnly) R.string.action_close else R.string.action_cancel))
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (draft.isOutcomeUnresolved) {
+                    TextButton(onClick = onDiscardUnresolved, enabled = !isSubmitting) {
+                        Text(stringResource(R.string.expenses_discard_attempt_button))
+                    }
+                }
+                TextButton(onClick = onDismiss, enabled = !isSubmitting) {
+                    Text(
+                        stringResource(
+                            if (pendingRetryOnly || draft.isOutcomeUnresolved) R.string.action_close
+                            else R.string.action_cancel,
+                        ),
+                    )
+                }
             }
         },
     )
@@ -1350,7 +1472,7 @@ private fun ExpenseDetailDialog(
                 ) {
                     OutlinedButton(
                         onClick = onCapturePhoto,
-                        enabled = !isUploading,
+                        enabled = !isUploading && !isLoadingAttachments,
                         modifier = Modifier.weight(1f),
                     ) {
                         Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1359,7 +1481,7 @@ private fun ExpenseDetailDialog(
                     }
                     OutlinedButton(
                         onClick = onPickFile,
-                        enabled = !isUploading,
+                        enabled = !isUploading && !isLoadingAttachments,
                         modifier = Modifier.weight(1f),
                     ) {
                         Icon(Icons.Default.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp))

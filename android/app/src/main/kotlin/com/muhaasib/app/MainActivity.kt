@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -727,7 +728,7 @@ internal fun MuhaasibRoot(
                 }
                 composable(AppRoutes.EXPENSES) {
                     val vm = bindings.expensesViewModel?.invoke(sessionStoreOwner)
-                    val context = LocalContext.current
+                    val latestContext by rememberUpdatedState(LocalContext.current)
                     if (vm != null) {
                         val expensesState by vm.uiState.collectAsStateWithLifecycle()
                         LaunchedEffect(vm) {
@@ -742,7 +743,7 @@ internal fun MuhaasibRoot(
                                     ExpenseEvent.CATEGORY_DEACTIVATED -> R.string.expenses_toast_category_deactivated
                                     ExpenseEvent.CATEGORY_ACTIVATED -> R.string.expenses_toast_category_activated
                                 }
-                                snackbarHostState.showSnackbar(context.getString(msgRes))
+                                snackbarHostState.showSnackbar(latestContext.getString(msgRes))
                             }
                         }
                         ExpensesScreen(
@@ -755,9 +756,11 @@ internal fun MuhaasibRoot(
                             onApplyDateRange = vm::setDateRange,
                             onRefresh = vm::refresh,
                             onLoadMore = vm::loadMore,
+                            onLoadMoreApprovals = vm::loadMoreApprovals,
                             onOpenCreateDialog = vm::openCreateExpenseDialog,
                             onOpenCreateFromApproval = vm::openCreateExpenseFromApproval,
                             onDismissCreateDialog = vm::dismissCreateDialog,
+                            onDiscardUnresolvedAttempt = vm::discardUnresolvedCreateAttempt,
                             onDraftDescriptionChanged = vm::updateDraftDescription,
                             onDraftAmountChanged = vm::updateDraftAmount,
                             onDraftCategoryChanged = vm::updateDraftCategory,

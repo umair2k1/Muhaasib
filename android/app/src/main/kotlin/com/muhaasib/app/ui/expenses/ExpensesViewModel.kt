@@ -19,15 +19,12 @@ import com.muhaasib.app.data.repository.ExpensePaymentModes
 import com.muhaasib.app.data.repository.ExpensesRepository
 import com.muhaasib.app.data.repository.MonthlyExpenseTotalDto
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
@@ -58,6 +55,16 @@ enum class ExpenseEvent {
     CATEGORY_UPDATED,
     CATEGORY_DEACTIVATED,
     CATEGORY_ACTIVATED,
+}
+
+private object ExpenseErrorSections {
+    const val EXPENSES = "expenses"
+    const val MONTHLY_TOTAL = "monthly_total"
+    const val CATEGORIES = "categories"
+    const val ACCOUNTS = "accounts"
+    const val PENDING_APPROVALS = "pending_approvals"
+    const val APPROVED_APPROVALS = "approved_approvals"
+    const val CONSUMED_APPROVALS = "consumed_approvals"
 }
 
 data class PendingReceiptAttachment(
@@ -91,13 +98,18 @@ data class QuickExpenseDraft(
     val paymentAccountId: String? = null,
     val notes: String = "",
     val approvalRequestId: String? = null,
+    val approvalBranchId: String? = null,
     val attachment: PendingReceiptAttachment? = null,
     val approvalRequiredMessage: String? = null,
     val approvalReason: String = "",
     val createdExpenseIdPendingAttachment: String? = null,
+    val isOutcomeUnresolved: Boolean = false,
     val createIdempotencyKey: String = UUID.randomUUID().toString(),
     val attachmentIdempotencyKey: String = UUID.randomUUID().toString(),
-)
+) {
+    val isApprovalLocked: Boolean get() = !approvalRequestId.isNullOrBlank()
+    val hasPreservedAttempt: Boolean get() = isOutcomeUnresolved || !createdExpenseIdPendingAttachment.isNullOrBlank()
+}
 
 data class ExpensesUiState(
     val session: StoredSession? = null,
@@ -114,14 +126,21 @@ data class ExpensesUiState(
     val pageSize: Int = ExpensesRepository.DEFAULT_PAGE_SIZE,
     val monthlyTotal: MonthlyExpenseTotalDto? = null,
     val pendingApprovals: List<ApprovalRequestDto> = emptyList(),
+    val pendingApprovalsTotalCount: Int = 0,
+    val pendingApprovalsPage: Int = 1,
     val approvedApprovals: List<ApprovalRequestDto> = emptyList(),
+    val approvedApprovalsTotalCount: Int = 0,
+    val approvedApprovalsPage: Int = 1,
+    val knownUsedApprovalIds: Set<String> = emptySet(),
     val categories: List<ExpenseCategoryDto> = emptyList(),
     val paymentAccounts: List<FinancialAccountDto> = emptyList(),
     val isLoading: Boolean = false,
     val isLoadingMore: Boolean = false,
+    val isLoadingMoreApprovals: Boolean = false,
     val isSubmitting: Boolean = false,
     val isCategoriesLoading: Boolean = false,
     val error: ApiError? = null,
+    val sectionErrors: Map<String, ApiError> = emptyMap(),
     val actionError: ApiError? = null,
     val showCreateDialog: Boolean = false,
     val createDraft: QuickExpenseDraft = QuickExpenseDraft(),
@@ -139,12 +158,18 @@ data class ExpensesUiState(
 ) {
     val isOwner: Boolean get() = session?.isOwner == true
     val hasMore: Boolean get() = expenses.size < totalCount
+    val hasMorePendingApprovals: Boolean get() = pendingApprovals.size < pendingApprovalsTotalCount
+    val hasMoreApprovedApprovals: Boolean get() = approvedApprovals.size < approvedApprovalsTotalCount
     val activeCategories: List<ExpenseCategoryDto> get() = categories.filter { it.isActive == true }
-    val usedApprovalIds: Set<String> get() = expenses.mapNotNull { it.approvalRequestId?.trim()?.takeIf(String::isNotEmpty) }.toSet()
-    val pendingApprovalCount: Int get() = pendingApprovals.size
+    val effectiveError: ApiError? get() = error ?: sectionErrors.values.firstOrNull()
+    val usedApprovalIds: Set<String>
+        get() = knownUsedApprovalIds +
+            expenses.mapNotNull { it.approvalRequestId?.trim()?.takeIf(String::isNotEmpty) }
+    val pendingApprovalCount: Int get() = maxOf(pendingApprovalsTotalCount, pendingApprovals.size)
+    val effectiveDraftBranchId: String? get() = createDraft.approvalBranchId ?: activeBranchId
     val compatibleAccountsForDraft: List<FinancialAccountDto>
         get() = paymentAccounts.filter {
-            ExpensePaymentModes.isAccountCompatible(it, createDraft.paymentMode, activeBranchId)
+            ExpensePaymentModes.isAccountCompatible(it, createDraft.paymentMode, effectiveDraftBranchId)
         }
 }
 
@@ -177,18 +202,32 @@ class ExpensesViewModel internal constructor(
     private val _events = MutableSharedFlow<ExpenseEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<ExpenseEvent> = _events.asSharedFlow()
 
-    private var listRequestSeq = 0L
-    private var categoryRequestSeq = 0L
+    // Independent per-section sequence counters so a narrow filter/mutation never clobbers or discards other sections.
+    private var expenseListSeq = 0L
+    private var monthlyTotalSeq = 0L
+    private var categorySeq = 0L
+    private var accountsSeq = 0L
+    private var approvalsSeq = 0L
+    private var consumedApprovalsSeq = 0L
     private var detailRequestSeq = 0L
+
+    // In-session receipt retention keyed by ApprovalRequestId so workers do not lose captured receipts
+    // between requesting ExpenseThreshold approval and posting once the Owner approves.
+    private val retainedApprovalReceipts = mutableMapOf<String, PendingReceiptAttachment>()
+
+    private var lastObservedUserId: String? = null
+    private var lastObservedBranchId: String? = null
 
     init {
         viewModelScope.launch {
             authRepository.session
-                .map { it?.userId to it?.activeBranchId }
-                .distinctUntilChanged()
-                .collect { (_, activeBranchId) ->
+                .collect {
                     val (gen, session) = authRepository.sessionSnapshotWithGeneration()
                     if (session == null) {
+                        lastObservedUserId = null
+                        lastObservedBranchId = null
+                        retainedApprovalReceipts.clear()
+                        invalidateAllSequences()
                         _uiState.update {
                             val today = todayDate()
                             ExpensesUiState(
@@ -198,31 +237,90 @@ class ExpensesViewModel internal constructor(
                         }
                         return@collect
                     }
-                    _uiState.update {
-                        val effectiveTab = if (!session.isOwner && it.selectedTab == ExpensesTab.CATEGORIES) {
+
+                    val userChanged = lastObservedUserId != session.userId
+                    val branchChanged = lastObservedBranchId != session.activeBranchId
+                    val roleChanged = _uiState.value.session?.isOwner != session.isOwner
+                    lastObservedUserId = session.userId
+                    lastObservedBranchId = session.activeBranchId
+
+                    if (userChanged) {
+                        retainedApprovalReceipts.clear()
+                    }
+
+                    _uiState.update { current ->
+                        val effectiveTab = if (!session.isOwner && current.selectedTab == ExpensesTab.CATEGORIES) {
                             ExpensesTab.EXPENSES
                         } else {
-                            it.selectedTab
+                            current.selectedTab
                         }
-                        it.copy(
+                        if (!userChanged && !branchChanged) {
+                            // Metadata/role refresh only: update live session without wiping loaded lists.
+                            return@update current.copy(session = session, selectedTab = effectiveTab)
+                        }
+                        val nextDraft = when {
+                            userChanged -> QuickExpenseDraft()
+                            current.createDraft.hasPreservedAttempt -> current.createDraft
+                            !current.createDraft.approvalBranchId.isNullOrBlank() -> current.createDraft
+                            else -> current.createDraft.copy(
+                                paymentAccountId = current.createDraft.paymentAccountId?.takeIf { acctId ->
+                                    current.paymentAccounts.any { acct ->
+                                        acct.id == acctId &&
+                                            ExpensePaymentModes.isAccountCompatible(
+                                                acct,
+                                                current.createDraft.paymentMode,
+                                                session.activeBranchId,
+                                            )
+                                    }
+                                },
+                            )
+                        }
+                        current.copy(
                             session = session,
-                            activeBranchId = activeBranchId,
+                            activeBranchId = session.activeBranchId,
                             selectedTab = effectiveTab,
+                            createDraft = nextDraft,
                             expenses = emptyList(),
                             totalCount = 0,
+                            page = 1,
                             monthlyTotal = null,
                             pendingApprovals = emptyList(),
+                            pendingApprovalsTotalCount = 0,
+                            pendingApprovalsPage = 1,
                             approvedApprovals = emptyList(),
+                            approvedApprovalsTotalCount = 0,
+                            approvedApprovalsPage = 1,
+                            knownUsedApprovalIds = emptySet(),
                             paymentAccounts = emptyList(),
+                            isLoadingMore = false,
+                            isLoadingMoreApprovals = false,
                             selectedExpense = null,
                             selectedExpenseAttachments = emptyList(),
+                            detailPendingAttachment = null,
+                            detailAttachmentError = null,
                             error = null,
+                            sectionErrors = emptyMap(),
                             actionError = null,
                         )
                     }
-                    loadAll(expectedGen = gen)
+
+                    if (userChanged || branchChanged) {
+                        loadAll(expectedGen = gen)
+                    } else if (roleChanged && _uiState.value.selectedTab == ExpensesTab.CATEGORIES) {
+                        loadCategories(includeInactive = session.isOwner)
+                    }
                 }
         }
+    }
+
+    private fun invalidateAllSequences() {
+        expenseListSeq++
+        monthlyTotalSeq++
+        categorySeq++
+        accountsSeq++
+        approvalsSeq++
+        consumedApprovalsSeq++
+        detailRequestSeq++
     }
 
     private fun todayDate(): LocalDate =
@@ -239,20 +337,20 @@ class ExpensesViewModel internal constructor(
     fun selectStatusFilter(filter: ExpenseStatusFilter) {
         _uiState.update { it.copy(statusFilter = filter, error = null) }
         if (filter == ExpenseStatusFilter.PENDING_APPROVAL) {
-            refreshApprovalsOnly()
+            refreshApprovalsAndConsumed()
         }
     }
 
     fun setBranchScoped(scoped: Boolean) {
         if (_uiState.value.branchScoped == scoped) return
-        _uiState.update { it.copy(branchScoped = scoped, page = 1, error = null) }
+        _uiState.update { it.copy(branchScoped = scoped, page = 1, isLoadingMore = false, error = null) }
         loadAll()
     }
 
     fun setCategoryFilter(categoryName: String?) {
         val normalized = categoryName?.trim()?.takeIf { it.isNotEmpty() }
         if (_uiState.value.selectedCategoryFilter == normalized) return
-        _uiState.update { it.copy(selectedCategoryFilter = normalized, page = 1, error = null) }
+        _uiState.update { it.copy(selectedCategoryFilter = normalized, page = 1, isLoadingMore = false, error = null) }
         loadExpenses(resetPage = true)
     }
 
@@ -279,7 +377,9 @@ class ExpensesViewModel internal constructor(
             }
             return
         }
-        _uiState.update { it.copy(fromDate = trimmedFrom, toDate = trimmedTo, page = 1, error = null) }
+        _uiState.update {
+            it.copy(fromDate = trimmedFrom, toDate = trimmedTo, page = 1, isLoadingMore = false, error = null)
+        }
         loadExpenses(resetPage = true)
         loadMonthlyTotalForRange()
     }
@@ -294,8 +394,75 @@ class ExpensesViewModel internal constructor(
         loadExpenses(resetPage = false)
     }
 
+    fun loadMoreApprovals(decision: String) {
+        val state = _uiState.value
+        if (state.isLoadingMoreApprovals) return
+        val nextPage = when (decision) {
+            ApprovalDecisions.PENDING -> {
+                if (!state.hasMorePendingApprovals) return
+                state.pendingApprovalsPage + 1
+            }
+            ApprovalDecisions.APPROVED -> {
+                if (!state.hasMoreApprovedApprovals) return
+                state.approvedApprovalsPage + 1
+            }
+            else -> return
+        }
+        val (gen, session) = authRepository.sessionSnapshotWithGeneration()
+        if (session == null) return
+        val branchFilter = effectiveBranchId(state)
+        val expectedBranch = state.activeBranchId
+        val reqSeq = approvalsSeq
+
+        _uiState.update { it.copy(isLoadingMoreApprovals = true) }
+        viewModelScope.launch {
+            val res = expensesRepository.listExpenseApprovals(
+                decision = decision,
+                branchId = branchFilter,
+                page = nextPage,
+                pageSize = state.pageSize,
+                expectedGeneration = gen,
+            )
+            if (!isCurrentContext(gen, expectedBranch) || reqSeq != approvalsSeq) return@launch
+            when (res) {
+                is AppResult.Success -> _uiState.update { current ->
+                    if (decision == ApprovalDecisions.PENDING) {
+                        val existing = current.pendingApprovals.mapNotNullTo(mutableSetOf()) { it.id }
+                        current.copy(
+                            isLoadingMoreApprovals = false,
+                            pendingApprovals = current.pendingApprovals + res.value.items.orEmpty().filterNot { it.id in existing },
+                            pendingApprovalsTotalCount = res.value.totalCount ?: current.pendingApprovalsTotalCount,
+                            pendingApprovalsPage = res.value.page ?: nextPage,
+                            sectionErrors = current.sectionErrors - ExpenseErrorSections.PENDING_APPROVALS,
+                        )
+                    } else {
+                        val existing = current.approvedApprovals.mapNotNullTo(mutableSetOf()) { it.id }
+                        current.copy(
+                            isLoadingMoreApprovals = false,
+                            approvedApprovals = current.approvedApprovals + res.value.items.orEmpty().filterNot { it.id in existing },
+                            approvedApprovalsTotalCount = res.value.totalCount ?: current.approvedApprovalsTotalCount,
+                            approvedApprovalsPage = res.value.page ?: nextPage,
+                            sectionErrors = current.sectionErrors - ExpenseErrorSections.APPROVED_APPROVALS,
+                        )
+                    }
+                }
+                is AppResult.Failure -> _uiState.update { current ->
+                    val sectionKey = if (decision == ApprovalDecisions.PENDING) {
+                        ExpenseErrorSections.PENDING_APPROVALS
+                    } else {
+                        ExpenseErrorSections.APPROVED_APPROVALS
+                    }
+                    current.copy(
+                        isLoadingMoreApprovals = false,
+                        sectionErrors = current.sectionErrors + (sectionKey to res.error),
+                    )
+                }
+            }
+        }
+    }
+
     fun dismissError() {
-        _uiState.update { it.copy(error = null) }
+        _uiState.update { it.copy(error = null, sectionErrors = emptyMap()) }
     }
 
     fun dismissActionError() {
@@ -321,95 +488,28 @@ class ExpensesViewModel internal constructor(
         val (gen, session) = authRepository.sessionSnapshotWithGeneration()
         val targetGen = expectedGen ?: gen
         if (session == null || targetGen != gen) return
-        val reqSeq = ++listRequestSeq
-        val state = _uiState.value
-        val branchFilter = effectiveBranchId(state)
-        val referenceDate = parseDateOrNull(state.toDate) ?: parseDateOrNull(state.fromDate) ?: todayDate()
-
-        _uiState.update { it.copy(isLoading = true, error = null) }
-
-        viewModelScope.launch {
-            val expensesDeferred = async {
-                expensesRepository.listExpenses(
-                    from = state.fromDate.takeIf { it.isNotBlank() },
-                    to = state.toDate.takeIf { it.isNotBlank() },
-                    category = state.selectedCategoryFilter,
-                    branchId = branchFilter,
-                    page = 1,
-                    pageSize = state.pageSize,
-                    expectedGeneration = targetGen,
-                )
-            }
-            val totalDeferred = async {
-                expensesRepository.getMonthlyTotal(
-                    year = referenceDate.year,
-                    month = referenceDate.monthValue,
-                    branchId = branchFilter,
-                    expectedGeneration = targetGen,
-                )
-            }
-            val categoriesDeferred = async {
-                expensesRepository.listCategories(
-                    includeInactive = session.isOwner,
-                    expectedGeneration = targetGen,
-                )
-            }
-            val accountsDeferred = async {
-                expensesRepository.listPaymentAccounts(
-                    branchId = state.activeBranchId,
-                    expectedGeneration = targetGen,
-                )
-            }
-            val pendingDeferred = async {
-                expensesRepository.listExpenseApprovals(
-                    decision = ApprovalDecisions.PENDING,
-                    branchId = branchFilter,
-                    expectedGeneration = targetGen,
-                )
-            }
-            val approvedDeferred = async {
-                expensesRepository.listExpenseApprovals(
-                    decision = ApprovalDecisions.APPROVED,
-                    branchId = branchFilter,
-                    expectedGeneration = targetGen,
-                )
-            }
-
-            val expensesRes = expensesDeferred.await()
-            val totalRes = totalDeferred.await()
-            val categoriesRes = categoriesDeferred.await()
-            val accountsRes = accountsDeferred.await()
-            val pendingRes = pendingDeferred.await()
-            val approvedRes = approvedDeferred.await()
-
-            if (!isCurrent(targetGen) || reqSeq != listRequestSeq) return@launch
-
-            val firstError = (expensesRes as? AppResult.Failure)?.error
-                ?: (totalRes as? AppResult.Failure)?.error
-                ?: (categoriesRes as? AppResult.Failure)?.error
-
-            _uiState.update { current ->
-                current.copy(
-                    isLoading = false,
-                    expenses = (expensesRes as? AppResult.Success)?.value?.items ?: current.expenses,
-                    totalCount = (expensesRes as? AppResult.Success)?.value?.totalCount ?: current.totalCount,
-                    page = (expensesRes as? AppResult.Success)?.value?.page ?: current.page,
-                    monthlyTotal = (totalRes as? AppResult.Success)?.value ?: current.monthlyTotal,
-                    categories = (categoriesRes as? AppResult.Success)?.value ?: current.categories,
-                    paymentAccounts = (accountsRes as? AppResult.Success)?.value ?: current.paymentAccounts,
-                    pendingApprovals = (pendingRes as? AppResult.Success)?.value?.items ?: current.pendingApprovals,
-                    approvedApprovals = (approvedRes as? AppResult.Success)?.value?.items ?: current.approvedApprovals,
-                    error = firstError,
-                )
-            }
+        _uiState.update {
+            it.copy(
+                isLoading = true,
+                isLoadingMore = false,
+                isLoadingMoreApprovals = false,
+                error = null,
+            )
         }
+        loadExpenses(resetPage = true, expectedGen = targetGen)
+        loadMonthlyTotalForRange(expectedGen = targetGen)
+        loadCategories(includeInactive = session.isOwner, expectedGen = targetGen)
+        loadPaymentAccounts(expectedGen = targetGen)
+        refreshApprovalsAndConsumed(expectedGen = targetGen)
     }
 
-    private fun loadExpenses(resetPage: Boolean) {
+    private fun loadExpenses(resetPage: Boolean, expectedGen: Long? = null) {
         val (gen, session) = authRepository.sessionSnapshotWithGeneration()
-        if (session == null) return
-        val reqSeq = ++listRequestSeq
+        val targetGen = expectedGen ?: gen
+        if (session == null || targetGen != gen) return
+        val reqSeq = ++expenseListSeq
         val state = _uiState.value
+        val expectedBranch = state.activeBranchId
         val nextPage = if (resetPage) 1 else state.page + 1
         val branchFilter = effectiveBranchId(state)
 
@@ -429,9 +529,9 @@ class ExpensesViewModel internal constructor(
                 branchId = branchFilter,
                 page = nextPage,
                 pageSize = state.pageSize,
-                expectedGeneration = gen,
+                expectedGeneration = targetGen,
             )
-            if (!isCurrent(gen) || reqSeq != listRequestSeq) return@launch
+            if (!isCurrentContext(targetGen, expectedBranch) || reqSeq != expenseListSeq) return@launch
             when (result) {
                 is AppResult.Success -> _uiState.update { current ->
                     val merged = if (resetPage) {
@@ -446,65 +546,185 @@ class ExpensesViewModel internal constructor(
                         expenses = merged,
                         totalCount = result.value.totalCount,
                         page = result.value.page,
+                        sectionErrors = current.sectionErrors - ExpenseErrorSections.EXPENSES,
                     )
                 }
-                is AppResult.Failure -> _uiState.update {
-                    it.copy(isLoading = false, isLoadingMore = false, error = result.error)
+                is AppResult.Failure -> _uiState.update { current ->
+                    current.copy(
+                        isLoading = false,
+                        isLoadingMore = false,
+                        sectionErrors = current.sectionErrors + (ExpenseErrorSections.EXPENSES to result.error),
+                    )
                 }
             }
         }
     }
 
-    private fun loadMonthlyTotalForRange() {
+    private fun loadMonthlyTotalForRange(expectedGen: Long? = null) {
         val (gen, session) = authRepository.sessionSnapshotWithGeneration()
-        if (session == null) return
+        val targetGen = expectedGen ?: gen
+        if (session == null || targetGen != gen) return
+        val reqSeq = ++monthlyTotalSeq
         val state = _uiState.value
+        val expectedBranch = state.activeBranchId
         val refDate = parseDateOrNull(state.toDate) ?: parseDateOrNull(state.fromDate) ?: todayDate()
         val branchFilter = effectiveBranchId(state)
+
         viewModelScope.launch {
             val result = expensesRepository.getMonthlyTotal(
                 year = refDate.year,
                 month = refDate.monthValue,
                 branchId = branchFilter,
-                expectedGeneration = gen,
+                expectedGeneration = targetGen,
             )
-            if (!isCurrent(gen)) return@launch
-            if (result is AppResult.Success) {
-                _uiState.update { it.copy(monthlyTotal = result.value) }
+            if (!isCurrentContext(targetGen, expectedBranch) || reqSeq != monthlyTotalSeq) return@launch
+            when (result) {
+                is AppResult.Success -> _uiState.update { current ->
+                    current.copy(
+                        monthlyTotal = result.value,
+                        sectionErrors = current.sectionErrors - ExpenseErrorSections.MONTHLY_TOTAL,
+                    )
+                }
+                is AppResult.Failure -> _uiState.update { current ->
+                    current.copy(
+                        sectionErrors = current.sectionErrors + (ExpenseErrorSections.MONTHLY_TOTAL to result.error),
+                    )
+                }
             }
         }
     }
 
-    private fun refreshApprovalsOnly() {
+    private fun loadPaymentAccounts(expectedGen: Long? = null) {
         val (gen, session) = authRepository.sessionSnapshotWithGeneration()
-        if (session == null) return
-        val branchFilter = effectiveBranchId()
+        val targetGen = expectedGen ?: gen
+        if (session == null || targetGen != gen) return
+        val reqSeq = ++accountsSeq
+        val state = _uiState.value
+        val expectedBranch = state.activeBranchId
+        val requestBranch = if (state.branchScoped) expectedBranch else null
+
         viewModelScope.launch {
-            val pendingDeferred = async {
-                expensesRepository.listExpenseApprovals(
-                    decision = ApprovalDecisions.PENDING,
-                    branchId = branchFilter,
-                    expectedGeneration = gen,
-                )
+            val result = expensesRepository.listPaymentAccounts(
+                branchId = requestBranch,
+                expectedGeneration = targetGen,
+            )
+            if (!isCurrentContext(targetGen, expectedBranch) || reqSeq != accountsSeq) return@launch
+            when (result) {
+                is AppResult.Success -> _uiState.update { current ->
+                    current.copy(
+                        paymentAccounts = result.value,
+                        sectionErrors = current.sectionErrors - ExpenseErrorSections.ACCOUNTS,
+                    )
+                }
+                is AppResult.Failure -> _uiState.update { current ->
+                    current.copy(
+                        sectionErrors = current.sectionErrors + (ExpenseErrorSections.ACCOUNTS to result.error),
+                    )
+                }
             }
-            val approvedDeferred = async {
-                expensesRepository.listExpenseApprovals(
-                    decision = ApprovalDecisions.APPROVED,
-                    branchId = branchFilter,
-                    expectedGeneration = gen,
-                )
-            }
-            val pendingRes = pendingDeferred.await()
-            val approvedRes = approvedDeferred.await()
-            if (!isCurrent(gen)) return@launch
+        }
+    }
+
+    private fun refreshApprovalsAndConsumed(expectedGen: Long? = null) {
+        val (gen, session) = authRepository.sessionSnapshotWithGeneration()
+        val targetGen = expectedGen ?: gen
+        if (session == null || targetGen != gen) return
+        val reqSeq = ++approvalsSeq
+        val consumedSeq = ++consumedApprovalsSeq
+        val state = _uiState.value
+        val expectedBranch = state.activeBranchId
+        val branchFilter = effectiveBranchId(state)
+
+        viewModelScope.launch {
+            val pendingRes = expensesRepository.listExpenseApprovals(
+                decision = ApprovalDecisions.PENDING,
+                branchId = branchFilter,
+                page = 1,
+                pageSize = state.pageSize,
+                expectedGeneration = targetGen,
+            )
+            if (!isCurrentContext(targetGen, expectedBranch) || reqSeq != approvalsSeq) return@launch
             _uiState.update { current ->
-                current.copy(
-                    pendingApprovals = (pendingRes as? AppResult.Success)?.value?.items ?: current.pendingApprovals,
-                    approvedApprovals = (approvedRes as? AppResult.Success)?.value?.items ?: current.approvedApprovals,
-                    error = (pendingRes as? AppResult.Failure)?.error
-                        ?: (approvedRes as? AppResult.Failure)?.error
-                        ?: current.error,
+                when (pendingRes) {
+                    is AppResult.Success -> current.copy(
+                        isLoadingMoreApprovals = false,
+                        pendingApprovals = pendingRes.value.items.orEmpty(),
+                        pendingApprovalsTotalCount = pendingRes.value.totalCount ?: pendingRes.value.items.orEmpty().size,
+                        pendingApprovalsPage = pendingRes.value.page ?: 1,
+                        sectionErrors = current.sectionErrors - ExpenseErrorSections.PENDING_APPROVALS,
+                    )
+                    is AppResult.Failure -> current.copy(
+                        isLoadingMoreApprovals = false,
+                        sectionErrors = current.sectionErrors + (ExpenseErrorSections.PENDING_APPROVALS to pendingRes.error),
+                    )
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            val approvedRes = expensesRepository.listExpenseApprovals(
+                decision = ApprovalDecisions.APPROVED,
+                branchId = branchFilter,
+                page = 1,
+                pageSize = state.pageSize,
+                expectedGeneration = targetGen,
+            )
+            if (!isCurrentContext(targetGen, expectedBranch) || reqSeq != approvalsSeq) return@launch
+            _uiState.update { current ->
+                when (approvedRes) {
+                    is AppResult.Success -> current.copy(
+                        approvedApprovals = approvedRes.value.items.orEmpty(),
+                        approvedApprovalsTotalCount = approvedRes.value.totalCount ?: approvedRes.value.items.orEmpty().size,
+                        approvedApprovalsPage = approvedRes.value.page ?: 1,
+                        sectionErrors = current.sectionErrors - ExpenseErrorSections.APPROVED_APPROVALS,
+                    )
+                    is AppResult.Failure -> current.copy(
+                        sectionErrors = current.sectionErrors + (ExpenseErrorSections.APPROVED_APPROVALS to approvedRes.error),
+                    )
+                }
+            }
+        }
+
+        // Load approval consumption independently of active date/category/page filters.
+        viewModelScope.launch {
+            val consumed = mutableSetOf<String>()
+            var pageNum = 1
+            var failedError: ApiError? = null
+            while (pageNum <= MAX_CONSUMED_SCAN_PAGES) {
+                val res = expensesRepository.listExpenses(
+                    from = "2000-01-01",
+                    to = null,
+                    category = null,
+                    branchId = branchFilter,
+                    page = pageNum,
+                    pageSize = 100,
+                    expectedGeneration = targetGen,
                 )
+                if (!isCurrentContext(targetGen, expectedBranch) || consumedSeq != consumedApprovalsSeq) return@launch
+                when (res) {
+                    is AppResult.Success -> {
+                        res.value.items.mapNotNullTo(consumed) { it.approvalRequestId?.trim()?.takeIf(String::isNotEmpty) }
+                        if (pageNum * 100 >= res.value.totalCount || res.value.items.isEmpty()) break
+                        pageNum++
+                    }
+                    is AppResult.Failure -> {
+                        failedError = res.error
+                        break
+                    }
+                }
+            }
+            if (!isCurrentContext(targetGen, expectedBranch) || consumedSeq != consumedApprovalsSeq) return@launch
+            _uiState.update { current ->
+                if (failedError == null) {
+                    current.copy(
+                        knownUsedApprovalIds = consumed,
+                        sectionErrors = current.sectionErrors - ExpenseErrorSections.CONSUMED_APPROVALS,
+                    )
+                } else {
+                    current.copy(
+                        sectionErrors = current.sectionErrors + (ExpenseErrorSections.CONSUMED_APPROVALS to failedError),
+                    )
+                }
             }
         }
     }
@@ -513,6 +733,11 @@ class ExpensesViewModel internal constructor(
 
     fun openCreateExpenseDialog() {
         val state = _uiState.value
+        // Preserve any unresolved create attempt or pending receipt retry across dialog dismissal/reopen.
+        if (state.createDraft.hasPreservedAttempt) {
+            _uiState.update { it.copy(showCreateDialog = true) }
+            return
+        }
         val firstCategory = state.activeCategories.firstOrNull()
         _uiState.update {
             it.copy(
@@ -529,15 +754,29 @@ class ExpensesViewModel internal constructor(
     }
 
     fun openCreateExpenseFromApproval(approval: ApprovalRequestDto) {
+        val state = _uiState.value
+        // Owners do not consume ExpenseThreshold approvals in CreateExpenseHandler;
+        // posting as owner would leave approvalRequestId=null and invite duplicates.
+        if (state.isOwner) return
+        if (state.createDraft.hasPreservedAttempt) {
+            _uiState.update { it.copy(showCreateDialog = true) }
+            return
+        }
         val approvalId = approval.id?.trim()?.takeIf { it.isNotEmpty() } ?: return
         val metadata = ExpenseApprovalMetadata.parseOrNull(approval.metadataJson)
-        val state = _uiState.value
         val matchedCategory = state.activeCategories.firstOrNull {
             (!metadata?.categoryId.isNullOrBlank() && it.id == metadata?.categoryId) ||
                 (!metadata?.category.isNullOrBlank() && it.name.equals(metadata?.category, ignoreCase = true))
         } ?: state.activeCategories.firstOrNull()
         val amountText = approval.requestedValue?.stripTrailingZeros()?.toPlainString().orEmpty()
         val mode = metadata?.paymentMode?.takeIf { it in ExpensePaymentModes.all } ?: ExpensePaymentModes.CASH
+        val approvalBranch = approval.branchId?.trim()?.takeIf { it.isNotEmpty() } ?: state.activeBranchId
+        val keptAccountId = metadata?.paymentAccountId?.takeIf { acctId ->
+            state.paymentAccounts.any { acct ->
+                acct.id == acctId && ExpensePaymentModes.isAccountCompatible(acct, mode, approvalBranch)
+            }
+        }
+        val retainedReceipt = retainedApprovalReceipts[approvalId]
 
         _uiState.update {
             it.copy(
@@ -551,15 +790,30 @@ class ExpensesViewModel internal constructor(
                     categoryName = matchedCategory?.name ?: metadata?.category.orEmpty(),
                     expenseDate = metadata?.expenseDate?.takeIf { parseDateOrNull(it) != null } ?: todayDate().toString(),
                     paymentMode = mode,
-                    paymentAccountId = metadata?.paymentAccountId,
+                    paymentAccountId = keptAccountId,
                     notes = metadata?.notes.orEmpty(),
                     approvalRequestId = approvalId,
+                    approvalBranchId = approvalBranch,
+                    attachment = retainedReceipt,
                 ),
             )
         }
     }
 
     fun dismissCreateDialog() {
+        val state = _uiState.value
+        if (state.isSubmitting) return
+        // Preserve unresolved create attempts or pending receipt retries so reopening never loses the key or receipt.
+        if (state.createDraft.hasPreservedAttempt) {
+            _uiState.update { it.copy(showCreateDialog = false) }
+            return
+        }
+        _uiState.update {
+            it.copy(showCreateDialog = false, actionError = null, createDraft = QuickExpenseDraft())
+        }
+    }
+
+    fun discardUnresolvedCreateAttempt() {
         if (_uiState.value.isSubmitting) return
         _uiState.update {
             it.copy(showCreateDialog = false, actionError = null, createDraft = QuickExpenseDraft())
@@ -571,6 +825,7 @@ class ExpensesViewModel internal constructor(
     }
 
     fun updateDraftAmount(value: String) {
+        if (_uiState.value.createDraft.isApprovalLocked) return
         updateDraftField { it.copy(amountText = value, approvalRequiredMessage = null) }
     }
 
@@ -584,9 +839,10 @@ class ExpensesViewModel internal constructor(
 
     fun updateDraftPaymentMode(mode: String) {
         val state = _uiState.value
+        val targetBranch = state.effectiveDraftBranchId
         val currentAcctId = state.createDraft.paymentAccountId
         val keepAcct = currentAcctId != null && state.paymentAccounts.any {
-            it.id == currentAcctId && ExpensePaymentModes.isAccountCompatible(it, mode, state.activeBranchId)
+            it.id == currentAcctId && ExpensePaymentModes.isAccountCompatible(it, mode, targetBranch)
         }
         updateDraftField {
             it.copy(
@@ -611,6 +867,7 @@ class ExpensesViewModel internal constructor(
     }
 
     fun setDraftAttachment(attachment: PendingReceiptAttachment?) {
+        if (_uiState.value.createDraft.isOutcomeUnresolved) return
         if (attachment != null) {
             val validationError = ExpenseAttachmentValidator.validate(attachment.bytes, attachment.contentType)
             if (validationError != null) {
@@ -631,14 +888,11 @@ class ExpensesViewModel internal constructor(
 
     private fun updateDraftField(transform: (QuickExpenseDraft) -> QuickExpenseDraft) {
         _uiState.update { current ->
+            if (current.createDraft.hasPreservedAttempt) return@update current
             val updated = transform(current.createDraft)
             current.copy(
                 actionError = null,
-                createDraft = if (updated.createdExpenseIdPendingAttachment == null) {
-                    updated.copy(createIdempotencyKey = UUID.randomUUID().toString())
-                } else {
-                    updated
-                },
+                createDraft = updated.copy(createIdempotencyKey = UUID.randomUUID().toString()),
             )
         }
     }
@@ -648,8 +902,7 @@ class ExpensesViewModel internal constructor(
         if (state.isSubmitting) return
         val draft = state.createDraft
 
-        // If the expense was already posted and only the receipt upload failed, retry the upload directly
-        // so we never create a duplicate expense!
+        // If the expense was already posted and only the receipt upload failed, retry the upload directly.
         val existingExpenseId = draft.createdExpenseIdPendingAttachment
         if (!existingExpenseId.isNullOrBlank()) {
             retryDraftAttachmentUpload(existingExpenseId)
@@ -686,7 +939,7 @@ class ExpensesViewModel internal constructor(
 
         val (gen, session) = authRepository.sessionSnapshotWithGeneration()
         if (session == null) return
-        val branchId = state.activeBranchId
+        val targetBranchId = draft.approvalBranchId ?: state.activeBranchId
 
         _uiState.update { it.copy(isSubmitting = true, actionError = null) }
 
@@ -699,37 +952,50 @@ class ExpensesViewModel internal constructor(
                 expenseDate = parsedDate.toString(),
                 paymentMode = draft.paymentMode,
                 paymentAccountId = draft.paymentAccountId,
-                branchId = branchId,
+                branchId = targetBranchId,
                 notes = draft.notes,
                 approvalRequestId = draft.approvalRequestId,
                 idempotencyKey = draft.createIdempotencyKey,
                 expectedGeneration = gen,
             )
-            if (!isCurrent(gen)) return@launch
+            if (authRepository.sessionSnapshotWithGeneration().first != gen) return@launch
 
             when (createRes) {
                 is AppResult.Failure -> {
                     val isApprovalRequired = createRes.error.code == "expense_approval_required"
+                    val isDefinitive = createRes.error.isDefinitivePreCommitRejection()
                     _uiState.update { current ->
                         current.copy(
                             isSubmitting = false,
                             actionError = createRes.error,
-                            createDraft = if (isApprovalRequired) {
-                                current.createDraft.copy(approvalRequiredMessage = createRes.error.message)
-                            } else {
-                                current.createDraft
-                            },
+                            createDraft = current.createDraft.copy(
+                                isOutcomeUnresolved = !isDefinitive,
+                                approvalRequiredMessage = if (isApprovalRequired) {
+                                    createRes.error.message
+                                } else {
+                                    current.createDraft.approvalRequiredMessage
+                                },
+                            ),
                         )
                     }
                 }
                 is AppResult.Success -> {
                     val expenseId = createRes.value
+                    val consumedApprovalId = draft.approvalRequestId?.trim()?.takeIf { it.isNotEmpty() }
+                    if (consumedApprovalId != null) {
+                        retainedApprovalReceipts.remove(consumedApprovalId)
+                    }
                     if (attachment == null) {
-                        _uiState.update {
-                            it.copy(
+                        _uiState.update { current ->
+                            current.copy(
                                 isSubmitting = false,
                                 showCreateDialog = false,
                                 actionError = null,
+                                knownUsedApprovalIds = if (consumedApprovalId != null) {
+                                    current.knownUsedApprovalIds + consumedApprovalId
+                                } else {
+                                    current.knownUsedApprovalIds
+                                },
                                 createDraft = QuickExpenseDraft(),
                             )
                         }
@@ -746,15 +1012,20 @@ class ExpensesViewModel internal constructor(
                         idempotencyKey = draft.attachmentIdempotencyKey,
                         expectedGeneration = gen,
                     )
-                    if (!isCurrent(gen)) return@launch
+                    if (authRepository.sessionSnapshotWithGeneration().first != gen) return@launch
 
                     when (uploadRes) {
                         is AppResult.Success -> {
-                            _uiState.update {
-                                it.copy(
+                            _uiState.update { current ->
+                                current.copy(
                                     isSubmitting = false,
                                     showCreateDialog = false,
                                     actionError = null,
+                                    knownUsedApprovalIds = if (consumedApprovalId != null) {
+                                        current.knownUsedApprovalIds + consumedApprovalId
+                                    } else {
+                                        current.knownUsedApprovalIds
+                                    },
                                     createDraft = QuickExpenseDraft(),
                                 )
                             }
@@ -762,12 +1033,17 @@ class ExpensesViewModel internal constructor(
                             loadAll(expectedGen = gen)
                         }
                         is AppResult.Failure -> {
-                            // Preserve the created expense ID so retrying ONLY re-uploads the receipt.
                             _uiState.update { current ->
                                 current.copy(
                                     isSubmitting = false,
                                     actionError = uploadRes.error,
+                                    knownUsedApprovalIds = if (consumedApprovalId != null) {
+                                        current.knownUsedApprovalIds + consumedApprovalId
+                                    } else {
+                                        current.knownUsedApprovalIds
+                                    },
                                     createDraft = current.createDraft.copy(
+                                        isOutcomeUnresolved = false,
                                         createdExpenseIdPendingAttachment = expenseId,
                                     ),
                                 )
@@ -804,7 +1080,7 @@ class ExpensesViewModel internal constructor(
                 idempotencyKey = draft.attachmentIdempotencyKey,
                 expectedGeneration = gen,
             )
-            if (!isCurrent(gen)) return@launch
+            if (authRepository.sessionSnapshotWithGeneration().first != gen) return@launch
             when (uploadRes) {
                 is AppResult.Success -> {
                     _uiState.update {
@@ -836,6 +1112,7 @@ class ExpensesViewModel internal constructor(
         val (gen, session) = authRepository.sessionSnapshotWithGeneration()
         if (session == null) return
 
+        val targetBranchId = draft.approvalBranchId ?: state.activeBranchId
         val metadata = ExpenseApprovalMetadata(
             description = draft.description.trim(),
             category = draft.categoryName.trim(),
@@ -850,14 +1127,18 @@ class ExpensesViewModel internal constructor(
         viewModelScope.launch {
             val result = expensesRepository.requestExpenseApproval(
                 amount = amount,
-                branchId = state.activeBranchId,
+                branchId = targetBranchId,
                 reason = draft.approvalReason.ifBlank { draft.description },
                 metadata = metadata,
                 expectedGeneration = gen,
             )
-            if (!isCurrent(gen)) return@launch
+            if (authRepository.sessionSnapshotWithGeneration().first != gen) return@launch
             when (result) {
                 is AppResult.Success -> {
+                    val createdApprovalId = result.value.id?.trim()?.takeIf { it.isNotEmpty() }
+                    if (createdApprovalId != null && draft.attachment != null) {
+                        retainedApprovalReceipts[createdApprovalId] = draft.attachment
+                    }
                     _uiState.update {
                         it.copy(
                             isSubmitting = false,
@@ -868,7 +1149,7 @@ class ExpensesViewModel internal constructor(
                         )
                     }
                     _events.tryEmit(ExpenseEvent.APPROVAL_REQUESTED)
-                    refreshApprovalsOnly()
+                    refreshApprovalsAndConsumed(expectedGen = gen)
                 }
                 is AppResult.Failure -> _uiState.update {
                     it.copy(isSubmitting = false, actionError = result.error)
@@ -895,7 +1176,7 @@ class ExpensesViewModel internal constructor(
         }
         viewModelScope.launch {
             val result = expensesRepository.listAttachments(expense.id, expectedGeneration = gen)
-            if (!isCurrent(gen) || seq != detailRequestSeq) return@launch
+            if (authRepository.sessionSnapshotWithGeneration().first != gen || seq != detailRequestSeq) return@launch
             when (result) {
                 is AppResult.Success -> _uiState.update {
                     it.copy(isAttachmentsLoading = false, selectedExpenseAttachments = result.value)
@@ -923,7 +1204,7 @@ class ExpensesViewModel internal constructor(
     fun uploadDetailAttachment(attachment: PendingReceiptAttachment) {
         val state = _uiState.value
         val expense = state.selectedExpense ?: return
-        if (state.isUploadingAttachment) return
+        if (state.isUploadingAttachment || state.isAttachmentsLoading) return
 
         val validationError = ExpenseAttachmentValidator.validate(attachment.bytes, attachment.contentType)
         if (validationError != null) {
@@ -935,7 +1216,8 @@ class ExpensesViewModel internal constructor(
         val idemKey = if (isSameRetry) state.detailAttachmentIdempotencyKey else UUID.randomUUID().toString()
         val (gen, session) = authRepository.sessionSnapshotWithGeneration()
         if (session == null) return
-        val seq = detailRequestSeq
+        // Advance detailRequestSeq so any delayed initial attachment GET cannot overwrite this upload result.
+        val seq = ++detailRequestSeq
 
         _uiState.update {
             it.copy(
@@ -954,7 +1236,7 @@ class ExpensesViewModel internal constructor(
                 idempotencyKey = idemKey,
                 expectedGeneration = gen,
             )
-            if (!isCurrent(gen) || seq != detailRequestSeq) return@launch
+            if (authRepository.sessionSnapshotWithGeneration().first != gen || seq != detailRequestSeq) return@launch
             when (uploadRes) {
                 is AppResult.Success -> {
                     _uiState.update { current ->
@@ -987,23 +1269,31 @@ class ExpensesViewModel internal constructor(
 
     // ─── Owner-Only Expense Categories ────────────────────────────────────────
 
-    fun loadCategories(includeInactive: Boolean = _uiState.value.isOwner) {
+    fun loadCategories(includeInactive: Boolean = _uiState.value.isOwner, expectedGen: Long? = null) {
         val (gen, session) = authRepository.sessionSnapshotWithGeneration()
-        if (session == null) return
-        val seq = ++categoryRequestSeq
-        _uiState.update { it.copy(isCategoriesLoading = true, actionError = null) }
+        val targetGen = expectedGen ?: gen
+        if (session == null || targetGen != gen) return
+        val seq = ++categorySeq
+        _uiState.update { it.copy(isCategoriesLoading = true) }
         viewModelScope.launch {
             val result = expensesRepository.listCategories(
                 includeInactive = includeInactive && session.isOwner,
-                expectedGeneration = gen,
+                expectedGeneration = targetGen,
             )
-            if (!isCurrent(gen) || seq != categoryRequestSeq) return@launch
+            if (authRepository.sessionSnapshotWithGeneration().first != targetGen || seq != categorySeq) return@launch
             when (result) {
-                is AppResult.Success -> _uiState.update {
-                    it.copy(isCategoriesLoading = false, categories = result.value)
+                is AppResult.Success -> _uiState.update { current ->
+                    current.copy(
+                        isCategoriesLoading = false,
+                        categories = result.value,
+                        sectionErrors = current.sectionErrors - ExpenseErrorSections.CATEGORIES,
+                    )
                 }
-                is AppResult.Failure -> _uiState.update {
-                    it.copy(isCategoriesLoading = false, actionError = result.error)
+                is AppResult.Failure -> _uiState.update { current ->
+                    current.copy(
+                        isCategoriesLoading = false,
+                        sectionErrors = current.sectionErrors + (ExpenseErrorSections.CATEGORIES to result.error),
+                    )
                 }
             }
         }
@@ -1077,9 +1367,11 @@ class ExpensesViewModel internal constructor(
                     expectedGeneration = gen,
                 )
             }
-            if (!isCurrent(gen)) return@launch
+            if (authRepository.sessionSnapshotWithGeneration().first != gen) return@launch
             when (result) {
                 is AppResult.Success -> {
+                    // Advance categorySeq immediately so any in-flight refresh snapshot cannot overwrite this mutation.
+                    categorySeq++
                     _uiState.update {
                         it.copy(
                             isSubmitting = false,
@@ -1090,7 +1382,7 @@ class ExpensesViewModel internal constructor(
                         )
                     }
                     _events.tryEmit(if (editing == null) ExpenseEvent.CATEGORY_CREATED else ExpenseEvent.CATEGORY_UPDATED)
-                    loadCategories(includeInactive = true)
+                    loadCategories(includeInactive = true, expectedGen = gen)
                 }
                 is AppResult.Failure -> _uiState.update {
                     it.copy(isSubmitting = false, actionError = result.error)
@@ -1114,9 +1406,11 @@ class ExpensesViewModel internal constructor(
             } else {
                 expensesRepository.activateCategory(id = id, expectedGeneration = gen)
             }
-            if (!isCurrent(gen)) return@launch
+            if (authRepository.sessionSnapshotWithGeneration().first != gen) return@launch
             when (result) {
                 is AppResult.Success -> {
+                    // Advance categorySeq so an older loadAll/loadCategories snapshot cannot revert this toggle.
+                    categorySeq++
                     _uiState.update { current ->
                         current.copy(
                             isSubmitting = false,
@@ -1132,8 +1426,10 @@ class ExpensesViewModel internal constructor(
         }
     }
 
-    private fun isCurrent(expectedGeneration: Long): Boolean =
-        authRepository.sessionSnapshotWithGeneration().first == expectedGeneration
+    private fun isCurrentContext(expectedGeneration: Long, expectedBranchId: String?): Boolean {
+        val (gen, session) = authRepository.sessionSnapshotWithGeneration()
+        return gen == expectedGeneration && session?.activeBranchId == expectedBranchId
+    }
 
     private fun parseDateOrNull(raw: String): LocalDate? {
         val trimmed = raw.trim()
@@ -1143,5 +1439,9 @@ class ExpensesViewModel internal constructor(
         } catch (_: DateTimeParseException) {
             null
         }
+    }
+
+    companion object {
+        private const val MAX_CONSUMED_SCAN_PAGES = 10
     }
 }
