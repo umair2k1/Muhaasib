@@ -241,3 +241,105 @@ suspend fun safeVoidApiCall(block: suspend () -> Response<*>): AppResult<Unit> {
         AppResult.Failure(ApiProblemParser.fromException(t))
     }
 }
+
+/**
+ * Executes a Retrofit call returning raw JSON via [okhttp3.ResponseBody] (for OpenAPI endpoints
+ * whose backend action omits `[ProducesResponseType]`) and decodes it with [decode].
+ */
+suspend fun <T> safeJsonResponseCall(
+    call: suspend () -> Response<okhttp3.ResponseBody>,
+    decode: (String) -> T,
+): AppResult<T> {
+    return try {
+        val response = call()
+        if (response.isSuccessful) {
+            val rawBody = response.body()?.use { it.string() }.orEmpty()
+            if (rawBody.isBlank()) {
+                val rawReq = response.raw().request
+                AppResult.Failure(
+                    ApiError(
+                        code = "empty_response",
+                        message = "Server returned an empty response.",
+                        httpStatus = response.code(),
+                        correlationId = response.headers()["X-Correlation-ID"],
+                        traceId = response.headers()["X-Trace-ID"] ?: response.headers()["traceparent"],
+                        requestMethod = rawReq.method,
+                        requestPath = rawReq.url.encodedPath,
+                        occurredAtUtc = java.time.Instant.now().toString(),
+                    ),
+                )
+            } else {
+                try {
+                    AppResult.Success(decode(rawBody))
+                } catch (ex: Throwable) {
+                    AppResult.Failure(ApiProblemParser.fromException(ex))
+                }
+            }
+        } else {
+            val rawReq = response.raw().request
+            val rawError = response.errorBody()?.use { it.string() }
+            AppResult.Failure(
+                ApiProblemParser.parseHttpError(
+                    statusCode = response.code(),
+                    rawBody = rawError,
+                    correlationIdHeader = response.headers()["X-Correlation-ID"],
+                    traceIdHeader = response.headers()["X-Trace-ID"] ?: response.headers()["traceparent"],
+                    requestMethod = rawReq.method,
+                    requestPath = rawReq.url.encodedPath,
+                ),
+            )
+        }
+    } catch (c: CancellationException) {
+        throw c
+    } catch (t: Throwable) {
+        AppResult.Failure(ApiProblemParser.fromException(t))
+    }
+}
+
+/**
+ * Executes a Retrofit call returning binary bytes via [okhttp3.ResponseBody] (e.g. PDF downloads).
+ */
+suspend fun safeBinaryResponseCall(
+    call: suspend () -> Response<okhttp3.ResponseBody>,
+): AppResult<ByteArray> {
+    return try {
+        val response = call()
+        if (response.isSuccessful) {
+            val bytes = response.body()?.use { it.bytes() } ?: ByteArray(0)
+            if (bytes.isEmpty()) {
+                val rawReq = response.raw().request
+                AppResult.Failure(
+                    ApiError(
+                        code = "empty_response",
+                        message = "Server returned an empty file.",
+                        httpStatus = response.code(),
+                        correlationId = response.headers()["X-Correlation-ID"],
+                        traceId = response.headers()["X-Trace-ID"] ?: response.headers()["traceparent"],
+                        requestMethod = rawReq.method,
+                        requestPath = rawReq.url.encodedPath,
+                        occurredAtUtc = java.time.Instant.now().toString(),
+                    ),
+                )
+            } else {
+                AppResult.Success(bytes)
+            }
+        } else {
+            val rawReq = response.raw().request
+            val rawError = response.errorBody()?.use { it.string() }
+            AppResult.Failure(
+                ApiProblemParser.parseHttpError(
+                    statusCode = response.code(),
+                    rawBody = rawError,
+                    correlationIdHeader = response.headers()["X-Correlation-ID"],
+                    traceIdHeader = response.headers()["X-Trace-ID"] ?: response.headers()["traceparent"],
+                    requestMethod = rawReq.method,
+                    requestPath = rawReq.url.encodedPath,
+                ),
+            )
+        }
+    } catch (c: CancellationException) {
+        throw c
+    } catch (t: Throwable) {
+        AppResult.Failure(ApiProblemParser.fromException(t))
+    }
+}

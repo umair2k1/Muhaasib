@@ -32,6 +32,7 @@ object AppRoutes {
     const val APPROVALS = "approvals"
     const val CASH = "cash"
     const val EXPENSES = "expenses"
+    const val SUPPLIERS_PURCHASES = "suppliers_purchases"
     const val SETTINGS = "settings"
     const val SYNC_QUEUE = "sync_queue"
 }
@@ -158,7 +159,7 @@ object ModuleCatalog {
             titleRes = R.string.module_suppliers_title,
             subtitleRes = R.string.module_suppliers_subtitle,
             icon = Icons.Default.LocalShipping,
-            waveBadgeRes = R.string.module_badge_wave_b,
+            route = AppRoutes.SUPPLIERS_PURCHASES,
             requiredAnyPermissions = setOf(BackendPermissions.PURCHASES_MANAGE),
         ),
         ModuleItem(

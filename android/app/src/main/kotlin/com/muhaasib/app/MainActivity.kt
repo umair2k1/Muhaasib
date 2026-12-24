@@ -72,6 +72,9 @@ import com.muhaasib.app.ui.cash.CashViewModel
 import com.muhaasib.app.ui.expenses.ExpenseEvent
 import com.muhaasib.app.ui.expenses.ExpensesScreen
 import com.muhaasib.app.ui.expenses.ExpensesViewModel
+import com.muhaasib.app.ui.suppliers.SupplierEvent
+import com.muhaasib.app.ui.suppliers.SuppliersAndPurchasesScreen
+import com.muhaasib.app.ui.suppliers.SuppliersViewModel
 import com.muhaasib.app.ui.customers.CustomersScreen
 import com.muhaasib.app.ui.customers.CustomersViewModel
 import com.muhaasib.app.ui.inventory.InventoryScreen
@@ -146,6 +149,7 @@ internal data class RootScreenBindings(
     val settingsViewModel: @Composable (ViewModelStoreOwner) -> SettingsViewModel = { hiltViewModel(viewModelStoreOwner = it) },
     val cashViewModel: @Composable (ViewModelStoreOwner) -> CashViewModel = { hiltViewModel(viewModelStoreOwner = it) },
     val expensesViewModel: (@Composable (ViewModelStoreOwner) -> ExpensesViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
+    val suppliersViewModel: (@Composable (ViewModelStoreOwner) -> SuppliersViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val approvalsViewModel: (@Composable (ViewModelStoreOwner) -> ApprovalsViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val syncQueueViewModel: (@Composable (ViewModelStoreOwner) -> SyncQueueViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
 )
@@ -319,6 +323,7 @@ internal fun MuhaasibRoot(
         currentRoute == AppRoutes.SYNC_QUEUE ||
         currentRoute == AppRoutes.CASH ||
         currentRoute == AppRoutes.EXPENSES ||
+        currentRoute == AppRoutes.SUPPLIERS_PURCHASES ||
         currentRoute == AppRoutes.APPROVALS
     val activeScreenContext = when (currentRoute) {
         AppRoutes.POS -> "POS"
@@ -331,6 +336,7 @@ internal fun MuhaasibRoot(
         AppRoutes.APPROVALS -> "Approvals Inbox"
         AppRoutes.CASH -> "Cash & Daily Close"
         AppRoutes.EXPENSES -> "Expenses"
+        AppRoutes.SUPPLIERS_PURCHASES -> "Suppliers & Purchases"
         AppRoutes.SETTINGS -> "Settings & Devices"
         AppRoutes.SYNC_QUEUE -> "Sync Queue"
         else -> currentRoute
@@ -387,6 +393,7 @@ internal fun MuhaasibRoot(
                             AppRoutes.APPROVALS -> stringResource(R.string.approvals_screen_title)
                             AppRoutes.CASH -> stringResource(R.string.cash_screen_title)
                             AppRoutes.EXPENSES -> stringResource(R.string.expenses_screen_title)
+                            AppRoutes.SUPPLIERS_PURCHASES -> stringResource(R.string.suppliers_screen_title)
                             AppRoutes.SETTINGS -> stringResource(R.string.module_account_title)
                             AppRoutes.SYNC_QUEUE -> stringResource(R.string.sync_queue_title)
                             else -> if (active != null) {
@@ -460,6 +467,7 @@ internal fun MuhaasibRoot(
                                 currentRoute == AppRoutes.SETTINGS ||
                                 currentRoute == AppRoutes.CASH ||
                                 currentRoute == AppRoutes.EXPENSES ||
+                                currentRoute == AppRoutes.SUPPLIERS_PURCHASES ||
                                 currentRoute == AppRoutes.APPROVALS
                         else -> currentRoute == destination.route
                     }
@@ -785,6 +793,99 @@ internal fun MuhaasibRoot(
                             onSubmitCategoryDialog = vm::submitCategoryDialog,
                             onToggleCategoryActive = vm::toggleCategoryActive,
                             onDismissError = vm::dismissError,
+                            onDismissActionError = vm::dismissActionError,
+                        )
+                    }
+                }
+                composable(AppRoutes.SUPPLIERS_PURCHASES) {
+                    val vm = bindings.suppliersViewModel?.invoke(sessionStoreOwner)
+                    val latestContext by rememberUpdatedState(LocalContext.current)
+                    if (vm != null) {
+                        val suppliersState by vm.uiState.collectAsStateWithLifecycle()
+                        LaunchedEffect(vm) {
+                            vm.events.collect { event ->
+                                val msgRes = when (event) {
+                                    SupplierEvent.SUPPLIER_CREATED -> R.string.suppliers_toast_created
+                                    SupplierEvent.SUPPLIER_UPDATED -> R.string.suppliers_toast_updated
+                                    SupplierEvent.TRANSACTION_RECORDED -> R.string.suppliers_toast_txn_recorded
+                                    SupplierEvent.PURCHASE_RECORDED -> R.string.suppliers_toast_purchase_recorded
+                                    SupplierEvent.PURCHASE_RECORDED_ATTACHMENT_FAILED -> R.string.suppliers_toast_purchase_attachment_failed
+                                    SupplierEvent.PURCHASE_RECLASSIFIED -> R.string.suppliers_toast_purchase_reclassified
+                                    SupplierEvent.ATTACHMENT_UPLOADED -> R.string.suppliers_toast_attachment_uploaded
+                                    SupplierEvent.APPROVAL_REQUESTED -> R.string.suppliers_toast_approval_requested
+                                    SupplierEvent.RETURN_CREATED -> R.string.suppliers_toast_return_created
+                                    SupplierEvent.RETURN_PDF_ARCHIVED -> R.string.suppliers_toast_return_pdf_archived
+                                }
+                                snackbarHostState.showSnackbar(latestContext.getString(msgRes))
+                            }
+                        }
+                        LaunchedEffect(vm) {
+                            vm.returnNotePdfEvents.collect { (jobName, bytes) ->
+                                com.muhaasib.app.ui.components.PdfPrintHelper.printPdfBytes(latestContext, jobName, bytes)
+                            }
+                        }
+                        SuppliersAndPurchasesScreen(
+                            state = suppliersState,
+                            activeBranchName = shellState.activeBranch?.name,
+                            onSelectTab = vm::selectTab,
+                            onRefreshAll = vm::refreshAll,
+                            onSyncProducts = vm::syncProductsForPicker,
+                            onSupplierSearchChanged = vm::updateSupplierSearch,
+                            onSearchSuppliers = { vm.loadSuppliers(page = 1, append = false) },
+                            onLoadMoreSuppliers = vm::loadMoreSuppliers,
+                            onOpenCreateSupplier = vm::openCreateSupplierDialog,
+                            onOpenEditSupplier = vm::openEditSupplierDialog,
+                            onUpdateSupplierForm = vm::updateSupplierForm,
+                            onDismissSupplierForm = vm::dismissSupplierForm,
+                            onSubmitSupplierForm = vm::submitSupplierForm,
+                            onOpenSupplierDetail = vm::openSupplierDetail,
+                            onCloseSupplierDetail = vm::closeSupplierDetail,
+                            onSetLedgerTypeFilter = vm::setLedgerTypeFilter,
+                            onLoadMoreSupplierTxns = vm::loadMoreSupplierTransactions,
+                            onOpenRecordTransaction = { vm.openRecordTransactionDialog(it) },
+                            onUpdateTransactionDraft = vm::updateTransactionDraft,
+                            onDismissTransactionDialog = vm::dismissTransactionDialog,
+                            onDiscardTransactionRetry = vm::discardTransactionRetryAttempt,
+                            onSubmitTransaction = vm::submitTransaction,
+                            onRequestTransactionApproval = vm::requestApprovalForTransactionDraft,
+                            onSetPurchaseBranchScoped = vm::setPurchaseBranchScoped,
+                            onSetPurchaseClassificationFilter = vm::setPurchaseClassificationFilter,
+                            onLoadMorePurchases = vm::loadMorePurchases,
+                            onOpenNewPurchase = vm::openNewPurchaseDialog,
+                            onUpdatePurchaseDraft = vm::updatePurchaseDraft,
+                            onSetPurchaseDraftAttachment = vm::setPurchaseDraftAttachment,
+                            onReportAttachmentError = vm::reportPurchaseAttachmentError,
+                            onDismissPurchaseDialog = vm::dismissPurchaseDialog,
+                            onDiscardPurchaseRetry = vm::discardPurchaseRetryAttempt,
+                            onSubmitPurchase = vm::submitPurchase,
+                            onRequestPurchaseApproval = vm::requestApprovalForPurchaseDraft,
+                            onOpenPurchaseDetail = vm::openPurchaseDetail,
+                            onClosePurchaseDetail = vm::closePurchaseDetail,
+                            onUploadDetailAttachment = vm::uploadDetailPurchaseAttachment,
+                            onRetryDetailAttachment = vm::retryDetailPurchaseAttachment,
+                            onOpenReclassifyDialog = vm::openReclassifyDialog,
+                            onUpdateReclassifyDraft = vm::updateReclassifyDraft,
+                            onDismissReclassifyDialog = vm::dismissReclassifyDialog,
+                            onDiscardReclassifyRetry = vm::discardReclassifyRetryAttempt,
+                            onSubmitReclassify = vm::submitReclassify,
+                            onSelectReturnsSupplier = vm::selectReturnsSupplier,
+                            onRefreshReturns = { vm.loadReturnsForSelectedSupplier(page = 1, append = false) },
+                            onLoadMoreReturns = vm::loadMoreReturns,
+                            onOpenCreateReturn = { vm.openCreateReturnDialog() },
+                            onUpdateReturnDraft = vm::updateReturnDraft,
+                            onAddReturnLine = vm::addReturnLine,
+                            onRemoveReturnLine = vm::removeReturnLine,
+                            onUpdateReturnLine = vm::updateReturnLine,
+                            onDismissReturnDialog = vm::dismissReturnDialog,
+                            onDiscardReturnRetry = vm::discardReturnRetryAttempt,
+                            onSubmitReturn = vm::submitSupplierReturn,
+                            onPrintReturnNotePdf = vm::printReturnNotePdf,
+                            onArchiveReturnNotePdf = vm::archiveReturnNotePdf,
+                            onDismissSuppliersError = vm::dismissSuppliersError,
+                            onDismissSupplierDetailError = vm::dismissSupplierDetailError,
+                            onDismissPurchasesError = vm::dismissPurchasesError,
+                            onDismissPurchaseDetailError = vm::dismissPurchaseDetailError,
+                            onDismissReturnsError = vm::dismissReturnsError,
                             onDismissActionError = vm::dismissActionError,
                         )
                     }
