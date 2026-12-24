@@ -43,7 +43,10 @@ import com.muhaasib.app.ui.approvals.ApprovalFilterTab
 import com.muhaasib.app.ui.approvals.ApprovalsScreen
 import com.muhaasib.app.ui.approvals.ApprovalsUiState
 import com.muhaasib.app.ui.approvals.ApprovalsViewModel
+import com.muhaasib.app.ui.approvals.PriceSuggestionTerms
+import com.muhaasib.app.ui.approvals.formatApprovalTimestamp
 import com.muhaasib.app.ui.approvals.parseMetadataEntries
+import com.muhaasib.app.ui.approvals.parsePriceSuggestionTerms
 import com.muhaasib.app.ui.navigation.AppRoutes
 import com.muhaasib.app.ui.navigation.BackendPermissions
 import com.muhaasib.app.ui.navigation.ModuleCatalog
@@ -78,6 +81,8 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import java.math.BigDecimal
 import java.time.OffsetDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -630,5 +635,237 @@ class ApprovalsRepositoryAndViewModelTests {
         assertTrue(parseMetadataEntries("{not-json").isEmpty())
         assertTrue(parseMetadataEntries(null).isEmpty())
         assertTrue(parseMetadataEntries("   ").isEmpty())
+    }
+
+    @Test
+    fun parsePriceSuggestionTerms_andLocaleTimestampFormatting() {
+        assertEquals(
+            PriceSuggestionTerms(
+                sellPrice = BigDecimal("120.50"),
+                wholesalePrice = BigDecimal("110.00"),
+                minimumSellingPrice = BigDecimal("105.00"),
+            ),
+            parsePriceSuggestionTerms("""{"SellPrice":120.50,"WholesalePrice":110.00,"MinimumSellingPrice":"105.00"}"""),
+        )
+        assertEquals(
+            PriceSuggestionTerms(
+                sellPrice = BigDecimal("99.00"),
+                wholesalePrice = null,
+                minimumSellingPrice = null,
+            ),
+            parsePriceSuggestionTerms("""{"sellPrice":99.00,"wholesalePrice":null,"minimumSellingPrice":null}"""),
+        )
+        assertNull(parsePriceSuggestionTerms("{malformed"))
+        assertNull(parsePriceSuggestionTerms("""{"unrelated":"value"}"""))
+
+        val ts = OffsetDateTime.parse("2026-03-01T12:00:00Z")
+        val enFmt = DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH)
+        val deFmt = DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.GERMAN)
+        val enOut = formatApprovalTimestamp(ts, enFmt).orEmpty()
+        val deOut = formatApprovalTimestamp(ts, deFmt).orEmpty()
+        assertTrue("Expected English month 'Mar' in '$enOut'", enOut.contains("Mar"))
+        assertTrue("Expected German month 'März' or 'Mär' in '$deOut'", deOut.contains("Mär"))
+    }
+
+    @Test
+    fun approvalsViewModel_invalidatesPaginationOnFilterAndBranchChange_andReloadsDetailOnConflict() = runBlocking {
+        val requests = CopyOnWriteArrayList<RecordedRequest>()
+        val failApprovedPage1 = java.util.concurrent.atomic.AtomicBoolean(true)
+        val pendingCount = AtomicInteger(5)
+        val staleDetailReturned = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requests += request
+                val path = request.requestUrl?.encodedPath.orEmpty()
+                val decision = request.requestUrl?.queryParameter("decision")
+                val branchId = request.requestUrl?.queryParameter("branchId")
+                val pageSize = request.requestUrl?.queryParameter("pageSize")?.toIntOrNull() ?: 30
+                return when {
+                    path == "/api/approvals" && request.method == "GET" && pageSize == 1 && decision == "Pending" -> {
+                        MockResponse().setResponseCode(200).setBody(pagedJson(emptyList(), totalCount = pendingCount.get(), page = 1, pageSize = 1))
+                    }
+                    path == "/api/approvals" && request.method == "GET" && decision == "Approved" -> {
+                        if (failApprovedPage1.get()) {
+                            MockResponse().setResponseCode(500).setBody("""{"code":"server_error","title":"Boom"}""")
+                        } else {
+                            MockResponse().setResponseCode(200).setBody(pagedJson(listOf(approvalJson("app-ok", decision = "Approved")), totalCount = 1))
+                        }
+                    }
+                    path == "/api/approvals" && request.method == "GET" && branchId == "branch-2" -> {
+                        MockResponse().setResponseCode(200).setBody(pagedJson(listOf(approvalJson("b2-1", branchId = "branch-2", branchCode = "S2")), totalCount = 1))
+                    }
+                    path == "/api/approvals" && request.method == "GET" -> {
+                        MockResponse().setResponseCode(200).setBody(pagedJson(listOf(approvalJson("b1-1", branchId = "branch-1")), totalCount = 2))
+                    }
+                    path == "/api/approvals/b1-1/approve" && request.method == "POST" -> {
+                        MockResponse()
+                            .setResponseCode(409)
+                            .setHeader("X-Correlation-ID", "corr-stale-detail")
+                            .setBody("""{"code":"approval_stale_state","title":"Already decided","correlationId":"corr-stale-detail"}""")
+                    }
+                    path == "/api/approvals/b1-1" && request.method == "GET" -> {
+                        val decisionText = if (staleDetailReturned.get()) "Approved" else "Pending"
+                        val rv = if (staleDetailReturned.get()) 99 else 7
+                        MockResponse().setResponseCode(200).setBody(approvalJson("b1-1", decision = decisionText, rowVersion = rv))
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        db.branchDao().replaceAllWithSync(
+            listOf(
+                BranchEntity("branch-1", "S1", "Shop 1", null, null, "Shop", true, true, true, 0L),
+                BranchEntity("branch-2", "S2", "Shop 2", null, null, "Shop", true, true, true, 0L),
+            ),
+            0L,
+            db.syncMetadataDao(),
+        )
+        sessionVault.saveNewSession(sampleSession(isOwner = true, activeBranchId = "branch-1"))
+        val vm = track(ApprovalsViewModel(authRepo, approvalsRepo))
+        withTimeout(5_000) {
+            vm.uiState.first { it.items.map { r -> r.id } == listOf("b1-1") && !it.isLoading }
+        }
+
+        // 1. Switch to Approved when page 1 fails: incompatible Pending items cleared,
+        //    loadMore() refused, AND owner-wide pending badge refreshes independently.
+        pendingCount.set(7)
+        vm.selectFilter(ApprovalFilterTab.APPROVED)
+        withTimeout(5_000) {
+            vm.uiState.first { !it.isLoading && it.error?.code == "server_error" && it.pendingCount == 7 }
+        }
+        assertTrue(vm.uiState.value.items.isEmpty())
+        val reqsBeforeLoadMore = requests.size
+        vm.loadMore()
+        kotlinx.coroutines.delay(50)
+        assertEquals(reqsBeforeLoadMore, requests.size)
+
+        // Retry Approved succeeds
+        failApprovedPage1.set(false)
+        vm.refresh()
+        withTimeout(5_000) {
+            vm.uiState.first { it.items.map { r -> r.id } == listOf("app-ok") && !it.isLoading }
+        }
+
+        // 2. Branch change while branchScoped=true invalidates branch-1 items and reloads branch-2 page 1
+        vm.selectFilter(ApprovalFilterTab.PENDING)
+        vm.setBranchScoped(true)
+        withTimeout(5_000) {
+            vm.uiState.first { it.branchScoped && it.items.map { r -> r.id } == listOf("b1-1") && !it.isLoading }
+        }
+        sessionVault.updateActiveBranch("branch-2")
+        withTimeout(5_000) {
+            vm.uiState.first { it.items.map { r -> r.id } == listOf("b2-1") && !it.isLoading }
+        }
+
+        // 3. Stale conflict reloads open detail with latest server state while preserving actionError
+        vm.openDetail(sampleDto("b1-1", decision = ApprovalDecisions.PENDING, rowVersion = 7))
+        withTimeout(5_000) {
+            vm.uiState.first { it.selectedDetail?.id == "b1-1" && !it.isLoadingDetail }
+        }
+        staleDetailReturned.set(true)
+        vm.approve(vm.uiState.value.selectedDetail!!, "Retry")
+        withTimeout(5_000) {
+            vm.uiState.first {
+                it.actionError?.code == "approval_stale_state" &&
+                    it.selectedDetail?.decision == ApprovalDecisions.APPROVED &&
+                    it.selectedDetail?.rowVersion == 99
+            }
+        }
+        assertEquals("corr-stale-detail", vm.uiState.value.actionError?.correlationId)
+        Unit
+    }
+
+    @Test
+    fun approvalsViewModel_ordersConcurrentPendingCountWriters() = runBlocking {
+        val oldCountStarted = CountDownLatch(1)
+        val oldCountRelease = CountDownLatch(1)
+        val firstCountReq = java.util.concurrent.atomic.AtomicBoolean(true)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl?.encodedPath.orEmpty()
+                val pageSize = request.requestUrl?.queryParameter("pageSize")?.toIntOrNull() ?: 30
+                return when {
+                    path == "/api/approvals" && request.method == "GET" && pageSize == 1 -> {
+                        if (firstCountReq.compareAndSet(true, false)) {
+                            oldCountStarted.countDown()
+                            oldCountRelease.await(5, TimeUnit.SECONDS)
+                            MockResponse().setResponseCode(200).setBody(pagedJson(emptyList(), totalCount = 99, page = 1, pageSize = 1))
+                        } else {
+                            MockResponse().setResponseCode(200).setBody(pagedJson(emptyList(), totalCount = 3, page = 1, pageSize = 1))
+                        }
+                    }
+                    path == "/api/approvals" && request.method == "GET" -> {
+                        MockResponse().setResponseCode(200).setBody(pagedJson(listOf(approvalJson("a-1")), totalCount = 1))
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        sessionVault.saveNewSession(sampleSession(isOwner = true))
+        val vm = track(ApprovalsViewModel(authRepo, approvalsRepo))
+        withTimeout(5_000) {
+            vm.uiState.first { !it.isLoading && it.pendingCount == 1 }
+        }
+
+        // Launch older slow count fetch (would return 99), then trigger newer unfiltered refresh (returns 1)
+        vm.refreshPendingCount()
+        assertTrue(oldCountStarted.await(5, TimeUnit.SECONDS))
+        vm.refresh()
+        withTimeout(5_000) {
+            vm.uiState.first { !it.isLoading && it.pendingCount == 1 }
+        }
+        oldCountRelease.countDown()
+        kotlinx.coroutines.delay(100)
+        // Older count=99 MUST NOT overwrite newer count=1
+        assertEquals(1, vm.uiState.value.pendingCount)
+        assertFalse(vm.uiState.value.pendingCountStale)
+    }
+
+    @Test
+    fun approvalsScreen_priceSuggestionShowsAllTiersAndRequiresReview() {
+        val priceDto = sampleDto(
+            id = "ps-1",
+            operationType = ApprovalOperationTypes.PRICE_SUGGESTION,
+        ).copy(
+            entityType = "ProductVariant",
+            entityId = "var-42",
+            metadataJson = """{"SellPrice":150.00,"WholesalePrice":130.00,"MinimumSellingPrice":120.00}""",
+        )
+        var openedId: String? = null
+
+        composeRule.setContent {
+            MuhaasibTheme {
+                ApprovalsScreen(
+                    state = ApprovalsUiState(
+                        session = sampleSession(isOwner = true),
+                        items = listOf(priceDto),
+                        pendingCount = 1,
+                    ),
+                    onSelectFilter = {},
+                    onSelectOperationType = {},
+                    onSetBranchScoped = {},
+                    onRefresh = {},
+                    onLoadMore = {},
+                    onOpenDetail = { openedId = it.id },
+                    onCloseDetail = {},
+                    onApprove = { _, _ -> error("Direct one-tap approve must not be offered for PriceSuggestion") },
+                    onReject = { _, _ -> },
+                    onDismissError = {},
+                    onDismissActionError = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Target: ProductVariant • var-42").assertIsDisplayed()
+        composeRule.onNodeWithText("Sell: ₹150.00").assertIsDisplayed()
+        composeRule.onNodeWithText("Wholesale: ₹130.00").assertIsDisplayed()
+        composeRule.onNodeWithText("MSP: ₹120.00").assertIsDisplayed()
+        assertEquals(0, composeRule.onAllNodesWithText("Approve").fetchSemanticsNodes().size)
+        composeRule.onNodeWithText("Review").performClick()
+        assertEquals("ps-1", openedId)
     }
 }

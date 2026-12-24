@@ -424,6 +424,15 @@
     <!-- Owner Approvals Inbox (#84) -->
     <string name="approvals_screen_title">स्वीकृति इनबॉक्स</string>
     <string name="approvals_pending_summary">%1$d लंबित अनुरोध</string>
+    <string name="approvals_pending_stale_summary">%1$d लंबित (ताज़ा करें — संख्या पुरानी हो सकती है)</string>
+    <string name="approvals_action_review">समीक्षा करें</string>
+    <string name="approvals_target_variant">लक्ष्य: %1$s</string>
+    <string name="approvals_tier_sell">बिक्री: %1$s</string>
+    <string name="approvals_tier_wholesale">थोक: %1$s</string>
+    <string name="approvals_tier_msp">MSP: %1$s</string>
+    <string name="approvals_tier_label_sell">प्रस्तावित बिक्री मूल्य</string>
+    <string name="approvals_tier_label_wholesale">प्रस्तावित थोक मूल्य</string>
+    <string name="approvals_tier_label_msp">प्रस्तावित न्यूनतम बिक्री मूल्य (MSP)</string>
     <string name="approvals_filter_pending">लंबित</string>
     <string name="approvals_filter_approved">स्वीकृत</string>
     <string name="approvals_filter_rejected">अस्वीकृत</string>

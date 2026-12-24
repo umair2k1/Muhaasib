@@ -51,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -67,11 +68,17 @@ import com.muhaasib.app.ui.components.Formatters
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import java.math.BigDecimal
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
-private val APPROVAL_TIMESTAMP_FORMAT = DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm")
+internal data class PriceSuggestionTerms(
+    val sellPrice: BigDecimal?,
+    val wholesalePrice: BigDecimal?,
+    val minimumSellingPrice: BigDecimal?,
+)
 
 @Composable
 fun ApprovalsScreen(
@@ -95,6 +102,12 @@ fun ApprovalsScreen(
     }
 
     var opMenuExpanded by remember { mutableStateOf(false) }
+    val activeLocale = LocalConfiguration.current.locales.let { locales ->
+        if (locales.isEmpty) Locale.getDefault() else locales.get(0)
+    }
+    val timestampFormatter = remember(activeLocale) {
+        DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm", activeLocale)
+    }
 
     Column(
         modifier = modifier
@@ -131,9 +144,17 @@ fun ApprovalsScreen(
                         }
                     }
                     Text(
-                        text = stringResource(R.string.approvals_pending_summary, state.pendingCount),
+                        text = if (state.pendingCountStale) {
+                            stringResource(R.string.approvals_pending_stale_summary, state.pendingCount)
+                        } else {
+                            stringResource(R.string.approvals_pending_summary, state.pendingCount)
+                        },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (state.pendingCountStale) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                     )
                 }
                 IconButton(
@@ -292,6 +313,7 @@ fun ApprovalsScreen(
                     val isBusy = item.id != null && item.id in state.decidingIds
                     ApprovalRequestCard(
                         item = item,
+                        timestampFormatter = timestampFormatter,
                         isBusy = isBusy,
                         onOpenDetail = { onOpenDetail(item) },
                         onApprove = { onApprove(item, null) },
@@ -332,6 +354,7 @@ fun ApprovalsScreen(
         val isBusy = detail.id != null && detail.id in state.decidingIds
         ApprovalDetailDialog(
             item = detail,
+            timestampFormatter = timestampFormatter,
             isLoadingDetail = state.isLoadingDetail,
             isBusy = isBusy,
             actionError = state.actionError,
@@ -385,12 +408,17 @@ private fun OwnerOnlyBlockedState(modifier: Modifier = Modifier) {
 @Composable
 private fun ApprovalRequestCard(
     item: ApprovalRequestDto,
+    timestampFormatter: DateTimeFormatter,
     isBusy: Boolean,
     onOpenDetail: () -> Unit,
     onApprove: () -> Unit,
     onReject: () -> Unit,
 ) {
     val isPending = item.decision == ApprovalDecisions.PENDING
+    val isPriceSuggestion = item.operationType == ApprovalOperationTypes.PRICE_SUGGESTION
+    val priceTerms = remember(item.operationType, item.metadataJson) {
+        if (isPriceSuggestion) parsePriceSuggestionTerms(item.metadataJson) else null
+    }
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -427,7 +455,56 @@ private fun ApprovalRequestCard(
                 DecisionBadge(decision = item.decision)
             }
 
-            if (item.requestedValue != null || item.baselineValue != null) {
+            if (isPriceSuggestion) {
+                val targetLabel = listOfNotNull(item.entityType, item.entityId?.takeIf { it.isNotBlank() })
+                    .joinToString(" • ")
+                if (targetLabel.isNotBlank()) {
+                    Text(
+                        text = stringResource(R.string.approvals_target_variant, targetLabel),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (priceTerms != null) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (priceTerms.sellPrice != null) {
+                            Text(
+                                text = stringResource(R.string.approvals_tier_sell, Formatters.currency(priceTerms.sellPrice)),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        if (priceTerms.wholesalePrice != null) {
+                            Text(
+                                text = stringResource(R.string.approvals_tier_wholesale, Formatters.currency(priceTerms.wholesalePrice)),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        if (priceTerms.minimumSellingPrice != null) {
+                            Text(
+                                text = stringResource(R.string.approvals_tier_msp, Formatters.currency(priceTerms.minimumSellingPrice)),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+                if (item.baselineValue != null) {
+                    Text(
+                        text = stringResource(
+                            R.string.approvals_baseline_value,
+                            Formatters.currency(item.baselineValue),
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else if (item.requestedValue != null || item.baselineValue != null) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -465,7 +542,7 @@ private fun ApprovalRequestCard(
                 )
             }
 
-            val requestedAtFormatted = formatApprovalTimestamp(item.requestedAt)
+            val requestedAtFormatted = formatApprovalTimestamp(item.requestedAt, timestampFormatter)
             if (requestedAtFormatted != null) {
                 Text(
                     text = requestedAtFormatted,
@@ -512,17 +589,27 @@ private fun ApprovalRequestCard(
                         Spacer(Modifier.width(4.dp))
                         Text(stringResource(R.string.approvals_action_reject))
                     }
-                    Button(
-                        onClick = onApprove,
-                        enabled = !isBusy,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.approvals_action_approve))
+                    if (isPriceSuggestion) {
+                        // Force explicit review of target variant & all tier prices before approving.
+                        Button(
+                            onClick = onOpenDetail,
+                            enabled = !isBusy,
+                        ) {
+                            Text(stringResource(R.string.approvals_action_review))
+                        }
+                    } else {
+                        Button(
+                            onClick = onApprove,
+                            enabled = !isBusy,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(R.string.approvals_action_approve))
+                        }
                     }
                 }
             }
@@ -533,6 +620,7 @@ private fun ApprovalRequestCard(
 @Composable
 private fun ApprovalDetailDialog(
     item: ApprovalRequestDto,
+    timestampFormatter: DateTimeFormatter,
     isLoadingDetail: Boolean,
     isBusy: Boolean,
     actionError: com.muhaasib.app.core.network.ApiError?,
@@ -607,7 +695,7 @@ private fun ApprovalDetailDialog(
                         value = branchLabel,
                     )
                 }
-                val requestedAtText = formatApprovalTimestamp(item.requestedAt)
+                val requestedAtText = formatApprovalTimestamp(item.requestedAt, timestampFormatter)
                 if (requestedAtText != null) {
                     DetailRow(
                         label = stringResource(R.string.approvals_label_requested_at),
@@ -641,6 +729,29 @@ private fun ApprovalDetailDialog(
                     )
                 }
 
+                if (item.operationType == ApprovalOperationTypes.PRICE_SUGGESTION) {
+                    val terms = remember(item.metadataJson) { parsePriceSuggestionTerms(item.metadataJson) }
+                    if (terms != null) {
+                        if (terms.sellPrice != null) {
+                            DetailRow(
+                                label = stringResource(R.string.approvals_tier_label_sell),
+                                value = Formatters.currency(terms.sellPrice),
+                            )
+                        }
+                        if (terms.wholesalePrice != null) {
+                            DetailRow(
+                                label = stringResource(R.string.approvals_tier_label_wholesale),
+                                value = Formatters.currency(terms.wholesalePrice),
+                            )
+                        }
+                        if (terms.minimumSellingPrice != null) {
+                            DetailRow(
+                                label = stringResource(R.string.approvals_tier_label_msp),
+                                value = Formatters.currency(terms.minimumSellingPrice),
+                            )
+                        }
+                    }
+                }
                 val metadataEntries = remember(item.metadataJson) { parseMetadataEntries(item.metadataJson) }
                 if (metadataEntries.isNotEmpty()) {
                     HorizontalDivider()
@@ -697,7 +808,7 @@ private fun ApprovalDetailDialog(
                                 ?: item.approverUserId.orEmpty(),
                         )
                     }
-                    val decidedAtText = formatApprovalTimestamp(item.decidedAt)
+                    val decidedAtText = formatApprovalTimestamp(item.decidedAt, timestampFormatter)
                     if (decidedAtText != null) {
                         DetailRow(
                             label = stringResource(R.string.approvals_label_decided_at),
@@ -849,9 +960,34 @@ private fun formatBranchLabel(item: ApprovalRequestDto): String? {
     }
 }
 
-private fun formatApprovalTimestamp(value: OffsetDateTime?): String? {
+internal fun formatApprovalTimestamp(
+    value: OffsetDateTime?,
+    formatter: DateTimeFormatter,
+): String? {
     if (value == null) return null
-    return value.atZoneSameInstant(ZoneId.systemDefault()).format(APPROVAL_TIMESTAMP_FORMAT)
+    return value.atZoneSameInstant(ZoneId.systemDefault()).format(formatter)
+}
+
+internal fun parsePriceSuggestionTerms(metadataJson: String?): PriceSuggestionTerms? {
+    if (metadataJson.isNullOrBlank()) return null
+    val obj = runCatching {
+        MuhaasibJson.instance.parseToJsonElement(metadataJson) as? JsonObject
+    }.getOrNull() ?: return null
+    val ci = obj.entries.associate { (k, v) -> k.lowercase(Locale.ROOT) to v }
+    fun readDecimal(key: String): BigDecimal? {
+        val primitive = ci[key] as? JsonPrimitive ?: return null
+        if (primitive.content == "null") return null
+        return primitive.content.toBigDecimalOrNull()
+    }
+    val sell = readDecimal("sellprice")
+    val wholesale = readDecimal("wholesaleprice")
+    val msp = readDecimal("minimumsellingprice")
+    if (sell == null && wholesale == null && msp == null) return null
+    return PriceSuggestionTerms(
+        sellPrice = sell,
+        wholesalePrice = wholesale,
+        minimumSellingPrice = msp,
+    )
 }
 
 internal fun parseMetadataEntries(metadataJson: String?): List<Pair<String, String>> {

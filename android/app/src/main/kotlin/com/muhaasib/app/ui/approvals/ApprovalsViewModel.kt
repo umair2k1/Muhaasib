@@ -37,6 +37,12 @@ enum class ApprovalEvent {
     REJECTED,
 }
 
+private data class ApprovalListQuery(
+    val decision: String?,
+    val operationType: String?,
+    val branchId: String?,
+)
+
 data class ApprovalsUiState(
     val session: StoredSession? = null,
     val activeBranch: BranchEntity? = null,
@@ -46,6 +52,7 @@ data class ApprovalsUiState(
     val items: List<ApprovalRequestDto> = emptyList(),
     val totalCount: Int = 0,
     val pendingCount: Int = 0,
+    val pendingCountStale: Boolean = false,
     val page: Int = 1,
     val pageSize: Int = ApprovalsRepository.DEFAULT_PAGE_SIZE,
     val selectedDetail: ApprovalRequestDto? = null,
@@ -71,9 +78,11 @@ class ApprovalsViewModel @Inject constructor(
         val selectedFilter: ApprovalFilterTab = ApprovalFilterTab.PENDING,
         val selectedOperationType: String? = null,
         val branchScoped: Boolean = false,
+        val loadedQuery: ApprovalListQuery? = null,
         val items: List<ApprovalRequestDto> = emptyList(),
         val totalCount: Int = 0,
         val pendingCount: Int = 0,
+        val pendingCountStale: Boolean = false,
         val page: Int = 1,
         val selectedDetail: ApprovalRequestDto? = null,
         val isLoading: Boolean = false,
@@ -91,11 +100,19 @@ class ApprovalsViewModel @Inject constructor(
     @Volatile
     private var listRequestSeq: Long = 0L
 
+    // Single monotonic sequence shared by both unfiltered Pending list refreshes and
+    // standalone badge count fetches so an older response can never overwrite a newer count.
     @Volatile
-    private var badgeRequestSeq: Long = 0L
+    private var pendingCountRequestSeq: Long = 0L
+
+    @Volatile
+    private var lastAppliedPendingCountSeq: Long = 0L
 
     @Volatile
     private var detailRequestSeq: Long = 0L
+
+    private var lastIdentityKey: Triple<Pair<String?, String?>, Boolean, Long>? = null
+    private var lastEffectiveBranchId: String? = null
 
     val uiState: StateFlow<ApprovalsUiState> = combine(
         authRepository.session,
@@ -112,6 +129,7 @@ class ApprovalsViewModel @Inject constructor(
             items = l.items,
             totalCount = l.totalCount,
             pendingCount = l.pendingCount,
+            pendingCountStale = l.pendingCountStale,
             page = l.page,
             selectedDetail = l.selectedDetail,
             isLoading = l.isLoading,
@@ -129,21 +147,38 @@ class ApprovalsViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            // Observe sessionGeneration alongside session so refresh() never captures the old
-            // generation when saveNewSession publishes _sessionFlow before incrementing generation.
+            // Observe sessionGeneration and branches alongside session so:
+            // 1) refresh() never captures a stale generation during saveNewSession
+            // 2) branch changes while branchScoped is true invalidate and reload page 1
             combine(
                 authRepository.session,
                 authRepository.sessionGeneration,
-            ) { session, generation ->
-                Triple(session?.userId to session?.tenantId, session?.isOwner == true, generation)
+                authRepository.observeBranches(),
+            ) { session, generation, branches ->
+                val identityKey = Triple(session?.userId to session?.tenantId, session?.isOwner == true, generation)
+                val effectiveBranchId = AuthRepository.resolveDisplayedActiveBranch(session, branches)?.id
+                    ?: session?.activeBranchId
+                identityKey to effectiveBranchId
             }
                 .distinctUntilChanged()
-                .collect { (_, isOwner, _) ->
-                    listRequestSeq += 1
-                    badgeRequestSeq += 1
-                    detailRequestSeq += 1
-                    local.value = LocalApprovalsState()
-                    if (isOwner) {
+                .collect { (identityKey, effectiveBranchId) ->
+                    val (_, isOwner, _) = identityKey
+                    val identityChanged = identityKey != lastIdentityKey
+                    val branchChanged = effectiveBranchId != lastEffectiveBranchId
+                    lastIdentityKey = identityKey
+                    lastEffectiveBranchId = effectiveBranchId
+
+                    if (identityChanged) {
+                        listRequestSeq += 1
+                        pendingCountRequestSeq += 1
+                        lastAppliedPendingCountSeq = 0L
+                        detailRequestSeq += 1
+                        local.value = LocalApprovalsState()
+                        if (isOwner) {
+                            refresh()
+                        }
+                    } else if (branchChanged && isOwner && local.value.branchScoped) {
+                        resetPaginationForQueryChange()
                         refresh()
                     }
                 }
@@ -153,6 +188,7 @@ class ApprovalsViewModel @Inject constructor(
     fun selectFilter(filter: ApprovalFilterTab) {
         if (local.value.selectedFilter == filter) return
         local.update { it.copy(selectedFilter = filter, error = null) }
+        resetPaginationForQueryChange()
         refresh()
     }
 
@@ -160,28 +196,79 @@ class ApprovalsViewModel @Inject constructor(
         val normalized = operationType?.trim()?.takeIf { it.isNotEmpty() }
         if (local.value.selectedOperationType == normalized) return
         local.update { it.copy(selectedOperationType = normalized, error = null) }
+        resetPaginationForQueryChange()
         refresh()
     }
 
     fun setBranchScoped(scoped: Boolean) {
         if (local.value.branchScoped == scoped) return
         local.update { it.copy(branchScoped = scoped, error = null) }
+        resetPaginationForQueryChange()
         refresh()
+    }
+
+    private fun resetPaginationForQueryChange() {
+        listRequestSeq += 1
+        local.update {
+            it.copy(
+                loadedQuery = null,
+                items = emptyList(),
+                totalCount = 0,
+                page = 1,
+                isLoadingMore = false,
+            )
+        }
+    }
+
+    private fun buildCurrentQuery(session: StoredSession): ApprovalListQuery {
+        val state = local.value
+        val branchId = if (state.branchScoped) {
+            uiState.value.activeBranch?.id ?: session.activeBranchId
+        } else {
+            null
+        }
+        return ApprovalListQuery(
+            decision = state.selectedFilter.decisionParam,
+            operationType = state.selectedOperationType,
+            branchId = branchId,
+        )
     }
 
     fun refresh() {
         val (gen, session) = currentOwnerSession() ?: return
-        val filter = local.value.selectedFilter
-        val opType = local.value.selectedOperationType
-        val branchId = if (local.value.branchScoped) uiState.value.activeBranch?.id ?: session.activeBranchId else null
+        val query = buildCurrentQuery(session)
         val seq = ++listRequestSeq
+        val isUnfilteredPending = query.decision == ApprovalDecisions.PENDING &&
+            query.operationType == null &&
+            query.branchId == null
+        val listCountSeq = if (isUnfilteredPending) ++pendingCountRequestSeq else null
 
-        local.update { it.copy(isLoading = true, isLoadingMore = false, error = null) }
+        // Preserve existing rows only when retrying the same query.
+        local.update { current ->
+            val sameQuery = current.loadedQuery == query
+            current.copy(
+                items = if (sameQuery) current.items else emptyList(),
+                totalCount = if (sameQuery) current.totalCount else 0,
+                page = if (sameQuery) current.page else 1,
+                isLoading = true,
+                isLoadingMore = false,
+                error = null,
+            )
+        }
+
+        // Refresh owner-wide pending badge independently when viewing a filtered list so a failed
+        // filtered query never suppresses badge updates.
+        if (!isUnfilteredPending) {
+            viewModelScope.launch {
+                refreshPendingCountInternal(gen)
+            }
+        }
+
         viewModelScope.launch {
             val result = approvalsRepository.listRequests(
-                decision = filter.decisionParam,
-                operationType = opType,
-                branchId = branchId,
+                decision = query.decision,
+                operationType = query.operationType,
+                branchId = query.branchId,
                 page = 1,
                 pageSize = ApprovalsRepository.DEFAULT_PAGE_SIZE,
                 expectedGeneration = gen,
@@ -192,23 +279,33 @@ class ApprovalsViewModel @Inject constructor(
                     val page = result.value
                     val loaded = page.items.orEmpty()
                     val total = page.totalCount ?: loaded.size
-                    val isUnfilteredPending = filter == ApprovalFilterTab.PENDING && opType == null && branchId == null
+                    val shouldUpdatePending = isUnfilteredPending &&
+                        listCountSeq != null &&
+                        listCountSeq >= lastAppliedPendingCountSeq
+                    if (shouldUpdatePending) {
+                        lastAppliedPendingCountSeq = listCountSeq
+                    }
                     local.update {
                         it.copy(
+                            loadedQuery = query,
                             items = loaded,
                             totalCount = total,
-                            pendingCount = if (isUnfilteredPending) total else it.pendingCount,
+                            pendingCount = if (shouldUpdatePending) total else it.pendingCount,
+                            pendingCountStale = if (shouldUpdatePending) false else it.pendingCountStale,
                             page = 1,
                             isLoading = false,
                             error = null,
                         )
                     }
-                    if (!isUnfilteredPending) {
-                        refreshPendingCountInternal(gen)
-                    }
                 }
                 is AppResult.Failure -> {
-                    local.update { it.copy(isLoading = false, error = result.error) }
+                    local.update {
+                        it.copy(
+                            isLoading = false,
+                            pendingCountStale = if (isUnfilteredPending) true else it.pendingCountStale,
+                            error = result.error,
+                        )
+                    }
                 }
             }
         }
@@ -217,19 +314,18 @@ class ApprovalsViewModel @Inject constructor(
     fun loadMore() {
         val (gen, session) = currentOwnerSession() ?: return
         val state = local.value
-        if (state.isLoading || state.isLoadingMore || state.items.size >= state.totalCount) return
+        val query = buildCurrentQuery(session)
+        // Refuse to paginate unless page 1 of the active query has succeeded.
+        if (state.loadedQuery != query || state.isLoading || state.isLoadingMore || state.items.size >= state.totalCount) return
         val nextPage = state.page + 1
-        val filter = state.selectedFilter
-        val opType = state.selectedOperationType
-        val branchId = if (state.branchScoped) uiState.value.activeBranch?.id ?: session.activeBranchId else null
         val seq = listRequestSeq
 
         local.update { it.copy(isLoadingMore = true, error = null) }
         viewModelScope.launch {
             val result = approvalsRepository.listRequests(
-                decision = filter.decisionParam,
-                operationType = opType,
-                branchId = branchId,
+                decision = query.decision,
+                operationType = query.operationType,
+                branchId = query.branchId,
                 page = nextPage,
                 pageSize = ApprovalsRepository.DEFAULT_PAGE_SIZE,
                 expectedGeneration = gen,
@@ -240,6 +336,7 @@ class ApprovalsViewModel @Inject constructor(
                     val page = result.value
                     val newItems = page.items.orEmpty()
                     local.update { current ->
+                        if (current.loadedQuery != query) return@update current
                         val existingIds = current.items.mapNotNull { it.id }.toSet()
                         val merged = current.items + newItems.filter { it.id == null || it.id !in existingIds }
                         current.copy(
@@ -266,11 +363,33 @@ class ApprovalsViewModel @Inject constructor(
     }
 
     private suspend fun refreshPendingCountInternal(expectedGeneration: Long) {
-        val seq = ++badgeRequestSeq
+        val seq = ++pendingCountRequestSeq
         val result = approvalsRepository.getPendingCount(expectedGeneration = expectedGeneration)
-        if (!isCurrentGeneration(expectedGeneration) || seq != badgeRequestSeq) return
-        if (result is AppResult.Success) {
-            local.update { it.copy(pendingCount = result.value) }
+        if (!isCurrentGeneration(expectedGeneration) || seq < lastAppliedPendingCountSeq) return
+        when (result) {
+            is AppResult.Success -> {
+                lastAppliedPendingCountSeq = seq
+                local.update { it.copy(pendingCount = result.value, pendingCountStale = false) }
+            }
+            is AppResult.Failure -> {
+                if (seq == pendingCountRequestSeq) {
+                    local.update { it.copy(pendingCountStale = true) }
+                }
+            }
+        }
+    }
+
+    private fun reloadDetailPreservingError(id: String, expectedGeneration: Long) {
+        val seq = ++detailRequestSeq
+        local.update { it.copy(isLoadingDetail = true) }
+        viewModelScope.launch {
+            val result = approvalsRepository.getRequestById(id, expectedGeneration = expectedGeneration)
+            if (!isCurrentGeneration(expectedGeneration) || seq != detailRequestSeq) return@launch
+            if (local.value.selectedDetail?.id != id) return@launch
+            when (result) {
+                is AppResult.Success -> local.update { it.copy(selectedDetail = result.value, isLoadingDetail = false) }
+                is AppResult.Failure -> local.update { it.copy(isLoadingDetail = false) }
+            }
         }
     }
 
@@ -350,6 +469,9 @@ class ApprovalsViewModel @Inject constructor(
                 is AppResult.Failure -> {
                     local.update { it.copy(decidingIds = it.decidingIds - id, actionError = result.error) }
                     if (result.error.isStaleApprovalConflict()) {
+                        if (local.value.selectedDetail?.id == id) {
+                            reloadDetailPreservingError(id, gen)
+                        }
                         refresh()
                     }
                 }

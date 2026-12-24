@@ -424,6 +424,15 @@
     <!-- Owner Approvals Inbox (#84) -->
     <string name="approvals_screen_title">Approvals Inbox</string>
     <string name="approvals_pending_summary">%1$d pending request(s)</string>
+    <string name="approvals_pending_stale_summary">%1$d pending (purana ho sakta hai — refresh karein)</string>
+    <string name="approvals_action_review">Review karein</string>
+    <string name="approvals_target_variant">Target: %1$s</string>
+    <string name="approvals_tier_sell">Sell: %1$s</string>
+    <string name="approvals_tier_wholesale">Wholesale: %1$s</string>
+    <string name="approvals_tier_msp">MSP: %1$s</string>
+    <string name="approvals_tier_label_sell">Proposed Sell Price</string>
+    <string name="approvals_tier_label_wholesale">Proposed Wholesale Price</string>
+    <string name="approvals_tier_label_msp">Proposed Minimum Selling Price (MSP)</string>
     <string name="approvals_filter_pending">Pending</string>
     <string name="approvals_filter_approved">Approved</string>
     <string name="approvals_filter_rejected">Rejected</string>

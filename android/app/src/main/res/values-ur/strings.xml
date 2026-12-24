@@ -424,6 +424,15 @@
     <!-- Owner Approvals Inbox (#84) -->
     <string name="approvals_screen_title">منظوری ان باکس</string>
     <string name="approvals_pending_summary">%1$d زیر التوا درخواستیں</string>
+    <string name="approvals_pending_stale_summary">%1$d زیر التوا (ممکن ہے پرانی ہو — تازہ کریں)</string>
+    <string name="approvals_action_review">جائزہ لیں</string>
+    <string name="approvals_target_variant">ہدف: %1$s</string>
+    <string name="approvals_tier_sell">فروخت: %1$s</string>
+    <string name="approvals_tier_wholesale">تھوک: %1$s</string>
+    <string name="approvals_tier_msp">MSP: %1$s</string>
+    <string name="approvals_tier_label_sell">تجویز کردہ فروخت قیمت</string>
+    <string name="approvals_tier_label_wholesale">تجویز کردہ تھوک قیمت</string>
+    <string name="approvals_tier_label_msp">تجویز کردہ کم از کم فروخت قیمت (MSP)</string>
     <string name="approvals_filter_pending">زیر التوا</string>
     <string name="approvals_filter_approved">منظور شدہ</string>
     <string name="approvals_filter_rejected">مسترد</string>
