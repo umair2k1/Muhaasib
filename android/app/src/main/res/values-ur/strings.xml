@@ -794,6 +794,7 @@
     <string name="categories_attr_name">خصوصیت کا نام *</string>
     <string name="categories_attr_key">کلید (اختیاری)</string>
     <string name="categories_attr_unit">اکائی (اختیاری)</string>
-    <string name="categories_attr_allowed_values">مجاز اقدار (کوما سے جدا) *</string>
+    <string name="categories_attr_allowed_values">مجاز قدر شامل کریں *</string>
+    <string name="categories_add_option">شامل کریں</string>
     <string name="categories_attr_required">لازمی</string>
 </resources>

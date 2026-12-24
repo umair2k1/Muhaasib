@@ -289,7 +289,7 @@ class CategoriesRepositoryAndViewModelTests {
             description = "",
             isActive = true,
             attributes = listOf(
-                CategoryAttributeDraft(name = "Burners", dataType = CategoryAttributeDataTypes.ENUM, allowedValuesText = "  "),
+                CategoryAttributeDraft(name = "Burners", dataType = CategoryAttributeDataTypes.ENUM, allowedValues = emptyList()),
             ),
         )
         assertEquals("validation_error", vm.uiState.value.actionError?.code)
@@ -307,7 +307,7 @@ class CategoriesRepositoryAndViewModelTests {
         )
         assertEquals("validation_error", vm.uiState.value.actionError?.code)
 
-        // Valid category create succeeds
+        // Valid category create succeeds and preserves comma-containing enum option as a single token
         vm.saveCategory(
             editingId = null,
             name = "Cooktop",
@@ -318,12 +318,12 @@ class CategoriesRepositoryAndViewModelTests {
                     name = "Fuel Type",
                     dataType = CategoryAttributeDataTypes.ENUM,
                     isRequired = true,
-                    allowedValuesText = "Gas, Induction",
+                    allowedValues = listOf("Red, White", "Induction"),
                 ),
             ),
         )
         withTimeout(5_000) { vm.uiState.first { it.categoryManagement.actionSuccessSeq == 1L } }
-        assertTrue(recordedBodies.first().contains("Induction"))
+        assertTrue(recordedBodies.first().contains("\"Red, White\""))
 
         // Product save passes categoryId and attributeValues
         vm.saveProduct(

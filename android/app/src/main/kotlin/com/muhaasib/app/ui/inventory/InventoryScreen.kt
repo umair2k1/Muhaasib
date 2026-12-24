@@ -543,6 +543,8 @@ fun InventoryScreen(
             editingProduct = editingProduct,
             editingProductDetail = state.categoryManagement.editingProductDetail,
             isLoadingDetail = state.categoryManagement.isEditingProductLoading,
+            detailError = state.categoryManagement.editingProductDetailError,
+            onRetryLoadDetail = { onOpenProductEditor(editingProduct) },
             availableCategories = state.categoryManagement.activeCategories,
             activeBranchName = state.activeBranch?.name,
             isSubmitting = state.isSubmitting,
@@ -765,6 +767,8 @@ private fun ProductEditorDialog(
     editingProduct: ProductCacheEntity?,
     editingProductDetail: ProductDto?,
     isLoadingDetail: Boolean,
+    detailError: ApiError?,
+    onRetryLoadDetail: () -> Unit,
     availableCategories: List<CategoryDto>,
     activeBranchName: String?,
     isSubmitting: Boolean,
@@ -801,7 +805,9 @@ private fun ProductEditorDialog(
     LaunchedEffect(editingProductDetail) {
         if (!detailApplied && editingProductDetail != null && editingProductDetail.id == editingProduct?.id) {
             detailApplied = true
-            editingProductDetail.categoryId?.let { selectedCategoryId = it }
+            editingProductDetail.categoryId
+                ?.takeIf { id -> availableCategories.any { it.id == id } }
+                ?.let { selectedCategoryId = it }
             editingProductDetail.attributeValues?.forEach { (k, v) ->
                 attributeValues[k] = v
             }
@@ -840,6 +846,14 @@ private fun ProductEditorDialog(
                 }
                 if (isLoadingDetail) {
                     CircularProgressIndicator()
+                }
+                if (detailError != null) {
+                    ApiErrorBanner(
+                        error = detailError,
+                        actionLabel = stringResource(R.string.action_retry),
+                        onAction = onRetryLoadDetail,
+                        screenContext = "Product Details",
+                    )
                 }
                 OutlinedTextField(
                     value = name,
@@ -1026,15 +1040,15 @@ private fun ProductEditorDialog(
                         sellPrice,
                         branchOverride,
                         description.ifBlank { null },
-                        selectedCategoryId,
-                        if (selectedCategoryDto != null) {
+                        if (editingProduct == null || detailApplied) selectedCategoryId else null,
+                        if (selectedCategoryDto != null && (editingProduct == null || detailApplied)) {
                             selectedCategoryDto.attributes.orEmpty()
                                 .mapNotNull { it.key }
                                 .associateWith { key -> attributeValues[key].orEmpty() }
                         } else null,
                     )
                 },
-                enabled = !isSubmitting,
+                enabled = !isSubmitting && !isLoadingDetail,
             ) {
                 Text(stringResource(if (isSubmitting) R.string.action_saving else R.string.action_save))
             }

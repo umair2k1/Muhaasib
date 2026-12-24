@@ -59,6 +59,7 @@ data class WarrantiesUiState(
     val activeBranchName: String? = null,
     val branchScoped: Boolean = true,
     val searchQuery: String = "",
+    val appliedSearchQuery: String = "",
     val selectedSerialStatus: String? = null,
     val selectedWarrantyStatus: String? = null,
     val items: List<WarrantyRegistrationDto> = emptyList(),
@@ -74,9 +75,9 @@ data class WarrantiesUiState(
     val isDetailLoading: Boolean = false,
     val detailError: ApiError? = null,
     val attachSerialDraft: AttachSerialDraft? = null,
-    val pendingAttachDraft: AttachSerialDraft? = null,
+    val pendingAttachDrafts: Map<String, AttachSerialDraft> = emptyMap(),
     val activateWarrantyDraft: ActivateWarrantyDraft? = null,
-    val pendingActivateDraft: ActivateWarrantyDraft? = null,
+    val pendingActivateDrafts: Map<String, ActivateWarrantyDraft> = emptyMap(),
     val actionError: ApiError? = null,
 ) {
     val hasMore: Boolean get() = items.size < totalCount
@@ -114,19 +115,35 @@ class WarrantiesViewModel @Inject constructor(
                 val canManage = session != null && (session.isOwner || BackendPermissions.INVENTORY_MANAGE in session.permissions)
                 val canViewAll = session != null && (session.isOwner || session.allBranches)
                 val previousBranchId = _uiState.value.activeBranchId
+                val branchChanged = initialLoadTriggered && previousBranchId != activeBranch?.id
                 val effectiveBranchScoped = if (canViewAll) _uiState.value.branchScoped else true
 
                 _uiState.update {
-                    it.copy(
+                    val base = it.copy(
                         canManageInventory = canManage,
                         canViewAllBranches = canViewAll,
                         activeBranchId = activeBranch?.id,
                         activeBranchName = activeBranch?.name,
                         branchScoped = effectiveBranchScoped,
                     )
+                    if (branchChanged) {
+                        detailRequestSeq++
+                        base.copy(
+                            items = emptyList(),
+                            totalCount = 0,
+                            missingSerialsTotalCount = null,
+                            page = 1,
+                            listError = null,
+                            selectedWarranty = null,
+                            isDetailLoading = false,
+                            detailError = null,
+                        )
+                    } else {
+                        base
+                    }
                 }
 
-                if (session != null && (!initialLoadTriggered || previousBranchId != activeBranch?.id)) {
+                if (session != null && (!initialLoadTriggered || branchChanged)) {
                     initialLoadTriggered = true
                     loadPage(page = 1, append = false)
                 }
@@ -151,7 +168,16 @@ class WarrantiesViewModel @Inject constructor(
     fun setBranchScoped(scoped: Boolean) {
         if (!_uiState.value.canViewAllBranches && !scoped) return
         if (_uiState.value.branchScoped == scoped) return
-        _uiState.update { it.copy(branchScoped = scoped) }
+        _uiState.update {
+            it.copy(
+                branchScoped = scoped,
+                items = emptyList(),
+                totalCount = 0,
+                missingSerialsTotalCount = null,
+                page = 1,
+                listError = null,
+            )
+        }
         loadPage(page = 1, append = false)
     }
 
@@ -160,6 +186,7 @@ class WarrantiesViewModel @Inject constructor(
     }
 
     fun applySearch() {
+        _uiState.update { it.copy(appliedSearchQuery = it.searchQuery) }
         loadPage(page = 1, append = false)
     }
 
@@ -203,7 +230,7 @@ class WarrantiesViewModel @Inject constructor(
             val res = when (state.activeTab) {
                 WarrantiesTab.MISSING_SERIALS -> warrantiesRepository.listMissingSerials(
                     branchId = effectiveBranchId,
-                    search = state.searchQuery,
+                    search = state.appliedSearchQuery,
                     page = page,
                     pageSize = state.pageSize,
                     expectedGeneration = capturedGen,
@@ -212,7 +239,7 @@ class WarrantiesViewModel @Inject constructor(
                     serialStatus = state.selectedSerialStatus,
                     warrantyStatus = state.selectedWarrantyStatus,
                     branchId = effectiveBranchId,
-                    search = state.searchQuery,
+                    search = state.appliedSearchQuery,
                     page = page,
                     pageSize = state.pageSize,
                     expectedGeneration = capturedGen,
@@ -244,7 +271,7 @@ class WarrantiesViewModel @Inject constructor(
                         }
                         val nextMissingCount = if (
                             current.activeTab == WarrantiesTab.MISSING_SERIALS &&
-                            current.searchQuery.isBlank()
+                            current.appliedSearchQuery.isBlank()
                         ) {
                             total
                         } else {
@@ -331,7 +358,7 @@ class WarrantiesViewModel @Inject constructor(
             }
             return
         }
-        val pending = _uiState.value.pendingAttachDraft?.takeIf { it.registrationId == id }
+        val pending = _uiState.value.pendingAttachDrafts[id]
         val draft = pending ?: AttachSerialDraft(
             registrationId = id,
             branchId = registration.branchId ?: _uiState.value.activeBranchId,
@@ -378,7 +405,7 @@ class WarrantiesViewModel @Inject constructor(
                     isLockedForRetry = false,
                     lastError = null,
                 ),
-                pendingAttachDraft = null,
+                pendingAttachDrafts = state.pendingAttachDrafts - current.registrationId,
                 actionError = null,
             )
         }
@@ -432,7 +459,7 @@ class WarrantiesViewModel @Inject constructor(
                 isSubmitting = true,
                 actionError = null,
                 attachSerialDraft = frozen,
-                pendingAttachDraft = frozen,
+                pendingAttachDrafts = it.pendingAttachDrafts + (frozen.registrationId to frozen),
             )
         }
 
@@ -452,11 +479,13 @@ class WarrantiesViewModel @Inject constructor(
             when (res) {
                 is AppResult.Success -> {
                     val updated = res.value
+                    detailRequestSeq++
                     _uiState.update { current ->
                         current.copy(
                             isSubmitting = false,
+                            isDetailLoading = false,
                             attachSerialDraft = null,
-                            pendingAttachDraft = null,
+                            pendingAttachDrafts = current.pendingAttachDrafts - frozen.registrationId,
                             actionError = null,
                             selectedWarranty = if (current.selectedWarranty?.id == updated.id) updated else current.selectedWarranty,
                             items = current.items.map { if (it.id == updated.id) updated else it },
@@ -482,7 +511,11 @@ class WarrantiesViewModel @Inject constructor(
                         it.copy(
                             isSubmitting = false,
                             attachSerialDraft = nextDraft,
-                            pendingAttachDraft = if (ambiguous) nextDraft else null,
+                            pendingAttachDrafts = if (ambiguous) {
+                                it.pendingAttachDrafts + (frozen.registrationId to nextDraft)
+                            } else {
+                                it.pendingAttachDrafts - frozen.registrationId
+                            },
                             actionError = res.error,
                         )
                     }
@@ -504,7 +537,7 @@ class WarrantiesViewModel @Inject constructor(
             }
             return
         }
-        val pending = _uiState.value.pendingActivateDraft?.takeIf { it.registrationId == id }
+        val pending = _uiState.value.pendingActivateDrafts[id]
         val draft = pending ?: ActivateWarrantyDraft(
             registrationId = id,
             branchId = registration.branchId ?: _uiState.value.activeBranchId,
@@ -547,7 +580,7 @@ class WarrantiesViewModel @Inject constructor(
                     isLockedForRetry = false,
                     lastError = null,
                 ),
-                pendingActivateDraft = null,
+                pendingActivateDrafts = state.pendingActivateDrafts - current.registrationId,
                 actionError = null,
             )
         }
@@ -626,7 +659,7 @@ class WarrantiesViewModel @Inject constructor(
                 isSubmitting = true,
                 actionError = null,
                 activateWarrantyDraft = frozen,
-                pendingActivateDraft = frozen,
+                pendingActivateDrafts = it.pendingActivateDrafts + (frozen.registrationId to frozen),
             )
         }
 
@@ -645,11 +678,13 @@ class WarrantiesViewModel @Inject constructor(
             when (res) {
                 is AppResult.Success -> {
                     val updated = res.value
+                    detailRequestSeq++
                     _uiState.update { current ->
                         current.copy(
                             isSubmitting = false,
+                            isDetailLoading = false,
                             activateWarrantyDraft = null,
-                            pendingActivateDraft = null,
+                            pendingActivateDrafts = current.pendingActivateDrafts - frozen.registrationId,
                             actionError = null,
                             selectedWarranty = if (current.selectedWarranty?.id == updated.id) updated else current.selectedWarranty,
                             items = current.items.map { if (it.id == updated.id) updated else it },
@@ -669,7 +704,11 @@ class WarrantiesViewModel @Inject constructor(
                         it.copy(
                             isSubmitting = false,
                             activateWarrantyDraft = nextDraft,
-                            pendingActivateDraft = if (ambiguous) nextDraft else null,
+                            pendingActivateDrafts = if (ambiguous) {
+                                it.pendingActivateDrafts + (frozen.registrationId to nextDraft)
+                            } else {
+                                it.pendingActivateDrafts - frozen.registrationId
+                            },
                             actionError = res.error,
                         )
                     }

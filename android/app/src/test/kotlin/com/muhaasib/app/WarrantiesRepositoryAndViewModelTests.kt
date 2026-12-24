@@ -104,7 +104,7 @@ class WarrantiesRepositoryAndViewModelTests {
           "invoiceNumber": "INV-1001",
           "saleDate": "2026-12-20T10:15:00Z",
           "saleItemId": "si-1",
-          "unitIndex": 0,
+          "unitIndex": 1,
           "productId": "prod-1",
           "productName": "Prestige Mixer Grinder",
           "customerId": "cust-1",
@@ -312,13 +312,71 @@ class WarrantiesRepositoryAndViewModelTests {
             // Retry sends identical idempotency key
             vm.submitAttachSerial()
             val done = withTimeout(5_000) { vm.uiState.first { !it.isSubmitting && it.attachSerialDraft == null } }
-            assertNull(done.pendingAttachDraft)
+            assertNull(done.pendingAttachDrafts["w-1"])
             assertEquals(2, keys.size)
             assertEquals(keys[0], keys[1])
             assertEquals(WarrantyEvent.SERIAL_ATTACHED_AND_ACTIVATED, withTimeout(5_000) { eventDeferred.await() })
         } finally {
             eventDeferred.cancel()
         }
+    }
+
+    @Test
+    fun viewModel_preservesPendingRetriesPerRegistrationAndSeparatesAppliedSearch() = runBlocking {
+        val searchParams = CopyOnWriteArrayList<String?>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.method == "GET" && request.path!!.startsWith("/api/warranties/missing-serials") -> {
+                    val uri = request.requestUrl!!
+                    searchParams += uri.queryParameter("search")
+                    val page = uri.queryParameter("page")?.toIntOrNull() ?: 1
+                    val id = if (page == 1) "w-1" else "w-2"
+                    MockResponse().setResponseCode(200).setBody(
+                        """{"items":[${sampleWarrantyJson(id = id)}],"totalCount":2,"page":$page,"pageSize":50}""",
+                    )
+                }
+                request.method == "POST" && request.path == "/api/warranties/w-1/attach-serial" ->
+                    MockResponse().setResponseCode(503).setBody("""{"code":"unavailable","message":"Outage"}""")
+                request.method == "POST" && request.path == "/api/warranties/w-2/attach-serial" ->
+                    MockResponse().setResponseCode(200).setBody(
+                        sampleWarrantyJson(
+                            id = "w-2",
+                            serialNumber = "SN-2",
+                            serialStatus = SerialRegistrationStatuses.REGISTERED,
+                            warrantyStatus = WarrantyStatuses.ACTIVE,
+                        ),
+                    )
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val vm = track(WarrantiesViewModel(authRepo, warrantiesRepo))
+        withTimeout(5_000) { vm.uiState.first { it.items.isNotEmpty() && !it.isLoading } }
+
+        // Typing without pressing Search does NOT affect loadMore query
+        vm.updateSearchQuery("Mixer")
+        vm.loadMore()
+        withTimeout(5_000) { vm.uiState.first { it.items.size == 2 && !it.isLoadingMore } }
+        assertNull(searchParams.last())
+
+        // Ambiguous failure on w-1 stays preserved when w-2 succeeds
+        val w1 = vm.uiState.value.items.first { it.id == "w-1" }
+        val w2 = vm.uiState.value.items.first { it.id == "w-2" }
+        vm.openAttachSerialDialog(w1)
+        vm.updateAttachSerialDraft(serialNumber = "SN-1", activateWarranty = true)
+        vm.submitAttachSerial()
+        withTimeout(5_000) { vm.uiState.first { !it.isSubmitting && it.pendingAttachDrafts.containsKey("w-1") } }
+        vm.dismissAttachSerialDialog()
+
+        vm.openAttachSerialDialog(w2)
+        vm.updateAttachSerialDraft(serialNumber = "SN-2", activateWarranty = true)
+        vm.submitAttachSerial()
+        withTimeout(5_000) { vm.uiState.first { !it.isSubmitting && it.attachSerialDraft == null } }
+        assertTrue(vm.uiState.value.pendingAttachDrafts.containsKey("w-1"))
+
+        // Branch scope toggle clears stale items immediately
+        vm.setBranchScoped(false)
+        assertTrue(vm.uiState.value.items.isEmpty())
     }
 
     @Test
@@ -363,7 +421,7 @@ class WarrantiesRepositoryAndViewModelTests {
             branchName = "Main Shop",
             saleId = "sale-1",
             invoiceNumber = "INV-1001",
-            unitIndex = 0,
+            unitIndex = 1,
             productId = "p-1",
             productName = "Bajaj Induction Cooktop",
             customerName = "Raza Kitchens",
@@ -411,5 +469,6 @@ class WarrantiesRepositoryAndViewModelTests {
         assertEquals("w-1", clickedItem?.id)
         composeRule.onNodeWithText("Copy details").assertIsDisplayed()
         composeRule.onNodeWithText("Attach Serial").assertIsDisplayed()
+        composeRule.onNodeWithText("Invoice INV-1001 • Unit #1 • Main Shop").assertIsDisplayed()
     }
 }

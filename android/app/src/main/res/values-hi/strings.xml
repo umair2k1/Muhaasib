@@ -794,6 +794,7 @@
     <string name="categories_attr_name">गुण का नाम *</string>
     <string name="categories_attr_key">कुंजी (वैकल्पिक)</string>
     <string name="categories_attr_unit">इकाई (वैकल्पिक)</string>
-    <string name="categories_attr_allowed_values">स्वीकृत मान (कॉमा से अलग) *</string>
+    <string name="categories_attr_allowed_values">स्वीकृत मान जोड़ें *</string>
+    <string name="categories_add_option">जोड़ें</string>
     <string name="categories_attr_required">आवश्यक</string>
 </resources>

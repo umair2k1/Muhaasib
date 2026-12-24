@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
@@ -57,7 +58,8 @@ data class CategoryAttributeDraft(
     val dataType: String = CategoryAttributeDataTypes.TEXT,
     val isRequired: Boolean = false,
     val unit: String = "",
-    val allowedValuesText: String = "",
+    val allowedValues: List<String> = emptyList(),
+    val pendingAllowedValue: String = "",
     val sortOrder: Int = 0,
 )
 
@@ -179,7 +181,7 @@ internal fun CategoryEditorDialog(
                         dataType = attr.dataType ?: CategoryAttributeDataTypes.TEXT,
                         isRequired = attr.isRequired == true,
                         unit = attr.unit.orEmpty(),
-                        allowedValuesText = attr.allowedValues.orEmpty().joinToString(", "),
+                        allowedValues = attr.allowedValues.orEmpty().map { it.trim() }.filter { it.isNotEmpty() },
                         sortOrder = attr.sortOrder ?: idx,
                     ),
                 )
@@ -325,12 +327,56 @@ internal fun CategoryEditorDialog(
                                 }
                             }
                             if (attr.dataType == CategoryAttributeDataTypes.ENUM) {
-                                OutlinedTextField(
-                                    value = attr.allowedValuesText,
-                                    onValueChange = { attributes[index] = attr.copy(allowedValuesText = it) },
-                                    label = { Text(stringResource(R.string.categories_attr_allowed_values)) },
+                                if (attr.allowedValues.isNotEmpty()) {
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        items(attr.allowedValues, key = { it }) { option ->
+                                            FilterChip(
+                                                selected = true,
+                                                onClick = {
+                                                    attributes[index] = attr.copy(
+                                                        allowedValues = attr.allowedValues.filterNot { it == option },
+                                                    )
+                                                },
+                                                label = { Text(option) },
+                                                trailingIcon = {
+                                                    Icon(
+                                                        Icons.Default.Close,
+                                                        contentDescription = stringResource(R.string.action_close),
+                                                    )
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                                Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                )
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    OutlinedTextField(
+                                        value = attr.pendingAllowedValue,
+                                        onValueChange = { attributes[index] = attr.copy(pendingAllowedValue = it) },
+                                        label = { Text(stringResource(R.string.categories_attr_allowed_values)) },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    OutlinedButton(
+                                        onClick = {
+                                            val candidate = attr.pendingAllowedValue.trim()
+                                            if (candidate.isNotEmpty() &&
+                                                attr.allowedValues.none { it.equals(candidate, ignoreCase = true) }
+                                            ) {
+                                                attributes[index] = attr.copy(
+                                                    allowedValues = attr.allowedValues + candidate,
+                                                    pendingAllowedValue = "",
+                                                )
+                                            }
+                                        },
+                                        enabled = !isSubmitting && attr.pendingAllowedValue.isNotBlank(),
+                                    ) {
+                                        Text(stringResource(R.string.categories_add_option))
+                                    }
+                                }
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),

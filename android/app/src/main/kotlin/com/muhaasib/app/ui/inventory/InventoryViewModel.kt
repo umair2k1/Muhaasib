@@ -20,7 +20,6 @@ import com.muhaasib.app.data.repository.BarcodeRepository
 import com.muhaasib.app.data.repository.CatalogueAndInventoryRepository
 import com.muhaasib.app.data.repository.CategoriesRepository
 import com.muhaasib.app.data.repository.CategoryAttributeDataTypes
-import com.muhaasib.app.data.repository.parseAllowedAttributeValues
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -55,6 +54,7 @@ data class CategoryManagementState(
     val actionSuccessSeq: Long = 0L,
     val editingProductDetail: ProductDto? = null,
     val isEditingProductLoading: Boolean = false,
+    val editingProductDetailError: ApiError? = null,
 ) {
     val activeCategories: List<CategoryDto> get() = categories.filter { it.isActive != false }
     val filteredCategories: List<CategoryDto>
@@ -316,6 +316,7 @@ class InventoryViewModel @Inject constructor(
             categoryManagement.value = categoryManagement.value.copy(
                 editingProductDetail = null,
                 isEditingProductLoading = false,
+                editingProductDetailError = null,
             )
             return
         }
@@ -323,6 +324,7 @@ class InventoryViewModel @Inject constructor(
         categoryManagement.value = categoryManagement.value.copy(
             editingProductDetail = null,
             isEditingProductLoading = true,
+            editingProductDetailError = null,
         )
         viewModelScope.launch {
             val res = catalogueRepository.getProductById(productId)
@@ -333,10 +335,12 @@ class InventoryViewModel @Inject constructor(
                 is AppResult.Success -> categoryManagement.value.copy(
                     editingProductDetail = res.value,
                     isEditingProductLoading = false,
+                    editingProductDetailError = null,
                 )
                 is AppResult.Failure -> categoryManagement.value.copy(
                     editingProductDetail = null,
                     isEditingProductLoading = false,
+                    editingProductDetailError = res.error,
                 )
             }
         }
@@ -347,6 +351,7 @@ class InventoryViewModel @Inject constructor(
         categoryManagement.value = categoryManagement.value.copy(
             editingProductDetail = null,
             isEditingProductLoading = false,
+            editingProductDetailError = null,
         )
     }
 
@@ -425,7 +430,15 @@ class InventoryViewModel @Inject constructor(
                 return
             }
             val allowed = if (attrType == CategoryAttributeDataTypes.ENUM) {
-                val parsed = parseAllowedAttributeValues(attr.allowedValuesText)
+                val combined = LinkedHashMap<String, String>()
+                (attr.allowedValues + listOfNotNull(attr.pendingAllowedValue.trim().takeIf { it.isNotEmpty() }))
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .forEach { value ->
+                        val k = value.lowercase()
+                        if (k !in combined) combined[k] = value
+                    }
+                val parsed = combined.values.toList()
                 if (parsed.isEmpty()) {
                     actionError.value = ApiError(
                         code = "validation_error",

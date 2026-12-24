@@ -62,12 +62,17 @@ import com.muhaasib.app.ui.components.ApiErrorBanner
 import com.muhaasib.app.ui.components.BarcodeScannerDialog
 import com.muhaasib.app.ui.components.StatusChip
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private val warrantyTimestampFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a")
 
 private fun formatWarrantyDateTime(value: OffsetDateTime?): String? =
-    value?.let { runCatching { warrantyTimestampFormatter.format(it) }.getOrElse { value.toString() } }
+    value?.let {
+        runCatching {
+            warrantyTimestampFormatter.format(it.atZoneSameInstant(ZoneId.systemDefault()))
+        }.getOrElse { value.toString() }
+    }
 
 @Composable
 private fun serialStatusLabel(status: String?): String = when (status) {
@@ -400,7 +405,7 @@ private fun WarrantyCard(
                 text = stringResource(
                     R.string.warranties_invoice_unit,
                     item.invoiceNumber.orEmpty(),
-                    (item.unitIndex ?: 0) + 1,
+                    item.unitIndex ?: 1,
                     item.branchName.orEmpty(),
                 ),
                 style = MaterialTheme.typography.bodySmall,
@@ -465,7 +470,8 @@ private fun WarrantyDetailDialog(
     val isVoided = item.warrantyStatus == WarrantyStatuses.VOIDED || item.serialStatus == SerialRegistrationStatuses.VOIDED
     val isActive = item.warrantyStatus == WarrantyStatuses.ACTIVE
     val missingRequiredSerial = item.requiresSerialForWarranty == true && item.serialNumber.isNullOrBlank()
-    val canAttach = canManageInventory && !isVoided
+    val canAttach = canManageInventory && !isVoided &&
+        item.serialStatus != SerialRegistrationStatuses.REGISTERED
     val canActivate = canManageInventory && !isVoided && !isActive &&
         item.warrantyStatus != WarrantyStatuses.NOT_APPLICABLE && !missingRequiredSerial
 
