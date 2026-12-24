@@ -1,10 +1,12 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.Inventory.Transfers.CloseTransferDiscrepancy;
 using Muhaasib.Application.Inventory.Transfers.DispatchTransfer;
 using Muhaasib.Application.Inventory.Transfers.GetPendingTransfers;
 using Muhaasib.Application.Inventory.Transfers.GetTransferById;
+using Muhaasib.Application.Inventory.Transfers.GetTransfers;
 using Muhaasib.Application.Inventory.Transfers.ReceiveTransfer;
 using Muhaasib.Application.Inventory.Transfers.TransferOut;
 
@@ -23,6 +25,8 @@ public record ReceiveTransferRequest(
 
 public record CloseTransferDiscrepancyRequest(string Reason);
 
+public record TransferDispatchResponse(bool Success);
+
 [ApiController]
 [Route("api/inventory/transfers")]
 public class TransfersController : ControllerBase
@@ -31,9 +35,20 @@ public class TransfersController : ControllerBase
 
     public TransfersController(IMediator mediator) => _mediator = mediator;
 
+    [HttpGet]
+    [ProducesResponseType(typeof(PagedResult<InventoryTransferDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PagedResult<InventoryTransferDto>>> List(
+        [FromQuery] string? status = null,
+        [FromQuery] string? direction = null,
+        [FromQuery] Guid? branchId = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken ct = default) =>
+        Ok(await _mediator.Send(new GetTransfersQuery(status, direction, branchId, page, pageSize), ct));
+
     [HttpPost]
-    [ProducesResponseType(StatusCodes.Status201Created)]
-    public async Task<IActionResult> TransferOut(
+    [ProducesResponseType(typeof(CreatedIdResponse), StatusCodes.Status201Created)]
+    public async Task<ActionResult<CreatedIdResponse>> TransferOut(
         [FromBody] TransferOutCommand command,
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
         [FromServices] IdempotencyReplayFlag replayFlag,
@@ -41,11 +56,12 @@ public class TransfersController : ControllerBase
     {
         var id = await _mediator.Send(command with { IdempotencyKey = idempotencyKey }, ct);
         this.ApplyIdempotentReplayHeader(replayFlag);
-        return Created($"/api/inventory/transfers/{id}", new { id });
+        return Created($"/api/inventory/transfers/{id}", new CreatedIdResponse(id));
     }
 
     [HttpPost("{id:guid}/dispatch")]
-    public async Task<IActionResult> Dispatch(
+    [ProducesResponseType(typeof(TransferDispatchResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<TransferDispatchResponse>> Dispatch(
         Guid id,
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
         [FromServices] IdempotencyReplayFlag replayFlag,
@@ -53,11 +69,12 @@ public class TransfersController : ControllerBase
     {
         await _mediator.Send(new DispatchTransferCommand(id) { IdempotencyKey = idempotencyKey }, ct);
         this.ApplyIdempotentReplayHeader(replayFlag);
-        return Ok(new { success = true });
+        return Ok(new TransferDispatchResponse(true));
     }
 
     [HttpPost("{id:guid}/receive")]
-    public async Task<IActionResult> Receive(
+    [ProducesResponseType(typeof(ReceiveTransferResultDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<ReceiveTransferResultDto>> Receive(
         Guid id,
         [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] ReceiveTransferRequest? body,
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
@@ -85,7 +102,8 @@ public class TransfersController : ControllerBase
     }
 
     [HttpPost("{id:guid}/close-discrepancy")]
-    public async Task<IActionResult> CloseDiscrepancy(
+    [ProducesResponseType(typeof(ReceiveTransferResultDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<ReceiveTransferResultDto>> CloseDiscrepancy(
         Guid id,
         [FromBody] CloseTransferDiscrepancyRequest body,
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
@@ -99,10 +117,12 @@ public class TransfersController : ControllerBase
     }
 
     [HttpGet("pending")]
-    public async Task<IActionResult> GetPending(CancellationToken ct) =>
+    [ProducesResponseType(typeof(IReadOnlyList<InventoryTransferDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<InventoryTransferDto>>> GetPending(CancellationToken ct) =>
         Ok(await _mediator.Send(new GetPendingTransfersQuery(), ct));
 
     [HttpGet("{id:guid}")]
-    public async Task<IActionResult> GetById(Guid id, CancellationToken ct) =>
+    [ProducesResponseType(typeof(InventoryTransferDetailDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<InventoryTransferDetailDto>> GetById(Guid id, CancellationToken ct) =>
         Ok(await _mediator.Send(new GetTransferByIdQuery(id), ct));
 }

@@ -12345,6 +12345,74 @@
       }
     },
     "/api/inventory/transfers": {
+      "get": {
+        "tags": [
+          "Transfers"
+        ],
+        "operationId": "Transfers_List",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "branchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 3
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            },
+            "x-position": 4
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50
+            },
+            "x-position": 5
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfInventoryTransferDto"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "Transfers"
@@ -12376,7 +12444,14 @@
         },
         "responses": {
           "201": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedIdResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -12413,10 +12488,9 @@
           "200": {
             "description": "",
             "content": {
-              "application/octet-stream": {
+              "application/json": {
                 "schema": {
-                  "type": "string",
-                  "format": "binary"
+                  "$ref": "#/components/schemas/TransferDispatchResponse"
                 }
               }
             }
@@ -12467,10 +12541,9 @@
           "200": {
             "description": "",
             "content": {
-              "application/octet-stream": {
+              "application/json": {
                 "schema": {
-                  "type": "string",
-                  "format": "binary"
+                  "$ref": "#/components/schemas/ReceiveTransferResultDto"
                 }
               }
             }
@@ -12522,10 +12595,9 @@
           "200": {
             "description": "",
             "content": {
-              "application/octet-stream": {
+              "application/json": {
                 "schema": {
-                  "type": "string",
-                  "format": "binary"
+                  "$ref": "#/components/schemas/ReceiveTransferResultDto"
                 }
               }
             }
@@ -12543,10 +12615,12 @@
           "200": {
             "description": "",
             "content": {
-              "application/octet-stream": {
+              "application/json": {
                 "schema": {
-                  "type": "string",
-                  "format": "binary"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/InventoryTransferDto"
+                  }
                 }
               }
             }
@@ -12576,10 +12650,9 @@
           "200": {
             "description": "",
             "content": {
-              "application/octet-stream": {
+              "application/json": {
                 "schema": {
-                  "type": "string",
-                  "format": "binary"
+                  "$ref": "#/components/schemas/InventoryTransferDetailDto"
                 }
               }
             }
@@ -25574,6 +25647,99 @@
           }
         }
       },
+      "PagedResultOfInventoryTransferDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InventoryTransferDto"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "InventoryTransferDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "fromBranchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "toBranchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "productId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "productName": {
+            "type": "string",
+            "nullable": true
+          },
+          "qty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "imeis": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "string"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "receivedQty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "damagedQty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "shortQty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "remainingInTransitQty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unitCost": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "dispatchedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
       "TransferOutCommand": {
         "type": "object",
         "additionalProperties": false,
@@ -25617,6 +25783,52 @@
           },
           "idempotencyRequired": {
             "type": "boolean"
+          }
+        }
+      },
+      "TransferDispatchResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "success": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ReceiveTransferResultDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "transferId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "receiptId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "status": {
+            "type": "string"
+          },
+          "receivedQty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "damagedQty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "shortQty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "remainingInTransitQty": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -25676,6 +25888,216 @@
         "additionalProperties": false,
         "properties": {
           "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "InventoryTransferDetailDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "fromBranchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "toBranchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "productId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "productVariantId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "productName": {
+            "type": "string",
+            "nullable": true
+          },
+          "qty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "receivedQty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "damagedQty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "shortQty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "remainingInTransitQty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unitCost": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "status": {
+            "type": "string"
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "guid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "dispatchedBy": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "dispatchedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "receivedBy": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "closedBy": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "closedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "closeReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "receipts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransferReceiptDto"
+            }
+          },
+          "discrepancies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransferDiscrepancyDto"
+            }
+          },
+          "imeis": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "$ref": "#/components/schemas/TransferImeiDto"
+            }
+          }
+        }
+      },
+      "TransferReceiptDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "receivedQty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "damagedQty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "shortQty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "receivedBy": {
+            "type": "string",
+            "format": "guid"
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "TransferDiscrepancyDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "transferReceiptId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "discrepancyType": {
+            "type": "string"
+          },
+          "qty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unitCost": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "recordedBy": {
+            "type": "string",
+            "format": "guid"
+          },
+          "recordedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "TransferImeiDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "imei": {
+            "type": "string"
+          },
+          "status": {
             "type": "string"
           }
         }

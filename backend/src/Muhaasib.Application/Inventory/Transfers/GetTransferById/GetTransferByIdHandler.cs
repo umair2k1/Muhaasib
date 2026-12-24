@@ -27,6 +27,13 @@ public class GetTransferByIdHandler : IRequestHandler<GetTransferByIdQuery, Inve
         if (transfer is null)
             throw new DomainException("transfer_not_found", $"Transfer '{request.TransferId}' was not found.");
 
+        if (!_scope.AllBranches
+            && !_scope.HasBranchAccess(transfer.FromBranchId)
+            && !_scope.HasBranchAccess(transfer.ToBranchId))
+        {
+            throw new DomainException("forbidden", "You do not have access to this transfer.");
+        }
+
         var productName = await _db.Set<Product>()
             .AsNoTracking()
             .Where(p => p.TenantId == _scope.TenantId && p.Id == transfer.ProductId)
@@ -63,6 +70,19 @@ public class GetTransferByIdHandler : IRequestHandler<GetTransferByIdQuery, Inve
                 d.RecordedAt))
             .ToListAsync(ct);
 
+        IReadOnlyList<TransferImeiDto>? imeis = null;
+        if (transfer.ImeiIds is { Length: > 0 })
+        {
+            var targetIds = transfer.ImeiIds.ToList();
+            imeis = await _db.Set<InventoryImei>()
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(i => i.TenantId == _scope.TenantId && targetIds.Contains(i.Id))
+                .OrderBy(i => i.Imei)
+                .Select(i => new TransferImeiDto(i.Id, i.Imei, i.Status))
+                .ToListAsync(ct);
+        }
+
         return new InventoryTransferDetailDto(
             transfer.Id,
             transfer.FromBranchId,
@@ -87,6 +107,7 @@ public class GetTransferByIdHandler : IRequestHandler<GetTransferByIdQuery, Inve
             transfer.ClosedAt,
             transfer.CloseReason,
             receipts,
-            discrepancies);
+            discrepancies,
+            imeis);
     }
 }

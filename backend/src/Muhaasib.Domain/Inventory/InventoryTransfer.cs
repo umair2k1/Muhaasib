@@ -10,6 +10,18 @@ public static class TransferStatus
     public const string Received = "Received";
     public const string ClosedWithDiscrepancy = "ClosedWithDiscrepancy";
 
+    public static readonly IReadOnlyList<string> All = new[]
+    {
+        Draft,
+        Pending,
+        PartiallyReceived,
+        Received,
+        ClosedWithDiscrepancy
+    };
+
+    public static bool IsValid(string status) =>
+        All.Contains(status);
+
     public static bool IsInTransit(string status) =>
         status is Pending or PartiallyReceived;
 }
