@@ -56,6 +56,7 @@ import com.muhaasib.app.data.local.MuhaasibDatabase
 import com.muhaasib.app.data.offline.OfflineSyncEngine
 import com.muhaasib.app.data.offline.OfflineSyncScheduler
 import com.muhaasib.app.data.offline.OutboxRepository
+import com.muhaasib.app.data.repository.ApprovalsRepository
 import com.muhaasib.app.data.repository.AuthRepository
 import com.muhaasib.app.data.repository.BarcodeRepository
 import com.muhaasib.app.data.repository.BusinessSettingsRepository
@@ -65,6 +66,7 @@ import com.muhaasib.app.data.repository.DeviceRepository
 import com.muhaasib.app.data.repository.PendingPaymentCoordinator
 import com.muhaasib.app.data.repository.PosAndSalesRepository
 import com.muhaasib.app.data.repository.SessionCacheCoordinator
+import com.muhaasib.app.ui.approvals.ApprovalsViewModel
 import com.muhaasib.app.ui.components.PendingPaymentDraft
 import com.muhaasib.app.ui.customers.CustomerAccountView
 import com.muhaasib.app.ui.customers.CustomersScreen
@@ -224,6 +226,7 @@ class MainActivitySessionIsolationTests {
             SalesViewModel::class.java -> SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler) as T
             InventoryViewModel::class.java -> InventoryViewModel(authRepo, catalogueRepo, outboxRepo, networkMonitor, barcodeRepo) as T
             SettingsViewModel::class.java -> SettingsViewModel(authRepo, deviceRepo, BusinessSettingsRepository(apiProvider, authRepo), databaseKeyManager) as T
+            ApprovalsViewModel::class.java -> ApprovalsViewModel(authRepo, ApprovalsRepository(apiProvider)) as T
             SyncQueueViewModel::class.java -> SyncQueueViewModel(authRepo, outboxRepo, syncScheduler) as T
             else -> throw IllegalArgumentException("Unexpected ViewModel: ${modelClass.name}")
         }.also { createdViewModels += it }
@@ -280,6 +283,7 @@ class MainActivitySessionIsolationTests {
             salesViewModel = { owner -> ViewModelProvider(owner, vmFactory)[SalesViewModel::class.java] },
             inventoryViewModel = { owner -> ViewModelProvider(owner, vmFactory)[InventoryViewModel::class.java] },
             settingsViewModel = { owner -> ViewModelProvider(owner, vmFactory)[SettingsViewModel::class.java] },
+            approvalsViewModel = { owner -> ViewModelProvider(owner, vmFactory)[ApprovalsViewModel::class.java] },
             syncQueueViewModel = { owner -> ViewModelProvider(owner, vmFactory)[SyncQueueViewModel::class.java] },
         )
         val sessionViewModel = ViewModelProvider(composeRule.activity, vmFactory)[SessionViewModel::class.java]
@@ -398,6 +402,7 @@ class MainActivitySessionIsolationTests {
             salesViewModel = { owner -> ViewModelProvider(owner, vmFactory)[SalesViewModel::class.java] },
             inventoryViewModel = { owner -> ViewModelProvider(owner, vmFactory)[InventoryViewModel::class.java] },
             settingsViewModel = { owner -> ViewModelProvider(owner, vmFactory)[SettingsViewModel::class.java] },
+            approvalsViewModel = { owner -> ViewModelProvider(owner, vmFactory)[ApprovalsViewModel::class.java] },
             syncQueueViewModel = { owner -> ViewModelProvider(owner, vmFactory)[SyncQueueViewModel::class.java] },
         )
 

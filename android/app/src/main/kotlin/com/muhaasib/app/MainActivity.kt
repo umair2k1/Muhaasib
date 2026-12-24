@@ -63,6 +63,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.muhaasib.app.ui.approvals.ApprovalEvent
+import com.muhaasib.app.ui.approvals.ApprovalsScreen
+import com.muhaasib.app.ui.approvals.ApprovalsViewModel
 import com.muhaasib.app.ui.cash.CashScreen
 import com.muhaasib.app.ui.cash.CashViewModel
 import com.muhaasib.app.ui.customers.CustomersScreen
@@ -75,6 +78,7 @@ import com.muhaasib.app.ui.navigation.AppRoutes
 import com.muhaasib.app.ui.navigation.BottomNavDestination
 import com.muhaasib.app.ui.navigation.LedgerHubScreen
 import com.muhaasib.app.ui.navigation.LedgerSubTab
+import com.muhaasib.app.ui.navigation.ModuleId
 import com.muhaasib.app.ui.navigation.MoreModulesScreen
 import com.muhaasib.app.ui.pos.PosScreen
 import com.muhaasib.app.ui.pos.PosViewModel
@@ -137,6 +141,7 @@ internal data class RootScreenBindings(
     val inventoryViewModel: @Composable (ViewModelStoreOwner) -> InventoryViewModel = { hiltViewModel(viewModelStoreOwner = it) },
     val settingsViewModel: @Composable (ViewModelStoreOwner) -> SettingsViewModel = { hiltViewModel(viewModelStoreOwner = it) },
     val cashViewModel: @Composable (ViewModelStoreOwner) -> CashViewModel = { hiltViewModel(viewModelStoreOwner = it) },
+    val approvalsViewModel: (@Composable (ViewModelStoreOwner) -> ApprovalsViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val syncQueueViewModel: (@Composable (ViewModelStoreOwner) -> SyncQueueViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
 )
 
@@ -288,12 +293,27 @@ internal fun MuhaasibRoot(
     }
     val syncQueueVm = bindings.syncQueueViewModel?.invoke(sessionStoreOwner)
     val syncQueueState = syncQueueVm?.uiState?.collectAsStateWithLifecycle()?.value
+    val approvalsVm = if (session.isOwner) bindings.approvalsViewModel?.invoke(sessionStoreOwner) else null
+    val approvalsState = approvalsVm?.uiState?.collectAsStateWithLifecycle()?.value
+
+    LaunchedEffect(approvalsVm, realtimeRefreshSignals, session.isOwner) {
+        if (session.isOwner && approvalsVm != null && realtimeRefreshSignals != null) {
+            realtimeRefreshSignals.collect { scopes ->
+                if ("all" in scopes || "approvals" in scopes) {
+                    approvalsVm.refresh()
+                }
+            }
+        }
+    }
 
     key(shellState.sessionGeneration) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: AppRoutes.POS
-    val isDetailRoute = currentRoute == AppRoutes.SETTINGS || currentRoute == AppRoutes.SYNC_QUEUE || currentRoute == AppRoutes.CASH
+    val isDetailRoute = currentRoute == AppRoutes.SETTINGS ||
+        currentRoute == AppRoutes.SYNC_QUEUE ||
+        currentRoute == AppRoutes.CASH ||
+        currentRoute == AppRoutes.APPROVALS
     val activeScreenContext = when (currentRoute) {
         AppRoutes.POS -> "POS"
         AppRoutes.INVENTORY -> "Inventory"
@@ -302,6 +322,7 @@ internal fun MuhaasibRoot(
             LedgerSubTab.SALES -> "Ledger / Sales"
         }
         AppRoutes.MORE -> "More / Modules"
+        AppRoutes.APPROVALS -> "Approvals Inbox"
         AppRoutes.CASH -> "Cash & Daily Close"
         AppRoutes.SETTINGS -> "Settings & Devices"
         AppRoutes.SYNC_QUEUE -> "Sync Queue"
@@ -356,6 +377,7 @@ internal fun MuhaasibRoot(
                     val active = shellState.activeBranch
                     Text(
                         text = when (currentRoute) {
+                            AppRoutes.APPROVALS -> stringResource(R.string.approvals_screen_title)
                             AppRoutes.CASH -> stringResource(R.string.cash_screen_title)
                             AppRoutes.SETTINGS -> stringResource(R.string.module_account_title)
                             AppRoutes.SYNC_QUEUE -> stringResource(R.string.sync_queue_title)
@@ -426,7 +448,10 @@ internal fun MuhaasibRoot(
                 BottomNavDestination.entries.forEach { destination ->
                     val isSelected = when (destination) {
                         BottomNavDestination.MORE ->
-                            currentRoute == AppRoutes.MORE || currentRoute == AppRoutes.SETTINGS || currentRoute == AppRoutes.CASH
+                            currentRoute == AppRoutes.MORE ||
+                                currentRoute == AppRoutes.SETTINGS ||
+                                currentRoute == AppRoutes.CASH ||
+                                currentRoute == AppRoutes.APPROVALS
                         else -> currentRoute == destination.route
                     }
                     NavigationBarItem(
@@ -591,14 +616,71 @@ internal fun MuhaasibRoot(
                     )
                 }
                 composable(AppRoutes.MORE) {
+                    LaunchedEffect(approvalsVm, session.isOwner) {
+                        if (session.isOwner) {
+                            approvalsVm?.refreshPendingCount()
+                        }
+                    }
+                    val badges = if (session.isOwner && (approvalsState?.pendingCount ?: 0) > 0) {
+                        mapOf(ModuleId.APPROVALS to (approvalsState?.pendingCount ?: 0))
+                    } else {
+                        emptyMap()
+                    }
                     MoreModulesScreen(
                         session = session,
+                        moduleBadges = badges,
                         onOpenRoute = { route ->
+                            if (route == AppRoutes.APPROVALS && !session.isOwner) return@MoreModulesScreen
                             navController.navigate(route) {
                                 launchSingleTop = true
                             }
                         },
                     )
+                }
+                composable(AppRoutes.APPROVALS) {
+                    val vm = approvalsVm
+                    val state = approvalsState
+                    val context = LocalContext.current
+                    if (vm != null && state != null) {
+                        LaunchedEffect(vm) {
+                            vm.events.collect { event ->
+                                val msgRes = when (event) {
+                                    ApprovalEvent.APPROVED -> R.string.approvals_toast_approved
+                                    ApprovalEvent.REJECTED -> R.string.approvals_toast_rejected
+                                }
+                                snackbarHostState.showSnackbar(context.getString(msgRes))
+                            }
+                        }
+                        ApprovalsScreen(
+                            state = state,
+                            onSelectFilter = vm::selectFilter,
+                            onSelectOperationType = vm::selectOperationType,
+                            onSetBranchScoped = vm::setBranchScoped,
+                            onRefresh = vm::refresh,
+                            onLoadMore = vm::loadMore,
+                            onOpenDetail = vm::openDetail,
+                            onCloseDetail = vm::closeDetail,
+                            onApprove = vm::approve,
+                            onReject = vm::reject,
+                            onDismissError = vm::dismissError,
+                            onDismissActionError = vm::dismissActionError,
+                        )
+                    } else {
+                        ApprovalsScreen(
+                            state = com.muhaasib.app.ui.approvals.ApprovalsUiState(session = session),
+                            onSelectFilter = {},
+                            onSelectOperationType = {},
+                            onSetBranchScoped = {},
+                            onRefresh = {},
+                            onLoadMore = {},
+                            onOpenDetail = {},
+                            onCloseDetail = {},
+                            onApprove = { _, _ -> },
+                            onReject = { _, _ -> },
+                            onDismissError = {},
+                            onDismissActionError = {},
+                        )
+                    }
                 }
                 composable(AppRoutes.CASH) {
                     val vm = bindings.cashViewModel(sessionStoreOwner)

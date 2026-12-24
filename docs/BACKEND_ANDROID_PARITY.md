@@ -35,7 +35,7 @@ python3 tools/check_android_parity.py
 | `OfflineSyncController` | `api/sync` | system | core | `generated` (`SyncQueueScreen`) |
 | `PlatformController` | `api/tenant` | system | core | `wrapper` |
 | `RealtimeController` | `api/realtime` | system | core | `wrapper` (`RealtimeRefreshClient` SSE streaming) |
-| `ApprovalsController` | `api/approvals` | daily-shop | wave-a | `generated` (no dedicated Inbox UI yet) |
+| `ApprovalsController` | `api/approvals` | daily-shop | wave-a | `generated` (`ApprovalsScreen` — wired in `#84`) |
 | `CashController` | `api/cash` | daily-shop | wave-a | `generated` (`CashScreen` — wired in `#83`) |
 | `ExpensesController` | `api/expenses` | daily-shop | wave-a | `missing` |
 | `ExpenseCategoriesController` | `api/expense-categories` | owner-setup | wave-a | `missing` |
