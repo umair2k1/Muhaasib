@@ -34,6 +34,7 @@ object AppRoutes {
     const val EXPENSES = "expenses"
     const val SUPPLIERS_PURCHASES = "suppliers_purchases"
     const val TRANSFERS = "transfers"
+    const val WARRANTIES = "warranties"
     const val SETTINGS = "settings"
     const val SYNC_QUEUE = "sync_queue"
 }
@@ -178,7 +179,7 @@ object ModuleCatalog {
             titleRes = R.string.module_warranties_title,
             subtitleRes = R.string.module_warranties_subtitle,
             icon = Icons.Default.VerifiedUser,
-            waveBadgeRes = R.string.module_badge_wave_b,
+            route = AppRoutes.WARRANTIES,
             requiredAnyPermissions = setOf(
                 BackendPermissions.INVENTORY_MANAGE,
                 BackendPermissions.SALES_REFUND,

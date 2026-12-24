@@ -5,6 +5,7 @@ import com.muhaasib.app.api.generated.apis.ApprovalsApi
 import com.muhaasib.app.api.generated.apis.AuthApi
 import com.muhaasib.app.api.generated.apis.BranchesApi
 import com.muhaasib.app.api.generated.apis.CashApi
+import com.muhaasib.app.api.generated.apis.CategoriesApi
 import com.muhaasib.app.api.generated.apis.CustomersApi
 import com.muhaasib.app.api.generated.apis.DevicesApi
 import com.muhaasib.app.api.generated.apis.ExpenseCategoriesApi
@@ -20,6 +21,7 @@ import com.muhaasib.app.api.generated.apis.SettingsApi
 import com.muhaasib.app.api.generated.apis.SupplierReturnsApi
 import com.muhaasib.app.api.generated.apis.SuppliersApi
 import com.muhaasib.app.api.generated.apis.TransfersApi
+import com.muhaasib.app.api.generated.apis.WarrantiesApi
 import com.muhaasib.app.api.generated.models.CheckoutCommand
 import com.muhaasib.app.api.generated.models.CheckoutResult
 import com.muhaasib.app.api.generated.models.CreateCustomerCommand
@@ -220,6 +222,10 @@ class MuhaasibApiProvider @Inject constructor(
         retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(SupplierReturnsApi::class.java)
     fun transfersApi(expectedGeneration: Long? = null, branchId: String? = null): TransfersApi =
         retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(TransfersApi::class.java)
+    fun warrantiesApi(expectedGeneration: Long? = null, branchId: String? = null): WarrantiesApi =
+        retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(WarrantiesApi::class.java)
+    fun categoriesApi(expectedGeneration: Long? = null): CategoriesApi =
+        retrofitFor(expectedGeneration = expectedGeneration).create(CategoriesApi::class.java)
     fun settingsApi(expectedGeneration: Long? = null, branchId: String? = null): SettingsApi =
         retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(SettingsApi::class.java)
     fun customersApi(): CustomersApi = retrofit().create(CustomersApi::class.java)

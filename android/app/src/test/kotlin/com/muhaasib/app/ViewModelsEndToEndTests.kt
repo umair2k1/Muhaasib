@@ -395,7 +395,8 @@ class ViewModelsEndToEndTests {
                 """{"items":[{"productId":"p1","branchId":"shop-1","productName":"Steel Pot","category":"Cookware","stockQty":4,"costPrice":100,"effectiveSellPrice":150,"gstRate":12,"stockStatus":"LowStock"}],"totalCount":1,"page":1,"pageSize":100}""",
             ),
         )
-        val invVm = track(InventoryViewModel(authRepo, catalogueRepo, outboxRepo, networkMonitor, barcodeRepo))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
+        val invVm = track(InventoryViewModel(authRepo, catalogueRepo, outboxRepo, networkMonitor, barcodeRepo, com.muhaasib.app.data.repository.CategoriesRepository(apiProvider)))
         val invState = invVm.uiState.awaitState { it.items.isNotEmpty() && it.lastSyncedMs != null && !it.isSyncing }
         assertEquals(1, invState.items.size)
         assertEquals(clock.nowEpochMs(), invState.lastSyncedMs)
@@ -2596,7 +2597,7 @@ class ViewModelsEndToEndTests {
             }
         }
 
-        val invVm = track(InventoryViewModel(authRepo, catalogueRepo, outboxRepo, networkMonitor, barcodeRepo))
+        val invVm = track(InventoryViewModel(authRepo, catalogueRepo, outboxRepo, networkMonitor, barcodeRepo, com.muhaasib.app.data.repository.CategoriesRepository(apiProvider)))
         val initial = invVm.uiState.awaitState { !it.isSyncing && it.activeBranch?.id == "shop-1" }
         assertTrue(initial.canManageInventory)
         assertTrue(initial.canManagePurchases)

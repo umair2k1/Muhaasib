@@ -3,6 +3,7 @@ package com.muhaasib.app.data.repository
 import com.muhaasib.app.api.generated.models.CreateProductCommand
 import com.muhaasib.app.api.generated.models.PosProductDetailDto
 import com.muhaasib.app.api.generated.models.PosSearchResultDto
+import com.muhaasib.app.api.generated.models.ProductDto
 import com.muhaasib.app.api.generated.models.SetBranchPriceBody
 import com.muhaasib.app.api.generated.models.StockInCommand
 import com.muhaasib.app.api.generated.models.StockInResult
@@ -179,6 +180,10 @@ class CatalogueAndInventoryRepository @Inject constructor(
         safeApiCall { apiProvider.posApi().posGetProduct(productId) }
     }
 
+    suspend fun getProductById(productId: String): AppResult<ProductDto> = withContext(ioDispatcher) {
+        safeApiCall { apiProvider.productsApi().productsGetById(productId) }
+    }
+
     suspend fun createProduct(
         name: String,
         category: String,
@@ -190,6 +195,8 @@ class CatalogueAndInventoryRepository @Inject constructor(
         description: String?,
         branchIdForOverride: String?,
         branchSellPriceOverride: BigDecimal?,
+        categoryId: String? = null,
+        attributeValues: Map<String, String>? = null,
     ): AppResult<String> = withContext(ioDispatcher) {
         val created = safeApiCall {
             apiProvider.productsApi().productsCreate(
@@ -202,6 +209,8 @@ class CatalogueAndInventoryRepository @Inject constructor(
                     hsnCode = hsnCode?.trim()?.ifEmpty { null },
                     description = description?.trim()?.ifEmpty { null },
                     isTaxable = isTaxable,
+                    categoryId = categoryId?.trim()?.ifEmpty { null },
+                    attributeValues = attributeValues?.takeIf { it.isNotEmpty() },
                 ),
             )
         }
@@ -250,6 +259,8 @@ class CatalogueAndInventoryRepository @Inject constructor(
         branchIdForOverride: String?,
         branchSellPriceOverride: BigDecimal?,
         applyBranchOverride: Boolean = false,
+        categoryId: String? = null,
+        attributeValues: Map<String, String>? = null,
     ): AppResult<Unit> = withContext(ioDispatcher) {
         val updated = safeApiCall {
             apiProvider.productsApi().productsUpdate(
@@ -264,6 +275,8 @@ class CatalogueAndInventoryRepository @Inject constructor(
                     description = description?.trim().orEmpty(),
                     isTaxable = isTaxable,
                     isActive = isActive,
+                    categoryId = categoryId?.trim()?.ifEmpty { null },
+                    attributeValues = attributeValues,
                 ),
             )
         }
