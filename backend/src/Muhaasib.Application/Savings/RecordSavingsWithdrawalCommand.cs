@@ -99,8 +99,11 @@ public class RecordSavingsWithdrawalHandler : IRequestHandler<RecordSavingsWithd
         var approval = await SavingsHelper.ValidateOwnerOrApprovalAsync(
             _db, _scope, ApprovalOperationTypes.SavingsWithdrawal, account.Id, request.Amount,
             request.ApprovalRequestId, deviceId, now,
-            metadataValidator: ar => !ar.BranchId.HasValue || ar.BranchId.Value == branchId,
-            mismatchMessage: "Approved savings withdrawal request does not match the customer account, amount, or shop.",
+            metadataValidator: ar =>
+                (!ar.BranchId.HasValue || ar.BranchId.Value == branchId)
+                && (!SavingsHelper.TryGetMetadataString(ar, "paymentMode", out var approvedMode)
+                    || string.Equals(approvedMode, mode, StringComparison.OrdinalIgnoreCase)),
+            mismatchMessage: "Approved savings withdrawal request does not match the customer account, amount, shop, or payment mode.",
             ct);
 
         var breakdown = await SavingsHelper.ComputeBreakdownAsync(_db, _scope.TenantId, account.Id, ct);

@@ -1022,4 +1022,8 @@
     <string name="savings_toast_gift_recorded">بچت تحفہ درج ہو گیا۔</string>
     <string name="savings_toast_policy_updated">بچت پالیسی اپڈیٹ ہوئی۔</string>
     <string name="savings_toast_special_price_updated">بچت خاص قیمت اپڈیٹ ہوئی۔</string>
+    <string name="savings_load_more">مزید لوڈ کریں (%1$d / %2$d)</string>
+    <string name="savings_load_more_simple">مزید لوڈ کریں</string>
+    <string name="savings_approval_mode_label">طریقہ: %1$s</string>
+    <string name="savings_pending_attempt_restored">غیر یقینی کوشش بحال ہو گئی۔ اسی کلید سے دوبارہ کوشش کریں یا ترمیم کے لیے ترک کریں۔</string>
 </resources>

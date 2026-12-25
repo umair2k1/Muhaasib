@@ -1145,7 +1145,7 @@ internal fun MuhaasibRoot(
                         LaunchedEffect(vm, realtimeRefreshSignals) {
                             if (realtimeRefreshSignals != null) {
                                 realtimeRefreshSignals.collect { scopes ->
-                                    if ("all" in scopes || "approvals" in scopes || "customers" in scopes) {
+                                    if ("all" in scopes || "approvals" in scopes || "customers" in scopes || "savings" in scopes) {
                                         vm.refreshAll()
                                     }
                                 }
@@ -1185,10 +1185,12 @@ internal fun MuhaasibRoot(
                             onOpenEnrollDialog = vm::openEnrollDialog,
                             onUpdateEnrollCustomer = vm::updateEnrollCustomer,
                             onDismissEnrollDialog = vm::dismissEnrollDialog,
+                            onDiscardEnrollRetry = vm::discardEnrollRetry,
                             onSubmitEnroll = vm::submitEnroll,
                             onOpenCloseDialog = vm::openCloseDialog,
                             onUpdateCloseReason = vm::updateCloseReason,
                             onDismissCloseDialog = vm::dismissCloseDialog,
+                            onDiscardCloseRetry = vm::discardCloseRetry,
                             onSubmitCloseAccount = vm::submitCloseAccount,
                             onOpenDepositDialog = vm::openDepositDialog,
                             onUpdateDepositDraft = vm::updateDepositDraft,
@@ -1223,16 +1225,20 @@ internal fun MuhaasibRoot(
                             onSetGiftsCustomerFilter = vm::setGiftsCustomerFilter,
                             onSetApprovalDecisionFilter = vm::setApprovalDecisionFilter,
                             onSetApprovalOperationFilter = vm::setApprovalOperationFilter,
+                            onLoadMoreApprovals = vm::loadMoreApprovals,
                             onExecuteApprovedRequest = vm::openExecuteApprovedRequest,
                             onOpenPolicyDialog = vm::openPolicyDialog,
                             onUpdatePolicyDraft = vm::updatePolicyDraft,
                             onDismissPolicyDialog = vm::dismissPolicyDialog,
+                            onDiscardPolicyRetry = vm::discardPolicyRetry,
                             onSubmitPolicy = vm::submitPolicy,
-                            onLoadProducts = vm::loadProducts,
+                            onLoadProducts = { search -> vm.loadProducts(search = search, page = 1, append = false) },
+                            onLoadMoreProducts = vm::loadMoreProducts,
                             onLoadVariantsForProduct = vm::loadVariantsForProduct,
                             onOpenSpecialPriceDialog = vm::openSpecialPriceDialog,
                             onUpdateSpecialPriceText = vm::updateSpecialPriceText,
                             onDismissSpecialPriceDialog = vm::dismissSpecialPriceDialog,
+                            onDiscardSpecialPriceRetry = vm::discardSpecialPriceRetry,
                             onSubmitSpecialPrice = vm::submitSpecialPrice,
                             onDismissAccountsError = vm::dismissAccountsError,
                             onDismissDetailError = vm::dismissDetailError,

@@ -10,6 +10,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.muhaasib.app.api.generated.models.ApprovalRequestDto
 import com.muhaasib.app.api.generated.models.CustomerSavingsAccountDto
+import com.muhaasib.app.api.generated.models.FinancialAccountDto
 import com.muhaasib.app.api.generated.models.RecordSavingsBonusBody
 import com.muhaasib.app.api.generated.models.RecordSavingsDepositBody
 import com.muhaasib.app.api.generated.models.RecordSavingsGiftBody
@@ -563,5 +564,165 @@ class SavingsRepositoryAndViewModelTests {
         composeRule.onNodeWithText("Savings Balance (Liability)").assertIsDisplayed()
         composeRule.onNodeWithText("Udhaar Balance (Separate)").assertIsDisplayed()
         composeRule.onNodeWithText("Copy details").assertIsDisplayed()
+    }
+
+    @Test
+    fun viewModel_dismissPreservesUnresolvedDepositAttemptAndReopenRestoresKey() = runBlocking {
+        seedSession(isOwner = true)
+        val depositKeys = CopyOnWriteArrayList<String?>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl?.encodedPath.orEmpty()
+                return when {
+                    path == "/api/savings/accounts" -> MockResponse().setResponseCode(200).setBody("[${accountJson()}]")
+                    path == "/api/savings/settings" -> MockResponse().setResponseCode(200).setBody(policyJson())
+                    path == "/api/savings/gifts" -> MockResponse().setResponseCode(200).setBody("[]")
+                    path == "/api/cash/accounts" -> MockResponse().setResponseCode(200).setBody("[]")
+                    path == "/api/approvals" -> MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":30}""")
+                    path == "/api/savings/customers/$custAId" -> MockResponse().setResponseCode(200).setBody(summaryJson())
+                    path == "/api/savings/customers/$custAId/ledger" -> MockResponse().setResponseCode(200).setBody("[]")
+                    path == "/api/savings/deposits" -> {
+                        depositKeys.add(request.getHeader("Idempotency-Key"))
+                        if (depositKeys.size == 1) {
+                            MockResponse().setResponseCode(503).setBody("""{"code":"unavailable","message":"Lost response"}""")
+                        } else {
+                            MockResponse().setResponseCode(201).setBody("""{"account":${accountJson(balance = "1250.00")},"entries":[]}""")
+                        }
+                    }
+                    else -> MockResponse().setResponseCode(200).setBody("[]")
+                }
+            }
+        }
+
+        val vm = createViewModel()
+        vm.openCustomerById(custAId, "Amina")
+        val summary = withTimeout(5_000) {
+            vm.uiState.first { it.selectedSummary != null && !it.isLoadingDetail }
+        }.selectedSummary!!
+
+        vm.openDepositDialog(summary)
+        vm.updateDepositDraft { it.copy(amountText = "250.00", paymentMode = SavingsPaymentModes.CASH) }
+        val originalKey = vm.uiState.value.depositDraft!!.idempotencyKey
+        vm.submitDeposit()
+        withTimeout(5_000) {
+            vm.uiState.first { !it.isSubmittingAction && it.depositDraft?.isLockedForRetry == true }
+        }
+
+        // Ordinary Cancel hides the dialog but keeps the pending attempt.
+        vm.dismissDepositDialog()
+        assertNull(vm.uiState.value.depositDraft)
+        assertNotNull(vm.uiState.value.pendingDepositDraft)
+
+        // Reopening restores the exact locked payload and key.
+        vm.openDepositDialog(summary)
+        assertEquals(originalKey, vm.uiState.value.depositDraft?.idempotencyKey)
+        assertEquals("250.00", vm.uiState.value.depositDraft?.amountText)
+        assertTrue(vm.uiState.value.depositDraft?.isLockedForRetry == true)
+
+        vm.submitDeposit()
+        withTimeout(5_000) {
+            vm.uiState.first { !it.isSubmittingAction && it.depositDraft == null && it.pendingDepositDraft == null }
+        }
+        assertEquals(listOf(originalKey, originalKey), depositKeys)
+    }
+
+    @Test
+    fun paymentAccountCompatibility_filtersByModeAndBranch() {
+        val shopCashA = FinancialAccountDto(id = "a1", accountType = "ShopCash", branchId = branchId, isActive = true)
+        val shopCashB = FinancialAccountDto(id = "a2", accountType = "ShopCash", branchId = "other-branch", isActive = true)
+        val bank = FinancialAccountDto(id = "b1", accountType = "Bank", branchId = null, isActive = true)
+        val upi = FinancialAccountDto(id = "u1", accountType = "Upi", branchId = branchId, isActive = true)
+
+        assertTrue(SavingsViewModel.isPaymentAccountCompatible(shopCashA, SavingsPaymentModes.CASH, branchId))
+        assertFalse(SavingsViewModel.isPaymentAccountCompatible(shopCashB, SavingsPaymentModes.CASH, branchId))
+        assertFalse(SavingsViewModel.isPaymentAccountCompatible(bank, SavingsPaymentModes.CASH, branchId))
+        assertTrue(SavingsViewModel.isPaymentAccountCompatible(upi, SavingsPaymentModes.UPI, branchId))
+        assertTrue(SavingsViewModel.isPaymentAccountCompatible(bank, SavingsPaymentModes.UPI, branchId))
+        assertTrue(SavingsViewModel.isPaymentAccountCompatible(bank, SavingsPaymentModes.BANK_TRANSFER, branchId))
+        assertFalse(SavingsViewModel.isPaymentAccountCompatible(upi, SavingsPaymentModes.BANK_TRANSFER, branchId))
+    }
+
+    @Test
+    fun viewModel_openExecuteApprovedRequestResolvesAccountOutsideFilteredAccounts() = runBlocking {
+        seedSession(isOwner = false, permissions = listOf(BackendPermissions.POS_CHECKOUT))
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl?.encodedPath.orEmpty()
+                val search = request.requestUrl?.queryParameter("search")
+                return when {
+                    path == "/api/savings/accounts" && !search.isNullOrBlank() ->
+                        MockResponse().setResponseCode(200).setBody("[${accountJson()}]")
+                    path == "/api/savings/accounts" ->
+                        MockResponse().setResponseCode(200).setBody("[${accountJson()},${accountJson(id = accountBId, customerId = custBId, name = "Bilal", balance = "900.00", udhaar = "0.00")}]")
+                    path == "/api/savings/settings" -> MockResponse().setResponseCode(200).setBody(policyJson())
+                    path == "/api/savings/gifts" -> MockResponse().setResponseCode(200).setBody("[]")
+                    path == "/api/cash/accounts" -> MockResponse().setResponseCode(200).setBody("[]")
+                    path == "/api/approvals" -> MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":30}""")
+                    else -> MockResponse().setResponseCode(200).setBody("[]")
+                }
+            }
+        }
+
+        val vm = createViewModel()
+        vm.setSearchQuery("Amina")
+        vm.applySearch()
+        withTimeout(5_000) {
+            vm.uiState.first { !it.isLoadingAccounts && it.accounts.size == 1 && it.accounts.first().customerId == custAId }
+        }
+
+        val approvedForBilal = ApprovalRequestDto(
+            id = approvalId,
+            operationType = ApprovalOperationTypes.SAVINGS_WITHDRAWAL,
+            entityType = "CustomerSavingsAccount",
+            entityId = accountBId,
+            branchId = branchId,
+            requestedValue = BigDecimal("150.00"),
+            decision = ApprovalDecisions.APPROVED,
+            metadataJson = """{"customerName":"Bilal","paymentMode":"UPI"}""",
+        )
+        vm.openExecuteApprovedRequest(approvedForBilal)
+        val draft = withTimeout(5_000) {
+            vm.uiState.first { it.withdrawalDraft != null }
+        }.withdrawalDraft!!
+        assertEquals(custBId, draft.customerId)
+        assertEquals("UPI", draft.paymentMode)
+        assertTrue(draft.approvalLocked)
+    }
+
+    @Test
+    fun viewModel_approvalsQueryEachSavingsOperationTypeIndependently() = runBlocking {
+        seedSession(isOwner = true)
+        val seenOpTypes = CopyOnWriteArrayList<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl?.encodedPath.orEmpty()
+                return when {
+                    path == "/api/savings/accounts" -> MockResponse().setResponseCode(200).setBody("[]")
+                    path == "/api/savings/settings" -> MockResponse().setResponseCode(200).setBody(policyJson())
+                    path == "/api/savings/gifts" -> MockResponse().setResponseCode(200).setBody("[]")
+                    path == "/api/cash/accounts" -> MockResponse().setResponseCode(200).setBody("[]")
+                    path == "/api/approvals" -> {
+                        val op = request.requestUrl?.queryParameter("operationType").orEmpty()
+                        seenOpTypes.add(op)
+                        val body = if (op == ApprovalOperationTypes.SAVINGS_WITHDRAWAL) {
+                            """{"items":[{"id":"w1","operationType":"SavingsWithdrawal","entityType":"CustomerSavingsAccount","entityId":"$accountAId","requestedValue":100.00,"decision":"Pending"}],"totalCount":1,"page":1,"pageSize":30}"""
+                        } else {
+                            """{"items":[],"totalCount":0,"page":1,"pageSize":30}"""
+                        }
+                        MockResponse().setResponseCode(200).setBody(body)
+                    }
+                    else -> MockResponse().setResponseCode(200).setBody("[]")
+                }
+            }
+        }
+
+        val vm = createViewModel()
+        val state = withTimeout(5_000) {
+            vm.uiState.first { !it.isLoadingApprovals && it.approvals.isNotEmpty() }
+        }
+        assertEquals(1, state.approvals.size)
+        assertTrue(ApprovalOperationTypes.SAVINGS_WITHDRAWAL in seenOpTypes)
+        assertTrue(ApprovalOperationTypes.SAVINGS_TRANSFER in seenOpTypes)
+        assertTrue(ApprovalOperationTypes.SAVINGS_UDHAAR_SETTLEMENT in seenOpTypes)
     }
 }

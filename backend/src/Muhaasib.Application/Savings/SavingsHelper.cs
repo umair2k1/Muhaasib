@@ -342,6 +342,14 @@ internal static class SavingsHelper
     public static bool TryGetMetadataGuid(ApprovalRequest approval, string propertyName, out Guid value)
     {
         value = Guid.Empty;
+        if (!TryGetMetadataString(approval, propertyName, out var str))
+            return false;
+        return Guid.TryParse(str, out value);
+    }
+
+    public static bool TryGetMetadataString(ApprovalRequest approval, string propertyName, out string value)
+    {
+        value = string.Empty;
         if (string.IsNullOrWhiteSpace(approval.MetadataJson))
             return false;
 
@@ -351,9 +359,17 @@ internal static class SavingsHelper
             if (doc.RootElement.ValueKind != JsonValueKind.Object)
                 return false;
 
-            return TryGetPropertyIgnoreCase(doc.RootElement, propertyName, out var el)
-                && el.ValueKind == JsonValueKind.String
-                && Guid.TryParse(el.GetString(), out value);
+            if (TryGetPropertyIgnoreCase(doc.RootElement, propertyName, out var el)
+                && el.ValueKind == JsonValueKind.String)
+            {
+                var raw = el.GetString();
+                if (!string.IsNullOrWhiteSpace(raw))
+                {
+                    value = raw.Trim();
+                    return true;
+                }
+            }
+            return false;
         }
         catch (JsonException)
         {

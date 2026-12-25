@@ -1022,4 +1022,8 @@
     <string name="savings_toast_gift_recorded">Savings gift record ho gaya.</string>
     <string name="savings_toast_policy_updated">Savings policy update hui.</string>
     <string name="savings_toast_special_price_updated">Savings special price update hui.</string>
+    <string name="savings_load_more">Aur load karein (%1$d / %2$d)</string>
+    <string name="savings_load_more_simple">Aur load karein</string>
+    <string name="savings_approval_mode_label">Mode: %1$s</string>
+    <string name="savings_pending_attempt_restored">Unresolved attempt restore hua. Same key se retry karein ya edit karne ke liye discard karein.</string>
 </resources>

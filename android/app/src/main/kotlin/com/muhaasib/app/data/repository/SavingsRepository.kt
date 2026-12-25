@@ -8,6 +8,7 @@ import com.muhaasib.app.api.generated.models.CustomerSavingsLedgerEntryDto
 import com.muhaasib.app.api.generated.models.CustomerSavingsSummaryDto
 import com.muhaasib.app.api.generated.models.EnrollSavingsBody
 import com.muhaasib.app.api.generated.models.PagedResultOfApprovalRequestDto
+import com.muhaasib.app.api.generated.models.PagedResultOfProductDto
 import com.muhaasib.app.api.generated.models.RecordSavingsBonusBody
 import com.muhaasib.app.api.generated.models.RecordSavingsDepositBody
 import com.muhaasib.app.api.generated.models.RecordSavingsGiftBody
@@ -158,12 +159,13 @@ class SavingsRepository @Inject constructor(
 
     suspend fun enroll(
         customerId: String,
+        headerBranchId: String? = null,
         idempotencyKey: String? = UUID.randomUUID().toString(),
         expectedGeneration: Long? = null,
     ): AppResult<CustomerSavingsAccountDto> = withContext(ioDispatcher) {
         val gen = expectedGeneration ?: apiProvider.sessionVault.currentGeneration()
         safeApiCall {
-            apiProvider.savingsApi(expectedGeneration = gen).savingsEnroll(
+            apiProvider.savingsApi(expectedGeneration = gen, branchId = headerBranchId).savingsEnroll(
                 enrollSavingsBody = EnrollSavingsBody(customerId = customerId),
                 idempotencyKey = idempotencyKey,
             )
@@ -173,12 +175,13 @@ class SavingsRepository @Inject constructor(
     suspend fun closeAccount(
         customerId: String,
         reason: String? = null,
+        headerBranchId: String? = null,
         idempotencyKey: String? = UUID.randomUUID().toString(),
         expectedGeneration: Long? = null,
     ): AppResult<CustomerSavingsAccountDto> = withContext(ioDispatcher) {
         val gen = expectedGeneration ?: apiProvider.sessionVault.currentGeneration()
         safeApiCall {
-            apiProvider.savingsApi(expectedGeneration = gen).savingsCloseAccount(
+            apiProvider.savingsApi(expectedGeneration = gen, branchId = headerBranchId).savingsCloseAccount(
                 customerId = customerId,
                 closeSavingsBody = CloseSavingsBody(
                     reason = reason?.trim()?.takeIf { it.isNotEmpty() },
@@ -306,12 +309,13 @@ class SavingsRepository @Inject constructor(
     suspend fun updateSettings(
         benefitDiscountPercent: BigDecimal,
         allowDiscountStacking: Boolean,
+        headerBranchId: String? = null,
         idempotencyKey: String? = UUID.randomUUID().toString(),
         expectedGeneration: Long? = null,
     ): AppResult<SavingsSchemePolicyDto> = withContext(ioDispatcher) {
         val gen = expectedGeneration ?: apiProvider.sessionVault.currentGeneration()
         safeApiCall {
-            apiProvider.savingsApi(expectedGeneration = gen).savingsUpdateSettings(
+            apiProvider.savingsApi(expectedGeneration = gen, branchId = headerBranchId).savingsUpdateSettings(
                 updateSavingsSettingsBody = UpdateSavingsSettingsBody(
                     benefitDiscountPercent = benefitDiscountPercent,
                     allowDiscountStacking = allowDiscountStacking,
@@ -325,12 +329,13 @@ class SavingsRepository @Inject constructor(
         productId: String,
         productVariantId: String? = null,
         specialPrice: BigDecimal? = null,
+        headerBranchId: String? = null,
         idempotencyKey: String? = UUID.randomUUID().toString(),
         expectedGeneration: Long? = null,
     ): AppResult<SavingsSpecialPriceResult> = withContext(ioDispatcher) {
         val gen = expectedGeneration ?: apiProvider.sessionVault.currentGeneration()
         safeApiCall {
-            apiProvider.savingsApi(expectedGeneration = gen).savingsSetProductSpecialPrice(
+            apiProvider.savingsApi(expectedGeneration = gen, branchId = headerBranchId).savingsSetProductSpecialPrice(
                 productId = productId,
                 setSavingsSpecialPriceBody = SetSavingsSpecialPriceBody(
                     specialPrice = specialPrice,
@@ -369,6 +374,7 @@ class SavingsRepository @Inject constructor(
         toCustomerId: String? = null,
         toCustomerName: String? = null,
         paymentMode: String? = null,
+        idempotencyKey: String? = null,
         expectedGeneration: Long? = null,
     ): AppResult<ApprovalRequestDto> = withContext(ioDispatcher) {
         val gen = expectedGeneration ?: apiProvider.sessionVault.currentGeneration()
@@ -400,6 +406,22 @@ class SavingsRepository @Inject constructor(
                     metadataJson = metadataJson,
                     isOffline = false,
                 ),
+                idempotencyKey = idempotencyKey?.trim()?.takeIf { it.isNotEmpty() },
+            )
+        }
+    }
+
+    suspend fun listProductsPageForSavings(
+        search: String? = null,
+        page: Int = 1,
+        pageSize: Int = 100,
+    ): AppResult<PagedResultOfProductDto> = withContext(ioDispatcher) {
+        safeApiCall {
+            apiProvider.productsApi().productsList(
+                isActive = true,
+                search = search?.trim()?.takeIf { it.isNotEmpty() },
+                page = page.coerceAtLeast(1),
+                pageSize = pageSize.coerceIn(1, 200),
             )
         }
     }
@@ -408,16 +430,7 @@ class SavingsRepository @Inject constructor(
         search: String? = null,
         pageSize: Int = 100,
     ): AppResult<List<com.muhaasib.app.api.generated.models.ProductDto>> = withContext(ioDispatcher) {
-        when (
-            val res = safeApiCall {
-                apiProvider.productsApi().productsList(
-                    isActive = true,
-                    search = search?.trim()?.takeIf { it.isNotEmpty() },
-                    page = 1,
-                    pageSize = pageSize.coerceIn(1, 200),
-                )
-            }
-        ) {
+        when (val res = listProductsPageForSavings(search = search, page = 1, pageSize = pageSize)) {
             is AppResult.Success -> AppResult.Success(res.value.items.orEmpty())
             is AppResult.Failure -> res
         }

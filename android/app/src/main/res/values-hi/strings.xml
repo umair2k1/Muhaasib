@@ -1022,4 +1022,8 @@
     <string name="savings_toast_gift_recorded">बचत उपहार दर्ज हो गया।</string>
     <string name="savings_toast_policy_updated">बचत नीति अपडेट हुई।</string>
     <string name="savings_toast_special_price_updated">बचत विशेष मूल्य अपडेट हुआ।</string>
+    <string name="savings_load_more">और लोड करें (%1$d / %2$d)</string>
+    <string name="savings_load_more_simple">और लोड करें</string>
+    <string name="savings_approval_mode_label">माध्यम: %1$s</string>
+    <string name="savings_pending_attempt_restored">अनिर्णीत प्रयास पुनः लोड हुआ। उसी कुंजी से पुनः प्रयास करें या बदलाव हेतु रद्द करें।</string>
 </resources>

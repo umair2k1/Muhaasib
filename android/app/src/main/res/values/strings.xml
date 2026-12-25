@@ -1022,4 +1022,8 @@
     <string name="savings_toast_gift_recorded">Savings gift recorded.</string>
     <string name="savings_toast_policy_updated">Savings policy updated.</string>
     <string name="savings_toast_special_price_updated">Savings special price updated.</string>
+    <string name="savings_load_more">Load more (%1$d of %2$d)</string>
+    <string name="savings_load_more_simple">Load more</string>
+    <string name="savings_approval_mode_label">Mode: %1$s</string>
+    <string name="savings_pending_attempt_restored">Unresolved attempt restored. Retry with the same key or discard to edit.</string>
 </resources>

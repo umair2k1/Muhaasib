@@ -49,6 +49,7 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
 enum class SavingsTab {
@@ -75,6 +76,7 @@ enum class SavingsEvent {
 
 data class SavingsEnrollDraft(
     val customerId: String = "",
+    val headerBranchId: String? = null,
     val idempotencyKey: String = UUID.randomUUID().toString(),
     val isLockedForRetry: Boolean = false,
     val lastError: ApiError? = null,
@@ -85,6 +87,7 @@ data class SavingsCloseDraft(
     val customerName: String,
     val currentBalance: BigDecimal,
     val reason: String = "",
+    val headerBranchId: String? = null,
     val idempotencyKey: String = UUID.randomUUID().toString(),
     val isLockedForRetry: Boolean = false,
     val lastError: ApiError? = null,
@@ -133,6 +136,8 @@ data class SavingsWithdrawalDraft(
     val approvalRequestId: String? = null,
     val approvalLocked: Boolean = false,
     val idempotencyKey: String = UUID.randomUUID().toString(),
+    val approvalIdempotencyKey: String = UUID.randomUUID().toString(),
+    val lockedForApprovalRetry: Boolean = false,
     val isLockedForRetry: Boolean = false,
     val lastError: ApiError? = null,
 )
@@ -152,6 +157,8 @@ data class SavingsTransferDraft(
     val approvalRequestId: String? = null,
     val approvalLocked: Boolean = false,
     val idempotencyKey: String = UUID.randomUUID().toString(),
+    val approvalIdempotencyKey: String = UUID.randomUUID().toString(),
+    val lockedForApprovalRetry: Boolean = false,
     val isLockedForRetry: Boolean = false,
     val lastError: ApiError? = null,
 )
@@ -170,6 +177,8 @@ data class SavingsUdhaarSettlementDraft(
     val approvalRequestId: String? = null,
     val approvalLocked: Boolean = false,
     val idempotencyKey: String = UUID.randomUUID().toString(),
+    val approvalIdempotencyKey: String = UUID.randomUUID().toString(),
+    val lockedForApprovalRetry: Boolean = false,
     val isLockedForRetry: Boolean = false,
     val lastError: ApiError? = null,
 )
@@ -197,6 +206,7 @@ data class SavingsGiftDraft(
 data class SavingsPolicyDraft(
     val benefitDiscountPercentText: String = "5.00",
     val allowDiscountStacking: Boolean = false,
+    val headerBranchId: String? = null,
     val idempotencyKey: String = UUID.randomUUID().toString(),
     val isLockedForRetry: Boolean = false,
     val lastError: ApiError? = null,
@@ -209,6 +219,7 @@ data class SavingsSpecialPriceDraft(
     val variantName: String? = null,
     val regularSellPrice: BigDecimal? = null,
     val specialPriceText: String = "",
+    val headerBranchId: String? = null,
     val idempotencyKey: String = UUID.randomUUID().toString(),
     val isLockedForRetry: Boolean = false,
     val lastError: ApiError? = null,
@@ -222,6 +233,10 @@ data class SavingsUiState(
     val customers: List<CustomerCacheEntity> = emptyList(),
     val paymentAccounts: List<FinancialAccountDto> = emptyList(),
     val products: List<ProductDto> = emptyList(),
+    val productsSearchQuery: String = "",
+    val productsPage: Int = 1,
+    val productsTotalCount: Int = 0,
+    val productsHasMore: Boolean = false,
     val variantsByProductId: Map<String, List<ProductVariantDto>> = emptyMap(),
 
     // Accounts list
@@ -252,6 +267,9 @@ data class SavingsUiState(
     val approvals: List<ApprovalRequestDto> = emptyList(),
     val approvalDecisionFilter: String? = null,
     val approvalOperationFilter: String? = null,
+    val approvalsPage: Int = 1,
+    val approvalsTotalCount: Int = 0,
+    val approvalsHasMore: Boolean = false,
     val isLoadingApprovals: Boolean = false,
     val approvalsError: ApiError? = null,
 
@@ -265,7 +283,7 @@ data class SavingsUiState(
     val isLoadingProducts: Boolean = false,
     val productsError: ApiError? = null,
 
-    // Action state & dialogs
+    // Action state & visible dialogs
     val isSubmittingAction: Boolean = false,
     val actionError: ApiError? = null,
     val enrollDraft: SavingsEnrollDraft? = null,
@@ -278,6 +296,18 @@ data class SavingsUiState(
     val giftDraft: SavingsGiftDraft? = null,
     val policyDraft: SavingsPolicyDraft? = null,
     val specialPriceDraft: SavingsSpecialPriceDraft? = null,
+
+    // Unresolved attempts preserved across ordinary Cancel / dialog dismiss
+    val pendingEnrollDraft: SavingsEnrollDraft? = null,
+    val pendingCloseDraft: SavingsCloseDraft? = null,
+    val pendingDepositDraft: SavingsDepositDraft? = null,
+    val pendingBonusDraft: SavingsBonusDraft? = null,
+    val pendingWithdrawalDraft: SavingsWithdrawalDraft? = null,
+    val pendingTransferDraft: SavingsTransferDraft? = null,
+    val pendingUdhaarSettlementDraft: SavingsUdhaarSettlementDraft? = null,
+    val pendingGiftDraft: SavingsGiftDraft? = null,
+    val pendingPolicyDraft: SavingsPolicyDraft? = null,
+    val pendingSpecialPriceDraft: SavingsSpecialPriceDraft? = null,
 )
 
 @HiltViewModel
@@ -296,6 +326,13 @@ class SavingsViewModel @Inject constructor(
 
     private var activeGeneration: Long = authRepository.sessionSnapshotWithGeneration().first
     private var initialLoadDone = false
+
+    private val accountsLoadSeq = AtomicLong(0L)
+    private val giftsLoadSeq = AtomicLong(0L)
+    private val approvalsLoadSeq = AtomicLong(0L)
+    private val productsLoadSeq = AtomicLong(0L)
+    private val detailLoadSeq = AtomicLong(0L)
+    private val paymentAccountsLoadSeq = AtomicLong(0L)
 
     init {
         viewModelScope.launch {
@@ -316,12 +353,17 @@ class SavingsViewModel @Inject constructor(
                         branches = branches,
                     )
                 } else {
+                    val previousBranchId = _uiState.value.activeBranchId
+                    val nextBranchId = session?.activeBranchId
                     _uiState.update {
                         it.copy(
                             isOwner = session?.isOwner == true,
-                            activeBranchId = session?.activeBranchId,
+                            activeBranchId = nextBranchId,
                             branches = branches,
                         )
+                    }
+                    if (session != null && initialLoadDone && nextBranchId != previousBranchId) {
+                        loadPaymentAccounts(gen)
                     }
                 }
                 if (session != null && !initialLoadDone) {
@@ -343,10 +385,10 @@ class SavingsViewModel @Inject constructor(
         when (tab) {
             SavingsTab.ACCOUNTS -> if (_uiState.value.accounts.isEmpty() && !_uiState.value.isLoadingAccounts) loadAccounts()
             SavingsTab.GIFTS -> loadGifts()
-            SavingsTab.APPROVALS -> loadApprovals()
+            SavingsTab.APPROVALS -> loadApprovals(page = 1, append = false)
             SavingsTab.POLICY -> {
                 loadPolicy()
-                loadProducts()
+                loadProducts(search = _uiState.value.productsSearchQuery, page = 1, append = false)
             }
         }
     }
@@ -357,9 +399,9 @@ class SavingsViewModel @Inject constructor(
         loadPolicy(gen)
         loadPaymentAccounts(gen)
         loadGifts(gen)
-        loadApprovals(gen)
+        loadApprovals(expectedGen = gen, page = 1, append = false)
         if (_uiState.value.selectedTab == SavingsTab.POLICY || _uiState.value.giftDraft != null) {
-            loadProducts()
+            loadProducts(search = _uiState.value.productsSearchQuery, page = 1, append = false)
         }
         val selectedId = _uiState.value.selectedCustomerId
         if (!selectedId.isNullOrBlank()) {
@@ -392,6 +434,7 @@ class SavingsViewModel @Inject constructor(
     }
 
     fun loadAccounts(expectedGen: Long = currentGeneration()) {
+        val seq = accountsLoadSeq.incrementAndGet()
         val state = _uiState.value
         _uiState.update { it.copy(isLoadingAccounts = true, accountsError = null) }
         viewModelScope.launch {
@@ -400,7 +443,7 @@ class SavingsViewModel @Inject constructor(
                 search = state.searchQuery,
                 expectedGeneration = expectedGen,
             )
-            if (expectedGen != currentGeneration()) return@launch
+            if (expectedGen != currentGeneration() || seq != accountsLoadSeq.get()) return@launch
             when (result) {
                 is AppResult.Success -> _uiState.update {
                     it.copy(accounts = result.value, isLoadingAccounts = false, accountsError = null)
@@ -431,6 +474,7 @@ class SavingsViewModel @Inject constructor(
     }
 
     fun closeCustomerDetail() {
+        detailLoadSeq.incrementAndGet()
         _uiState.update {
             it.copy(
                 selectedCustomerId = null,
@@ -438,6 +482,7 @@ class SavingsViewModel @Inject constructor(
                 selectedCustomerNotEnrolled = false,
                 selectedSummary = null,
                 selectedLedger = emptyList(),
+                isLoadingDetail = false,
                 detailError = null,
             )
         }
@@ -465,7 +510,10 @@ class SavingsViewModel @Inject constructor(
         customerNameHint: String? = _uiState.value.selectedCustomerNameHint,
         expectedGen: Long = currentGeneration(),
     ) {
+        val seq = detailLoadSeq.incrementAndGet()
         val state = _uiState.value
+        val fromDate = state.ledgerFromDate.trim().takeIf { it.isNotEmpty() }
+        val toDate = state.ledgerToDate.trim().takeIf { it.isNotEmpty() }
         _uiState.update {
             it.copy(
                 selectedCustomerId = customerId,
@@ -477,7 +525,9 @@ class SavingsViewModel @Inject constructor(
         }
         viewModelScope.launch {
             val summaryResult = savingsRepository.getCustomerSummary(customerId, expectedGen)
-            if (expectedGen != currentGeneration() || _uiState.value.selectedCustomerId != customerId) return@launch
+            if (expectedGen != currentGeneration() || seq != detailLoadSeq.get() || _uiState.value.selectedCustomerId != customerId) {
+                return@launch
+            }
             when (summaryResult) {
                 is AppResult.Failure -> {
                     val isNotEnrolled = summaryResult.error.code.equals("savings_account_not_found", ignoreCase = true)
@@ -503,11 +553,13 @@ class SavingsViewModel @Inject constructor(
                     }
                     val ledgerResult = savingsRepository.getCustomerLedger(
                         customerId = customerId,
-                        fromDate = state.ledgerFromDate.trim().takeIf { it.isNotEmpty() },
-                        toDate = state.ledgerToDate.trim().takeIf { it.isNotEmpty() },
+                        fromDate = fromDate,
+                        toDate = toDate,
                         expectedGeneration = expectedGen,
                     )
-                    if (expectedGen != currentGeneration() || _uiState.value.selectedCustomerId != customerId) return@launch
+                    if (expectedGen != currentGeneration() || seq != detailLoadSeq.get() || _uiState.value.selectedCustomerId != customerId) {
+                        return@launch
+                    }
                     when (ledgerResult) {
                         is AppResult.Success -> _uiState.update {
                             it.copy(
@@ -526,6 +578,7 @@ class SavingsViewModel @Inject constructor(
     }
 
     fun loadGifts(expectedGen: Long = currentGeneration()) {
+        val seq = giftsLoadSeq.incrementAndGet()
         val customerFilter = _uiState.value.giftsCustomerFilterId
         _uiState.update { it.copy(isLoadingGifts = true, giftsError = null) }
         viewModelScope.launch {
@@ -533,7 +586,7 @@ class SavingsViewModel @Inject constructor(
                 customerId = customerFilter,
                 expectedGeneration = expectedGen,
             )
-            if (expectedGen != currentGeneration()) return@launch
+            if (expectedGen != currentGeneration() || seq != giftsLoadSeq.get()) return@launch
             when (result) {
                 is AppResult.Success -> _uiState.update {
                     it.copy(gifts = result.value, isLoadingGifts = false, giftsError = null)
@@ -550,41 +603,85 @@ class SavingsViewModel @Inject constructor(
         loadGifts()
     }
 
-    fun loadApprovals(expectedGen: Long = currentGeneration()) {
+    fun loadApprovals(
+        expectedGen: Long = currentGeneration(),
+        page: Int = 1,
+        append: Boolean = false,
+    ) {
+        val seq = approvalsLoadSeq.incrementAndGet()
         val state = _uiState.value
+        val decision = state.approvalDecisionFilter
+        val opFilter = state.approvalOperationFilter
+        val targetPage = if (append) page.coerceAtLeast(1) else 1
         _uiState.update { it.copy(isLoadingApprovals = true, approvalsError = null) }
         viewModelScope.launch {
-            val result = savingsRepository.listSavingsApprovals(
-                decision = state.approvalDecisionFilter,
-                operationType = state.approvalOperationFilter,
-                expectedGeneration = expectedGen,
-            )
-            if (expectedGen != currentGeneration()) return@launch
-            when (result) {
-                is AppResult.Success -> {
-                    val savingsOps = SavingsLimits.approvalOperationTypes.toSet()
-                    val filtered = result.value.items.orEmpty().filter { req ->
-                        req.operationType in savingsOps
+            val targetOps = if (opFilter != null) listOf(opFilter) else SavingsLimits.approvalOperationTypes
+            val merged = mutableListOf<ApprovalRequestDto>()
+            var totalCountSum = 0
+            var anyHasMore = false
+            var firstError: ApiError? = null
+
+            for (op in targetOps) {
+                val res = savingsRepository.listSavingsApprovals(
+                    decision = decision,
+                    operationType = op,
+                    page = targetPage,
+                    pageSize = APPROVALS_PAGE_SIZE,
+                    expectedGeneration = expectedGen,
+                )
+                if (expectedGen != currentGeneration() || seq != approvalsLoadSeq.get()) return@launch
+                when (res) {
+                    is AppResult.Success -> {
+                        val pageItems = res.value.items.orEmpty()
+                        val total = res.value.totalCount ?: pageItems.size
+                        merged.addAll(pageItems)
+                        totalCountSum += total
+                        if (targetPage * APPROVALS_PAGE_SIZE < total) {
+                            anyHasMore = true
+                        }
                     }
-                    _uiState.update {
-                        it.copy(approvals = filtered, isLoadingApprovals = false, approvalsError = null)
+                    is AppResult.Failure -> {
+                        if (firstError == null) firstError = res.error
                     }
                 }
-                is AppResult.Failure -> _uiState.update {
-                    it.copy(isLoadingApprovals = false, approvalsError = result.error)
-                }
+            }
+
+            if (firstError != null && merged.isEmpty()) {
+                _uiState.update { it.copy(isLoadingApprovals = false, approvalsError = firstError) }
+                return@launch
+            }
+
+            _uiState.update { st ->
+                val base = if (append) st.approvals else emptyList()
+                val combined = (base + merged)
+                    .distinctBy { it.id ?: "${it.operationType}_${it.requestedAt}_${it.entityId}" }
+                    .sortedByDescending { it.requestedAt?.toInstant()?.toEpochMilli() ?: 0L }
+                st.copy(
+                    approvals = combined,
+                    approvalsPage = targetPage,
+                    approvalsTotalCount = totalCountSum.coerceAtLeast(combined.size),
+                    approvalsHasMore = anyHasMore,
+                    isLoadingApprovals = false,
+                    approvalsError = firstError,
+                )
             }
         }
     }
 
+    fun loadMoreApprovals() {
+        val st = _uiState.value
+        if (st.isLoadingApprovals || !st.approvalsHasMore) return
+        loadApprovals(page = st.approvalsPage + 1, append = true)
+    }
+
     fun setApprovalDecisionFilter(decision: String?) {
         _uiState.update { it.copy(approvalDecisionFilter = decision) }
-        loadApprovals()
+        loadApprovals(page = 1, append = false)
     }
 
     fun setApprovalOperationFilter(operationType: String?) {
         _uiState.update { it.copy(approvalOperationFilter = operationType) }
-        loadApprovals()
+        loadApprovals(page = 1, append = false)
     }
 
     fun loadPolicy(expectedGen: Long = currentGeneration()) {
@@ -604,35 +701,71 @@ class SavingsViewModel @Inject constructor(
     }
 
     fun loadPaymentAccounts(expectedGen: Long = currentGeneration()) {
-        val branchId = _uiState.value.activeBranchId
+        val seq = paymentAccountsLoadSeq.incrementAndGet()
         viewModelScope.launch {
+            // Fetch all active payment accounts tenant-wide so branch dropdown overrides inside
+            // Deposit/Withdrawal dialogs immediately show accounts compatible with the selected branch.
             val result = cashRepository.getAccounts(
-                branchId = branchId,
+                branchId = null,
                 includeInactive = false,
                 expectedGeneration = expectedGen,
             )
-            if (expectedGen != currentGeneration()) return@launch
+            if (expectedGen != currentGeneration() || seq != paymentAccountsLoadSeq.get()) return@launch
             if (result is AppResult.Success) {
                 _uiState.update { it.copy(paymentAccounts = result.value) }
             }
         }
     }
 
-    fun loadProducts(search: String? = null) {
+    fun loadProducts(
+        search: String? = _uiState.value.productsSearchQuery,
+        page: Int = 1,
+        append: Boolean = false,
+    ) {
+        val seq = productsLoadSeq.incrementAndGet()
         val expectedGen = currentGeneration()
-        _uiState.update { it.copy(isLoadingProducts = true, productsError = null) }
+        val normalizedSearch = search.orEmpty()
+        val targetPage = if (append) page.coerceAtLeast(1) else 1
+        _uiState.update {
+            it.copy(
+                productsSearchQuery = normalizedSearch,
+                isLoadingProducts = true,
+                productsError = null,
+            )
+        }
         viewModelScope.launch {
-            val result = savingsRepository.listProductsForSavings(search = search)
-            if (expectedGen != currentGeneration()) return@launch
+            val result = savingsRepository.listProductsPageForSavings(
+                search = normalizedSearch,
+                page = targetPage,
+                pageSize = PRODUCTS_PAGE_SIZE,
+            )
+            if (expectedGen != currentGeneration() || seq != productsLoadSeq.get()) return@launch
             when (result) {
-                is AppResult.Success -> _uiState.update {
-                    it.copy(products = result.value, isLoadingProducts = false, productsError = null)
+                is AppResult.Success -> _uiState.update { st ->
+                    val pageItems = result.value.items.orEmpty()
+                    val base = if (append) st.products else emptyList()
+                    val merged = (base + pageItems).distinctBy { it.id ?: it.name.orEmpty() }
+                    val total = result.value.totalCount ?: merged.size
+                    st.copy(
+                        products = merged,
+                        productsPage = targetPage,
+                        productsTotalCount = total,
+                        productsHasMore = merged.size < total && pageItems.isNotEmpty(),
+                        isLoadingProducts = false,
+                        productsError = null,
+                    )
                 }
                 is AppResult.Failure -> _uiState.update {
                     it.copy(isLoadingProducts = false, productsError = result.error)
                 }
             }
         }
+    }
+
+    fun loadMoreProducts() {
+        val st = _uiState.value
+        if (st.isLoadingProducts || !st.productsHasMore) return
+        loadProducts(search = st.productsSearchQuery, page = st.productsPage + 1, append = true)
     }
 
     fun loadVariantsForProduct(productId: String) {
@@ -651,21 +784,54 @@ class SavingsViewModel @Inject constructor(
     // --- Enroll / Reopen / Close ---
 
     fun openEnrollDialog(preselectedCustomerId: String = "") {
-        _uiState.update { it.copy(enrollDraft = SavingsEnrollDraft(customerId = preselectedCustomerId)) }
+        val st = _uiState.value
+        val restored = st.pendingEnrollDraft
+        _uiState.update {
+            it.copy(
+                enrollDraft = restored ?: SavingsEnrollDraft(
+                    customerId = preselectedCustomerId,
+                    headerBranchId = st.activeBranchId,
+                ),
+            )
+        }
     }
 
     fun updateEnrollCustomer(customerId: String) {
         _uiState.update { st ->
-            st.copy(enrollDraft = st.enrollDraft?.copy(customerId = customerId, lastError = null))
+            val current = st.enrollDraft ?: return@update st
+            if (st.isSubmittingAction || current.isLockedForRetry) return@update st
+            st.copy(enrollDraft = current.copy(customerId = customerId, lastError = null))
         }
     }
 
     fun dismissEnrollDialog() {
-        _uiState.update { it.copy(enrollDraft = null) }
+        _uiState.update { st ->
+            val current = st.enrollDraft
+            st.copy(
+                enrollDraft = null,
+                pendingEnrollDraft = if (current?.isLockedForRetry == true) current else st.pendingEnrollDraft,
+            )
+        }
+    }
+
+    fun discardEnrollRetry() {
+        _uiState.update { st ->
+            st.copy(
+                pendingEnrollDraft = null,
+                enrollDraft = st.enrollDraft?.copy(
+                    headerBranchId = st.activeBranchId,
+                    idempotencyKey = UUID.randomUUID().toString(),
+                    isLockedForRetry = false,
+                    lastError = null,
+                ),
+            )
+        }
     }
 
     fun submitEnroll(customerIdOverride: String? = null, isReopen: Boolean = false) {
-        val draft = _uiState.value.enrollDraft
+        val stBefore = _uiState.value
+        if (stBefore.isSubmittingAction) return
+        val draft = stBefore.enrollDraft
         val customerId = customerIdOverride?.trim()?.takeIf { it.isNotEmpty() }
             ?: draft?.customerId?.trim()?.takeIf { it.isNotEmpty() }
             ?: run {
@@ -674,27 +840,47 @@ class SavingsViewModel @Inject constructor(
                 }
                 return
             }
+        val headerBranchId = draft?.headerBranchId ?: stBefore.activeBranchId
         val key = draft?.idempotencyKey ?: UUID.randomUUID().toString()
+        val snapshot = (draft ?: SavingsEnrollDraft(customerId = customerId, headerBranchId = headerBranchId, idempotencyKey = key))
+            .copy(customerId = customerId, headerBranchId = headerBranchId, idempotencyKey = key)
         val gen = currentGeneration()
-        _uiState.update { it.copy(isSubmittingAction = true, actionError = null) }
+        _uiState.update {
+            it.copy(
+                isSubmittingAction = true,
+                actionError = null,
+                enrollDraft = if (draft != null) snapshot else null,
+            )
+        }
         viewModelScope.launch {
-            val result = savingsRepository.enroll(customerId, idempotencyKey = key, expectedGeneration = gen)
+            val result = savingsRepository.enroll(
+                customerId = customerId,
+                headerBranchId = headerBranchId,
+                idempotencyKey = key,
+                expectedGeneration = gen,
+            )
             if (gen != currentGeneration()) return@launch
             when (result) {
                 is AppResult.Success -> {
                     _uiState.update {
-                        it.copy(isSubmittingAction = false, enrollDraft = null)
+                        it.copy(
+                            isSubmittingAction = false,
+                            enrollDraft = null,
+                            pendingEnrollDraft = null,
+                        )
                     }
                     _events.tryEmit(if (isReopen) SavingsEvent.ACCOUNT_REOPENED else SavingsEvent.CUSTOMER_ENROLLED)
                     loadAccounts(gen)
-                    loadCustomerDetail(customerId, result.value.customerName, gen)
+                    refreshSelectedCustomerIfMatches(customerId, result.value.customerName, gen)
                 }
                 is AppResult.Failure -> _uiState.update { st ->
                     val lock = isIndeterminateError(result.error)
+                    val updated = snapshot.copy(isLockedForRetry = lock, lastError = result.error)
                     st.copy(
                         isSubmittingAction = false,
                         actionError = if (draft == null) result.error else null,
-                        enrollDraft = st.enrollDraft?.copy(isLockedForRetry = lock, lastError = result.error),
+                        enrollDraft = if (st.enrollDraft != null) updated else null,
+                        pendingEnrollDraft = if (lock) updated else null,
                     )
                 }
             }
@@ -702,14 +888,17 @@ class SavingsViewModel @Inject constructor(
     }
 
     fun openCloseDialog(summary: CustomerSavingsSummaryDto) {
-        if (!_uiState.value.isOwner) return
+        val st = _uiState.value
+        if (!st.isOwner) return
         val customerId = summary.customerId ?: return
+        val restored = st.pendingCloseDraft
         _uiState.update {
             it.copy(
-                closeDraft = SavingsCloseDraft(
+                closeDraft = restored ?: SavingsCloseDraft(
                     customerId = customerId,
                     customerName = summary.customerName.orEmpty(),
                     currentBalance = summary.reconciliation?.balance ?: BigDecimal.ZERO,
+                    headerBranchId = st.activeBranchId,
                 ),
             )
         }
@@ -717,18 +906,41 @@ class SavingsViewModel @Inject constructor(
 
     fun updateCloseReason(reason: String) {
         _uiState.update { st ->
-            st.copy(closeDraft = st.closeDraft?.copy(reason = reason, lastError = null))
+            val current = st.closeDraft ?: return@update st
+            if (st.isSubmittingAction || current.isLockedForRetry) return@update st
+            st.copy(closeDraft = current.copy(reason = reason, lastError = null))
         }
     }
 
     fun dismissCloseDialog() {
-        _uiState.update { it.copy(closeDraft = null) }
+        _uiState.update { st ->
+            val current = st.closeDraft
+            st.copy(
+                closeDraft = null,
+                pendingCloseDraft = if (current?.isLockedForRetry == true) current else st.pendingCloseDraft,
+            )
+        }
+    }
+
+    fun discardCloseRetry() {
+        _uiState.update { st ->
+            st.copy(
+                pendingCloseDraft = null,
+                closeDraft = st.closeDraft?.copy(
+                    headerBranchId = st.activeBranchId,
+                    idempotencyKey = UUID.randomUUID().toString(),
+                    isLockedForRetry = false,
+                    lastError = null,
+                ),
+            )
+        }
     }
 
     fun submitCloseAccount() {
-        val draft = _uiState.value.closeDraft ?: return
-        if (!_uiState.value.isOwner) return
-        if (draft.currentBalance.compareTo(BigDecimal.ZERO) > 0) {
+        val stBefore = _uiState.value
+        if (stBefore.isSubmittingAction || !stBefore.isOwner) return
+        val draft = stBefore.closeDraft ?: return
+        if (!draft.isLockedForRetry && draft.currentBalance.compareTo(BigDecimal.ZERO) > 0) {
             _uiState.update {
                 it.copy(
                     closeDraft = draft.copy(
@@ -746,22 +958,31 @@ class SavingsViewModel @Inject constructor(
             val result = savingsRepository.closeAccount(
                 customerId = draft.customerId,
                 reason = draft.reason,
+                headerBranchId = draft.headerBranchId,
                 idempotencyKey = draft.idempotencyKey,
                 expectedGeneration = gen,
             )
             if (gen != currentGeneration()) return@launch
             when (result) {
                 is AppResult.Success -> {
-                    _uiState.update { it.copy(isSubmittingAction = false, closeDraft = null) }
+                    _uiState.update {
+                        it.copy(
+                            isSubmittingAction = false,
+                            closeDraft = null,
+                            pendingCloseDraft = null,
+                        )
+                    }
                     _events.tryEmit(SavingsEvent.ACCOUNT_CLOSED)
                     loadAccounts(gen)
-                    loadCustomerDetail(draft.customerId, draft.customerName, gen)
+                    refreshSelectedCustomerIfMatches(draft.customerId, draft.customerName, gen)
                 }
                 is AppResult.Failure -> _uiState.update { st ->
                     val lock = isIndeterminateError(result.error)
+                    val updated = draft.copy(isLockedForRetry = lock, lastError = result.error)
                     st.copy(
                         isSubmittingAction = false,
-                        closeDraft = st.closeDraft?.copy(isLockedForRetry = lock, lastError = result.error),
+                        closeDraft = if (st.closeDraft != null) updated else null,
+                        pendingCloseDraft = if (lock) updated else null,
                     )
                 }
             }
@@ -771,13 +992,15 @@ class SavingsViewModel @Inject constructor(
     // --- Deposit ---
 
     fun openDepositDialog(summary: CustomerSavingsSummaryDto) {
+        val st = _uiState.value
         val customerId = summary.customerId ?: return
+        val restored = st.pendingDepositDraft
         _uiState.update {
             it.copy(
-                depositDraft = SavingsDepositDraft(
+                depositDraft = restored ?: SavingsDepositDraft(
                     customerId = customerId,
                     customerName = summary.customerName.orEmpty(),
-                    branchId = it.activeBranchId,
+                    branchId = st.activeBranchId,
                 ),
             )
         }
@@ -786,20 +1009,31 @@ class SavingsViewModel @Inject constructor(
     fun updateDepositDraft(transform: (SavingsDepositDraft) -> SavingsDepositDraft) {
         _uiState.update { st ->
             val current = st.depositDraft ?: return@update st
-            if (current.isLockedForRetry) return@update st
-            st.copy(depositDraft = transform(current).copy(lastError = null))
+            if (st.isSubmittingAction || current.isLockedForRetry) return@update st
+            val next = transform(current)
+            val compatibleAccountId = next.paymentAccountId?.takeIf { id ->
+                val acc = st.paymentAccounts.firstOrNull { it.id == id }
+                acc != null && isPaymentAccountCompatible(acc, next.paymentMode, next.branchId)
+            }
+            st.copy(depositDraft = next.copy(paymentAccountId = compatibleAccountId, lastError = null))
         }
     }
 
     fun dismissDepositDialog() {
-        _uiState.update { it.copy(depositDraft = null) }
+        _uiState.update { st ->
+            val current = st.depositDraft
+            st.copy(
+                depositDraft = null,
+                pendingDepositDraft = if (current?.isLockedForRetry == true) current else st.pendingDepositDraft,
+            )
+        }
     }
 
     fun discardDepositRetry() {
         _uiState.update { st ->
-            val current = st.depositDraft ?: return@update st
             st.copy(
-                depositDraft = current.copy(
+                pendingDepositDraft = null,
+                depositDraft = st.depositDraft?.copy(
                     idempotencyKey = UUID.randomUUID().toString(),
                     isLockedForRetry = false,
                     lastError = null,
@@ -809,7 +1043,9 @@ class SavingsViewModel @Inject constructor(
     }
 
     fun submitDeposit() {
-        val draft = _uiState.value.depositDraft ?: return
+        val stBefore = _uiState.value
+        if (stBefore.isSubmittingAction) return
+        val draft = stBefore.depositDraft ?: return
         val amount = parsePositiveMoney(draft.amountText)
         val validationMsg = when {
             amount == null -> "Enter a valid positive amount (up to 2 decimal places)."
@@ -845,16 +1081,24 @@ class SavingsViewModel @Inject constructor(
             if (gen != currentGeneration()) return@launch
             when (result) {
                 is AppResult.Success -> {
-                    _uiState.update { it.copy(isSubmittingAction = false, depositDraft = null) }
+                    _uiState.update {
+                        it.copy(
+                            isSubmittingAction = false,
+                            depositDraft = null,
+                            pendingDepositDraft = null,
+                        )
+                    }
                     _events.tryEmit(SavingsEvent.DEPOSIT_RECORDED)
                     loadAccounts(gen)
-                    loadCustomerDetail(draft.customerId, draft.customerName, gen)
+                    refreshSelectedCustomerIfMatches(draft.customerId, draft.customerName, gen)
                 }
                 is AppResult.Failure -> _uiState.update { st ->
                     val lock = isIndeterminateError(result.error)
+                    val updated = draft.copy(isLockedForRetry = lock, lastError = result.error)
                     st.copy(
                         isSubmittingAction = false,
-                        depositDraft = st.depositDraft?.copy(isLockedForRetry = lock, lastError = result.error),
+                        depositDraft = if (st.depositDraft != null) updated else null,
+                        pendingDepositDraft = if (lock) updated else null,
                     )
                 }
             }
@@ -864,14 +1108,16 @@ class SavingsViewModel @Inject constructor(
     // --- Bonus (Owner-only) ---
 
     fun openBonusDialog(summary: CustomerSavingsSummaryDto) {
-        if (!_uiState.value.isOwner) return
+        val st = _uiState.value
+        if (!st.isOwner) return
         val customerId = summary.customerId ?: return
+        val restored = st.pendingBonusDraft
         _uiState.update {
             it.copy(
-                bonusDraft = SavingsBonusDraft(
+                bonusDraft = restored ?: SavingsBonusDraft(
                     customerId = customerId,
                     customerName = summary.customerName.orEmpty(),
-                    branchId = it.activeBranchId,
+                    branchId = st.activeBranchId,
                 ),
             )
         }
@@ -880,20 +1126,26 @@ class SavingsViewModel @Inject constructor(
     fun updateBonusDraft(transform: (SavingsBonusDraft) -> SavingsBonusDraft) {
         _uiState.update { st ->
             val current = st.bonusDraft ?: return@update st
-            if (current.isLockedForRetry) return@update st
+            if (st.isSubmittingAction || current.isLockedForRetry) return@update st
             st.copy(bonusDraft = transform(current).copy(lastError = null))
         }
     }
 
     fun dismissBonusDialog() {
-        _uiState.update { it.copy(bonusDraft = null) }
+        _uiState.update { st ->
+            val current = st.bonusDraft
+            st.copy(
+                bonusDraft = null,
+                pendingBonusDraft = if (current?.isLockedForRetry == true) current else st.pendingBonusDraft,
+            )
+        }
     }
 
     fun discardBonusRetry() {
         _uiState.update { st ->
-            val current = st.bonusDraft ?: return@update st
             st.copy(
-                bonusDraft = current.copy(
+                pendingBonusDraft = null,
+                bonusDraft = st.bonusDraft?.copy(
                     idempotencyKey = UUID.randomUUID().toString(),
                     isLockedForRetry = false,
                     lastError = null,
@@ -903,8 +1155,9 @@ class SavingsViewModel @Inject constructor(
     }
 
     fun submitBonus() {
-        val draft = _uiState.value.bonusDraft ?: return
-        if (!_uiState.value.isOwner) return
+        val stBefore = _uiState.value
+        if (stBefore.isSubmittingAction || !stBefore.isOwner) return
+        val draft = stBefore.bonusDraft ?: return
         val amount = parsePositiveMoney(draft.amountText)
         val validationMsg = when {
             amount == null -> "Enter a valid positive bonus amount (up to 2 decimal places)."
@@ -937,16 +1190,24 @@ class SavingsViewModel @Inject constructor(
             if (gen != currentGeneration()) return@launch
             when (result) {
                 is AppResult.Success -> {
-                    _uiState.update { it.copy(isSubmittingAction = false, bonusDraft = null) }
+                    _uiState.update {
+                        it.copy(
+                            isSubmittingAction = false,
+                            bonusDraft = null,
+                            pendingBonusDraft = null,
+                        )
+                    }
                     _events.tryEmit(SavingsEvent.BONUS_RECORDED)
                     loadAccounts(gen)
-                    loadCustomerDetail(draft.customerId, draft.customerName, gen)
+                    refreshSelectedCustomerIfMatches(draft.customerId, draft.customerName, gen)
                 }
                 is AppResult.Failure -> _uiState.update { st ->
                     val lock = isIndeterminateError(result.error)
+                    val updated = draft.copy(isLockedForRetry = lock, lastError = result.error)
                     st.copy(
                         isSubmittingAction = false,
-                        bonusDraft = st.bonusDraft?.copy(isLockedForRetry = lock, lastError = result.error),
+                        bonusDraft = if (st.bonusDraft != null) updated else null,
+                        pendingBonusDraft = if (lock) updated else null,
                     )
                 }
             }
@@ -956,16 +1217,18 @@ class SavingsViewModel @Inject constructor(
     // --- Withdrawal (Owner executes directly; non-owner requests approval or executes approved) ---
 
     fun openWithdrawalDialog(summary: CustomerSavingsSummaryDto) {
+        val st = _uiState.value
         val accountId = summary.accountId ?: return
         val customerId = summary.customerId ?: return
+        val restored = st.pendingWithdrawalDraft
         _uiState.update {
             it.copy(
-                withdrawalDraft = SavingsWithdrawalDraft(
+                withdrawalDraft = restored ?: SavingsWithdrawalDraft(
                     savingsAccountId = accountId,
                     customerId = customerId,
                     customerName = summary.customerName.orEmpty(),
                     availableBalance = summary.reconciliation?.balance ?: BigDecimal.ZERO,
-                    branchId = it.activeBranchId,
+                    branchId = st.activeBranchId,
                 ),
             )
         }
@@ -974,21 +1237,42 @@ class SavingsViewModel @Inject constructor(
     fun updateWithdrawalDraft(transform: (SavingsWithdrawalDraft) -> SavingsWithdrawalDraft) {
         _uiState.update { st ->
             val current = st.withdrawalDraft ?: return@update st
-            if (current.isLockedForRetry) return@update st
-            st.copy(withdrawalDraft = transform(current).copy(lastError = null))
+            if (st.isSubmittingAction || current.isLockedForRetry || current.lockedForApprovalRetry) return@update st
+            val next = transform(current)
+            val safeMode = if (current.approvalLocked) current.paymentMode else next.paymentMode
+            val compatibleAccountId = next.paymentAccountId?.takeIf { id ->
+                val acc = st.paymentAccounts.firstOrNull { it.id == id }
+                acc != null && isPaymentAccountCompatible(acc, safeMode, next.branchId)
+            }
+            st.copy(
+                withdrawalDraft = next.copy(
+                    paymentMode = safeMode,
+                    paymentAccountId = compatibleAccountId,
+                    lastError = null,
+                ),
+            )
         }
     }
 
     fun dismissWithdrawalDialog() {
-        _uiState.update { it.copy(withdrawalDraft = null) }
+        _uiState.update { st ->
+            val current = st.withdrawalDraft
+            val keep = current != null && (current.isLockedForRetry || current.lockedForApprovalRetry)
+            st.copy(
+                withdrawalDraft = null,
+                pendingWithdrawalDraft = if (keep) current else st.pendingWithdrawalDraft,
+            )
+        }
     }
 
     fun discardWithdrawalRetry() {
         _uiState.update { st ->
-            val current = st.withdrawalDraft ?: return@update st
             st.copy(
-                withdrawalDraft = current.copy(
+                pendingWithdrawalDraft = null,
+                withdrawalDraft = st.withdrawalDraft?.copy(
                     idempotencyKey = UUID.randomUUID().toString(),
+                    approvalIdempotencyKey = UUID.randomUUID().toString(),
+                    lockedForApprovalRetry = false,
                     isLockedForRetry = false,
                     lastError = null,
                 ),
@@ -997,7 +1281,9 @@ class SavingsViewModel @Inject constructor(
     }
 
     fun submitWithdrawal(requestApprovalOnly: Boolean = false) {
-        val draft = _uiState.value.withdrawalDraft ?: return
+        val stBefore = _uiState.value
+        if (stBefore.isSubmittingAction) return
+        val draft = stBefore.withdrawalDraft ?: return
         val amount = parsePositiveMoney(draft.amountText)
         val validationMsg = when {
             amount == null -> "Enter a valid positive withdrawal amount (up to 2 decimal places)."
@@ -1015,7 +1301,7 @@ class SavingsViewModel @Inject constructor(
         val gen = currentGeneration()
         _uiState.update { it.copy(isSubmittingAction = true) }
         viewModelScope.launch {
-            if (requestApprovalOnly) {
+            if (requestApprovalOnly || draft.lockedForApprovalRetry) {
                 val result = savingsRepository.requestSavingsApproval(
                     operationType = ApprovalOperationTypes.SAVINGS_WITHDRAWAL,
                     savingsAccountId = draft.savingsAccountId,
@@ -1024,19 +1310,29 @@ class SavingsViewModel @Inject constructor(
                     branchId = draft.branchId,
                     reason = draft.notes,
                     paymentMode = draft.paymentMode,
+                    idempotencyKey = draft.approvalIdempotencyKey,
                     expectedGeneration = gen,
                 )
                 if (gen != currentGeneration()) return@launch
                 when (result) {
                     is AppResult.Success -> {
-                        _uiState.update { it.copy(isSubmittingAction = false, withdrawalDraft = null) }
+                        _uiState.update {
+                            it.copy(
+                                isSubmittingAction = false,
+                                withdrawalDraft = null,
+                                pendingWithdrawalDraft = null,
+                            )
+                        }
                         _events.tryEmit(SavingsEvent.APPROVAL_REQUESTED)
-                        loadApprovals(gen)
+                        loadApprovals(expectedGen = gen, page = 1, append = false)
                     }
                     is AppResult.Failure -> _uiState.update { st ->
+                        val lock = isIndeterminateError(result.error)
+                        val updated = draft.copy(lockedForApprovalRetry = lock, lastError = result.error)
                         st.copy(
                             isSubmittingAction = false,
-                            withdrawalDraft = st.withdrawalDraft?.copy(lastError = result.error),
+                            withdrawalDraft = if (st.withdrawalDraft != null) updated else null,
+                            pendingWithdrawalDraft = if (lock) updated else null,
                         )
                     }
                 }
@@ -1063,17 +1359,25 @@ class SavingsViewModel @Inject constructor(
             if (gen != currentGeneration()) return@launch
             when (result) {
                 is AppResult.Success -> {
-                    _uiState.update { it.copy(isSubmittingAction = false, withdrawalDraft = null) }
+                    _uiState.update {
+                        it.copy(
+                            isSubmittingAction = false,
+                            withdrawalDraft = null,
+                            pendingWithdrawalDraft = null,
+                        )
+                    }
                     _events.tryEmit(SavingsEvent.WITHDRAWAL_RECORDED)
                     loadAccounts(gen)
-                    loadApprovals(gen)
-                    loadCustomerDetail(draft.customerId, draft.customerName, gen)
+                    loadApprovals(expectedGen = gen, page = 1, append = false)
+                    refreshSelectedCustomerIfMatches(draft.customerId, draft.customerName, gen)
                 }
                 is AppResult.Failure -> _uiState.update { st ->
                     val lock = isIndeterminateError(result.error)
+                    val updated = draft.copy(isLockedForRetry = lock, lastError = result.error)
                     st.copy(
                         isSubmittingAction = false,
-                        withdrawalDraft = st.withdrawalDraft?.copy(isLockedForRetry = lock, lastError = result.error),
+                        withdrawalDraft = if (st.withdrawalDraft != null) updated else null,
+                        pendingWithdrawalDraft = if (lock) updated else null,
                     )
                 }
             }
@@ -1083,16 +1387,18 @@ class SavingsViewModel @Inject constructor(
     // --- Transfer (C2C) ---
 
     fun openTransferDialog(summary: CustomerSavingsSummaryDto) {
+        val st = _uiState.value
         val accountId = summary.accountId ?: return
         val customerId = summary.customerId ?: return
+        val restored = st.pendingTransferDraft
         _uiState.update {
             it.copy(
-                transferDraft = SavingsTransferDraft(
+                transferDraft = restored ?: SavingsTransferDraft(
                     fromAccountId = accountId,
                     fromCustomerId = customerId,
                     fromCustomerName = summary.customerName.orEmpty(),
                     availableBalance = summary.reconciliation?.balance ?: BigDecimal.ZERO,
-                    branchId = it.activeBranchId,
+                    branchId = st.activeBranchId,
                 ),
             )
         }
@@ -1101,21 +1407,30 @@ class SavingsViewModel @Inject constructor(
     fun updateTransferDraft(transform: (SavingsTransferDraft) -> SavingsTransferDraft) {
         _uiState.update { st ->
             val current = st.transferDraft ?: return@update st
-            if (current.isLockedForRetry) return@update st
+            if (st.isSubmittingAction || current.isLockedForRetry || current.lockedForApprovalRetry) return@update st
             st.copy(transferDraft = transform(current).copy(lastError = null))
         }
     }
 
     fun dismissTransferDialog() {
-        _uiState.update { it.copy(transferDraft = null) }
+        _uiState.update { st ->
+            val current = st.transferDraft
+            val keep = current != null && (current.isLockedForRetry || current.lockedForApprovalRetry)
+            st.copy(
+                transferDraft = null,
+                pendingTransferDraft = if (keep) current else st.pendingTransferDraft,
+            )
+        }
     }
 
     fun discardTransferRetry() {
         _uiState.update { st ->
-            val current = st.transferDraft ?: return@update st
             st.copy(
-                transferDraft = current.copy(
+                pendingTransferDraft = null,
+                transferDraft = st.transferDraft?.copy(
                     idempotencyKey = UUID.randomUUID().toString(),
+                    approvalIdempotencyKey = UUID.randomUUID().toString(),
+                    lockedForApprovalRetry = false,
                     isLockedForRetry = false,
                     lastError = null,
                 ),
@@ -1124,7 +1439,9 @@ class SavingsViewModel @Inject constructor(
     }
 
     fun submitTransfer(requestApprovalOnly: Boolean = false) {
-        val draft = _uiState.value.transferDraft ?: return
+        val stBefore = _uiState.value
+        if (stBefore.isSubmittingAction) return
+        val draft = stBefore.transferDraft ?: return
         val amount = parsePositiveMoney(draft.amountText)
         val validationMsg = when {
             draft.toCustomerId.isBlank() -> "Select a destination customer."
@@ -1143,7 +1460,7 @@ class SavingsViewModel @Inject constructor(
         val gen = currentGeneration()
         _uiState.update { it.copy(isSubmittingAction = true) }
         viewModelScope.launch {
-            if (requestApprovalOnly) {
+            if (requestApprovalOnly || draft.lockedForApprovalRetry) {
                 val result = savingsRepository.requestSavingsApproval(
                     operationType = ApprovalOperationTypes.SAVINGS_TRANSFER,
                     savingsAccountId = draft.fromAccountId,
@@ -1153,19 +1470,29 @@ class SavingsViewModel @Inject constructor(
                     reason = draft.notes,
                     toCustomerId = draft.toCustomerId,
                     toCustomerName = draft.toCustomerName,
+                    idempotencyKey = draft.approvalIdempotencyKey,
                     expectedGeneration = gen,
                 )
                 if (gen != currentGeneration()) return@launch
                 when (result) {
                     is AppResult.Success -> {
-                        _uiState.update { it.copy(isSubmittingAction = false, transferDraft = null) }
+                        _uiState.update {
+                            it.copy(
+                                isSubmittingAction = false,
+                                transferDraft = null,
+                                pendingTransferDraft = null,
+                            )
+                        }
                         _events.tryEmit(SavingsEvent.APPROVAL_REQUESTED)
-                        loadApprovals(gen)
+                        loadApprovals(expectedGen = gen, page = 1, append = false)
                     }
                     is AppResult.Failure -> _uiState.update { st ->
+                        val lock = isIndeterminateError(result.error)
+                        val updated = draft.copy(lockedForApprovalRetry = lock, lastError = result.error)
                         st.copy(
                             isSubmittingAction = false,
-                            transferDraft = st.transferDraft?.copy(lastError = result.error),
+                            transferDraft = if (st.transferDraft != null) updated else null,
+                            pendingTransferDraft = if (lock) updated else null,
                         )
                     }
                 }
@@ -1191,17 +1518,25 @@ class SavingsViewModel @Inject constructor(
             if (gen != currentGeneration()) return@launch
             when (result) {
                 is AppResult.Success -> {
-                    _uiState.update { it.copy(isSubmittingAction = false, transferDraft = null) }
+                    _uiState.update {
+                        it.copy(
+                            isSubmittingAction = false,
+                            transferDraft = null,
+                            pendingTransferDraft = null,
+                        )
+                    }
                     _events.tryEmit(SavingsEvent.TRANSFER_RECORDED)
                     loadAccounts(gen)
-                    loadApprovals(gen)
-                    loadCustomerDetail(draft.fromCustomerId, draft.fromCustomerName, gen)
+                    loadApprovals(expectedGen = gen, page = 1, append = false)
+                    refreshSelectedCustomerIfMatches(draft.fromCustomerId, draft.fromCustomerName, gen)
                 }
                 is AppResult.Failure -> _uiState.update { st ->
                     val lock = isIndeterminateError(result.error)
+                    val updated = draft.copy(isLockedForRetry = lock, lastError = result.error)
                     st.copy(
                         isSubmittingAction = false,
-                        transferDraft = st.transferDraft?.copy(isLockedForRetry = lock, lastError = result.error),
+                        transferDraft = if (st.transferDraft != null) updated else null,
+                        pendingTransferDraft = if (lock) updated else null,
                     )
                 }
             }
@@ -1211,19 +1546,21 @@ class SavingsViewModel @Inject constructor(
     // --- Settle Against Udhaar ---
 
     fun openUdhaarSettlementDialog(summary: CustomerSavingsSummaryDto) {
+        val st = _uiState.value
         val accountId = summary.accountId ?: return
         val customerId = summary.customerId ?: return
+        val restored = st.pendingUdhaarSettlementDraft
         val udhaar = summary.udhaarBalance ?: BigDecimal.ZERO
         val savings = summary.reconciliation?.balance ?: BigDecimal.ZERO
         _uiState.update {
             it.copy(
-                udhaarSettlementDraft = SavingsUdhaarSettlementDraft(
+                udhaarSettlementDraft = restored ?: SavingsUdhaarSettlementDraft(
                     savingsAccountId = accountId,
                     customerId = customerId,
                     customerName = summary.customerName.orEmpty(),
                     availableSavings = savings,
                     outstandingUdhaar = udhaar,
-                    branchId = it.activeBranchId,
+                    branchId = st.activeBranchId,
                 ),
             )
         }
@@ -1232,21 +1569,30 @@ class SavingsViewModel @Inject constructor(
     fun updateUdhaarSettlementDraft(transform: (SavingsUdhaarSettlementDraft) -> SavingsUdhaarSettlementDraft) {
         _uiState.update { st ->
             val current = st.udhaarSettlementDraft ?: return@update st
-            if (current.isLockedForRetry) return@update st
+            if (st.isSubmittingAction || current.isLockedForRetry || current.lockedForApprovalRetry) return@update st
             st.copy(udhaarSettlementDraft = transform(current).copy(lastError = null))
         }
     }
 
     fun dismissUdhaarSettlementDialog() {
-        _uiState.update { it.copy(udhaarSettlementDraft = null) }
+        _uiState.update { st ->
+            val current = st.udhaarSettlementDraft
+            val keep = current != null && (current.isLockedForRetry || current.lockedForApprovalRetry)
+            st.copy(
+                udhaarSettlementDraft = null,
+                pendingUdhaarSettlementDraft = if (keep) current else st.pendingUdhaarSettlementDraft,
+            )
+        }
     }
 
     fun discardUdhaarSettlementRetry() {
         _uiState.update { st ->
-            val current = st.udhaarSettlementDraft ?: return@update st
             st.copy(
-                udhaarSettlementDraft = current.copy(
+                pendingUdhaarSettlementDraft = null,
+                udhaarSettlementDraft = st.udhaarSettlementDraft?.copy(
                     idempotencyKey = UUID.randomUUID().toString(),
+                    approvalIdempotencyKey = UUID.randomUUID().toString(),
+                    lockedForApprovalRetry = false,
                     isLockedForRetry = false,
                     lastError = null,
                 ),
@@ -1255,7 +1601,9 @@ class SavingsViewModel @Inject constructor(
     }
 
     fun submitUdhaarSettlement(requestApprovalOnly: Boolean = false) {
-        val draft = _uiState.value.udhaarSettlementDraft ?: return
+        val stBefore = _uiState.value
+        if (stBefore.isSubmittingAction) return
+        val draft = stBefore.udhaarSettlementDraft ?: return
         val amount = parsePositiveMoney(draft.amountText)
         val validationMsg = when {
             amount == null -> "Enter a valid positive settlement amount (up to 2 decimal places)."
@@ -1277,7 +1625,7 @@ class SavingsViewModel @Inject constructor(
         val gen = currentGeneration()
         _uiState.update { it.copy(isSubmittingAction = true) }
         viewModelScope.launch {
-            if (requestApprovalOnly) {
+            if (requestApprovalOnly || draft.lockedForApprovalRetry) {
                 val result = savingsRepository.requestSavingsApproval(
                     operationType = ApprovalOperationTypes.SAVINGS_UDHAAR_SETTLEMENT,
                     savingsAccountId = draft.savingsAccountId,
@@ -1285,19 +1633,29 @@ class SavingsViewModel @Inject constructor(
                     amount = amount!!,
                     branchId = draft.branchId,
                     reason = draft.notes,
+                    idempotencyKey = draft.approvalIdempotencyKey,
                     expectedGeneration = gen,
                 )
                 if (gen != currentGeneration()) return@launch
                 when (result) {
                     is AppResult.Success -> {
-                        _uiState.update { it.copy(isSubmittingAction = false, udhaarSettlementDraft = null) }
+                        _uiState.update {
+                            it.copy(
+                                isSubmittingAction = false,
+                                udhaarSettlementDraft = null,
+                                pendingUdhaarSettlementDraft = null,
+                            )
+                        }
                         _events.tryEmit(SavingsEvent.APPROVAL_REQUESTED)
-                        loadApprovals(gen)
+                        loadApprovals(expectedGen = gen, page = 1, append = false)
                     }
                     is AppResult.Failure -> _uiState.update { st ->
+                        val lock = isIndeterminateError(result.error)
+                        val updated = draft.copy(lockedForApprovalRetry = lock, lastError = result.error)
                         st.copy(
                             isSubmittingAction = false,
-                            udhaarSettlementDraft = st.udhaarSettlementDraft?.copy(lastError = result.error),
+                            udhaarSettlementDraft = if (st.udhaarSettlementDraft != null) updated else null,
+                            pendingUdhaarSettlementDraft = if (lock) updated else null,
                         )
                     }
                 }
@@ -1322,17 +1680,25 @@ class SavingsViewModel @Inject constructor(
             if (gen != currentGeneration()) return@launch
             when (result) {
                 is AppResult.Success -> {
-                    _uiState.update { it.copy(isSubmittingAction = false, udhaarSettlementDraft = null) }
+                    _uiState.update {
+                        it.copy(
+                            isSubmittingAction = false,
+                            udhaarSettlementDraft = null,
+                            pendingUdhaarSettlementDraft = null,
+                        )
+                    }
                     _events.tryEmit(SavingsEvent.UDHAAR_SETTLED)
                     loadAccounts(gen)
-                    loadApprovals(gen)
-                    loadCustomerDetail(draft.customerId, draft.customerName, gen)
+                    loadApprovals(expectedGen = gen, page = 1, append = false)
+                    refreshSelectedCustomerIfMatches(draft.customerId, draft.customerName, gen)
                 }
                 is AppResult.Failure -> _uiState.update { st ->
                     val lock = isIndeterminateError(result.error)
+                    val updated = draft.copy(isLockedForRetry = lock, lastError = result.error)
                     st.copy(
                         isSubmittingAction = false,
-                        udhaarSettlementDraft = st.udhaarSettlementDraft?.copy(isLockedForRetry = lock, lastError = result.error),
+                        udhaarSettlementDraft = if (st.udhaarSettlementDraft != null) updated else null,
+                        pendingUdhaarSettlementDraft = if (lock) updated else null,
                     )
                 }
             }
@@ -1343,22 +1709,78 @@ class SavingsViewModel @Inject constructor(
 
     fun openExecuteApprovedRequest(request: ApprovalRequestDto) {
         if (!request.decision.equals(ApprovalDecisions.APPROVED, ignoreCase = true)) return
-        val approvalId = request.id ?: return
         val accountId = request.entityId ?: return
-        val account = _uiState.value.accounts.firstOrNull { it.id == accountId }
-        val customerId = account?.customerId
-            ?: _uiState.value.selectedSummary?.takeIf { it.accountId == accountId }?.customerId
-        if (customerId.isNullOrBlank()) {
-            _uiState.update {
-                it.copy(actionError = localValidationError("Savings account for this approval could not be found. Refresh Accounts and try again."))
+        val st = _uiState.value
+        val pendingMatches = when (request.operationType) {
+            ApprovalOperationTypes.SAVINGS_WITHDRAWAL -> st.pendingWithdrawalDraft?.takeIf { it.approvalRequestId == request.id }
+            ApprovalOperationTypes.SAVINGS_TRANSFER -> st.pendingTransferDraft?.takeIf { it.approvalRequestId == request.id }
+            ApprovalOperationTypes.SAVINGS_UDHAAR_SETTLEMENT -> st.pendingUdhaarSettlementDraft?.takeIf { it.approvalRequestId == request.id }
+            else -> null
+        }
+        if (pendingMatches != null) {
+            when (pendingMatches) {
+                is SavingsWithdrawalDraft -> _uiState.update { it.copy(withdrawalDraft = pendingMatches) }
+                is SavingsTransferDraft -> _uiState.update { it.copy(transferDraft = pendingMatches) }
+                is SavingsUdhaarSettlementDraft -> _uiState.update { it.copy(udhaarSettlementDraft = pendingMatches) }
             }
             return
         }
-        val customerName = account?.customerName
-            ?: _uiState.value.selectedSummary?.customerName
-            ?: extractMetadataString(request.metadataJson, "customerName").orEmpty()
+
+        val cachedAccount = st.accounts.firstOrNull { it.id == accountId }
+        val selectedSummary = st.selectedSummary?.takeIf { it.accountId == accountId }
+        if (cachedAccount != null || selectedSummary != null) {
+            openDraftForResolvedAccount(
+                request = request,
+                accountId = accountId,
+                customerId = cachedAccount?.customerId ?: selectedSummary?.customerId.orEmpty(),
+                customerName = cachedAccount?.customerName
+                    ?: selectedSummary?.customerName
+                    ?: extractMetadataString(request.metadataJson, "customerName").orEmpty(),
+                availableBalance = cachedAccount?.balance ?: selectedSummary?.reconciliation?.balance ?: BigDecimal.ZERO,
+                udhaarBalance = cachedAccount?.udhaarBalance ?: selectedSummary?.udhaarBalance ?: BigDecimal.ZERO,
+            )
+            return
+        }
+
+        // Resolve target account independently of the active Accounts search/status filter.
+        val gen = currentGeneration()
+        viewModelScope.launch {
+            val res = savingsRepository.getAccounts(status = null, search = null, expectedGeneration = gen)
+            if (gen != currentGeneration()) return@launch
+            when (res) {
+                is AppResult.Success -> {
+                    val found = res.value.firstOrNull { it.id == accountId }
+                    if (found?.customerId.isNullOrBlank()) {
+                        _uiState.update {
+                            it.copy(actionError = localValidationError("Savings account for this approval could not be found."))
+                        }
+                        return@launch
+                    }
+                    openDraftForResolvedAccount(
+                        request = request,
+                        accountId = accountId,
+                        customerId = found!!.customerId!!,
+                        customerName = found.customerName
+                            ?: extractMetadataString(request.metadataJson, "customerName").orEmpty(),
+                        availableBalance = found.balance ?: BigDecimal.ZERO,
+                        udhaarBalance = found.udhaarBalance ?: BigDecimal.ZERO,
+                    )
+                }
+                is AppResult.Failure -> _uiState.update { it.copy(actionError = res.error) }
+            }
+        }
+    }
+
+    private fun openDraftForResolvedAccount(
+        request: ApprovalRequestDto,
+        accountId: String,
+        customerId: String,
+        customerName: String,
+        availableBalance: BigDecimal,
+        udhaarBalance: BigDecimal,
+    ) {
+        val approvalId = request.id ?: return
         val amountText = request.requestedValue?.stripTrailingZeros()?.toPlainString().orEmpty()
-        val availableBalance = account?.balance ?: _uiState.value.selectedSummary?.reconciliation?.balance ?: BigDecimal.ZERO
         val branchId = request.branchId ?: _uiState.value.activeBranchId
 
         when (request.operationType) {
@@ -1405,9 +1827,6 @@ class SavingsViewModel @Inject constructor(
                 }
             }
             ApprovalOperationTypes.SAVINGS_UDHAAR_SETTLEMENT -> {
-                val udhaar = account?.udhaarBalance
-                    ?: _uiState.value.selectedSummary?.udhaarBalance
-                    ?: BigDecimal.ZERO
                 _uiState.update {
                     it.copy(
                         udhaarSettlementDraft = SavingsUdhaarSettlementDraft(
@@ -1415,7 +1834,7 @@ class SavingsViewModel @Inject constructor(
                             customerId = customerId,
                             customerName = customerName,
                             availableSavings = availableBalance,
-                            outstandingUdhaar = udhaar,
+                            outstandingUdhaar = udhaarBalance,
                             amountText = amountText,
                             branchId = branchId,
                             approvalRequestId = approvalId,
@@ -1430,15 +1849,17 @@ class SavingsViewModel @Inject constructor(
     // --- Gifts ---
 
     fun openGiftDialog(customerId: String = "", customerName: String = "") {
-        if (_uiState.value.products.isEmpty()) {
-            loadProducts()
+        val st = _uiState.value
+        if (st.products.isEmpty()) {
+            loadProducts(search = st.productsSearchQuery, page = 1, append = false)
         }
+        val restored = st.pendingGiftDraft
         _uiState.update {
             it.copy(
-                giftDraft = SavingsGiftDraft(
+                giftDraft = restored ?: SavingsGiftDraft(
                     customerId = customerId,
                     customerName = customerName,
-                    branchId = it.activeBranchId,
+                    branchId = st.activeBranchId,
                 ),
             )
         }
@@ -1447,20 +1868,26 @@ class SavingsViewModel @Inject constructor(
     fun updateGiftDraft(transform: (SavingsGiftDraft) -> SavingsGiftDraft) {
         _uiState.update { st ->
             val current = st.giftDraft ?: return@update st
-            if (current.isLockedForRetry) return@update st
+            if (st.isSubmittingAction || current.isLockedForRetry) return@update st
             st.copy(giftDraft = transform(current).copy(lastError = null))
         }
     }
 
     fun dismissGiftDialog() {
-        _uiState.update { it.copy(giftDraft = null) }
+        _uiState.update { st ->
+            val current = st.giftDraft
+            st.copy(
+                giftDraft = null,
+                pendingGiftDraft = if (current?.isLockedForRetry == true) current else st.pendingGiftDraft,
+            )
+        }
     }
 
     fun discardGiftRetry() {
         _uiState.update { st ->
-            val current = st.giftDraft ?: return@update st
             st.copy(
-                giftDraft = current.copy(
+                pendingGiftDraft = null,
+                giftDraft = st.giftDraft?.copy(
                     idempotencyKey = UUID.randomUUID().toString(),
                     isLockedForRetry = false,
                     lastError = null,
@@ -1470,7 +1897,9 @@ class SavingsViewModel @Inject constructor(
     }
 
     fun submitGift() {
-        val draft = _uiState.value.giftDraft ?: return
+        val stBefore = _uiState.value
+        if (stBefore.isSubmittingAction) return
+        val draft = stBefore.giftDraft ?: return
         val quantity = draft.quantityText.trim().toIntOrNull()
         val estValue = parseNonNegativeMoney(draft.estimatedValueText)
         val validationMsg = when {
@@ -1522,18 +1951,24 @@ class SavingsViewModel @Inject constructor(
             if (gen != currentGeneration()) return@launch
             when (result) {
                 is AppResult.Success -> {
-                    _uiState.update { it.copy(isSubmittingAction = false, giftDraft = null) }
+                    _uiState.update {
+                        it.copy(
+                            isSubmittingAction = false,
+                            giftDraft = null,
+                            pendingGiftDraft = null,
+                        )
+                    }
                     _events.tryEmit(SavingsEvent.GIFT_RECORDED)
                     loadGifts(gen)
-                    if (_uiState.value.selectedCustomerId == draft.customerId) {
-                        loadCustomerDetail(draft.customerId, draft.customerName, gen)
-                    }
+                    refreshSelectedCustomerIfMatches(draft.customerId, draft.customerName, gen)
                 }
                 is AppResult.Failure -> _uiState.update { st ->
                     val lock = isIndeterminateError(result.error)
+                    val updated = draft.copy(isLockedForRetry = lock, lastError = result.error)
                     st.copy(
                         isSubmittingAction = false,
-                        giftDraft = st.giftDraft?.copy(isLockedForRetry = lock, lastError = result.error),
+                        giftDraft = if (st.giftDraft != null) updated else null,
+                        pendingGiftDraft = if (lock) updated else null,
                     )
                 }
             }
@@ -1543,14 +1978,17 @@ class SavingsViewModel @Inject constructor(
     // --- Policy Settings (Owner-only) ---
 
     fun openPolicyDialog() {
-        if (!_uiState.value.isOwner) return
-        val current = _uiState.value.policy
+        val st = _uiState.value
+        if (!st.isOwner) return
+        val restored = st.pendingPolicyDraft
+        val current = st.policy
         _uiState.update {
             it.copy(
-                policyDraft = SavingsPolicyDraft(
+                policyDraft = restored ?: SavingsPolicyDraft(
                     benefitDiscountPercentText = (current.benefitDiscountPercent ?: SavingsLimits.DEFAULT_BENEFIT_DISCOUNT_PERCENT)
                         .toPlainString(),
                     allowDiscountStacking = current.allowDiscountStacking == true,
+                    headerBranchId = st.activeBranchId,
                 ),
             )
         }
@@ -1559,17 +1997,39 @@ class SavingsViewModel @Inject constructor(
     fun updatePolicyDraft(transform: (SavingsPolicyDraft) -> SavingsPolicyDraft) {
         _uiState.update { st ->
             val current = st.policyDraft ?: return@update st
+            if (st.isSubmittingAction || current.isLockedForRetry) return@update st
             st.copy(policyDraft = transform(current).copy(lastError = null))
         }
     }
 
     fun dismissPolicyDialog() {
-        _uiState.update { it.copy(policyDraft = null) }
+        _uiState.update { st ->
+            val current = st.policyDraft
+            st.copy(
+                policyDraft = null,
+                pendingPolicyDraft = if (current?.isLockedForRetry == true) current else st.pendingPolicyDraft,
+            )
+        }
+    }
+
+    fun discardPolicyRetry() {
+        _uiState.update { st ->
+            st.copy(
+                pendingPolicyDraft = null,
+                policyDraft = st.policyDraft?.copy(
+                    headerBranchId = st.activeBranchId,
+                    idempotencyKey = UUID.randomUUID().toString(),
+                    isLockedForRetry = false,
+                    lastError = null,
+                ),
+            )
+        }
     }
 
     fun submitPolicy() {
-        val draft = _uiState.value.policyDraft ?: return
-        if (!_uiState.value.isOwner) return
+        val stBefore = _uiState.value
+        if (stBefore.isSubmittingAction || !stBefore.isOwner) return
+        val draft = stBefore.policyDraft ?: return
         val pct = parseNonNegativeMoney(draft.benefitDiscountPercentText)
         if (pct == null || pct > SavingsLimits.MAX_BENEFIT_DISCOUNT_PERCENT) {
             _uiState.update {
@@ -1587,6 +2047,7 @@ class SavingsViewModel @Inject constructor(
             val result = savingsRepository.updateSettings(
                 benefitDiscountPercent = pct,
                 allowDiscountStacking = draft.allowDiscountStacking,
+                headerBranchId = draft.headerBranchId,
                 idempotencyKey = draft.idempotencyKey,
                 expectedGeneration = gen,
             )
@@ -1598,14 +2059,18 @@ class SavingsViewModel @Inject constructor(
                             isSubmittingAction = false,
                             policy = result.value,
                             policyDraft = null,
+                            pendingPolicyDraft = null,
                         )
                     }
                     _events.tryEmit(SavingsEvent.POLICY_UPDATED)
                 }
                 is AppResult.Failure -> _uiState.update { st ->
+                    val lock = isIndeterminateError(result.error)
+                    val updated = draft.copy(isLockedForRetry = lock, lastError = result.error)
                     st.copy(
                         isSubmittingAction = false,
-                        policyDraft = st.policyDraft?.copy(lastError = result.error),
+                        policyDraft = if (st.policyDraft != null) updated else null,
+                        pendingPolicyDraft = if (lock) updated else null,
                     )
                 }
             }
@@ -1615,18 +2080,21 @@ class SavingsViewModel @Inject constructor(
     // --- Special Product Price (Owner-only) ---
 
     fun openSpecialPriceDialog(product: ProductDto, variant: ProductVariantDto? = null) {
-        if (!_uiState.value.isOwner) return
+        val st = _uiState.value
+        if (!st.isOwner) return
         val productId = product.id ?: return
+        val restored = st.pendingSpecialPriceDraft
         val currentPrice = variant?.savingsSpecialPrice ?: product.savingsSpecialPrice
         _uiState.update {
             it.copy(
-                specialPriceDraft = SavingsSpecialPriceDraft(
+                specialPriceDraft = restored ?: SavingsSpecialPriceDraft(
                     productId = productId,
                     productName = product.name.orEmpty(),
                     productVariantId = variant?.id,
                     variantName = variant?.name,
                     regularSellPrice = variant?.sellPrice ?: product.sellPrice,
                     specialPriceText = currentPrice?.toPlainString().orEmpty(),
+                    headerBranchId = st.activeBranchId,
                 ),
             )
         }
@@ -1634,17 +2102,40 @@ class SavingsViewModel @Inject constructor(
 
     fun updateSpecialPriceText(text: String) {
         _uiState.update { st ->
-            st.copy(specialPriceDraft = st.specialPriceDraft?.copy(specialPriceText = text, lastError = null))
+            val current = st.specialPriceDraft ?: return@update st
+            if (st.isSubmittingAction || current.isLockedForRetry) return@update st
+            st.copy(specialPriceDraft = current.copy(specialPriceText = text, lastError = null))
         }
     }
 
     fun dismissSpecialPriceDialog() {
-        _uiState.update { it.copy(specialPriceDraft = null) }
+        _uiState.update { st ->
+            val current = st.specialPriceDraft
+            st.copy(
+                specialPriceDraft = null,
+                pendingSpecialPriceDraft = if (current?.isLockedForRetry == true) current else st.pendingSpecialPriceDraft,
+            )
+        }
+    }
+
+    fun discardSpecialPriceRetry() {
+        _uiState.update { st ->
+            st.copy(
+                pendingSpecialPriceDraft = null,
+                specialPriceDraft = st.specialPriceDraft?.copy(
+                    headerBranchId = st.activeBranchId,
+                    idempotencyKey = UUID.randomUUID().toString(),
+                    isLockedForRetry = false,
+                    lastError = null,
+                ),
+            )
+        }
     }
 
     fun submitSpecialPrice(clearPrice: Boolean = false) {
-        val draft = _uiState.value.specialPriceDraft ?: return
-        if (!_uiState.value.isOwner) return
+        val stBefore = _uiState.value
+        if (stBefore.isSubmittingAction || !stBefore.isOwner) return
+        val draft = stBefore.specialPriceDraft ?: return
         val price = if (clearPrice || draft.specialPriceText.trim().isEmpty()) {
             null
         } else {
@@ -1667,20 +2158,30 @@ class SavingsViewModel @Inject constructor(
                 productId = draft.productId,
                 productVariantId = draft.productVariantId,
                 specialPrice = price,
+                headerBranchId = draft.headerBranchId,
                 idempotencyKey = draft.idempotencyKey,
                 expectedGeneration = gen,
             )
             if (gen != currentGeneration()) return@launch
             when (result) {
                 is AppResult.Success -> {
-                    _uiState.update { it.copy(isSubmittingAction = false, specialPriceDraft = null) }
+                    _uiState.update {
+                        it.copy(
+                            isSubmittingAction = false,
+                            specialPriceDraft = null,
+                            pendingSpecialPriceDraft = null,
+                        )
+                    }
                     _events.tryEmit(SavingsEvent.SPECIAL_PRICE_UPDATED)
-                    loadProducts()
+                    loadProducts(search = _uiState.value.productsSearchQuery, page = 1, append = false)
                 }
                 is AppResult.Failure -> _uiState.update { st ->
+                    val lock = isIndeterminateError(result.error)
+                    val updated = draft.copy(isLockedForRetry = lock, lastError = result.error)
                     st.copy(
                         isSubmittingAction = false,
-                        specialPriceDraft = st.specialPriceDraft?.copy(lastError = result.error),
+                        specialPriceDraft = if (st.specialPriceDraft != null) updated else null,
+                        pendingSpecialPriceDraft = if (lock) updated else null,
                     )
                 }
             }
@@ -1696,6 +2197,12 @@ class SavingsViewModel @Inject constructor(
     fun dismissPolicyError() = _uiState.update { it.copy(policyError = null) }
     fun dismissProductsError() = _uiState.update { it.copy(productsError = null) }
     fun dismissActionError() = _uiState.update { it.copy(actionError = null) }
+
+    private fun refreshSelectedCustomerIfMatches(customerId: String, customerNameHint: String?, gen: Long) {
+        if (_uiState.value.selectedCustomerId == customerId) {
+            loadCustomerDetail(customerId, customerNameHint, gen)
+        }
+    }
 
     private fun currentGeneration(): Long = authRepository.sessionSnapshotWithGeneration().first
 
@@ -1714,6 +2221,41 @@ class SavingsViewModel @Inject constructor(
     )
 
     companion object {
+        const val APPROVALS_PAGE_SIZE = 30
+        const val PRODUCTS_PAGE_SIZE = 50
+
+        /**
+         * Matches `CashHelper.ValidateOptionalPaymentAccountAsync` compatibility rules.
+         */
+        fun isPaymentAccountCompatible(
+            account: FinancialAccountDto,
+            paymentMode: String,
+            branchId: String?,
+        ): Boolean {
+            if (account.isActive == false) return false
+            if (!account.branchId.isNullOrBlank() && !branchId.isNullOrBlank() && account.branchId != branchId) {
+                return false
+            }
+            val accountType = account.accountType.orEmpty()
+            return when {
+                paymentMode.equals(SavingsPaymentModes.CASH, ignoreCase = true) ->
+                    accountType.equals("ShopCash", ignoreCase = true)
+                paymentMode.equals(SavingsPaymentModes.UPI, ignoreCase = true) ->
+                    accountType.equals("Upi", ignoreCase = true)
+                        || accountType.equals("Bank", ignoreCase = true)
+                        || accountType.equals("PendingVerificationClearing", ignoreCase = true)
+                paymentMode.equals(SavingsPaymentModes.DEBIT_CARD, ignoreCase = true)
+                    || paymentMode.equals(SavingsPaymentModes.CREDIT_CARD, ignoreCase = true) ->
+                    accountType.equals("CardClearing", ignoreCase = true)
+                        || accountType.equals("Bank", ignoreCase = true)
+                        || accountType.equals("PendingVerificationClearing", ignoreCase = true)
+                paymentMode.equals(SavingsPaymentModes.BANK_TRANSFER, ignoreCase = true)
+                    || paymentMode.equals(SavingsPaymentModes.CHEQUE, ignoreCase = true) ->
+                    accountType.equals("Bank", ignoreCase = true)
+                else -> true
+            }
+        }
+
         fun parsePositiveMoney(raw: String): BigDecimal? {
             val parsed = parseNonNegativeMoney(raw) ?: return null
             return if (parsed.compareTo(BigDecimal.ZERO) > 0) parsed else null

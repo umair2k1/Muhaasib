@@ -104,10 +104,12 @@ fun SavingsScreen(
     onOpenEnrollDialog: (String) -> Unit,
     onUpdateEnrollCustomer: (String) -> Unit,
     onDismissEnrollDialog: () -> Unit,
+    onDiscardEnrollRetry: () -> Unit = {},
     onSubmitEnroll: (String?, Boolean) -> Unit,
     onOpenCloseDialog: (CustomerSavingsSummaryDto) -> Unit,
     onUpdateCloseReason: (String) -> Unit,
     onDismissCloseDialog: () -> Unit,
+    onDiscardCloseRetry: () -> Unit = {},
     onSubmitCloseAccount: () -> Unit,
     onOpenDepositDialog: (CustomerSavingsSummaryDto) -> Unit,
     onUpdateDepositDraft: ((SavingsDepositDraft) -> SavingsDepositDraft) -> Unit,
@@ -142,16 +144,20 @@ fun SavingsScreen(
     onSetGiftsCustomerFilter: (String?) -> Unit,
     onSetApprovalDecisionFilter: (String?) -> Unit,
     onSetApprovalOperationFilter: (String?) -> Unit,
+    onLoadMoreApprovals: () -> Unit = {},
     onExecuteApprovedRequest: (ApprovalRequestDto) -> Unit,
     onOpenPolicyDialog: () -> Unit,
     onUpdatePolicyDraft: ((SavingsPolicyDraft) -> SavingsPolicyDraft) -> Unit,
     onDismissPolicyDialog: () -> Unit,
+    onDiscardPolicyRetry: () -> Unit = {},
     onSubmitPolicy: () -> Unit,
     onLoadProducts: (String?) -> Unit,
+    onLoadMoreProducts: () -> Unit = {},
     onLoadVariantsForProduct: (String) -> Unit,
     onOpenSpecialPriceDialog: (ProductDto, ProductVariantDto?) -> Unit,
     onUpdateSpecialPriceText: (String) -> Unit,
     onDismissSpecialPriceDialog: () -> Unit,
+    onDiscardSpecialPriceRetry: () -> Unit = {},
     onSubmitSpecialPrice: (Boolean) -> Unit,
     onDismissAccountsError: () -> Unit,
     onDismissDetailError: () -> Unit,
@@ -239,6 +245,7 @@ fun SavingsScreen(
                     state = state,
                     onSetDecisionFilter = onSetApprovalDecisionFilter,
                     onSetOperationFilter = onSetApprovalOperationFilter,
+                    onLoadMore = onLoadMoreApprovals,
                     onExecuteApproved = onExecuteApprovedRequest,
                     onDismissError = onDismissApprovalsError,
                     modifier = Modifier.weight(1f),
@@ -247,6 +254,7 @@ fun SavingsScreen(
                     state = state,
                     onOpenPolicyDialog = onOpenPolicyDialog,
                     onLoadProducts = onLoadProducts,
+                    onLoadMoreProducts = onLoadMoreProducts,
                     onOpenSpecialPriceDialog = onOpenSpecialPriceDialog,
                     onDismissPolicyError = onDismissPolicyError,
                     onDismissProductsError = onDismissProductsError,
@@ -284,6 +292,7 @@ fun SavingsScreen(
             isSubmitting = state.isSubmittingAction,
             onCustomerChanged = onUpdateEnrollCustomer,
             onSyncCustomers = onSyncCustomers,
+            onDiscardRetry = onDiscardEnrollRetry,
             onDismiss = onDismissEnrollDialog,
             onSubmit = { onSubmitEnroll(null, false) },
         )
@@ -294,6 +303,7 @@ fun SavingsScreen(
             draft = draft,
             isSubmitting = state.isSubmittingAction,
             onReasonChanged = onUpdateCloseReason,
+            onDiscardRetry = onDiscardCloseRetry,
             onDismiss = onDismissCloseDialog,
             onSubmit = onSubmitCloseAccount,
         )
@@ -371,8 +381,13 @@ fun SavingsScreen(
             customers = state.customers,
             branches = state.branches,
             products = state.products,
+            productsSearchQuery = state.productsSearchQuery,
+            productsHasMore = state.productsHasMore,
+            isLoadingProducts = state.isLoadingProducts,
             variantsByProductId = state.variantsByProductId,
             isSubmitting = state.isSubmittingAction,
+            onSearchProducts = onLoadProducts,
+            onLoadMoreProducts = onLoadMoreProducts,
             onLoadVariants = onLoadVariantsForProduct,
             onUpdate = onUpdateGiftDraft,
             onDismiss = onDismissGiftDialog,
@@ -386,6 +401,7 @@ fun SavingsScreen(
             draft = draft,
             isSubmitting = state.isSubmittingAction,
             onUpdate = onUpdatePolicyDraft,
+            onDiscardRetry = onDiscardPolicyRetry,
             onDismiss = onDismissPolicyDialog,
             onSubmit = onSubmitPolicy,
         )
@@ -396,6 +412,7 @@ fun SavingsScreen(
             draft = draft,
             isSubmitting = state.isSubmittingAction,
             onPriceChanged = onUpdateSpecialPriceText,
+            onDiscardRetry = onDiscardSpecialPriceRetry,
             onDismiss = onDismissSpecialPriceDialog,
             onSave = { onSubmitSpecialPrice(false) },
             onClear = { onSubmitSpecialPrice(true) },
@@ -726,6 +743,7 @@ private fun ApprovalsTabContent(
     state: SavingsUiState,
     onSetDecisionFilter: (String?) -> Unit,
     onSetOperationFilter: (String?) -> Unit,
+    onLoadMore: () -> Unit,
     onExecuteApproved: (ApprovalRequestDto) -> Unit,
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
@@ -802,6 +820,23 @@ private fun ApprovalsTabContent(
                 items(state.approvals, key = { it.id ?: "${it.operationType}_${it.requestedAt}" }) { req ->
                     SavingsApprovalCard(req = req, onExecute = { onExecuteApproved(req) })
                 }
+                if (state.approvalsHasMore) {
+                    item(key = "approvals_load_more") {
+                        OutlinedButton(
+                            onClick = onLoadMore,
+                            enabled = !state.isLoadingApprovals,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                stringResource(
+                                    R.string.savings_load_more,
+                                    state.approvals.size,
+                                    state.approvalsTotalCount,
+                                ),
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -815,6 +850,7 @@ private fun SavingsApprovalCard(
     val isApproved = req.decision.equals(ApprovalDecisions.APPROVED, ignoreCase = true)
     val customerName = SavingsViewModel.extractMetadataString(req.metadataJson, "customerName")
     val toCustomerName = SavingsViewModel.extractMetadataString(req.metadataJson, "toCustomerName")
+    val paymentMode = SavingsViewModel.extractMetadataString(req.metadataJson, "paymentMode")
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
@@ -841,6 +877,7 @@ private fun SavingsApprovalCard(
                 req.decision,
                 customerName,
                 if (!toCustomerName.isNullOrBlank()) "→ $toCustomerName" else null,
+                if (!paymentMode.isNullOrBlank()) stringResource(R.string.savings_approval_mode_label, paymentMode) else null,
                 req.branchName,
             ).joinToString(" • ")
             Text(metaLine, style = MaterialTheme.typography.bodySmall)
@@ -874,12 +911,13 @@ private fun PolicyTabContent(
     state: SavingsUiState,
     onOpenPolicyDialog: () -> Unit,
     onLoadProducts: (String?) -> Unit,
+    onLoadMoreProducts: () -> Unit,
     onOpenSpecialPriceDialog: (ProductDto, ProductVariantDto?) -> Unit,
     onDismissPolicyError: () -> Unit,
     onDismissProductsError: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var productSearch by remember { mutableStateOf("") }
+    var productSearch by remember(state.productsSearchQuery) { mutableStateOf(state.productsSearchQuery) }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -981,6 +1019,23 @@ private fun PolicyTabContent(
                                     Text(stringResource(R.string.savings_set_price_button))
                                 }
                             }
+                        }
+                    }
+                }
+                if (state.productsHasMore) {
+                    item(key = "products_load_more") {
+                        OutlinedButton(
+                            onClick = onLoadMoreProducts,
+                            enabled = !state.isLoadingProducts,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                stringResource(
+                                    R.string.savings_load_more,
+                                    state.products.size,
+                                    state.productsTotalCount,
+                                ),
+                            )
                         }
                     }
                 }
@@ -1309,14 +1364,17 @@ private fun EnrollCustomerDialog(
     isSubmitting: Boolean,
     onCustomerChanged: (String) -> Unit,
     onSyncCustomers: () -> Unit,
+    onDiscardRetry: () -> Unit,
     onDismiss: () -> Unit,
     onSubmit: () -> Unit,
 ) {
+    val editable = !isSubmitting && !draft.isLockedForRetry
     AlertDialog(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
         title = { Text(stringResource(R.string.savings_enroll_dialog_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (draft.isLockedForRetry) RetryLockedBanner(onDiscardRetry)
                 if (draft.lastError != null) {
                     ApiErrorBanner(error = draft.lastError, onDismiss = {})
                 }
@@ -1324,7 +1382,7 @@ private fun EnrollCustomerDialog(
                     label = stringResource(R.string.savings_customer_label),
                     customers = customers,
                     selectedCustomerId = draft.customerId,
-                    enabled = !draft.isLockedForRetry,
+                    enabled = editable,
                     onSelect = { c -> onCustomerChanged(c.id) },
                 )
                 TextButton(onClick = onSyncCustomers, enabled = !isSubmitting) {
@@ -1334,7 +1392,7 @@ private fun EnrollCustomerDialog(
         },
         confirmButton = {
             Button(onClick = onSubmit, enabled = !isSubmitting && draft.customerId.isNotBlank()) {
-                Text(stringResource(R.string.savings_enroll_button))
+                Text(if (draft.isLockedForRetry) stringResource(R.string.action_retry) else stringResource(R.string.savings_enroll_button))
             }
         },
         dismissButton = {
@@ -1348,14 +1406,17 @@ private fun CloseSavingsAccountDialog(
     draft: SavingsCloseDraft,
     isSubmitting: Boolean,
     onReasonChanged: (String) -> Unit,
+    onDiscardRetry: () -> Unit,
     onDismiss: () -> Unit,
     onSubmit: () -> Unit,
 ) {
+    val editable = !isSubmitting && !draft.isLockedForRetry
     AlertDialog(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
         title = { Text(stringResource(R.string.savings_close_dialog_title, draft.customerName)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (draft.isLockedForRetry) RetryLockedBanner(onDiscardRetry)
                 if (draft.lastError != null) {
                     ApiErrorBanner(error = draft.lastError, onDismiss = {})
                 }
@@ -1366,6 +1427,7 @@ private fun CloseSavingsAccountDialog(
                 OutlinedTextField(
                     value = draft.reason,
                     onValueChange = onReasonChanged,
+                    enabled = editable,
                     label = { Text(stringResource(R.string.savings_reason_label)) },
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1373,7 +1435,7 @@ private fun CloseSavingsAccountDialog(
         },
         confirmButton = {
             Button(onClick = onSubmit, enabled = !isSubmitting) {
-                Text(stringResource(R.string.savings_action_close_account))
+                Text(if (draft.isLockedForRetry) stringResource(R.string.action_retry) else stringResource(R.string.savings_action_close_account))
             }
         },
         dismissButton = {
@@ -1413,7 +1475,7 @@ private fun SavingsDepositDialog(
                     onValueChange = { txt -> onUpdate { it.copy(amountText = txt) } },
                     label = { Text(stringResource(R.string.savings_amount_label)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    enabled = !draft.isLockedForRetry,
+                    enabled = !isSubmitting && !draft.isLockedForRetry,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1421,26 +1483,28 @@ private fun SavingsDepositDialog(
                     label = stringResource(R.string.savings_payment_mode_label),
                     options = SavingsPaymentModes.supported,
                     selected = draft.paymentMode,
-                    enabled = !draft.isLockedForRetry,
+                    enabled = !isSubmitting && !draft.isLockedForRetry,
                     onSelect = { mode -> onUpdate { it.copy(paymentMode = mode) } },
                 )
                 PaymentAccountDropdownPicker(
                     accounts = paymentAccounts,
+                    paymentMode = draft.paymentMode,
+                    branchId = draft.branchId,
                     selectedId = draft.paymentAccountId,
-                    enabled = !draft.isLockedForRetry,
+                    enabled = !isSubmitting && !draft.isLockedForRetry,
                     onSelect = { id -> onUpdate { it.copy(paymentAccountId = id) } },
                 )
                 BranchDropdownPicker(
                     branches = branches,
                     selectedBranchId = draft.branchId,
-                    enabled = !draft.isLockedForRetry,
+                    enabled = !isSubmitting && !draft.isLockedForRetry,
                     onSelect = { id -> onUpdate { it.copy(branchId = id) } },
                 )
                 OutlinedTextField(
                     value = draft.entryDateText,
                     onValueChange = { txt -> onUpdate { it.copy(entryDateText = txt) } },
                     label = { Text(stringResource(R.string.savings_entry_date_optional_label)) },
-                    enabled = !draft.isLockedForRetry,
+                    enabled = !isSubmitting && !draft.isLockedForRetry,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1448,7 +1512,7 @@ private fun SavingsDepositDialog(
                     value = draft.reference,
                     onValueChange = { txt -> onUpdate { it.copy(reference = txt) } },
                     label = { Text(stringResource(R.string.savings_reference_label)) },
-                    enabled = !draft.isLockedForRetry,
+                    enabled = !isSubmitting && !draft.isLockedForRetry,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1456,7 +1520,7 @@ private fun SavingsDepositDialog(
                     value = draft.notes,
                     onValueChange = { txt -> onUpdate { it.copy(notes = txt) } },
                     label = { Text(stringResource(R.string.savings_notes_label)) },
-                    enabled = !draft.isLockedForRetry,
+                    enabled = !isSubmitting && !draft.isLockedForRetry,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -1497,21 +1561,21 @@ private fun SavingsBonusDialog(
                     onValueChange = { txt -> onUpdate { it.copy(amountText = txt) } },
                     label = { Text(stringResource(R.string.savings_amount_label)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    enabled = !draft.isLockedForRetry,
+                    enabled = !isSubmitting && !draft.isLockedForRetry,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 BranchDropdownPicker(
                     branches = branches,
                     selectedBranchId = draft.branchId,
-                    enabled = !draft.isLockedForRetry,
+                    enabled = !isSubmitting && !draft.isLockedForRetry,
                     onSelect = { id -> onUpdate { it.copy(branchId = id) } },
                 )
                 OutlinedTextField(
                     value = draft.reference,
                     onValueChange = { txt -> onUpdate { it.copy(reference = txt) } },
                     label = { Text(stringResource(R.string.savings_reference_label)) },
-                    enabled = !draft.isLockedForRetry,
+                    enabled = !isSubmitting && !draft.isLockedForRetry,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1519,7 +1583,7 @@ private fun SavingsBonusDialog(
                     value = draft.notes,
                     onValueChange = { txt -> onUpdate { it.copy(notes = txt) } },
                     label = { Text(stringResource(R.string.savings_notes_label)) },
-                    enabled = !draft.isLockedForRetry,
+                    enabled = !isSubmitting && !draft.isLockedForRetry,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -1548,6 +1612,8 @@ private fun SavingsWithdrawalDialog(
     onSubmit: (Boolean) -> Unit,
 ) {
     val canExecuteDirectly = isOwner || draft.approvalLocked
+    val isLocked = isSubmitting || draft.isLockedForRetry || draft.lockedForApprovalRetry
+    val showRetryBanner = draft.isLockedForRetry || draft.lockedForApprovalRetry
     AlertDialog(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
         title = { Text(stringResource(R.string.savings_withdrawal_dialog_title, draft.customerName)) },
@@ -1574,14 +1640,14 @@ private fun SavingsWithdrawalDialog(
                         color = MaterialTheme.colorScheme.secondary,
                     )
                 }
-                if (draft.isLockedForRetry) RetryLockedBanner(onDiscardRetry)
+                if (showRetryBanner) RetryLockedBanner(onDiscardRetry)
                 if (draft.lastError != null) ApiErrorBanner(error = draft.lastError, onDismiss = {})
                 OutlinedTextField(
                     value = draft.amountText,
                     onValueChange = { txt -> onUpdate { it.copy(amountText = txt) } },
                     label = { Text(stringResource(R.string.savings_amount_label)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    enabled = !draft.isLockedForRetry && !draft.approvalLocked,
+                    enabled = !isLocked && !draft.approvalLocked,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1589,28 +1655,30 @@ private fun SavingsWithdrawalDialog(
                     label = stringResource(R.string.savings_payment_mode_label),
                     options = SavingsPaymentModes.supported,
                     selected = draft.paymentMode,
-                    enabled = !draft.isLockedForRetry,
+                    enabled = !isLocked && !draft.approvalLocked,
                     onSelect = { mode -> onUpdate { it.copy(paymentMode = mode) } },
                 )
                 if (canExecuteDirectly) {
                     PaymentAccountDropdownPicker(
                         accounts = paymentAccounts,
+                        paymentMode = draft.paymentMode,
+                        branchId = draft.branchId,
                         selectedId = draft.paymentAccountId,
-                        enabled = !draft.isLockedForRetry,
+                        enabled = !isLocked,
                         onSelect = { id -> onUpdate { it.copy(paymentAccountId = id) } },
                     )
                 }
                 BranchDropdownPicker(
                     branches = branches,
                     selectedBranchId = draft.branchId,
-                    enabled = !draft.isLockedForRetry && !draft.approvalLocked,
+                    enabled = !isLocked && !draft.approvalLocked,
                     onSelect = { id -> onUpdate { it.copy(branchId = id) } },
                 )
                 OutlinedTextField(
                     value = draft.reference,
                     onValueChange = { txt -> onUpdate { it.copy(reference = txt) } },
                     label = { Text(stringResource(R.string.savings_reference_label)) },
-                    enabled = !draft.isLockedForRetry,
+                    enabled = !isLocked,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1618,19 +1686,19 @@ private fun SavingsWithdrawalDialog(
                     value = draft.notes,
                     onValueChange = { txt -> onUpdate { it.copy(notes = txt) } },
                     label = { Text(stringResource(R.string.savings_notes_label)) },
-                    enabled = !draft.isLockedForRetry,
+                    enabled = !isLocked,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
         },
         confirmButton = {
             Button(
-                onClick = { onSubmit(!canExecuteDirectly) },
+                onClick = { onSubmit(!canExecuteDirectly || draft.lockedForApprovalRetry) },
                 enabled = !isSubmitting,
             ) {
                 Text(
                     when {
-                        draft.isLockedForRetry -> stringResource(R.string.action_retry)
+                        showRetryBanner -> stringResource(R.string.action_retry)
                         canExecuteDirectly -> stringResource(R.string.savings_action_withdraw)
                         else -> stringResource(R.string.savings_submit_approval_request)
                     },
@@ -1656,6 +1724,8 @@ private fun SavingsTransferDialog(
     onSubmit: (Boolean) -> Unit,
 ) {
     val canExecuteDirectly = isOwner || draft.approvalLocked
+    val isLocked = isSubmitting || draft.isLockedForRetry || draft.lockedForApprovalRetry
+    val showRetryBanner = draft.isLockedForRetry || draft.lockedForApprovalRetry
     val eligibleDestinations = remember(customers, draft.fromCustomerId) {
         customers.filter { it.id != draft.fromCustomerId }
     }
@@ -1685,14 +1755,14 @@ private fun SavingsTransferDialog(
                         color = MaterialTheme.colorScheme.secondary,
                     )
                 }
-                if (draft.isLockedForRetry) RetryLockedBanner(onDiscardRetry)
+                if (showRetryBanner) RetryLockedBanner(onDiscardRetry)
                 if (draft.lastError != null) ApiErrorBanner(error = draft.lastError, onDismiss = {})
                 CustomerDropdownPicker(
                     label = stringResource(R.string.savings_destination_customer_label),
                     customers = eligibleDestinations,
                     selectedCustomerId = draft.toCustomerId,
                     fallbackLabel = draft.toCustomerName,
-                    enabled = !draft.isLockedForRetry && !draft.approvalLocked,
+                    enabled = !isLocked && !draft.approvalLocked,
                     onSelect = { c -> onUpdate { it.copy(toCustomerId = c.id, toCustomerName = c.name) } },
                 )
                 OutlinedTextField(
@@ -1700,21 +1770,21 @@ private fun SavingsTransferDialog(
                     onValueChange = { txt -> onUpdate { it.copy(amountText = txt) } },
                     label = { Text(stringResource(R.string.savings_amount_label)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    enabled = !draft.isLockedForRetry && !draft.approvalLocked,
+                    enabled = !isLocked && !draft.approvalLocked,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 BranchDropdownPicker(
                     branches = branches,
                     selectedBranchId = draft.branchId,
-                    enabled = !draft.isLockedForRetry,
+                    enabled = !isLocked,
                     onSelect = { id -> onUpdate { it.copy(branchId = id) } },
                 )
                 OutlinedTextField(
                     value = draft.reference,
                     onValueChange = { txt -> onUpdate { it.copy(reference = txt) } },
                     label = { Text(stringResource(R.string.savings_reference_label)) },
-                    enabled = !draft.isLockedForRetry,
+                    enabled = !isLocked,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1722,19 +1792,19 @@ private fun SavingsTransferDialog(
                     value = draft.notes,
                     onValueChange = { txt -> onUpdate { it.copy(notes = txt) } },
                     label = { Text(stringResource(R.string.savings_notes_label)) },
-                    enabled = !draft.isLockedForRetry,
+                    enabled = !isLocked,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
         },
         confirmButton = {
             Button(
-                onClick = { onSubmit(!canExecuteDirectly) },
+                onClick = { onSubmit(!canExecuteDirectly || draft.lockedForApprovalRetry) },
                 enabled = !isSubmitting,
             ) {
                 Text(
                     when {
-                        draft.isLockedForRetry -> stringResource(R.string.action_retry)
+                        showRetryBanner -> stringResource(R.string.action_retry)
                         canExecuteDirectly -> stringResource(R.string.savings_action_transfer)
                         else -> stringResource(R.string.savings_submit_approval_request)
                     },
@@ -1759,6 +1829,8 @@ private fun SavingsUdhaarSettlementDialog(
     onSubmit: (Boolean) -> Unit,
 ) {
     val canExecuteDirectly = isOwner || draft.approvalLocked
+    val isLocked = isSubmitting || draft.isLockedForRetry || draft.lockedForApprovalRetry
+    val showRetryBanner = draft.isLockedForRetry || draft.lockedForApprovalRetry
     AlertDialog(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
         title = { Text(stringResource(R.string.savings_settle_udhaar_dialog_title, draft.customerName)) },
@@ -1788,28 +1860,28 @@ private fun SavingsUdhaarSettlementDialog(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
-                if (draft.isLockedForRetry) RetryLockedBanner(onDiscardRetry)
+                if (showRetryBanner) RetryLockedBanner(onDiscardRetry)
                 if (draft.lastError != null) ApiErrorBanner(error = draft.lastError, onDismiss = {})
                 OutlinedTextField(
                     value = draft.amountText,
                     onValueChange = { txt -> onUpdate { it.copy(amountText = txt) } },
                     label = { Text(stringResource(R.string.savings_amount_label)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    enabled = !draft.isLockedForRetry && !draft.approvalLocked,
+                    enabled = !isLocked && !draft.approvalLocked,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 BranchDropdownPicker(
                     branches = branches,
                     selectedBranchId = draft.branchId,
-                    enabled = !draft.isLockedForRetry && !draft.approvalLocked,
+                    enabled = !isLocked && !draft.approvalLocked,
                     onSelect = { id -> onUpdate { it.copy(branchId = id) } },
                 )
                 OutlinedTextField(
                     value = draft.reference,
                     onValueChange = { txt -> onUpdate { it.copy(reference = txt) } },
                     label = { Text(stringResource(R.string.savings_reference_label)) },
-                    enabled = !draft.isLockedForRetry,
+                    enabled = !isLocked,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1817,19 +1889,19 @@ private fun SavingsUdhaarSettlementDialog(
                     value = draft.notes,
                     onValueChange = { txt -> onUpdate { it.copy(notes = txt) } },
                     label = { Text(stringResource(R.string.savings_notes_label)) },
-                    enabled = !draft.isLockedForRetry,
+                    enabled = !isLocked,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
         },
         confirmButton = {
             Button(
-                onClick = { onSubmit(!canExecuteDirectly) },
+                onClick = { onSubmit(!canExecuteDirectly || draft.lockedForApprovalRetry) },
                 enabled = !isSubmitting,
             ) {
                 Text(
                     when {
-                        draft.isLockedForRetry -> stringResource(R.string.action_retry)
+                        showRetryBanner -> stringResource(R.string.action_retry)
                         canExecuteDirectly -> stringResource(R.string.savings_action_settle_udhaar)
                         else -> stringResource(R.string.savings_submit_approval_request)
                     },
@@ -1848,8 +1920,13 @@ private fun SavingsGiftDialog(
     customers: List<CustomerCacheEntity>,
     branches: List<BranchEntity>,
     products: List<ProductDto>,
+    productsSearchQuery: String,
+    productsHasMore: Boolean,
+    isLoadingProducts: Boolean,
     variantsByProductId: Map<String, List<ProductVariantDto>>,
     isSubmitting: Boolean,
+    onSearchProducts: (String?) -> Unit,
+    onLoadMoreProducts: () -> Unit,
     onLoadVariants: (String) -> Unit,
     onUpdate: ((SavingsGiftDraft) -> SavingsGiftDraft) -> Unit,
     onDismiss: () -> Unit,
@@ -1857,6 +1934,8 @@ private fun SavingsGiftDialog(
     onSubmit: () -> Unit,
 ) {
     val variants = draft.productId?.let { variantsByProductId[it].orEmpty() }.orEmpty()
+    val editable = !isSubmitting && !draft.isLockedForRetry
+    var productSearch by remember(productsSearchQuery) { mutableStateOf(productsSearchQuery) }
     AlertDialog(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
         title = { Text(stringResource(R.string.savings_record_gift_button)) },
@@ -1872,14 +1951,14 @@ private fun SavingsGiftDialog(
                     customers = customers,
                     selectedCustomerId = draft.customerId,
                     fallbackLabel = draft.customerName,
-                    enabled = !draft.isLockedForRetry,
+                    enabled = !isSubmitting && !draft.isLockedForRetry,
                     onSelect = { c -> onUpdate { it.copy(customerId = c.id, customerName = c.name) } },
                 )
                 SimpleDropdownPicker(
                     label = stringResource(R.string.savings_gift_type_label),
                     options = SavingsGiftTypes.all,
                     selected = draft.giftType,
-                    enabled = !draft.isLockedForRetry,
+                    enabled = !isSubmitting && !draft.isLockedForRetry,
                     onSelect = { type -> onUpdate { it.copy(giftType = type) } },
                 )
                 if (draft.giftType == SavingsGiftTypes.WITH_PURCHASE) {
@@ -1887,7 +1966,7 @@ private fun SavingsGiftDialog(
                         value = draft.saleId,
                         onValueChange = { txt -> onUpdate { it.copy(saleId = txt) } },
                         label = { Text(stringResource(R.string.savings_gift_sale_id_label)) },
-                        enabled = !draft.isLockedForRetry,
+                        enabled = !isSubmitting && !draft.isLockedForRetry,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -1896,7 +1975,7 @@ private fun SavingsGiftDialog(
                         value = draft.occasionName,
                         onValueChange = { txt -> onUpdate { it.copy(occasionName = txt) } },
                         label = { Text(stringResource(R.string.savings_gift_occasion_label)) },
-                        enabled = !draft.isLockedForRetry,
+                        enabled = !isSubmitting && !draft.isLockedForRetry,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -1905,7 +1984,7 @@ private fun SavingsGiftDialog(
                     value = draft.itemDescription,
                     onValueChange = { txt -> onUpdate { it.copy(itemDescription = txt) } },
                     label = { Text(stringResource(R.string.savings_gift_description_label)) },
-                    enabled = !draft.isLockedForRetry,
+                    enabled = !isSubmitting && !draft.isLockedForRetry,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1914,7 +1993,7 @@ private fun SavingsGiftDialog(
                         onValueChange = { txt -> onUpdate { it.copy(quantityText = txt) } },
                         label = { Text(stringResource(R.string.savings_gift_qty_label)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        enabled = !draft.isLockedForRetry,
+                        enabled = !isSubmitting && !draft.isLockedForRetry,
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
@@ -1923,31 +2002,57 @@ private fun SavingsGiftDialog(
                         onValueChange = { txt -> onUpdate { it.copy(estimatedValueText = txt) } },
                         label = { Text(stringResource(R.string.savings_gift_value_label)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        enabled = !draft.isLockedForRetry,
+                        enabled = !isSubmitting && !draft.isLockedForRetry,
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = productSearch,
+                        onValueChange = { productSearch = it },
+                        placeholder = { Text(stringResource(R.string.savings_product_search_hint)) },
+                        enabled = editable,
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = { onSearchProducts(productSearch) },
+                        enabled = editable && !isLoadingProducts,
+                    ) {
+                        Text(stringResource(R.string.action_search))
+                    }
+                }
                 ProductDropdownPicker(
                     products = products,
                     selectedProductId = draft.productId,
-                    enabled = !draft.isLockedForRetry,
+                    enabled = editable,
                     onSelect = { product ->
                         onUpdate {
                             it.copy(
                                 productId = product?.id,
                                 productVariantId = null,
+                                deductStock = if (product == null) false else it.deductStock,
                                 itemDescription = it.itemDescription.ifBlank { product?.name.orEmpty() },
                             )
                         }
                         if (product?.id != null) onLoadVariants(product.id)
                     },
                 )
+                if (productsHasMore && editable) {
+                    TextButton(onClick = onLoadMoreProducts, enabled = !isLoadingProducts) {
+                        Text(stringResource(R.string.savings_load_more_simple))
+                    }
+                }
                 if (variants.isNotEmpty()) {
                     VariantDropdownPicker(
                         variants = variants,
                         selectedVariantId = draft.productVariantId,
-                        enabled = !draft.isLockedForRetry,
+                        enabled = !isSubmitting && !draft.isLockedForRetry,
                         onSelect = { v -> onUpdate { it.copy(productVariantId = v?.id) } },
                     )
                 }
@@ -1955,21 +2060,21 @@ private fun SavingsGiftDialog(
                     Checkbox(
                         checked = draft.deductStock,
                         onCheckedChange = { checked -> onUpdate { it.copy(deductStock = checked) } },
-                        enabled = !draft.isLockedForRetry && !draft.productId.isNullOrBlank(),
+                        enabled = !isSubmitting && !draft.isLockedForRetry && !draft.productId.isNullOrBlank(),
                     )
                     Text(stringResource(R.string.savings_gift_deduct_stock_label))
                 }
                 BranchDropdownPicker(
                     branches = branches,
                     selectedBranchId = draft.branchId,
-                    enabled = !draft.isLockedForRetry,
+                    enabled = !isSubmitting && !draft.isLockedForRetry,
                     onSelect = { id -> onUpdate { it.copy(branchId = id) } },
                 )
                 OutlinedTextField(
                     value = draft.notes,
                     onValueChange = { txt -> onUpdate { it.copy(notes = txt) } },
                     label = { Text(stringResource(R.string.savings_notes_label)) },
-                    enabled = !draft.isLockedForRetry,
+                    enabled = !isSubmitting && !draft.isLockedForRetry,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -1990,20 +2095,24 @@ private fun SavingsPolicyEditDialog(
     draft: SavingsPolicyDraft,
     isSubmitting: Boolean,
     onUpdate: ((SavingsPolicyDraft) -> SavingsPolicyDraft) -> Unit,
+    onDiscardRetry: () -> Unit,
     onDismiss: () -> Unit,
     onSubmit: () -> Unit,
 ) {
+    val editable = !isSubmitting && !draft.isLockedForRetry
     AlertDialog(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
         title = { Text(stringResource(R.string.savings_edit_policy_button)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (draft.isLockedForRetry) RetryLockedBanner(onDiscardRetry)
                 if (draft.lastError != null) ApiErrorBanner(error = draft.lastError, onDismiss = {})
                 OutlinedTextField(
                     value = draft.benefitDiscountPercentText,
                     onValueChange = { txt -> onUpdate { it.copy(benefitDiscountPercentText = txt) } },
                     label = { Text(stringResource(R.string.savings_policy_percent_label)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    enabled = editable,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -2015,6 +2124,7 @@ private fun SavingsPolicyEditDialog(
                     Text(stringResource(R.string.savings_policy_allow_stacking_label), modifier = Modifier.weight(1f))
                     Switch(
                         checked = draft.allowDiscountStacking,
+                        enabled = editable,
                         onCheckedChange = { checked -> onUpdate { it.copy(allowDiscountStacking = checked) } },
                     )
                 }
@@ -2022,7 +2132,7 @@ private fun SavingsPolicyEditDialog(
         },
         confirmButton = {
             Button(onClick = onSubmit, enabled = !isSubmitting) {
-                Text(stringResource(R.string.action_save))
+                Text(if (draft.isLockedForRetry) stringResource(R.string.action_retry) else stringResource(R.string.action_save))
             }
         },
         dismissButton = {
@@ -2036,15 +2146,18 @@ private fun SavingsSpecialPriceDialog(
     draft: SavingsSpecialPriceDraft,
     isSubmitting: Boolean,
     onPriceChanged: (String) -> Unit,
+    onDiscardRetry: () -> Unit,
     onDismiss: () -> Unit,
     onSave: () -> Unit,
     onClear: () -> Unit,
 ) {
+    val editable = !isSubmitting && !draft.isLockedForRetry
     AlertDialog(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
         title = { Text(draft.productName) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (draft.isLockedForRetry) RetryLockedBanner(onDiscardRetry)
                 if (draft.lastError != null) ApiErrorBanner(error = draft.lastError, onDismiss = {})
                 if (draft.regularSellPrice != null) {
                     Text(
@@ -2055,6 +2168,7 @@ private fun SavingsSpecialPriceDialog(
                 OutlinedTextField(
                     value = draft.specialPriceText,
                     onValueChange = onPriceChanged,
+                    enabled = editable,
                     label = { Text(stringResource(R.string.savings_special_price_input_label)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
@@ -2064,11 +2178,11 @@ private fun SavingsSpecialPriceDialog(
         },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TextButton(onClick = onClear, enabled = !isSubmitting) {
+                TextButton(onClick = onClear, enabled = editable) {
                     Text(stringResource(R.string.savings_clear_price_button))
                 }
                 Button(onClick = onSave, enabled = !isSubmitting) {
-                    Text(stringResource(R.string.action_save))
+                    Text(if (draft.isLockedForRetry) stringResource(R.string.action_retry) else stringResource(R.string.action_save))
                 }
             }
         },
@@ -2213,14 +2327,19 @@ private fun BranchDropdownPicker(
 @Composable
 private fun PaymentAccountDropdownPicker(
     accounts: List<FinancialAccountDto>,
+    paymentMode: String,
+    branchId: String?,
     selectedId: String?,
     enabled: Boolean,
     onSelect: (String?) -> Unit,
 ) {
-    if (accounts.isEmpty()) return
+    val compatibleAccounts = remember(accounts, paymentMode, branchId) {
+        accounts.filter { SavingsViewModel.isPaymentAccountCompatible(it, paymentMode, branchId) }
+    }
+    if (compatibleAccounts.isEmpty()) return
     var expanded by remember { mutableStateOf(false) }
     val noneLabel = stringResource(R.string.savings_payment_account_none)
-    val selectedLabel = accounts.firstOrNull { it.id == selectedId }?.name ?: noneLabel
+    val selectedLabel = compatibleAccounts.firstOrNull { it.id == selectedId }?.name ?: noneLabel
     ExposedDropdownMenuBox(expanded = expanded && enabled, onExpandedChange = { if (enabled) expanded = !expanded }) {
         OutlinedTextField(
             value = selectedLabel,
@@ -2239,7 +2358,7 @@ private fun PaymentAccountDropdownPicker(
                     expanded = false
                 },
             )
-            accounts.forEach { acc ->
+            compatibleAccounts.forEach { acc ->
                 DropdownMenuItem(
                     text = { Text("${acc.name.orEmpty()} (${acc.accountType.orEmpty()})") },
                     onClick = {

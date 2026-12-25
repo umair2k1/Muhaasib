@@ -12,4 +12,9 @@ public record CreateApprovalRequestCommand(
     decimal? BaselineValue = null,
     string? RequestReason = null,
     string? MetadataJson = null,
-    bool IsOffline = false) : IRequest<ApprovalRequestDto>, IOnlineOnlyOperation;
+    bool IsOffline = false) : IRequest<ApprovalRequestDto>, IOnlineOnlyOperation, IIdempotentRequest
+{
+    public string? IdempotencyKey { get; init; }
+    public string IdempotencyScope => "approvals.create";
+    public bool IdempotencyRequired => false;
+}
