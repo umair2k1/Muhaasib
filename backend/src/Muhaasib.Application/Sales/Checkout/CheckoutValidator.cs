@@ -37,8 +37,12 @@ public class CheckoutValidator : AbstractValidator<CheckoutCommand>
                 .WithMessage("Specify either DiscountAmount or DiscountPercent per line, not both.");
         });
         RuleFor(x => x.InvoiceDiscount).GreaterThanOrEqualTo(0);
-        RuleFor(x => x.InvoiceType).Must(t => string.IsNullOrWhiteSpace(t) || InvoiceType.All.Contains(t))
-            .WithMessage("Invoice type must be TaxInvoice or Estimate.");
+        RuleFor(x => x.InvoiceType).Must(t => string.IsNullOrWhiteSpace(t) || InvoiceType.All.Contains(InvoiceType.Normalize(t)))
+            .WithMessage("Invoice type must be TaxInvoice, BillOfSupply, CashMemo, Estimate, or Quotation.");
+        RuleFor(x => x.PlaceOfSupplyStateCode)
+            .Matches(@"^(0[1-9]|[12][0-9]|3[0-8]|97|99)$")
+            .When(x => !string.IsNullOrWhiteSpace(x.PlaceOfSupplyStateCode))
+            .WithMessage("PlaceOfSupplyStateCode must be a valid 2-digit Indian GST state code (01-38, 97, or 99).");
         RuleFor(x => x.Payments).NotNull();
         RuleForEach(x => x.Payments).ChildRules(p =>
         {

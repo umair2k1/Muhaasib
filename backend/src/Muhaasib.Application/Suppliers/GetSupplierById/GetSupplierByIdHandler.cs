@@ -33,6 +33,7 @@ public class GetSupplierByIdHandler : IRequestHandler<GetSupplierByIdQuery, Supp
             supplier.Address,
             supplier.BrandOrCategory,
             supplier.Notes,
-            supplier.CreatedAt);
+            supplier.CreatedAt,
+            supplier.Gstin);
     }
 }

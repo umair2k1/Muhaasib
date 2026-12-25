@@ -324,6 +324,8 @@ public class OperationalAndPnlReportsTests : IAsyncLifetime
             "DELETE FROM stock_count_sessions WHERE tenant_id = @tId; " +
             "DELETE FROM inventory_cost_history WHERE tenant_id = @tId; " +
             "DELETE FROM inventory_cost_pools WHERE tenant_id = @tId; " +
+            "DELETE FROM debit_note_items WHERE tenant_id = @tId; " +
+            "DELETE FROM debit_notes WHERE tenant_id = @tId; " +
             "DELETE FROM supplier_return_items WHERE tenant_id = @tId; " +
             "DELETE FROM supplier_returns WHERE tenant_id = @tId; " +
             "DELETE FROM supplier_ledger_entries WHERE tenant_id = @tId; " +
@@ -335,6 +337,8 @@ public class OperationalAndPnlReportsTests : IAsyncLifetime
             "DELETE FROM customer_savings_ledger_entries WHERE tenant_id = @tId; " +
             "DELETE FROM customer_savings_accounts WHERE tenant_id = @tId; " +
             "DELETE FROM expenses WHERE tenant_id = @tId; " +
+            "DELETE FROM credit_note_items WHERE tenant_id = @tId; " +
+            "DELETE FROM credit_notes WHERE tenant_id = @tId; " +
             "DELETE FROM sale_exchanges WHERE tenant_id = @tId; " +
             "DELETE FROM customer_payments WHERE tenant_id = @tId; " +
             "DELETE FROM customer_ledger_entries WHERE tenant_id = @tId; " +

@@ -121,7 +121,7 @@ public class GetMonthlySalesReportHandler : IRequestHandler<GetMonthlySalesRepor
         var sales = branchIds.Count == 0
             ? new List<Sale>()
             : await _db.Set<Sale>().AsNoTracking()
-                .Where(s => s.InvoiceType == InvoiceType.TaxInvoice
+                .Where(s => InvoiceType.CompletedSaleTypes.Contains(s.InvoiceType)
                          && s.Status == SaleStatus.Active
                          && s.SaleDate >= startUtc
                          && s.SaleDate < endUtc
@@ -317,12 +317,12 @@ public class GetMonthlySalesReportHandler : IRequestHandler<GetMonthlySalesRepor
             if (!linesBySaleId.TryGetValue(sale.Id, out var saleLines) || saleLines.Count == 0)
                 continue;
 
-            var lineGrossTotal = saleLines.Sum(l => l.Taxable + l.Cgst + l.Sgst);
+            var lineGrossTotal = saleLines.Sum(l => l.Taxable + l.Cgst + l.Sgst + l.Igst);
             if (lineGrossTotal == sale.GrandTotal || lineGrossTotal <= 0m)
             {
                 foreach (var l in saleLines)
                 {
-                    allocatedLineRevenue[l.Id] = l.Taxable + l.Cgst + l.Sgst;
+                    allocatedLineRevenue[l.Id] = l.Taxable + l.Cgst + l.Sgst + l.Igst;
                 }
                 continue;
             }
@@ -330,7 +330,7 @@ public class GetMonthlySalesReportHandler : IRequestHandler<GetMonthlySalesRepor
             var lastPositiveIndex = -1;
             for (var i = saleLines.Count - 1; i >= 0; i--)
             {
-                if (saleLines[i].Taxable + saleLines[i].Cgst + saleLines[i].Sgst > 0m)
+                if (saleLines[i].Taxable + saleLines[i].Cgst + saleLines[i].Sgst + saleLines[i].Igst > 0m)
                 {
                     lastPositiveIndex = i;
                     break;
@@ -341,7 +341,7 @@ public class GetMonthlySalesReportHandler : IRequestHandler<GetMonthlySalesRepor
             for (var i = 0; i < saleLines.Count; i++)
             {
                 var line = saleLines[i];
-                var gross = line.Taxable + line.Cgst + line.Sgst;
+                var gross = line.Taxable + line.Cgst + line.Sgst + line.Igst;
                 if (gross <= 0m)
                 {
                     allocatedLineRevenue[line.Id] = 0m;
@@ -369,7 +369,7 @@ public class GetMonthlySalesReportHandler : IRequestHandler<GetMonthlySalesRepor
                 g => g.Key,
                 g => new
                 {
-                    Revenue = g.Sum(l => allocatedLineRevenue.GetValueOrDefault(l.Id, l.Taxable + l.Cgst + l.Sgst)),
+                    Revenue = g.Sum(l => allocatedLineRevenue.GetValueOrDefault(l.Id, l.Taxable + l.Cgst + l.Sgst + l.Igst)),
                     ItemsSold = g.Where(l => !l.IsGift).Sum(l => l.Qty)
                 });
 
@@ -392,9 +392,9 @@ public class GetMonthlySalesReportHandler : IRequestHandler<GetMonthlySalesRepor
             .GroupBy(l => new { l.ProductId, l.ItemName, l.Category })
             .Select(g =>
             {
-                var revenue = g.Sum(l => allocatedLineRevenue.GetValueOrDefault(l.Id, l.Taxable + l.Cgst + l.Sgst));
+                var revenue = g.Sum(l => allocatedLineRevenue.GetValueOrDefault(l.Id, l.Taxable + l.Cgst + l.Sgst + l.Igst));
                 var cost = g.Where(l => !l.IsGift).Sum(l => l.Qty * (l.PurchasePriceSnapshot ?? 0m));
-                var gst = g.Sum(l => l.Cgst + l.Sgst);
+                var gst = g.Sum(l => l.Cgst + l.Sgst + l.Igst);
                 var qty = g.Where(l => !l.IsGift).Sum(l => l.Qty);
                 return new MonthlyProductSalesDto(
                     ProductId: g.Key.ProductId,

@@ -113,7 +113,7 @@ public class GetDateRangeSalesReportHandler : IRequestHandler<GetDateRangeSalesR
         var sales = branchIds.Count == 0
             ? new List<Sale>()
             : await _db.Set<Sale>().AsNoTracking()
-                .Where(s => s.InvoiceType == InvoiceType.TaxInvoice
+                .Where(s => InvoiceType.CompletedSaleTypes.Contains(s.InvoiceType)
                          && s.Status == SaleStatus.Active
                          && s.SaleDate >= startUtc
                          && s.SaleDate < endUtc
@@ -268,12 +268,12 @@ public class GetDateRangeSalesReportHandler : IRequestHandler<GetDateRangeSalesR
             var bLines = filteredLinesByBranch.GetValueOrDefault(branch.Id) ?? new List<SaleItem>();
 
             decimal bRevenue = isLineFiltered
-                ? bLines.Sum(l => allocatedLineTotals.TryGetValue(l.Id, out var t) ? t.Revenue : l.Taxable + l.Cgst + l.Sgst)
+                ? bLines.Sum(l => allocatedLineTotals.TryGetValue(l.Id, out var t) ? t.Revenue : l.Taxable + l.Cgst + l.Sgst + l.Igst)
                 : bSales.Sum(s => s.GrandTotal);
             decimal bCost = bLines.Sum(ResolveLineCost);
             decimal bGst = isLineFiltered
-                ? bLines.Sum(l => allocatedLineTotals.TryGetValue(l.Id, out var t) ? t.Gst : l.Cgst + l.Sgst)
-                : bSales.Sum(s => s.TotalCgst + s.TotalSgst);
+                ? bLines.Sum(l => allocatedLineTotals.TryGetValue(l.Id, out var t) ? t.Gst : l.Cgst + l.Sgst + l.Igst)
+                : bSales.Sum(s => s.TotalCgst + s.TotalSgst + s.TotalIgst);
             int bInvoices = isLineFiltered
                 ? bLines.Select(l => l.SaleId).Distinct().Count()
                 : bSales.Count;
@@ -320,7 +320,7 @@ public class GetDateRangeSalesReportHandler : IRequestHandler<GetDateRangeSalesR
                 g => g.Key,
                 g => new
                 {
-                    Revenue = g.Sum(l => allocatedLineTotals.TryGetValue(l.Id, out var t) ? t.Revenue : l.Taxable + l.Cgst + l.Sgst),
+                    Revenue = g.Sum(l => allocatedLineTotals.TryGetValue(l.Id, out var t) ? t.Revenue : l.Taxable + l.Cgst + l.Sgst + l.Igst),
                     ItemsSold = g.Where(l => !l.IsGift).Sum(l => l.Qty)
                 });
 
@@ -365,9 +365,9 @@ public class GetDateRangeSalesReportHandler : IRequestHandler<GetDateRangeSalesR
             .GroupBy(l => new { l.ProductId, l.ProductVariantId, l.ItemName, l.Category })
             .Select(g =>
             {
-                var revenue = g.Sum(l => allocatedLineTotals.TryGetValue(l.Id, out var t) ? t.Revenue : l.Taxable + l.Cgst + l.Sgst);
+                var revenue = g.Sum(l => allocatedLineTotals.TryGetValue(l.Id, out var t) ? t.Revenue : l.Taxable + l.Cgst + l.Sgst + l.Igst);
                 var cost = g.Sum(ResolveLineCost);
-                var gst = g.Sum(l => allocatedLineTotals.TryGetValue(l.Id, out var t) ? t.Gst : l.Cgst + l.Sgst);
+                var gst = g.Sum(l => allocatedLineTotals.TryGetValue(l.Id, out var t) ? t.Gst : l.Cgst + l.Sgst + l.Igst);
                 var qty = g.Where(l => !l.IsGift).Sum(l => l.Qty);
                 var lineDiscount = g.Sum(l => l.DiscountAmount);
                 var vi = g.Key.ProductVariantId.HasValue && variantInfo.TryGetValue(g.Key.ProductVariantId.Value, out var found)

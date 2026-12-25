@@ -23,7 +23,8 @@ public class CreateSupplierHandler : IRequestHandler<CreateSupplierCommand, Guid
             request.Phone,
             request.Address,
             request.BrandOrCategory,
-            request.Notes);
+            request.Notes,
+            gstin: request.Gstin);
 
         await _db.Set<Supplier>().AddAsync(supplier, ct);
         await _db.SaveChangesAsync(ct);

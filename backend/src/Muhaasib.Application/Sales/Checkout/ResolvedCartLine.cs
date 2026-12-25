@@ -34,4 +34,6 @@ public record ResolvedCartLine(
     decimal? OverridePricePerUnit = null,
     string UnitOfMeasure = "pcs",
     decimal? EnteredQty = null,
-    string? EnteredUnit = null);
+    string? EnteredUnit = null,
+    decimal LineIgst = 0m,
+    bool IsTaxable = true);

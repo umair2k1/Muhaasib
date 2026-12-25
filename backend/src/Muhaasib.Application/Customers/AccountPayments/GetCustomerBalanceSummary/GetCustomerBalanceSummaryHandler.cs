@@ -53,7 +53,7 @@ public class GetCustomerBalanceSummaryHandler
             .Where(s => s.TenantId == _scope.TenantId
                 && s.CustomerId == request.CustomerId
                 && s.Status == SaleStatus.Active
-                && s.InvoiceType == InvoiceType.TaxInvoice)
+                && InvoiceType.CompletedSaleTypes.Contains(s.InvoiceType))
             .GroupBy(s => s.BranchId)
             .Select(g => new
             {

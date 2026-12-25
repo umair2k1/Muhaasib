@@ -86,7 +86,8 @@ public class PosController : ControllerBase
         IReadOnlyList<Muhaasib.Application.Sales.Checkout.CheckoutPayment> Payments,
         string? Description,
         Guid? BelowMspApprovalRequestId = null,
-        Guid? ExcessDiscountApprovalRequestId = null);
+        Guid? ExcessDiscountApprovalRequestId = null,
+        string? PlaceOfSupplyStateCode = null);
 
     [HttpPost("estimate")]
     [ProducesResponseType(typeof(Muhaasib.Application.Sales.Checkout.CheckoutResult), StatusCodes.Status200OK)]
@@ -106,7 +107,8 @@ public class PosController : ControllerBase
             body.Payments,
             body.Description,
             body.BelowMspApprovalRequestId,
-            body.ExcessDiscountApprovalRequestId)
+            body.ExcessDiscountApprovalRequestId,
+            PlaceOfSupplyStateCode: body.PlaceOfSupplyStateCode)
         {
             IdempotencyKey = idempotencyKey,
             IdempotencyRequired = false
@@ -121,6 +123,51 @@ public class PosController : ControllerBase
 
         return Created($"/api/sales/{result.SaleId}", result);
     }
+
+    [HttpPost("quotation")]
+    [ProducesResponseType(typeof(Muhaasib.Application.Sales.Checkout.CheckoutResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(Muhaasib.Application.Sales.Checkout.CheckoutResult), StatusCodes.Status201Created)]
+    public async Task<ActionResult<Muhaasib.Application.Sales.Checkout.CheckoutResult>> CreateQuotation(
+        [FromBody] CreateEstimateBody body,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] Muhaasib.Application.Behaviors.IdempotencyReplayFlag replayFlag,
+        CancellationToken ct)
+    {
+        var command = new Muhaasib.Application.Sales.Checkout.CheckoutCommand(
+            body.Lines,
+            body.CustomerId,
+            body.WalkInCustomerName,
+            body.InvoiceDiscount,
+            Muhaasib.Domain.Sales.InvoiceType.Quotation,
+            body.Payments,
+            body.Description,
+            body.BelowMspApprovalRequestId,
+            body.ExcessDiscountApprovalRequestId,
+            PlaceOfSupplyStateCode: body.PlaceOfSupplyStateCode)
+        {
+            IdempotencyKey = idempotencyKey,
+            IdempotencyRequired = false
+        };
+
+        var result = await _mediator.Send(command, ct);
+
+        if (replayFlag.Replayed)
+        {
+            Response.Headers["Idempotent-Replayed"] = "true";
+        }
+
+        return Created($"/api/sales/{result.SaleId}", result);
+    }
+
+    [HttpPost("quotation/{id:guid}/convert")]
+    [ProducesResponseType(typeof(ConvertEstimateResponse), StatusCodes.Status201Created)]
+    public Task<ActionResult<ConvertEstimateResponse>> ConvertQuotation(
+        Guid id,
+        [FromBody] ConvertEstimateBody? body,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] Muhaasib.Application.Behaviors.IdempotencyReplayFlag replayFlag,
+        CancellationToken ct)
+        => ConvertEstimate(id, body, idempotencyKey, replayFlag, ct);
 
     public record ConvertEstimateBody(
         IReadOnlyList<Muhaasib.Application.Sales.Checkout.CheckoutPayment>? Payments,

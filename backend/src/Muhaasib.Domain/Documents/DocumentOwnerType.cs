@@ -6,6 +6,10 @@ public static class DocumentOwnerType
     public const string Expense = "EXPENSE";
     public const string SaleInvoice = "SALE_INVOICE";
     public const string SupplierReturn = "SUPPLIER_RETURN";
+    public const string CreditNote = "CREDIT_NOTE";
+    public const string DebitNote = "DEBIT_NOTE";
+    public const string DeliveryChallan = "DELIVERY_CHALLAN";
+    public const string PaymentReceipt = "PAYMENT_RECEIPT";
     public const string Report = "REPORT";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
@@ -14,6 +18,10 @@ public static class DocumentOwnerType
         Expense,
         SaleInvoice,
         SupplierReturn,
+        CreditNote,
+        DebitNote,
+        DeliveryChallan,
+        PaymentReceipt,
         Report
     };
 

@@ -189,7 +189,7 @@ public class GetProfitAndLossReportHandler : IRequestHandler<GetProfitAndLossRep
         var sales = branchIds.Count == 0
             ? new List<SaleHeaderRow>()
             : await _db.Set<Sale>().AsNoTracking()
-                .Where(s => s.InvoiceType == InvoiceType.TaxInvoice
+                .Where(s => InvoiceType.CompletedSaleTypes.Contains(s.InvoiceType)
                          && s.SaleDate >= startUtc
                          && s.SaleDate < endUtc
                          && branchIds.Contains(s.BranchId))
@@ -429,7 +429,7 @@ public class GetProfitAndLossReportHandler : IRequestHandler<GetProfitAndLossRep
                      join s in _db.Set<Sale>().AsNoTracking() on cp.SaleId equals s.Id
                      where cp.PaymentDate >= request.From
                         && cp.PaymentDate < endExclusiveDate
-                        && s.InvoiceType == InvoiceType.TaxInvoice
+                        && InvoiceType.CompletedSaleTypes.Contains(s.InvoiceType)
                         && branchIds.Contains(s.BranchId)
                      select (decimal?)cp.Amount).SumAsync(ct) ?? 0m;
 

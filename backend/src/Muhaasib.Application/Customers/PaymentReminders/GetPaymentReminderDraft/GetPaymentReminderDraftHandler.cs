@@ -68,7 +68,7 @@ public class GetPaymentReminderDraftHandler : IRequestHandler<GetPaymentReminder
                     $"Sale '{sale.InvoiceNumber}' is not active.");
             }
 
-            if (sale.InvoiceType != InvoiceType.TaxInvoice)
+            if (!InvoiceType.IsCompletedSale(sale.InvoiceType))
             {
                 throw new DomainValidationException(
                     "reminder_requires_tax_invoice",
@@ -87,7 +87,7 @@ public class GetPaymentReminderDraftHandler : IRequestHandler<GetPaymentReminder
                 .Where(s => s.TenantId == _scope.TenantId
                     && s.CustomerId == customer.Id
                     && s.Status == SaleStatus.Active
-                    && s.InvoiceType == InvoiceType.TaxInvoice
+                    && InvoiceType.CompletedSaleTypes.Contains(s.InvoiceType)
                     && (s.GrandTotal - s.AmountPaid - s.ExchangeCreditApplied) > 0m)
                 .Select(s => new
                 {

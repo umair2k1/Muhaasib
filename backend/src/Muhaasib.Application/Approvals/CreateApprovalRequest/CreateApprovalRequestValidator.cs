@@ -32,9 +32,11 @@ public class CreateApprovalRequestValidator : AbstractValidator<CreateApprovalRe
             .When(x =>
             {
                 var op = x.OperationType?.Trim();
-                return op == ApprovalOperationTypes.ExpenseThreshold || op == ApprovalOperationTypes.SupplierPaymentThreshold;
+                return op == ApprovalOperationTypes.ExpenseThreshold
+                    || op == ApprovalOperationTypes.SupplierPaymentThreshold
+                    || op == ApprovalOperationTypes.NoBillReturn;
             })
-            .WithMessage("RequestedValue is required and must be greater than zero for ExpenseThreshold and SupplierPaymentThreshold approvals.");
+            .WithMessage("RequestedValue is required and must be greater than zero for ExpenseThreshold, SupplierPaymentThreshold, and NoBillReturn approvals.");
         RuleFor(x => x.EntityType)
             .Must(et => string.Equals(et?.Trim(), "Expense", StringComparison.OrdinalIgnoreCase))
             .When(x => string.Equals(x.OperationType?.Trim(), ApprovalOperationTypes.ExpenseThreshold, StringComparison.Ordinal))

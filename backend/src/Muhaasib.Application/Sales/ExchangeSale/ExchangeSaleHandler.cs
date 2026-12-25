@@ -85,9 +85,9 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
             throw new DomainValidationException("sale_not_active", "Only an Active sale can be exchanged.");
         }
 
-        if (originalSale.InvoiceType != InvoiceType.TaxInvoice)
+        if (!InvoiceType.IsCompletedSale(originalSale.InvoiceType))
         {
-            throw new DomainValidationException("exchange_requires_tax_invoice", "Only a TaxInvoice sale can be exchanged.");
+            throw new DomainValidationException("exchange_requires_tax_invoice", "Only a completed sale (TaxInvoice, BillOfSupply, or CashMemo) can be exchanged.");
         }
 
         if (branchId != originalSale.BranchId)
@@ -131,15 +131,20 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
                 "Damaged sale item IDs must be included in the returned sale lines.");
         }
 
-        var previouslyReturnedAmount = await _db.Set<SaleExchange>()
+        var previouslyExchangedAmount = await _db.Set<SaleExchange>()
             .AsNoTracking()
             .Where(e => e.OriginalSaleId == originalSale.Id)
             .SumAsync(e => (decimal?)e.ReturnAmount, ct) ?? 0m;
+        var previouslyRefundedWithoutExchange = await _db.Set<CreditNote>()
+            .AsNoTracking()
+            .Where(cn => cn.OriginalSaleId == originalSale.Id && cn.SaleExchangeId == null)
+            .SumAsync(cn => (decimal?)cn.GrandTotal, ct) ?? 0m;
+        var previouslyReturnedAmount = previouslyExchangedAmount + previouslyRefundedWithoutExchange;
         var remainingReturnable = Math.Max(0m, Money.Round2(originalSale.GrandTotal - previouslyReturnedAmount));
 
         // Compute return amount from returned lines (pro-rated for original bill-level discount) if not explicitly provided
-        var allLinesGross = originalSale.Items.Sum(i => i.Taxable + i.Cgst + i.Sgst);
-        var returnedLinesGross = linesToReturn.Sum(i => i.Taxable + i.Cgst + i.Sgst);
+        var allLinesGross = originalSale.Items.Sum(i => i.Taxable + i.Cgst + i.Sgst + i.Igst);
+        var returnedLinesGross = linesToReturn.Sum(i => i.Taxable + i.Cgst + i.Sgst + i.Igst);
         var isFinalUnreturnedExchange = originalSale.Items
             .Where(i => !returnIdSet.Contains(i.Id))
             .All(i => i.SerialStatus == SerialRegistrationStatus.Voided);
@@ -168,11 +173,17 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
                 $"Exchange return amount must be positive and not exceed the remaining returnable amount ({remainingReturnable:F2}).");
         }
 
+        var (placeOfSupplyStateCode, isInterState) = GstSupplyContext.Resolve(
+            branch.Gstin,
+            originalSale.CustomerGstin,
+            originalSale.PlaceOfSupplyStateCode);
+
         // Resolve and price replacement lines
         var resolvedLines = new List<ResolvedCartLine>();
         foreach (var line in request.ReplacementLines)
         {
-            resolvedLines.Add(await _pricingResolver.ResolveAsync(branchId, line, ct));
+            resolvedLines.Add(await _pricingResolver.ResolveAsync(
+                branchId, line, ct, isInterState: isInterState));
         }
 
         var chargeableLines = resolvedLines.Where(l => !l.IsGift).ToList();
@@ -180,20 +191,23 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
         var taxableBeforeDiscount = chargeableLines.Sum(l => l.LineTaxable);
         var cgstBeforeDiscount = chargeableLines.Sum(l => l.LineCgst);
         var sgstBeforeDiscount = chargeableLines.Sum(l => l.LineSgst);
+        var igstBeforeDiscount = chargeableLines.Sum(l => l.LineIgst);
 
         decimal totalTaxable = taxableBeforeDiscount;
         decimal totalCgst = cgstBeforeDiscount;
         decimal totalSgst = sgstBeforeDiscount;
+        decimal totalIgst = igstBeforeDiscount;
         if (request.ReplacementInvoiceDiscount > 0m)
         {
             var afterAgg = DiscountEngine.ApplyProportionalDiscount(
-                new LineTax(taxableBeforeDiscount, cgstBeforeDiscount, sgstBeforeDiscount),
+                new LineTax(taxableBeforeDiscount, cgstBeforeDiscount, sgstBeforeDiscount, igstBeforeDiscount),
                 replacementSubtotal,
                 request.ReplacementInvoiceDiscount,
                 reconcileRemainder: true);
             totalTaxable = afterAgg.Taxable;
             totalCgst = afterAgg.Cgst;
             totalSgst = afterAgg.Sgst;
+            totalIgst = afterAgg.Igst;
         }
         var replacementGrandTotal = Money.Round2(replacementSubtotal - request.ReplacementInvoiceDiscount);
 
@@ -355,7 +369,9 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
             _scope.UserId,
             now,
             deviceId,
-            operationId);
+            operationId,
+            totalIgst,
+            placeOfSupplyStateCode);
         replacementSale.SetOriginalInvoiceNumber(originalSale.InvoiceNumber);
         if (belowMspApprovalId.HasValue || excessDiscountApprovalId.HasValue)
         {
@@ -399,16 +415,20 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
                 serialStatus,
                 listPricePerUnit: line.ListPricePerUnit > 0m ? line.ListPricePerUnit : line.StandardPricePerUnit,
                 discountAmount: line.DiscountAmount,
-                discountPercent: line.DiscountPercent);
+                discountPercent: line.DiscountPercent,
+                igst: line.LineIgst,
+                gstRateSnapshot: line.IsTaxable ? line.GstRate : 0m);
 
             replacementSale.AddItem(item);
             await _db.Set<SaleItem>().AddAsync(item, ct);
             itemsWithLines.Add((item, line));
         }
 
-        // Deduct stock (clamping at 0 + creating pending discrepancy if short) & register warranties
+        // Deduct stock in deterministic (ProductId, ProductVariantId) order to avoid lock-order deadlocks.
         var pendingDiscrepancies = new List<(SaleItem Item, ResolvedCartLine Line, StockDeductionResult Deduction)>();
-        foreach (var (item, line) in itemsWithLines)
+        foreach (var (item, line) in itemsWithLines
+                     .OrderBy(x => x.Line.ProductId)
+                     .ThenBy(x => x.Line.ProductVariantId ?? Guid.Empty))
         {
             var deduction = await _stockService.DeductStockOrClampAsync(
                 branchId, line.ProductId, line.Qty,
@@ -562,42 +582,46 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
             await _db.Set<PendingStockDiscrepancy>().AddAsync(discrepancy, ct);
         }
 
-        // Allocate computedReturnAmount in integer paise so shares are always non-negative and sum exactly to header
-        var totalReturnPaise = (long)Math.Round(computedReturnAmount * 100m, MidpointRounding.AwayFromZero);
-        long allocatedPaise = 0;
+        // Allocate computedReturnAmount with the exact same largest-remainder allocator used by CreditNoteTaxAllocator.
+        var returnWeights = linesToReturn
+            .Select(l => Math.Max(0m, l.Taxable + l.Cgst + l.Sgst + l.Igst))
+            .ToArray();
+        var exchangeLineShares = Muhaasib.Application.Sales.CreditNotes.CreditNoteTaxAllocator
+            .AllocatePaiseShares(computedReturnAmount, returnWeights);
         for (var i = 0; i < linesToReturn.Count; i++)
         {
             var item = linesToReturn[i];
-            long itemPaise;
-            if (i == linesToReturn.Count - 1)
-            {
-                itemPaise = Math.Max(0, totalReturnPaise - allocatedPaise);
-            }
-            else if (returnedLinesGross > 0m)
-            {
-                var itemGross = item.Taxable + item.Cgst + item.Sgst;
-                var rawShare = (long)Math.Round(totalReturnPaise * (itemGross / returnedLinesGross), MidpointRounding.AwayFromZero);
-                itemPaise = Math.Clamp(rawShare, 0, Math.Max(0, totalReturnPaise - allocatedPaise));
-            }
-            else
-            {
-                itemPaise = 0;
-            }
-            allocatedPaise += itemPaise;
-            var itemReturnAmount = itemPaise / 100m;
             var exItem = SaleExchangeItem.Create(
                 _scope.TenantId,
                 exchange.Id,
                 item.Id,
                 item.ProductId,
                 item.Qty,
-                itemReturnAmount,
+                exchangeLineShares[i],
                 damagedItemIdSet.Contains(item.Id));
             exchange.AddItem(exItem);
             await _db.Set<SaleExchangeItem>().AddAsync(exItem, ct);
         }
 
         await _db.Set<SaleExchange>().AddAsync(exchange, ct);
+
+        var creditNote = await Muhaasib.Application.Sales.CreditNotes.CreditNoteTaxAllocator.IssueLinkedCreditNoteAsync(
+            _db,
+            _sequenceAllocator,
+            _scope.TenantId,
+            originalSale.BranchId,
+            originalSale,
+            linesToReturn,
+            damagedItemIdSet,
+            computedReturnAmount,
+            request.Reason,
+            _scope.UserId,
+            businessDate,
+            now,
+            ct,
+            saleExchangeId: exchange.Id,
+            deviceId: deviceId,
+            operationId: operationId);
 
         await _creditLimitChecker.RecordAuditAsync(branchId, replacementSale.Id, replacementInvoiceNumber, creditLimitCheck, ct);
 
@@ -612,6 +636,8 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
                 originalInvoiceNumber = originalSale.InvoiceNumber,
                 replacementSaleId = replacementSale.Id,
                 replacementInvoiceNumber,
+                creditNoteId = creditNote.Id,
+                creditNoteNumber = creditNote.CreditNoteNumber,
                 returnAmount = computedReturnAmount,
                 replacementAmount = replacementGrandTotal,
                 netDifference,

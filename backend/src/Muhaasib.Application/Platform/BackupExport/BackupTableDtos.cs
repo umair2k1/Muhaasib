@@ -212,7 +212,9 @@ public record BackupSaleDto(
     DateOnly? DueDate = null,
     decimal SavingsBenefitDiscountAmount = 0m,
     decimal SavingsBenefitPercent = 0m,
-    Guid? SavingsStackOverrideApprovalRequestId = null
+    Guid? SavingsStackOverrideApprovalRequestId = null,
+    decimal TotalIgst = 0m,
+    string? PlaceOfSupplyStateCode = null
 );
 
 public record BackupSaleItemDto(
@@ -239,7 +241,9 @@ public record BackupSaleItemDto(
     decimal? SavingsSpecialPriceSnapshot = null,
     string UnitOfMeasureSnapshot = "pcs",
     decimal? EnteredQty = null,
-    string? EnteredUnit = null
+    string? EnteredUnit = null,
+    decimal Igst = 0m,
+    decimal GstRateSnapshot = 0m
 );
 
 public record BackupWarrantyRegistrationDto(
@@ -393,7 +397,8 @@ public record BackupSupplierDto(
     string? Address,
     string? BrandOrCategory,
     string? Notes,
-    DateTimeOffset CreatedAt
+    DateTimeOffset CreatedAt,
+    string? Gstin = null
 );
 
 public record BackupSupplierTransactionDto(
@@ -1242,4 +1247,165 @@ public record BackupInventoryCostHistoryDto(
     Guid CreatedBy,
     string? DeviceId,
     string? OperationId
+);
+
+public record BackupCreditNoteDto(
+    Guid Id,
+    Guid TenantId,
+    Guid BranchId,
+    string CreditNoteNumber,
+    DateOnly CreditNoteDate,
+    Guid? OriginalSaleId,
+    string? OriginalInvoiceNumber,
+    Guid? SaleExchangeId,
+    Guid? CustomerId,
+    string CustomerName,
+    string? CustomerGstin,
+    string? PlaceOfSupplyStateCode,
+    bool IsInterState,
+    bool IsNoBillReturn,
+    Guid? NoBillApprovalRequestId,
+    string? EvidenceNotes,
+    string Reason,
+    decimal TotalTaxable,
+    decimal TotalCgst,
+    decimal TotalSgst,
+    decimal TotalIgst,
+    decimal GrandTotal,
+    Guid CreatedBy,
+    DateTimeOffset CreatedAt,
+    string? DeviceId = null,
+    string? OperationId = null
+);
+
+public record BackupCreditNoteItemDto(
+    Guid Id,
+    Guid TenantId,
+    Guid CreditNoteId,
+    Guid? OriginalSaleItemId,
+    Guid? ProductId,
+    Guid? ProductVariantId,
+    string ItemName,
+    string Category,
+    string? HsnSnapshot,
+    decimal GstRate,
+    decimal Qty,
+    decimal UnitPrice,
+    decimal Taxable,
+    decimal Cgst,
+    decimal Sgst,
+    decimal Igst,
+    decimal LineTotal,
+    bool IsDamaged,
+    string? Imei = null
+);
+
+public record BackupDebitNoteDto(
+    Guid Id,
+    Guid TenantId,
+    Guid BranchId,
+    string DebitNoteNumber,
+    DateOnly DebitNoteDate,
+    Guid SupplierReturnId,
+    Guid? PurchaseId,
+    string? SupplierInvoiceNumber,
+    Guid SupplierId,
+    string SupplierName,
+    string? SupplierGstin,
+    string? SupplierPhone,
+    string? SupplierAddress,
+    string? PlaceOfSupplyStateCode,
+    bool IsInterState,
+    string SettlementType,
+    string? Reason,
+    string? Notes,
+    decimal TotalQty,
+    decimal TotalTaxable,
+    decimal TotalCgst,
+    decimal TotalSgst,
+    decimal TotalIgst,
+    decimal GrandTotal,
+    Guid CreatedBy,
+    DateTimeOffset CreatedAt,
+    string? DeviceId = null,
+    string? OperationId = null
+);
+
+public record BackupDebitNoteItemDto(
+    Guid Id,
+    Guid TenantId,
+    Guid DebitNoteId,
+    Guid SupplierReturnItemId,
+    Guid? ProductId,
+    string ItemName,
+    string? HsnSnapshot,
+    decimal GstRate,
+    decimal Qty,
+    decimal ReturnRate,
+    decimal Taxable,
+    decimal Cgst,
+    decimal Sgst,
+    decimal Igst,
+    decimal LineTotal,
+    string[]? ImeiNumbers = null
+);
+
+public record BackupDeliveryChallanDto(
+    Guid Id,
+    Guid TenantId,
+    Guid BranchId,
+    string ChallanNumber,
+    DateOnly ChallanDate,
+    string ChallanType,
+    Guid? CustomerId,
+    string RecipientName,
+    string? RecipientGstin,
+    string? RecipientAddress,
+    string? PlaceOfSupplyStateCode,
+    string? VehicleNumber,
+    string? TransporterName,
+    string? Notes,
+    decimal TotalQty,
+    decimal DeclaredValue,
+    string Status,
+    Guid? ConvertedSaleId,
+    Guid CreatedBy,
+    DateTimeOffset CreatedAt,
+    string? DeviceId = null,
+    string? OperationId = null
+);
+
+public record BackupDeliveryChallanItemDto(
+    Guid Id,
+    Guid TenantId,
+    Guid DeliveryChallanId,
+    Guid? ProductId,
+    Guid? ProductVariantId,
+    string ItemName,
+    string? HsnSnapshot,
+    decimal Qty,
+    decimal UnitValue,
+    decimal LineTotal,
+    string? Imei = null
+);
+
+public record BackupPaymentReceiptDto(
+    Guid Id,
+    Guid TenantId,
+    Guid BranchId,
+    string ReceiptNumber,
+    DateOnly ReceiptDate,
+    Guid? CustomerPaymentId,
+    Guid? CustomerAccountPaymentId,
+    Guid? SaleId,
+    string? InvoiceNumber,
+    Guid? CustomerId,
+    string CustomerName,
+    string PaymentMode,
+    decimal Amount,
+    string? Notes,
+    Guid CreatedBy,
+    DateTimeOffset CreatedAt,
+    string? DeviceId = null,
+    string? OperationId = null
 );

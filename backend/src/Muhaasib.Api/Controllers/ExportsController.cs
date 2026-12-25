@@ -287,6 +287,29 @@ public class ExportsController : ControllerBase
             ct);
     }
 
+    [HttpGet("gst-summary")]
+    public async Task<IActionResult> ExportGstSummary(
+        [FromQuery] DateOnly? from = null,
+        [FromQuery] DateOnly? to = null,
+        [FromQuery] Guid[]? branchIds = null,
+        [FromQuery] string? format = null,
+        CancellationToken ct = default)
+    {
+        var (startDate, endDate) = ResolveDefaultPeriod(from, to);
+        var result = await _mediator.Send(
+            new Muhaasib.Application.Reporting.GstSummary.GetGstSummaryReportQuery(startDate, endDate, branchIds), ct);
+
+        return await FormatExportResponseAsync(
+            result,
+            $"gst-summary-{startDate:yyyyMMdd}-{endDate:yyyyMMdd}",
+            format,
+            branchIds,
+            () => Muhaasib.Application.Reporting.GstSummary.GstSummaryExportWriter.ToCsv(result),
+            () => Muhaasib.Application.Reporting.GstSummary.GstSummaryExportWriter.ToXlsx(result),
+            (r, b) => r.RenderGstSummary(result, b),
+            ct);
+    }
+
     private (DateOnly StartDate, DateOnly EndDate) ResolveDefaultPeriod(DateOnly? from, DateOnly? to)
     {
         var today = _clock.BusinessDate;

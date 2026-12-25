@@ -29,7 +29,9 @@ public record SaleLineDto(
     decimal? SavingsSpecialPriceSnapshot = null,
     string UnitOfMeasure = "pcs",
     decimal? EnteredQty = null,
-    string? EnteredUnit = null);
+    string? EnteredUnit = null,
+    decimal Igst = 0m,
+    decimal GstRateSnapshot = 0m);
 
 public record PaymentRecordDto(
     Guid Id,
@@ -65,7 +67,9 @@ public record SaleDetailDto(
     decimal ExchangeCreditApplied = 0m,
     DateOnly? DueDate = null,
     decimal SavingsBenefitDiscountAmount = 0m,
-    decimal SavingsBenefitPercent = 0m);
+    decimal SavingsBenefitPercent = 0m,
+    decimal TotalIgst = 0m,
+    string? PlaceOfSupplyStateCode = null);
 
 public class GetSaleByIdHandler : IRequestHandler<GetSaleByIdQuery, SaleDetailDto>
 {
@@ -96,6 +100,8 @@ public class GetSaleByIdHandler : IRequestHandler<GetSaleByIdQuery, SaleDetailDt
                 s.TotalTaxable,
                 s.TotalCgst,
                 s.TotalSgst,
+                s.TotalIgst,
+                s.PlaceOfSupplyStateCode,
                 s.GrandTotal,
                 s.Discount,
                 s.AmountPaid,
@@ -126,12 +132,14 @@ public class GetSaleByIdHandler : IRequestHandler<GetSaleByIdQuery, SaleDetailDt
                     i.ListPricePerUnit,
                     i.DiscountAmount,
                     i.DiscountPercent,
-                    i.Taxable + i.Cgst + i.Sgst,
+                    i.Taxable + i.Cgst + i.Sgst + i.Igst,
                     i.IsSavingsSpecialPriceApplied,
                     i.SavingsSpecialPriceSnapshot,
                     i.UnitOfMeasureSnapshot,
                     i.EnteredQty,
-                    i.EnteredUnit)).ToList(),
+                    i.EnteredUnit,
+                    i.Igst,
+                    i.GstRateSnapshot)).ToList(),
                 Payments = db.Set<CustomerPayment>()
                     .Where(p => p.SaleId == s.Id)
                     .OrderBy(p => p.CreatedAt)
@@ -172,7 +180,9 @@ public class GetSaleByIdHandler : IRequestHandler<GetSaleByIdQuery, SaleDetailDt
             row.ExchangeCreditApplied,
             row.DueDate,
             row.SavingsBenefitDiscountAmount,
-            row.SavingsBenefitPercent
+            row.SavingsBenefitPercent,
+            row.TotalIgst,
+            row.PlaceOfSupplyStateCode
         );
     }
 }

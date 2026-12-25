@@ -64,8 +64,8 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
             .FirstOrDefaultAsync(s => s.Id == request.EstimateId, ct)
             ?? throw new DomainValidationException("estimate_not_found", "Estimate not found.");
 
-        if (estimate.InvoiceType != InvoiceType.Estimate)
-            throw new DomainValidationException("not_an_estimate", "Sale is not an estimate.");
+        if (!InvoiceType.IsQuote(estimate.InvoiceType))
+            throw new DomainValidationException("not_an_estimate", "Sale is not an estimate or quotation.");
         if (estimate.LinkedTaxInvoiceId is not null)
             throw new DomainValidationException("estimate_already_converted", "This estimate has already been converted.");
         if (estimate.BranchId != branchId)
@@ -111,14 +111,15 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
         var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext) ?? request.IdempotencyKey;
 
-        // Step 6/7: create the new tax invoice sale + items (copying line data from the estimate)
+        // Step 6/7: create the new tax invoice sale + items (copying line data from the estimate/quotation)
         var newSale = Sale.CreateTaxInvoice(
             _scope.TenantId, branchId, invoiceNumber, now,
             estimate.CustomerId, estimate.CustomerName, estimate.CustomerGstin,
             estimate.TotalTaxable, estimate.TotalCgst, estimate.TotalSgst,
             estimate.GrandTotal, estimate.Discount, 0m,
             null, null,
-            estimate.Description, _scope.UserId, now, deviceId, operationId);
+            estimate.Description, _scope.UserId, now, deviceId, operationId,
+            estimate.TotalIgst, estimate.PlaceOfSupplyStateCode);
 
         newSale.MarkConvertedFrom(estimate.Id);
         if (creditLimitCheck.ApprovalRequestId.HasValue)
@@ -168,7 +169,9 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
                 discountAmount: item.DiscountAmount,
                 discountPercent: item.DiscountPercent,
                 isSavingsSpecialPriceApplied: item.IsSavingsSpecialPriceApplied,
-                savingsSpecialPriceSnapshot: item.SavingsSpecialPriceSnapshot);
+                savingsSpecialPriceSnapshot: item.SavingsSpecialPriceSnapshot,
+                igst: item.Igst,
+                gstRateSnapshot: item.GstRateSnapshot);
 
             newSale.AddItem(newItem);
             await _db.Set<SaleItem>().AddAsync(newItem, ct);

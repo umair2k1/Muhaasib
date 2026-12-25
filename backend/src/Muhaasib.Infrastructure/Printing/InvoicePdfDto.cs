@@ -13,7 +13,9 @@ public record InvoicePdfLineDto(
     string? Category = null,
     string UnitOfMeasure = "pcs",
     decimal? EnteredQty = null,
-    string? EnteredUnit = null
+    string? EnteredUnit = null,
+    decimal Igst = 0m,
+    decimal GstRate = 0m
 );
 
 public record InvoicePdfDto(
@@ -40,5 +42,7 @@ public record InvoicePdfDto(
     string? IrnDisplay,
     string? IrnQrDataUrl, // both null until Phase 8 (roadmap) e-invoicing activates; slots reserved now
     byte[]? LogoBytes = null,
-    string? CustomerPhone = null
+    string? CustomerPhone = null,
+    decimal TotalIgst = 0m,
+    string? PlaceOfSupplyStateCode = null
 );

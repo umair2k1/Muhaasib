@@ -138,7 +138,7 @@ public class GetCustomerOutstandingReportHandler
             .Where(s => s.CustomerId.HasValue
                      && customerIds.Contains(s.CustomerId.Value)
                      && s.Status == SaleStatus.Active
-                     && s.InvoiceType == InvoiceType.TaxInvoice);
+                     && InvoiceType.CompletedSaleTypes.Contains(s.InvoiceType));
 
         if (allowedBranches is not null)
         {

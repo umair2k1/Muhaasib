@@ -380,7 +380,8 @@ public class Gstr1ExportTests : IAsyncLifetime
         bytes[2].Should().Be(0xBF);
 
         var csvText = Encoding.UTF8.GetString(bytes[3..]);
-        csvText.Should().Contain("Gstin,InvoiceNumber,Date,CustomerName,CustomerGstin,Hsn,Category,TaxableValue,Cgst,Sgst,TotalValue");
+        csvText.Should().Contain("Gstin,InvoiceNumber,Date,CustomerName,CustomerGstin,Hsn,Category,TaxableValue,Cgst,Sgst,Igst,TotalValue,DocumentType,PlaceOfSupply,SupplyType,Status");
+        csvText.Should().Contain("DRAFT_PENDING_CA_REVIEW");
         csvText.Should().Contain(GstinState29);
         csvText.Should().Contain(GstinState27);
         csvText.Should().Contain("TOTAL");

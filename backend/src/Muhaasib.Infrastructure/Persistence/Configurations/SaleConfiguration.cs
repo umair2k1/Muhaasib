@@ -60,6 +60,16 @@ public class SaleConfiguration : IEntityTypeConfiguration<Sale>
             .HasPrecision(18, 2)
             .IsRequired();
 
+        builder.Property(s => s.TotalIgst)
+            .HasColumnName("total_igst")
+            .HasPrecision(18, 2)
+            .HasDefaultValue(0m)
+            .IsRequired();
+
+        builder.Property(s => s.PlaceOfSupplyStateCode)
+            .HasColumnName("place_of_supply_state_code")
+            .HasMaxLength(2);
+
         builder.Property(s => s.GrandTotal)
             .HasColumnName("grand_total")
             .HasPrecision(18, 2)
@@ -190,7 +200,7 @@ public class SaleConfiguration : IEntityTypeConfiguration<Sale>
             .HasDatabaseName("ix_sales_tenant_credit_limit_approval");
 
         builder.HasIndex(s => new { s.TenantId, s.DueDate })
-            .HasFilter("due_date IS NOT NULL AND status = 'Active' AND invoice_type = 'TaxInvoice'")
+            .HasFilter("due_date IS NOT NULL AND status = 'Active' AND invoice_type IN ('TaxInvoice','BillOfSupply')")
             .HasDatabaseName("ix_sales_tenant_due_date");
 
         builder.HasOne<Branch>()

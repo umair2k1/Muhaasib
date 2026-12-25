@@ -46,7 +46,7 @@ public class GetCustomerSalesHandler : IRequestHandler<GetCustomerSalesQuery, Pa
         {
             query = query.Where(s =>
                 s.Status == SaleStatus.Active
-                && s.InvoiceType == InvoiceType.TaxInvoice
+                && InvoiceType.CompletedSaleTypes.Contains(s.InvoiceType)
                 && (s.GrandTotal - s.AmountPaid - s.ExchangeCreditApplied) > 0m);
         }
 

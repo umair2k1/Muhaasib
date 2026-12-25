@@ -125,6 +125,8 @@ public class InventoryOperationsIntegrationTests : IAsyncLifetime
             DELETE FROM public.stock_count_sessions WHERE tenant_id = @tid;
             DELETE FROM public.customer_payments WHERE tenant_id = @tid;
             DELETE FROM public.pending_stock_discrepancies WHERE tenant_id = @tid;
+            DELETE FROM public.credit_note_items WHERE tenant_id = @tid;
+            DELETE FROM public.credit_notes WHERE tenant_id = @tid;
             DELETE FROM public.sale_items WHERE tenant_id = @tid;
             DELETE FROM public.sales WHERE tenant_id = @tid;
             DELETE FROM public.invoice_sequences WHERE tenant_id = @tid;

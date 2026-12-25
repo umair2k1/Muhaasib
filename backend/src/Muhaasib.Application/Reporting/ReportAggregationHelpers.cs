@@ -90,7 +90,7 @@ public static class ReportAggregationHelpers
         decimal revenue = salesList.Sum(s => s.GrandTotal);
         decimal buyingCost = linesList.Where(li => !li.IsGift).Sum(li => li.Qty * (li.PurchasePriceSnapshot ?? 0m));
         decimal profit = revenue - buyingCost;
-        decimal gstCollected = linesList.Sum(li => li.Cgst + li.Sgst);
+        decimal gstCollected = linesList.Sum(li => li.Cgst + li.Sgst + li.Igst);
         int invoiceCount = salesList.Count;
         decimal itemsSold = linesList.Where(li => !li.IsGift).Sum(li => li.Qty);
 
@@ -206,7 +206,7 @@ public static class ReportAggregationHelpers
     /// <summary>
     /// Allocates invoice-level discounted revenue and GST proportionally across positive line items
     /// using floor-to-cents plus largest-remainder distribution so shares are never negative and
-    /// reconcile exactly to <c>Sale.GrandTotal</c> and <c>Sale.TotalCgst + Sale.TotalSgst</c>.
+    /// reconcile exactly to <c>Sale.GrandTotal</c> and <c>Sale.TotalCgst + Sale.TotalSgst + Sale.TotalIgst</c>.
     /// </summary>
     public static Dictionary<Guid, AllocatedLineTotals> AllocateInvoiceTotalsAcrossLines(
         IEnumerable<Sale> sales,
@@ -218,9 +218,9 @@ public static class ReportAggregationHelpers
             if (!linesBySaleId.TryGetValue(sale.Id, out var saleLines) || saleLines.Count == 0)
                 continue;
 
-            var lineGrossWeights = saleLines.Select(l => Math.Max(0m, l.Taxable + l.Cgst + l.Sgst)).ToArray();
-            var lineGstWeights = saleLines.Select(l => Math.Max(0m, l.Cgst + l.Sgst)).ToArray();
-            var headerGst = Math.Max(0m, sale.TotalCgst + sale.TotalSgst);
+            var lineGrossWeights = saleLines.Select(l => Math.Max(0m, l.Taxable + l.Cgst + l.Sgst + l.Igst)).ToArray();
+            var lineGstWeights = saleLines.Select(l => Math.Max(0m, l.Cgst + l.Sgst + l.Igst)).ToArray();
+            var headerGst = Math.Max(0m, sale.TotalCgst + sale.TotalSgst + sale.TotalIgst);
 
             var revShares = AllocateNonNegativeShares(Math.Max(0m, sale.GrandTotal), lineGrossWeights);
             var gstShares = AllocateNonNegativeShares(headerGst, lineGstWeights);
@@ -512,7 +512,7 @@ public static class ReportAggregationHelpers
             : await db.Set<Sale>().AsNoTracking()
                 .Where(s => candidateWalkInIds.Contains(s.Id)
                          && s.CustomerId == null
-                         && s.InvoiceType == InvoiceType.TaxInvoice
+                         && InvoiceType.CompletedSaleTypes.Contains(s.InvoiceType)
                          && allowedBranches.Contains(s.BranchId))
                 .ToDictionaryAsync(
                     s => s.Id,
@@ -571,6 +571,29 @@ public static class ReportAggregationHelpers
                 CustomerName: ws.CustomerName ?? "Walk-in",
                 Amount: x.Exchange.ReturnAmount,
                 Description: $"Walk-in exchange return {ws.InvoiceNumber} - {x.Exchange.Reason}"));
+        }
+
+        // Standalone walk-in no-bill return credit notes have no customer ledger entry or sale.refunded audit event.
+        var noBillWalkInCreditNotes = await db.Set<CreditNote>().AsNoTracking()
+            .Where(cn => cn.IsNoBillReturn
+                      && cn.CustomerId == null
+                      && cn.CreditNoteDate >= from
+                      && cn.CreditNoteDate < endExclusiveDate
+                      && allowedBranches.Contains(cn.BranchId))
+            .Select(cn => new { cn.BranchId, cn.CreditNoteDate, cn.CreatedAt, cn.CreditNoteNumber, cn.CustomerName, cn.GrandTotal, cn.Reason })
+            .ToListAsync(ct);
+
+        foreach (var cn in noBillWalkInCreditNotes)
+        {
+            entries.Add(new SalesReversalEntry(
+                Date: cn.CreditNoteDate,
+                OccurredAt: cn.CreatedAt,
+                BranchId: cn.BranchId,
+                ReturnType: CustomerLedgerEntryType.Refund,
+                ReferenceId: cn.CreditNoteNumber,
+                CustomerName: cn.CustomerName,
+                Amount: cn.GrandTotal,
+                Description: $"No-bill credit note {cn.CreditNoteNumber} - {cn.Reason}"));
         }
 
         return entries;

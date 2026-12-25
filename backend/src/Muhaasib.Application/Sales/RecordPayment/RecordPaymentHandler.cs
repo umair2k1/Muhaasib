@@ -124,7 +124,7 @@ public class RecordPaymentHandler : IRequestHandler<RecordPaymentCommand, Record
         sale.ApplyPayment(request.Amount);
 
         if (sale.CustomerId is not null &&
-            sale.InvoiceType == InvoiceType.TaxInvoice)
+            InvoiceType.IsCompletedSale(sale.InvoiceType))
         {
             await _ledgerService.RecordPaymentCreditAsync(
                 sale.CustomerId.Value,

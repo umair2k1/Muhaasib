@@ -130,8 +130,7 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
 
         // 1. Sales on Date (Active TaxInvoices only, excluding Voided, Refunded, and Estimates)
         var salesQuery = _db.Set<Sale>().AsNoTracking()
-            .Where(s => s.InvoiceType == InvoiceType.TaxInvoice
-                     && s.InvoiceType != InvoiceType.Estimate
+            .Where(s => InvoiceType.CompletedSaleTypes.Contains(s.InvoiceType)
                      && s.Status == SaleStatus.Active
                      && s.Status != SaleStatus.Voided
                      && s.Status != SaleStatus.Refunded
@@ -348,7 +347,7 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
                 g => g.Key,
                 g => new
                 {
-                    Revenue = g.Sum(l => l.Taxable + l.Cgst + l.Sgst),
+                    Revenue = g.Sum(l => l.Taxable + l.Cgst + l.Sgst + l.Igst),
                     ItemsSold = g.Where(l => !l.IsGift).Sum(l => l.Qty)
                 });
 
@@ -381,9 +380,9 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
                     CustomerName: s.CustomerName ?? "",
                     ItemName: l.ItemName,
                     Qty: l.Qty,
-                    SellingValue: l.Taxable + l.Cgst + l.Sgst,
+                    SellingValue: l.Taxable + l.Cgst + l.Sgst + l.Igst,
                     CostValue: l.Qty * (l.PurchasePriceSnapshot ?? 0m),
-                    Gst: l.Cgst + l.Sgst,
+                    Gst: l.Cgst + l.Sgst + l.Igst,
                     Imei: l.Imei,
                     PaymentMode: s.PaymentMode);
             })

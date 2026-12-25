@@ -115,9 +115,12 @@ public class SalesController : ControllerBase
             Sgst: item.Sgst,
             Imei: item.Imei,
             IsGift: item.IsGift,
+            Category: item.Category,
             UnitOfMeasure: item.UnitOfMeasure,
             EnteredQty: item.EnteredQty,
-            EnteredUnit: item.EnteredUnit
+            EnteredUnit: item.EnteredUnit,
+            Igst: item.Igst,
+            GstRate: item.GstRateSnapshot
         )).ToList();
 
         return new InvoicePdfDto(
@@ -144,7 +147,9 @@ public class SalesController : ControllerBase
             IrnDisplay: null,
             IrnQrDataUrl: null,
             LogoBytes: branding.LogoBytes,
-            CustomerPhone: null
+            CustomerPhone: null,
+            TotalIgst: detail.TotalIgst,
+            PlaceOfSupplyStateCode: detail.PlaceOfSupplyStateCode
         );
     }
 
@@ -308,5 +313,300 @@ public class SalesController : ControllerBase
         }, ct);
         this.ApplyIdempotentReplayHeader(replayFlag);
         return Ok(result);
+    }
+
+    // ── Credit Notes (§6.3, §6.5) ─────────────────────────────────────────────
+
+    [HttpGet("credit-notes")]
+    [ProducesResponseType(typeof(PagedResult<Muhaasib.Application.Sales.CreditNotes.CreditNoteSummaryDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PagedResult<Muhaasib.Application.Sales.CreditNotes.CreditNoteSummaryDto>>> GetCreditNotes(
+        [FromQuery] Guid? branchId = null,
+        [FromQuery] Guid? originalSaleId = null,
+        [FromQuery] Guid? customerId = null,
+        [FromQuery] bool? noBillOnly = null,
+        [FromQuery] DateOnly? fromDate = null,
+        [FromQuery] DateOnly? toDate = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken ct = default)
+        => Ok(await _mediator.Send(new Muhaasib.Application.Sales.CreditNotes.GetCreditNotesQuery(
+            branchId, originalSaleId, customerId, noBillOnly, fromDate, toDate, page, pageSize), ct));
+
+    [HttpGet("credit-notes/{id:guid}")]
+    [ProducesResponseType(typeof(Muhaasib.Application.Sales.CreditNotes.CreditNoteDetailDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<Muhaasib.Application.Sales.CreditNotes.CreditNoteDetailDto>> GetCreditNoteById(
+        Guid id,
+        CancellationToken ct)
+        => Ok(await _mediator.Send(new Muhaasib.Application.Sales.CreditNotes.GetCreditNoteByIdQuery(id), ct));
+
+    [HttpPost("credit-notes")]
+    [ProducesResponseType(typeof(Muhaasib.Application.Sales.CreditNotes.CreditNoteDetailDto), StatusCodes.Status201Created)]
+    public async Task<ActionResult<Muhaasib.Application.Sales.CreditNotes.CreditNoteDetailDto>> CreateCreditNote(
+        [FromBody] Muhaasib.Application.Sales.CreditNotes.CreateCreditNoteCommand command,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        CancellationToken ct)
+    {
+        var result = await _mediator.Send(command with { IdempotencyKey = idempotencyKey }, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
+        return Created($"/api/sales/credit-notes/{result.Id}", result);
+    }
+
+    [HttpGet("credit-notes/{id:guid}/pdf")]
+    public async Task<IActionResult> GetCreditNotePdf(
+        Guid id,
+        [FromServices] GstDocumentPdfRenderer renderer,
+        [FromServices] IAppDbContext db,
+        [FromServices] IObjectStorageService storage,
+        [FromServices] IAccessScope scope,
+        [FromServices] Microsoft.Extensions.Options.IOptions<ObjectStorageOptions> storageOptions,
+        CancellationToken ct)
+    {
+        var cn = await _mediator.Send(new Muhaasib.Application.Sales.CreditNotes.GetCreditNoteByIdQuery(id), ct);
+        var bytes = await RenderCreditNotePdfAsync(cn, renderer, db, storage, scope.TenantId, storageOptions.Value.MediaBucket, ct);
+        return File(bytes, "application/pdf", $"{cn.CreditNoteNumber}.pdf");
+    }
+
+    [HttpPost("credit-notes/{id:guid}/archive")]
+    [ProducesResponseType(typeof(Muhaasib.Application.Documents.DocumentAttachmentDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<Muhaasib.Application.Documents.DocumentAttachmentDto>> ArchiveCreditNotePdf(
+        Guid id,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        [FromServices] GstDocumentPdfRenderer renderer,
+        [FromServices] IAppDbContext db,
+        [FromServices] IObjectStorageService storage,
+        [FromServices] IAccessScope scope,
+        [FromServices] Microsoft.Extensions.Options.IOptions<ObjectStorageOptions> storageOptions,
+        CancellationToken ct)
+    {
+        var cn = await _mediator.Send(new Muhaasib.Application.Sales.CreditNotes.GetCreditNoteByIdQuery(id), ct);
+        var bytes = await RenderCreditNotePdfAsync(cn, renderer, db, storage, scope.TenantId, storageOptions.Value.MediaBucket, ct);
+        var sha256 = Muhaasib.Domain.Documents.DocumentFileValidator.ComputeSha256Hex(bytes);
+        var result = await _mediator.Send(
+            new Muhaasib.Application.Documents.ArchiveGeneratedDocument.ArchiveGeneratedDocumentCommand(
+                Muhaasib.Domain.Documents.DocumentOwnerType.CreditNote, id, bytes, sha256, $"{cn.CreditNoteNumber}.pdf", "application/pdf")
+            { IdempotencyKey = idempotencyKey }, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
+        return Ok(result);
+    }
+
+    // ── Delivery Challans (§6.3, Rule 55) ─────────────────────────────────────
+
+    [HttpGet("delivery-challans")]
+    [ProducesResponseType(typeof(PagedResult<Muhaasib.Application.Sales.DeliveryChallans.DeliveryChallanSummaryDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PagedResult<Muhaasib.Application.Sales.DeliveryChallans.DeliveryChallanSummaryDto>>> GetDeliveryChallans(
+        [FromQuery] Guid? branchId = null,
+        [FromQuery] string? status = null,
+        [FromQuery] string? challanType = null,
+        [FromQuery] DateOnly? fromDate = null,
+        [FromQuery] DateOnly? toDate = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken ct = default)
+        => Ok(await _mediator.Send(new Muhaasib.Application.Sales.DeliveryChallans.GetDeliveryChallansQuery(
+            branchId, status, challanType, fromDate, toDate, page, pageSize), ct));
+
+    [HttpGet("delivery-challans/{id:guid}")]
+    [ProducesResponseType(typeof(Muhaasib.Application.Sales.DeliveryChallans.DeliveryChallanDetailDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<Muhaasib.Application.Sales.DeliveryChallans.DeliveryChallanDetailDto>> GetDeliveryChallanById(
+        Guid id,
+        CancellationToken ct)
+        => Ok(await _mediator.Send(new Muhaasib.Application.Sales.DeliveryChallans.GetDeliveryChallanByIdQuery(id), ct));
+
+    [HttpPost("delivery-challans")]
+    [ProducesResponseType(typeof(Muhaasib.Application.Sales.DeliveryChallans.DeliveryChallanDetailDto), StatusCodes.Status201Created)]
+    public async Task<ActionResult<Muhaasib.Application.Sales.DeliveryChallans.DeliveryChallanDetailDto>> CreateDeliveryChallan(
+        [FromBody] Muhaasib.Application.Sales.DeliveryChallans.CreateDeliveryChallanCommand command,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        CancellationToken ct)
+    {
+        var result = await _mediator.Send(command with { IdempotencyKey = idempotencyKey }, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
+        return Created($"/api/sales/delivery-challans/{result.Id}", result);
+    }
+
+    public record CancelDeliveryChallanBody(string? Reason = null);
+
+    [HttpPost("delivery-challans/{id:guid}/cancel")]
+    [ProducesResponseType(typeof(Muhaasib.Application.Sales.DeliveryChallans.DeliveryChallanDetailDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<Muhaasib.Application.Sales.DeliveryChallans.DeliveryChallanDetailDto>> CancelDeliveryChallan(
+        Guid id,
+        [FromBody] CancelDeliveryChallanBody? body,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        CancellationToken ct)
+    {
+        var result = await _mediator.Send(
+            new Muhaasib.Application.Sales.DeliveryChallans.CancelDeliveryChallanCommand(id, body?.Reason)
+            { IdempotencyKey = idempotencyKey }, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
+        return Ok(result);
+    }
+
+    [HttpGet("delivery-challans/{id:guid}/pdf")]
+    public async Task<IActionResult> GetDeliveryChallanPdf(
+        Guid id,
+        [FromServices] GstDocumentPdfRenderer renderer,
+        [FromServices] IAppDbContext db,
+        [FromServices] IObjectStorageService storage,
+        [FromServices] IAccessScope scope,
+        [FromServices] Microsoft.Extensions.Options.IOptions<ObjectStorageOptions> storageOptions,
+        CancellationToken ct)
+    {
+        var dc = await _mediator.Send(new Muhaasib.Application.Sales.DeliveryChallans.GetDeliveryChallanByIdQuery(id), ct);
+        var bytes = await RenderDeliveryChallanPdfAsync(dc, renderer, db, storage, scope.TenantId, storageOptions.Value.MediaBucket, ct);
+        return File(bytes, "application/pdf", $"{dc.ChallanNumber}.pdf");
+    }
+
+    [HttpPost("delivery-challans/{id:guid}/archive")]
+    [ProducesResponseType(typeof(Muhaasib.Application.Documents.DocumentAttachmentDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<Muhaasib.Application.Documents.DocumentAttachmentDto>> ArchiveDeliveryChallanPdf(
+        Guid id,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        [FromServices] GstDocumentPdfRenderer renderer,
+        [FromServices] IAppDbContext db,
+        [FromServices] IObjectStorageService storage,
+        [FromServices] IAccessScope scope,
+        [FromServices] Microsoft.Extensions.Options.IOptions<ObjectStorageOptions> storageOptions,
+        CancellationToken ct)
+    {
+        var dc = await _mediator.Send(new Muhaasib.Application.Sales.DeliveryChallans.GetDeliveryChallanByIdQuery(id), ct);
+        var bytes = await RenderDeliveryChallanPdfAsync(dc, renderer, db, storage, scope.TenantId, storageOptions.Value.MediaBucket, ct);
+        var sha256 = Muhaasib.Domain.Documents.DocumentFileValidator.ComputeSha256Hex(bytes);
+        var result = await _mediator.Send(
+            new Muhaasib.Application.Documents.ArchiveGeneratedDocument.ArchiveGeneratedDocumentCommand(
+                Muhaasib.Domain.Documents.DocumentOwnerType.DeliveryChallan, id, bytes, sha256, $"{dc.ChallanNumber}.pdf", "application/pdf")
+            { IdempotencyKey = idempotencyKey }, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
+        return Ok(result);
+    }
+
+    // ── Payment Receipts (§6.3) ───────────────────────────────────────────────
+
+    [HttpGet("payment-receipts")]
+    [ProducesResponseType(typeof(PagedResult<Muhaasib.Application.Sales.PaymentReceipts.PaymentReceiptDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PagedResult<Muhaasib.Application.Sales.PaymentReceipts.PaymentReceiptDto>>> GetPaymentReceipts(
+        [FromQuery] Guid? branchId = null,
+        [FromQuery] Guid? customerId = null,
+        [FromQuery] Guid? saleId = null,
+        [FromQuery] DateOnly? fromDate = null,
+        [FromQuery] DateOnly? toDate = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken ct = default)
+        => Ok(await _mediator.Send(new Muhaasib.Application.Sales.PaymentReceipts.GetPaymentReceiptsQuery(
+            branchId, customerId, saleId, fromDate, toDate, page, pageSize), ct));
+
+    [HttpGet("payment-receipts/{id:guid}")]
+    [ProducesResponseType(typeof(Muhaasib.Application.Sales.PaymentReceipts.PaymentReceiptDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<Muhaasib.Application.Sales.PaymentReceipts.PaymentReceiptDto>> GetPaymentReceiptById(
+        Guid id,
+        CancellationToken ct)
+        => Ok(await _mediator.Send(new Muhaasib.Application.Sales.PaymentReceipts.GetPaymentReceiptByIdQuery(id), ct));
+
+    [HttpPost("payment-receipts")]
+    [ProducesResponseType(typeof(Muhaasib.Application.Sales.PaymentReceipts.PaymentReceiptDto), StatusCodes.Status201Created)]
+    public async Task<ActionResult<Muhaasib.Application.Sales.PaymentReceipts.PaymentReceiptDto>> IssuePaymentReceipt(
+        [FromBody] Muhaasib.Application.Sales.PaymentReceipts.IssuePaymentReceiptCommand command,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        CancellationToken ct)
+    {
+        var result = await _mediator.Send(command with { IdempotencyKey = idempotencyKey }, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
+        return Created($"/api/sales/payment-receipts/{result.Id}", result);
+    }
+
+    [HttpGet("payment-receipts/{id:guid}/pdf")]
+    public async Task<IActionResult> GetPaymentReceiptPdf(
+        Guid id,
+        [FromServices] GstDocumentPdfRenderer renderer,
+        [FromServices] IAppDbContext db,
+        [FromServices] IObjectStorageService storage,
+        [FromServices] IAccessScope scope,
+        [FromServices] Microsoft.Extensions.Options.IOptions<ObjectStorageOptions> storageOptions,
+        CancellationToken ct)
+    {
+        var pr = await _mediator.Send(new Muhaasib.Application.Sales.PaymentReceipts.GetPaymentReceiptByIdQuery(id), ct);
+        var bytes = await RenderPaymentReceiptPdfAsync(pr, renderer, db, storage, scope.TenantId, storageOptions.Value.MediaBucket, ct);
+        return File(bytes, "application/pdf", $"{pr.ReceiptNumber}.pdf");
+    }
+
+    [HttpPost("payment-receipts/{id:guid}/archive")]
+    [ProducesResponseType(typeof(Muhaasib.Application.Documents.DocumentAttachmentDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<Muhaasib.Application.Documents.DocumentAttachmentDto>> ArchivePaymentReceiptPdf(
+        Guid id,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        [FromServices] GstDocumentPdfRenderer renderer,
+        [FromServices] IAppDbContext db,
+        [FromServices] IObjectStorageService storage,
+        [FromServices] IAccessScope scope,
+        [FromServices] Microsoft.Extensions.Options.IOptions<ObjectStorageOptions> storageOptions,
+        CancellationToken ct)
+    {
+        var pr = await _mediator.Send(new Muhaasib.Application.Sales.PaymentReceipts.GetPaymentReceiptByIdQuery(id), ct);
+        var bytes = await RenderPaymentReceiptPdfAsync(pr, renderer, db, storage, scope.TenantId, storageOptions.Value.MediaBucket, ct);
+        var sha256 = Muhaasib.Domain.Documents.DocumentFileValidator.ComputeSha256Hex(bytes);
+        var result = await _mediator.Send(
+            new Muhaasib.Application.Documents.ArchiveGeneratedDocument.ArchiveGeneratedDocumentCommand(
+                Muhaasib.Domain.Documents.DocumentOwnerType.PaymentReceipt, id, bytes, sha256, $"{pr.ReceiptNumber}.pdf", "application/pdf")
+            { IdempotencyKey = idempotencyKey }, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
+        return Ok(result);
+    }
+
+    private static async Task<byte[]> RenderCreditNotePdfAsync(
+        Muhaasib.Application.Sales.CreditNotes.CreditNoteDetailDto cn,
+        GstDocumentPdfRenderer renderer,
+        IAppDbContext db,
+        IObjectStorageService storage,
+        Guid tenantId,
+        string? mediaBucket,
+        CancellationToken ct)
+    {
+        var branding = await ShopBrandingHelper.ResolveAsync(cn.BranchId, db, ct, storage, tenantId, mediaBucket);
+        return renderer.RenderCreditNote(new CreditNotePdfDto(
+            branding.ShopName, branding.Address, branding.Phone, branding.Email, branding.Gstin, branding.LogoBytes,
+            cn.CreditNoteNumber, cn.CreditNoteDate, cn.OriginalInvoiceNumber, cn.IsNoBillReturn, cn.NoBillApprovalRequestId,
+            cn.EvidenceNotes, cn.CustomerName, cn.CustomerGstin, cn.PlaceOfSupplyStateCode, cn.IsInterState, cn.Reason,
+            cn.TotalTaxable, cn.TotalCgst, cn.TotalSgst, cn.TotalIgst, cn.GrandTotal,
+            cn.Items.Select(i => new CreditNotePdfLineDto(
+                i.ItemName, i.HsnSnapshot, i.GstRate, i.Qty, i.UnitPrice, i.Taxable, i.Cgst, i.Sgst, i.Igst, i.LineTotal, i.IsDamaged, i.Imei)).ToList()));
+    }
+
+    private static async Task<byte[]> RenderDeliveryChallanPdfAsync(
+        Muhaasib.Application.Sales.DeliveryChallans.DeliveryChallanDetailDto dc,
+        GstDocumentPdfRenderer renderer,
+        IAppDbContext db,
+        IObjectStorageService storage,
+        Guid tenantId,
+        string? mediaBucket,
+        CancellationToken ct)
+    {
+        var branding = await ShopBrandingHelper.ResolveAsync(dc.BranchId, db, ct, storage, tenantId, mediaBucket);
+        return renderer.RenderDeliveryChallan(new DeliveryChallanPdfDto(
+            branding.ShopName, branding.Address, branding.Phone, branding.Email, branding.Gstin, branding.LogoBytes,
+            dc.ChallanNumber, dc.ChallanDate, dc.ChallanType, dc.RecipientName, dc.RecipientGstin, dc.RecipientAddress,
+            dc.PlaceOfSupplyStateCode, dc.VehicleNumber, dc.TransporterName, dc.Notes, dc.Status, dc.TotalQty, dc.DeclaredValue,
+            dc.Items.Select(i => new DeliveryChallanPdfLineDto(i.ItemName, i.HsnSnapshot, i.Qty, i.UnitValue, i.LineTotal, i.Imei)).ToList()));
+    }
+
+    private static async Task<byte[]> RenderPaymentReceiptPdfAsync(
+        Muhaasib.Application.Sales.PaymentReceipts.PaymentReceiptDto pr,
+        GstDocumentPdfRenderer renderer,
+        IAppDbContext db,
+        IObjectStorageService storage,
+        Guid tenantId,
+        string? mediaBucket,
+        CancellationToken ct)
+    {
+        var branding = await ShopBrandingHelper.ResolveAsync(pr.BranchId, db, ct, storage, tenantId, mediaBucket);
+        return renderer.RenderPaymentReceipt(new PaymentReceiptPdfDto(
+            branding.ShopName, branding.Address, branding.Phone, branding.Email, branding.Gstin, branding.LogoBytes,
+            pr.ReceiptNumber, pr.ReceiptDate, pr.CustomerName, pr.InvoiceNumber, pr.PaymentMode, pr.Amount, pr.Notes));
     }
 }

@@ -35,6 +35,10 @@ public class SupplierConfiguration : IEntityTypeConfiguration<Supplier>
         builder.Property(x => x.Notes)
             .HasColumnName("notes");
 
+        builder.Property(x => x.Gstin)
+            .HasColumnName("gstin")
+            .HasMaxLength(20);
+
         builder.Property(x => x.CreatedAt)
             .HasColumnName("created_at")
             .HasDefaultValueSql("now()")

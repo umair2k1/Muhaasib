@@ -51,11 +51,15 @@ public sealed class ArchiveGeneratedDocumentHandler
         if (!DocumentOwnerType.TryNormalize(request.OwnerType, out var canonicalOwnerType)
             || canonicalOwnerType is not (DocumentOwnerType.SaleInvoice
                 or DocumentOwnerType.SupplierReturn
+                or DocumentOwnerType.CreditNote
+                or DocumentOwnerType.DebitNote
+                or DocumentOwnerType.DeliveryChallan
+                or DocumentOwnerType.PaymentReceipt
                 or DocumentOwnerType.Report))
         {
             throw new DomainValidationException(
                 "attachment_invalid_owner_type",
-                "Only SALE_INVOICE, SUPPLIER_RETURN, and REPORT documents can be archived via this operation.");
+                "Only SALE_INVOICE, SUPPLIER_RETURN, CREDIT_NOTE, DEBIT_NOTE, DELIVERY_CHALLAN, PAYMENT_RECEIPT, and REPORT documents can be archived via this operation.");
         }
 
         DocumentStorageHelper.EnsurePermissionForOwner(_scope, canonicalOwnerType, isWrite: true);

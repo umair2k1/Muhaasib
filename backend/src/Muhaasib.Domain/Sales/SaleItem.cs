@@ -27,6 +27,8 @@ public class SaleItem
     public decimal Taxable { get; private set; }
     public decimal Cgst { get; private set; }
     public decimal Sgst { get; private set; }
+    public decimal Igst { get; private set; }
+    public decimal GstRateSnapshot { get; private set; }
     public string? Imei { get; private set; }
     public string SerialStatus { get; private set; } = SerialRegistrationStatus.NotRequired;
     public bool IsSavingsSpecialPriceApplied { get; private set; }
@@ -59,7 +61,9 @@ public class SaleItem
         decimal? savingsSpecialPriceSnapshot = null,
         string? unitOfMeasureSnapshot = null,
         decimal? enteredQty = null,
-        string? enteredUnit = null)
+        string? enteredUnit = null,
+        decimal igst = 0m,
+        decimal gstRateSnapshot = 0m)
     {
         QuantityRules.EnsurePositive(qty);
         if (enteredQty.HasValue)
@@ -91,6 +95,8 @@ public class SaleItem
             Taxable = taxable,
             Cgst = cgst,
             Sgst = sgst,
+            Igst = igst,
+            GstRateSnapshot = gstRateSnapshot,
             Imei = imei,
             SerialStatus = string.IsNullOrWhiteSpace(serialStatus)
                 ? (string.IsNullOrWhiteSpace(imei) ? SerialRegistrationStatus.NotRequired : SerialRegistrationStatus.Registered)
@@ -107,7 +113,8 @@ public class SaleItem
         Guid? productVariantId = null, string? priceTier = null, string? serialStatus = null,
         decimal? listPricePerUnit = null, decimal discountAmount = 0m, decimal discountPercent = 0m,
         bool isSavingsSpecialPriceApplied = false, decimal? savingsSpecialPriceSnapshot = null,
-        string? unitOfMeasureSnapshot = null, decimal? enteredQty = null, string? enteredUnit = null)
+        string? unitOfMeasureSnapshot = null, decimal? enteredQty = null, string? enteredUnit = null,
+        decimal igst = 0m, decimal gstRateSnapshot = 0m)
     {
         return new SaleItem
         {
@@ -133,6 +140,8 @@ public class SaleItem
             Taxable = taxable,
             Cgst = cgst,
             Sgst = sgst,
+            Igst = igst,
+            GstRateSnapshot = gstRateSnapshot,
             Imei = imei,
             SerialStatus = string.IsNullOrWhiteSpace(serialStatus)
                 ? (string.IsNullOrWhiteSpace(imei) ? SerialRegistrationStatus.NotRequired : SerialRegistrationStatus.Registered)

@@ -119,6 +119,9 @@ public class RefundSaleTests : IAsyncLifetime
         await using var cmd = new NpgsqlCommand(
             "DELETE FROM customer_payments WHERE tenant_id = @t; " +
             "DELETE FROM customer_ledger_entries WHERE tenant_id = @t; " +
+            "DELETE FROM credit_note_items WHERE tenant_id = @t; " +
+            "DELETE FROM credit_notes WHERE tenant_id = @t; " +
+            "DELETE FROM invoice_sequences WHERE tenant_id = @t; " +
             "DELETE FROM sale_items WHERE tenant_id = @t; " +
             "DELETE FROM sales WHERE tenant_id = @t; " +
             "DELETE FROM idempotency_keys WHERE tenant_id = @t; " +

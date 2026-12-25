@@ -28,7 +28,8 @@ public class UpdateSupplierHandler : IRequestHandler<UpdateSupplierCommand>
             request.Phone,
             request.Address,
             request.BrandOrCategory,
-            request.Notes);
+            request.Notes,
+            request.Gstin);
 
         await _db.SaveChangesAsync(ct);
     }

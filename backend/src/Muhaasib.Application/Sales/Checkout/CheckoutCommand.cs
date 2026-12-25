@@ -35,7 +35,8 @@ public record CheckoutCommand(
     Guid? CreditLimitApprovalRequestId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? DueDate = null,
     bool ApplySavingsDiscount = false,
-    Guid? SavingsStackOverrideApprovalRequestId = null
+    Guid? SavingsStackOverrideApprovalRequestId = null,
+    string? PlaceOfSupplyStateCode = null
 ) : IRequest<CheckoutResult>, IRequiresPermission, IReadCommittedWriteRequest, IIdempotentRequest
 {
     public string RequiredPermission => "pos:checkout";

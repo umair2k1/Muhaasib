@@ -55,7 +55,7 @@ public class EstimateConversionMarkersTests
 
         var ex = act.Should().Throw<DomainValidationException>().Which;
         ex.Code.Should().Be("not_an_estimate");
-        ex.Message.Should().Contain("Only an Estimate can be marked as converted");
+        ex.Message.Should().Contain("Only an Estimate or Quotation can be marked as converted");
     }
 
     [Fact]
@@ -71,6 +71,6 @@ public class EstimateConversionMarkersTests
 
         var ex = act.Should().Throw<DomainValidationException>().Which;
         ex.Code.Should().Be("estimate_already_converted");
-        ex.Message.Should().Contain("This estimate has already been converted to a tax invoice");
+        ex.Message.Should().Contain("This estimate or quotation has already been converted to an invoice");
     }
 }

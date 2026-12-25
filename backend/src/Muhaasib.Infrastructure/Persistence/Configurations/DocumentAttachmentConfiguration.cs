@@ -14,16 +14,20 @@ public class DocumentAttachmentConfiguration : IEntityTypeConfiguration<Document
         {
             t.HasCheckConstraint(
                 "ck_document_attachments_owner_type",
-                "owner_type IN ('PURCHASE','EXPENSE','SALE_INVOICE','SUPPLIER_RETURN','REPORT')");
+                "owner_type IN ('PURCHASE','EXPENSE','SALE_INVOICE','SUPPLIER_RETURN','CREDIT_NOTE','DEBIT_NOTE','DELIVERY_CHALLAN','PAYMENT_RECEIPT','REPORT')");
             t.HasCheckConstraint(
                 "ck_document_attachments_document_kind",
-                "document_kind IN ('PURCHASE_INVOICE','EXPENSE_RECEIPT','GENERATED_INVOICE_PDF','GENERATED_SUPPLIER_RETURN_PDF','REPORT_ARCHIVE')");
+                "document_kind IN ('PURCHASE_INVOICE','EXPENSE_RECEIPT','GENERATED_INVOICE_PDF','GENERATED_SUPPLIER_RETURN_PDF','GENERATED_CREDIT_NOTE_PDF','GENERATED_DEBIT_NOTE_PDF','GENERATED_DELIVERY_CHALLAN_PDF','GENERATED_PAYMENT_RECEIPT_PDF','REPORT_ARCHIVE')");
             t.HasCheckConstraint(
                 "ck_document_attachments_owner_kind_pair",
                 "(owner_type = 'PURCHASE' AND document_kind = 'PURCHASE_INVOICE') " +
                 "OR (owner_type = 'EXPENSE' AND document_kind = 'EXPENSE_RECEIPT') " +
                 "OR (owner_type = 'SALE_INVOICE' AND document_kind = 'GENERATED_INVOICE_PDF') " +
                 "OR (owner_type = 'SUPPLIER_RETURN' AND document_kind = 'GENERATED_SUPPLIER_RETURN_PDF') " +
+                "OR (owner_type = 'CREDIT_NOTE' AND document_kind = 'GENERATED_CREDIT_NOTE_PDF') " +
+                "OR (owner_type = 'DEBIT_NOTE' AND document_kind = 'GENERATED_DEBIT_NOTE_PDF') " +
+                "OR (owner_type = 'DELIVERY_CHALLAN' AND document_kind = 'GENERATED_DELIVERY_CHALLAN_PDF') " +
+                "OR (owner_type = 'PAYMENT_RECEIPT' AND document_kind = 'GENERATED_PAYMENT_RECEIPT_PDF') " +
                 "OR (owner_type = 'REPORT' AND document_kind = 'REPORT_ARCHIVE')");
             t.HasCheckConstraint(
                 "ck_document_attachments_status",
