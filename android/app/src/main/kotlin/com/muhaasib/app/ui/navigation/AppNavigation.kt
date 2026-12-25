@@ -36,6 +36,7 @@ object AppRoutes {
     const val TRANSFERS = "transfers"
     const val WARRANTIES = "warranties"
     const val WASOOLI = "wasooli"
+    const val SAVINGS = "savings"
     const val SETTINGS = "settings"
     const val SYNC_QUEUE = "sync_queue"
 }
@@ -206,7 +207,7 @@ object ModuleCatalog {
             titleRes = R.string.module_savings_title,
             subtitleRes = R.string.module_savings_subtitle,
             icon = Icons.Default.Savings,
-            waveBadgeRes = R.string.module_badge_wave_c,
+            route = AppRoutes.SAVINGS,
             requiredAnyPermissions = setOf(BackendPermissions.POS_CHECKOUT),
         ),
         ModuleItem(

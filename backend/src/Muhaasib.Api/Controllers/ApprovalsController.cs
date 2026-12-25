@@ -76,7 +76,11 @@ public class ApprovalsController : ControllerBase
 
     [HttpPost]
     [ProducesResponseType(typeof(ApprovalRequestDto), StatusCodes.Status201Created)]
-    public async Task<ActionResult<ApprovalRequestDto>> Create([FromBody] CreateApprovalBody body, CancellationToken ct)
+    public async Task<ActionResult<ApprovalRequestDto>> Create(
+        [FromBody] CreateApprovalBody body,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        CancellationToken ct)
     {
         var dto = await _mediator.Send(new CreateApprovalRequestCommand(
             body.OperationType,
@@ -87,7 +91,11 @@ public class ApprovalsController : ControllerBase
             body.BaselineValue,
             body.RequestReason,
             body.MetadataJson,
-            body.IsOffline), ct);
+            body.IsOffline)
+        {
+            IdempotencyKey = idempotencyKey
+        }, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
         return Created($"/api/approvals/{dto.Id}", dto);
     }
 

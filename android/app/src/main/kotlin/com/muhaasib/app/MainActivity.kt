@@ -84,6 +84,9 @@ import com.muhaasib.app.ui.warranties.WarrantyEvent
 import com.muhaasib.app.ui.wasooli.WasooliEvent
 import com.muhaasib.app.ui.wasooli.WasooliScreen
 import com.muhaasib.app.ui.wasooli.WasooliViewModel
+import com.muhaasib.app.ui.savings.SavingsEvent
+import com.muhaasib.app.ui.savings.SavingsScreen
+import com.muhaasib.app.ui.savings.SavingsViewModel
 import com.muhaasib.app.ui.customers.CustomersScreen
 import com.muhaasib.app.ui.customers.CustomersViewModel
 import com.muhaasib.app.ui.inventory.InventoryScreen
@@ -162,6 +165,7 @@ internal data class RootScreenBindings(
     val transfersViewModel: (@Composable (ViewModelStoreOwner) -> TransfersViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val warrantiesViewModel: (@Composable (ViewModelStoreOwner) -> WarrantiesViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val wasooliViewModel: (@Composable (ViewModelStoreOwner) -> WasooliViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
+    val savingsViewModel: (@Composable (ViewModelStoreOwner) -> SavingsViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val approvalsViewModel: (@Composable (ViewModelStoreOwner) -> ApprovalsViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val syncQueueViewModel: (@Composable (ViewModelStoreOwner) -> SyncQueueViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
 )
@@ -306,6 +310,7 @@ internal fun MuhaasibRoot(
     }
 
     var selectedLedgerTab by rememberSaveable(shellState.sessionGeneration) { mutableStateOf(LedgerSubTab.CUSTOMERS) }
+    var pendingSavingsCustomer by remember(shellState.sessionGeneration) { mutableStateOf<Pair<String, String?>?>(null) }
     var branchMenuExpanded by remember { mutableStateOf(false) }
     var languageMenuExpanded by remember { mutableStateOf(false) }
     val parentOwner = LocalViewModelStoreOwner.current
@@ -339,6 +344,7 @@ internal fun MuhaasibRoot(
         currentRoute == AppRoutes.TRANSFERS ||
         currentRoute == AppRoutes.WARRANTIES ||
         currentRoute == AppRoutes.WASOOLI ||
+        currentRoute == AppRoutes.SAVINGS ||
         currentRoute == AppRoutes.APPROVALS
     val activeScreenContext = when (currentRoute) {
         AppRoutes.POS -> "POS"
@@ -355,6 +361,7 @@ internal fun MuhaasibRoot(
         AppRoutes.TRANSFERS -> "Stock Transfers"
         AppRoutes.WARRANTIES -> "Warranties & Serials"
         AppRoutes.WASOOLI -> "Wasooli Collections"
+        AppRoutes.SAVINGS -> "Customer Savings"
         AppRoutes.SETTINGS -> "Settings & Devices"
         AppRoutes.SYNC_QUEUE -> "Sync Queue"
         else -> currentRoute
@@ -415,6 +422,7 @@ internal fun MuhaasibRoot(
                             AppRoutes.TRANSFERS -> stringResource(R.string.transfers_screen_title)
                             AppRoutes.WARRANTIES -> stringResource(R.string.warranties_screen_title)
                             AppRoutes.WASOOLI -> stringResource(R.string.wasooli_screen_title)
+                            AppRoutes.SAVINGS -> stringResource(R.string.savings_screen_title)
                             AppRoutes.SETTINGS -> stringResource(R.string.module_account_title)
                             AppRoutes.SYNC_QUEUE -> stringResource(R.string.sync_queue_title)
                             else -> if (active != null) {
@@ -491,6 +499,7 @@ internal fun MuhaasibRoot(
                                 currentRoute == AppRoutes.SUPPLIERS_PURCHASES ||
                                 currentRoute == AppRoutes.TRANSFERS ||
                                 currentRoute == AppRoutes.WASOOLI ||
+                                currentRoute == AppRoutes.SAVINGS ||
                                 currentRoute == AppRoutes.APPROVALS
                         else -> currentRoute == destination.route
                     }
@@ -629,6 +638,12 @@ internal fun MuhaasibRoot(
                                 onLoadMoreOverdue = vm::loadMoreOverdueBills,
                                 onOpenReminderComposer = { cId, cName, cPhone, sId, inv, prefilled ->
                                     vm.openReminderComposer(cId, cName, cPhone, sId, inv, prefilled)
+                                },
+                                onOpenCustomerSavings = { cId, cName ->
+                                    pendingSavingsCustomer = cId to cName
+                                    navController.navigate(AppRoutes.SAVINGS) {
+                                        launchSingleTop = true
+                                    }
                                 },
                                 onUpdateReminderComposer = vm::updateReminderComposer,
                                 onSendReminder = vm::logSentReminder,
@@ -1112,6 +1127,126 @@ internal fun MuhaasibRoot(
                             onDismissActionError = vm::dismissActionError,
                             onRetryWorkers = vm::loadWorkers,
                             onDismissWorkersError = vm::dismissWorkersError,
+                        )
+                    }
+                }
+                composable(AppRoutes.SAVINGS) {
+                    val vm = bindings.savingsViewModel?.invoke(sessionStoreOwner)
+                    val latestContext by rememberUpdatedState(LocalContext.current)
+                    if (vm != null) {
+                        val savingsState by vm.uiState.collectAsStateWithLifecycle()
+                        LaunchedEffect(vm, pendingSavingsCustomer) {
+                            val target = pendingSavingsCustomer
+                            if (target != null) {
+                                pendingSavingsCustomer = null
+                                vm.openCustomerById(target.first, target.second)
+                            }
+                        }
+                        LaunchedEffect(vm, realtimeRefreshSignals) {
+                            if (realtimeRefreshSignals != null) {
+                                realtimeRefreshSignals.collect { scopes ->
+                                    if ("all" in scopes || "approvals" in scopes || "customers" in scopes || "savings" in scopes) {
+                                        vm.refreshAll()
+                                    }
+                                }
+                            }
+                        }
+                        LaunchedEffect(vm) {
+                            vm.events.collect { event ->
+                                val msgRes = when (event) {
+                                    SavingsEvent.CUSTOMER_ENROLLED -> R.string.savings_toast_enrolled
+                                    SavingsEvent.ACCOUNT_CLOSED -> R.string.savings_toast_closed
+                                    SavingsEvent.ACCOUNT_REOPENED -> R.string.savings_toast_reopened
+                                    SavingsEvent.DEPOSIT_RECORDED -> R.string.savings_toast_deposit_recorded
+                                    SavingsEvent.BONUS_RECORDED -> R.string.savings_toast_bonus_recorded
+                                    SavingsEvent.WITHDRAWAL_RECORDED -> R.string.savings_toast_withdrawal_recorded
+                                    SavingsEvent.TRANSFER_RECORDED -> R.string.savings_toast_transfer_recorded
+                                    SavingsEvent.UDHAAR_SETTLED -> R.string.savings_toast_udhaar_settled
+                                    SavingsEvent.APPROVAL_REQUESTED -> R.string.savings_toast_approval_requested
+                                    SavingsEvent.GIFT_RECORDED -> R.string.savings_toast_gift_recorded
+                                    SavingsEvent.POLICY_UPDATED -> R.string.savings_toast_policy_updated
+                                    SavingsEvent.SPECIAL_PRICE_UPDATED -> R.string.savings_toast_special_price_updated
+                                }
+                                snackbarHostState.showSnackbar(latestContext.getString(msgRes))
+                            }
+                        }
+                        SavingsScreen(
+                            state = savingsState,
+                            onSelectTab = vm::selectTab,
+                            onRefreshAll = vm::refreshAll,
+                            onSyncCustomers = vm::syncCustomers,
+                            onStatusFilterChanged = vm::setStatusFilter,
+                            onSearchQueryChanged = vm::setSearchQuery,
+                            onApplySearch = vm::applySearch,
+                            onOpenCustomerDetail = vm::openCustomerById,
+                            onCloseCustomerDetail = vm::closeCustomerDetail,
+                            onUpdateLedgerDateFilter = vm::updateLedgerDateFilter,
+                            onApplyLedgerDateFilter = vm::applyLedgerDateFilter,
+                            onOpenEnrollDialog = vm::openEnrollDialog,
+                            onUpdateEnrollCustomer = vm::updateEnrollCustomer,
+                            onDismissEnrollDialog = vm::dismissEnrollDialog,
+                            onDiscardEnrollRetry = vm::discardEnrollRetry,
+                            onSubmitEnroll = vm::submitEnroll,
+                            onOpenCloseDialog = vm::openCloseDialog,
+                            onUpdateCloseReason = vm::updateCloseReason,
+                            onDismissCloseDialog = vm::dismissCloseDialog,
+                            onDiscardCloseRetry = vm::discardCloseRetry,
+                            onSubmitCloseAccount = vm::submitCloseAccount,
+                            onOpenDepositDialog = vm::openDepositDialog,
+                            onUpdateDepositDraft = vm::updateDepositDraft,
+                            onDismissDepositDialog = vm::dismissDepositDialog,
+                            onDiscardDepositRetry = vm::discardDepositRetry,
+                            onSubmitDeposit = vm::submitDeposit,
+                            onOpenBonusDialog = vm::openBonusDialog,
+                            onUpdateBonusDraft = vm::updateBonusDraft,
+                            onDismissBonusDialog = vm::dismissBonusDialog,
+                            onDiscardBonusRetry = vm::discardBonusRetry,
+                            onSubmitBonus = vm::submitBonus,
+                            onOpenWithdrawalDialog = vm::openWithdrawalDialog,
+                            onUpdateWithdrawalDraft = vm::updateWithdrawalDraft,
+                            onDismissWithdrawalDialog = vm::dismissWithdrawalDialog,
+                            onDiscardWithdrawalRetry = vm::discardWithdrawalRetry,
+                            onSubmitWithdrawal = vm::submitWithdrawal,
+                            onOpenTransferDialog = vm::openTransferDialog,
+                            onUpdateTransferDraft = vm::updateTransferDraft,
+                            onDismissTransferDialog = vm::dismissTransferDialog,
+                            onDiscardTransferRetry = vm::discardTransferRetry,
+                            onSubmitTransfer = vm::submitTransfer,
+                            onOpenUdhaarSettlementDialog = vm::openUdhaarSettlementDialog,
+                            onUpdateUdhaarSettlementDraft = vm::updateUdhaarSettlementDraft,
+                            onDismissUdhaarSettlementDialog = vm::dismissUdhaarSettlementDialog,
+                            onDiscardUdhaarSettlementRetry = vm::discardUdhaarSettlementRetry,
+                            onSubmitUdhaarSettlement = vm::submitUdhaarSettlement,
+                            onOpenGiftDialog = vm::openGiftDialog,
+                            onUpdateGiftDraft = vm::updateGiftDraft,
+                            onDismissGiftDialog = vm::dismissGiftDialog,
+                            onDiscardGiftRetry = vm::discardGiftRetry,
+                            onSubmitGift = vm::submitGift,
+                            onSetGiftsCustomerFilter = vm::setGiftsCustomerFilter,
+                            onSetApprovalDecisionFilter = vm::setApprovalDecisionFilter,
+                            onSetApprovalOperationFilter = vm::setApprovalOperationFilter,
+                            onLoadMoreApprovals = vm::loadMoreApprovals,
+                            onExecuteApprovedRequest = vm::openExecuteApprovedRequest,
+                            onOpenPolicyDialog = vm::openPolicyDialog,
+                            onUpdatePolicyDraft = vm::updatePolicyDraft,
+                            onDismissPolicyDialog = vm::dismissPolicyDialog,
+                            onDiscardPolicyRetry = vm::discardPolicyRetry,
+                            onSubmitPolicy = vm::submitPolicy,
+                            onLoadProducts = { search -> vm.loadProducts(search = search, page = 1, append = false) },
+                            onLoadMoreProducts = vm::loadMoreProducts,
+                            onLoadVariantsForProduct = vm::loadVariantsForProduct,
+                            onOpenSpecialPriceDialog = vm::openSpecialPriceDialog,
+                            onUpdateSpecialPriceText = vm::updateSpecialPriceText,
+                            onDismissSpecialPriceDialog = vm::dismissSpecialPriceDialog,
+                            onDiscardSpecialPriceRetry = vm::discardSpecialPriceRetry,
+                            onSubmitSpecialPrice = vm::submitSpecialPrice,
+                            onDismissAccountsError = vm::dismissAccountsError,
+                            onDismissDetailError = vm::dismissDetailError,
+                            onDismissGiftsError = vm::dismissGiftsError,
+                            onDismissApprovalsError = vm::dismissApprovalsError,
+                            onDismissPolicyError = vm::dismissPolicyError,
+                            onDismissProductsError = vm::dismissProductsError,
+                            onDismissActionError = vm::dismissActionError,
                         )
                     }
                 }

@@ -17,6 +17,7 @@ import com.muhaasib.app.api.generated.apis.PosApi
 import com.muhaasib.app.api.generated.apis.ProductsApi
 import com.muhaasib.app.api.generated.apis.PurchasesApi
 import com.muhaasib.app.api.generated.apis.SalesApi
+import com.muhaasib.app.api.generated.apis.SavingsApi
 import com.muhaasib.app.api.generated.apis.SettingsApi
 import com.muhaasib.app.api.generated.apis.SupplierReturnsApi
 import com.muhaasib.app.api.generated.apis.SuppliersApi
@@ -215,6 +216,8 @@ class MuhaasibApiProvider @Inject constructor(
         retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(PosApi::class.java)
     fun salesApi(expectedGeneration: Long? = null, branchId: String? = null): SalesApi =
         retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(SalesApi::class.java)
+    fun savingsApi(expectedGeneration: Long? = null, branchId: String? = null): SavingsApi =
+        retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(SavingsApi::class.java)
     fun purchasesApi(expectedGeneration: Long? = null, branchId: String? = null): PurchasesApi =
         retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(PurchasesApi::class.java)
     fun suppliersApi(expectedGeneration: Long? = null, branchId: String? = null): SuppliersApi =

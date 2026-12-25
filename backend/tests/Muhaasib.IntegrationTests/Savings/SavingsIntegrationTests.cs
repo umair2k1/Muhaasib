@@ -373,20 +373,32 @@ public class SavingsIntegrationTests : IAsyncLifetime
             new { customerId = _customerAId, amount = 1000m, paymentMode = "Cash" }, "ag-wd-fail"));
         noAppWithdraw.StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
-        // Worker requests & owner approves withdrawal
-        var wdReqResp = await worker.PostAsJsonAsync("/api/approvals", new
+        // Worker requests (with idempotency key + paymentMode metadata) & owner approves withdrawal
+        var wdReqPayload = new
         {
             operationType = ApprovalOperationTypes.SavingsWithdrawal,
             entityType = "CustomerSavingsAccount",
             entityId = accountId.ToString(),
             requestedValue = 1000m,
             branchId = _shopId,
-            requestReason = "Customer medical need"
-        });
+            requestReason = "Customer medical need",
+            metadataJson = JsonSerializer.Serialize(new { paymentMode = "Cash" })
+        };
+        var wdReqResp = await worker.SendAsync(PostWithKey("/api/approvals", wdReqPayload, "ag-wd-req-1"));
         wdReqResp.StatusCode.Should().Be(HttpStatusCode.Created, await wdReqResp.Content.ReadAsStringAsync());
         var wdReq = await wdReqResp.Content.ReadFromJsonAsync<ApprovalRequestDto>(JsonOpts);
-        var wdApproveResp = await owner.PostAsJsonAsync($"/api/approvals/{wdReq!.Id}/approve", new { comment = "Approved" });
+        var wdReqReplay = await worker.SendAsync(PostWithKey("/api/approvals", wdReqPayload, "ag-wd-req-1"));
+        wdReqReplay.StatusCode.Should().Be(HttpStatusCode.Created);
+        var wdReqReplayedDto = await wdReqReplay.Content.ReadFromJsonAsync<ApprovalRequestDto>(JsonOpts);
+        wdReqReplayedDto!.Id.Should().Be(wdReq!.Id);
+
+        var wdApproveResp = await owner.PostAsJsonAsync($"/api/approvals/{wdReq.Id}/approve", new { comment = "Approved" });
         wdApproveResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Executing approved withdrawal with a different paymentMode must fail!
+        var wdWrongMode = await worker.SendAsync(PostWithKey("/api/savings/withdrawals",
+            new { customerId = _customerAId, amount = 1000m, paymentMode = "UPI", approvalRequestId = wdReq.Id }, "ag-wd-wrong-mode"));
+        wdWrongMode.StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
         var wdResp = await worker.SendAsync(PostWithKey("/api/savings/withdrawals",
             new { customerId = _customerAId, amount = 1000m, paymentMode = "Cash", approvalRequestId = wdReq.Id }, "ag-wd-ok"));
