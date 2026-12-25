@@ -696,6 +696,24 @@ class OpeningBalancesRepositoryAndViewModelTests {
         vm.loadSuppliers()
         awaitState(vm) { !it.isLoadingSuppliers && it.suppliersError != null }
         assertEquals("suppliers_pagination_incomplete", vm.uiState.value.suppliersError?.code)
+
+        // Short page with fewer deduplicated suppliers than totalCount also surfaces incomplete error.
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val page = request.requestUrl?.queryParameter("Page")?.toIntOrNull() ?: 1
+                return if (page == 1) {
+                    val items = (1..100).joinToString(",") { """{"id":"sup-$it","name":"Supplier $it"}""" }
+                    MockResponse().setResponseCode(200).setBody("""{"items":[$items],"totalCount":120,"page":1,"pageSize":100}""")
+                } else {
+                    val items = (100..120).joinToString(",") { """{"id":"sup-$it","name":"Supplier $it"}""" }
+                    MockResponse().setResponseCode(200).setBody("""{"items":[$items],"totalCount":121,"page":2,"pageSize":100}""")
+                }
+            }
+        }
+        vm.loadSuppliers()
+        awaitState(vm) { !it.isLoadingSuppliers && it.suppliersError != null }
+        assertEquals(120, vm.uiState.value.suppliers.size)
+        assertEquals("suppliers_pagination_incomplete", vm.uiState.value.suppliersError?.code)
     }
 
     @Test
@@ -736,6 +754,12 @@ class OpeningBalancesRepositoryAndViewModelTests {
         vm.confirmPendingAction()
         awaitState(vm) { !it.isImportingSupplierInvoice && importKeys.size == 2 }
         assertEquals(importKeys[0], importKeys[1])
+
+        // Explicit Re-check Unresolved Lines issues a fresh Idempotency-Key to reassess catalog.
+        vm.recheckPendingSupplierInvoice()
+        vm.confirmPendingAction()
+        awaitState(vm) { !it.isImportingSupplierInvoice && importKeys.size == 3 }
+        assertNotEquals(importKeys[1], importKeys[2])
 
         // CSV replacement while confirmation dialog is open clears pending confirmation.
         vm.requestSupplierImportConfirmation()
@@ -917,6 +941,7 @@ class OpeningBalancesRepositoryAndViewModelTests {
                     onUpdateSupplierInvoiceLine = { _, _ -> },
                     onLoadSupplierInvoiceCsv = { _, _ -> },
                     onRequestSupplierImport = {},
+                    onRecheckPendingSupplierImport = {},
                     onConfirmPending = {},
                     onDismissConfirmation = {},
                     onOpenEmployeeAdvances = {},
@@ -1045,6 +1070,7 @@ class OpeningBalancesRepositoryAndViewModelTests {
                     onUpdateSupplierInvoiceLine = { _, _ -> },
                     onLoadSupplierInvoiceCsv = { _, _ -> },
                     onRequestSupplierImport = {},
+                    onRecheckPendingSupplierImport = {},
                     onConfirmPending = { confirmed = true },
                     onDismissConfirmation = {},
                     onOpenEmployeeAdvances = {},

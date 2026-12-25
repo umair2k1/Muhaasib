@@ -129,6 +129,7 @@ sealed interface OpeningBalanceConfirmation {
         val invoiceDate: String,
         val sourceRef: String,
         val lines: List<SupplierInvoiceImportLine>,
+        val recheckCatalog: Boolean = false,
     ) : OpeningBalanceConfirmation
 }
 
@@ -1208,7 +1209,7 @@ class OpeningBalancesViewModel @Inject constructor(
                         if (items.isEmpty() || collected.size >= totalReported || items.size < pageSize) {
                             break
                         }
-                        if (collected.size == previousCount) {
+                        if (collected.size == previousCount && items.isNotEmpty() && items.size >= pageSize) {
                             truncatedError = ApiError(
                                 code = "suppliers_pagination_incomplete",
                                 message = "Loaded ${collected.size} of $totalReported suppliers because pagination stopped making progress.",
@@ -1232,6 +1233,12 @@ class OpeningBalancesViewModel @Inject constructor(
                 }
             }
             if (seq != suppliersSeq.get() || authRepository.sessionSnapshotWithGeneration().first != gen) return@launch
+            if (truncatedError == null && collected.size < totalReported) {
+                truncatedError = ApiError(
+                    code = "suppliers_pagination_incomplete",
+                    message = "Loaded ${collected.size} of $totalReported suppliers before reaching the end of the server response.",
+                )
+            }
             val allSuppliers = collected.values.toList()
             _uiState.update { state ->
                 val selectionStillExists = state.selectedSupplierId.isNotBlank() &&
@@ -1386,7 +1393,13 @@ class OpeningBalancesViewModel @Inject constructor(
         _events.trySend(OpeningBalancesEvent.SupplierInvoiceCsvLoaded(drafts.size, fileName))
     }
 
-    fun requestSupplierImportConfirmation() {
+    fun recheckPendingSupplierInvoice() {
+        // Explicit continuation action after fixing catalog entries for an acknowledged Pending batch:
+        // only clears the replay key upon confirmation so cancelling preserves the replay key.
+        requestSupplierImportConfirmation(recheckCatalog = true)
+    }
+
+    fun requestSupplierImportConfirmation(recheckCatalog: Boolean = false) {
         val snapshot = _uiState.value
         val validated = validateSupplierInvoiceDraft(snapshot)
         if (validated.error != null) {
@@ -1408,6 +1421,7 @@ class OpeningBalancesViewModel @Inject constructor(
                     invoiceDate = snapshot.supplierInvoiceDate.trim(),
                     sourceRef = snapshot.supplierSourceRef.trim(),
                     lines = validated.lines.toList(),
+                    recheckCatalog = recheckCatalog,
                 ),
                 supplierImportError = null,
             )
@@ -1490,6 +1504,9 @@ class OpeningBalancesViewModel @Inject constructor(
     private fun performSupplierInvoiceImport(captured: OpeningBalanceConfirmation.ImportSupplierInvoice) {
         val gen = requireOwnerSessionGeneration() ?: return
         if (_uiState.value.isImportingSupplierInvoice) return
+        if (captured.recheckCatalog) {
+            supplierImportIdemSlot = null
+        }
         val fingerprint = buildJsonObject {
             put("branchId", JsonPrimitive(captured.branchId))
             put("supplierId", JsonPrimitive(captured.supplierId))

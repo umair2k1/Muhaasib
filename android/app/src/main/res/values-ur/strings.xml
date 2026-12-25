@@ -1516,6 +1516,7 @@
     <string name="ob_si_confirm_title">سپلائر بل امپورٹ کریں؟</string>
     <string name="ob_si_confirm_body">دکان: %1$s\nسپلائر: %2$s\nبل: %3$s (%4$d سطر(یں))\n\nدرست واحد میچ فوری خریداری پوسٹ کریں گے۔ بے میچ یا مبہم سطریں جائزے کے لیے واپس ملیں گی۔</string>
     <string name="ob_si_pending_warning">میچ ہونے والی سطریں پہلے ہی پوسٹ ہو چکی ہیں۔ باقی سطریں احتیاط سے درست کریں — اسی سورس ریفرنس کے ساتھ دوبارہ بھیجنے پر پوسٹ شدہ سطریں دوبارہ پوسٹ نہیں ہوں گی۔</string>
+    <string name="ob_si_recheck_pending">زیر التواء سطریں دوبارہ جانچیں</string>
     <string name="ob_si_result_title">امپورٹ نتیجہ</string>
     <string name="ob_si_result_status_format">حالت: %1$s</string>
     <string name="ob_si_result_matched_format">میچ شدہ: %1$d</string>

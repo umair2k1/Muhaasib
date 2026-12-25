@@ -1642,6 +1642,7 @@ internal fun MuhaasibRoot(
                             onUpdateSupplierInvoiceLine = vm::updateSupplierInvoiceLine,
                             onLoadSupplierInvoiceCsv = vm::loadSupplierInvoiceLinesFromCsv,
                             onRequestSupplierImport = vm::requestSupplierImportConfirmation,
+                            onRecheckPendingSupplierImport = vm::recheckPendingSupplierInvoice,
                             onConfirmPending = vm::confirmPendingAction,
                             onDismissConfirmation = vm::dismissConfirmation,
                             onOpenEmployeeAdvances = {
@@ -1698,6 +1699,7 @@ internal fun MuhaasibRoot(
                             onUpdateSupplierInvoiceLine = { _, _ -> },
                             onLoadSupplierInvoiceCsv = { _, _ -> },
                             onRequestSupplierImport = {},
+                            onRecheckPendingSupplierImport = {},
                             onConfirmPending = {},
                             onDismissConfirmation = {},
                             onOpenEmployeeAdvances = {},

@@ -1516,6 +1516,7 @@
     <string name="ob_si_confirm_title">आपूर्तिकर्ता बिल आयात करें?</string>
     <string name="ob_si_confirm_body">दुकान: %1$s\nआपूर्तिकर्ता: %2$s\nबिल: %3$s (%4$d पंक्तियाँ)\n\nसटीक मेल खाने वाली पंक्तियाँ तुरंत खरीद पोस्ट करेंगी। बिना मेल या अस्पष्ट पंक्तियाँ समीक्षा के लिए मिलेंगी।</string>
     <string name="ob_si_pending_warning">मेल खा चुकी पंक्तियाँ पोस्ट हो गई हैं। बची हुई पंक्तियाँ सावधानी से सुधारें — उसी स्रोत संदर्भ से दोबारा भेजने पर पोस्ट हो चुकी पंक्तियाँ फिर से पोस्ट नहीं होंगी।</string>
+    <string name="ob_si_recheck_pending">लंबित पंक्तियाँ फिर जाँचें</string>
     <string name="ob_si_result_title">आयात परिणाम</string>
     <string name="ob_si_result_status_format">स्थिति: %1$s</string>
     <string name="ob_si_result_matched_format">मेल खाईं: %1$d</string>

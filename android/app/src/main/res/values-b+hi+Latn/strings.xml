@@ -1516,6 +1516,7 @@
     <string name="ob_si_confirm_title">Supplier Invoice Import Karein?</string>
     <string name="ob_si_confirm_body">Shop: %1$s\nSupplier: %2$s\nBill: %3$s (%4$d line(s))\n\nExact single matches turant purchases post karengi. Unmatched ya ambiguous lines review ke liye milengi.</string>
     <string name="ob_si_pending_warning">Matched lines pehle hi post ho chuki hain. Remaining lines dhyaan se fix karein — same Source Reference se retry karne par posted lines dubara post nahi hongi.</string>
+    <string name="ob_si_recheck_pending">Pending Lines Dobara Check Karein</string>
     <string name="ob_si_result_title">Import Result</string>
     <string name="ob_si_result_status_format">Status: %1$s</string>
     <string name="ob_si_result_matched_format">Matched: %1$d</string>

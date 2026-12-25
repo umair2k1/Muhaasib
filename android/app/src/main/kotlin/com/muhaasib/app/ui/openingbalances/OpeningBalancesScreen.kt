@@ -147,6 +147,7 @@ fun OpeningBalancesScreen(
     onUpdateSupplierInvoiceLine: (String, (SupplierInvoiceLineDraft) -> SupplierInvoiceLineDraft) -> Unit,
     onLoadSupplierInvoiceCsv: (String, ByteArray) -> Unit,
     onRequestSupplierImport: () -> Unit,
+    onRecheckPendingSupplierImport: () -> Unit,
     onConfirmPending: () -> Unit,
     onDismissConfirmation: () -> Unit,
     onOpenEmployeeAdvances: () -> Unit,
@@ -619,7 +620,11 @@ fun OpeningBalancesScreen(
                     val importResult = state.lastSupplierImportResult
                     if (importResult != null) {
                         item(key = "si-result") {
-                            SupplierImportResultCard(result = importResult)
+                            SupplierImportResultCard(
+                                result = importResult,
+                                isBusy = state.isImportingSupplierInvoice,
+                                onRecheckPending = onRecheckPendingSupplierImport,
+                            )
                         }
                     }
                 }
@@ -1813,7 +1818,11 @@ private fun SupplierInvoiceImportCard(
 }
 
 @Composable
-private fun SupplierImportResultCard(result: ImportResult) {
+private fun SupplierImportResultCard(
+    result: ImportResult,
+    isBusy: Boolean,
+    onRecheckPending: () -> Unit,
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -1854,6 +1863,13 @@ private fun SupplierImportResultCard(result: ImportResult) {
                         color = MaterialTheme.colorScheme.onTertiaryContainer,
                         modifier = Modifier.padding(8.dp),
                     )
+                }
+                OutlinedButton(
+                    onClick = onRecheckPending,
+                    enabled = !isBusy,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                ) {
+                    Text(stringResource(R.string.ob_si_recheck_pending))
                 }
             }
             if (ambiguous.isNotEmpty()) {
