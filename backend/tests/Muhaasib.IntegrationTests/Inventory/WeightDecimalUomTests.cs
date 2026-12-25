@@ -111,11 +111,48 @@ public class WeightDecimalUomTests : IAsyncLifetime
         _tokenB = IssueToken(_ownerId, _branchBId);
     }
 
-    public Task DisposeAsync()
+    public async Task DisposeAsync()
     {
+        await using var conn = new NpgsqlConnection(_fixture.OwnerConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = @"
+            DELETE FROM public.inventory_transfer_discrepancies WHERE tenant_id = @tid;
+            DELETE FROM public.inventory_transfer_receipts WHERE tenant_id = @tid;
+            DELETE FROM public.inventory_transfers WHERE tenant_id = @tid;
+            DELETE FROM public.stock_count_lines WHERE tenant_id = @tid;
+            DELETE FROM public.stock_count_sessions WHERE tenant_id = @tid;
+            DELETE FROM public.pending_stock_discrepancies WHERE tenant_id = @tid;
+            DELETE FROM public.inventory_cost_history WHERE tenant_id = @tid;
+            DELETE FROM public.inventory_cost_pools WHERE tenant_id = @tid;
+            DELETE FROM public.inventory_movements WHERE tenant_id = @tid;
+            DELETE FROM public.purchases WHERE tenant_id = @tid;
+            DELETE FROM public.customer_payments WHERE tenant_id = @tid;
+            DELETE FROM public.sale_items WHERE tenant_id = @tid;
+            DELETE FROM public.sales WHERE tenant_id = @tid;
+            DELETE FROM public.invoice_sequences WHERE tenant_id = @tid;
+            DELETE FROM public.branch_inventory WHERE tenant_id = @tid;
+            DELETE FROM public.product_variants WHERE tenant_id = @tid;
+            DELETE FROM public.products WHERE tenant_id = @tid;
+            DELETE FROM public.audit_log WHERE tenant_id = @tid;
+            DELETE FROM public.idempotency_keys WHERE tenant_id = @tid;
+            DELETE FROM public.devices WHERE tenant_id = @tid;
+            DELETE FROM public.user_role_assignments WHERE user_id = @uid;
+            DELETE FROM public.user_branches WHERE user_id = @uid;
+            DELETE FROM public.refresh_tokens WHERE user_id = @uid;
+            DELETE FROM public.users WHERE tenant_id = @tid;
+            DELETE FROM public.role_permissions WHERE role_id = @rid;
+            DELETE FROM public.roles WHERE tenant_id = @tid;
+            DELETE FROM public.branches WHERE tenant_id = @tid;
+            DELETE FROM public.tenants WHERE id = @tid;
+        ";
+        cmd.Parameters.AddWithValue("tid", _tenantId);
+        cmd.Parameters.AddWithValue("uid", _ownerId);
+        cmd.Parameters.AddWithValue("rid", _roleId);
+        await cmd.ExecuteNonQueryAsync();
+
         _client.Dispose();
         _factory.Dispose();
-        return Task.CompletedTask;
     }
 
     private string IssueToken(Guid userId, Guid branchId)
