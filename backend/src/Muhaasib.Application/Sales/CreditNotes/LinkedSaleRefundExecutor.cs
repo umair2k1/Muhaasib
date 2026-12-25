@@ -87,10 +87,15 @@ internal static class LinkedSaleRefundExecutor
             }
         }
 
-        var previouslyCredited = await db.Set<CreditNote>()
+        var previouslyExchanged = await db.Set<SaleExchange>()
             .AsNoTracking()
-            .Where(cn => cn.TenantId == sale.TenantId && cn.OriginalSaleId == sale.Id)
+            .Where(e => e.OriginalSaleId == sale.Id)
+            .SumAsync(e => (decimal?)e.ReturnAmount, ct) ?? 0m;
+        var previouslyCreditedWithoutExchange = await db.Set<CreditNote>()
+            .AsNoTracking()
+            .Where(cn => cn.TenantId == sale.TenantId && cn.OriginalSaleId == sale.Id && cn.SaleExchangeId == null)
             .SumAsync(cn => (decimal?)cn.GrandTotal, ct) ?? 0m;
+        var previouslyCredited = previouslyExchanged + previouslyCreditedWithoutExchange;
         var remainingCreditable = Math.Max(0m, sale.GrandTotal - previouslyCredited);
 
         decimal refundAmount;

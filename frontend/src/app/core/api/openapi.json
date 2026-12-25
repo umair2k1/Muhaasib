@@ -21463,6 +21463,41 @@
             "type": "array",
             "nullable": true,
             "items": {}
+          },
+          "creditNotes": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "creditNoteItems": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "debitNotes": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "debitNoteItems": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "deliveryChallans": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "deliveryChallanItems": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "paymentReceipts": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
           }
         }
       },

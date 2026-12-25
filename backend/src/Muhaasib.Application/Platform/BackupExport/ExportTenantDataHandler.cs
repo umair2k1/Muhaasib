@@ -784,6 +784,82 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 h.CreatedAt, h.CreatedBy, h.DeviceId, h.OperationId))
             .ToArrayAsync(ct);
 
+        var creditNotes = await _db.Set<CreditNote>().IgnoreQueryFilters()
+            .Where(cn => cn.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(cn => cn.CreatedAt)
+            .Select(cn => new BackupCreditNoteDto(
+                cn.Id, cn.TenantId, cn.BranchId, cn.CreditNoteNumber, cn.CreditNoteDate,
+                cn.OriginalSaleId, cn.OriginalInvoiceNumber, cn.SaleExchangeId, cn.CustomerId,
+                cn.CustomerName, cn.CustomerGstin, cn.PlaceOfSupplyStateCode, cn.IsInterState,
+                cn.IsNoBillReturn, cn.NoBillApprovalRequestId, cn.EvidenceNotes, cn.Reason,
+                cn.TotalTaxable, cn.TotalCgst, cn.TotalSgst, cn.TotalIgst, cn.GrandTotal,
+                cn.CreatedBy, cn.CreatedAt, cn.DeviceId, cn.OperationId))
+            .ToArrayAsync(ct);
+
+        var creditNoteItems = await _db.Set<CreditNoteItem>().IgnoreQueryFilters()
+            .Where(i => i.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(i => new BackupCreditNoteItemDto(
+                i.Id, i.TenantId, i.CreditNoteId, i.OriginalSaleItemId, i.ProductId,
+                i.ProductVariantId, i.ItemName, i.Category, i.HsnSnapshot, i.GstRate,
+                i.Qty, i.UnitPrice, i.Taxable, i.Cgst, i.Sgst, i.Igst, i.LineTotal,
+                i.IsDamaged, i.Imei))
+            .ToArrayAsync(ct);
+
+        var debitNotes = await _db.Set<DebitNote>().IgnoreQueryFilters()
+            .Where(dn => dn.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(dn => dn.CreatedAt)
+            .Select(dn => new BackupDebitNoteDto(
+                dn.Id, dn.TenantId, dn.BranchId, dn.DebitNoteNumber, dn.DebitNoteDate,
+                dn.SupplierReturnId, dn.PurchaseId, dn.SupplierInvoiceNumber, dn.SupplierId,
+                dn.SupplierName, dn.SupplierGstin, dn.SupplierPhone, dn.SupplierAddress,
+                dn.PlaceOfSupplyStateCode, dn.IsInterState, dn.SettlementType, dn.Reason,
+                dn.Notes, dn.TotalQty, dn.TotalTaxable, dn.TotalCgst, dn.TotalSgst,
+                dn.TotalIgst, dn.GrandTotal, dn.CreatedBy, dn.CreatedAt, dn.DeviceId, dn.OperationId))
+            .ToArrayAsync(ct);
+
+        var debitNoteItems = await _db.Set<DebitNoteItem>().IgnoreQueryFilters()
+            .Where(i => i.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(i => new BackupDebitNoteItemDto(
+                i.Id, i.TenantId, i.DebitNoteId, i.SupplierReturnItemId, i.ProductId,
+                i.ItemName, i.HsnSnapshot, i.GstRate, i.Qty, i.ReturnRate, i.Taxable,
+                i.Cgst, i.Sgst, i.Igst, i.LineTotal, i.ImeiNumbers))
+            .ToArrayAsync(ct);
+
+        var deliveryChallans = await _db.Set<DeliveryChallan>().IgnoreQueryFilters()
+            .Where(dc => dc.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(dc => dc.CreatedAt)
+            .Select(dc => new BackupDeliveryChallanDto(
+                dc.Id, dc.TenantId, dc.BranchId, dc.ChallanNumber, dc.ChallanDate,
+                dc.ChallanType, dc.CustomerId, dc.RecipientName, dc.RecipientGstin,
+                dc.RecipientAddress, dc.PlaceOfSupplyStateCode, dc.VehicleNumber,
+                dc.TransporterName, dc.Notes, dc.TotalQty, dc.DeclaredValue, dc.Status,
+                dc.ConvertedSaleId, dc.CreatedBy, dc.CreatedAt, dc.DeviceId, dc.OperationId))
+            .ToArrayAsync(ct);
+
+        var deliveryChallanItems = await _db.Set<DeliveryChallanItem>().IgnoreQueryFilters()
+            .Where(i => i.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(i => new BackupDeliveryChallanItemDto(
+                i.Id, i.TenantId, i.DeliveryChallanId, i.ProductId, i.ProductVariantId,
+                i.ItemName, i.HsnSnapshot, i.Qty, i.UnitValue, i.LineTotal, i.Imei))
+            .ToArrayAsync(ct);
+
+        var paymentReceipts = await _db.Set<PaymentReceipt>().IgnoreQueryFilters()
+            .Where(pr => pr.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(pr => pr.CreatedAt)
+            .Select(pr => new BackupPaymentReceiptDto(
+                pr.Id, pr.TenantId, pr.BranchId, pr.ReceiptNumber, pr.ReceiptDate,
+                pr.CustomerPaymentId, pr.CustomerAccountPaymentId, pr.SaleId, pr.InvoiceNumber,
+                pr.CustomerId, pr.CustomerName, pr.PaymentMode, pr.Amount, pr.Notes,
+                pr.CreatedBy, pr.CreatedAt, pr.DeviceId, pr.OperationId))
+            .ToArrayAsync(ct);
+
         var exportedAt = _clock.UtcNow;
         var dto = new TenantBackupDto(
             "2.0",
@@ -857,7 +933,14 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             openingBalanceStagedLines.Cast<object>().ToArray(),
             openingBalanceJournalEntries.Cast<object>().ToArray(),
             inventoryCostPools.Cast<object>().ToArray(),
-            inventoryCostHistories.Cast<object>().ToArray()
+            inventoryCostHistories.Cast<object>().ToArray(),
+            creditNotes.Cast<object>().ToArray(),
+            creditNoteItems.Cast<object>().ToArray(),
+            debitNotes.Cast<object>().ToArray(),
+            debitNoteItems.Cast<object>().ToArray(),
+            deliveryChallans.Cast<object>().ToArray(),
+            deliveryChallanItems.Cast<object>().ToArray(),
+            paymentReceipts.Cast<object>().ToArray()
         );
 
         if (request.UploadPlaintextToStorage)

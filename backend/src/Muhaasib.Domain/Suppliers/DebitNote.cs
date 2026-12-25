@@ -112,6 +112,66 @@ public class DebitNote
         };
     }
 
+    public static DebitNote Rehydrate(
+        Guid id,
+        Guid tenantId,
+        Guid branchId,
+        string debitNoteNumber,
+        DateOnly debitNoteDate,
+        Guid supplierReturnId,
+        Guid? purchaseId,
+        string? supplierInvoiceNumber,
+        Guid supplierId,
+        string supplierName,
+        string? supplierGstin,
+        string? supplierPhone,
+        string? supplierAddress,
+        string? placeOfSupplyStateCode,
+        bool isInterState,
+        string settlementType,
+        string? reason,
+        string? notes,
+        int totalQty,
+        decimal totalTaxable,
+        decimal totalCgst,
+        decimal totalSgst,
+        decimal totalIgst,
+        decimal grandTotal,
+        Guid createdBy,
+        DateTimeOffset createdAt,
+        string? deviceId = null,
+        string? operationId = null) => new()
+    {
+        Id = id,
+        TenantId = tenantId,
+        BranchId = branchId,
+        DebitNoteNumber = debitNoteNumber,
+        DebitNoteDate = debitNoteDate,
+        SupplierReturnId = supplierReturnId,
+        PurchaseId = purchaseId,
+        SupplierInvoiceNumber = supplierInvoiceNumber,
+        SupplierId = supplierId,
+        SupplierName = supplierName,
+        SupplierGstin = supplierGstin,
+        SupplierPhone = supplierPhone,
+        SupplierAddress = supplierAddress,
+        PlaceOfSupplyStateCode = placeOfSupplyStateCode,
+        IsInterState = isInterState,
+        SettlementType = settlementType,
+        Reason = reason,
+        Notes = notes,
+        TotalQty = totalQty,
+        TotalTaxable = totalTaxable,
+        TotalCgst = totalCgst,
+        TotalSgst = totalSgst,
+        TotalIgst = totalIgst,
+        GrandTotal = grandTotal,
+        CreatedBy = createdBy,
+        CreatedAt = createdAt,
+        DeviceId = deviceId,
+        OperationId = operationId
+    };
+
     public void AddItem(DebitNoteItem item)
     {
         ArgumentNullException.ThrowIfNull(item);
@@ -184,4 +244,40 @@ public class DebitNoteItem
             ImeiNumbers = imeiNumbers
         };
     }
+
+    public static DebitNoteItem Rehydrate(
+        Guid id,
+        Guid tenantId,
+        Guid debitNoteId,
+        Guid supplierReturnItemId,
+        Guid? productId,
+        string itemName,
+        string? hsnSnapshot,
+        decimal gstRate,
+        int qty,
+        decimal returnRate,
+        decimal taxable,
+        decimal cgst,
+        decimal sgst,
+        decimal igst,
+        decimal lineTotal,
+        string[]? imeiNumbers = null) => new()
+    {
+        Id = id,
+        TenantId = tenantId,
+        DebitNoteId = debitNoteId,
+        SupplierReturnItemId = supplierReturnItemId,
+        ProductId = productId,
+        ItemName = itemName,
+        HsnSnapshot = hsnSnapshot,
+        GstRate = gstRate,
+        Qty = qty,
+        ReturnRate = returnRate,
+        Taxable = taxable,
+        Cgst = cgst,
+        Sgst = sgst,
+        Igst = igst,
+        LineTotal = lineTotal,
+        ImeiNumbers = imeiNumbers
+    };
 }

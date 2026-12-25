@@ -56,15 +56,7 @@ public static class Gstr1CsvWriter
         return sb.ToString();
     }
 
-    public static string Escape(string value)
-    {
-        if (string.IsNullOrEmpty(value)) return "";
-
-        bool mustQuote = value.Contains(',') || value.Contains('"') || value.Contains('\r') || value.Contains('\n');
-        if (!mustQuote) return value;
-
-        return $"\"{value.Replace("\"", "\"\"")}\"";
-    }
+    public static string Escape(string value) => ReportAggregationHelpers.EscapeCsvText(value);
 
     private static string FormatDecimal(decimal value)
     {

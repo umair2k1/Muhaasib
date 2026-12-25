@@ -50,6 +50,10 @@ public sealed class IssuePaymentReceiptValidator : AbstractValidator<IssuePaymen
         RuleFor(x => x)
             .Must(x => x.CustomerPaymentId.HasValue != x.CustomerAccountPaymentId.HasValue)
             .WithMessage("Specify exactly one of CustomerPaymentId or CustomerAccountPaymentId.");
+        RuleFor(x => x.Notes)
+            .MaximumLength(500)
+            .Must(n => n is null || !n.Contains('\0'))
+            .WithMessage("Notes must not exceed 500 characters or contain NUL characters.");
     }
 }
 
@@ -83,9 +87,15 @@ public sealed class IssuePaymentReceiptHandler : IRequestHandler<IssuePaymentRec
 
     public async Task<PaymentReceiptDto> Handle(IssuePaymentReceiptCommand request, CancellationToken ct)
     {
-        // Idempotent reuse: if a receipt already exists for this payment, return it without burning a sequence number.
+        // Serialize concurrent receipt issuance against the same source payment using a transaction-scoped
+        // advisory lock (customer_payments and customer_account_payments are append-only so storeos_app lacks UPDATE).
         if (request.CustomerPaymentId.HasValue)
         {
+            var lockKey = $"payment_receipt:{_scope.TenantId:D}:sale:{request.CustomerPaymentId.Value:D}";
+            await _db.ExecuteRawSqlAsync(
+                "SELECT pg_advisory_xact_lock(hashtextextended({0}, 0))",
+                new object[] { lockKey },
+                ct);
             var existing = await _db.Set<PaymentReceipt>().AsNoTracking()
                 .FirstOrDefaultAsync(r => r.TenantId == _scope.TenantId && r.CustomerPaymentId == request.CustomerPaymentId.Value, ct);
             if (existing is not null)
@@ -93,6 +103,11 @@ public sealed class IssuePaymentReceiptHandler : IRequestHandler<IssuePaymentRec
         }
         else if (request.CustomerAccountPaymentId.HasValue)
         {
+            var lockKey = $"payment_receipt:{_scope.TenantId:D}:acct:{request.CustomerAccountPaymentId.Value:D}";
+            await _db.ExecuteRawSqlAsync(
+                "SELECT pg_advisory_xact_lock(hashtextextended({0}, 0))",
+                new object[] { lockKey },
+                ct);
             var existing = await _db.Set<PaymentReceipt>().AsNoTracking()
                 .FirstOrDefaultAsync(r => r.TenantId == _scope.TenantId && r.CustomerAccountPaymentId == request.CustomerAccountPaymentId.Value, ct);
             if (existing is not null)
@@ -133,6 +148,11 @@ public sealed class IssuePaymentReceiptHandler : IRequestHandler<IssuePaymentRec
                 .FirstOrDefaultAsync(p => p.Id == request.CustomerAccountPaymentId!.Value && p.TenantId == _scope.TenantId, ct)
                 ?? throw new DomainValidationException("payment_not_found", $"Customer account payment '{request.CustomerAccountPaymentId}' was not found.");
 
+            if (!_scope.AllBranches && !_scope.BranchIds.Contains(acctPayment.BranchId))
+            {
+                throw new DomainException("forbidden", "You do not have access to issue a receipt for a payment at another branch.");
+            }
+
             var custName = await _db.Set<Customer>().AsNoTracking()
                 .Where(c => c.Id == acctPayment.CustomerId && c.TenantId == _scope.TenantId)
                 .Select(c => c.Name)
@@ -144,6 +164,11 @@ public sealed class IssuePaymentReceiptHandler : IRequestHandler<IssuePaymentRec
             customerName = custName;
             paymentMode = acctPayment.PaymentMode;
             amount = acctPayment.Amount;
+        }
+
+        if (!_scope.AllBranches && !_scope.BranchIds.Contains(branchId))
+        {
+            throw new DomainException("forbidden", "You do not have access to issue a receipt at this branch.");
         }
 
         var branchCode = await _db.Set<Branch>().AsNoTracking()
@@ -220,7 +245,10 @@ public record GetPaymentReceiptsQuery(
     DateOnly? FromDate = null,
     DateOnly? ToDate = null,
     int Page = 1,
-    int PageSize = 50) : IRequest<PagedResult<PaymentReceiptDto>>, IReportingRequest;
+    int PageSize = 50) : IRequest<PagedResult<PaymentReceiptDto>>, IReportingRequest, IRequiresAnyPermission
+{
+    public IReadOnlyList<string> RequiredAnyPermissions => Muhaasib.Application.Sales.CreditNotes.GetCreditNotesQuery.SalesReadPermissions;
+}
 
 public sealed class GetPaymentReceiptsHandler : IRequestHandler<GetPaymentReceiptsQuery, PagedResult<PaymentReceiptDto>>
 {
@@ -257,7 +285,10 @@ public sealed class GetPaymentReceiptsHandler : IRequestHandler<GetPaymentReceip
     }
 }
 
-public record GetPaymentReceiptByIdQuery(Guid Id) : IRequest<PaymentReceiptDto>, IRepeatableReadRequest;
+public record GetPaymentReceiptByIdQuery(Guid Id) : IRequest<PaymentReceiptDto>, IRepeatableReadRequest, IRequiresAnyPermission
+{
+    public IReadOnlyList<string> RequiredAnyPermissions => Muhaasib.Application.Sales.CreditNotes.GetCreditNotesQuery.SalesReadPermissions;
+}
 
 public sealed class GetPaymentReceiptByIdHandler : IRequestHandler<GetPaymentReceiptByIdQuery, PaymentReceiptDto>
 {

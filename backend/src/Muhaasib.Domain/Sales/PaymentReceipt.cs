@@ -85,4 +85,44 @@ public class PaymentReceipt
             OperationId = AttributionNormalizer.Normalize(operationId)
         };
     }
+
+    public static PaymentReceipt Rehydrate(
+        Guid id,
+        Guid tenantId,
+        Guid branchId,
+        string receiptNumber,
+        DateOnly receiptDate,
+        Guid? customerPaymentId,
+        Guid? customerAccountPaymentId,
+        Guid? saleId,
+        string? invoiceNumber,
+        Guid? customerId,
+        string customerName,
+        string paymentMode,
+        decimal amount,
+        string? notes,
+        Guid createdBy,
+        DateTimeOffset createdAt,
+        string? deviceId = null,
+        string? operationId = null) => new()
+    {
+        Id = id,
+        TenantId = tenantId,
+        BranchId = branchId,
+        ReceiptNumber = receiptNumber,
+        ReceiptDate = receiptDate,
+        CustomerPaymentId = customerPaymentId,
+        CustomerAccountPaymentId = customerAccountPaymentId,
+        SaleId = saleId,
+        InvoiceNumber = invoiceNumber,
+        CustomerId = customerId,
+        CustomerName = customerName,
+        PaymentMode = paymentMode,
+        Amount = amount,
+        Notes = notes,
+        CreatedBy = createdBy,
+        CreatedAt = createdAt,
+        DeviceId = deviceId,
+        OperationId = operationId
+    };
 }

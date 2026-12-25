@@ -169,6 +169,36 @@ public sealed class GetGstSummaryReportHandler : IRequestHandler<GetGstSummaryRe
                 .Where(i => creditNoteIds.Contains(i.CreditNoteId))
                 .ToListAsync(ct);
 
+        // Identify credit notes linked to exempt BillOfSupply sales so they deduct from
+        // ExemptBillOfSupplyTotal instead of distorting taxable NetOutwardTax.
+        var cnOriginalSaleIds = creditNotes
+            .Where(cn => cn.OriginalSaleId.HasValue)
+            .Select(cn => cn.OriginalSaleId!.Value)
+            .Distinct()
+            .ToList();
+        var originalSaleTypes = cnOriginalSaleIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await _db.Set<Sale>().AsNoTracking()
+                .Where(s => cnOriginalSaleIds.Contains(s.Id))
+                .ToDictionaryAsync(s => s.Id, s => s.InvoiceType, ct);
+        var exemptCreditNoteIds = creditNotes
+            .Where(cn => cn.OriginalSaleId.HasValue
+                      && originalSaleTypes.TryGetValue(cn.OriginalSaleId.Value, out var t)
+                      && t == InvoiceType.BillOfSupply)
+            .Select(cn => cn.Id)
+            .ToHashSet();
+
+        var cnOriginalSaleItemIds = creditNoteLines
+            .Where(i => i.OriginalSaleItemId.HasValue)
+            .Select(i => i.OriginalSaleItemId!.Value)
+            .Distinct()
+            .ToList();
+        var originalSaleItemGrossById = cnOriginalSaleItemIds.Count == 0
+            ? new Dictionary<Guid, decimal>()
+            : await _db.Set<SaleItem>().AsNoTracking()
+                .Where(si => cnOriginalSaleItemIds.Contains(si.Id))
+                .ToDictionaryAsync(si => si.Id, si => si.Taxable + si.Cgst + si.Sgst + si.Igst, ct);
+
         var debitNotes = branchIds.Count == 0
             ? new List<DebitNote>()
             : await _db.Set<DebitNote>().AsNoTracking()
@@ -183,7 +213,9 @@ public sealed class GetGstSummaryReportHandler : IRequestHandler<GetGstSummaryRe
             var bSales = sales.Where(s => s.BranchId == branch.Id).ToList();
             var bTaxableSales = bSales.Where(s => s.InvoiceType != InvoiceType.BillOfSupply).ToList();
             var bBillsOfSupply = bSales.Where(s => s.InvoiceType == InvoiceType.BillOfSupply).ToList();
-            var bCreditNotes = creditNotes.Where(cn => cn.BranchId == branch.Id).ToList();
+            var bAllCreditNotes = creditNotes.Where(cn => cn.BranchId == branch.Id).ToList();
+            var bCreditNotes = bAllCreditNotes.Where(cn => !exemptCreditNoteIds.Contains(cn.Id)).ToList();
+            var bExemptCreditNotes = bAllCreditNotes.Where(cn => exemptCreditNoteIds.Contains(cn.Id)).ToList();
             var bDebitNotes = debitNotes.Where(dn => dn.BranchId == branch.Id).ToList();
 
             var outward = BuildTotals(
@@ -210,6 +242,8 @@ public sealed class GetGstSummaryReportHandler : IRequestHandler<GetGstSummaryRe
                 bDebitNotes.Sum(d => d.TotalSgst),
                 bDebitNotes.Sum(d => d.TotalIgst),
                 bDebitNotes.Sum(d => d.GrandTotal));
+            var exemptTotal = Money.Round2(
+                bBillsOfSupply.Sum(b => b.GrandTotal) - bExemptCreditNotes.Sum(c => c.GrandTotal));
 
             var gstin = string.IsNullOrWhiteSpace(branch.Gstin) ? "UNREGISTERED" : branch.Gstin.Trim();
             byBranch.Add(new BranchGstSummaryDto(
@@ -221,26 +255,64 @@ public sealed class GetGstSummaryReportHandler : IRequestHandler<GetGstSummaryRe
                 bCreditNotes.Count,
                 bDebitNotes.Count,
                 outward,
-                Money.Round2(bBillsOfSupply.Sum(b => b.GrandTotal)),
+                exemptTotal,
                 cnTotals,
                 netOutward,
                 dnTotals));
         }
 
-        // HSN summary: outward sale lines minus credit note lines (grouped by HSN + GST rate).
+        // HSN summary: post-discount taxable outward sale lines minus taxable credit note lines (grouped by HSN + GST rate).
         var hsnBuckets = new Dictionary<(string Hsn, decimal Rate), (int Qty, decimal Taxable, decimal Cgst, decimal Sgst, decimal Igst, decimal Total)>();
-        foreach (var line in saleLines)
+        var taxableSaleIds = sales.Where(s => s.InvoiceType != InvoiceType.BillOfSupply).Select(s => s.Id).ToHashSet();
+        var saleLinesBySaleId = saleLines
+            .Where(l => taxableSaleIds.Contains(l.SaleId))
+            .GroupBy(l => l.SaleId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        foreach (var sale in sales.Where(s => s.InvoiceType != InvoiceType.BillOfSupply))
         {
-            var key = (string.IsNullOrWhiteSpace(line.HsnSnapshot) ? "UNSPECIFIED" : line.HsnSnapshot.Trim(), line.GstRateSnapshot);
-            var curr = hsnBuckets.GetValueOrDefault(key);
-            var lineTotal = line.Taxable + line.Cgst + line.Sgst + line.Igst;
-            hsnBuckets[key] = (curr.Qty + line.Qty, curr.Taxable + line.Taxable, curr.Cgst + line.Cgst, curr.Sgst + line.Sgst, curr.Igst + line.Igst, curr.Total + lineTotal);
+            if (!saleLinesBySaleId.TryGetValue(sale.Id, out var sLines) || sLines.Count == 0)
+                continue;
+
+            var grossWeights = sLines.Select(l => Math.Max(0m, l.Taxable + l.Cgst + l.Sgst + l.Igst)).ToArray();
+            var taxableShares = ReportAggregationHelpers.AllocateNonNegativeShares(Math.Max(0m, sale.TotalTaxable), grossWeights);
+            var cgstShares = ReportAggregationHelpers.AllocateNonNegativeShares(Math.Max(0m, sale.TotalCgst), sLines.Select(l => Math.Max(0m, l.Cgst)).ToArray());
+            var sgstShares = ReportAggregationHelpers.AllocateNonNegativeShares(Math.Max(0m, sale.TotalSgst), sLines.Select(l => Math.Max(0m, l.Sgst)).ToArray());
+            var igstShares = ReportAggregationHelpers.AllocateNonNegativeShares(Math.Max(0m, sale.TotalIgst), sLines.Select(l => Math.Max(0m, l.Igst)).ToArray());
+            var totalShares = ReportAggregationHelpers.AllocateNonNegativeShares(Math.Max(0m, sale.GrandTotal), grossWeights);
+
+            for (var i = 0; i < sLines.Count; i++)
+            {
+                var line = sLines[i];
+                var key = (string.IsNullOrWhiteSpace(line.HsnSnapshot) ? "UNSPECIFIED" : line.HsnSnapshot.Trim(), line.GstRateSnapshot);
+                var curr = hsnBuckets.GetValueOrDefault(key);
+                hsnBuckets[key] = (
+                    curr.Qty + line.Qty,
+                    curr.Taxable + taxableShares[i],
+                    curr.Cgst + cgstShares[i],
+                    curr.Sgst + sgstShares[i],
+                    curr.Igst + igstShares[i],
+                    curr.Total + totalShares[i]);
+            }
         }
-        foreach (var line in creditNoteLines)
+        foreach (var line in creditNoteLines.Where(i => !exemptCreditNoteIds.Contains(i.CreditNoteId)))
         {
             var key = (string.IsNullOrWhiteSpace(line.HsnSnapshot) ? "UNSPECIFIED" : line.HsnSnapshot.Trim(), line.GstRate);
             var curr = hsnBuckets.GetValueOrDefault(key);
-            hsnBuckets[key] = (curr.Qty - line.Qty, curr.Taxable - line.Taxable, curr.Cgst - line.Cgst, curr.Sgst - line.Sgst, curr.Igst - line.Igst, curr.Total - line.LineTotal);
+            // Only subtract Qty when the credit note represents a no-bill return or full-value line return,
+            // so partial-value price adjustments do not wipe out or invert HSN quantities.
+            var qtyDelta = !line.OriginalSaleItemId.HasValue
+                || !originalSaleItemGrossById.TryGetValue(line.OriginalSaleItemId.Value, out var origGross)
+                || line.LineTotal >= origGross
+                ? line.Qty
+                : 0;
+            hsnBuckets[key] = (
+                curr.Qty - qtyDelta,
+                curr.Taxable - line.Taxable,
+                curr.Cgst - line.Cgst,
+                curr.Sgst - line.Sgst,
+                curr.Igst - line.Igst,
+                curr.Total - line.LineTotal);
         }
 
         var hsnSummary = hsnBuckets

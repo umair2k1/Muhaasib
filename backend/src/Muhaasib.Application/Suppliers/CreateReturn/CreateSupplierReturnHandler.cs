@@ -68,8 +68,11 @@ public class CreateSupplierReturnHandler : IRequestHandler<CreateSupplierReturnC
         if (request.PurchaseId.HasValue)
         {
             var purchase = await _db.Set<Purchase>().AsNoTracking()
-                .FirstOrDefaultAsync(p => p.Id == request.PurchaseId.Value && p.TenantId == _scope.TenantId, ct)
-                ?? throw new DomainValidationException("purchase_not_found", $"Purchase '{request.PurchaseId.Value}' not found.");
+                .FirstOrDefaultAsync(p => p.Id == request.PurchaseId.Value
+                                       && p.TenantId == _scope.TenantId
+                                       && p.SupplierId == request.SupplierId
+                                       && p.BranchId == branchId, ct)
+                ?? throw new DomainValidationException("purchase_not_found", $"Purchase '{request.PurchaseId.Value}' not found for this supplier and branch.");
             supplierInvoiceNumber = purchase.SupplierInvoiceNo;
         }
 
@@ -119,7 +122,9 @@ public class CreateSupplierReturnHandler : IRequestHandler<CreateSupplierReturnC
             await _db.Set<SupplierReturnItem>().AddAsync(item, ct);
 
             var hsn = string.IsNullOrWhiteSpace(line.HsnCode) ? product?.HsnCode : line.HsnCode.Trim();
-            var gstRate = line.GstRate ?? (product is not null && product.IsTaxable ? product.GstRate : 0m);
+            var gstRate = product is not null
+                ? (product.IsTaxable ? (line.GstRate ?? product.GstRate) : 0m)
+                : (line.GstRate ?? 0m);
             var tax = gstRate > 0m
                 ? TaxEngine.StandardGst(lineTotal, gstRate, isInterState)
                 : TaxEngine.Exempt(lineTotal);

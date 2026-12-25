@@ -841,7 +841,10 @@ namespace Muhaasib.Infrastructure.Migrations
                             EXECUTE format('GRANT SELECT, INSERT ON public.%I TO storeos_app', t);
                             EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON public.%I FROM storeos_app', t);
                         END LOOP;
-                        GRANT SELECT, INSERT, UPDATE, DELETE ON public.delivery_challans, public.delivery_challan_items TO storeos_app;
+                        GRANT SELECT, INSERT, UPDATE ON public.delivery_challans TO storeos_app;
+                        REVOKE DELETE, TRUNCATE ON public.delivery_challans FROM storeos_app;
+                        GRANT SELECT, INSERT ON public.delivery_challan_items TO storeos_app;
+                        REVOKE UPDATE, DELETE, TRUNCATE ON public.delivery_challan_items FROM storeos_app;
                     END IF;
                 END $$;
             ");

@@ -424,9 +424,11 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
             itemsWithLines.Add((item, line));
         }
 
-        // Deduct stock (clamping at 0 + creating pending discrepancy if short) & register warranties
+        // Deduct stock in deterministic (ProductId, ProductVariantId) order to avoid lock-order deadlocks.
         var pendingDiscrepancies = new List<(SaleItem Item, ResolvedCartLine Line, StockDeductionResult Deduction)>();
-        foreach (var (item, line) in itemsWithLines)
+        foreach (var (item, line) in itemsWithLines
+                     .OrderBy(x => x.Line.ProductId)
+                     .ThenBy(x => x.Line.ProductVariantId ?? Guid.Empty))
         {
             var deduction = await _stockService.DeductStockOrClampAsync(
                 branchId, line.ProductId, line.Qty,
@@ -580,36 +582,22 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
             await _db.Set<PendingStockDiscrepancy>().AddAsync(discrepancy, ct);
         }
 
-        // Allocate computedReturnAmount in integer paise so shares are always non-negative and sum exactly to header
-        var totalReturnPaise = (long)Math.Round(computedReturnAmount * 100m, MidpointRounding.AwayFromZero);
-        long allocatedPaise = 0;
+        // Allocate computedReturnAmount with the exact same largest-remainder allocator used by CreditNoteTaxAllocator.
+        var returnWeights = linesToReturn
+            .Select(l => Math.Max(0m, l.Taxable + l.Cgst + l.Sgst + l.Igst))
+            .ToArray();
+        var exchangeLineShares = Muhaasib.Application.Sales.CreditNotes.CreditNoteTaxAllocator
+            .AllocatePaiseShares(computedReturnAmount, returnWeights);
         for (var i = 0; i < linesToReturn.Count; i++)
         {
             var item = linesToReturn[i];
-            long itemPaise;
-            if (i == linesToReturn.Count - 1)
-            {
-                itemPaise = Math.Max(0, totalReturnPaise - allocatedPaise);
-            }
-            else if (returnedLinesGross > 0m)
-            {
-                var itemGross = item.Taxable + item.Cgst + item.Sgst + item.Igst;
-                var rawShare = (long)Math.Round(totalReturnPaise * (itemGross / returnedLinesGross), MidpointRounding.AwayFromZero);
-                itemPaise = Math.Clamp(rawShare, 0, Math.Max(0, totalReturnPaise - allocatedPaise));
-            }
-            else
-            {
-                itemPaise = 0;
-            }
-            allocatedPaise += itemPaise;
-            var itemReturnAmount = itemPaise / 100m;
             var exItem = SaleExchangeItem.Create(
                 _scope.TenantId,
                 exchange.Id,
                 item.Id,
                 item.ProductId,
                 item.Qty,
-                itemReturnAmount,
+                exchangeLineShares[i],
                 damagedItemIdSet.Contains(item.Id));
             exchange.AddItem(exItem);
             await _db.Set<SaleExchangeItem>().AddAsync(exItem, ct);

@@ -67,9 +67,27 @@ public static class GstSummaryExportWriter
         foreach (var b in report.ByBranch)
         {
             AddTotalsRow(summaryRows, b.BranchName, b.Gstin, "Outward Taxable", b.OutwardTaxableSupplies);
+            if (b.ExemptBillOfSupplyTotal != 0m)
+            {
+                AddTotalsRow(
+                    summaryRows,
+                    b.BranchName,
+                    b.Gstin,
+                    "Exempt Bill of Supply",
+                    new GstTaxTotalsDto(b.ExemptBillOfSupplyTotal, 0m, 0m, 0m, 0m, b.ExemptBillOfSupplyTotal));
+            }
             AddTotalsRow(summaryRows, b.BranchName, b.Gstin, "Credit Notes", b.CreditNotes);
             AddTotalsRow(summaryRows, b.BranchName, b.Gstin, "Net Outward Tax", b.NetOutwardTax);
             AddTotalsRow(summaryRows, b.BranchName, b.Gstin, "Debit Notes (Purchase Returns)", b.DebitNotes);
+        }
+        if (report.ExemptBillOfSupplyTotal != 0m)
+        {
+            AddTotalsRow(
+                summaryRows,
+                "CONSOLIDATED",
+                "",
+                "Exempt Bill of Supply",
+                new GstTaxTotalsDto(report.ExemptBillOfSupplyTotal, 0m, 0m, 0m, 0m, report.ExemptBillOfSupplyTotal));
         }
         AddTotalsRow(summaryRows, "CONSOLIDATED", "", "Net Outward Tax", report.NetOutwardTax);
 

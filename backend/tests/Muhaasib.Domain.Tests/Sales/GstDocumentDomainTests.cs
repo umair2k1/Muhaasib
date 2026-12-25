@@ -122,4 +122,38 @@ public class GstDocumentDomainTests
         zeroTotal.Should().ThrowExactly<DomainValidationException>()
             .Which.Code.Should().Be("invalid_debit_note_amount");
     }
+
+    [Fact]
+    public void Gstr1CsvWriter_NeutralizesFormulaInjection()
+    {
+        Muhaasib.Application.Reporting.Gstr1Export.Gstr1CsvWriter.Escape("=SUM(A1)")
+            .Should().Be("'=SUM(A1)");
+        Muhaasib.Application.Reporting.Gstr1Export.Gstr1CsvWriter.Escape("+cmd|' /C calc'!A0")
+            .Should().Be("'+cmd|' /C calc'!A0");
+    }
+
+    [Fact]
+    public void GstValidators_RejectOutOfRangeRates_NulBytes_AndMaxDate()
+    {
+        var cnValidator = new Muhaasib.Application.Sales.CreditNotes.CreateCreditNoteValidator();
+        var badRateCn = new Muhaasib.Application.Sales.CreditNotes.CreateCreditNoteCommand(
+            null, null, null, null, null, "Bad rate",
+            IsNoBillReturn: true, NoBillApprovalRequestId: Guid.NewGuid(), EvidenceNotes: "Proof",
+            NoBillLines: new[]
+            {
+                new Muhaasib.Application.Sales.CreditNotes.NoBillReturnLineInput(
+                    null, null, "Item\0Bad", "Cat", "7615", 105.123m, 1, 100m)
+            });
+        cnValidator.Validate(badRateCn).IsValid.Should().BeFalse();
+
+        var approvalValidator = new Muhaasib.Application.Approvals.CreateApprovalRequest.CreateApprovalRequestValidator();
+        var badApproval = new Muhaasib.Application.Approvals.CreateApprovalRequest.CreateApprovalRequestCommand(
+            Muhaasib.Domain.Approvals.ApprovalOperationTypes.NoBillReturn, "CreditNote", "pending",
+            RequestedValue: null, BaselineValue: null, RequestReason: "Lost receipt", MetadataJson: null);
+        approvalValidator.Validate(badApproval).IsValid.Should().BeFalse();
+
+        var gstr1Validator = new Muhaasib.Application.Reporting.Gstr1Export.GetGstr1ExportValidator();
+        gstr1Validator.Validate(new Muhaasib.Application.Reporting.Gstr1Export.GetGstr1ExportQuery(
+            new DateOnly(2026, 12, 1), DateOnly.MaxValue)).IsValid.Should().BeFalse();
+    }
 }

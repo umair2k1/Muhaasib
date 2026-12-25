@@ -107,14 +107,44 @@ public sealed class CreateDeliveryChallanValidator : AbstractValidator<CreateDel
             .Must(x => x.CustomerId.HasValue || !string.IsNullOrWhiteSpace(x.RecipientName))
             .WithMessage("Either CustomerId or RecipientName is required.");
 
+        RuleFor(x => x.RecipientName)
+            .MaximumLength(200)
+            .Must(NoNul).WithMessage("RecipientName must not contain NUL characters.");
+        RuleFor(x => x.RecipientGstin)
+            .MaximumLength(20)
+            .Must(NoNul).WithMessage("RecipientGstin must not contain NUL characters.");
+        RuleFor(x => x.RecipientAddress)
+            .MaximumLength(500)
+            .Must(NoNul).WithMessage("RecipientAddress must not contain NUL characters.");
+        RuleFor(x => x.VehicleNumber)
+            .MaximumLength(32)
+            .Must(NoNul).WithMessage("VehicleNumber must not contain NUL characters.");
+        RuleFor(x => x.TransporterName)
+            .MaximumLength(150)
+            .Must(NoNul).WithMessage("TransporterName must not contain NUL characters.");
+        RuleFor(x => x.Notes)
+            .MaximumLength(1000)
+            .Must(NoNul).WithMessage("Notes must not contain NUL characters.");
+
         RuleFor(x => x.Lines).NotEmpty().WithMessage("At least one line item is required.");
         RuleForEach(x => x.Lines).ChildRules(line =>
         {
             line.RuleFor(l => l.ItemName).NotEmpty().When(l => !l.ProductId.HasValue);
+            line.RuleFor(l => l.ItemName)
+                .MaximumLength(200)
+                .Must(NoNul).WithMessage("ItemName must not contain NUL characters.");
+            line.RuleFor(l => l.HsnCode)
+                .MaximumLength(32)
+                .Must(NoNul).WithMessage("HsnCode must not contain NUL characters.");
+            line.RuleFor(l => l.Imei)
+                .MaximumLength(128)
+                .Must(NoNul).WithMessage("Imei must not contain NUL characters.");
             line.RuleFor(l => l.Qty).GreaterThan(0);
             line.RuleFor(l => l.UnitValue).GreaterThanOrEqualTo(0);
         });
     }
+
+    private static bool NoNul(string? value) => value is null || !value.Contains('\0');
 }
 
 public sealed class CreateDeliveryChallanHandler : IRequestHandler<CreateDeliveryChallanCommand, DeliveryChallanDetailDto>
@@ -279,11 +309,13 @@ public sealed class CancelDeliveryChallanHandler : IRequestHandler<CancelDeliver
 {
     private readonly IAppDbContext _db;
     private readonly IAuditWriter _audit;
+    private readonly IBranchContext? _branchContext;
 
-    public CancelDeliveryChallanHandler(IAppDbContext db, IAuditWriter audit)
+    public CancelDeliveryChallanHandler(IAppDbContext db, IAuditWriter audit, IBranchContext? branchContext = null)
     {
         _db = db;
         _audit = audit;
+        _branchContext = branchContext;
     }
 
     public async Task<DeliveryChallanDetailDto> Handle(CancelDeliveryChallanCommand request, CancellationToken ct)
@@ -292,6 +324,12 @@ public sealed class CancelDeliveryChallanHandler : IRequestHandler<CancelDeliver
             .Include(c => c.Items)
             .FirstOrDefaultAsync(c => c.Id == request.ChallanId, ct)
             ?? throw new DomainValidationException("delivery_challan_not_found", $"Delivery challan '{request.ChallanId}' was not found.");
+
+        if (_branchContext is { HasBranchContext: true, CurrentBranchId: not null }
+            && challan.BranchId != _branchContext.CurrentBranchId.Value)
+        {
+            throw new DomainException("forbidden", "Delivery challan belongs to a different branch than the active branch context.");
+        }
 
         challan.Cancel(request.Reason);
 
@@ -315,7 +353,10 @@ public record GetDeliveryChallansQuery(
     DateOnly? FromDate = null,
     DateOnly? ToDate = null,
     int Page = 1,
-    int PageSize = 50) : IRequest<PagedResult<DeliveryChallanSummaryDto>>, IReportingRequest;
+    int PageSize = 50) : IRequest<PagedResult<DeliveryChallanSummaryDto>>, IReportingRequest, IRequiresAnyPermission
+{
+    public IReadOnlyList<string> RequiredAnyPermissions => Muhaasib.Application.Sales.CreditNotes.GetCreditNotesQuery.SalesReadPermissions;
+}
 
 public sealed class GetDeliveryChallansHandler : IRequestHandler<GetDeliveryChallansQuery, PagedResult<DeliveryChallanSummaryDto>>
 {
@@ -351,7 +392,10 @@ public sealed class GetDeliveryChallansHandler : IRequestHandler<GetDeliveryChal
     }
 }
 
-public record GetDeliveryChallanByIdQuery(Guid Id) : IRequest<DeliveryChallanDetailDto>, IRepeatableReadRequest;
+public record GetDeliveryChallanByIdQuery(Guid Id) : IRequest<DeliveryChallanDetailDto>, IRepeatableReadRequest, IRequiresAnyPermission
+{
+    public IReadOnlyList<string> RequiredAnyPermissions => Muhaasib.Application.Sales.CreditNotes.GetCreditNotesQuery.SalesReadPermissions;
+}
 
 public sealed class GetDeliveryChallanByIdHandler : IRequestHandler<GetDeliveryChallanByIdQuery, DeliveryChallanDetailDto>
 {

@@ -136,6 +136,62 @@ public class CreditNote
         };
     }
 
+    public static CreditNote Rehydrate(
+        Guid id,
+        Guid tenantId,
+        Guid branchId,
+        string creditNoteNumber,
+        DateOnly creditNoteDate,
+        Guid? originalSaleId,
+        string? originalInvoiceNumber,
+        Guid? saleExchangeId,
+        Guid? customerId,
+        string customerName,
+        string? customerGstin,
+        string? placeOfSupplyStateCode,
+        bool isInterState,
+        bool isNoBillReturn,
+        Guid? noBillApprovalRequestId,
+        string? evidenceNotes,
+        string reason,
+        decimal totalTaxable,
+        decimal totalCgst,
+        decimal totalSgst,
+        decimal totalIgst,
+        decimal grandTotal,
+        Guid createdBy,
+        DateTimeOffset createdAt,
+        string? deviceId = null,
+        string? operationId = null) => new()
+    {
+        Id = id,
+        TenantId = tenantId,
+        BranchId = branchId,
+        CreditNoteNumber = creditNoteNumber,
+        CreditNoteDate = creditNoteDate,
+        OriginalSaleId = originalSaleId,
+        OriginalInvoiceNumber = originalInvoiceNumber,
+        SaleExchangeId = saleExchangeId,
+        CustomerId = customerId,
+        CustomerName = customerName,
+        CustomerGstin = customerGstin,
+        PlaceOfSupplyStateCode = placeOfSupplyStateCode,
+        IsInterState = isInterState,
+        IsNoBillReturn = isNoBillReturn,
+        NoBillApprovalRequestId = noBillApprovalRequestId,
+        EvidenceNotes = evidenceNotes,
+        Reason = reason,
+        TotalTaxable = totalTaxable,
+        TotalCgst = totalCgst,
+        TotalSgst = totalSgst,
+        TotalIgst = totalIgst,
+        GrandTotal = grandTotal,
+        CreatedBy = createdBy,
+        CreatedAt = createdAt,
+        DeviceId = deviceId,
+        OperationId = operationId
+    };
+
     public void AddItem(CreditNoteItem item)
     {
         ArgumentNullException.ThrowIfNull(item);
@@ -217,4 +273,46 @@ public class CreditNoteItem
             Imei = string.IsNullOrWhiteSpace(imei) ? null : imei.Trim()
         };
     }
+
+    public static CreditNoteItem Rehydrate(
+        Guid id,
+        Guid tenantId,
+        Guid creditNoteId,
+        Guid? originalSaleItemId,
+        Guid? productId,
+        Guid? productVariantId,
+        string itemName,
+        string category,
+        string? hsnSnapshot,
+        decimal gstRate,
+        int qty,
+        decimal unitPrice,
+        decimal taxable,
+        decimal cgst,
+        decimal sgst,
+        decimal igst,
+        decimal lineTotal,
+        bool isDamaged,
+        string? imei = null) => new()
+    {
+        Id = id,
+        TenantId = tenantId,
+        CreditNoteId = creditNoteId,
+        OriginalSaleItemId = originalSaleItemId,
+        ProductId = productId,
+        ProductVariantId = productVariantId,
+        ItemName = itemName,
+        Category = category,
+        HsnSnapshot = hsnSnapshot,
+        GstRate = gstRate,
+        Qty = qty,
+        UnitPrice = unitPrice,
+        Taxable = taxable,
+        Cgst = cgst,
+        Sgst = sgst,
+        Igst = igst,
+        LineTotal = lineTotal,
+        IsDamaged = isDamaged,
+        Imei = imei
+    };
 }

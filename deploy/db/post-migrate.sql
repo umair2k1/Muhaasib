@@ -16,6 +16,12 @@ BEGIN
   IF to_regclass('public.document_attachments') IS NOT NULL THEN
     REVOKE DELETE, TRUNCATE ON public.document_attachments FROM storeos_app;
   END IF;
+  IF to_regclass('public.delivery_challans') IS NOT NULL THEN
+    REVOKE DELETE, TRUNCATE ON public.delivery_challans FROM storeos_app;
+  END IF;
+  IF to_regclass('public.delivery_challan_items') IS NOT NULL THEN
+    REVOKE UPDATE, DELETE, TRUNCATE ON public.delivery_challan_items FROM storeos_app;
+  END IF;
   IF to_regclass('public.backup_records') IS NOT NULL THEN
     REVOKE DELETE, TRUNCATE ON public.backup_records FROM storeos_app;
   END IF;
@@ -57,11 +63,11 @@ BEGIN
     DELETE FROM public.wasooli_collections WHERE tenant_id = p_tenant_id;
     DELETE FROM public.wasooli_deposits WHERE tenant_id = p_tenant_id;
     DELETE FROM public.wasooli_assignments WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.payment_receipts WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_payment_allocation_reversals WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_payment_allocations WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_account_payments WHERE tenant_id = p_tenant_id;
     DELETE FROM public.payment_reminders WHERE tenant_id = p_tenant_id;
-    DELETE FROM public.payment_receipts WHERE tenant_id = p_tenant_id;
     DELETE FROM public.delivery_challan_items WHERE tenant_id = p_tenant_id;
     DELETE FROM public.delivery_challans WHERE tenant_id = p_tenant_id;
     DELETE FROM public.credit_note_items WHERE tenant_id = p_tenant_id;

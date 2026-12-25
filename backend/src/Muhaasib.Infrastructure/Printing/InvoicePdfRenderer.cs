@@ -12,8 +12,8 @@ public class InvoicePdfRenderer
         var isQuotation = string.Equals(dto.InvoiceType, "Quotation", StringComparison.OrdinalIgnoreCase);
         var isBillOfSupply = string.Equals(dto.InvoiceType, "BillOfSupply", StringComparison.OrdinalIgnoreCase);
         var isCashMemo = string.Equals(dto.InvoiceType, "CashMemo", StringComparison.OrdinalIgnoreCase);
-        var isNonTaxDoc = isEstimate || isQuotation || isBillOfSupply;
-        var isInterState = !isNonTaxDoc && (dto.TotalIgst > 0m || dto.Lines.Any(l => l.Igst > 0m));
+        var isNonTaxDoc = isBillOfSupply;
+        var isInterState = !isBillOfSupply && (dto.TotalIgst > 0m || dto.Lines.Any(l => l.Igst > 0m));
 
         var docTitle = dto.InvoiceType switch
         {

@@ -165,6 +165,10 @@ public sealed class CreateCreditNoteHandler : IRequestHandler<CreateCreditNoteCo
         Customer? customer = null;
         if (request.CustomerId.HasValue)
         {
+            await _db.ExecuteRawSqlAsync(
+                "SELECT 1 FROM public.customers WHERE tenant_id = {0} AND id = {1} FOR UPDATE",
+                new object[] { _scope.TenantId, request.CustomerId.Value },
+                ct);
             customer = await _db.Set<Customer>()
                 .FirstOrDefaultAsync(c => c.Id == request.CustomerId.Value && c.TenantId == _scope.TenantId, ct)
                 ?? throw new DomainValidationException("customer_not_found", $"Customer '{request.CustomerId.Value}' not found.");
@@ -183,7 +187,7 @@ public sealed class CreateCreditNoteHandler : IRequestHandler<CreateCreditNoteCo
             throw new DomainValidationException("no_lines_to_refund", "At least one return line is required.");
         }
 
-        var computedLines = new List<(NoBillReturnLineInput Input, string Name, string Category, string? Hsn, decimal GstRate, LineTax Tax, decimal LineTotal)>();
+        var computedLines = new List<(NoBillReturnLineInput Input, string Name, string Category, string? Hsn, decimal GstRate, LineTax Tax, decimal LineTotal, decimal? PurchasePrice)>();
         foreach (var line in lines)
         {
             Product? product = null;
@@ -192,10 +196,32 @@ public sealed class CreateCreditNoteHandler : IRequestHandler<CreateCreditNoteCo
                 product = await _db.Set<Product>().AsNoTracking()
                     .FirstOrDefaultAsync(p => p.Id == line.ProductId.Value && p.TenantId == _scope.TenantId, ct)
                     ?? throw new DomainValidationException("product_not_found", $"Product '{line.ProductId.Value}' not found.");
+
+                if (line.ProductVariantId.HasValue)
+                {
+                    var variantExists = await _db.Set<ProductVariant>().AsNoTracking()
+                        .AnyAsync(v => v.Id == line.ProductVariantId.Value
+                                    && v.ProductId == line.ProductId.Value
+                                    && v.TenantId == _scope.TenantId, ct);
+                    if (!variantExists)
+                    {
+                        throw new DomainValidationException(
+                            "variant_not_found",
+                            $"Product variant '{line.ProductVariantId.Value}' was not found for product '{line.ProductId.Value}'.");
+                    }
+                }
+            }
+            else if (line.ProductVariantId.HasValue)
+            {
+                throw new DomainValidationException(
+                    "product_not_found",
+                    "ProductId is required when ProductVariantId is specified.");
             }
 
             var lineTotal = Money.Round2(line.Qty * line.UnitPrice);
-            var effectiveRate = product is not null && !product.IsTaxable ? 0m : line.GstRate;
+            var effectiveRate = product is not null
+                ? (product.IsTaxable ? product.GstRate : 0m)
+                : line.GstRate;
             var tax = effectiveRate > 0m
                 ? TaxEngine.StandardGst(lineTotal, effectiveRate, isInterState)
                 : TaxEngine.Exempt(lineTotal);
@@ -207,7 +233,8 @@ public sealed class CreateCreditNoteHandler : IRequestHandler<CreateCreditNoteCo
                 string.IsNullOrWhiteSpace(line.HsnCode) ? product?.HsnCode : line.HsnCode.Trim(),
                 effectiveRate,
                 tax,
-                lineTotal));
+                lineTotal,
+                product?.PurchasePrice));
         }
 
         var totalTaxable = Money.Round2(computedLines.Sum(l => l.Tax.Taxable));
@@ -215,6 +242,13 @@ public sealed class CreateCreditNoteHandler : IRequestHandler<CreateCreditNoteCo
         var totalSgst = Money.Round2(computedLines.Sum(l => l.Tax.Sgst));
         var totalIgst = Money.Round2(computedLines.Sum(l => l.Tax.Igst));
         var grandTotal = Money.Round2(computedLines.Sum(l => l.LineTotal));
+
+        if (!approval.RequestedValue.HasValue || grandTotal > approval.RequestedValue.Value)
+        {
+            throw new DomainValidationException(
+                "no_bill_return_approval_required",
+                $"No-bill return total ({grandTotal:F2}) exceeds the owner-approved amount ({approval.RequestedValue?.ToString("F2") ?? "unspecified"}).");
+        }
 
         var fyLabel = InvoiceNumberFormatter.FinancialYearLabel(businessDate);
         var seriesKey = InvoiceNumberFormatter.SeriesKeyFor(DocumentSeriesCodes.CreditNote, fyLabel);
@@ -280,16 +314,7 @@ public sealed class CreateCreditNoteHandler : IRequestHandler<CreateCreditNoteCo
                 var prodId = entry.Input.ProductId.Value;
                 var pooledCost = await _stockService.GetPooledAverageCostAsync(
                     prodId, entry.Input.ProductVariantId, ct, stockBranchId);
-                decimal? seedCost = pooledCost > 0m ? pooledCost : null;
-                if (!seedCost.HasValue)
-                {
-                    var purchasePrice = await _db.Set<Product>().AsNoTracking()
-                        .Where(p => p.Id == prodId)
-                        .Select(p => (decimal?)p.PurchasePrice)
-                        .FirstOrDefaultAsync(ct);
-                    if (purchasePrice is > 0m)
-                        seedCost = purchasePrice.Value;
-                }
+                decimal? seedCost = pooledCost > 0m ? pooledCost : (entry.PurchasePrice is > 0m ? entry.PurchasePrice.Value : null);
 
                 if (entry.Input.IsDamaged)
                 {

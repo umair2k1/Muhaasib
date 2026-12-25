@@ -135,6 +135,54 @@ public class DeliveryChallan
         };
     }
 
+    public static DeliveryChallan Rehydrate(
+        Guid id,
+        Guid tenantId,
+        Guid branchId,
+        string challanNumber,
+        DateOnly challanDate,
+        string challanType,
+        Guid? customerId,
+        string recipientName,
+        string? recipientGstin,
+        string? recipientAddress,
+        string? placeOfSupplyStateCode,
+        string? vehicleNumber,
+        string? transporterName,
+        string? notes,
+        int totalQty,
+        decimal declaredValue,
+        string status,
+        Guid? convertedSaleId,
+        Guid createdBy,
+        DateTimeOffset createdAt,
+        string? deviceId = null,
+        string? operationId = null) => new()
+    {
+        Id = id,
+        TenantId = tenantId,
+        BranchId = branchId,
+        ChallanNumber = challanNumber,
+        ChallanDate = challanDate,
+        ChallanType = challanType,
+        CustomerId = customerId,
+        RecipientName = recipientName,
+        RecipientGstin = recipientGstin,
+        RecipientAddress = recipientAddress,
+        PlaceOfSupplyStateCode = placeOfSupplyStateCode,
+        VehicleNumber = vehicleNumber,
+        TransporterName = transporterName,
+        Notes = notes,
+        TotalQty = totalQty,
+        DeclaredValue = declaredValue,
+        Status = status,
+        ConvertedSaleId = convertedSaleId,
+        CreatedBy = createdBy,
+        CreatedAt = createdAt,
+        DeviceId = deviceId,
+        OperationId = operationId
+    };
+
     public void AddItem(DeliveryChallanItem item)
     {
         ArgumentNullException.ThrowIfNull(item);
@@ -215,4 +263,30 @@ public class DeliveryChallanItem
             Imei = string.IsNullOrWhiteSpace(imei) ? null : imei.Trim()
         };
     }
+
+    public static DeliveryChallanItem Rehydrate(
+        Guid id,
+        Guid tenantId,
+        Guid deliveryChallanId,
+        Guid? productId,
+        Guid? productVariantId,
+        string itemName,
+        string? hsnSnapshot,
+        int qty,
+        decimal unitValue,
+        decimal lineTotal,
+        string? imei = null) => new()
+    {
+        Id = id,
+        TenantId = tenantId,
+        DeliveryChallanId = deliveryChallanId,
+        ProductId = productId,
+        ProductVariantId = productVariantId,
+        ItemName = itemName,
+        HsnSnapshot = hsnSnapshot,
+        Qty = qty,
+        UnitValue = unitValue,
+        LineTotal = lineTotal,
+        Imei = imei
+    };
 }

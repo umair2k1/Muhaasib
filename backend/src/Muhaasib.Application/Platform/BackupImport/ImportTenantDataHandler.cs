@@ -573,6 +573,20 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         var supplierLedgerDtos = DeserializeTable<BackupSupplierLedgerEntryDto>(request.Backup.SupplierLedgerEntries);
         var supplierReturnDtos = DeserializeTable<BackupSupplierReturnDto>(request.Backup.SupplierReturns);
         var supplierReturnItemDtos = DeserializeTable<BackupSupplierReturnItemDto>(request.Backup.SupplierReturnItems);
+        if (!TryDeserializeTable<BackupCreditNoteDto>(request.Backup.CreditNotes, out var creditNoteDtos, out var cnParseErr, "invalid_backup_data", "Credit note rows"))
+            return new ImportResultDto(false, new(), cnParseErr);
+        if (!TryDeserializeTable<BackupCreditNoteItemDto>(request.Backup.CreditNoteItems, out var creditNoteItemDtos, out var cniParseErr, "invalid_backup_data", "Credit note item rows"))
+            return new ImportResultDto(false, new(), cniParseErr);
+        if (!TryDeserializeTable<BackupDebitNoteDto>(request.Backup.DebitNotes, out var debitNoteDtos, out var dnParseErr, "invalid_backup_data", "Debit note rows"))
+            return new ImportResultDto(false, new(), dnParseErr);
+        if (!TryDeserializeTable<BackupDebitNoteItemDto>(request.Backup.DebitNoteItems, out var debitNoteItemDtos, out var dniParseErr, "invalid_backup_data", "Debit note item rows"))
+            return new ImportResultDto(false, new(), dniParseErr);
+        if (!TryDeserializeTable<BackupDeliveryChallanDto>(request.Backup.DeliveryChallans, out var deliveryChallanDtos, out var dcParseErr, "invalid_backup_data", "Delivery challan rows"))
+            return new ImportResultDto(false, new(), dcParseErr);
+        if (!TryDeserializeTable<BackupDeliveryChallanItemDto>(request.Backup.DeliveryChallanItems, out var deliveryChallanItemDtos, out var dciParseErr, "invalid_backup_data", "Delivery challan item rows"))
+            return new ImportResultDto(false, new(), dciParseErr);
+        if (!TryDeserializeTable<BackupPaymentReceiptDto>(request.Backup.PaymentReceipts, out var paymentReceiptDtos, out var prParseErr, "invalid_backup_data", "Payment receipt rows"))
+            return new ImportResultDto(false, new(), prParseErr);
         if (!TryDeserializeTable<BackupExpenseCategoryDto>(
             request.Backup.ExpenseCategories,
             out var expenseCategoryDtos,
@@ -633,6 +647,13 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             || HasForeignTenant(supplierLedgerDtos, x => x.TenantId)
             || HasForeignTenant(supplierReturnDtos, x => x.TenantId)
             || HasForeignTenant(supplierReturnItemDtos, x => x.TenantId)
+            || HasForeignTenant(creditNoteDtos, x => x.TenantId)
+            || HasForeignTenant(creditNoteItemDtos, x => x.TenantId)
+            || HasForeignTenant(debitNoteDtos, x => x.TenantId)
+            || HasForeignTenant(debitNoteItemDtos, x => x.TenantId)
+            || HasForeignTenant(deliveryChallanDtos, x => x.TenantId)
+            || HasForeignTenant(deliveryChallanItemDtos, x => x.TenantId)
+            || HasForeignTenant(paymentReceiptDtos, x => x.TenantId)
             || HasForeignTenant(expenseCategoryDtos, x => x.TenantId)
             || HasForeignTenant(expenseDtos, x => x.TenantId)
             || HasForeignTenant(liabilityDtos, x => x.TenantId)
@@ -1148,7 +1169,11 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             OpeningBalanceBatches: obBatchEntities.Select(b => b.Id).ToHashSet(),
             PostedOpeningBalanceBatches: obBatchEntities
                 .Where(b => b.Status == OpeningBalanceBatchStatus.Posted)
-                .Select(b => b.Id).ToHashSet());
+                .Select(b => b.Id).ToHashSet(),
+            CreditNotes: creditNoteDtos.Select(cn => cn.Id).ToHashSet(),
+            DebitNotes: debitNoteDtos.Select(dn => dn.Id).ToHashSet(),
+            DeliveryChallans: deliveryChallanDtos.Select(dc => dc.Id).ToHashSet(),
+            PaymentReceipts: paymentReceiptDtos.Select(pr => pr.Id).ToHashSet());
 
         var idempotencyEntities = hasExplicitIdempotencyKeys
             ? rawIdempotencyEntities
@@ -2056,15 +2081,62 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 DocumentOwnerType.Expense => !snapshotIds.Expenses.Contains(d.OwnerId),
                 DocumentOwnerType.SaleInvoice => !snapshotIds.Sales.Contains(d.OwnerId),
                 DocumentOwnerType.SupplierReturn => !snapshotIds.SupplierReturns.Contains(d.OwnerId),
-                DocumentOwnerType.CreditNote => false,
-                DocumentOwnerType.DebitNote => false,
-                DocumentOwnerType.DeliveryChallan => false,
-                DocumentOwnerType.PaymentReceipt => false,
+                DocumentOwnerType.CreditNote => !snapshotIds.CreditNotes.Contains(d.OwnerId),
+                DocumentOwnerType.DebitNote => !snapshotIds.DebitNotes.Contains(d.OwnerId),
+                DocumentOwnerType.DeliveryChallan => !snapshotIds.DeliveryChallans.Contains(d.OwnerId),
+                DocumentOwnerType.PaymentReceipt => !snapshotIds.PaymentReceipts.Contains(d.OwnerId),
                 DocumentOwnerType.Report => false,
                 _ => true
             }))
         {
             return new ImportResultDto(false, new(), "invalid_backup_reference: Document attachment references an owner record outside the restored tenant.");
+        }
+
+        if (creditNoteDtos.Any(cn =>
+                !importedBranchIds.Contains(cn.BranchId)
+                || (cn.OriginalSaleId.HasValue && !snapshotIds.Sales.Contains(cn.OriginalSaleId.Value))
+                || (cn.CustomerId.HasValue && !snapshotIds.Customers.Contains(cn.CustomerId.Value))
+                || (cn.NoBillApprovalRequestId.HasValue && !importedApprovalIds.Contains(cn.NoBillApprovalRequestId.Value)))
+            || creditNoteDtos.Where(cn => cn.NoBillApprovalRequestId.HasValue).GroupBy(cn => cn.NoBillApprovalRequestId!.Value).Any(g => g.Count() > 1)
+            || creditNoteItemDtos.Any(i =>
+                !snapshotIds.CreditNotes.Contains(i.CreditNoteId)
+                || (i.ProductId.HasValue && !snapshotIds.Products.Contains(i.ProductId.Value))))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Credit notes reference missing branch, sale, customer, approval request, or product records.");
+        }
+
+        if (debitNoteDtos.Any(dn =>
+                !importedBranchIds.Contains(dn.BranchId)
+                || !snapshotIds.SupplierReturns.Contains(dn.SupplierReturnId)
+                || (dn.PurchaseId.HasValue && !snapshotIds.Purchases.Contains(dn.PurchaseId.Value))
+                || !supplierDtos.Any(s => s.Id == dn.SupplierId))
+            || debitNoteItemDtos.Any(i =>
+                !snapshotIds.DebitNotes.Contains(i.DebitNoteId)
+                || (i.ProductId.HasValue && !snapshotIds.Products.Contains(i.ProductId.Value))))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Debit notes reference missing branch, supplier return, purchase, supplier, or product records.");
+        }
+
+        if (deliveryChallanDtos.Any(dc =>
+                !importedBranchIds.Contains(dc.BranchId)
+                || (dc.CustomerId.HasValue && !snapshotIds.Customers.Contains(dc.CustomerId.Value))
+                || (dc.ConvertedSaleId.HasValue && !snapshotIds.Sales.Contains(dc.ConvertedSaleId.Value)))
+            || deliveryChallanItemDtos.Any(i =>
+                !snapshotIds.DeliveryChallans.Contains(i.DeliveryChallanId)
+                || (i.ProductId.HasValue && !snapshotIds.Products.Contains(i.ProductId.Value))))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Delivery challans reference missing branch, customer, sale, or product records.");
+        }
+
+        if (paymentReceiptDtos.Any(pr =>
+                !importedBranchIds.Contains(pr.BranchId)
+                || (pr.CustomerPaymentId.HasValue == pr.CustomerAccountPaymentId.HasValue)
+                || (pr.CustomerPaymentId.HasValue && !snapshotIds.CustomerPayments.Contains(pr.CustomerPaymentId.Value))
+                || (pr.CustomerAccountPaymentId.HasValue && !snapshotIds.CustomerAccountPayments.Contains(pr.CustomerAccountPaymentId.Value))
+                || (pr.SaleId.HasValue && !snapshotIds.Sales.Contains(pr.SaleId.Value))
+                || (pr.CustomerId.HasValue && !snapshotIds.Customers.Contains(pr.CustomerId.Value))))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Payment receipts reference missing or invalid branch, payment, sale, or customer records.");
         }
 
         var settingEntitiesToRestore = new List<Setting>(settingDtos.Count);
@@ -2725,6 +2797,63 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             counts["customer_account_payments"] = custAccountPaymentEntities.Count;
         }
 
+        // CreditNotes & CreditNoteItems (sale_exchanges is not yet part of TenantBackupDto, so clear SaleExchangeId on restore to preserve FK integrity and refund cap safety)
+        if (creditNoteDtos.Count > 0)
+        {
+            var creditNoteEntities = creditNoteDtos.Select(cn => CreditNote.Rehydrate(
+                cn.Id, cn.TenantId, cn.BranchId, cn.CreditNoteNumber, cn.CreditNoteDate,
+                cn.OriginalSaleId, cn.OriginalInvoiceNumber, saleExchangeId: null, cn.CustomerId,
+                cn.CustomerName, cn.CustomerGstin, cn.PlaceOfSupplyStateCode, cn.IsInterState,
+                cn.IsNoBillReturn, cn.NoBillApprovalRequestId, cn.EvidenceNotes, cn.Reason,
+                cn.TotalTaxable, cn.TotalCgst, cn.TotalSgst, cn.TotalIgst, cn.GrandTotal,
+                cn.CreatedBy, cn.CreatedAt, cn.DeviceId, cn.OperationId)).ToList();
+            await _db.Set<CreditNote>().AddRangeAsync(creditNoteEntities, ct);
+            counts["credit_notes"] = creditNoteEntities.Count;
+        }
+        if (creditNoteItemDtos.Count > 0)
+        {
+            var creditNoteItemEntities = creditNoteItemDtos.Select(i => CreditNoteItem.Rehydrate(
+                i.Id, i.TenantId, i.CreditNoteId, i.OriginalSaleItemId, i.ProductId,
+                i.ProductVariantId, i.ItemName, i.Category, i.HsnSnapshot, i.GstRate,
+                i.Qty, i.UnitPrice, i.Taxable, i.Cgst, i.Sgst, i.Igst, i.LineTotal,
+                i.IsDamaged, i.Imei)).ToList();
+            await _db.Set<CreditNoteItem>().AddRangeAsync(creditNoteItemEntities, ct);
+            counts["credit_note_items"] = creditNoteItemEntities.Count;
+        }
+
+        // DeliveryChallans & DeliveryChallanItems
+        if (deliveryChallanDtos.Count > 0)
+        {
+            var challanEntities = deliveryChallanDtos.Select(dc => DeliveryChallan.Rehydrate(
+                dc.Id, dc.TenantId, dc.BranchId, dc.ChallanNumber, dc.ChallanDate,
+                dc.ChallanType, dc.CustomerId, dc.RecipientName, dc.RecipientGstin,
+                dc.RecipientAddress, dc.PlaceOfSupplyStateCode, dc.VehicleNumber,
+                dc.TransporterName, dc.Notes, dc.TotalQty, dc.DeclaredValue, dc.Status,
+                dc.ConvertedSaleId, dc.CreatedBy, dc.CreatedAt, dc.DeviceId, dc.OperationId)).ToList();
+            await _db.Set<DeliveryChallan>().AddRangeAsync(challanEntities, ct);
+            counts["delivery_challans"] = challanEntities.Count;
+        }
+        if (deliveryChallanItemDtos.Count > 0)
+        {
+            var challanItemEntities = deliveryChallanItemDtos.Select(i => DeliveryChallanItem.Rehydrate(
+                i.Id, i.TenantId, i.DeliveryChallanId, i.ProductId, i.ProductVariantId,
+                i.ItemName, i.HsnSnapshot, i.Qty, i.UnitValue, i.LineTotal, i.Imei)).ToList();
+            await _db.Set<DeliveryChallanItem>().AddRangeAsync(challanItemEntities, ct);
+            counts["delivery_challan_items"] = challanItemEntities.Count;
+        }
+
+        // PaymentReceipts (depends on CustomerPayments and CustomerAccountPayments)
+        if (paymentReceiptDtos.Count > 0)
+        {
+            var receiptEntities = paymentReceiptDtos.Select(pr => PaymentReceipt.Rehydrate(
+                pr.Id, pr.TenantId, pr.BranchId, pr.ReceiptNumber, pr.ReceiptDate,
+                pr.CustomerPaymentId, pr.CustomerAccountPaymentId, pr.SaleId, pr.InvoiceNumber,
+                pr.CustomerId, pr.CustomerName, pr.PaymentMode, pr.Amount, pr.Notes,
+                pr.CreatedBy, pr.CreatedAt, pr.DeviceId, pr.OperationId)).ToList();
+            await _db.Set<PaymentReceipt>().AddRangeAsync(receiptEntities, ct);
+            counts["payment_receipts"] = receiptEntities.Count;
+        }
+
         // CustomerPaymentAllocations
         if (custPaymentAllocationEntities.Count > 0)
         {
@@ -2824,6 +2953,29 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             )).ToList();
             await _db.Set<SupplierReturnItem>().AddRangeAsync(supplierReturnItemEntities, ct);
             counts["supplier_return_items"] = supplierReturnItemEntities.Count;
+        }
+
+        // DebitNotes & DebitNoteItems (depends on SupplierReturns, Purchases, Suppliers)
+        if (debitNoteDtos.Count > 0)
+        {
+            var debitNoteEntities = debitNoteDtos.Select(dn => DebitNote.Rehydrate(
+                dn.Id, dn.TenantId, dn.BranchId, dn.DebitNoteNumber, dn.DebitNoteDate,
+                dn.SupplierReturnId, dn.PurchaseId, dn.SupplierInvoiceNumber, dn.SupplierId,
+                dn.SupplierName, dn.SupplierGstin, dn.SupplierPhone, dn.SupplierAddress,
+                dn.PlaceOfSupplyStateCode, dn.IsInterState, dn.SettlementType, dn.Reason,
+                dn.Notes, dn.TotalQty, dn.TotalTaxable, dn.TotalCgst, dn.TotalSgst,
+                dn.TotalIgst, dn.GrandTotal, dn.CreatedBy, dn.CreatedAt, dn.DeviceId, dn.OperationId)).ToList();
+            await _db.Set<DebitNote>().AddRangeAsync(debitNoteEntities, ct);
+            counts["debit_notes"] = debitNoteEntities.Count;
+        }
+        if (debitNoteItemDtos.Count > 0)
+        {
+            var debitNoteItemEntities = debitNoteItemDtos.Select(i => DebitNoteItem.Rehydrate(
+                i.Id, i.TenantId, i.DebitNoteId, i.SupplierReturnItemId, i.ProductId,
+                i.ItemName, i.HsnSnapshot, i.GstRate, i.Qty, i.ReturnRate, i.Taxable,
+                i.Cgst, i.Sgst, i.Igst, i.LineTotal, i.ImeiNumbers)).ToList();
+            await _db.Set<DebitNoteItem>().AddRangeAsync(debitNoteItemEntities, ct);
+            counts["debit_note_items"] = debitNoteItemEntities.Count;
         }
 
         // ExpenseCategories (must precede Expenses because expenses.category_id references expense_categories.id).
@@ -3210,7 +3362,11 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         HashSet<Guid> OpeningBalanceSessions,
         HashSet<Guid> CompletedOpeningBalanceSessions,
         HashSet<Guid> OpeningBalanceBatches,
-        HashSet<Guid> PostedOpeningBalanceBatches);
+        HashSet<Guid> PostedOpeningBalanceBatches,
+        HashSet<Guid> CreditNotes,
+        HashSet<Guid> DebitNotes,
+        HashSet<Guid> DeliveryChallans,
+        HashSet<Guid> PaymentReceipts);
 
     private static bool TryParseMovementEffectIds(string? effectRef, out List<long> movementIds)
     {

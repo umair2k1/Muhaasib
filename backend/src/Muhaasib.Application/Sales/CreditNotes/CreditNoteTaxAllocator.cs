@@ -40,10 +40,10 @@ public static class CreditNoteTaxAllocator
         string? deviceId = null,
         string? operationId = null)
     {
-        var branchCode = await db.Set<Branch>()
+        var branch = await db.Set<Branch>()
             .AsNoTracking()
             .Where(b => b.Id == branchId)
-            .Select(b => b.Code)
+            .Select(b => new { b.Code, b.Gstin })
             .FirstOrDefaultAsync(ct)
             ?? throw new DomainException("branch_not_found", "Branch not found.");
 
@@ -51,7 +51,7 @@ public static class CreditNoteTaxAllocator
         var seriesKey = InvoiceNumberFormatter.SeriesKeyFor(DocumentSeriesCodes.CreditNote, fyLabel);
         var seq = await sequenceAllocator.AllocateNextAsync(tenantId, branchId, seriesKey, ct);
         var creditNoteNumber = InvoiceNumberFormatter.FormatDocumentNumber(
-            branchCode, DocumentSeriesCodes.CreditNote, fyLabel, seq);
+            branch.Code, DocumentSeriesCodes.CreditNote, fyLabel, seq);
 
         var roundedTotal = Money.Round2(totalRefundAmount);
         var lineWeights = returnedLines
@@ -63,7 +63,11 @@ public static class CreditNoteTaxAllocator
         var allocatedLineTotals = AllocatePaiseShares(roundedTotal, lineWeights);
         var breakdowns = new List<TaxLineBreakdown>(returnedLines.Count);
 
-        var isInterState = originalSale.TotalIgst > 0m || returnedLines.Any(l => l.Igst > 0m);
+        var (_, resolvedInterState) = Muhaasib.Domain.Tax.GstSupplyContext.Resolve(
+            branch.Gstin, originalSale.CustomerGstin, originalSale.PlaceOfSupplyStateCode);
+        var isInterState = originalSale.TotalIgst > 0m
+            || returnedLines.Any(l => l.Igst > 0m)
+            || resolvedInterState;
         for (var i = 0; i < returnedLines.Count; i++)
         {
             var item = returnedLines[i];
@@ -101,6 +105,10 @@ public static class CreditNoteTaxAllocator
                     else if (igst + diff >= 0m)
                     {
                         igst = Money.Round2(igst + diff);
+                    }
+                    else if (cgst + diff >= 0m)
+                    {
+                        cgst = Money.Round2(cgst + diff);
                     }
                     else
                     {

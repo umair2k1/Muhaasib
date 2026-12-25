@@ -161,7 +161,7 @@ public class GstDocumentsIntegrationTests : IAsyncLifetime
         var (token, _) = jwt.IssueAccessToken(
             userId, _tenantId, allBranches: isOwner,
             branchIds: isOwner ? new[] { _branchKaId, _branchMhId } : new[] { _branchKaId },
-            perms, tokenVersion: 1, deviceId: DeviceId);
+            perms, tokenVersion: 1, isOwner: isOwner, deviceId: DeviceId);
         return token;
     }
 
@@ -407,6 +407,33 @@ public class GstDocumentsIntegrationTests : IAsyncLifetime
         var gstPdf = await (await _client.SendAsync(CreateReq(HttpMethod.Get, $"/api/reports/gst-summary.pdf?from={today.AddDays(-1):yyyy-MM-dd}&to={today.AddDays(1):yyyy-MM-dd}"))).Content.ReadAsByteArrayAsync();
         Encoding.ASCII.GetString(gstPdf[..4]).Should().Be("%PDF");
 
+        // Worker without purchases:manage cannot read debit notes (403)
+        var workerDnResp = await _client.SendAsync(CreateReq(HttpMethod.Get, "/api/supplier-returns/debit-notes", isOwner: false));
+        workerDnResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // No-bill return exceeding owner-approved RequestedValue is rejected (422)
+        Guid cappedApprovalId;
+        await using (var ownerDb = new MuhaasibDbContext(
+            new DbContextOptionsBuilder<MuhaasibDbContext>().UseNpgsql(_fixture.OwnerConnectionString).Options,
+            new NullAccessScope()))
+        {
+            var req = ApprovalRequest.Create(
+                _tenantId, _branchKaId, ApprovalOperationTypes.NoBillReturn,
+                "CreditNote", "pending", _workerId, DeviceId,
+                DateTimeOffset.UtcNow, requestedValue: 500m, requestReason: "Small return");
+            req.Approve(_ownerId, DeviceId, DateTimeOffset.UtcNow, "Approved up to 500");
+            ownerDb.ApprovalRequests.Add(req);
+            await ownerDb.SaveChangesAsync();
+            cappedApprovalId = req.Id;
+        }
+        var overCapResp = await _client.SendAsync(CreateReq(HttpMethod.Post, "/api/sales/credit-notes",
+            new CreateCreditNoteCommand(
+                null, null, null, null, null, "Over approved cap",
+                IsNoBillReturn: true, NoBillApprovalRequestId: cappedApprovalId, EvidenceNotes: "Sticker photo",
+                NoBillLines: new[] { new NoBillReturnLineInput(_taxableProductId, null, "Steel Cooker 5L", "Cookers", "7615", 18m, 1, 1180m, IsDamaged: false) }),
+            isOwner: false));
+        overCapResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+
         // 11. Draft GSTR-1 export includes IGST & CreditNote negative rows and excludes Quotation/Challan
         var gstr1 = (await (await _client.SendAsync(CreateReq(HttpMethod.Get, $"/api/exports/gstr1?from={today.AddDays(-1):yyyy-MM-dd}&to={today.AddDays(1):yyyy-MM-dd}&format=json"))).Content.ReadFromJsonAsync<Gstr1ExportDto>())!;
         gstr1.IsDraftPendingCaReview.Should().BeTrue();
@@ -416,6 +443,27 @@ public class GstDocumentsIntegrationTests : IAsyncLifetime
         kaGroup.Rows.Should().NotContain(r => r.InvoiceNumber == dc.ChallanNumber);
         kaGroup.Rows.Should().Contain(r => r.DocumentType == "CreditNote");
         kaGroup.Rows.Should().Contain(r => r.DocumentType == InvoiceType.BillOfSupply && r.SupplyType == "EXEMPT");
+
+        // 12. Tenant backup export/import round-trip preserves credit_notes, debit_notes, delivery_challans, payment_receipts
+        var exportResp = await _client.SendAsync(CreateReq(HttpMethod.Post, "/api/tenant/export"));
+        exportResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var backupJson = await exportResp.Content.ReadAsStringAsync();
+
+        var importReq = CreateReq(HttpMethod.Post, "/api/tenant/import");
+        importReq.Content = new StringContent(backupJson, Encoding.UTF8, "application/json");
+        importReq.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var importResp = await _client.SendAsync(importReq);
+        importResp.StatusCode.Should().Be(HttpStatusCode.OK, await importResp.Content.ReadAsStringAsync());
+
+        await using (var postRestoreDb = new MuhaasibDbContext(
+            new DbContextOptionsBuilder<MuhaasibDbContext>().UseNpgsql(_fixture.OwnerConnectionString).Options,
+            new NullAccessScope()))
+        {
+            (await postRestoreDb.CreditNotes.IgnoreQueryFilters().CountAsync(x => x.TenantId == _tenantId)).Should().Be(2);
+            (await postRestoreDb.DebitNotes.IgnoreQueryFilters().CountAsync(x => x.TenantId == _tenantId)).Should().Be(1);
+            (await postRestoreDb.DeliveryChallans.IgnoreQueryFilters().CountAsync(x => x.TenantId == _tenantId)).Should().Be(1);
+            (await postRestoreDb.PaymentReceipts.IgnoreQueryFilters().CountAsync(x => x.TenantId == _tenantId)).Should().Be(1);
+        }
     }
 
     private sealed record PosController_CreateEstimateShape(

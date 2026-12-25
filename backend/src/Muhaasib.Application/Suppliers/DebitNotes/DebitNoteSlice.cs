@@ -80,7 +80,10 @@ public record GetDebitNotesQuery(
     DateOnly? FromDate = null,
     DateOnly? ToDate = null,
     int Page = 1,
-    int PageSize = 50) : IRequest<PagedResult<DebitNoteSummaryDto>>, IReportingRequest;
+    int PageSize = 50) : IRequest<PagedResult<DebitNoteSummaryDto>>, IReportingRequest, IRequiresPermission
+{
+    public string RequiredPermission => "purchases:manage";
+}
 
 public sealed class GetDebitNotesHandler : IRequestHandler<GetDebitNotesQuery, PagedResult<DebitNoteSummaryDto>>
 {
@@ -117,7 +120,10 @@ public sealed class GetDebitNotesHandler : IRequestHandler<GetDebitNotesQuery, P
     }
 }
 
-public record GetDebitNoteByIdQuery(Guid Id) : IRequest<DebitNoteDetailDto>, IRepeatableReadRequest;
+public record GetDebitNoteByIdQuery(Guid Id) : IRequest<DebitNoteDetailDto>, IRepeatableReadRequest, IRequiresPermission
+{
+    public string RequiredPermission => "purchases:manage";
+}
 
 public sealed class GetDebitNoteByIdHandler : IRequestHandler<GetDebitNoteByIdQuery, DebitNoteDetailDto>
 {

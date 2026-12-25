@@ -20,6 +20,18 @@ public class CreateSupplierReturnValidator : AbstractValidator<CreateSupplierRet
         RuleFor(x => x.Lines)
             .NotEmpty().WithMessage("At least one return line is required.");
 
+        RuleFor(x => x.Reason)
+            .MaximumLength(500)
+            .Must(NoNul).WithMessage("Reason must not contain NUL characters.");
+
+        RuleFor(x => x.Notes)
+            .MaximumLength(1000)
+            .Must(NoNul).WithMessage("Notes must not contain NUL characters.");
+
+        RuleFor(x => x.SupplierGstin)
+            .MaximumLength(20)
+            .Must(NoNul).WithMessage("SupplierGstin must not contain NUL characters.");
+
         RuleFor(x => x.PlaceOfSupplyStateCode)
             .Matches(@"^(0[1-9]|[12][0-9]|3[0-8]|97|99)$")
             .When(x => !string.IsNullOrWhiteSpace(x.PlaceOfSupplyStateCode))
@@ -28,7 +40,13 @@ public class CreateSupplierReturnValidator : AbstractValidator<CreateSupplierRet
         RuleForEach(x => x.Lines).ChildRules(line =>
         {
             line.RuleFor(l => l.ItemName)
-                .NotEmpty().WithMessage("Item name is required.");
+                .NotEmpty().WithMessage("Item name is required.")
+                .MaximumLength(200)
+                .Must(NoNul).WithMessage("Item name must not contain NUL characters.");
+
+            line.RuleFor(l => l.HsnCode)
+                .MaximumLength(32)
+                .Must(NoNul).WithMessage("HSN code must not contain NUL characters.");
 
             line.RuleFor(l => l.Qty)
                 .GreaterThan(0).WithMessage("Quantity must be greater than zero.");
@@ -40,9 +58,12 @@ public class CreateSupplierReturnValidator : AbstractValidator<CreateSupplierRet
                 .GreaterThanOrEqualTo(0).WithMessage("Purchase price cannot be negative.");
 
             line.RuleFor(l => l.GstRate)
-                .GreaterThanOrEqualTo(0)
+                .InclusiveBetween(0m, 100m)
+                .Must(r => !r.HasValue || decimal.Round(r.Value, 2) == r.Value)
                 .When(l => l.GstRate.HasValue)
-                .WithMessage("GST rate cannot be negative.");
+                .WithMessage("GST rate must be between 0 and 100 with at most 2 decimal places.");
         });
     }
+
+    private static bool NoNul(string? value) => value is null || !value.Contains('\0');
 }

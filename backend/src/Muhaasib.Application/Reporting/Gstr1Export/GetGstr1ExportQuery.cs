@@ -1,13 +1,32 @@
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Sales;
+using Muhaasib.Domain.Tax;
 using Muhaasib.Domain.Tenancy;
 
 namespace Muhaasib.Application.Reporting.Gstr1Export;
 
 public record GetGstr1ExportQuery(DateOnly From, DateOnly To) : IRequest<Gstr1ExportDto>, IReportingRequest;
+
+public sealed class GetGstr1ExportValidator : AbstractValidator<GetGstr1ExportQuery>
+{
+    public GetGstr1ExportValidator()
+    {
+        RuleFor(x => x.From)
+            .LessThanOrEqualTo(x => x.To)
+            .WithMessage("Start date must be on or before end date.");
+        RuleFor(x => x.To)
+            .LessThan(DateOnly.MaxValue)
+            .WithMessage("End date must be earlier than 9999-12-31.");
+        RuleFor(x => x)
+            .Must(x => x.To.DayNumber - x.From.DayNumber < ReportAggregationHelpers.MaxRangeDays)
+            .When(x => x.From <= x.To)
+            .WithMessage($"Date range cannot exceed {ReportAggregationHelpers.MaxRangeDays} days.");
+    }
+}
 
 public record Gstr1RowDto(
     string InvoiceNumber,
@@ -168,9 +187,10 @@ public class GetGstr1ExportHandler : IRequestHandler<GetGstr1ExportQuery, Gstr1E
             var category = catList.Count > 0 ? string.Join(", ", catList) : "";
 
             var localDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(s.SaleDate, tz).DateTime);
+            var (_, resolvedInterState) = GstSupplyContext.Resolve(branch?.Gstin, s.CustomerGstin, s.PlaceOfSupplyStateCode);
             var supplyType = s.InvoiceType == InvoiceType.BillOfSupply
                 ? "EXEMPT"
-                : s.TotalIgst > 0m ? "INTER" : "INTRA";
+                : (s.TotalIgst > 0m || resolvedInterState) ? "INTER" : "INTRA";
 
             var row = new Gstr1RowDto(
                 InvoiceNumber: s.InvoiceNumber,

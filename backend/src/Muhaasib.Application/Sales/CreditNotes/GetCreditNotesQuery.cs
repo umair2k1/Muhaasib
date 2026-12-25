@@ -14,7 +14,17 @@ public record GetCreditNotesQuery(
     DateOnly? FromDate = null,
     DateOnly? ToDate = null,
     int Page = 1,
-    int PageSize = 50) : IRequest<PagedResult<CreditNoteSummaryDto>>, IReportingRequest;
+    int PageSize = 50) : IRequest<PagedResult<CreditNoteSummaryDto>>, IReportingRequest, IRequiresAnyPermission
+{
+    public IReadOnlyList<string> RequiredAnyPermissions => SalesReadPermissions;
+    internal static readonly string[] SalesReadPermissions =
+    {
+        Muhaasib.Domain.Identity.PermissionCatalog.PosCheckout,
+        Muhaasib.Domain.Identity.PermissionCatalog.SalesRefund,
+        Muhaasib.Domain.Identity.PermissionCatalog.SalesReadAnyBranch,
+        Muhaasib.Domain.Identity.PermissionCatalog.ReportsProfitView
+    };
+}
 
 public sealed class GetCreditNotesHandler : IRequestHandler<GetCreditNotesQuery, PagedResult<CreditNoteSummaryDto>>
 {
@@ -74,7 +84,10 @@ public sealed class GetCreditNotesHandler : IRequestHandler<GetCreditNotesQuery,
     }
 }
 
-public record GetCreditNoteByIdQuery(Guid Id) : IRequest<CreditNoteDetailDto>, IRepeatableReadRequest;
+public record GetCreditNoteByIdQuery(Guid Id) : IRequest<CreditNoteDetailDto>, IRepeatableReadRequest, IRequiresAnyPermission
+{
+    public IReadOnlyList<string> RequiredAnyPermissions => GetCreditNotesQuery.SalesReadPermissions;
+}
 
 public sealed class GetCreditNoteByIdHandler : IRequestHandler<GetCreditNoteByIdQuery, CreditNoteDetailDto>
 {
