@@ -129,6 +129,8 @@ public class CreditLimitBreachModesIntegrationTests : IAsyncLifetime
                 DELETE FROM audit_log WHERE tenant_id = @tid;
                 DELETE FROM idempotency_keys WHERE tenant_id = @tid;
                 DELETE FROM invoice_sequences WHERE tenant_id = @tid;
+                DELETE FROM credit_note_items WHERE tenant_id = @tid;
+                DELETE FROM credit_notes WHERE tenant_id = @tid;
                 DELETE FROM sale_exchange_items WHERE tenant_id = @tid;
                 DELETE FROM sale_exchanges WHERE tenant_id = @tid;
                 SELECT public.delete_tenant_data_for_restore(@tid);

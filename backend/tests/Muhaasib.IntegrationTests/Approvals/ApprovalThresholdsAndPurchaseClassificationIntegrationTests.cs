@@ -156,9 +156,13 @@ public class ApprovalThresholdsAndPurchaseClassificationIntegrationTests : IAsyn
             "DELETE FROM audit_log WHERE tenant_id = @tId; " +
             "DELETE FROM idempotency_keys WHERE tenant_id = @tId; " +
             "DELETE FROM invoice_sequences WHERE tenant_id = @tId; " +
+            "DELETE FROM credit_note_items WHERE tenant_id = @tId; " +
+            "DELETE FROM credit_notes WHERE tenant_id = @tId; " +
             "DELETE FROM sales WHERE tenant_id = @tId; " +
             "DELETE FROM expenses WHERE tenant_id = @tId; " +
             "DELETE FROM expense_categories WHERE tenant_id = @tId; " +
+            "DELETE FROM debit_note_items WHERE tenant_id = @tId; " +
+            "DELETE FROM debit_notes WHERE tenant_id = @tId; " +
             "DELETE FROM supplier_return_items WHERE tenant_id = @tId; " +
             "DELETE FROM supplier_returns WHERE tenant_id = @tId; " +
             "DELETE FROM supplier_ledger_entries WHERE tenant_id = @tId; " +
