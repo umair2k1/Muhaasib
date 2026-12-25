@@ -11,8 +11,8 @@ python3 tools/check_android_parity.py
 ## Snapshot Summary
 
 * **Total backend controllers:** 37 (290 HTTP endpoints across `api/*`)
-* **User-facing controllers wired on Android:** 24 / 33 (`72.7%`) — 24 generated, 0 hand-written user-facing wrappers, 9 missing
-* **Unwired user-facing endpoints:** 45
+* **User-facing controllers wired on Android:** 26 / 33 (`78.8%`) — 26 generated, 0 hand-written user-facing wrappers, 7 missing
+* **Unwired user-facing endpoints:** 31
 * **System / internal controllers:** 4 (`Manifest`, `OfflineSync`, `Platform`, `Realtime`) — no standalone screen required
 * **OpenAPI contract:** `frontend/src/app/core/api/openapi.json` → Kotlin Retrofit client (`com.muhaasib.app.api.generated.apis.*`)
 
@@ -50,8 +50,8 @@ python3 tools/check_android_parity.py
 | `EmployeeAdvancesController` | `api/employee-advances` | daily-shop | wave-c | `generated` (`EmployeeAdvancesScreen` — wired in `#91`) |
 | `ReportsController` | `api/reports` | daily-shop | wave-d | `generated` (`ReportsScreen` — wired in `#92`) |
 | `ExportsController` | `api/exports` | owner-setup | wave-d | `generated` (`ReportsScreen` Exports tab — wired in `#92`) |
-| `OpeningBalancesController` | `api/opening-balances` | owner-setup | wave-d | `missing` *(backend in progress `#15`)* |
-| `ImportsController` | `api/imports` | owner-setup | wave-d | `missing` |
+| `OpeningBalancesController` | `api/opening-balances` | owner-setup | wave-d | `generated` (`OpeningBalancesScreen` — wired in `#93`) |
+| `ImportsController` | `api/imports` | owner-setup | wave-d | `generated` (`OpeningBalancesScreen` Invoice Import tab — wired in `#93`) |
 | `UsersController` | `api/users` | owner-setup | wave-d | `missing` |
 | `RolesController` | `api/roles` | owner-setup | wave-d | `missing` |
 | `LocationTypesController` | `api/location-types` | owner-setup | wave-d | `missing` |

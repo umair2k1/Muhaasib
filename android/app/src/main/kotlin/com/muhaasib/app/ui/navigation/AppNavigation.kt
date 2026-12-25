@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.muhaasib.app.R
@@ -39,6 +40,7 @@ object AppRoutes {
     const val SAVINGS = "savings"
     const val EMPLOYEE_ADVANCES = "employee_advances"
     const val REPORTS = "reports"
+    const val OPENING_BALANCES = "opening_balances"
     const val SETTINGS = "settings"
     const val SYNC_QUEUE = "sync_queue"
 }
@@ -79,6 +81,7 @@ enum class ModuleId {
     SAVINGS,
     EMPLOYEE_ADVANCES,
     REPORTS,
+    OPENING_BALANCES,
     SETUP_ADMIN,
     DIAGNOSTICS,
     ACCOUNT_SETTINGS,
@@ -231,6 +234,15 @@ object ModuleCatalog {
             icon = Icons.Default.BarChart,
             route = AppRoutes.REPORTS,
             requiredAnyPermissions = setOf(BackendPermissions.REPORTS_PROFIT_VIEW),
+        ),
+        ModuleItem(
+            id = ModuleId.OPENING_BALANCES,
+            group = ModuleGroup.REPORTS_AND_ADMIN,
+            titleRes = R.string.module_opening_balances_title,
+            subtitleRes = R.string.module_opening_balances_subtitle,
+            icon = Icons.Default.UploadFile,
+            route = AppRoutes.OPENING_BALANCES,
+            ownerOnly = true,
         ),
         ModuleItem(
             id = ModuleId.SETUP_ADMIN,

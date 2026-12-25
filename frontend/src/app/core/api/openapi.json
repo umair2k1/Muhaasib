@@ -4998,10 +4998,9 @@
           "200": {
             "description": "",
             "content": {
-              "application/octet-stream": {
+              "application/json": {
                 "schema": {
-                  "type": "string",
-                  "format": "binary"
+                  "$ref": "#/components/schemas/ImportResult"
                 }
               }
             }
@@ -6665,34 +6664,15 @@
           "content": {
             "multipart/form-data": {
               "schema": {
+                "type": "object",
                 "properties": {
                   "category": {
                     "type": "string",
                     "nullable": true
                   },
-                  "ContentType": {
+                  "file": {
                     "type": "string",
-                    "nullable": true
-                  },
-                  "ContentDisposition": {
-                    "type": "string",
-                    "nullable": true
-                  },
-                  "Headers": {
-                    "type": "array",
-                    "nullable": true,
-                    "items": {}
-                  },
-                  "Length": {
-                    "type": "integer",
-                    "format": "int64"
-                  },
-                  "Name": {
-                    "type": "string",
-                    "nullable": true
-                  },
-                  "FileName": {
-                    "type": "string",
+                    "format": "binary",
                     "nullable": true
                   },
                   "asOfDate": {
@@ -17931,6 +17911,53 @@
           },
           "idempotencyRequired": {
             "type": "boolean"
+          }
+        }
+      },
+      "ImportResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "importBatchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "productsMatched": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "productsAmbiguous": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "ambiguousLines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AmbiguousLine"
+            }
+          },
+          "purchasesCreated": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "AmbiguousLine": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "productNameRaw": {
+            "type": "string"
+          },
+          "candidateProductIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "guid"
+            }
           }
         }
       },

@@ -14,6 +14,7 @@ public class ImportsController : ControllerBase
     public ImportsController(IMediator mediator) => _mediator = mediator;
 
     [HttpPost("supplier-invoice")]
+    [ProducesResponseType(typeof(ImportResult), StatusCodes.Status200OK)]
     public async Task<IActionResult> ImportSupplierInvoice(
         [FromBody] ImportSupplierInvoiceCommand command,
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,

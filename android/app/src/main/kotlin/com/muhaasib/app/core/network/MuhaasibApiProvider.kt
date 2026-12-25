@@ -12,9 +12,11 @@ import com.muhaasib.app.api.generated.apis.EmployeeAdvancesApi
 import com.muhaasib.app.api.generated.apis.ExpenseCategoriesApi
 import com.muhaasib.app.api.generated.apis.ExpensesApi
 import com.muhaasib.app.api.generated.apis.ExportsApi
+import com.muhaasib.app.api.generated.apis.ImportsApi
 import com.muhaasib.app.api.generated.apis.InventoryApi
 import com.muhaasib.app.api.generated.apis.ManifestApi
 import com.muhaasib.app.api.generated.apis.OfflineSyncApi
+import com.muhaasib.app.api.generated.apis.OpeningBalancesApi
 import com.muhaasib.app.api.generated.apis.PosApi
 import com.muhaasib.app.api.generated.apis.ProductsApi
 import com.muhaasib.app.api.generated.apis.PurchasesApi
@@ -355,6 +357,26 @@ class MuhaasibApiProvider @Inject constructor(
             pinBranchHeader = pinBranchHeader,
             maxResponseBytes = maxResponseBytes,
         ).create(ExportsApi::class.java)
+    fun openingBalancesApi(
+        expectedGeneration: Long? = null,
+        maxResponseBytes: Long? = null,
+    ): OpeningBalancesApi =
+        retrofitFor(
+            expectedGeneration = expectedGeneration,
+            branchId = null,
+            pinBranchHeader = true,
+            maxResponseBytes = maxResponseBytes,
+        ).create(OpeningBalancesApi::class.java)
+    fun importsApi(
+        expectedGeneration: Long? = null,
+        branchId: String? = null,
+        pinBranchHeader: Boolean = false,
+    ): ImportsApi =
+        retrofitFor(
+            expectedGeneration = expectedGeneration,
+            branchId = branchId,
+            pinBranchHeader = pinBranchHeader,
+        ).create(ImportsApi::class.java)
     fun offlineSyncWriteApi(expectedGeneration: Long? = null): OfflineSyncWriteApi =
         retrofitFor(expectedGeneration = expectedGeneration).create(OfflineSyncWriteApi::class.java)
 }
