@@ -63,8 +63,21 @@ public class RecordPaymentHandler : IRequestHandler<RecordPaymentCommand, Record
 
         var paymentDate = _clock.BusinessDate;
         await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, sale.BranchId, paymentDate, ct);
-        await Muhaasib.Application.Cash.CashHelper.ValidateOptionalPaymentAccountAsync(
-            _db, _scope.TenantId, request.PaymentAccountId, request.PaymentMode, sale.BranchId, ct);
+        var isOfflineElectronic = _clientContext?.IsOfflineSync == true
+            && PaymentVerification.IsElectronicPaymentMode(request.PaymentMode);
+        Guid? effectivePaymentAccountId = request.PaymentAccountId;
+        if (isOfflineElectronic)
+        {
+            var clearing = await Muhaasib.Application.Cash.CashHelper.EnsurePendingVerificationClearingAccountAsync(
+                _db, _scope.TenantId, _scope.UserId, _clock.UtcNow,
+                RequestAttribution.ResolveDeviceId(_scope, _clientContext), ct);
+            effectivePaymentAccountId = clearing.Id;
+        }
+        else
+        {
+            await Muhaasib.Application.Cash.CashHelper.ValidateOptionalPaymentAccountAsync(
+                _db, _scope.TenantId, request.PaymentAccountId, request.PaymentMode, sale.BranchId, ct);
+        }
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
         var idempotencyKey = RequestAttribution.Normalize(request.IdempotencyKey);
         var operationId = RequestAttribution.Normalize(
@@ -101,6 +114,9 @@ public class RecordPaymentHandler : IRequestHandler<RecordPaymentCommand, Record
                     "This payment operation has already been recorded for this sale. Refresh sale details to view current balance.");
             }
         }
+        var normalizedRef = PaymentVerification.ValidateAndNormalizeReference(request.PaymentReference);
+        var normalizedMasked = PaymentVerification.ValidateAndNormalizeMaskedDetails(request.MaskedPayerDetails);
+
         var payment = CustomerPayment.Create(
             _scope.TenantId,
             sale.Id,
@@ -112,14 +128,38 @@ public class RecordPaymentHandler : IRequestHandler<RecordPaymentCommand, Record
             deviceId,
             operationId,
             idempotencyKey,
-            request.PaymentAccountId);
+            effectivePaymentAccountId);
 
         await _db.Set<CustomerPayment>().AddAsync(payment, ct);
         await Muhaasib.Application.Cash.CashHelper.RecordPaymentAccountEntryAsync(
             _db, _scope.TenantId, payment.PaymentAccountId, sale.BranchId,
             isInflow: true, payment.Amount, paymentDate,
-            "CustomerPayment", payment.Id.ToString(), $"Payment on {sale.InvoiceNumber}",
+            "CustomerPayment", payment.Id.ToString(),
+            isOfflineElectronic
+                ? $"Pending verification offline {payment.PaymentMode} on {sale.InvoiceNumber}"
+                : $"Payment on {sale.InvoiceNumber}",
             _scope.UserId, deviceId, operationId, payment.CreatedAt, ct);
+
+        Guid? verificationId = null;
+        if (isOfflineElectronic && effectivePaymentAccountId.HasValue)
+        {
+            var verification = PaymentVerification.CreatePending(
+                _scope.TenantId,
+                sale.BranchId,
+                payment.Id,
+                sale.Id,
+                payment.PaymentMode,
+                payment.Amount,
+                effectivePaymentAccountId.Value,
+                _scope.UserId,
+                payment.CreatedAt,
+                normalizedRef,
+                normalizedMasked,
+                deviceId,
+                operationId);
+            await _db.Set<PaymentVerification>().AddAsync(verification, ct);
+            verificationId = verification.Id;
+        }
 
         sale.ApplyPayment(request.Amount);
 
@@ -140,11 +180,16 @@ public class RecordPaymentHandler : IRequestHandler<RecordPaymentCommand, Record
             "sale.payment_recorded",
             "Sale",
             sale.Id.ToString(),
-            new { request.Amount, request.PaymentMode },
+            new { request.Amount, request.PaymentMode, isPendingVerification = isOfflineElectronic, verificationId },
             ct);
 
         await _db.SaveChangesAsync(ct);
 
-        return new RecordPaymentResult(payment.Id, sale.AmountPaid, Math.Max(0m, sale.GrandTotal - sale.AmountPaid - sale.ExchangeCreditApplied));
+        return new RecordPaymentResult(
+            payment.Id,
+            sale.AmountPaid,
+            Math.Max(0m, sale.GrandTotal - sale.AmountPaid - sale.ExchangeCreditApplied),
+            isOfflineElectronic ? PaymentVerificationStatus.PendingVerification : "NotRequired",
+            verificationId);
     }
 }

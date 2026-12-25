@@ -603,6 +603,24 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         var liabilityDtos = DeserializeTable<BackupLiabilityDto>(request.Backup.Liabilities);
         var liabilityPaymentDtos = DeserializeTable<BackupLiabilityPaymentDto>(request.Backup.LiabilityPayments);
         var sequenceDtos = DeserializeTable<BackupInvoiceSequenceDto>(request.Backup.InvoiceSequences);
+        if (!TryDeserializeTable<BackupInvoiceNumberRangeDto>(
+            request.Backup.InvoiceNumberRanges,
+            out var invoiceRangeDtos,
+            out var invoiceRangeParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Invoice number range rows"))
+        {
+            return new ImportResultDto(false, new(), invoiceRangeParseError);
+        }
+        if (!TryDeserializeTable<BackupPaymentVerificationDto>(
+            request.Backup.PaymentVerifications,
+            out var paymentVerificationDtos,
+            out var paymentVerificationParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Payment verification rows"))
+        {
+            return new ImportResultDto(false, new(), paymentVerificationParseError);
+        }
 
         bool HasForeignTenant<T>(IEnumerable<T> rows, Func<T, Guid> selector) => rows.Any(x => selector(x) != tenantId);
 
@@ -667,7 +685,9 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             || HasForeignTenant(encryptionKeyDtos, x => x.TenantId)
             || HasForeignTenant(diagDtos, x => x.TenantId)
             || HasForeignTenant(idempotencyKeyDtos, x => x.TenantId)
-            || HasForeignTenant(sequenceDtos, x => x.TenantId))
+            || HasForeignTenant(sequenceDtos, x => x.TenantId)
+            || HasForeignTenant(invoiceRangeDtos, x => x.TenantId)
+            || HasForeignTenant(paymentVerificationDtos, x => x.TenantId))
         {
             return new ImportResultDto(false, new(), "cross_tenant_restore_not_allowed: Backup contains rows belonging to a different tenant.");
         }
@@ -1752,6 +1772,67 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             || costHistoryEntities.GroupBy(h => h.Id).Any(g => g.Count() > 1))
         {
             return new ImportResultDto(false, new(), "invalid_backup_reference: Inventory cost history contains duplicate or cross-tenant records.");
+        }
+
+        var invoiceRangeEntities = new List<InvoiceNumberRange>(invoiceRangeDtos.Count);
+        foreach (var r in invoiceRangeDtos)
+        {
+            try
+            {
+                invoiceRangeEntities.Add(InvoiceNumberRange.Rehydrate(
+                    r.Id, r.TenantId, r.BranchId, r.DeviceId, r.SeriesKey, r.BranchCode,
+                    r.FinancialYearLabel, r.RangeStart, r.RangeEnd, r.NextSeq, r.Status,
+                    r.AllocatedByUserId, r.AllocatedAt, r.UpdatedAt));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
+        if (invoiceRangeEntities.Any(r => !importedBranchIds.Contains(r.BranchId) || !importedUserIds.Contains(r.AllocatedByUserId))
+            || invoiceRangeEntities.GroupBy(r => r.Id).Any(g => g.Count() > 1)
+            || invoiceRangeEntities.GroupBy(r => (r.BranchId, r.SeriesKey, r.RangeStart)).Any(g => g.Count() > 1))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Invoice number ranges contain duplicate or invalid branch/user references.");
+        }
+
+        var paymentVerificationEntities = new List<PaymentVerification>(paymentVerificationDtos.Count);
+        foreach (var pv in paymentVerificationDtos)
+        {
+            try
+            {
+                paymentVerificationEntities.Add(PaymentVerification.Rehydrate(
+                    pv.Id, pv.TenantId, pv.BranchId, pv.CustomerPaymentId, pv.SaleId, pv.PaymentMode,
+                    pv.Amount, pv.ClearingAccountId, pv.SettlementAccountId, pv.PaymentReference,
+                    pv.MaskedPayerDetails, pv.Status, pv.DeviceId, pv.OperationId, pv.RecordedByUserId,
+                    pv.RecordedAt, pv.VerificationEvidence, pv.VerifiedAmount, pv.MismatchReason,
+                    pv.VerifiedByUserId, pv.VerifiedAt, pv.SettlementTransferId, pv.ExceptionApprovalRequestId));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
+        var importedSaleIdsForPv = saleDtos.Select(s => s.Id).ToHashSet();
+        var importedCustPaymentIdsForPv = custPaymentDtos.Select(cp => cp.Id).ToHashSet();
+        var importedTransferIdsForPv = internalTransferDtos.Select(it => it.Id).ToHashSet();
+        var importedApprovalIdsForPv = approvalDtos.Select(a => a.Id).ToHashSet();
+        if (paymentVerificationEntities.Any(v =>
+                !importedBranchIds.Contains(v.BranchId)
+                || !importedSaleIdsForPv.Contains(v.SaleId)
+                || !importedCustPaymentIdsForPv.Contains(v.CustomerPaymentId)
+                || !financialAccountIds.Contains(v.ClearingAccountId)
+                || (v.SettlementAccountId.HasValue && !financialAccountIds.Contains(v.SettlementAccountId.Value))
+                || (v.SettlementTransferId.HasValue && !importedTransferIdsForPv.Contains(v.SettlementTransferId.Value))
+                || (v.ExceptionApprovalRequestId.HasValue && !importedApprovalIdsForPv.Contains(v.ExceptionApprovalRequestId.Value))
+                || !importedUserIds.Contains(v.RecordedByUserId)
+                || (v.VerifiedByUserId.HasValue && !importedUserIds.Contains(v.VerifiedByUserId.Value)))
+            || paymentVerificationEntities.GroupBy(v => v.Id).Any(g => g.Count() > 1)
+            || paymentVerificationEntities.GroupBy(v => v.CustomerPaymentId).Any(g => g.Count() > 1))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Payment verifications contain duplicate or invalid references.");
         }
 
         if (request.Backup.FinancialAccounts is not null)
@@ -3351,6 +3432,18 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             )).ToList();
             await _db.Set<InvoiceSequence>().AddRangeAsync(sequenceEntities, ct);
             counts["invoice_sequences"] = sequenceEntities.Count;
+        }
+
+        if (invoiceRangeEntities.Count > 0)
+        {
+            await _db.Set<InvoiceNumberRange>().AddRangeAsync(invoiceRangeEntities, ct);
+            counts["invoice_number_ranges"] = invoiceRangeEntities.Count;
+        }
+
+        if (paymentVerificationEntities.Count > 0)
+        {
+            await _db.Set<PaymentVerification>().AddRangeAsync(paymentVerificationEntities, ct);
+            counts["payment_verifications"] = paymentVerificationEntities.Count;
         }
 
         // DocumentAttachments (depends on Branches, Users, and self-referencing replacement links)

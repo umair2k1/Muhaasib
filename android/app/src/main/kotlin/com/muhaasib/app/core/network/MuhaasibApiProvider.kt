@@ -22,6 +22,7 @@ import com.muhaasib.app.api.generated.apis.LocationTypesApi
 import com.muhaasib.app.api.generated.apis.ManifestApi
 import com.muhaasib.app.api.generated.apis.OfflineSyncApi
 import com.muhaasib.app.api.generated.apis.OpeningBalancesApi
+import com.muhaasib.app.api.generated.apis.PaymentVerificationsApi
 import com.muhaasib.app.api.generated.apis.PosApi
 import com.muhaasib.app.api.generated.apis.ProductsApi
 import com.muhaasib.app.api.generated.apis.PurchasesApi
@@ -40,8 +41,20 @@ import com.muhaasib.app.api.generated.models.CheckoutCommand
 import com.muhaasib.app.api.generated.models.CheckoutResult
 import com.muhaasib.app.api.generated.models.CreateCustomerCommand
 import com.muhaasib.app.api.generated.models.CreatedIdResponse
+import com.muhaasib.app.api.generated.models.CreateExpenseCommand
+import com.muhaasib.app.api.generated.models.ExchangeSaleBody
+import com.muhaasib.app.api.generated.models.ExchangeSaleResult
+import com.muhaasib.app.api.generated.models.ReceiveTransferRequest
+import com.muhaasib.app.api.generated.models.ReceiveTransferResultDto
 import com.muhaasib.app.api.generated.models.RecordPaymentBody
 import com.muhaasib.app.api.generated.models.RecordPaymentResult
+import com.muhaasib.app.api.generated.models.RecordSupplierTransactionBody
+import com.muhaasib.app.api.generated.models.RecordWasooliCollectionBody
+import com.muhaasib.app.api.generated.models.RefundSaleBody
+import com.muhaasib.app.api.generated.models.StockInCommand
+import com.muhaasib.app.api.generated.models.StockInResult
+import com.muhaasib.app.api.generated.models.TransferDispatchResponse
+import com.muhaasib.app.api.generated.models.WasooliCollectionDto
 import com.muhaasib.app.core.security.SessionVault
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -199,6 +212,98 @@ interface OfflineSyncWriteApi {
         @Header("X-Offline-Sync") offlineSync: String = "true",
         @Header("X-Sync-Mode") syncMode: String = "offline",
     ): Response<RecordPaymentResult>
+
+    @POST("api/purchases")
+    suspend fun syncPurchaseCreate(
+        @Body command: StockInCommand,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Header("X-Operation-Id") operationId: String,
+        @Header("X-Branch-Id") branchId: String,
+        @Header("X-Retry-Count") retryCount: Int,
+        @Header("X-Offline-Sync") offlineSync: String = "true",
+        @Header("X-Sync-Mode") syncMode: String = "offline",
+    ): Response<StockInResult>
+
+    @POST("api/expenses")
+    suspend fun syncExpenseCreate(
+        @Body command: CreateExpenseCommand,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Header("X-Operation-Id") operationId: String,
+        @Header("X-Branch-Id") branchId: String,
+        @Header("X-Retry-Count") retryCount: Int,
+        @Header("X-Offline-Sync") offlineSync: String = "true",
+        @Header("X-Sync-Mode") syncMode: String = "offline",
+    ): Response<CreatedIdResponse>
+
+    @POST("api/wasooli/collections")
+    suspend fun syncWasooliCollection(
+        @Body body: RecordWasooliCollectionBody,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Header("X-Operation-Id") operationId: String,
+        @Header("X-Branch-Id") branchId: String,
+        @Header("X-Retry-Count") retryCount: Int,
+        @Header("X-Offline-Sync") offlineSync: String = "true",
+        @Header("X-Sync-Mode") syncMode: String = "offline",
+    ): Response<WasooliCollectionDto>
+
+    @POST("api/sales/{id}/refund")
+    suspend fun syncSaleReturn(
+        @Path("id") id: String,
+        @Body body: RefundSaleBody,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Header("X-Operation-Id") operationId: String,
+        @Header("X-Branch-Id") branchId: String,
+        @Header("X-Retry-Count") retryCount: Int,
+        @Header("X-Offline-Sync") offlineSync: String = "true",
+        @Header("X-Sync-Mode") syncMode: String = "offline",
+    ): Response<ResponseBody>
+
+    @POST("api/sales/{id}/exchange")
+    suspend fun syncSaleExchange(
+        @Path("id") id: String,
+        @Body body: ExchangeSaleBody,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Header("X-Operation-Id") operationId: String,
+        @Header("X-Branch-Id") branchId: String,
+        @Header("X-Retry-Count") retryCount: Int,
+        @Header("X-Offline-Sync") offlineSync: String = "true",
+        @Header("X-Sync-Mode") syncMode: String = "offline",
+    ): Response<ExchangeSaleResult>
+
+    @POST("api/suppliers/{id}/transactions")
+    suspend fun syncSupplierPayment(
+        @Path("id") id: String,
+        @Body body: RecordSupplierTransactionBody,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Header("X-Operation-Id") operationId: String,
+        @Header("X-Branch-Id") branchId: String,
+        @Header("X-Retry-Count") retryCount: Int,
+        @Header("X-Offline-Sync") offlineSync: String = "true",
+        @Header("X-Sync-Mode") syncMode: String = "offline",
+    ): Response<CreatedIdResponse>
+
+    @POST("api/inventory/transfers/{id}/dispatch")
+    suspend fun syncTransferDispatch(
+        @Path("id") id: String,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Header("X-Operation-Id") operationId: String,
+        @Header("X-Branch-Id") branchId: String,
+        @Header("X-Retry-Count") retryCount: Int,
+        @Header("X-Offline-Sync") offlineSync: String = "true",
+        @Header("X-Sync-Mode") syncMode: String = "offline",
+    ): Response<TransferDispatchResponse>
+
+    @POST("api/inventory/transfers/{id}/receive")
+    suspend fun syncTransferReceipt(
+        @Path("id") id: String,
+        @Body body: ReceiveTransferRequest,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Header("X-Operation-Id") operationId: String,
+        @Header("X-Branch-Id") branchId: String,
+        @Header("X-Retry-Count") retryCount: Int,
+        @Header("X-Offline-Sync") offlineSync: String = "true",
+        @Header("X-Sync-Mode") syncMode: String = "offline",
+    ): Response<ReceiveTransferResultDto>
 }
 
 /**
@@ -300,6 +405,8 @@ class MuhaasibApiProvider @Inject constructor(
     fun inventoryApi(): InventoryApi = retrofit().create(InventoryApi::class.java)
     fun posApi(expectedGeneration: Long? = null, branchId: String? = null): PosApi =
         retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(PosApi::class.java)
+    fun paymentVerificationsApi(expectedGeneration: Long? = null, branchId: String? = null): PaymentVerificationsApi =
+        retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(PaymentVerificationsApi::class.java)
     fun salesApi(expectedGeneration: Long? = null, branchId: String? = null): SalesApi =
         retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(SalesApi::class.java)
     fun savingsApi(expectedGeneration: Long? = null, branchId: String? = null): SavingsApi =

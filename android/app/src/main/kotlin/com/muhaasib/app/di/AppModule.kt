@@ -12,6 +12,7 @@ import com.muhaasib.app.data.local.BarcodeCacheDao
 import com.muhaasib.app.data.local.BranchDao
 import com.muhaasib.app.data.local.CustomerDao
 import com.muhaasib.app.data.local.InventoryDao
+import com.muhaasib.app.data.local.InvoiceRangeDao
 import com.muhaasib.app.data.local.MuhaasibDatabase
 import com.muhaasib.app.data.local.OutboxDao
 import com.muhaasib.app.data.local.ProductDao
@@ -104,4 +105,7 @@ object AppProvidesModule {
 
     @Provides
     fun provideBarcodeCacheDao(db: MuhaasibDatabase): BarcodeCacheDao = db.barcodeCacheDao()
+
+    @Provides
+    fun provideInvoiceRangeDao(db: MuhaasibDatabase): InvoiceRangeDao = db.invoiceRangeDao()
 }

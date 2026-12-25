@@ -1753,4 +1753,40 @@
     <string name="liab_retry_pending">Retry Safely</string>
     <string name="liab_dismiss_pending">Dismiss</string>
     <string name="liab_account_stale_warning">Selected payment account is no longer valid for the active shop.</string>
+
+    <!-- Offline billing, printing, ranges & payment verification (#18) -->
+    <string name="pos_payment_ref_label">UTR / RRN / Approval Code (optional)</string>
+    <string name="pos_masked_payer_label">Masked payer / card last 4 (optional)</string>
+    <string name="pos_print_receipt_button">Print Receipt</string>
+    <string name="pos_whatsapp_offline_hint">WhatsApp sharing requires internet — bill is retained for sharing once online.</string>
+    <string name="settings_printer_section">Receipt Printer (Offline Local)</string>
+    <string name="settings_printer_mode_pdf">System PDF</string>
+    <string name="settings_printer_mode_wifi">Wi-Fi LAN</string>
+    <string name="settings_printer_mode_bt">Bluetooth</string>
+    <string name="settings_printer_host_label">Printer IP / Host</string>
+    <string name="settings_printer_port_label">Port (default 9100)</string>
+    <string name="settings_printer_paper_58">58mm</string>
+    <string name="settings_printer_paper_80">80mm</string>
+    <string name="settings_printer_pick_bt">Select Paired Printer</string>
+    <string name="settings_printer_save">Save Printer</string>
+    <string name="settings_printer_test">Test Print</string>
+    <string name="settings_printer_bt_none">No paired Bluetooth printers found. Pair in Android Bluetooth settings first.</string>
+    <string name="settings_printer_bt_selected">Bluetooth: %1$s</string>
+    <string name="sync_ranges_card_title">Offline Invoice Ranges</string>
+    <string name="sync_ranges_remaining">%1$d pre-allocated numbers remaining for this shop/device.</string>
+    <string name="sync_ranges_reserve_button">Reserve Range</string>
+    <string name="sync_verifications_title">Electronic Payment Verification (%1$d pending)</string>
+    <string name="sync_verifications_empty">No pending UPI/card verifications.</string>
+    <string name="sync_verifications_refresh">Refresh</string>
+    <string name="sync_verify_button">Verify</string>
+    <string name="sync_flag_mismatch_button">Flag Mismatch</string>
+    <string name="sync_verify_dialog_title">Verify Payment</string>
+    <string name="sync_flag_dialog_title">Flag Mismatch / Reversal</string>
+    <string name="sync_evidence_label">Evidence (merchant app / batch / bank ref)</string>
+    <string name="sync_settlement_account_label">Settlement Account</string>
+    <string name="sync_mismatch_reason_label">Mismatch / reversal reason</string>
+    <string name="sync_actual_settled_label">Actual settled amount (optional)</string>
+    <string name="sync_status_mismatch">Mismatch</string>
+    <string name="sync_status_reversed">Reversed</string>
+    <string name="sync_print_copy_button">Print Copy</string>
 </resources>

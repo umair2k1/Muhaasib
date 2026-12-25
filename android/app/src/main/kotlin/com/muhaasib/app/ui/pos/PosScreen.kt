@@ -77,7 +77,10 @@ fun PosScreen(
     onDiscountChanged: (String) -> Unit,
     onPaymentModeSelected: (String) -> Unit,
     onAmountPaidChanged: (String) -> Unit,
+    onPaymentReferenceChanged: (String) -> Unit = {},
+    onMaskedPayerDetailsChanged: (String) -> Unit = {},
     onDueDateChanged: (String) -> Unit = {},
+    onPrintOfflineReceipt: (com.muhaasib.app.core.printing.PrintableReceipt) -> Unit = {},
     onSubmitCheckout: () -> Unit,
     onDismissReceipt: () -> Unit,
     onDismissError: () -> Unit,
@@ -411,6 +414,27 @@ fun PosScreen(
                         }
                     }
 
+                    if (com.muhaasib.app.data.offline.OutboxRepository.isElectronicPaymentMode(state.paymentMode)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedTextField(
+                                value = state.paymentReferenceText,
+                                onValueChange = onPaymentReferenceChanged,
+                                enabled = !state.isSubmittingCheckout,
+                                label = { Text(stringResource(R.string.pos_payment_ref_label)) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedTextField(
+                                value = state.maskedPayerDetailsText,
+                                onValueChange = onMaskedPayerDetailsChanged,
+                                enabled = !state.isSubmittingCheckout,
+                                label = { Text(stringResource(R.string.pos_masked_payer_label)) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+
                     val paidPreview = if (state.paymentMode == "Credit") {
                         java.math.BigDecimal.ZERO
                     } else {
@@ -661,11 +685,24 @@ fun PosScreen(
                             color = MaterialTheme.colorScheme.tertiary,
                         )
                     }
+                    Text(
+                        text = stringResource(R.string.pos_whatsapp_offline_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             },
             confirmButton = {
-                Button(onClick = onDismissOfflineReceipt) {
-                    Text(stringResource(R.string.action_close))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val printable = offlineReceipt.printableReceipt
+                    if (printable != null) {
+                        OutlinedButton(onClick = { onPrintOfflineReceipt(printable) }) {
+                            Text(stringResource(R.string.pos_print_receipt_button))
+                        }
+                    }
+                    Button(onClick = onDismissOfflineReceipt) {
+                        Text(stringResource(R.string.action_close))
+                    }
                 }
             },
         )

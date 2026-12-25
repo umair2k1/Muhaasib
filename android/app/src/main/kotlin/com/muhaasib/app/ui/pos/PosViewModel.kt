@@ -9,6 +9,9 @@ import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.core.network.ClockProvider
 import com.muhaasib.app.core.network.NetworkMonitor
+import com.muhaasib.app.core.printing.PrintableReceipt
+import com.muhaasib.app.core.printing.PrintableReceiptLine
+import com.muhaasib.app.core.printing.PrintableReceiptPayment
 import com.muhaasib.app.core.uom.EffectiveUom
 import com.muhaasib.app.core.uom.ParsedQuantityResult
 import com.muhaasib.app.core.uom.QuantityUtils
@@ -86,6 +89,7 @@ data class OfflineQueuedReceiptInfo(
     val balance: BigDecimal,
     val paymentVerificationStatus: String,
     val warningMessage: String? = null,
+    val printableReceipt: PrintableReceipt? = null,
 )
 
 data class QueueLimitPromptState(
@@ -111,6 +115,8 @@ data class PosUiState(
     val invoiceDiscountText: String = "0",
     val paymentMode: String = "Cash",
     val amountPaidText: String = "",
+    val paymentReferenceText: String = "",
+    val maskedPayerDetailsText: String = "",
     val dueDateText: String = "",
     val receipt: CheckoutResult? = null,
     val offlineReceiptInfo: OfflineQueuedReceiptInfo? = null,
@@ -170,6 +176,8 @@ class PosViewModel @Inject constructor(
         val invoiceDiscountText: String = "0",
         val paymentMode: String = "Cash",
         val amountPaidText: String = "",
+        val paymentReferenceText: String = "",
+        val maskedPayerDetailsText: String = "",
         val dueDateText: String = "",
         val receipt: CheckoutResult? = null,
         val offlineReceiptInfo: OfflineQueuedReceiptInfo? = null,
@@ -241,6 +249,8 @@ class PosViewModel @Inject constructor(
             invoiceDiscountText = local.invoiceDiscountText,
             paymentMode = local.paymentMode,
             amountPaidText = local.amountPaidText,
+            paymentReferenceText = local.paymentReferenceText,
+            maskedPayerDetailsText = local.maskedPayerDetailsText,
             dueDateText = local.dueDateText,
             receipt = local.receipt,
             offlineReceiptInfo = local.offlineReceiptInfo,
@@ -614,6 +624,18 @@ class PosViewModel @Inject constructor(
         mutableState.update { it.copy(amountPaidText = value, error = null) }
     }
 
+    fun onPaymentReferenceChanged(value: String) {
+        val current = mutableState.value
+        if (current.isSubmittingCheckout || current.paymentReferenceText == value) return
+        mutableState.update { it.copy(paymentReferenceText = value, error = null) }
+    }
+
+    fun onMaskedPayerDetailsChanged(value: String) {
+        val current = mutableState.value
+        if (current.isSubmittingCheckout || current.maskedPayerDetailsText == value) return
+        mutableState.update { it.copy(maskedPayerDetailsText = value, error = null) }
+    }
+
     fun onDueDateChanged(value: String) {
         val current = mutableState.value
         if (current.isSubmittingCheckout || current.dueDateText == value) return
@@ -784,12 +806,17 @@ class PosViewModel @Inject constructor(
                     unitOfMeasure = it.uom.baseUnit,
                     enteredQty = it.enteredQty,
                     enteredUnit = it.selectedUnit,
+                    unitPrice = it.unitPrice,
                 )
             }
+            val paymentRef = draft.paymentReferenceText.trim().takeIf { it.isNotEmpty() }
+            val maskedDetails = draft.maskedPayerDetailsText.trim().takeIf { it.isNotEmpty() }
             val offlinePayments = payments.map {
                 OfflinePaymentLinePayload(
                     paymentMode = it.paymentMode,
                     amount = it.amount,
+                    paymentReference = if (OutboxRepository.isElectronicPaymentMode(it.paymentMode)) paymentRef else null,
+                    maskedPayerDetails = if (OutboxRepository.isElectronicPaymentMode(it.paymentMode)) maskedDetails else null,
                 )
             }
             val balance = (netEstimate - paidAmount).max(BigDecimal.ZERO)
@@ -798,6 +825,27 @@ class PosViewModel @Inject constructor(
             } else {
                 PaymentVerificationStatuses.NOT_REQUIRED
             }
+            val receiptLines = draft.cart.map {
+                PrintableReceiptLine(
+                    name = it.displayName,
+                    qty = it.qty,
+                    unitPrice = it.unitPrice,
+                    lineTotal = it.lineTotal,
+                    unitLabel = it.uom.baseUnit,
+                )
+            }
+            val receiptPayments = offlinePayments.map {
+                PrintableReceiptPayment(
+                    paymentMode = it.paymentMode,
+                    amount = it.amount,
+                    paymentReference = it.paymentReference,
+                    pendingVerification = OutboxRepository.isElectronicPaymentMode(it.paymentMode),
+                )
+            }
+            val receiptDateText = java.time.Instant.ofEpochMilli(clock.nowEpochMs())
+                .atZone(java.time.ZoneId.of("Asia/Kolkata"))
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+            val customerLabel = draft.selectedCustomer?.name ?: walkInCustomerName ?: "Walk-in Customer"
             viewModelScope.launch {
                 when (
                     val res = outboxRepository.enqueueSaleCheckout(
@@ -814,6 +862,23 @@ class PosViewModel @Inject constructor(
                     )
                 ) {
                     is OfflineEnqueueOutcome.Enqueued -> {
+                        val printable = PrintableReceipt(
+                            shopName = branch.name,
+                            branchName = branch.name,
+                            shopAddress = branch.address,
+                            shopPhone = branch.phone,
+                            invoiceNumber = res.localReference,
+                            dateTimeText = receiptDateText,
+                            customerName = customerLabel,
+                            lines = receiptLines,
+                            invoiceDiscount = discount,
+                            grandTotal = netEstimate,
+                            amountPaid = paidAmount,
+                            balanceDue = balance,
+                            payments = receiptPayments,
+                            isOfflinePendingSync = true,
+                            isProvisionalNumber = res.localReference.startsWith("PROV-"),
+                        )
                         cartSessionEpoch += 1L
                         offlineSyncScheduler.scheduleImmediateSync()
                         mutableState.update {
@@ -822,6 +887,8 @@ class PosViewModel @Inject constructor(
                                 cart = emptyList(),
                                 invoiceDiscountText = "0",
                                 amountPaidText = "",
+                                paymentReferenceText = "",
+                                maskedPayerDetailsText = "",
                                 dueDateText = "",
                                 offlineReceiptInfo = OfflineQueuedReceiptInfo(
                                     operationId = res.operationId,
@@ -831,6 +898,7 @@ class PosViewModel @Inject constructor(
                                     balance = balance,
                                     paymentVerificationStatus = verificationStatus,
                                     warningMessage = res.warningMessage,
+                                    printableReceipt = printable,
                                 ),
                                 error = null,
                             )

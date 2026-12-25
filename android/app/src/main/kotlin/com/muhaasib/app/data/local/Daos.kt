@@ -373,3 +373,35 @@ interface BarcodeCacheDao {
     }
 }
 
+@Dao
+interface InvoiceRangeDao {
+    @Query(
+        """
+        SELECT * FROM cached_invoice_ranges
+        WHERE branchId = :branchId
+          AND deviceId = :deviceId
+          AND seriesKey = :seriesKey
+          AND status = 'Active'
+          AND nextSeq <= rangeEnd
+        ORDER BY rangeStart ASC
+        LIMIT 1
+        """,
+    )
+    suspend fun getNextActiveRange(branchId: String, deviceId: String, seriesKey: String): CachedInvoiceRangeEntity?
+
+    @Query("SELECT * FROM cached_invoice_ranges ORDER BY allocatedAtEpochMs DESC, rangeStart ASC")
+    fun observeAll(): Flow<List<CachedInvoiceRangeEntity>>
+
+    @Query("SELECT * FROM cached_invoice_ranges WHERE branchId = :branchId AND deviceId = :deviceId ORDER BY allocatedAtEpochMs DESC")
+    suspend fun getForBranchAndDevice(branchId: String, deviceId: String): List<CachedInvoiceRangeEntity>
+
+    @Query("SELECT * FROM cached_invoice_ranges WHERE id = :id")
+    suspend fun getById(id: String): CachedInvoiceRangeEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(range: CachedInvoiceRangeEntity)
+
+    @Query("DELETE FROM cached_invoice_ranges")
+    suspend fun clearAll()
+}
+

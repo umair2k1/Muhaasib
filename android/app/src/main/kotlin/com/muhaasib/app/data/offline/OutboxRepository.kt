@@ -1,6 +1,7 @@
 package com.muhaasib.app.data.offline
 
 import androidx.room.withTransaction
+import com.muhaasib.app.api.generated.models.AllocateInvoiceNumberRangeBody
 import com.muhaasib.app.api.generated.models.CreateApprovalBody
 import com.muhaasib.app.api.generated.models.OfflineQueueLimitRuleDto
 import com.muhaasib.app.core.network.ApiError
@@ -12,8 +13,10 @@ import com.muhaasib.app.core.network.MuhaasibJson
 import com.muhaasib.app.core.network.NetworkMonitor
 import com.muhaasib.app.core.network.safeApiCall
 import com.muhaasib.app.data.local.BranchDao
+import com.muhaasib.app.data.local.CachedInvoiceRangeEntity
 import com.muhaasib.app.data.local.CustomerCacheEntity
 import com.muhaasib.app.data.local.CustomerDao
+import com.muhaasib.app.data.local.InvoiceRangeDao
 import com.muhaasib.app.data.local.MuhaasibDatabase
 import com.muhaasib.app.data.local.OutboxDao
 import com.muhaasib.app.data.local.OutboxOperationEntity
@@ -52,6 +55,7 @@ class OutboxRepository @Inject constructor(
     private val customerDao: CustomerDao,
     private val saleDao: SaleDao,
     private val branchDao: BranchDao,
+    private val invoiceRangeDao: InvoiceRangeDao? = null,
     private val apiProvider: MuhaasibApiProvider,
     private val deviceIdentityProvider: DeviceIdentityProvider,
     private val networkMonitor: NetworkMonitor,
@@ -188,8 +192,9 @@ class OutboxRepository @Inject constructor(
         val localSaleId = "$LOCAL_SALE_PREFIX$operationId"
         val branchCode = branchDao.getActiveBranches().firstOrNull { it.id == branchId }?.code
             ?: branchId.take(4).uppercase()
-        val deviceId = deviceIdentityProvider.deviceId()
-        val localInvoiceNumber = generateOfflineInvoiceNumber(branchCode, deviceId, now)
+        val deviceId = activeDeviceId(session.deviceId)
+        val fyLabel = InvoiceNumberFormatter.financialYearLabel(now)
+        val seriesKey = InvoiceNumberFormatter.seriesKeyFor(fyLabel)
 
         val resolvedCustomerResolution = resolveLocalCustomerDependency(customerId)
         val totalPaid = payments.fold(BigDecimal.ZERO) { acc, p -> acc + p.amount }
@@ -205,22 +210,6 @@ class OutboxRepository @Inject constructor(
         }
 
         val primaryPaymentMode = payments.firstOrNull { it.amount > BigDecimal.ZERO }?.paymentMode ?: "Credit"
-        val payload = OfflineCheckoutPayload(
-            localSaleId = localSaleId,
-            localInvoiceNumber = localInvoiceNumber,
-            branchId = branchId,
-            lines = lines,
-            customerId = resolvedCustomerResolution.effectiveCustomerId,
-            walkInCustomerName = walkInCustomerName?.takeIf { it.isNotBlank() },
-            invoiceDiscount = invoiceDiscount,
-            invoiceType = "TaxInvoice",
-            payments = payments,
-            description = description?.takeIf { it.isNotBlank() },
-            estimatedGrandTotal = estimatedGrandTotal,
-            totalPaid = totalPaid,
-            dueDate = dueDate?.trim()?.takeIf { it.isNotEmpty() },
-        )
-
         val customerNameForDisplay = when {
             !walkInCustomerName.isNullOrBlank() -> walkInCustomerName.trim()
             !resolvedCustomerResolution.effectiveCustomerId.isNullOrBlank() ->
@@ -228,72 +217,123 @@ class OutboxRepository @Inject constructor(
             else -> "Walk-in"
         }
 
-        val outboxEntity = OutboxOperationEntity(
-            operationId = operationId,
-            operationType = OutboxOperationTypes.SALE_CHECKOUT,
-            status = OutboxStatuses.PENDING_SYNC,
-            branchId = branchId,
-            customerId = resolvedCustomerResolution.effectiveCustomerId,
-            userId = session.userId,
-            deviceId = deviceId,
-            title = "Sale $localInvoiceNumber",
-            summary = "$customerNameForDisplay • ${lines.sumOf { it.qty }} items",
-            amount = estimatedGrandTotal,
-            paymentMode = primaryPaymentMode,
-            paymentVerificationStatus = paymentVerificationStatus,
-            payloadJson = MuhaasibJson.instance.encodeToString(payload),
-            dependencyOperationId = resolvedCustomerResolution.dependencyOperationId,
-            createdAtEpochMs = now,
-            updatedAtEpochMs = now,
-            lastAttemptAtEpochMs = null,
-            nextAttemptAtEpochMs = null,
-            retryCount = 0,
-            lastErrorCode = null,
-            lastErrorMessage = if (saveWithOwnerReview) evaluation.reason else null,
-            conflictReasonCode = if (saveWithOwnerReview) CONFLICT_QUEUE_LIMIT_BREACH else null,
-            needsOwnerReview = saveWithOwnerReview,
-            approvalRequestId = null,
-            approvalRequestedAtEpochMs = null,
-            approvalStatus = if (saveWithOwnerReview) "Required" else null,
-            serverEntityId = null,
-            serverReference = localInvoiceNumber,
-            syncedAtEpochMs = null,
-            offlineSinceEpochMs = activeOps.minOfOrNull { it.offlineSinceEpochMs } ?: now,
-        )
+        val offlineSince = activeOps.minOfOrNull { it.offlineSinceEpochMs } ?: now
+        val (localInvoiceNumber, isProvisional) = db.withTransaction {
+            val activeRange = invoiceRangeDao?.getNextActiveRange(branchId, deviceId, seriesKey)
+            val allocatedNumber: String
+            val provisional: Boolean
+            if (activeRange != null) {
+                val seq = activeRange.nextSeq
+                allocatedNumber = InvoiceNumberFormatter.formatFyConsecutive(
+                    activeRange.branchCode,
+                    activeRange.financialYearLabel,
+                    seq,
+                )
+                val nextAfter = seq + 1
+                invoiceRangeDao.upsert(
+                    activeRange.copy(
+                        nextSeq = nextAfter,
+                        status = if (nextAfter > activeRange.rangeEnd) "Exhausted" else "Active",
+                    ),
+                )
+                provisional = false
+            } else {
+                allocatedNumber = generateProvisionalInvoiceNumber(branchCode, deviceId, now)
+                provisional = true
+            }
 
-        val saleCacheEntity = SaleCacheEntity(
-            id = localSaleId,
-            branchId = branchId,
-            invoiceNumber = localInvoiceNumber,
-            saleDateIso = Instant.ofEpochMilli(now).toString(),
-            customerName = customerNameForDisplay,
-            grandTotal = estimatedGrandTotal,
-            amountPaid = totalPaid,
-            balance = balance,
-            hasDue = balance > BigDecimal.ZERO,
-            status = "PendingSync",
-            invoiceType = "TaxInvoice",
-            paymentMode = primaryPaymentMode,
-            lastSyncedAtEpochMs = now,
-        )
-
-        val provisionalMovements = lines.map { line ->
-            ProvisionalInventoryMovementEntity(
-                operationId = operationId,
+            val payload = OfflineCheckoutPayload(
+                localSaleId = localSaleId,
+                localInvoiceNumber = allocatedNumber,
                 branchId = branchId,
-                productId = line.productId,
-                productName = line.productName,
-                qtyDelta = line.qty.negate(),
-                createdAtEpochMs = now,
+                lines = lines,
+                customerId = resolvedCustomerResolution.effectiveCustomerId,
+                walkInCustomerName = walkInCustomerName?.takeIf { it.isNotBlank() },
+                invoiceDiscount = invoiceDiscount,
+                invoiceType = "TaxInvoice",
+                payments = payments,
+                description = description?.takeIf { it.isNotBlank() },
+                estimatedGrandTotal = estimatedGrandTotal,
+                totalPaid = totalPaid,
+                dueDate = dueDate?.trim()?.takeIf { it.isNotEmpty() },
+                reservedInvoiceNumber = if (provisional) null else allocatedNumber,
+                isProvisionalNumber = provisional,
             )
-        }
 
-        db.withTransaction {
+            val outboxEntity = OutboxOperationEntity(
+                operationId = operationId,
+                operationType = OutboxOperationTypes.SALE_CHECKOUT,
+                status = OutboxStatuses.PENDING_SYNC,
+                branchId = branchId,
+                customerId = resolvedCustomerResolution.effectiveCustomerId,
+                userId = session.userId,
+                deviceId = deviceId,
+                title = "Sale $allocatedNumber",
+                summary = "$customerNameForDisplay • ${lines.fold(BigDecimal.ZERO) { acc, l -> acc + l.qty }.stripTrailingZeros().toPlainString()} items",
+                amount = estimatedGrandTotal,
+                paymentMode = primaryPaymentMode,
+                paymentVerificationStatus = paymentVerificationStatus,
+                payloadJson = MuhaasibJson.instance.encodeToString(payload),
+                dependencyOperationId = resolvedCustomerResolution.dependencyOperationId,
+                createdAtEpochMs = now,
+                updatedAtEpochMs = now,
+                lastAttemptAtEpochMs = null,
+                nextAttemptAtEpochMs = null,
+                retryCount = 0,
+                lastErrorCode = null,
+                lastErrorMessage = if (saveWithOwnerReview) evaluation.reason else null,
+                conflictReasonCode = if (saveWithOwnerReview) CONFLICT_QUEUE_LIMIT_BREACH else null,
+                needsOwnerReview = saveWithOwnerReview,
+                approvalRequestId = null,
+                approvalRequestedAtEpochMs = null,
+                approvalStatus = if (saveWithOwnerReview) "Required" else null,
+                serverEntityId = null,
+                serverReference = allocatedNumber,
+                syncedAtEpochMs = null,
+                offlineSinceEpochMs = offlineSince,
+            )
+
+            val saleCacheEntity = SaleCacheEntity(
+                id = localSaleId,
+                branchId = branchId,
+                invoiceNumber = allocatedNumber,
+                saleDateIso = Instant.ofEpochMilli(now).toString(),
+                customerName = customerNameForDisplay,
+                grandTotal = estimatedGrandTotal,
+                amountPaid = totalPaid,
+                balance = balance,
+                hasDue = balance > BigDecimal.ZERO,
+                status = "PendingSync",
+                invoiceType = "TaxInvoice",
+                paymentMode = primaryPaymentMode,
+                lastSyncedAtEpochMs = now,
+            )
+
+            val provisionalMovements = lines.map { line ->
+                ProvisionalInventoryMovementEntity(
+                    operationId = operationId,
+                    branchId = branchId,
+                    productId = line.productId,
+                    productName = line.productName,
+                    qtyDelta = line.qty.negate(),
+                    createdAtEpochMs = now,
+                )
+            }
+
             outboxDao.upsert(outboxEntity)
             saleDao.upsert(saleCacheEntity)
             if (provisionalMovements.isNotEmpty()) {
                 provisionalInventoryDao.insertAll(provisionalMovements)
             }
+            allocatedNumber to provisional
+        }
+
+        val combinedWarning = when {
+            isProvisional && evaluation.warningMessage != null ->
+                "${evaluation.warningMessage} Invoice range not yet pre-allocated; provisional number used."
+            isProvisional ->
+                "Offline invoice number range not yet pre-allocated. Connect once to reserve permanent Rule 46(b) numbers."
+            else -> evaluation.warningMessage
         }
 
         OfflineEnqueueOutcome.Enqueued(
@@ -301,7 +341,7 @@ class OutboxRepository @Inject constructor(
             localEntityId = localSaleId,
             localReference = localInvoiceNumber,
             triggeredImmediateSync = networkMonitor.isOnline.value,
-            warningMessage = evaluation.warningMessage,
+            warningMessage = combinedWarning,
         )
     }
 
@@ -396,6 +436,7 @@ class OutboxRepository @Inject constructor(
         amount: BigDecimal,
         paymentMode: String,
         paymentReferenceDetail: String? = null,
+        maskedPayerDetails: String? = null,
         saveWithOwnerReview: Boolean = false,
     ): OfflineEnqueueOutcome = withContext(ioDispatcher) {
         if (amount <= BigDecimal.ZERO) {
@@ -445,6 +486,7 @@ class OutboxRepository @Inject constructor(
             paymentMode = paymentMode,
             localPaymentReference = localRef,
             paymentReferenceDetail = paymentReferenceDetail?.trim()?.takeIf { it.isNotEmpty() },
+            maskedPayerDetails = maskedPayerDetails?.trim()?.takeIf { it.isNotEmpty() },
         )
 
         val outboxEntity = OutboxOperationEntity(
@@ -747,12 +789,344 @@ class OutboxRepository @Inject constructor(
         }
     }
 
-    private fun generateOfflineInvoiceNumber(branchCode: String, deviceId: String, nowEpochMs: Long): String {
+    fun observeInvoiceRanges(): Flow<List<CachedInvoiceRangeEntity>> =
+        invoiceRangeDao?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList())
+
+    suspend fun refreshInvoiceRangeIfLow(
+        branchId: String?,
+        forceNew: Boolean = false,
+        expectedGeneration: Long? = null,
+    ): AppResult<CachedInvoiceRangeEntity> = withContext(ioDispatcher) {
+        val dao = invoiceRangeDao
+            ?: return@withContext AppResult.Failure(
+                ApiError(code = "invoice_range_dao_unavailable", message = "Local invoice range storage is unavailable."),
+            )
+        val cleanBranch = branchId?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return@withContext AppResult.Failure(
+                ApiError(code = "branch_context_required", message = "Select an active shop before reserving an invoice range."),
+            )
+        val deviceId = activeDeviceId(apiProvider.sessionVault.getSession()?.deviceId)
+        val now = clock.nowEpochMs()
+        val fyLabel = InvoiceNumberFormatter.financialYearLabel(now)
+        val seriesKey = InvoiceNumberFormatter.seriesKeyFor(fyLabel)
+        val existingRanges = dao.getForBranchAndDevice(cleanBranch, deviceId)
+        val remaining = existingRanges
+            .filter { it.seriesKey == seriesKey && it.status == "Active" && it.nextSeq <= it.rangeEnd }
+            .sumOf { (it.rangeEnd - it.nextSeq + 1).coerceAtLeast(0) }
+        if (!forceNew && remaining >= MIN_RANGE_HEADROOM) {
+            val active = existingRanges.first { it.seriesKey == seriesKey && it.status == "Active" && it.nextSeq <= it.rangeEnd }
+            return@withContext AppResult.Success(active)
+        }
+        val res = safeApiCall {
+            apiProvider.offlineSyncApi(expectedGeneration).offlineSyncAllocateInvoiceRange(
+                allocateInvoiceNumberRangeBody = AllocateInvoiceNumberRangeBody(
+                    branchId = cleanBranch,
+                    financialYearLabel = fyLabel,
+                    forceNewBlock = forceNew,
+                ),
+                idempotencyKey = if (forceNew) UUID.randomUUID().toString() else "range-$cleanBranch-$deviceId-$seriesKey",
+            )
+        }
+        when (res) {
+            is AppResult.Failure -> res
+            is AppResult.Success -> {
+                val dto = res.value
+                val id = dto.id ?: UUID.randomUUID().toString()
+                val existingLocal = dao.getById(id)
+                val serverNext = dto.nextSeq ?: dto.rangeStart ?: 1
+                // Never move local consumed cursor backwards when refreshing an active range.
+                val mergedNext = maxOf(existingLocal?.nextSeq ?: serverNext, serverNext)
+                val end = dto.rangeEnd ?: mergedNext
+                val entity = CachedInvoiceRangeEntity(
+                    id = id,
+                    branchId = dto.branchId ?: cleanBranch,
+                    deviceId = dto.deviceId ?: deviceId,
+                    seriesKey = dto.seriesKey ?: seriesKey,
+                    branchCode = dto.branchCode.orEmpty(),
+                    financialYearLabel = dto.financialYearLabel ?: fyLabel,
+                    rangeStart = dto.rangeStart ?: 1,
+                    rangeEnd = end,
+                    nextSeq = mergedNext,
+                    status = if (mergedNext > end) "Exhausted" else (dto.status ?: "Active"),
+                    allocatedAtEpochMs = dto.allocatedAt?.toInstant()?.toEpochMilli() ?: now,
+                    syncedAtEpochMs = now,
+                )
+                dao.upsert(entity)
+                AppResult.Success(entity)
+            }
+        }
+    }
+
+    suspend fun getRemainingRangeCount(branchId: String): Int = withContext(ioDispatcher) {
+        val dao = invoiceRangeDao ?: return@withContext 0
+        val deviceId = activeDeviceId(apiProvider.sessionVault.getSession()?.deviceId)
+        val seriesKey = InvoiceNumberFormatter.seriesKeyFor(InvoiceNumberFormatter.financialYearLabel(clock.nowEpochMs()))
+        val ranges = dao.getForBranchAndDevice(branchId, deviceId)
+        ranges.filter { it.seriesKey == seriesKey && it.status == "Active" && it.nextSeq <= it.rangeEnd }
+            .sumOf { (it.rangeEnd - it.nextSeq + 1).coerceAtLeast(0) }
+    }
+
+    suspend fun enqueuePurchaseCreate(
+        payload: OfflinePurchaseCreatePayload,
+        title: String,
+        summary: String,
+        saveWithOwnerReview: Boolean = false,
+    ): OfflineEnqueueOutcome {
+        val totalValue = payload.purchaseRate.multiply(payload.qty.max(BigDecimal.ZERO))
+        val electronic = (payload.amountPaid ?: BigDecimal.ZERO) > BigDecimal.ZERO &&
+            !payload.paymentMode.isNullOrBlank() &&
+            isElectronicPaymentMode(payload.paymentMode)
+        return enqueueGenericOperation(
+            operationType = OutboxOperationTypes.PURCHASE_CREATE,
+            branchId = payload.branchId,
+            customerId = null,
+            title = title,
+            summary = summary,
+            amount = totalValue,
+            paymentMode = payload.paymentMode,
+            isPendingVerification = electronic,
+            payloadJson = MuhaasibJson.instance.encodeToString(payload),
+            saveWithOwnerReview = saveWithOwnerReview,
+        )
+    }
+
+    suspend fun enqueueExpenseCreate(
+        payload: OfflineExpenseCreatePayload,
+        saveWithOwnerReview: Boolean = false,
+    ): OfflineEnqueueOutcome {
+        val electronic = !payload.paymentMode.isNullOrBlank() && isElectronicPaymentMode(payload.paymentMode)
+        return enqueueGenericOperation(
+            operationType = OutboxOperationTypes.EXPENSE_CREATE,
+            branchId = payload.branchId,
+            customerId = null,
+            title = "Expense: ${payload.description}",
+            summary = "${payload.category} • ₹${payload.amount.toPlainString()}",
+            amount = payload.amount,
+            paymentMode = payload.paymentMode,
+            isPendingVerification = electronic,
+            payloadJson = MuhaasibJson.instance.encodeToString(payload),
+            saveWithOwnerReview = saveWithOwnerReview,
+        )
+    }
+
+    suspend fun enqueueWasooliCollection(
+        payload: OfflineWasooliCollectionPayload,
+        customerName: String,
+        saveWithOwnerReview: Boolean = false,
+    ): OfflineEnqueueOutcome {
+        val res = resolveLocalCustomerDependency(payload.customerId)
+        val effectivePayload = payload.copy(customerId = res.effectiveCustomerId ?: payload.customerId)
+        return enqueueGenericOperation(
+            operationType = OutboxOperationTypes.WASOOLI_COLLECTION,
+            branchId = payload.branchId,
+            customerId = res.effectiveCustomerId,
+            title = "Wasooli: $customerName",
+            summary = "${payload.paymentMode} • ₹${payload.amount.toPlainString()}",
+            amount = payload.amount,
+            paymentMode = payload.paymentMode,
+            isPendingVerification = isElectronicPaymentMode(payload.paymentMode),
+            payloadJson = MuhaasibJson.instance.encodeToString(effectivePayload),
+            dependencyOperationId = res.dependencyOperationId,
+            saveWithOwnerReview = saveWithOwnerReview,
+        )
+    }
+
+    suspend fun enqueueSaleReturn(
+        payload: OfflineSaleReturnPayload,
+        invoiceReference: String,
+        saveWithOwnerReview: Boolean = false,
+    ): OfflineEnqueueOutcome {
+        val saleRes = resolveLocalSaleDependency(payload.saleId)
+        val effectivePayload = payload.copy(saleId = saleRes.effectiveSaleId)
+        return enqueueGenericOperation(
+            operationType = OutboxOperationTypes.SALE_RETURN,
+            branchId = payload.branchId,
+            customerId = null,
+            title = "Return $invoiceReference",
+            summary = "${payload.reason} • ₹${payload.refundAmount.toPlainString()}",
+            amount = payload.refundAmount,
+            paymentMode = null,
+            isPendingVerification = false,
+            payloadJson = MuhaasibJson.instance.encodeToString(effectivePayload),
+            dependencyOperationId = saleRes.dependencyOperationId,
+            saveWithOwnerReview = saveWithOwnerReview,
+        )
+    }
+
+    suspend fun enqueueSaleExchange(
+        payload: OfflineSaleExchangePayload,
+        invoiceReference: String,
+        saveWithOwnerReview: Boolean = false,
+    ): OfflineEnqueueOutcome {
+        val saleRes = resolveLocalSaleDependency(payload.saleId)
+        val effectivePayload = payload.copy(saleId = saleRes.effectiveSaleId)
+        val electronic = payload.settlementPayments.any {
+            it.amount > BigDecimal.ZERO && isElectronicPaymentMode(it.paymentMode)
+        }
+        val settlementTotal = payload.settlementPayments.fold(BigDecimal.ZERO) { acc, p -> acc + p.amount }
+        return enqueueGenericOperation(
+            operationType = OutboxOperationTypes.SALE_EXCHANGE,
+            branchId = payload.branchId,
+            customerId = null,
+            title = "Exchange $invoiceReference",
+            summary = payload.reason,
+            amount = settlementTotal.takeIf { it > BigDecimal.ZERO } ?: payload.returnAmount,
+            paymentMode = payload.settlementPayments.firstOrNull()?.paymentMode ?: payload.refundSettlementPaymentMode,
+            isPendingVerification = electronic,
+            payloadJson = MuhaasibJson.instance.encodeToString(effectivePayload),
+            dependencyOperationId = saleRes.dependencyOperationId,
+            saveWithOwnerReview = saveWithOwnerReview,
+        )
+    }
+
+    suspend fun enqueueSupplierPayment(
+        payload: OfflineSupplierPaymentPayload,
+        supplierName: String,
+        saveWithOwnerReview: Boolean = false,
+    ): OfflineEnqueueOutcome {
+        val electronic = !payload.paymentMode.isNullOrBlank() && isElectronicPaymentMode(payload.paymentMode)
+        return enqueueGenericOperation(
+            operationType = OutboxOperationTypes.SUPPLIER_PAYMENT,
+            branchId = payload.branchId,
+            customerId = null,
+            title = "Supplier Payment: $supplierName",
+            summary = "${payload.paymentMode ?: "Payment"} • ₹${payload.amount.toPlainString()}",
+            amount = payload.amount,
+            paymentMode = payload.paymentMode,
+            isPendingVerification = electronic,
+            payloadJson = MuhaasibJson.instance.encodeToString(payload),
+            saveWithOwnerReview = saveWithOwnerReview,
+        )
+    }
+
+    suspend fun enqueueTransferDispatch(
+        payload: OfflineTransferDispatchPayload,
+        transferReference: String,
+        saveWithOwnerReview: Boolean = false,
+    ): OfflineEnqueueOutcome = enqueueGenericOperation(
+        operationType = OutboxOperationTypes.TRANSFER_DISPATCH,
+        branchId = payload.branchId,
+        customerId = null,
+        title = "Transfer Dispatch: $transferReference",
+        summary = "Queued offline dispatch",
+        amount = null,
+        paymentMode = null,
+        isPendingVerification = false,
+        payloadJson = MuhaasibJson.instance.encodeToString(payload),
+        saveWithOwnerReview = saveWithOwnerReview,
+    )
+
+    suspend fun enqueueTransferReceipt(
+        payload: OfflineTransferReceiptPayload,
+        transferReference: String,
+        saveWithOwnerReview: Boolean = false,
+    ): OfflineEnqueueOutcome = enqueueGenericOperation(
+        operationType = OutboxOperationTypes.TRANSFER_RECEIPT,
+        branchId = payload.branchId,
+        customerId = null,
+        title = "Transfer Receipt: $transferReference",
+        summary = "Received: ${payload.receivedQty ?: "all"}, Damaged: ${payload.damagedQty}, Short: ${payload.shortQty}",
+        amount = null,
+        paymentMode = null,
+        isPendingVerification = false,
+        payloadJson = MuhaasibJson.instance.encodeToString(payload),
+        saveWithOwnerReview = saveWithOwnerReview,
+    )
+
+    private suspend fun enqueueGenericOperation(
+        operationType: String,
+        branchId: String,
+        customerId: String?,
+        title: String,
+        summary: String,
+        amount: BigDecimal?,
+        paymentMode: String?,
+        isPendingVerification: Boolean,
+        payloadJson: String,
+        dependencyOperationId: String? = null,
+        saveWithOwnerReview: Boolean = false,
+    ): OfflineEnqueueOutcome = withContext(ioDispatcher) {
+        val session = apiProvider.sessionVault.getSession()
+            ?: return@withContext OfflineEnqueueOutcome.Error(
+                ApiError(code = "unauthenticated", message = "Sign in before queuing offline operations."),
+            )
+        val now = clock.nowEpochMs()
+        val activeOps = getActiveOps()
+        val limits = getEffectiveLimits(branchId)
+        val additionalAmount = amount?.max(BigDecimal.ZERO) ?: BigDecimal.ZERO
+        val evaluation = evaluateAgainstLimits(
+            activeOps = activeOps,
+            additionalAmount = additionalAmount,
+            additionalCount = 1,
+            limits = limits,
+            nowEpochMs = now,
+        )
+        if (evaluation.hardLimitBreached && !saveWithOwnerReview) {
+            return@withContext OfflineEnqueueOutcome.HardLimitBlocked(
+                reason = evaluation.reason ?: "Offline queue hard limit reached.",
+                breachedDimensions = evaluation.breachedDimensions,
+                pendingValue = activeOps.fold(BigDecimal.ZERO) { acc, o -> acc + (o.amount ?: BigDecimal.ZERO) } + additionalAmount,
+                pendingCount = activeOps.size + 1,
+            )
+        }
+
+        val operationId = UUID.randomUUID().toString()
+        val localRef = "OFF-${operationType.take(4).uppercase()}-${operationId.take(6).uppercase()}"
+        val outboxEntity = OutboxOperationEntity(
+            operationId = operationId,
+            operationType = operationType,
+            status = OutboxStatuses.PENDING_SYNC,
+            branchId = branchId,
+            customerId = customerId,
+            userId = session.userId,
+            deviceId = deviceIdentityProvider.deviceId(),
+            title = title,
+            summary = summary,
+            amount = amount,
+            paymentMode = paymentMode,
+            paymentVerificationStatus = if (isPendingVerification) {
+                PaymentVerificationStatuses.PENDING_VERIFICATION
+            } else {
+                PaymentVerificationStatuses.NOT_REQUIRED
+            },
+            payloadJson = payloadJson,
+            dependencyOperationId = dependencyOperationId,
+            createdAtEpochMs = now,
+            updatedAtEpochMs = now,
+            lastAttemptAtEpochMs = null,
+            nextAttemptAtEpochMs = null,
+            retryCount = 0,
+            lastErrorCode = null,
+            lastErrorMessage = if (saveWithOwnerReview) evaluation.reason else null,
+            conflictReasonCode = if (saveWithOwnerReview) CONFLICT_QUEUE_LIMIT_BREACH else null,
+            needsOwnerReview = saveWithOwnerReview,
+            approvalRequestId = null,
+            approvalRequestedAtEpochMs = null,
+            approvalStatus = if (saveWithOwnerReview) "Required" else null,
+            serverEntityId = null,
+            serverReference = localRef,
+            syncedAtEpochMs = null,
+            offlineSinceEpochMs = activeOps.minOfOrNull { it.offlineSinceEpochMs } ?: now,
+        )
+        outboxDao.upsert(outboxEntity)
+        OfflineEnqueueOutcome.Enqueued(
+            operationId = operationId,
+            localEntityId = localRef,
+            localReference = localRef,
+            triggeredImmediateSync = networkMonitor.isOnline.value,
+            warningMessage = evaluation.warningMessage,
+        )
+    }
+
+    private fun activeDeviceId(sessionDeviceId: String?): String =
+        sessionDeviceId?.takeIf { it.isNotBlank() } ?: deviceIdentityProvider.deviceId()
+
+    private fun generateProvisionalInvoiceNumber(branchCode: String, deviceId: String, nowEpochMs: Long): String {
         val cleanBranch = branchCode.filter { it.isLetterOrDigit() }.uppercase().ifEmpty { "BR" }.take(4)
         val cleanDevice = deviceId.filter { it.isLetterOrDigit() }.uppercase().ifEmpty { "DEV" }.take(4)
         val stamp = OFFLINE_INVOICE_TIME_FMT.format(Instant.ofEpochMilli(nowEpochMs).atOffset(ZoneOffset.UTC))
         val seq = offlineInvoiceSeq.getAndIncrement() % 1000
-        return "OFF-$cleanBranch-$cleanDevice-$stamp-${seq.toString().padStart(3, '0')}"
+        return "PROV-$cleanBranch-$cleanDevice-$stamp-${seq.toString().padStart(3, '0')}"
     }
 
     private data class CustomerDependencyResolution(
@@ -771,6 +1145,7 @@ class OutboxRepository @Inject constructor(
         const val DEFAULT_LIMIT_SCOPE_KEY = "default"
         const val CONFLICT_QUEUE_LIMIT_BREACH = "offline_queue_limit_breach"
         const val CONFLICT_DUPLICATE_SALE = "offline_duplicate_sale_suspected"
+        const val MIN_RANGE_HEADROOM = 20
         const val APPROVAL_OFFLINE_QUEUE_LIMIT_BREACH = "OfflineQueueLimitBreach"
         const val APPROVAL_OFFLINE_DUPLICATE_SALE = "OfflineDuplicateSale"
 
@@ -780,6 +1155,9 @@ class OutboxRepository @Inject constructor(
             if (branchId.isNullOrBlank()) DEFAULT_LIMIT_SCOPE_KEY else "branch:$branchId"
 
         fun isElectronicPaymentMode(mode: String): Boolean =
-            mode.equals("UPI", ignoreCase = true) || mode.equals("Card", ignoreCase = true)
+            mode.equals("UPI", ignoreCase = true) ||
+                mode.equals("Card", ignoreCase = true) ||
+                mode.equals("DebitCard", ignoreCase = true) ||
+                mode.equals("CreditCard", ignoreCase = true)
     }
 }

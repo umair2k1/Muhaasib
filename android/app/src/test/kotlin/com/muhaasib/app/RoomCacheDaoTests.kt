@@ -180,7 +180,12 @@ class RoomCacheDaoTests {
             v1Helper.close()
 
             val migratedDb = Room.databaseBuilder(context, MuhaasibDatabase::class.java, dbName)
-                .addMigrations(MuhaasibDatabase.MIGRATION_1_2, MuhaasibDatabase.MIGRATION_2_3, MuhaasibDatabase.MIGRATION_3_4)
+                .addMigrations(
+                    MuhaasibDatabase.MIGRATION_1_2,
+                    MuhaasibDatabase.MIGRATION_2_3,
+                    MuhaasibDatabase.MIGRATION_3_4,
+                    MuhaasibDatabase.MIGRATION_4_5,
+                )
                 .allowMainThreadQueries()
                 .build()
             try {
@@ -189,6 +194,7 @@ class RoomCacheDaoTests {
                 assertEquals(0, migratedDb.provisionalInventoryDao().getForBranch("b1").size)
                 assertEquals(null, migratedDb.queueLimitCacheDao().get("default"))
                 assertEquals(0, migratedDb.barcodeCacheDao().findByNormalizedBarcode("X").size)
+                assertEquals(0, migratedDb.invoiceRangeDao().getForBranchAndDevice("b1", "d1").size)
             } finally {
                 migratedDb.close()
             }

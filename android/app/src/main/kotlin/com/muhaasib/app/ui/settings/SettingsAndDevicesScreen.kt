@@ -51,6 +51,19 @@ import androidx.compose.ui.window.DialogProperties
 import com.muhaasib.app.R
 import com.muhaasib.app.api.generated.models.BranchDto
 import com.muhaasib.app.api.generated.models.DeviceDto
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import com.muhaasib.app.core.printing.BluetoothEscPosPrinter
+import com.muhaasib.app.core.printing.EscPosReceiptFormatter
+import com.muhaasib.app.core.printing.OfflineReceiptPdfGenerator
+import com.muhaasib.app.core.printing.PairedPrinterDevice
+import com.muhaasib.app.core.printing.PrinterConfig
+import com.muhaasib.app.core.printing.PrinterMode
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import com.muhaasib.app.core.i18n.AppLocale
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.ShopProfilePayload
@@ -98,6 +111,7 @@ fun SettingsAndDevicesScreen(
     onRevokeDevice: (DeviceDto) -> Unit,
     onSignOut: () -> Unit,
     onDismissError: () -> Unit,
+    onSavePrinterConfig: (PrinterConfig) -> Unit = {},
     activeLocale: AppLocale = AppLocale.ENGLISH,
     localeSaveError: AppLocale? = null,
     onSelectLocale: (AppLocale) -> Unit = {},
@@ -106,10 +120,35 @@ fun SettingsAndDevicesScreen(
 ) {
     val session = state.session
     val isOwner = session?.isOwner == true
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     var showProfileDialog by remember { mutableStateOf(false) }
     var showBranchDialog by remember { mutableStateOf(false) }
     var editingBranch by remember { mutableStateOf<BranchDto?>(null) }
+    var showBluetoothPicker by remember { mutableStateOf(false) }
+    var pairedPrinters by remember { mutableStateOf<List<PairedPrinterDevice>>(emptyList()) }
+    var printerStatusMsg by remember { mutableStateOf<String?>(null) }
+    var draftPrinter by remember(state.printerConfig) { mutableStateOf(state.printerConfig) }
+    var wifiPortText by remember(state.printerConfig) { mutableStateOf(state.printerConfig.wifiPort.toString()) }
+
+    val btPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            BluetoothEscPosPrinter.listPairedDevices(context)
+                .onSuccess { list ->
+                    pairedPrinters = list
+                    showBluetoothPicker = true
+                    if (list.isEmpty()) {
+                        printerStatusMsg = context.getString(R.string.settings_printer_bt_none)
+                    }
+                }
+                .onFailure { printerStatusMsg = it.message }
+        } else {
+            printerStatusMsg = "Bluetooth permission denied."
+        }
+    }
 
     LaunchedEffect(state.settingsActionSuccessSeq) {
         if (state.settingsActionSuccessSeq > 0L) {
@@ -391,6 +430,166 @@ fun SettingsAndDevicesScreen(
                         }
                     }
                 }
+            }
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.settings_printer_section), fontWeight = FontWeight.Bold)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        val modes = listOf(
+                            PrinterMode.SYSTEM_PDF to stringResource(R.string.settings_printer_mode_pdf),
+                            PrinterMode.WIFI_LAN to stringResource(R.string.settings_printer_mode_wifi),
+                            PrinterMode.BLUETOOTH to stringResource(R.string.settings_printer_mode_bt),
+                        )
+                        modes.forEach { (mode, label) ->
+                            FilterChip(
+                                selected = draftPrinter.mode == mode,
+                                onClick = { draftPrinter = draftPrinter.copy(mode = mode) },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = draftPrinter.paperWidthMm == PrinterConfig.PAPER_58MM,
+                            onClick = { draftPrinter = draftPrinter.copy(paperWidthMm = PrinterConfig.PAPER_58MM) },
+                            label = { Text(stringResource(R.string.settings_printer_paper_58)) },
+                        )
+                        FilterChip(
+                            selected = draftPrinter.paperWidthMm == PrinterConfig.PAPER_80MM,
+                            onClick = { draftPrinter = draftPrinter.copy(paperWidthMm = PrinterConfig.PAPER_80MM) },
+                            label = { Text(stringResource(R.string.settings_printer_paper_80)) },
+                        )
+                    }
+                    if (draftPrinter.mode == PrinterMode.WIFI_LAN) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedTextField(
+                                value = draftPrinter.wifiHost,
+                                onValueChange = { draftPrinter = draftPrinter.copy(wifiHost = it) },
+                                label = { Text(stringResource(R.string.settings_printer_host_label)) },
+                                singleLine = true,
+                                modifier = Modifier.weight(2f),
+                            )
+                            OutlinedTextField(
+                                value = wifiPortText,
+                                onValueChange = { wifiPortText = it },
+                                label = { Text(stringResource(R.string.settings_printer_port_label)) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    } else if (draftPrinter.mode == PrinterMode.BLUETOOTH) {
+                        if (draftPrinter.bluetoothAddress.isNotBlank()) {
+                            Text(
+                                text = stringResource(
+                                    R.string.settings_printer_bt_selected,
+                                    draftPrinter.bluetoothName.ifBlank { draftPrinter.bluetoothAddress },
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                                    !BluetoothEscPosPrinter.hasConnectPermission(context)
+                                ) {
+                                    btPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                                } else {
+                                    BluetoothEscPosPrinter.listPairedDevices(context)
+                                        .onSuccess { list ->
+                                            pairedPrinters = list
+                                            showBluetoothPicker = true
+                                            if (list.isEmpty()) {
+                                                printerStatusMsg = context.getString(R.string.settings_printer_bt_none)
+                                            }
+                                        }
+                                        .onFailure { printerStatusMsg = it.message }
+                                }
+                            },
+                        ) {
+                            Text(stringResource(R.string.settings_printer_pick_bt))
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                val parsedPort = wifiPortText.trim().toIntOrNull()
+                                    ?.takeIf { it in 1..65535 } ?: PrinterConfig.DEFAULT_ESC_POS_PORT
+                                val updated = draftPrinter.copy(wifiPort = parsedPort)
+                                draftPrinter = updated
+                                onSavePrinterConfig(updated)
+                            },
+                        ) {
+                            Text(stringResource(R.string.settings_printer_save))
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val parsedPort = wifiPortText.trim().toIntOrNull()
+                                    ?.takeIf { it in 1..65535 } ?: PrinterConfig.DEFAULT_ESC_POS_PORT
+                                val cfg = draftPrinter.copy(wifiPort = parsedPort)
+                                val activeBranchName = state.branches.firstOrNull { it.id == session?.activeBranchId }?.name ?: "Main"
+                                val testReceipt = EscPosReceiptFormatter.buildTestReceipt(
+                                    shopName = state.shopProfile?.shopName ?: activeBranchName,
+                                    branchName = activeBranchName,
+                                    dateTimeText = java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Kolkata"))
+                                        .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")),
+                                )
+                                scope.launch {
+                                    OfflineReceiptPdfGenerator.printReceipt(context, cfg, testReceipt)
+                                        .onSuccess { printerStatusMsg = it }
+                                        .onFailure { printerStatusMsg = it.message ?: "Print failed." }
+                                }
+                            },
+                        ) {
+                            Text(stringResource(R.string.settings_printer_test))
+                        }
+                    }
+                    if (!printerStatusMsg.isNullOrBlank()) {
+                        Text(printerStatusMsg.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+
+        if (showBluetoothPicker) {
+            item {
+                AlertDialog(
+                    onDismissRequest = { showBluetoothPicker = false },
+                    title = { Text(stringResource(R.string.settings_printer_pick_bt)) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (pairedPrinters.isEmpty()) {
+                                Text(stringResource(R.string.settings_printer_bt_none))
+                            } else {
+                                pairedPrinters.forEach { dev ->
+                                    OutlinedButton(
+                                        onClick = {
+                                            draftPrinter = draftPrinter.copy(
+                                                bluetoothAddress = dev.address,
+                                                bluetoothName = dev.name,
+                                            )
+                                            showBluetoothPicker = false
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text("${dev.name} (${dev.address})")
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showBluetoothPicker = false }) {
+                            Text(stringResource(R.string.action_close))
+                        }
+                    },
+                )
             }
         }
 

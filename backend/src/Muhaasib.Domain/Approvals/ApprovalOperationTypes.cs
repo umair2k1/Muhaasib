@@ -23,4 +23,5 @@ public static class ApprovalOperationTypes
     public const string CompletedSaleCorrection = "CompletedSaleCorrection";
     public const string OfflineQueueLimitBreach = "OfflineQueueLimitBreach";
     public const string OfflineDuplicateSale = "OfflineDuplicateSale";
+    public const string PaymentVerificationException = "PaymentVerificationException";
 }

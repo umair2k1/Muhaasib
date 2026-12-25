@@ -6,8 +6,15 @@ import com.muhaasib.app.api.generated.models.CheckoutCommand
 import com.muhaasib.app.api.generated.models.CheckoutPayment
 import com.muhaasib.app.api.generated.models.CreateApprovalBody
 import com.muhaasib.app.api.generated.models.CreateCustomerCommand
+import com.muhaasib.app.api.generated.models.CreateExpenseCommand
 import com.muhaasib.app.api.generated.models.EvaluateOfflineQueuePolicyBody
+import com.muhaasib.app.api.generated.models.ExchangeSaleBody
+import com.muhaasib.app.api.generated.models.ReceiveTransferRequest
 import com.muhaasib.app.api.generated.models.RecordPaymentBody
+import com.muhaasib.app.api.generated.models.RecordSupplierTransactionBody
+import com.muhaasib.app.api.generated.models.RecordWasooliCollectionBody
+import com.muhaasib.app.api.generated.models.RefundSaleBody
+import com.muhaasib.app.api.generated.models.StockInCommand
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.ApiProblemParser
 import com.muhaasib.app.core.network.AppResult
@@ -83,6 +90,7 @@ class OfflineSyncEngine @Inject constructor(
             }
 
             runCatching { outboxRepository.refreshQueueLimits(session.activeBranchId, capturedGen) }
+            runCatching { outboxRepository.refreshInvoiceRangeIfLow(session.activeBranchId, expectedGeneration = capturedGen) }
 
             var attempted = 0
             var synced = 0
@@ -322,6 +330,14 @@ class OfflineSyncEngine @Inject constructor(
                 OutboxOperationTypes.CUSTOMER_CREATE -> dispatchCustomerCreate(op, now, expectedGeneration)
                 OutboxOperationTypes.SALE_CHECKOUT -> dispatchSaleCheckout(op, now, expectedGeneration)
                 OutboxOperationTypes.SALE_PAYMENT -> dispatchSalePayment(op, now, expectedGeneration)
+                OutboxOperationTypes.PURCHASE_CREATE -> dispatchPurchaseCreate(op, now, expectedGeneration)
+                OutboxOperationTypes.EXPENSE_CREATE -> dispatchExpenseCreate(op, now, expectedGeneration)
+                OutboxOperationTypes.WASOOLI_COLLECTION -> dispatchWasooliCollection(op, now, expectedGeneration)
+                OutboxOperationTypes.SALE_RETURN -> dispatchSaleReturn(op, now, expectedGeneration)
+                OutboxOperationTypes.SALE_EXCHANGE -> dispatchSaleExchange(op, now, expectedGeneration)
+                OutboxOperationTypes.SUPPLIER_PAYMENT -> dispatchSupplierPayment(op, now, expectedGeneration)
+                OutboxOperationTypes.TRANSFER_DISPATCH -> dispatchTransferDispatch(op, now, expectedGeneration)
+                OutboxOperationTypes.TRANSFER_RECEIPT -> dispatchTransferReceipt(op, now, expectedGeneration)
                 else -> markPermanentFailure(
                     op = op,
                     now = now,
@@ -410,9 +426,17 @@ class OfflineSyncEngine @Inject constructor(
             walkInCustomerName = payload.walkInCustomerName,
             invoiceDiscount = payload.invoiceDiscount,
             invoiceType = payload.invoiceType,
-            payments = payload.payments.map { CheckoutPayment(paymentMode = it.paymentMode, amount = it.amount) },
+            payments = payload.payments.map {
+                CheckoutPayment(
+                    paymentMode = it.paymentMode,
+                    amount = it.amount,
+                    paymentReference = it.paymentReference,
+                    maskedPayerDetails = it.maskedPayerDetails,
+                )
+            },
             description = payload.description,
             dueDate = payload.dueDate?.trim()?.takeIf { it.isNotEmpty() },
+            reservedInvoiceNumber = payload.reservedInvoiceNumber,
         )
 
         val response = apiProvider.offlineSyncWriteApi(expectedGeneration).syncPosCheckout(
@@ -483,6 +507,8 @@ class OfflineSyncEngine @Inject constructor(
             recordPaymentBody = RecordPaymentBody(
                 amount = payload.amount,
                 paymentMode = payload.paymentMode,
+                paymentReference = payload.paymentReferenceDetail,
+                maskedPayerDetails = payload.maskedPayerDetails,
             ),
             idempotencyKey = op.operationId,
             operationId = op.operationId,
@@ -518,6 +544,283 @@ class OfflineSyncEngine @Inject constructor(
                 }
             }
         }
+    }
+
+    private suspend fun dispatchPurchaseCreate(
+        op: OutboxOperationEntity,
+        now: Long,
+        expectedGeneration: Long,
+    ): DispatchOutcome {
+        val payload = MuhaasibJson.instance.decodeFromString<OfflinePurchaseCreatePayload>(op.payloadJson)
+        val response = apiProvider.offlineSyncWriteApi(expectedGeneration).syncPurchaseCreate(
+            command = StockInCommand(
+                productId = payload.productId,
+                qty = payload.qty,
+                purchaseRate = payload.purchaseRate,
+                supplierId = payload.supplierId,
+                supplierName = payload.supplierName,
+                supplierPhone = payload.supplierPhone,
+                supplierAddress = payload.supplierAddress,
+                purchaseDate = payload.purchaseDate,
+                supplierInvoiceNo = payload.supplierInvoiceNo,
+                imeis = payload.imeis,
+                productVariantId = payload.productVariantId,
+                freight = payload.freight,
+                purchaseDiscount = payload.purchaseDiscount,
+                nonCreditableTax = payload.nonCreditableTax,
+                otherAdjustments = payload.otherAdjustments,
+                amountPaid = payload.amountPaid,
+                paymentMode = payload.paymentMode,
+                paymentAccountId = payload.paymentAccountId,
+                documentClassification = payload.documentClassification,
+            ),
+            idempotencyKey = op.operationId,
+            operationId = op.operationId,
+            branchId = payload.branchId,
+            retryCount = op.retryCount,
+        )
+        return handleResponse(op, response, now, expectedGeneration) { body ->
+            markSynced(op, body.purchaseId ?: op.operationId, op.serverReference, now)
+        }
+    }
+
+    private suspend fun dispatchExpenseCreate(
+        op: OutboxOperationEntity,
+        now: Long,
+        expectedGeneration: Long,
+    ): DispatchOutcome {
+        val payload = MuhaasibJson.instance.decodeFromString<OfflineExpenseCreatePayload>(op.payloadJson)
+        val response = apiProvider.offlineSyncWriteApi(expectedGeneration).syncExpenseCreate(
+            command = CreateExpenseCommand(
+                description = payload.description,
+                amount = payload.amount,
+                category = payload.category,
+                expenseDate = payload.expenseDate,
+                branchId = payload.branchId,
+                notes = payload.notes,
+                paymentMode = payload.paymentMode,
+                paymentAccountId = payload.paymentAccountId,
+                categoryId = payload.categoryId,
+                approvalRequestId = payload.approvalRequestId,
+            ),
+            idempotencyKey = op.operationId,
+            operationId = op.operationId,
+            branchId = payload.branchId,
+            retryCount = op.retryCount,
+        )
+        return handleResponse(op, response, now, expectedGeneration) { body ->
+            markSynced(op, body.id ?: op.operationId, op.serverReference, now)
+        }
+    }
+
+    private suspend fun dispatchWasooliCollection(
+        op: OutboxOperationEntity,
+        now: Long,
+        expectedGeneration: Long,
+    ): DispatchOutcome {
+        val payload = MuhaasibJson.instance.decodeFromString<OfflineWasooliCollectionPayload>(op.payloadJson)
+        val resolvedCustomerId = resolveCustomerIdForSync(payload.customerId, op.dependencyOperationId)
+            ?: payload.customerId
+        val response = apiProvider.offlineSyncWriteApi(expectedGeneration).syncWasooliCollection(
+            body = RecordWasooliCollectionBody(
+                customerId = resolvedCustomerId,
+                amount = payload.amount,
+                paymentMode = payload.paymentMode,
+                branchId = payload.branchId,
+                assignmentId = payload.assignmentId,
+                reference = payload.reference,
+                notes = payload.notes,
+            ),
+            idempotencyKey = op.operationId,
+            operationId = op.operationId,
+            branchId = payload.branchId,
+            retryCount = op.retryCount,
+        )
+        return handleResponse(op, response, now, expectedGeneration) { body ->
+            markSynced(op, body.collectionId ?: op.operationId, op.serverReference, now)
+        }
+    }
+
+    private suspend fun dispatchSaleReturn(
+        op: OutboxOperationEntity,
+        now: Long,
+        expectedGeneration: Long,
+    ): DispatchOutcome {
+        val payload = MuhaasibJson.instance.decodeFromString<OfflineSaleReturnPayload>(op.payloadJson)
+        val resolvedSaleId = resolveSaleIdForSync(payload.saleId, op.dependencyOperationId)
+        val response = apiProvider.offlineSyncWriteApi(expectedGeneration).syncSaleReturn(
+            id = resolvedSaleId,
+            body = RefundSaleBody(
+                saleItemIds = payload.saleItemIds,
+                reason = payload.reason,
+                refundAmount = payload.refundAmount,
+                returnBranchId = payload.returnBranchId,
+                damagedSaleItemIds = payload.damagedSaleItemIds,
+            ),
+            idempotencyKey = op.operationId,
+            operationId = op.operationId,
+            branchId = payload.branchId,
+            retryCount = op.retryCount,
+        )
+        if (apiProvider.sessionVault.currentGeneration() != expectedGeneration) {
+            return DispatchOutcome.SESSION_RETIRED
+        }
+        return if (response.isSuccessful) {
+            markSynced(op, resolvedSaleId, op.serverReference, now)
+            DispatchOutcome.SYNCED
+        } else {
+            handleErrorResponse(op, response.code(), response.errorBody()?.string(), now)
+        }
+    }
+
+    private suspend fun dispatchSaleExchange(
+        op: OutboxOperationEntity,
+        now: Long,
+        expectedGeneration: Long,
+    ): DispatchOutcome {
+        val payload = MuhaasibJson.instance.decodeFromString<OfflineSaleExchangePayload>(op.payloadJson)
+        val resolvedSaleId = resolveSaleIdForSync(payload.saleId, op.dependencyOperationId)
+        val response = apiProvider.offlineSyncWriteApi(expectedGeneration).syncSaleExchange(
+            id = resolvedSaleId,
+            body = ExchangeSaleBody(
+                returnSaleItemIds = payload.returnSaleItemIds,
+                replacementLines = payload.replacementLines.map {
+                    CheckoutCartLine(
+                        productId = it.productId,
+                        qty = it.enteredQty ?: it.qty,
+                        imei = it.imei,
+                        isGift = it.isGift,
+                        overridePricePerUnit = it.overridePricePerUnit,
+                        productVariantId = it.productVariantId,
+                        unit = it.enteredUnit ?: it.unit,
+                    )
+                },
+                reason = payload.reason,
+                returnAmount = payload.returnAmount,
+                damagedSaleItemIds = payload.damagedSaleItemIds,
+                returnBranchId = payload.returnBranchId,
+                replacementInvoiceDiscount = payload.replacementInvoiceDiscount,
+                settlementPayments = payload.settlementPayments.map {
+                    CheckoutPayment(
+                        paymentMode = it.paymentMode,
+                        amount = it.amount,
+                        paymentReference = it.paymentReference,
+                        maskedPayerDetails = it.maskedPayerDetails,
+                    )
+                },
+                refundSettlementAmount = payload.refundSettlementAmount,
+                refundSettlementPaymentMode = payload.refundSettlementPaymentMode,
+                description = payload.description,
+            ),
+            idempotencyKey = op.operationId,
+            operationId = op.operationId,
+            branchId = payload.branchId,
+            retryCount = op.retryCount,
+        )
+        return handleResponse(op, response, now, expectedGeneration) { body ->
+            markSynced(
+                op,
+                body.exchangeId ?: op.operationId,
+                body.replacementInvoiceNumber ?: op.serverReference,
+                now,
+            )
+        }
+    }
+
+    private suspend fun dispatchSupplierPayment(
+        op: OutboxOperationEntity,
+        now: Long,
+        expectedGeneration: Long,
+    ): DispatchOutcome {
+        val payload = MuhaasibJson.instance.decodeFromString<OfflineSupplierPaymentPayload>(op.payloadJson)
+        val response = apiProvider.offlineSyncWriteApi(expectedGeneration).syncSupplierPayment(
+            id = payload.supplierId,
+            body = RecordSupplierTransactionBody(
+                type = payload.type,
+                amount = payload.amount,
+                paymentMode = payload.paymentMode,
+                referenceNo = payload.referenceNo,
+                txnDate = payload.txnDate,
+                notes = payload.notes,
+                paymentAccountId = payload.paymentAccountId,
+                approvalRequestId = payload.approvalRequestId,
+            ),
+            idempotencyKey = op.operationId,
+            operationId = op.operationId,
+            branchId = payload.branchId,
+            retryCount = op.retryCount,
+        )
+        return handleResponse(op, response, now, expectedGeneration) { body ->
+            markSynced(op, body.id ?: op.operationId, op.serverReference, now)
+        }
+    }
+
+    private suspend fun dispatchTransferDispatch(
+        op: OutboxOperationEntity,
+        now: Long,
+        expectedGeneration: Long,
+    ): DispatchOutcome {
+        val payload = MuhaasibJson.instance.decodeFromString<OfflineTransferDispatchPayload>(op.payloadJson)
+        val response = apiProvider.offlineSyncWriteApi(expectedGeneration).syncTransferDispatch(
+            id = payload.transferId,
+            idempotencyKey = op.operationId,
+            operationId = op.operationId,
+            branchId = payload.branchId,
+            retryCount = op.retryCount,
+        )
+        return handleResponse(op, response, now, expectedGeneration) {
+            markSynced(op, payload.transferId, op.serverReference, now)
+        }
+    }
+
+    private suspend fun dispatchTransferReceipt(
+        op: OutboxOperationEntity,
+        now: Long,
+        expectedGeneration: Long,
+    ): DispatchOutcome {
+        val payload = MuhaasibJson.instance.decodeFromString<OfflineTransferReceiptPayload>(op.payloadJson)
+        val response = apiProvider.offlineSyncWriteApi(expectedGeneration).syncTransferReceipt(
+            id = payload.transferId,
+            body = ReceiveTransferRequest(
+                receivedQty = payload.receivedQty,
+                damagedQty = payload.damagedQty,
+                shortQty = payload.shortQty,
+                closeRemainderAsShortage = payload.closeRemainderAsShortage,
+                discrepancyReason = payload.discrepancyReason,
+                notes = payload.notes,
+                receivedImeiStrings = payload.receivedImeiStrings,
+                damagedImeiStrings = payload.damagedImeiStrings,
+                shortImeiStrings = payload.shortImeiStrings,
+            ),
+            idempotencyKey = op.operationId,
+            operationId = op.operationId,
+            branchId = payload.branchId,
+            retryCount = op.retryCount,
+        )
+        return handleResponse(op, response, now, expectedGeneration) {
+            markSynced(op, payload.transferId, op.serverReference, now)
+        }
+    }
+
+    private suspend fun markSynced(
+        op: OutboxOperationEntity,
+        serverEntityId: String,
+        serverReference: String?,
+        now: Long,
+    ) {
+        outboxDao.upsert(
+            op.copy(
+                status = OutboxStatuses.SYNCED,
+                serverEntityId = serverEntityId,
+                serverReference = serverReference,
+                syncedAtEpochMs = now,
+                updatedAtEpochMs = now,
+                lastErrorCode = null,
+                lastErrorMessage = null,
+                conflictReasonCode = null,
+                needsOwnerReview = false,
+            ),
+        )
     }
 
     private suspend fun resolveCustomerIdForSync(customerId: String?, dependencyOpId: String?): String? {
@@ -563,6 +866,15 @@ class OfflineSyncEngine @Inject constructor(
 
         val httpCode = response.code()
         val errorBody = response.errorBody()?.string()
+        return handleErrorResponse(op, httpCode, errorBody, now)
+    }
+
+    private suspend fun handleErrorResponse(
+        op: OutboxOperationEntity,
+        httpCode: Int,
+        errorBody: String?,
+        now: Long,
+    ): DispatchOutcome {
         val apiError = ApiProblemParser.parseHttpError(httpCode, errorBody)
 
         return when {

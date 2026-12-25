@@ -1483,3 +1483,46 @@ public record BackupPaymentReceiptDto(
     string? DeviceId = null,
     string? OperationId = null
 );
+
+public record BackupInvoiceNumberRangeDto(
+    Guid Id,
+    Guid TenantId,
+    Guid BranchId,
+    string DeviceId,
+    string SeriesKey,
+    string BranchCode,
+    string FinancialYearLabel,
+    int RangeStart,
+    int RangeEnd,
+    int NextSeq,
+    string Status,
+    Guid AllocatedByUserId,
+    DateTimeOffset AllocatedAt,
+    DateTimeOffset UpdatedAt
+);
+
+public record BackupPaymentVerificationDto(
+    Guid Id,
+    Guid TenantId,
+    Guid BranchId,
+    Guid CustomerPaymentId,
+    Guid SaleId,
+    string PaymentMode,
+    decimal Amount,
+    Guid ClearingAccountId,
+    Guid? SettlementAccountId,
+    string? PaymentReference,
+    string? MaskedPayerDetails,
+    string Status,
+    string? DeviceId,
+    string? OperationId,
+    Guid RecordedByUserId,
+    DateTimeOffset RecordedAt,
+    string? VerificationEvidence,
+    decimal? VerifiedAmount,
+    string? MismatchReason,
+    Guid? VerifiedByUserId,
+    DateTimeOffset? VerifiedAt,
+    Guid? SettlementTransferId,
+    Guid? ExceptionApprovalRequestId
+);

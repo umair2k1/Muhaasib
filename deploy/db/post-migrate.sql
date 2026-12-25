@@ -56,6 +56,7 @@ BEGIN
     DELETE FROM public.opening_balance_sessions WHERE tenant_id = p_tenant_id;
     DELETE FROM public.daily_cash_session_events WHERE tenant_id = p_tenant_id;
     DELETE FROM public.daily_cash_sessions WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.payment_verifications WHERE tenant_id = p_tenant_id;
     DELETE FROM public.financial_account_ledger_entries WHERE tenant_id = p_tenant_id;
     DELETE FROM public.internal_transfers WHERE tenant_id = p_tenant_id;
     DELETE FROM public.financial_accounts WHERE tenant_id = p_tenant_id;
@@ -115,6 +116,7 @@ BEGIN
     DELETE FROM public.approval_requests WHERE tenant_id = p_tenant_id;
     DELETE FROM public.tenant_encryption_keys WHERE tenant_id = p_tenant_id;
     DELETE FROM public.devices WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.invoice_number_ranges WHERE tenant_id = p_tenant_id;
     DELETE FROM public.invoice_sequences WHERE tenant_id = p_tenant_id;
     DELETE FROM public.refresh_tokens WHERE user_id IN (SELECT id FROM public.users WHERE tenant_id = p_tenant_id);
     DELETE FROM public.user_role_assignments WHERE user_id IN (SELECT id FROM public.users WHERE tenant_id = p_tenant_id);

@@ -19,6 +19,7 @@ data class OfflineCheckoutLinePayload(
     val unitOfMeasure: String = "pcs",
     @Contextual val enteredQty: BigDecimal? = null,
     val enteredUnit: String? = null,
+    @Contextual val unitPrice: BigDecimal? = null,
 )
 
 @Serializable
@@ -36,6 +37,8 @@ data class OfflineCheckoutPayload(
     @Contextual val estimatedGrandTotal: BigDecimal = BigDecimal.ZERO,
     @Contextual val totalPaid: BigDecimal = BigDecimal.ZERO,
     val dueDate: String? = null,
+    val reservedInvoiceNumber: String? = null,
+    val isProvisionalNumber: Boolean = false,
 )
 
 @Serializable
@@ -43,6 +46,7 @@ data class OfflinePaymentLinePayload(
     val paymentMode: String,
     @Contextual val amount: BigDecimal,
     val paymentReference: String? = null,
+    val maskedPayerDetails: String? = null,
 )
 
 @Serializable
@@ -61,6 +65,119 @@ data class OfflineSalePaymentPayload(
     val paymentMode: String,
     val localPaymentReference: String,
     val paymentReferenceDetail: String? = null,
+    val maskedPayerDetails: String? = null,
+)
+
+@Serializable
+data class OfflinePurchaseCreatePayload(
+    val branchId: String,
+    val productId: String,
+    @Contextual val qty: BigDecimal,
+    @Contextual val purchaseRate: BigDecimal,
+    val supplierId: String? = null,
+    val supplierName: String? = null,
+    val supplierPhone: String? = null,
+    val supplierAddress: String? = null,
+    val purchaseDate: String? = null,
+    val supplierInvoiceNo: String? = null,
+    val imeis: List<String>? = null,
+    val productVariantId: String? = null,
+    @Contextual val freight: BigDecimal? = null,
+    @Contextual val purchaseDiscount: BigDecimal? = null,
+    @Contextual val nonCreditableTax: BigDecimal? = null,
+    @Contextual val otherAdjustments: BigDecimal? = null,
+    @Contextual val amountPaid: BigDecimal? = null,
+    val paymentMode: String? = null,
+    val paymentAccountId: String? = null,
+    val documentClassification: String? = null,
+)
+
+@Serializable
+data class OfflineExpenseCreatePayload(
+    val branchId: String,
+    val description: String,
+    @Contextual val amount: BigDecimal,
+    val category: String,
+    val expenseDate: String? = null,
+    val notes: String? = null,
+    val paymentMode: String? = null,
+    val paymentAccountId: String? = null,
+    val categoryId: String? = null,
+    val approvalRequestId: String? = null,
+)
+
+@Serializable
+data class OfflineWasooliCollectionPayload(
+    val branchId: String,
+    val customerId: String,
+    @Contextual val amount: BigDecimal,
+    val paymentMode: String,
+    val assignmentId: String? = null,
+    val reference: String? = null,
+    val notes: String? = null,
+)
+
+@Serializable
+data class OfflineSaleReturnPayload(
+    val saleId: String,
+    val branchId: String,
+    val saleItemIds: List<String>? = null,
+    val reason: String,
+    @Contextual val refundAmount: BigDecimal,
+    val returnBranchId: String? = null,
+    val damagedSaleItemIds: List<String>? = null,
+)
+
+@Serializable
+data class OfflineSaleExchangePayload(
+    val saleId: String,
+    val branchId: String,
+    val returnSaleItemIds: List<String>,
+    val replacementLines: List<OfflineCheckoutLinePayload>,
+    val reason: String,
+    @Contextual val returnAmount: BigDecimal? = null,
+    val damagedSaleItemIds: List<String>? = null,
+    val returnBranchId: String? = null,
+    @Contextual val replacementInvoiceDiscount: BigDecimal = BigDecimal.ZERO,
+    val settlementPayments: List<OfflinePaymentLinePayload> = emptyList(),
+    @Contextual val refundSettlementAmount: BigDecimal? = null,
+    val refundSettlementPaymentMode: String? = null,
+    val description: String? = null,
+)
+
+@Serializable
+data class OfflineSupplierPaymentPayload(
+    val supplierId: String,
+    val branchId: String,
+    val type: String = "Payment",
+    @Contextual val amount: BigDecimal,
+    val paymentMode: String? = null,
+    val referenceNo: String? = null,
+    val txnDate: String,
+    val notes: String? = null,
+    val paymentAccountId: String? = null,
+    val approvalRequestId: String? = null,
+)
+
+@Serializable
+data class OfflineTransferDispatchPayload(
+    val transferId: String,
+    val branchId: String,
+)
+
+@Serializable
+data class OfflineTransferReceiptPayload(
+    val transferId: String,
+    val branchId: String,
+    @Contextual val receivedQty: BigDecimal? = null,
+    @Contextual val damagedQty: BigDecimal = BigDecimal.ZERO,
+    @Contextual val shortQty: BigDecimal = BigDecimal.ZERO,
+    val closeRemainderAsShortage: Boolean = false,
+    val discrepancyReason: String? = null,
+    val notes: String? = null,
+    val receivedImeiStrings: List<String>? = null,
+    val damagedImeiStrings: List<String>? = null,
+    val shortImeiStrings: List<String>? = null,
 )
 
 enum class GlobalSyncBadgeState {

@@ -6530,6 +6530,103 @@
         }
       }
     },
+    "/api/sync/invoice-ranges/allocate": {
+      "post": {
+        "tags": [
+          "OfflineSync"
+        ],
+        "operationId": "OfflineSync_AllocateInvoiceRange",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AllocateInvoiceNumberRangeBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceNumberRangeDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sync/invoice-ranges": {
+      "get": {
+        "tags": [
+          "OfflineSync"
+        ],
+        "operationId": "OfflineSync_ListInvoiceRanges",
+        "parameters": [
+          {
+            "name": "branchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "deviceId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 3
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/InvoiceNumberRangeDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/opening-balances/status": {
       "get": {
         "tags": [
@@ -7021,6 +7118,207 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OpeningBalanceReconciliationReportDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/payment-verifications": {
+      "get": {
+        "tags": [
+          "PaymentVerifications"
+        ],
+        "operationId": "PaymentVerifications_List",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "branchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "fromDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 3
+          },
+          {
+            "name": "toDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 4
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentVerificationSummaryDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/payment-verifications/{id}": {
+      "get": {
+        "tags": [
+          "PaymentVerifications"
+        ],
+        "operationId": "PaymentVerifications_GetById",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentVerificationDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/payment-verifications/{id}/verify": {
+      "post": {
+        "tags": [
+          "PaymentVerifications"
+        ],
+        "operationId": "PaymentVerifications_Verify",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 3
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyPaymentVerificationBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentVerificationDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/payment-verifications/{id}/flag-mismatch": {
+      "post": {
+        "tags": [
+          "PaymentVerifications"
+        ],
+        "operationId": "PaymentVerifications_FlagMismatch",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 3
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlagPaymentVerificationExceptionBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentVerificationDto"
                 }
               }
             }
@@ -20967,6 +21265,86 @@
           }
         }
       },
+      "InvoiceNumberRangeDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "deviceId": {
+            "type": "string"
+          },
+          "seriesKey": {
+            "type": "string"
+          },
+          "branchCode": {
+            "type": "string"
+          },
+          "financialYearLabel": {
+            "type": "string"
+          },
+          "rangeStart": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "rangeEnd": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "nextSeq": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "remainingCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          },
+          "allocatedByUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "allocatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AllocateInvoiceNumberRangeBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "blockSize": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "financialYearLabel": {
+            "type": "string",
+            "nullable": true
+          },
+          "forceNewBlock": {
+            "type": "boolean"
+          }
+        }
+      },
       "OpeningBalanceStatusDto": {
         "type": "object",
         "additionalProperties": false,
@@ -21559,6 +21937,194 @@
           }
         }
       },
+      "PaymentVerificationSummaryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "pendingCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pendingTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "mismatchCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reversedCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "verifiedCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentVerificationDto"
+            }
+          }
+        }
+      },
+      "PaymentVerificationDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchName": {
+            "type": "string",
+            "nullable": true
+          },
+          "customerPaymentId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "saleId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "invoiceNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "paymentMode": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "clearingAccountId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "clearingAccountCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "settlementAccountId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "settlementAccountName": {
+            "type": "string",
+            "nullable": true
+          },
+          "paymentReference": {
+            "type": "string",
+            "nullable": true
+          },
+          "maskedPayerDetails": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string"
+          },
+          "deviceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "operationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "recordedByUserId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "recordedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "verificationEvidence": {
+            "type": "string",
+            "nullable": true
+          },
+          "verifiedAmount": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "mismatchReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "verifiedByUserId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "verifiedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "settlementTransferId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "exceptionApprovalRequestId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          }
+        }
+      },
+      "VerifyPaymentVerificationBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "settlementAccountId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "paymentReference": {
+            "type": "string",
+            "nullable": true
+          },
+          "settlementDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          }
+        }
+      },
+      "FlagPaymentVerificationExceptionBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "exceptionStatus": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "actualSettledAmount": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          }
+        }
+      },
       "TenantBackupDto": {
         "type": "object",
         "additionalProperties": false,
@@ -21926,6 +22492,16 @@
             "items": {}
           },
           "purchaseInvoices": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "invoiceNumberRanges": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "paymentVerifications": {
             "type": "array",
             "nullable": true,
             "items": {}
@@ -22480,6 +23056,10 @@
           "savingsRedemptionAmount": {
             "type": "number",
             "format": "decimal"
+          },
+          "pendingVerificationPaymentCount": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -22624,6 +23204,10 @@
             "type": "string",
             "nullable": true
           },
+          "reservedInvoiceNumber": {
+            "type": "string",
+            "nullable": true
+          },
           "requiredPermission": {
             "type": "string"
           },
@@ -22709,6 +23293,14 @@
           "paymentAccountId": {
             "type": "string",
             "format": "guid",
+            "nullable": true
+          },
+          "paymentReference": {
+            "type": "string",
+            "nullable": true
+          },
+          "maskedPayerDetails": {
+            "type": "string",
             "nullable": true
           }
         }
@@ -27067,6 +27659,14 @@
           "newBalance": {
             "type": "number",
             "format": "decimal"
+          },
+          "paymentVerificationStatus": {
+            "type": "string"
+          },
+          "paymentVerificationId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
           }
         }
       },
@@ -27084,6 +27684,14 @@
           "paymentAccountId": {
             "type": "string",
             "format": "guid",
+            "nullable": true
+          },
+          "paymentReference": {
+            "type": "string",
+            "nullable": true
+          },
+          "maskedPayerDetails": {
+            "type": "string",
             "nullable": true
           }
         }

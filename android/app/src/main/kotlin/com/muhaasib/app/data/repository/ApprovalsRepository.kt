@@ -44,6 +44,7 @@ object ApprovalOperationTypes {
     const val COMPLETED_SALE_CORRECTION = "CompletedSaleCorrection"
     const val OFFLINE_QUEUE_LIMIT_BREACH = "OfflineQueueLimitBreach"
     const val OFFLINE_DUPLICATE_SALE = "OfflineDuplicateSale"
+    const val PAYMENT_VERIFICATION_EXCEPTION = "PaymentVerificationException"
 
     val filterable: List<String> = listOf(
         EXCESS_DISCOUNT,
@@ -63,6 +64,7 @@ object ApprovalOperationTypes {
         SHOP_DAY_REOPEN,
         OFFLINE_QUEUE_LIMIT_BREACH,
         OFFLINE_DUPLICATE_SALE,
+        PAYMENT_VERIFICATION_EXCEPTION,
     )
 }
 

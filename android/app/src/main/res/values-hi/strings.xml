@@ -1753,4 +1753,40 @@
     <string name="liab_retry_pending">सुरक्षित पुनः प्रयास</string>
     <string name="liab_dismiss_pending">हटाएँ</string>
     <string name="liab_account_stale_warning">चुना गया भुगतान खाता सक्रिय दुकान के लिए अब मान्य नहीं है।</string>
+
+    <!-- Offline billing, printing, ranges & payment verification (#18) -->
+    <string name="pos_payment_ref_label">UTR / RRN / अनुमोदन कोड (वैकल्पिक)</string>
+    <string name="pos_masked_payer_label">मास्क्ड भुगतानकर्ता / कार्ड अंतिम 4 (वैकल्पिक)</string>
+    <string name="pos_print_receipt_button">रसीद प्रिंट करें</string>
+    <string name="pos_whatsapp_offline_hint">WhatsApp शेयरिंग के लिए इंटरनेट चाहिए — ऑनलाइन होने पर शेयर करने के लिए बिल सहेज लिया गया है।</string>
+    <string name="settings_printer_section">रसीद प्रिंटर (ऑफ़लाइन लोकल)</string>
+    <string name="settings_printer_mode_pdf">सिस्टम PDF</string>
+    <string name="settings_printer_mode_wifi">Wi-Fi LAN</string>
+    <string name="settings_printer_mode_bt">Bluetooth</string>
+    <string name="settings_printer_host_label">प्रिंटर IP / होस्ट</string>
+    <string name="settings_printer_port_label">पोर्ट (डिफ़ॉल्ट 9100)</string>
+    <string name="settings_printer_paper_58">58mm</string>
+    <string name="settings_printer_paper_80">80mm</string>
+    <string name="settings_printer_pick_bt">पेयर्ड प्रिंटर चुनें</string>
+    <string name="settings_printer_save">प्रिंटर सहेजें</string>
+    <string name="settings_printer_test">टेस्ट प्रिंट</string>
+    <string name="settings_printer_bt_none">कोई पेयर्ड Bluetooth प्रिंटर नहीं मिला। पहले Android Bluetooth सेटिंग्स में पेयर करें।</string>
+    <string name="settings_printer_bt_selected">Bluetooth: %1$s</string>
+    <string name="sync_ranges_card_title">ऑफ़लाइन इनवॉइस रेंज</string>
+    <string name="sync_ranges_remaining">इस दुकान/डिवाइस के लिए %1$d पूर्व-आवंटित नंबर शेष हैं।</string>
+    <string name="sync_ranges_reserve_button">रेंज आरक्षित करें</string>
+    <string name="sync_verifications_title">इलेक्ट्रॉनिक भुगतान सत्यापन (%1$d लंबित)</string>
+    <string name="sync_verifications_empty">कोई लंबित UPI/कार्ड सत्यापन नहीं है।</string>
+    <string name="sync_verifications_refresh">रिफ्रेश करें</string>
+    <string name="sync_verify_button">सत्यापित करें</string>
+    <string name="sync_flag_mismatch_button">विसंगति दर्ज करें</string>
+    <string name="sync_verify_dialog_title">भुगतान सत्यापित करें</string>
+    <string name="sync_flag_dialog_title">विसंगति / रिवर्सल दर्ज करें</string>
+    <string name="sync_evidence_label">साक्ष्य (मर्चेंट ऐप / बैच / बैंक संदर्भ)</string>
+    <string name="sync_settlement_account_label">सेटलमेंट खाता</string>
+    <string name="sync_mismatch_reason_label">विसंगति / रिवर्सल कारण</string>
+    <string name="sync_actual_settled_label">वास्तविक सेटल राशि (वैकल्पिक)</string>
+    <string name="sync_status_mismatch">विसंगति</string>
+    <string name="sync_status_reversed">रिवर्स किया गया</string>
+    <string name="sync_print_copy_button">कॉपी प्रिंट करें</string>
 </resources>
