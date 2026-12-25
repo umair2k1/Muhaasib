@@ -134,10 +134,11 @@ public class InventoryExportTests : IAsyncLifetime
         invAcc.IncreaseStock(50, 300m);
         db.BranchInventories.Add(invAcc);
 
-        var purchaseAcc = Purchase.Create(
-            _tenantId, _branchId, prodAcc.Id, 50, 300m, null, "Global Acc Ltd", null, null,
-            new DateOnly(2026, 10, 1), _managerUserId);
-        db.Purchases.Add(purchaseAcc);
+        var purchaseInvAcc = PurchaseInvoice.Create(
+            _tenantId, _branchId, new DateOnly(2026, 10, 1), _managerUserId,
+            new[] { new PurchaseInvoiceLineSpec(prodAcc.Id, null, 50, 300m) },
+            supplierName: "Global Acc Ltd", mirrorSingleLinePaymentTerms: true);
+        db.PurchaseInvoices.Add(purchaseInvAcc);
 
         db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "test-device", "Test Device", DevicePlatform.Web, _managerUserId, DateTimeOffset.UtcNow));
 
@@ -151,6 +152,7 @@ public class InventoryExportTests : IAsyncLifetime
 
         await using var cmd = new NpgsqlCommand(
             "DELETE FROM purchases WHERE tenant_id = @tId; " +
+            "DELETE FROM purchase_invoices WHERE tenant_id = @tId; " +
             "DELETE FROM inventory_imeis WHERE tenant_id = @tId; " +
             "DELETE FROM branch_inventory WHERE tenant_id = @tId; " +
             "DELETE FROM products WHERE tenant_id = @tId; " +

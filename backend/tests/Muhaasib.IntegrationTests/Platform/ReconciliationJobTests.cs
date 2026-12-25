@@ -83,6 +83,7 @@ public class ReconciliationJobTests : IAsyncLifetime
             "DELETE FROM supplier_ledger_entries WHERE tenant_id = @t1 OR tenant_id = @t2; " +
             "DELETE FROM supplier_transactions WHERE tenant_id = @t1 OR tenant_id = @t2; " +
             "DELETE FROM purchases WHERE tenant_id = @t1 OR tenant_id = @t2; " +
+            "DELETE FROM purchase_invoices WHERE tenant_id = @t1 OR tenant_id = @t2; " +
             "DELETE FROM suppliers WHERE tenant_id = @t1 OR tenant_id = @t2; " +
             "DELETE FROM customer_payments WHERE tenant_id = @t1 OR tenant_id = @t2; " +
             "DELETE FROM customer_ledger_entries WHERE tenant_id = @t1 OR tenant_id = @t2; " +
@@ -145,8 +146,12 @@ public class ReconciliationJobTests : IAsyncLifetime
         var supp = Supplier.Create(_tenant1Id, "Supplier Consistent", "9222222222", "Address", "Brand", null);
         db.Suppliers.Add(supp);
 
-        var purchase = Purchase.Create(_tenant1Id, _branch1Id, p.Id, 1, 500m, supp.Id, supp.Name, supp.Phone, supp.Address, DateOnly.FromDateTime(DateTime.UtcNow), Guid.Empty);
-        db.Purchases.Add(purchase);
+        var purchaseInv = PurchaseInvoice.Create(
+            _tenant1Id, _branch1Id, DateOnly.FromDateTime(DateTime.UtcNow), Guid.Empty,
+            new[] { new PurchaseInvoiceLineSpec(p.Id, null, 1, 500m) },
+            supplierId: supp.Id, supplierName: supp.Name, supplierPhone: supp.Phone, supplierAddress: supp.Address,
+            mirrorSingleLinePaymentTerms: true);
+        db.PurchaseInvoices.Add(purchaseInv);
 
         var suppTxn = SupplierTransaction.Create(_tenant1Id, supp.Id, _branch1Id, SupplierTransactionType.Payment, 500m, "Cash", "REF-1", DateOnly.FromDateTime(DateTime.UtcNow), null, Guid.Empty);
         db.SupplierTransactions.Add(suppTxn);
@@ -233,8 +238,12 @@ public class ReconciliationJobTests : IAsyncLifetime
         var supp = Supplier.Create(_tenant1Id, "Drift Supplier", "9555555555", "Address", "Brand", null);
         db.Suppliers.Add(supp);
 
-        var purchase = Purchase.Create(_tenant1Id, _branch1Id, p.Id, 1, 500m, supp.Id, supp.Name, supp.Phone, supp.Address, DateOnly.FromDateTime(DateTime.UtcNow), Guid.Empty);
-        db.Purchases.Add(purchase);
+        var purchaseInv = PurchaseInvoice.Create(
+            _tenant1Id, _branch1Id, DateOnly.FromDateTime(DateTime.UtcNow), Guid.Empty,
+            new[] { new PurchaseInvoiceLineSpec(p.Id, null, 1, 500m) },
+            supplierId: supp.Id, supplierName: supp.Name, supplierPhone: supp.Phone, supplierAddress: supp.Address,
+            mirrorSingleLinePaymentTerms: true);
+        db.PurchaseInvoices.Add(purchaseInv);
 
         var suppTxn = SupplierTransaction.Create(_tenant1Id, supp.Id, _branch1Id, SupplierTransactionType.Payment, 500m, "Cash", "REF-2", DateOnly.FromDateTime(DateTime.UtcNow), null, Guid.Empty);
         db.SupplierTransactions.Add(suppTxn);

@@ -22,12 +22,24 @@ public class PurchaseConfiguration : IEntityTypeConfiguration<Purchase>
                 "(amount_paid = 0 AND payment_mode = 'Credit') OR (amount_paid > 0 AND payment_mode <> 'Credit')");
             t.HasCheckConstraint("ck_purchases_document_classification",
                 "document_classification IN ('INVOICED', 'UNBILLED')");
+            t.HasCheckConstraint("ck_purchases_line_amounts",
+                "line_discount >= 0 AND line_subtotal >= 0 AND gst_rate >= 0 AND gst_rate <= 100 AND cgst >= 0 AND sgst >= 0 AND igst >= 0 AND creditable_tax >= 0 AND line_non_creditable_tax >= 0 AND allocated_non_creditable_tax >= 0");
+            t.HasCheckConstraint("ck_purchases_line_number", "line_number >= 1");
         });
 
         builder.HasKey(x => x.Id);
 
         builder.Property(x => x.Id)
             .HasColumnName("id");
+
+        builder.Property(x => x.PurchaseInvoiceId)
+            .HasColumnName("purchase_invoice_id")
+            .IsRequired();
+
+        builder.Property(x => x.LineNumber)
+            .HasColumnName("line_number")
+            .HasDefaultValue(1)
+            .IsRequired();
 
         builder.Property(x => x.TenantId)
             .HasColumnName("tenant_id")
@@ -52,6 +64,69 @@ public class PurchaseConfiguration : IEntityTypeConfiguration<Purchase>
         builder.Property(x => x.PurchaseRate)
             .HasColumnName("purchase_rate")
             .HasPrecision(18, 2)
+            .IsRequired();
+
+        builder.Property(x => x.LineDiscount)
+            .HasColumnName("line_discount")
+            .HasPrecision(18, 2)
+            .HasDefaultValue(0m)
+            .IsRequired();
+
+        builder.Property(x => x.LineSubtotal)
+            .HasColumnName("line_subtotal")
+            .HasPrecision(18, 2)
+            .HasDefaultValue(0m)
+            .IsRequired();
+
+        builder.Property(x => x.HsnCode)
+            .HasColumnName("hsn_code")
+            .HasMaxLength(32);
+
+        builder.Property(x => x.GstRate)
+            .HasColumnName("gst_rate")
+            .HasPrecision(5, 2)
+            .HasDefaultValue(0m)
+            .IsRequired();
+
+        builder.Property(x => x.IsTaxCreditable)
+            .HasColumnName("is_tax_creditable")
+            .HasDefaultValue(true)
+            .IsRequired();
+
+        builder.Property(x => x.Cgst)
+            .HasColumnName("cgst")
+            .HasPrecision(18, 2)
+            .HasDefaultValue(0m)
+            .IsRequired();
+
+        builder.Property(x => x.Sgst)
+            .HasColumnName("sgst")
+            .HasPrecision(18, 2)
+            .HasDefaultValue(0m)
+            .IsRequired();
+
+        builder.Property(x => x.Igst)
+            .HasColumnName("igst")
+            .HasPrecision(18, 2)
+            .HasDefaultValue(0m)
+            .IsRequired();
+
+        builder.Property(x => x.CreditableTax)
+            .HasColumnName("creditable_tax")
+            .HasPrecision(18, 2)
+            .HasDefaultValue(0m)
+            .IsRequired();
+
+        builder.Property(x => x.LineNonCreditableTax)
+            .HasColumnName("line_non_creditable_tax")
+            .HasPrecision(18, 2)
+            .HasDefaultValue(0m)
+            .IsRequired();
+
+        builder.Property(x => x.AllocatedNonCreditableTax)
+            .HasColumnName("allocated_non_creditable_tax")
+            .HasPrecision(18, 2)
+            .HasDefaultValue(0m)
             .IsRequired();
 
         builder.Property(x => x.Freight)
@@ -187,6 +262,9 @@ public class PurchaseConfiguration : IEntityTypeConfiguration<Purchase>
         builder.Property(x => x.RowVersion)
             .HasColumnName("xmin")
             .IsRowVersion();
+
+        builder.HasIndex(x => new { x.TenantId, x.PurchaseInvoiceId, x.LineNumber })
+            .HasDatabaseName("ix_purchases_tenant_invoice_line");
 
         builder.HasIndex(x => new { x.TenantId, x.BranchId, x.ProductId })
             .HasDatabaseName("ix_purchases_tenant_branch_product");

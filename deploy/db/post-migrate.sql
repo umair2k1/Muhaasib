@@ -16,6 +16,9 @@ BEGIN
   IF to_regclass('public.document_attachments') IS NOT NULL THEN
     REVOKE DELETE, TRUNCATE ON public.document_attachments FROM storeos_app;
   END IF;
+  IF to_regclass('public.purchase_invoices') IS NOT NULL THEN
+    REVOKE DELETE, TRUNCATE ON public.purchase_invoices FROM storeos_app;
+  END IF;
   IF to_regclass('public.delivery_challans') IS NOT NULL THEN
     REVOKE DELETE, TRUNCATE ON public.delivery_challans FROM storeos_app;
   END IF;
@@ -97,6 +100,7 @@ BEGIN
     DELETE FROM public.supplier_ledger_entries WHERE tenant_id = p_tenant_id;
     DELETE FROM public.supplier_transactions WHERE tenant_id = p_tenant_id;
     DELETE FROM public.purchases WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.purchase_invoices WHERE tenant_id = p_tenant_id;
     DELETE FROM public.import_batches WHERE tenant_id = p_tenant_id;
     DELETE FROM public.suppliers WHERE tenant_id = p_tenant_id;
     DELETE FROM public.liability_payments WHERE tenant_id = p_tenant_id;

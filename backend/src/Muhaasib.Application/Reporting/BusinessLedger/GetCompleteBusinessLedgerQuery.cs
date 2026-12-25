@@ -797,7 +797,7 @@ public class GetCompleteBusinessLedgerHandler : IRequestHandler<GetCompleteBusin
         // 8. Inventory Purchases (landed cost).
         if (Wants(BusinessLedgerClassification.Purchase))
         {
-            var purchases = await _db.Set<Purchase>().AsNoTracking()
+            var purchases = await _db.Set<PurchaseInvoice>().AsNoTracking()
                 .Where(p => p.PurchaseDate >= request.From
                          && p.PurchaseDate < endExclusiveDate
                          && allowedBranches.Contains(p.BranchId))

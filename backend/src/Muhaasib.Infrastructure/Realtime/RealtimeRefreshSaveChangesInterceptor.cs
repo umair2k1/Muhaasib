@@ -355,6 +355,10 @@ public sealed class RealtimeRefreshSaveChangesInterceptor : SaveChangesIntercept
                 break;
 
             // Suppliers & Purchases
+            case PurchaseInvoice pi:
+                Add(target, pi.TenantId, activeTenantId, pi.BranchId, RealtimeEventScopes.Inventory);
+                Add(target, pi.TenantId, activeTenantId, pi.BranchId, RealtimeEventScopes.Suppliers);
+                break;
             case Purchase pu:
                 Add(target, pu.TenantId, activeTenantId, pu.BranchId, RealtimeEventScopes.Inventory);
                 Add(target, pu.TenantId, activeTenantId, pu.BranchId, RealtimeEventScopes.Suppliers);

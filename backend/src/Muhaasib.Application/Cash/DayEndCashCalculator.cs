@@ -154,7 +154,7 @@ public static class DayEndCashCalculator
             .SumAsync(t => (decimal?)t.Amount, ct) ?? 0m;
 
         // 7. Upfront cash purchases from unregistered sellers (SupplierId == null, no SupplierTransaction row created)
-        decimal unregisteredCashPurchasesOut = await db.Set<Purchase>()
+        decimal unregisteredCashPurchasesOut = await db.Set<Muhaasib.Domain.Purchasing.PurchaseInvoice>()
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(p => p.TenantId == tenantId
@@ -475,7 +475,7 @@ public static class DayEndCashCalculator
         decimal supplierPaymentsCash = Money.Round2(supplierPayments.Where(t => t.PaymentMode == SupplierPaymentMode.Cash).Sum(t => t.Amount));
 
         // Unregistered seller upfront purchases
-        var unregPurchases = await db.Set<Purchase>()
+        var unregPurchases = await db.Set<Muhaasib.Domain.Purchasing.PurchaseInvoice>()
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(p => p.TenantId == tenantId

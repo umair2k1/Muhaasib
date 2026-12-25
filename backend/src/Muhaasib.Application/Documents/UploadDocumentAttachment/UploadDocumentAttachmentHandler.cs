@@ -57,7 +57,18 @@ public sealed class UploadDocumentAttachmentHandler
         }
 
         DocumentStorageHelper.EnsurePermissionForOwner(_scope, canonicalOwnerType, isWrite: true);
-        var branchId = await DocumentStorageHelper.ResolveOwnerBranchAsync(_db, _scope, canonicalOwnerType, request.OwnerId, ct);
+        var resolvedOwnerId = request.OwnerId;
+        Guid? branchId;
+        if (canonicalOwnerType == DocumentOwnerType.Purchase)
+        {
+            var resolved = await DocumentStorageHelper.ResolvePurchaseInvoiceOwnerAsync(_db, _scope, request.OwnerId, ct);
+            resolvedOwnerId = resolved.ResolvedOwnerId;
+            branchId = resolved.BranchId;
+        }
+        else
+        {
+            branchId = await DocumentStorageHelper.ResolveOwnerBranchAsync(_db, _scope, canonicalOwnerType, request.OwnerId, ct);
+        }
 
         var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext)
             ?? RequestAttribution.Normalize(request.IdempotencyKey);
@@ -71,7 +82,7 @@ public sealed class UploadDocumentAttachmentHandler
             _clock,
             _audit,
             canonicalOwnerType,
-            request.OwnerId,
+            resolvedOwnerId,
             branchId,
             request.FileBytes,
             request.OriginalFileName,

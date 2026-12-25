@@ -89,13 +89,8 @@ internal static class DocumentStorageHelper
         {
             case DocumentOwnerType.Purchase:
             {
-                var purchase = await db.Set<Purchase>().AsNoTracking()
-                    .Where(p => p.Id == ownerId && p.TenantId == scope.TenantId)
-                    .Select(p => new { p.BranchId })
-                    .FirstOrDefaultAsync(ct)
-                    ?? throw new DomainException("attachment_owner_not_found", $"Purchase '{ownerId}' was not found.");
-                EnsureBranchAccess(scope, purchase.BranchId);
-                return purchase.BranchId;
+                var (_, branchId) = await ResolvePurchaseInvoiceOwnerAsync(db, scope, ownerId, ct);
+                return branchId;
             }
             case DocumentOwnerType.Expense:
             {
@@ -176,6 +171,33 @@ internal static class DocumentStorageHelper
             default:
                 throw new DomainValidationException("attachment_invalid_owner_type", $"Invalid document owner type '{canonicalOwnerType}'.");
         }
+    }
+
+    public static async Task<(Guid ResolvedOwnerId, Guid BranchId)> ResolvePurchaseInvoiceOwnerAsync(
+        IAppDbContext db,
+        IAccessScope scope,
+        Guid ownerId,
+        CancellationToken ct)
+    {
+        var invoice = await db.Set<PurchaseInvoice>().AsNoTracking()
+            .Where(pi => pi.Id == ownerId && pi.TenantId == scope.TenantId)
+            .Select(pi => new { pi.Id, pi.BranchId })
+            .FirstOrDefaultAsync(ct);
+
+        if (invoice is not null)
+        {
+            EnsureBranchAccess(scope, invoice.BranchId);
+            return (invoice.Id, invoice.BranchId);
+        }
+
+        var purchase = await db.Set<Purchase>().AsNoTracking()
+            .Where(p => p.Id == ownerId && p.TenantId == scope.TenantId)
+            .Select(p => new { p.PurchaseInvoiceId, p.BranchId })
+            .FirstOrDefaultAsync(ct)
+            ?? throw new DomainException("attachment_owner_not_found", $"Purchase invoice '{ownerId}' was not found.");
+
+        EnsureBranchAccess(scope, purchase.BranchId);
+        return (purchase.PurchaseInvoiceId, purchase.BranchId);
     }
 
     public static void EnsureBranchAccess(IAccessScope scope, Guid? branchId)

@@ -159,13 +159,13 @@ public class DocumentAttachmentsIntegrationTests : IAsyncLifetime
         typeof(Product).GetProperty(nameof(Product.Id))!.SetValue(product, _productId);
         db.Products.Add(product);
 
-        var purchase = Purchase.Create(
-            _tenantId, _branchAId, _productId, qty: 5, purchaseRate: 80m,
-            supplierId: null, supplierName: "Acme Wholesale", supplierPhone: "9999999999",
-            supplierAddress: "Main Rd", purchaseDate: today, createdBy: _ownerUserId,
-            supplierInvoiceNo: "SUP-INV-100", createdAt: now);
-        typeof(Purchase).GetProperty(nameof(Purchase.Id))!.SetValue(purchase, _purchaseAId);
-        db.Purchases.Add(purchase);
+        var purchaseInvoice = PurchaseInvoice.Create(
+            _tenantId, _branchAId, today, _ownerUserId,
+            new[] { new PurchaseInvoiceLineSpec(_productId, null, Qty: 5, PurchaseRate: 80m) },
+            supplierName: "Acme Wholesale", supplierPhone: "9999999999", supplierAddress: "Main Rd",
+            supplierInvoiceNo: "SUP-INV-100", createdAt: now, mirrorSingleLinePaymentTerms: true,
+            fixedHeaderId: _purchaseAId);
+        db.PurchaseInvoices.Add(purchaseInvoice);
 
         var expense = Expense.Create(
             _tenantId, _branchAId, "Shop electricity bill", 2500m, "Utilities", today, "June bill", _ownerUserId, now);
