@@ -279,6 +279,12 @@ class OpeningBalancesRepositoryAndViewModelTests {
         assertTrue(SupplierInvoiceCsvParser.parse("product_name,qty,rate\nCable,0,10").errors.isNotEmpty())
         assertTrue(SupplierInvoiceCsvParser.parse("product_name,qty,rate\nCable,2,10.123").errors.isNotEmpty())
         assertTrue(SupplierInvoiceCsvParser.parse("product_name,qty,rate\n\"unterminated,1,10").errors.isNotEmpty())
+        // Extra unquoted comma cell must be rejected instead of truncating rate to 1.00.
+        assertTrue(SupplierInvoiceCsvParser.parse("product_name,qty,rate\nCharger,2,1,200.00").errors.isNotEmpty())
+        // Properly quoted comma value remains valid.
+        val quotedRate = SupplierInvoiceCsvParser.parse("product_name,qty,rate\nCharger,2,\"1,200.00\"")
+        assertTrue(quotedRate.errors.isEmpty())
+        assertEquals(BigDecimal("1200.00"), quotedRate.lines.single().rate)
 
         val tooMany = buildString {
             appendLine("product_name,qty,rate")
@@ -510,6 +516,7 @@ class OpeningBalancesRepositoryAndViewModelTests {
                     "/api/opening-balances/status" -> MockResponse().setResponseCode(200).setBody(statusJson)
                     "/api/opening-balances/reconciliation" -> MockResponse().setResponseCode(200).setBody(reconJson)
                     "/api/opening-balances/batches" -> MockResponse().setResponseCode(200).setBody("[$BATCH_SUMMARY_STAGED_JSON]")
+                    "/api/opening-balances/batches/batch-1" -> MockResponse().setResponseCode(200).setBody(BATCH_DETAIL_STAGED_JSON)
                     "/api/opening-balances/batches/batch-1/commit" -> MockResponse().setResponseCode(200).setBody(BATCH_DETAIL_POSTED_JSON)
                     "/api/opening-balances/batches/batch-1/discard" -> MockResponse().setResponseCode(200).setBody(BATCH_SUMMARY_DISCARDED_JSON)
                     "/api/opening-balances/journal" -> MockResponse().setResponseCode(200).setBody(JOURNAL_JSON)
@@ -532,6 +539,10 @@ class OpeningBalancesRepositoryAndViewModelTests {
         val invalidBatch = OpeningBalanceBatchSummaryDto(id = "bad-1", batchNumber = "OBM-BAD", status = OpeningBalanceBatchStatuses.STAGED, canCommit = false)
         vm.requestCommitConfirmation(invalidBatch)
         assertNull(vm.uiState.value.pendingConfirmation)
+
+        // Open batch-1 detail so commit updates the currently viewed preview.
+        vm.openBatchDetail("batch-1")
+        awaitState(vm) { !it.isLoadingBatchDetail && it.selectedBatchDetail?.summary?.id == "batch-1" }
 
         // Valid staged batch requires confirmation before POST /commit.
         val goodBatch = OpeningBalanceBatchSummaryDto(
@@ -649,6 +660,204 @@ class OpeningBalancesRepositoryAndViewModelTests {
         vm.confirmPendingAction()
         awaitState(vm) { !it.isImportingSupplierInvoice && it.lastSupplierImportResult != null }
         assertEquals("Pending", vm.uiState.value.lastSupplierImportResult?.status)
+    }
+
+    @Test
+    fun viewModel_loadSuppliersPaginatesPastFirst100Items() = runTest {
+        sessionVault.saveNewSession(sampleSession(isOwner = true))
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val page = request.requestUrl?.queryParameter("Page")?.toIntOrNull()
+                    ?: request.requestUrl?.queryParameter("page")?.toIntOrNull()
+                    ?: 1
+                val items = if (page == 1) {
+                    (1..100).joinToString(",") { """{"id":"sup-$it","name":"Supplier $it"}""" }
+                } else {
+                    (101..120).joinToString(",") { """{"id":"sup-$it","name":"Supplier $it"}""" }
+                }
+                return MockResponse().setResponseCode(200).setBody("""{"items":[$items],"totalCount":120,"page":$page,"pageSize":100}""")
+            }
+        }
+
+        val vm = createVm()
+        vm.loadSuppliers()
+        awaitState(vm) { !it.isLoadingSuppliers && it.suppliers.size == 120 }
+        assertEquals(120, vm.uiState.value.suppliers.size)
+        assertEquals("sup-120", vm.uiState.value.suppliers.last().id)
+    }
+
+    @Test
+    fun viewModel_pendingSupplierImportRetainsKeyAndConfirmationInvalidatesOnDraftChange() = runTest {
+        seedBranches()
+        sessionVault.saveNewSession(sampleSession(isOwner = true, activeBranchId = "branch-1"))
+        val importKeys = CopyOnWriteArrayList<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when (request.requestUrl?.encodedPath) {
+                    "/api/imports/supplier-invoice" -> {
+                        importKeys.add(request.getHeader("Idempotency-Key").orEmpty())
+                        MockResponse().setResponseCode(200).setBody(SUPPLIER_IMPORT_RESULT_JSON)
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val vm = createVm()
+        awaitState(vm) { it.isOwner && it.activeBranchId == "branch-1" }
+        vm.selectSupplier("sup-1")
+        vm.setSupplierInvoiceNo("INV-PEND")
+        vm.setSupplierInvoiceDate("2026-12-25")
+        vm.setSupplierSourceRef("src-pend")
+        vm.loadSupplierInvoiceLinesFromCsv("a.csv", "product_name,qty,rate\nCable,2,100.00\n".toByteArray(StandardCharsets.UTF_8))
+
+        // Confirm once -> returns Pending, retains key.
+        vm.requestSupplierImportConfirmation()
+        val firstConfirm = vm.uiState.value.pendingConfirmation as OpeningBalanceConfirmation.ImportSupplierInvoice
+        assertEquals("branch-1", firstConfirm.branchId)
+        assertEquals("sup-1", firstConfirm.supplierId)
+        vm.confirmPendingAction()
+        awaitState(vm) { !it.isImportingSupplierInvoice && it.lastSupplierImportResult != null }
+
+        // Resubmit unchanged Pending draft -> reuses exact same Idempotency-Key.
+        vm.requestSupplierImportConfirmation()
+        vm.confirmPendingAction()
+        awaitState(vm) { !it.isImportingSupplierInvoice && importKeys.size == 2 }
+        assertEquals(importKeys[0], importKeys[1])
+
+        // CSV replacement while confirmation dialog is open clears pending confirmation.
+        vm.requestSupplierImportConfirmation()
+        assertNotNull(vm.uiState.value.pendingConfirmation)
+        vm.loadSupplierInvoiceLinesFromCsv("b.csv", "product_name,qty,rate\nOther,1,50.00\n".toByteArray(StandardCharsets.UTF_8))
+        assertNull(vm.uiState.value.pendingConfirmation)
+    }
+
+    @Test
+    fun viewModel_manualRowFingerprintAvoidsDelimiterCollisions() = runTest {
+        sessionVault.saveNewSession(sampleSession(isOwner = true))
+        val keys = CopyOnWriteArrayList<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.requestUrl?.encodedPath == "/api/opening-balances/batches/manual") {
+                    keys.add(request.getHeader("Idempotency-Key").orEmpty())
+                    return MockResponse().setResponseCode(500).setBody("""{"code":"internal_error","title":"Temp"}""")
+                }
+                return MockResponse().setResponseCode(404)
+            }
+        }
+
+        val vm = createVm()
+        val rowId = vm.uiState.value.currentManualRows.first().id
+        vm.updateManualRowField(rowId, "address", "X,name=Y")
+        vm.updateManualRowField(rowId, "name", "Z")
+        vm.updateManualRowField(rowId, "opening_balance", "20")
+        vm.stageManualRows()
+        awaitState(vm) { !it.isStagingBatch && keys.size == 1 }
+
+        // Retry exact same row -> same key.
+        vm.stageManualRows()
+        awaitState(vm) { !it.isStagingBatch && keys.size == 2 }
+        assertEquals(keys[0], keys[1])
+
+        // Delimiter-shifted row -> distinct key.
+        vm.updateManualRowField(rowId, "address", "X")
+        vm.updateManualRowField(rowId, "name", "Y,name=Z")
+        vm.stageManualRows()
+        awaitState(vm) { !it.isStagingBatch && keys.size == 3 }
+        assertNotEquals(keys[1], keys[2])
+    }
+
+    @Test
+    fun viewModel_commitPreservesNewerBatchSelectionAndIgnoresStaleDetailGet() = runTest {
+        sessionVault.saveNewSession(sampleSession(isOwner = true))
+        val staleDetailGate = CountDownLatch(1)
+        val staleDetailEntered = CountDownLatch(1)
+        val staleDetailFinished = CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when (request.requestUrl?.encodedPath) {
+                    "/api/opening-balances/batches/batch-1" -> {
+                        staleDetailEntered.countDown()
+                        staleDetailGate.await(5, TimeUnit.SECONDS)
+                        staleDetailFinished.countDown()
+                        MockResponse().setResponseCode(200).setBody(BATCH_DETAIL_STAGED_JSON)
+                    }
+                    "/api/opening-balances/batches/batch-2" -> MockResponse().setResponseCode(200).setBody(
+                        BATCH_DETAIL_STAGED_JSON.replace("batch-1", "batch-2").replace("OBM-20261225-001", "OBM-20261225-002"),
+                    )
+                    "/api/opening-balances/batches/batch-1/commit" -> MockResponse().setResponseCode(200).setBody(BATCH_DETAIL_POSTED_JSON)
+                    "/api/opening-balances/status" -> MockResponse().setResponseCode(200).setBody(STATUS_JSON)
+                    "/api/opening-balances/batches" -> MockResponse().setResponseCode(200).setBody("[$BATCH_SUMMARY_POSTED_JSON]")
+                    "/api/opening-balances/reconciliation" -> MockResponse().setResponseCode(200).setBody(RECON_READY_JSON)
+                    "/api/opening-balances/journal" -> MockResponse().setResponseCode(200).setBody(JOURNAL_JSON)
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val vm = createVm()
+        // Case 1: pending detail GET for batch-1 must not overwrite after commit succeeds.
+        vm.openBatchDetail("batch-1")
+        assertTrue(staleDetailEntered.await(5, TimeUnit.SECONDS))
+        vm.requestCommitConfirmation(
+            OpeningBalanceBatchSummaryDto(
+                id = "batch-1",
+                batchNumber = "OBM-20261225-001",
+                category = OpeningBalanceCategories.CUSTOMERS,
+                status = OpeningBalanceBatchStatuses.STAGED,
+                canCommit = true,
+            ),
+        )
+        // Open batch-2 before batch-1 commit runs -> batch-2 stays selected when batch-1 commit completes.
+        vm.openBatchDetail("batch-2")
+        awaitState(vm) { it.selectedBatchDetail?.summary?.id == "batch-2" }
+        vm.confirmPendingAction()
+        awaitState(vm) { !it.isCommittingBatch }
+        staleDetailGate.countDown()
+        assertTrue(staleDetailFinished.await(5, TimeUnit.SECONDS))
+        Thread.sleep(100)
+        assertEquals("batch-2", vm.uiState.value.selectedBatchDetail?.summary?.id)
+
+        // Case 2: committing the currently viewed batch invalidates its own in-flight Staged detail GET.
+        val sameBatchGate = CountDownLatch(1)
+        val sameBatchEntered = CountDownLatch(1)
+        val sameBatchFinished = CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when (request.requestUrl?.encodedPath) {
+                    "/api/opening-balances/batches/batch-1" -> {
+                        sameBatchEntered.countDown()
+                        sameBatchGate.await(5, TimeUnit.SECONDS)
+                        sameBatchFinished.countDown()
+                        MockResponse().setResponseCode(200).setBody(BATCH_DETAIL_STAGED_JSON)
+                    }
+                    "/api/opening-balances/batches/batch-1/commit" -> MockResponse().setResponseCode(200).setBody(BATCH_DETAIL_POSTED_JSON)
+                    "/api/opening-balances/status" -> MockResponse().setResponseCode(200).setBody(STATUS_JSON)
+                    "/api/opening-balances/batches" -> MockResponse().setResponseCode(200).setBody("[$BATCH_SUMMARY_POSTED_JSON]")
+                    "/api/opening-balances/reconciliation" -> MockResponse().setResponseCode(200).setBody(RECON_READY_JSON)
+                    "/api/opening-balances/journal" -> MockResponse().setResponseCode(200).setBody(JOURNAL_JSON)
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val vm2 = createVm()
+        vm2.openBatchDetail("batch-1")
+        assertTrue(sameBatchEntered.await(5, TimeUnit.SECONDS))
+        vm2.requestCommitConfirmation(
+            OpeningBalanceBatchSummaryDto(
+                id = "batch-1",
+                batchNumber = "OBM-20261225-001",
+                category = OpeningBalanceCategories.CUSTOMERS,
+                status = OpeningBalanceBatchStatuses.STAGED,
+                canCommit = true,
+            ),
+        )
+        vm2.confirmPendingAction()
+        awaitState(vm2) { !it.isCommittingBatch && !it.isLoadingBatchDetail }
+        sameBatchGate.countDown()
+        assertTrue(sameBatchFinished.await(5, TimeUnit.SECONDS))
+        Thread.sleep(100)
+        assertNull(vm2.uiState.value.selectedBatchDetail)
     }
 
     // ─── Compose UI Tests ─────────────────────────────────────────────────────

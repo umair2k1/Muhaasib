@@ -56,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -199,21 +200,35 @@ fun OpeningBalancesScreen(
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var obPickToken by remember { mutableLongStateOf(0L) }
+    var isReadingObFile by remember { mutableStateOf(false) }
+    var supplierCsvPickToken by remember { mutableLongStateOf(0L) }
+    var isReadingSupplierCsv by remember { mutableStateOf(false) }
 
     val obFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
+        val token = ++obPickToken
+        isReadingObFile = true
         scope.launch {
-            when (val res = OpeningBalanceFileHelper.readPickedDocument(context, uri)) {
-                is AppResult.Success -> onSetSelectedFile(
-                    SelectedImportFile(
-                        fileName = res.value.fileName,
-                        contentType = res.value.contentType,
-                        bytes = res.value.bytes,
-                    ),
-                )
-                is AppResult.Failure -> onReportFileError(res.error)
+            try {
+                val res = OpeningBalanceFileHelper.readPickedDocument(context, uri)
+                if (token != obPickToken) return@launch
+                when (res) {
+                    is AppResult.Success -> onSetSelectedFile(
+                        SelectedImportFile(
+                            fileName = res.value.fileName,
+                            contentType = res.value.contentType,
+                            bytes = res.value.bytes,
+                        ),
+                    )
+                    is AppResult.Failure -> onReportFileError(res.error)
+                }
+            } finally {
+                if (token == obPickToken) {
+                    isReadingObFile = false
+                }
             }
         }
     }
@@ -222,17 +237,27 @@ fun OpeningBalancesScreen(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
+        val token = ++supplierCsvPickToken
+        isReadingSupplierCsv = true
         scope.launch {
-            when (val res = OpeningBalanceFileHelper.readPickedDocument(context, uri)) {
-                is AppResult.Success -> onLoadSupplierInvoiceCsv(res.value.fileName, res.value.bytes)
-                is AppResult.Failure -> onReportFileError(res.error)
+            try {
+                val res = OpeningBalanceFileHelper.readPickedDocument(context, uri)
+                if (token != supplierCsvPickToken) return@launch
+                when (res) {
+                    is AppResult.Success -> onLoadSupplierInvoiceCsv(res.value.fileName, res.value.bytes)
+                    is AppResult.Failure -> onReportFileError(res.error)
+                }
+            } finally {
+                if (token == supplierCsvPickToken) {
+                    isReadingSupplierCsv = false
+                }
             }
         }
     }
 
     val isLoadingAny = state.isLoadingStatus || state.isLoadingBatches || state.isLoadingBatchDetail ||
         state.isLoadingReconciliation || state.isLoadingJournal || state.isLoadingSuppliers ||
-        state.isBusyMutating || state.isDownloadingTemplate
+        state.isBusyMutating || state.isDownloadingTemplate || isReadingObFile || isReadingSupplierCsv
 
     Column(modifier = modifier.fillMaxSize()) {
         Row(
@@ -387,6 +412,7 @@ fun OpeningBalancesScreen(
                             item(key = "category-entry-card") {
                                 CategoryEntryCard(
                                     state = state,
+                                    isReadingFile = isReadingObFile,
                                     onSelectCategory = onSelectCategory,
                                     onDownloadCategoryTemplate = onDownloadCategoryTemplate,
                                     onSetEntryMode = onSetEntryMode,
@@ -578,6 +604,7 @@ fun OpeningBalancesScreen(
                     item(key = "si-form") {
                         SupplierInvoiceImportCard(
                             state = state,
+                            isReadingCsv = isReadingSupplierCsv,
                             onSelectSupplier = onSelectSupplier,
                             onSetInvoiceNo = onSetSupplierInvoiceNo,
                             onSetInvoiceDate = onSetSupplierInvoiceDate,
@@ -800,6 +827,7 @@ private fun SessionConfigCard(
 @Composable
 private fun CategoryEntryCard(
     state: OpeningBalancesUiState,
+    isReadingFile: Boolean,
     onSelectCategory: (String) -> Unit,
     onDownloadCategoryTemplate: (String, String) -> Unit,
     onSetEntryMode: (OpeningBalanceEntryMode) -> Unit,
@@ -898,7 +926,7 @@ private fun CategoryEntryCard(
                     )
                     OutlinedButton(
                         onClick = onPickFile,
-                        enabled = !state.onboardingCompleted && !state.isStagingBatch,
+                        enabled = !state.onboardingCompleted && !state.isStagingBatch && !isReadingFile,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -916,7 +944,7 @@ private fun CategoryEntryCard(
                     )
                     Button(
                         onClick = onStageSelectedFile,
-                        enabled = !state.onboardingCompleted && !state.isStagingBatch && picked != null,
+                        enabled = !state.onboardingCompleted && !state.isStagingBatch && !isReadingFile && picked != null,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(stringResource(R.string.ob_stage_file_batch))
@@ -1582,6 +1610,7 @@ private fun JournalEntryCard(entry: OpeningBalanceJournalEntryDto) {
 @Composable
 private fun SupplierInvoiceImportCard(
     state: OpeningBalancesUiState,
+    isReadingCsv: Boolean,
     onSelectSupplier: (String) -> Unit,
     onSetInvoiceNo: (String) -> Unit,
     onSetInvoiceDate: (String) -> Unit,
@@ -1686,7 +1715,7 @@ private fun SupplierInvoiceImportCard(
             )
             OutlinedButton(
                 onClick = onPickCsv,
-                enabled = !state.isImportingSupplierInvoice,
+                enabled = !state.isImportingSupplierInvoice && !isReadingCsv,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1773,7 +1802,7 @@ private fun SupplierInvoiceImportCard(
                 }
                 Button(
                     onClick = onSubmit,
-                    enabled = !state.isImportingSupplierInvoice && !state.activeBranchId.isNullOrBlank(),
+                    enabled = !state.isImportingSupplierInvoice && !isReadingCsv && !state.activeBranchId.isNullOrBlank(),
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(stringResource(R.string.ob_si_submit))
@@ -1813,6 +1842,20 @@ private fun SupplierImportResultCard(result: ImportResult) {
                 fontWeight = FontWeight.SemiBold,
             )
             val ambiguous = result.ambiguousLines.orEmpty()
+            if (result.status.equals("Pending", ignoreCase = true)) {
+                Surface(
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.ob_si_pending_warning),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.padding(8.dp),
+                    )
+                }
+            }
             if (ambiguous.isNotEmpty()) {
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                 Text(
@@ -1861,8 +1904,10 @@ private fun OpeningBalanceConfirmationDialog(
         is OpeningBalanceConfirmation.ImportSupplierInvoice ->
             stringResource(R.string.ob_si_confirm_title) to stringResource(
                 R.string.ob_si_confirm_body,
+                confirmation.branchName,
+                confirmation.supplierName,
                 confirmation.invoiceNo,
-                confirmation.lineCount,
+                confirmation.lines.size,
             )
     }
 

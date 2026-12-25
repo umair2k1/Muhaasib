@@ -1,9 +1,11 @@
+using System.Globalization;
 using System.Text.Json;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Purchasing.StockIn;
 using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Platform;
 
 namespace Muhaasib.Application.Purchasing.ImportSupplierInvoice;
@@ -31,24 +33,90 @@ public class ImportSupplierInvoiceHandler : IRequestHandler<ImportSupplierInvoic
         var existingBatch = await _db.Set<ImportBatch>()
             .FirstOrDefaultAsync(b => b.TenantId == _scope.TenantId && b.SourceRef == request.SourceRef, ct);
 
-        if (existingBatch != null && existingBatch.Status == ImportStatus.Imported)
+        ImportResultPayload? existingPayload = null;
+        var remainingPostedLineCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var postedLineKeys = new List<string>();
+        var priorPurchasesCreated = 0;
+
+        if (existingBatch != null)
         {
+            if (!string.Equals(existingBatch.SourceType, ImportSourceType.SupplierInvoice, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new DomainValidationException(
+                    "import_source_ref_conflict",
+                    "This SourceRef is already used by a different import type.");
+            }
+
+            if (existingBatch.BranchId != branchId)
+            {
+                throw new DomainValidationException(
+                    "import_source_ref_conflict",
+                    "This SourceRef is already associated with a different shop/location.");
+            }
+
             if (!string.IsNullOrWhiteSpace(existingBatch.RecordCounts))
             {
-                var cached = JsonSerializer.Deserialize<ImportResultPayload>(existingBatch.RecordCounts);
-                if (cached != null)
+                existingPayload = JsonSerializer.Deserialize<ImportResultPayload>(existingBatch.RecordCounts);
+            }
+
+            if (existingPayload != null)
+            {
+                if (existingPayload.SupplierId.HasValue && existingPayload.SupplierId.Value != request.SupplierId)
+                {
+                    throw new DomainValidationException(
+                        "import_source_ref_conflict",
+                        "This SourceRef is already associated with a different supplier.");
+                }
+
+                if (!string.IsNullOrWhiteSpace(existingPayload.SupplierInvoiceNo)
+                    && !string.Equals(existingPayload.SupplierInvoiceNo, request.SupplierInvoiceNo, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new DomainValidationException(
+                        "import_source_ref_conflict",
+                        "This SourceRef is already associated with a different supplier invoice number.");
+                }
+
+                if (existingPayload.InvoiceDate.HasValue && existingPayload.InvoiceDate.Value != request.InvoiceDate)
+                {
+                    throw new DomainValidationException(
+                        "import_source_ref_conflict",
+                        "This SourceRef is already associated with a different invoice date.");
+                }
+            }
+
+            if (existingBatch.Status == ImportStatus.Imported)
+            {
+                if (existingPayload != null)
                 {
                     return new ImportResult(
                         existingBatch.Id,
                         existingBatch.Status,
-                        cached.ProductsMatched,
-                        cached.ProductsAmbiguous,
-                        cached.AmbiguousLines ?? Array.Empty<AmbiguousLine>(),
-                        cached.PurchasesCreated);
+                        existingPayload.ProductsMatched,
+                        existingPayload.ProductsAmbiguous,
+                        existingPayload.AmbiguousLines ?? Array.Empty<AmbiguousLine>(),
+                        existingPayload.PurchasesCreated);
                 }
+
+                return new ImportResult(existingBatch.Id, existingBatch.Status, 0, 0, Array.Empty<AmbiguousLine>(), 0);
             }
 
-            return new ImportResult(existingBatch.Id, existingBatch.Status, 0, 0, Array.Empty<AmbiguousLine>(), 0);
+            if (existingBatch.Status == ImportStatus.Pending)
+            {
+                // Fail closed for legacy Pending rows created before per-line posted tracking existed.
+                if (existingPayload?.PostedLineKeys == null)
+                {
+                    throw new DomainValidationException(
+                        "import_batch_pending_reconciliation",
+                        "A pending supplier invoice import with this SourceRef already exists. Reconcile already-posted purchases before submitting remaining lines under a new SourceRef.");
+                }
+
+                postedLineKeys.AddRange(existingPayload.PostedLineKeys);
+                foreach (var key in existingPayload.PostedLineKeys)
+                {
+                    remainingPostedLineCounts[key] = remainingPostedLineCounts.GetValueOrDefault(key) + 1;
+                }
+                priorPurchasesCreated = existingPayload.PurchasesCreated;
+            }
         }
 
         // Step 2: Fetch all tenant products to perform exact case-insensitive name matching
@@ -81,10 +149,17 @@ public class ImportSupplierInvoiceHandler : IRequestHandler<ImportSupplierInvoic
             }
         }
 
-        // Step 3: Process unambiguous lines
-        var purchasesCreated = 0;
+        // Step 3: Process only unambiguous lines not already posted under this SourceRef
+        var newlyCreated = 0;
         foreach (var (productId, line) in matchedLines)
         {
+            var lineKey = BuildPostedLineKey(productId, line);
+            if (remainingPostedLineCounts.TryGetValue(lineKey, out var count) && count > 0)
+            {
+                remainingPostedLineCounts[lineKey] = count - 1;
+                continue;
+            }
+
             IReadOnlyList<string>? imeis = !string.IsNullOrWhiteSpace(line.Imei)
                 ? new[] { line.Imei }
                 : null;
@@ -102,7 +177,8 @@ public class ImportSupplierInvoiceHandler : IRequestHandler<ImportSupplierInvoic
                 Imeis: imeis);
 
             await _mediator.Send(stockInCmd, ct);
-            purchasesCreated++;
+            postedLineKeys.Add(lineKey);
+            newlyCreated++;
         }
 
         // Step 4: Create or update import_batches row
@@ -114,12 +190,17 @@ public class ImportSupplierInvoiceHandler : IRequestHandler<ImportSupplierInvoic
             _scope.UserId);
 
         var status = ambiguousLines.Count == 0 ? ImportStatus.Imported : ImportStatus.Pending;
+        var totalPurchasesCreated = priorPurchasesCreated + newlyCreated;
 
         var payload = new ImportResultPayload(
             matchedLines.Count,
             ambiguousLines.Count,
             ambiguousLines,
-            purchasesCreated);
+            totalPurchasesCreated,
+            request.SupplierId,
+            request.SupplierInvoiceNo,
+            request.InvoiceDate,
+            postedLineKeys);
 
         var countsJson = JsonSerializer.Serialize(payload);
 
@@ -145,12 +226,26 @@ public class ImportSupplierInvoiceHandler : IRequestHandler<ImportSupplierInvoic
             matchedLines.Count,
             ambiguousLines.Count,
             ambiguousLines,
-            purchasesCreated);
+            totalPurchasesCreated);
     }
+
+    private static string BuildPostedLineKey(Guid productId, SupplierInvoiceImportLine line)
+        => JsonSerializer.Serialize(new[]
+        {
+            productId.ToString("N"),
+            line.Qty.ToString(CultureInfo.InvariantCulture),
+            line.Rate.ToString("0.00", CultureInfo.InvariantCulture),
+            (line.Imei ?? string.Empty).Trim(),
+            (line.HsnCode ?? string.Empty).Trim(),
+        });
 
     private record ImportResultPayload(
         int ProductsMatched,
         int ProductsAmbiguous,
         IReadOnlyList<AmbiguousLine> AmbiguousLines,
-        int PurchasesCreated);
+        int PurchasesCreated,
+        Guid? SupplierId = null,
+        string? SupplierInvoiceNo = null,
+        DateOnly? InvoiceDate = null,
+        IReadOnlyList<string>? PostedLineKeys = null);
 }

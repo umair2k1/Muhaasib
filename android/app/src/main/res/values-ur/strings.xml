@@ -1501,7 +1501,7 @@
     <string name="ob_si_no_suppliers">کوئی سپلائر نہیں ملا۔ پہلے سپلائر بنائیں۔</string>
     <string name="ob_si_invoice_no_label">سپلائر بل نمبر</string>
     <string name="ob_si_invoice_date_label">بل تاریخ (YYYY-MM-DD)</string>
-    <string name="ob_si_source_ref_label">سورس ریفرنس (منفرد)</string>
+    <string name="ob_si_source_ref_label">سورس ریفرنس (پورے کاروبار میں منفرد)</string>
     <string name="ob_si_pick_csv">CSV سے سطریں لوڈ کریں</string>
     <string name="ob_si_csv_hint">CSV کالمز: product_name (یا product_name_raw)، hsn_code، qty، rate، imei</string>
     <string name="ob_si_csv_loaded_format">%2$s سے %1$d سطر(یں) لوڈ ہوئیں۔</string>
@@ -1514,7 +1514,8 @@
     <string name="ob_si_imei_label">IMEI (اختیاری)</string>
     <string name="ob_si_submit">سپلائر بل امپورٹ کریں</string>
     <string name="ob_si_confirm_title">سپلائر بل امپورٹ کریں؟</string>
-    <string name="ob_si_confirm_body">غير مطابقت یا مبہم سطریں جائزے کے لیے واپس ملیں گی۔ درست واحد میچ بل %1$s (%2$d سطر(یں)) کے لیے فوری خریداری پوسٹ کریں گے۔</string>
+    <string name="ob_si_confirm_body">دکان: %1$s\nسپلائر: %2$s\nبل: %3$s (%4$d سطر(یں))\n\nدرست واحد میچ فوری خریداری پوسٹ کریں گے۔ بے میچ یا مبہم سطریں جائزے کے لیے واپس ملیں گی۔</string>
+    <string name="ob_si_pending_warning">میچ ہونے والی سطریں پہلے ہی پوسٹ ہو چکی ہیں۔ باقی سطریں احتیاط سے درست کریں — اسی سورس ریفرنس کے ساتھ دوبارہ بھیجنے پر پوسٹ شدہ سطریں دوبارہ پوسٹ نہیں ہوں گی۔</string>
     <string name="ob_si_result_title">امپورٹ نتیجہ</string>
     <string name="ob_si_result_status_format">حالت: %1$s</string>
     <string name="ob_si_result_matched_format">میچ شدہ: %1$d</string>

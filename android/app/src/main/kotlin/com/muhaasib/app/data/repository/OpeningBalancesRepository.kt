@@ -279,6 +279,10 @@ object SupplierInvoiceCsvParser {
         val lines = mutableListOf<SupplierInvoiceImportLine>()
         dataRows.forEachIndexed { idx, row ->
             val lineNo = idx + 2 // 1-indexed including header
+            if (row.size != headers.size) {
+                errors.add("Row $lineNo: expected ${headers.size} column(s) but found ${row.size}. Check commas and quoting.")
+                return@forEachIndexed
+            }
             val productName = row.getOrNull(nameIdx)?.trim().orEmpty()
             val hsn = if (hsnIdx >= 0) row.getOrNull(hsnIdx)?.trim()?.takeIf { it.isNotEmpty() } else null
             val qtyRaw = row.getOrNull(qtyIdx)?.replace(",", "")?.trim().orEmpty()

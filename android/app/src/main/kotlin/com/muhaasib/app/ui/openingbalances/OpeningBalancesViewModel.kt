@@ -35,6 +35,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.nio.charset.StandardCharsets
@@ -116,8 +121,14 @@ sealed interface OpeningBalanceConfirmation {
     ) : OpeningBalanceConfirmation
 
     data class ImportSupplierInvoice(
+        val branchId: String,
+        val branchName: String,
+        val supplierId: String,
+        val supplierName: String,
         val invoiceNo: String,
-        val lineCount: Int,
+        val invoiceDate: String,
+        val sourceRef: String,
+        val lines: List<SupplierInvoiceImportLine>,
     ) : OpeningBalanceConfirmation
 }
 
@@ -252,6 +263,7 @@ class OpeningBalancesViewModel @Inject constructor(
     private val journalSeq = AtomicLong(0)
     private val suppliersSeq = AtomicLong(0)
 
+    private var activeBatchDetailRequestBatchId: String? = null
     private var observedGeneration: Long? = null
     private var controlTotalsDirty: Boolean = false
     private var sessionIdemSlot: IdempotencySlot? = null
@@ -283,19 +295,31 @@ class OpeningBalancesViewModel @Inject constructor(
                     )
                 } else {
                     _uiState.update { state ->
+                        val nextBranchId = activeBranch?.id
                         if (!isOwner) {
                             OpeningBalancesUiState(
                                 isOwner = false,
-                                activeBranchId = activeBranch?.id,
+                                activeBranchId = nextBranchId,
                                 activeBranchName = activeBranch?.name,
                                 asOfDateInput = todayString,
                                 supplierInvoiceDate = todayString,
                             )
                         } else {
+                            // Drop any pending supplier-import confirmation if the active shop changed.
+                            val pending = state.pendingConfirmation
+                            val nextPending = if (
+                                pending is OpeningBalanceConfirmation.ImportSupplierInvoice &&
+                                pending.branchId != nextBranchId
+                            ) {
+                                null
+                            } else {
+                                pending
+                            }
                             state.copy(
                                 isOwner = true,
-                                activeBranchId = activeBranch?.id,
+                                activeBranchId = nextBranchId,
                                 activeBranchName = activeBranch?.name,
+                                pendingConfirmation = nextPending,
                             )
                         }
                     }
@@ -491,7 +515,22 @@ class OpeningBalancesViewModel @Inject constructor(
             inputs.add(OpeningBalanceCategoryControlTotalInput(category = code, enteredTotal = amt))
         }
 
-        val fingerprint = "$parsedDate|${inputs.joinToString(",") { "${it.category}=${it.enteredTotal?.toPlainString()}" }}"
+        val fingerprint = buildJsonObject {
+            put("asOfDate", JsonPrimitive(parsedDate.toString()))
+            put(
+                "controlTotals",
+                buildJsonArray {
+                    inputs.forEach { item ->
+                        add(
+                            buildJsonArray {
+                                add(JsonPrimitive(item.category.orEmpty()))
+                                add(JsonPrimitive(item.enteredTotal?.toPlainString().orEmpty()))
+                            },
+                        )
+                    }
+                },
+            )
+        }.toString()
         val idemKey = resolveIdempotencyKey(sessionIdemSlot, fingerprint) { sessionIdemSlot = it }
 
         _uiState.update { it.copy(isSavingSession = true, actionError = null) }
@@ -695,7 +734,12 @@ class OpeningBalancesViewModel @Inject constructor(
         val shaHash = java.security.MessageDigest.getInstance("SHA-256")
             .digest(file.bytes)
             .joinToString("") { "%02x".format(it) }
-        val fingerprint = "${snapshot.selectedCategory}|$dateText|${file.fileName}|$shaHash"
+        val fingerprint = buildJsonArray {
+            add(JsonPrimitive(snapshot.selectedCategory))
+            add(JsonPrimitive(dateText.orEmpty()))
+            add(JsonPrimitive(file.fileName))
+            add(JsonPrimitive(shaHash))
+        }.toString()
         val idemKey = resolveIdempotencyKey(stageFileIdemSlot, fingerprint) { stageFileIdemSlot = it }
 
         _uiState.update { it.copy(isStagingBatch = true, actionError = null) }
@@ -772,10 +816,24 @@ class OpeningBalancesViewModel @Inject constructor(
             return
         }
 
-        val canonicalRows = rows.joinToString(";") { row ->
-            row.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value}" }
-        }
-        val fingerprint = "${snapshot.selectedCategory}|$dateText|$canonicalRows"
+        val fingerprint = buildJsonObject {
+            put("category", JsonPrimitive(snapshot.selectedCategory))
+            put("asOfDate", JsonPrimitive(dateText.orEmpty()))
+            put(
+                "rows",
+                buildJsonArray {
+                    rows.forEach { row ->
+                        add(
+                            JsonObject(
+                                row.entries
+                                    .sortedBy { it.key }
+                                    .associate { (k, v) -> k to JsonPrimitive(v) },
+                            ),
+                        )
+                    }
+                },
+            )
+        }.toString()
         val idemKey = resolveIdempotencyKey(stageManualIdemSlot, fingerprint) { stageManualIdemSlot = it }
 
         _uiState.update { it.copy(isStagingBatch = true, actionError = null) }
@@ -855,11 +913,13 @@ class OpeningBalancesViewModel @Inject constructor(
     fun openBatchDetail(batchId: String) {
         val gen = requireOwnerSessionGeneration() ?: return
         val seq = batchDetailSeq.incrementAndGet()
+        activeBatchDetailRequestBatchId = batchId
         _uiState.update { it.copy(isLoadingBatchDetail = true, batchDetailError = null) }
         viewModelScope.launch {
             when (val res = repository.getBatchById(batchId = batchId, expectedGeneration = gen)) {
                 is AppResult.Success -> {
                     if (seq != batchDetailSeq.get() || authRepository.sessionSnapshotWithGeneration().first != gen) return@launch
+                    activeBatchDetailRequestBatchId = null
                     _uiState.update {
                         it.copy(
                             isLoadingBatchDetail = false,
@@ -870,6 +930,7 @@ class OpeningBalancesViewModel @Inject constructor(
                 }
                 is AppResult.Failure -> {
                     if (seq != batchDetailSeq.get() || authRepository.sessionSnapshotWithGeneration().first != gen) return@launch
+                    activeBatchDetailRequestBatchId = null
                     _uiState.update { it.copy(isLoadingBatchDetail = false, batchDetailError = res.error) }
                 }
             }
@@ -878,6 +939,7 @@ class OpeningBalancesViewModel @Inject constructor(
 
     fun closeBatchDetail() {
         batchDetailSeq.incrementAndGet()
+        activeBatchDetailRequestBatchId = null
         _uiState.update { it.copy(selectedBatchDetail = null, batchDetailError = null, isLoadingBatchDetail = false) }
     }
 
@@ -922,10 +984,21 @@ class OpeningBalancesViewModel @Inject constructor(
                 is AppResult.Success -> {
                     if (authRepository.sessionSnapshotWithGeneration().first != gen) return@launch
                     commitIdemSlot = null
-                    _uiState.update {
-                        it.copy(
+                    val invalidatePendingDetail = activeBatchDetailRequestBatchId == batchId
+                    if (invalidatePendingDetail) {
+                        batchDetailSeq.incrementAndGet()
+                        activeBatchDetailRequestBatchId = null
+                    }
+                    _uiState.update { state ->
+                        val updatedDetail = if (state.selectedBatchDetail?.summary?.id == batchId) {
+                            res.value
+                        } else {
+                            state.selectedBatchDetail
+                        }
+                        state.copy(
                             isCommittingBatch = false,
-                            selectedBatchDetail = res.value,
+                            isLoadingBatchDetail = if (invalidatePendingDetail) false else state.isLoadingBatchDetail,
+                            selectedBatchDetail = updatedDetail,
                             actionError = null,
                         )
                     }
@@ -952,12 +1025,18 @@ class OpeningBalancesViewModel @Inject constructor(
             when (val res = repository.discardBatch(batchId = batchId, expectedGeneration = gen)) {
                 is AppResult.Success -> {
                     if (authRepository.sessionSnapshotWithGeneration().first != gen) return@launch
+                    val invalidatePendingDetail = activeBatchDetailRequestBatchId == batchId
+                    if (invalidatePendingDetail) {
+                        batchDetailSeq.incrementAndGet()
+                        activeBatchDetailRequestBatchId = null
+                    }
                     _uiState.update { state ->
                         val updatedDetail = state.selectedBatchDetail?.let { detail ->
                             if (detail.summary?.id == batchId) detail.copy(summary = res.value) else detail
                         }
                         state.copy(
                             isDiscardingBatch = false,
+                            isLoadingBatchDetail = if (invalidatePendingDetail) false else state.isLoadingBatchDetail,
                             selectedBatchDetail = updatedDetail,
                             actionError = null,
                         )
@@ -1112,46 +1191,101 @@ class OpeningBalancesViewModel @Inject constructor(
         val seq = suppliersSeq.incrementAndGet()
         _uiState.update { it.copy(isLoadingSuppliers = true, suppliersError = null) }
         viewModelScope.launch {
-            when (val res = suppliersRepository.listSuppliers(page = 1, pageSize = 100, expectedGeneration = gen)) {
-                is AppResult.Success -> {
-                    if (seq != suppliersSeq.get() || authRepository.sessionSnapshotWithGeneration().first != gen) return@launch
-                    _uiState.update { state ->
+            val collected = linkedMapOf<String, SupplierDto>()
+            var page = 1
+            val pageSize = 100
+            val maxPages = 50
+            while (page <= maxPages) {
+                when (val res = suppliersRepository.listSuppliers(page = page, pageSize = pageSize, expectedGeneration = gen)) {
+                    is AppResult.Success -> {
+                        if (seq != suppliersSeq.get() || authRepository.sessionSnapshotWithGeneration().first != gen) return@launch
                         val items = res.value.items
-                        val nextSupplierId = if (state.selectedSupplierId.isBlank() || items.none { it.id == state.selectedSupplierId }) {
-                            items.firstOrNull()?.id.orEmpty()
-                        } else {
-                            state.selectedSupplierId
+                        val previousCount = collected.size
+                        items.forEach { collected[it.id] = it }
+                        val total = res.value.totalCount
+                        if (items.isEmpty() || collected.size == previousCount || collected.size >= total || items.size < pageSize) {
+                            break
                         }
-                        state.copy(
-                            isLoadingSuppliers = false,
-                            suppliers = items,
-                            selectedSupplierId = nextSupplierId,
-                            suppliersError = null,
-                        )
+                        page += 1
+                    }
+                    is AppResult.Failure -> {
+                        if (seq != suppliersSeq.get() || authRepository.sessionSnapshotWithGeneration().first != gen) return@launch
+                        _uiState.update { it.copy(isLoadingSuppliers = false, suppliersError = res.error) }
+                        return@launch
                     }
                 }
-                is AppResult.Failure -> {
-                    if (seq != suppliersSeq.get() || authRepository.sessionSnapshotWithGeneration().first != gen) return@launch
-                    _uiState.update { it.copy(isLoadingSuppliers = false, suppliersError = res.error) }
+            }
+            if (seq != suppliersSeq.get() || authRepository.sessionSnapshotWithGeneration().first != gen) return@launch
+            val allSuppliers = collected.values.toList()
+            _uiState.update { state ->
+                val selectionStillExists = state.selectedSupplierId.isNotBlank() &&
+                    allSuppliers.any { it.id == state.selectedSupplierId }
+                val nextSupplierId = if (selectionStillExists) {
+                    state.selectedSupplierId
+                } else {
+                    allSuppliers.firstOrNull()?.id.orEmpty()
                 }
+                val pending = state.pendingConfirmation
+                val nextPending = if (
+                    pending is OpeningBalanceConfirmation.ImportSupplierInvoice &&
+                    allSuppliers.none { it.id == pending.supplierId }
+                ) {
+                    null
+                } else {
+                    pending
+                }
+                state.copy(
+                    isLoadingSuppliers = false,
+                    suppliers = allSuppliers,
+                    selectedSupplierId = nextSupplierId,
+                    suppliersError = null,
+                    pendingConfirmation = nextPending,
+                )
             }
         }
     }
 
+    private fun clearPendingSupplierConfirmation(state: OpeningBalancesUiState): OpeningBalanceConfirmation? =
+        if (state.pendingConfirmation is OpeningBalanceConfirmation.ImportSupplierInvoice) null else state.pendingConfirmation
+
     fun selectSupplier(supplierId: String) {
-        _uiState.update { it.copy(selectedSupplierId = supplierId, supplierImportError = null) }
+        _uiState.update {
+            it.copy(
+                selectedSupplierId = supplierId,
+                supplierImportError = null,
+                pendingConfirmation = clearPendingSupplierConfirmation(it),
+            )
+        }
     }
 
     fun setSupplierInvoiceNo(value: String) {
-        _uiState.update { it.copy(supplierInvoiceNo = value, supplierImportError = null) }
+        _uiState.update {
+            it.copy(
+                supplierInvoiceNo = value,
+                supplierImportError = null,
+                pendingConfirmation = clearPendingSupplierConfirmation(it),
+            )
+        }
     }
 
     fun setSupplierInvoiceDate(value: String) {
-        _uiState.update { it.copy(supplierInvoiceDate = value, supplierImportError = null) }
+        _uiState.update {
+            it.copy(
+                supplierInvoiceDate = value,
+                supplierImportError = null,
+                pendingConfirmation = clearPendingSupplierConfirmation(it),
+            )
+        }
     }
 
     fun setSupplierSourceRef(value: String) {
-        _uiState.update { it.copy(supplierSourceRef = value, supplierImportError = null) }
+        _uiState.update {
+            it.copy(
+                supplierSourceRef = value,
+                supplierImportError = null,
+                pendingConfirmation = clearPendingSupplierConfirmation(it),
+            )
+        }
     }
 
     fun addSupplierInvoiceLine() {
@@ -1160,6 +1294,7 @@ class OpeningBalancesViewModel @Inject constructor(
             state.copy(
                 supplierInvoiceLines = state.supplierInvoiceLines + SupplierInvoiceLineDraft(),
                 supplierImportError = null,
+                pendingConfirmation = clearPendingSupplierConfirmation(state),
             )
         }
     }
@@ -1170,6 +1305,7 @@ class OpeningBalancesViewModel @Inject constructor(
             state.copy(
                 supplierInvoiceLines = remaining.ifEmpty { listOf(SupplierInvoiceLineDraft()) },
                 supplierImportError = null,
+                pendingConfirmation = clearPendingSupplierConfirmation(state),
             )
         }
     }
@@ -1179,6 +1315,7 @@ class OpeningBalancesViewModel @Inject constructor(
             state.copy(
                 supplierInvoiceLines = state.supplierInvoiceLines.map { if (it.id == lineId) transform(it) else it },
                 supplierImportError = null,
+                pendingConfirmation = clearPendingSupplierConfirmation(state),
             )
         }
     }
@@ -1223,7 +1360,13 @@ class OpeningBalancesViewModel @Inject constructor(
                 imei = line.imei.orEmpty(),
             )
         }
-        _uiState.update { it.copy(supplierInvoiceLines = drafts, supplierImportError = null) }
+        _uiState.update {
+            it.copy(
+                supplierInvoiceLines = drafts,
+                supplierImportError = null,
+                pendingConfirmation = clearPendingSupplierConfirmation(it),
+            )
+        }
         _events.trySend(OpeningBalancesEvent.SupplierInvoiceCsvLoaded(drafts.size, fileName))
     }
 
@@ -1234,11 +1377,21 @@ class OpeningBalancesViewModel @Inject constructor(
             _uiState.update { it.copy(supplierImportError = validated.error) }
             return
         }
+        val branchId = snapshot.activeBranchId.orEmpty().trim()
+        val branchName = snapshot.activeBranchName?.takeIf { it.isNotBlank() } ?: branchId
+        val supplierId = snapshot.selectedSupplierId.trim()
+        val supplierName = snapshot.suppliers.firstOrNull { it.id == supplierId }?.name ?: supplierId
         _uiState.update {
             it.copy(
                 pendingConfirmation = OpeningBalanceConfirmation.ImportSupplierInvoice(
+                    branchId = branchId,
+                    branchName = branchName,
+                    supplierId = supplierId,
+                    supplierName = supplierName,
                     invoiceNo = snapshot.supplierInvoiceNo.trim(),
-                    lineCount = validated.lines.size,
+                    invoiceDate = snapshot.supplierInvoiceDate.trim(),
+                    sourceRef = snapshot.supplierSourceRef.trim(),
+                    lines = validated.lines.toList(),
                 ),
                 supplierImportError = null,
             )
@@ -1318,43 +1471,54 @@ class OpeningBalancesViewModel @Inject constructor(
         return SupplierInvoiceValidationResult(lines = lines)
     }
 
-    private fun performSupplierInvoiceImport() {
+    private fun performSupplierInvoiceImport(captured: OpeningBalanceConfirmation.ImportSupplierInvoice) {
         val gen = requireOwnerSessionGeneration() ?: return
-        val snapshot = _uiState.value
-        if (snapshot.isImportingSupplierInvoice) return
-        val validated = validateSupplierInvoiceDraft(snapshot)
-        if (validated.error != null) {
-            _uiState.update { it.copy(supplierImportError = validated.error) }
-            return
-        }
-        val branchId = snapshot.activeBranchId.orEmpty()
-        val fingerprint = listOf(
-            branchId,
-            snapshot.selectedSupplierId.trim(),
-            snapshot.supplierInvoiceNo.trim(),
-            snapshot.supplierInvoiceDate.trim(),
-            snapshot.supplierSourceRef.trim(),
-            validated.lines.joinToString(";") { "${it.productNameRaw}|${it.hsnCode}|${it.qty}|${it.rate?.toPlainString()}|${it.imei}" },
-        ).joinToString("#")
+        if (_uiState.value.isImportingSupplierInvoice) return
+        val fingerprint = buildJsonObject {
+            put("branchId", JsonPrimitive(captured.branchId))
+            put("supplierId", JsonPrimitive(captured.supplierId))
+            put("invoiceNo", JsonPrimitive(captured.invoiceNo))
+            put("invoiceDate", JsonPrimitive(captured.invoiceDate))
+            put("sourceRef", JsonPrimitive(captured.sourceRef))
+            put(
+                "lines",
+                buildJsonArray {
+                    captured.lines.forEach { line ->
+                        add(
+                            buildJsonArray {
+                                add(JsonPrimitive(line.productNameRaw.orEmpty()))
+                                add(JsonPrimitive(line.hsnCode.orEmpty()))
+                                add(JsonPrimitive((line.qty ?: 0).toString()))
+                                add(JsonPrimitive(line.rate?.toPlainString().orEmpty()))
+                                add(JsonPrimitive(line.imei.orEmpty()))
+                            },
+                        )
+                    }
+                },
+            )
+        }.toString()
         val idemKey = resolveIdempotencyKey(supplierImportIdemSlot, fingerprint) { supplierImportIdemSlot = it }
 
         _uiState.update { it.copy(isImportingSupplierInvoice = true, supplierImportError = null) }
         viewModelScope.launch {
             when (
                 val res = repository.importSupplierInvoice(
-                    branchId = branchId,
-                    supplierId = snapshot.selectedSupplierId,
-                    supplierInvoiceNo = snapshot.supplierInvoiceNo,
-                    invoiceDate = snapshot.supplierInvoiceDate,
-                    sourceRef = snapshot.supplierSourceRef,
-                    lines = validated.lines,
+                    branchId = captured.branchId,
+                    supplierId = captured.supplierId,
+                    supplierInvoiceNo = captured.invoiceNo,
+                    invoiceDate = captured.invoiceDate,
+                    sourceRef = captured.sourceRef,
+                    lines = captured.lines,
                     idempotencyKey = idemKey.toString(),
                     expectedGeneration = gen,
                 )
             ) {
                 is AppResult.Success -> {
                     if (authRepository.sessionSnapshotWithGeneration().first != gen) return@launch
-                    supplierImportIdemSlot = null
+                    // Keep the idempotency key while Pending so unchanged retries hit the replay cache cleanly.
+                    if (!res.value.status.equals("Pending", ignoreCase = true)) {
+                        supplierImportIdemSlot = null
+                    }
                     _uiState.update {
                         it.copy(
                             isImportingSupplierInvoice = false,
@@ -1391,7 +1555,7 @@ class OpeningBalancesViewModel @Inject constructor(
             is OpeningBalanceConfirmation.CommitBatch -> commitBatch(pending.batchId)
             is OpeningBalanceConfirmation.DiscardBatch -> discardBatch(pending.batchId)
             is OpeningBalanceConfirmation.SignOff -> performSignOff(pending.notes)
-            is OpeningBalanceConfirmation.ImportSupplierInvoice -> performSupplierInvoiceImport()
+            is OpeningBalanceConfirmation.ImportSupplierInvoice -> performSupplierInvoiceImport(pending)
         }
     }
 

@@ -403,6 +403,8 @@ public static class ErrorCatalog
         ["invalid_opening_balance_notes"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_opening_balance_session"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_opening_balance_batch"] = HttpStatusCode.UnprocessableEntity,
+        ["import_source_ref_conflict"] = HttpStatusCode.Conflict,
+        ["import_batch_pending_reconciliation"] = HttpStatusCode.Conflict,
         ["invalid_opening_balance_line"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_opening_balance_journal"] = HttpStatusCode.UnprocessableEntity,
         // Automated encrypted backups & restore drills (§19)

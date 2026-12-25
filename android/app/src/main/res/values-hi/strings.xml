@@ -1501,7 +1501,7 @@
     <string name="ob_si_no_suppliers">कोई आपूर्तिकर्ता नहीं मिला। पहले आपूर्तिकर्ता बनाएँ।</string>
     <string name="ob_si_invoice_no_label">आपूर्तिकर्ता बिल संख्या</string>
     <string name="ob_si_invoice_date_label">बिल तारीख (YYYY-MM-DD)</string>
-    <string name="ob_si_source_ref_label">स्रोत संदर्भ (अद्वितीय)</string>
+    <string name="ob_si_source_ref_label">स्रोत संदर्भ (पूरे व्यापार में अद्वितीय)</string>
     <string name="ob_si_pick_csv">CSV से पंक्तियाँ लोड करें</string>
     <string name="ob_si_csv_hint">CSV कॉलम: product_name (या product_name_raw), hsn_code, qty, rate, imei</string>
     <string name="ob_si_csv_loaded_format">%2$s से %1$d पंक्तियाँ लोड हुईं।</string>
@@ -1514,7 +1514,8 @@
     <string name="ob_si_imei_label">IMEI (वैकल्पिक)</string>
     <string name="ob_si_submit">आपूर्तिकर्ता बिल आयात करें</string>
     <string name="ob_si_confirm_title">आपूर्तिकर्ता बिल आयात करें?</string>
-    <string name="ob_si_confirm_body">बिना मेल या अस्पष्ट पंक्तियाँ समीक्षा हेतु वापस मिलेंगी। सटीक मेल खाने वाली पंक्तियाँ बिल %1$s (%2$d पंक्तियाँ) के लिए तुरंत खरीद पोस्ट करेंगी।</string>
+    <string name="ob_si_confirm_body">दुकान: %1$s\nआपूर्तिकर्ता: %2$s\nबिल: %3$s (%4$d पंक्तियाँ)\n\nसटीक मेल खाने वाली पंक्तियाँ तुरंत खरीद पोस्ट करेंगी। बिना मेल या अस्पष्ट पंक्तियाँ समीक्षा के लिए मिलेंगी।</string>
+    <string name="ob_si_pending_warning">मेल खा चुकी पंक्तियाँ पोस्ट हो गई हैं। बची हुई पंक्तियाँ सावधानी से सुधारें — उसी स्रोत संदर्भ से दोबारा भेजने पर पोस्ट हो चुकी पंक्तियाँ फिर से पोस्ट नहीं होंगी।</string>
     <string name="ob_si_result_title">आयात परिणाम</string>
     <string name="ob_si_result_status_format">स्थिति: %1$s</string>
     <string name="ob_si_result_matched_format">मेल खाईं: %1$d</string>

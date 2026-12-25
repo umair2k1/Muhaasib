@@ -23,7 +23,9 @@ import com.muhaasib.app.data.repository.AuthRepository
 import com.muhaasib.app.data.repository.CatalogueAndInventoryRepository
 import com.muhaasib.app.data.repository.CustomerRepository
 import com.muhaasib.app.data.repository.PosAndSalesRepository
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -523,5 +525,18 @@ class RealtimePushRefreshTests {
             coordinator.onAppBackground()
             scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
         }
+    }
+
+    @Test
+    fun realtimeCoordinator_forwardsSuppliersOnlyScopeToUiWithoutRepositorySync() = runBlocking {
+        seedSession(branchId = "branch-1")
+        val coordinator = createCoordinator()
+        val signal = async(kotlinx.coroutines.Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+            withTimeout(3_000L) { coordinator.refreshSignals.first() }
+        }
+        val failed = coordinator.executeAuthoritativeRefresh(setOf("suppliers"))
+        assertTrue(failed.isEmpty())
+        assertEquals(setOf("suppliers"), signal.await())
+        assertEquals(0, server.requestCount)
     }
 }

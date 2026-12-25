@@ -1501,7 +1501,7 @@
     <string name="ob_si_no_suppliers">No suppliers found. Create a supplier first.</string>
     <string name="ob_si_invoice_no_label">Supplier Invoice No</string>
     <string name="ob_si_invoice_date_label">Invoice Date (YYYY-MM-DD)</string>
-    <string name="ob_si_source_ref_label">Source Reference (unique)</string>
+    <string name="ob_si_source_ref_label">Source Reference (unique across business)</string>
     <string name="ob_si_pick_csv">Load Lines from CSV</string>
     <string name="ob_si_csv_hint">CSV columns: product_name (or product_name_raw), hsn_code, qty, rate, imei</string>
     <string name="ob_si_csv_loaded_format">Loaded %1$d line(s) from %2$s.</string>
@@ -1514,7 +1514,8 @@
     <string name="ob_si_imei_label">IMEI (optional)</string>
     <string name="ob_si_submit">Import Supplier Invoice</string>
     <string name="ob_si_confirm_title">Import Supplier Invoice?</string>
-    <string name="ob_si_confirm_body">Unmatched or ambiguous lines will be returned for review. Exact single matches immediately create posted purchases for invoice %1$s (%2$d line(s)).</string>
+    <string name="ob_si_confirm_body">Shop: %1$s\nSupplier: %2$s\nInvoice: %3$s (%4$d line(s))\n\nExact single matches immediately create posted purchases. Unmatched or ambiguous lines are returned for review.</string>
+    <string name="ob_si_pending_warning">Matched lines have already posted. Reconcile or fix unresolved lines carefully — re-submitting with the same Source Reference skips already-posted lines.</string>
     <string name="ob_si_result_title">Import Result</string>
     <string name="ob_si_result_status_format">Status: %1$s</string>
     <string name="ob_si_result_matched_format">Matched: %1$d</string>
