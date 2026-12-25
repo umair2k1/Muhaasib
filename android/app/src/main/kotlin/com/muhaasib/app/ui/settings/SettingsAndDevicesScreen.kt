@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -615,11 +616,16 @@ fun SettingsAndDevicesScreen(
             onDismissRequest = { showBluetoothPicker = false },
             title = { Text(stringResource(R.string.settings_printer_pick_bt)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (pairedPrinters.isEmpty()) {
-                        Text(stringResource(R.string.settings_printer_bt_none))
-                    } else {
-                        pairedPrinters.forEach { dev ->
+                if (pairedPrinters.isEmpty()) {
+                    Text(stringResource(R.string.settings_printer_bt_none))
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 280.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(pairedPrinters) { dev ->
                             OutlinedButton(
                                 onClick = {
                                     draftPrinter = draftPrinter.copy(

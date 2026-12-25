@@ -274,9 +274,13 @@ fun SyncQueueScreen(
                             pv.mismatchReason?.takeIf { it.isNotBlank() }?.let {
                                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                             }
-                            if (pv.status == "PendingVerification") {
+                            val canVerify = pv.settlementTransferId.isNullOrBlank() &&
+                                (pv.status == "PendingVerification" || pv.status == "Mismatch")
+                            val canFlag = pv.status == "PendingVerification" ||
+                                pv.status == "Verified"
+                            if (canVerify || canFlag) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (state.isOwner) {
+                                    if (state.isOwner && canVerify) {
                                         Button(
                                             onClick = { verifyTarget = pv },
                                             enabled = state.globalStatus.isOnline && !state.isLoadingVerifications,
@@ -284,11 +288,13 @@ fun SyncQueueScreen(
                                             Text(stringResource(R.string.sync_verify_button))
                                         }
                                     }
-                                    OutlinedButton(
-                                        onClick = { flagTarget = pv },
-                                        enabled = state.globalStatus.isOnline && !state.isLoadingVerifications,
-                                    ) {
-                                        Text(stringResource(R.string.sync_flag_mismatch_button))
+                                    if (canFlag) {
+                                        OutlinedButton(
+                                            onClick = { flagTarget = pv },
+                                            enabled = state.globalStatus.isOnline && !state.isLoadingVerifications,
+                                        ) {
+                                            Text(stringResource(R.string.sync_flag_mismatch_button))
+                                        }
                                     }
                                 }
                             }

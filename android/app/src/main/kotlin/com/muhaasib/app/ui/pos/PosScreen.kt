@@ -414,7 +414,7 @@ fun PosScreen(
                         }
                     }
 
-                    if (com.muhaasib.app.data.offline.OutboxRepository.isElectronicPaymentMode(state.paymentMode)) {
+                    if (!state.isOnline && com.muhaasib.app.data.offline.OutboxRepository.isElectronicPaymentMode(state.paymentMode)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             OutlinedTextField(
                                 value = state.paymentReferenceText,

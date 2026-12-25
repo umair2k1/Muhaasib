@@ -77,6 +77,18 @@ class OutboxRepository @Inject constructor(
             val payload = MuhaasibJson.instance.decodeFromString<OfflineCheckoutPayload>(op.payloadJson)
             val syncedSale = op.serverEntityId?.takeIf { op.status == OutboxStatuses.SYNCED }?.let { saleDao.getById(it) }
                 ?: saleDao.getById(payload.localSaleId)
+            val targetSaleIds = buildSet {
+                add(payload.localSaleId)
+                op.serverEntityId?.let { add(it) }
+            }
+            val hasUnsyncedFollowUpPayment = outboxDao.getAll().any { other ->
+                other.operationType == OutboxOperationTypes.SALE_PAYMENT &&
+                    other.status != OutboxStatuses.SYNCED &&
+                    other.status != OutboxStatuses.FAILED &&
+                    runCatching {
+                        MuhaasibJson.instance.decodeFromString<OfflineSalePaymentPayload>(other.payloadJson).saleId
+                    }.getOrNull() in targetSaleIds
+            }
             val branch = branchDao.getActiveBranches().firstOrNull { it.id == payload.branchId }
             val customerName = syncedSale?.customerName
                 ?.takeIf { it.isNotBlank() }
@@ -86,7 +98,7 @@ class OutboxRepository @Inject constructor(
             val invoiceNumber = syncedSale?.invoiceNumber
                 ?: op.serverReference
                 ?: payload.localInvoiceNumber
-            val isConfirmed = op.status == OutboxStatuses.SYNCED && syncedSale != null
+            val isConfirmed = op.status == OutboxStatuses.SYNCED && syncedSale != null && !hasUnsyncedFollowUpPayment
             val grandTotal = if (isConfirmed) syncedSale.grandTotal else payload.estimatedGrandTotal
             val amountPaid = if (isConfirmed) syncedSale.amountPaid else payload.totalPaid
             val balanceDue = if (isConfirmed) {
@@ -105,12 +117,13 @@ class OutboxRepository @Inject constructor(
                     unitLabel = line.unit ?: line.unitOfMeasure,
                 )
             }
+            val isVerifiedOp = op.paymentVerificationStatus == PaymentVerificationStatuses.VERIFIED
             val receiptPayments = payload.payments.map { p ->
                 PrintableReceiptPayment(
                     paymentMode = p.paymentMode,
                     amount = p.amount,
                     paymentReference = p.paymentReference,
-                    pendingVerification = isElectronicPaymentMode(p.paymentMode),
+                    pendingVerification = isElectronicPaymentMode(p.paymentMode) && !isVerifiedOp,
                 )
             }
             val dateText = Instant.ofEpochMilli(op.createdAtEpochMs)
@@ -130,12 +143,13 @@ class OutboxRepository @Inject constructor(
                 amountPaid = amountPaid,
                 balanceDue = balanceDue,
                 payments = receiptPayments,
-                isOfflinePendingSync = op.status != OutboxStatuses.SYNCED,
+                isOfflinePendingSync = op.status != OutboxStatuses.SYNCED || hasUnsyncedFollowUpPayment,
                 isProvisionalNumber = invoiceNumber.startsWith("PROV-"),
-                footerNote = if (isConfirmed && syncedSale.grandTotal.compareTo(payload.estimatedGrandTotal) != 0) {
-                    "Totals updated to confirmed server price"
-                } else {
-                    null
+                footerNote = when {
+                    hasUnsyncedFollowUpPayment -> "Follow-up payment queued — showing original sale totals"
+                    isConfirmed && syncedSale.grandTotal.compareTo(payload.estimatedGrandTotal) != 0 ->
+                        "Totals updated to confirmed server price"
+                    else -> null
                 },
             )
         }
@@ -244,6 +258,11 @@ class OutboxRepository @Inject constructor(
             return@withContext OfflineEnqueueOutcome.Error(
                 ApiError(code = "empty_cart", message = "Add at least one item before saving."),
             )
+        }
+        payments.forEach { p ->
+            validatePaymentMetadata(p.paymentReference, p.maskedPayerDetails)?.let {
+                return@withContext OfflineEnqueueOutcome.Error(it)
+            }
         }
 
         val now = clock.nowEpochMs()
@@ -520,6 +539,9 @@ class OutboxRepository @Inject constructor(
             return@withContext OfflineEnqueueOutcome.Error(
                 ApiError(code = "invalid_payment_amount", message = "Enter a valid positive payment amount."),
             )
+        }
+        validatePaymentMetadata(paymentReferenceDetail, maskedPayerDetails)?.let {
+            return@withContext OfflineEnqueueOutcome.Error(it)
         }
         val session = apiProvider.sessionVault.getSession()
             ?: return@withContext OfflineEnqueueOutcome.Error(
@@ -894,53 +916,68 @@ class OutboxRepository @Inject constructor(
             val active = existingRanges.first { it.seriesKey == seriesKey && it.status == "Active" && it.nextSeq <= it.rangeEnd }
             return@withContext AppResult.Success(active)
         }
+        suspend fun allocateAndMerge(requestForceNew: Boolean, idempKey: String): AppResult<CachedInvoiceRangeEntity> {
+            val res = safeApiCall {
+                apiProvider.offlineSyncApi(expectedGeneration).offlineSyncAllocateInvoiceRange(
+                    allocateInvoiceNumberRangeBody = AllocateInvoiceNumberRangeBody(
+                        branchId = cleanBranch,
+                        financialYearLabel = fyLabel,
+                        forceNewBlock = requestForceNew,
+                    ),
+                    idempotencyKey = idempKey,
+                )
+            }
+            return when (res) {
+                is AppResult.Failure -> res
+                is AppResult.Success -> {
+                    val dto = res.value
+                    val id = dto.id ?: UUID.randomUUID().toString()
+                    val mergedEntity = db.withTransaction {
+                        val existingLocal = dao.getById(id)
+                        val serverNext = dto.nextSeq ?: dto.rangeStart ?: 1
+                        // Never move local consumed cursor backwards when refreshing an active range.
+                        val mergedNext = maxOf(existingLocal?.nextSeq ?: serverNext, serverNext)
+                        val end = dto.rangeEnd ?: mergedNext
+                        val entity = CachedInvoiceRangeEntity(
+                            id = id,
+                            branchId = dto.branchId ?: cleanBranch,
+                            deviceId = dto.deviceId ?: deviceId,
+                            seriesKey = dto.seriesKey ?: seriesKey,
+                            branchCode = dto.branchCode.orEmpty(),
+                            financialYearLabel = dto.financialYearLabel ?: fyLabel,
+                            rangeStart = dto.rangeStart ?: 1,
+                            rangeEnd = end,
+                            nextSeq = mergedNext,
+                            status = if (mergedNext > end) "Exhausted" else (dto.status ?: "Active"),
+                            allocatedAtEpochMs = dto.allocatedAt?.toInstant()?.toEpochMilli() ?: now,
+                            syncedAtEpochMs = now,
+                        )
+                        dao.upsert(entity)
+                        entity
+                    }
+                    AppResult.Success(mergedEntity)
+                }
+            }
+        }
+
         val attemptScopeKey = "$cleanBranch:$deviceId:$seriesKey"
         val allocIdempotencyKey = if (forceNew) {
             UUID.randomUUID().toString()
         } else {
             pendingRangeAllocKeys.getOrPut(attemptScopeKey) { UUID.randomUUID().toString() }
         }
-        val res = safeApiCall {
-            apiProvider.offlineSyncApi(expectedGeneration).offlineSyncAllocateInvoiceRange(
-                allocateInvoiceNumberRangeBody = AllocateInvoiceNumberRangeBody(
-                    branchId = cleanBranch,
-                    financialYearLabel = fyLabel,
-                    forceNewBlock = forceNew,
-                ),
-                idempotencyKey = allocIdempotencyKey,
-            )
+        val firstRes = allocateAndMerge(forceNew, allocIdempotencyKey)
+        if (firstRes is AppResult.Failure) return@withContext firstRes
+        if (!forceNew) {
+            pendingRangeAllocKeys.remove(attemptScopeKey)
         }
-        when (res) {
-            is AppResult.Failure -> res
-            is AppResult.Success -> {
-                if (!forceNew) {
-                    pendingRangeAllocKeys.remove(attemptScopeKey)
-                }
-                val dto = res.value
-                val id = dto.id ?: UUID.randomUUID().toString()
-                val existingLocal = dao.getById(id)
-                val serverNext = dto.nextSeq ?: dto.rangeStart ?: 1
-                // Never move local consumed cursor backwards when refreshing an active range.
-                val mergedNext = maxOf(existingLocal?.nextSeq ?: serverNext, serverNext)
-                val end = dto.rangeEnd ?: mergedNext
-                val entity = CachedInvoiceRangeEntity(
-                    id = id,
-                    branchId = dto.branchId ?: cleanBranch,
-                    deviceId = dto.deviceId ?: deviceId,
-                    seriesKey = dto.seriesKey ?: seriesKey,
-                    branchCode = dto.branchCode.orEmpty(),
-                    financialYearLabel = dto.financialYearLabel ?: fyLabel,
-                    rangeStart = dto.rangeStart ?: 1,
-                    rangeEnd = end,
-                    nextSeq = mergedNext,
-                    status = if (mergedNext > end) "Exhausted" else (dto.status ?: "Active"),
-                    allocatedAtEpochMs = dto.allocatedAt?.toInstant()?.toEpochMilli() ?: now,
-                    syncedAtEpochMs = now,
-                )
-                dao.upsert(entity)
-                AppResult.Success(entity)
-            }
+        val firstEntity = (firstRes as AppResult.Success).value
+        val firstRemaining = (firstEntity.rangeEnd - firstEntity.nextSeq + 1).coerceAtLeast(0)
+        if (!forceNew && firstRemaining < MIN_RANGE_HEADROOM) {
+            val replenishKey = UUID.randomUUID().toString()
+            return@withContext allocateAndMerge(true, replenishKey)
         }
+        firstRes
     }
 
     suspend fun getRemainingRangeCount(branchId: String): Int = withContext(ioDispatcher) {
@@ -980,17 +1017,23 @@ class OutboxRepository @Inject constructor(
         payload: OfflineExpenseCreatePayload,
         saveWithOwnerReview: Boolean = false,
     ): OfflineEnqueueOutcome {
-        val electronic = !payload.paymentMode.isNullOrBlank() && isElectronicPaymentMode(payload.paymentMode)
+        val businessDate = payload.expenseDate?.trim()?.takeIf { it.isNotEmpty() }
+            ?: Instant.ofEpochMilli(clock.nowEpochMs())
+                .atZone(java.time.ZoneId.of("Asia/Kolkata"))
+                .toLocalDate()
+                .toString()
+        val effectivePayload = payload.copy(expenseDate = businessDate)
+        val electronic = !effectivePayload.paymentMode.isNullOrBlank() && isElectronicPaymentMode(effectivePayload.paymentMode)
         return enqueueGenericOperation(
             operationType = OutboxOperationTypes.EXPENSE_CREATE,
-            branchId = payload.branchId,
+            branchId = effectivePayload.branchId,
             customerId = null,
-            title = "Expense: ${payload.description}",
-            summary = "${payload.category} • ₹${payload.amount.toPlainString()}",
-            amount = payload.amount,
-            paymentMode = payload.paymentMode,
+            title = "Expense: ${effectivePayload.description}",
+            summary = "${effectivePayload.category} • ₹${effectivePayload.amount.toPlainString()}",
+            amount = effectivePayload.amount,
+            paymentMode = effectivePayload.paymentMode,
             isPendingVerification = electronic,
-            payloadJson = MuhaasibJson.instance.encodeToString(payload),
+            payloadJson = MuhaasibJson.instance.encodeToString(effectivePayload),
             saveWithOwnerReview = saveWithOwnerReview,
         )
     }
@@ -1044,6 +1087,11 @@ class OutboxRepository @Inject constructor(
         invoiceReference: String,
         saveWithOwnerReview: Boolean = false,
     ): OfflineEnqueueOutcome {
+        payload.settlementPayments.forEach { p ->
+            validatePaymentMetadata(p.paymentReference, p.maskedPayerDetails)?.let {
+                return OfflineEnqueueOutcome.Error(it)
+            }
+        }
         val saleRes = resolveLocalSaleDependency(payload.saleId)
         val effectivePayload = payload.copy(saleId = saleRes.effectiveSaleId)
         val electronic = payload.settlementPayments.any {
@@ -1239,6 +1287,33 @@ class OutboxRepository @Inject constructor(
 
         fun limitScopeKey(branchId: String?): String =
             if (branchId.isNullOrBlank()) DEFAULT_LIMIT_SCOPE_KEY else "branch:$branchId"
+
+        const val MAX_PAYMENT_METADATA_LENGTH = 128
+        private val UNMASKED_PAN_REGEX = Regex("""(?<!\d)\d(?:[\s\-]*\d){11,18}(?!\d)""")
+
+        fun validatePaymentMetadata(reference: String?, maskedDetails: String?): ApiError? {
+            val cleanRef = reference?.trim().orEmpty()
+            if (cleanRef.length > MAX_PAYMENT_METADATA_LENGTH) {
+                return ApiError(
+                    code = "invalid_payment_reference",
+                    message = "Payment reference must not exceed $MAX_PAYMENT_METADATA_LENGTH characters.",
+                )
+            }
+            val cleanMasked = maskedDetails?.trim().orEmpty()
+            if (cleanMasked.length > MAX_PAYMENT_METADATA_LENGTH) {
+                return ApiError(
+                    code = "invalid_masked_payer_details",
+                    message = "Masked payer details must not exceed $MAX_PAYMENT_METADATA_LENGTH characters.",
+                )
+            }
+            if (cleanMasked.isNotEmpty() && UNMASKED_PAN_REGEX.containsMatchIn(cleanMasked)) {
+                return ApiError(
+                    code = "unmasked_card_pan_rejected",
+                    message = "Unmasked card numbers are not permitted. Store only masked payer details or last 4 digits.",
+                )
+            }
+            return null
+        }
 
         fun isElectronicPaymentMode(mode: String): Boolean =
             mode.equals("UPI", ignoreCase = true) ||

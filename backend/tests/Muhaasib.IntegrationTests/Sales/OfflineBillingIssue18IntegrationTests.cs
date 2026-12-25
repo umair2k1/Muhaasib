@@ -326,5 +326,14 @@ public class OfflineBillingIssue18IntegrationTests : IAsyncLifetime
         var settledMismatch = (await settleMismatchResp.Content.ReadFromJsonAsync<PaymentVerificationDto>())!;
         settledMismatch.Status.Should().Be(PaymentVerificationStatus.Verified);
         settledMismatch.PaymentReference.Should().Be(longRef);
+
+        // Post-verification reversal exception preserves settlement history and raises owner ApprovalRequest
+        var revAfterResp = await _client.SendAsync(NewRequest(HttpMethod.Post, $"/api/payment-verifications/{settledMismatch.Id}/flag-mismatch", _ownerToken, "owner-dev",
+            new FlagPaymentVerificationExceptionBody(PaymentVerificationStatus.Reversed, "Chargeback received", "Bank dispute #CB-12", 0m)));
+        revAfterResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var revAfter = (await revAfterResp.Content.ReadFromJsonAsync<PaymentVerificationDto>())!;
+        revAfter.Status.Should().Be(PaymentVerificationStatus.Reversed);
+        revAfter.SettlementTransferId.Should().Be(settledMismatch.SettlementTransferId);
+        revAfter.ExceptionApprovalRequestId.Should().NotBeNull();
     }
 }

@@ -1197,7 +1197,9 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             CreditNotes: creditNoteDtos.Select(cn => cn.Id).ToHashSet(),
             DebitNotes: debitNoteDtos.Select(dn => dn.Id).ToHashSet(),
             DeliveryChallans: deliveryChallanDtos.Select(dc => dc.Id).ToHashSet(),
-            PaymentReceipts: paymentReceiptDtos.Select(pr => pr.Id).ToHashSet());
+            PaymentReceipts: paymentReceiptDtos.Select(pr => pr.Id).ToHashSet(),
+            InvoiceNumberRanges: invoiceRangeDtos.Select(r => r.Id).ToHashSet(),
+            PaymentVerifications: paymentVerificationDtos.Select(v => v.Id).ToHashSet());
 
         var idempotencyEntities = hasExplicitIdempotencyKeys
             ? rawIdempotencyEntities
@@ -1790,11 +1792,18 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             }
         }
 
-        if (invoiceRangeEntities.Any(r => !importedBranchIds.Contains(r.BranchId) || !importedUserIds.Contains(r.AllocatedByUserId))
+        var sequenceMaxByKey = sequenceDtos
+            .GroupBy(s => (s.BranchId, s.SeriesKey))
+            .ToDictionary(g => g.Key, g => g.Max(x => x.LastSeq));
+        if (invoiceRangeEntities.Any(r =>
+                !importedBranchIds.Contains(r.BranchId)
+                || !importedUserIds.Contains(r.AllocatedByUserId)
+                || !sequenceMaxByKey.TryGetValue((r.BranchId, r.SeriesKey), out var seqLast)
+                || seqLast < r.RangeEnd)
             || invoiceRangeEntities.GroupBy(r => r.Id).Any(g => g.Count() > 1)
             || invoiceRangeEntities.GroupBy(r => (r.BranchId, r.SeriesKey, r.RangeStart)).Any(g => g.Count() > 1))
         {
-            return new ImportResultDto(false, new(), "invalid_backup_reference: Invoice number ranges contain duplicate or invalid branch/user references.");
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Invoice number ranges contain duplicate, invalid branch/user, or uncovered sequence high-water-mark references.");
         }
 
         var paymentVerificationEntities = new List<PaymentVerification>(paymentVerificationDtos.Count);
@@ -3627,7 +3636,9 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         HashSet<Guid> CreditNotes,
         HashSet<Guid> DebitNotes,
         HashSet<Guid> DeliveryChallans,
-        HashSet<Guid> PaymentReceipts);
+        HashSet<Guid> PaymentReceipts,
+        HashSet<Guid> InvoiceNumberRanges,
+        HashSet<Guid> PaymentVerifications);
 
     private static bool TryParseMovementEffectIds(string? effectRef, out List<long> movementIds)
     {
@@ -3842,6 +3853,15 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
 
             if (endpoint == "security.keys.rotate")
                 return TryReadGuidProperty(root, "id", out var rotKeyId) && ids.EncryptionKeysById.ContainsKey(rotKeyId);
+
+            if (endpoint == "sync.invoice_range.allocate")
+                return TryReadGuidProperty(root, "id", out var rangeId) && ids.InvoiceNumberRanges.Contains(rangeId);
+
+            if (TryExtractSuffixGuid(endpoint, "payment_verification.verify:", out var verId))
+                return ids.PaymentVerifications.Contains(verId) && TryReadGuidProperty(root, "id", out var retVerId) && retVerId == verId;
+
+            if (TryExtractSuffixGuid(endpoint, "payment_verification.flag:", out var flagVerId))
+                return ids.PaymentVerifications.Contains(flagVerId) && TryReadGuidProperty(root, "id", out var retFlagId) && retFlagId == flagVerId;
 
             if (endpoint == "security.keys.recovery.configure")
                 return TryReadGuidProperty(root, "id", out var recKeyId)

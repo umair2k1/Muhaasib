@@ -259,14 +259,17 @@ public partial class PaymentVerification
         Guid exceptionApprovalRequestId,
         DateTimeOffset reviewedAt)
     {
-        if (Status != PaymentVerificationStatus.PendingVerification
+        var isReversedAfterVerify = Status == PaymentVerificationStatus.Verified
+            && string.Equals(exceptionStatus, PaymentVerificationStatus.Reversed, StringComparison.OrdinalIgnoreCase);
+        if (!isReversedAfterVerify
+            && Status != PaymentVerificationStatus.PendingVerification
             && Status != PaymentVerificationStatus.Mismatch)
         {
             throw new DomainValidationException(
                 "payment_verification_not_pending",
-                $"Payment verification in status '{Status}' cannot be verified.");
+                $"Payment verification in status '{Status}' cannot be flagged as an exception.");
         }
-        if (SettlementTransferId.HasValue)
+        if (!isReversedAfterVerify && SettlementTransferId.HasValue)
             throw new DomainValidationException(
                 "payment_verification_not_pending",
                 "Payment verification already has a settlement transfer.");
@@ -299,8 +302,11 @@ public partial class PaymentVerification
         VerificationEvidence = normalizedEvidence;
         VerifiedAmount = actualSettledAmount.HasValue ? Money.Round2(actualSettledAmount.Value) : null;
         ExceptionApprovalRequestId = exceptionApprovalRequestId;
-        VerifiedByUserId = reviewerUserId;
-        VerifiedAt = reviewedAt;
+        if (!isReversedAfterVerify)
+        {
+            VerifiedByUserId = reviewerUserId;
+            VerifiedAt = reviewedAt;
+        }
     }
 
     private void EnsurePending()

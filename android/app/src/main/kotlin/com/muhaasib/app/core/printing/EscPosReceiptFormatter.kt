@@ -82,9 +82,17 @@ object EscPosReceiptFormatter {
             val r = formatText(right)
             if (l.length + r.length + 1 <= width) {
                 sb.appendLine(l + " ".repeat(width - l.length - r.length) + r)
-            } else {
+            } else if (r.length + 1 <= width - 6) {
                 val maxLeft = (width - r.length - 1).coerceAtLeast(4)
                 sb.appendLine(l.take(maxLeft) + " " + r)
+            } else {
+                sb.appendLine(l.take(width))
+                var idx = 0
+                while (idx < r.length) {
+                    val end = (idx + width - 2).coerceAtMost(r.length)
+                    sb.appendLine("  " + r.substring(idx, end))
+                    idx = end
+                }
             }
         }
 
@@ -195,6 +203,11 @@ object EscPosReceiptFormatter {
             payments = listOf(PrintableReceiptPayment("Cash", BigDecimal("10.00"))),
             footerNote = "ESC/POS printer connected",
         )
+
+    fun containsNonAscii(receipt: PrintableReceipt): Boolean {
+        val raw = formatPlainText(receipt, charsPerLine = 48, asciiOnly = false)
+        return raw.any { it.code > 0x7F && it != '₹' }
+    }
 
     private fun formatAmount(amount: BigDecimal): String =
         amount.setScale(2, RoundingMode.HALF_UP).toPlainString()

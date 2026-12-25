@@ -93,4 +93,23 @@ class EscPosReceiptFormatterTest {
         assertTrue(unicodeText.contains("प्रेशर कुकर"))
         assertTrue(unicodeText.contains("अहमद"))
     }
+
+    @Test
+    fun formatPlainText_wrapsLongRightHandValuesWithinLineWidth() {
+        val receipt = PrintableReceipt(
+            shopName = "Muhaasib",
+            branchName = "Shop 1",
+            invoiceNumber = "B01/26-27/000003",
+            dateTimeText = "2026-12-25",
+            customerName = "Abdul Rahman Mohammed Ibrahim Trading and General Supplies Private Limited",
+            lines = listOf(PrintableReceiptLine("Item", BigDecimal.ONE, BigDecimal("10.00"), BigDecimal("10.00"))),
+            grandTotal = BigDecimal("10.00"),
+            amountPaid = BigDecimal("10.00"),
+            balanceDue = BigDecimal.ZERO,
+            payments = listOf(PrintableReceiptPayment("Cash", BigDecimal("10.00"))),
+        )
+        val text = EscPosReceiptFormatter.formatPlainText(receipt, charsPerLine = 32)
+        assertTrue(text.contains("Abdul Rahman"))
+        assertTrue(text.lines().all { it.length <= 32 })
+    }
 }

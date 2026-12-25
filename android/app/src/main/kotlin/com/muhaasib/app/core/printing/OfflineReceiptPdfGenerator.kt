@@ -49,16 +49,21 @@ object OfflineReceiptPdfGenerator {
         config: PrinterConfig,
         receipt: PrintableReceipt,
     ): Result<String> {
+        val unicodeNote = if (config.mode != PrinterMode.SYSTEM_PDF && EscPosReceiptFormatter.containsNonAscii(receipt)) {
+            " Note: Non-ASCII characters were replaced for raw ESC/POS; use System PDF to print Hindi/Urdu scripts."
+        } else {
+            ""
+        }
         return when (config.mode) {
             PrinterMode.WIFI_LAN -> {
                 val bytes = EscPosReceiptFormatter.buildEscPosBytes(receipt, config.charsPerLine)
                 LanEscPosPrinter.send(config.wifiHost, config.wifiPort, bytes)
-                    .map { "Sent ${receipt.invoiceNumber} to Wi-Fi printer (${config.wifiHost}:${config.wifiPort})." }
+                    .map { "Sent ${receipt.invoiceNumber} to Wi-Fi printer (${config.wifiHost}:${config.wifiPort}).$unicodeNote" }
             }
             PrinterMode.BLUETOOTH -> {
                 val bytes = EscPosReceiptFormatter.buildEscPosBytes(receipt, config.charsPerLine)
                 BluetoothEscPosPrinter.send(context, config.bluetoothAddress, bytes)
-                    .map { "Sent ${receipt.invoiceNumber} to Bluetooth printer (${config.bluetoothName.ifBlank { config.bluetoothAddress }})." }
+                    .map { "Sent ${receipt.invoiceNumber} to Bluetooth printer (${config.bluetoothName.ifBlank { config.bluetoothAddress }}).$unicodeNote" }
             }
             PrinterMode.SYSTEM_PDF -> {
                 val pdfBytes = renderPdfBytes(receipt, charsPerLine = if (config.paperWidthMm >= PrinterConfig.PAPER_80MM) 44 else 34)

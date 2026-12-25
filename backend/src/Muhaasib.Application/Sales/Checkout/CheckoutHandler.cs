@@ -912,7 +912,16 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
             },
             ct);
 
-        await _db.SaveChangesAsync(ct);
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new DomainException(
+                "serialization_conflict",
+                "Concurrent checkout updated the same invoice number range. Please retry.");
+        }
 
         return new CheckoutResult(
             sale.Id,

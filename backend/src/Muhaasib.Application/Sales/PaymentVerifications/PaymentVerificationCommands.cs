@@ -21,7 +21,7 @@ public record VerifyPaymentVerificationCommand(
 {
     public string? IdempotencyKey { get; init; }
     public string IdempotencyScope => $"payment_verification.verify:{VerificationId}";
-    public bool IdempotencyRequired => false;
+    public bool IdempotencyRequired => true;
 }
 
 public class VerifyPaymentVerificationValidator : AbstractValidator<VerifyPaymentVerificationCommand>
@@ -102,6 +102,10 @@ public class VerifyPaymentVerificationHandler
                 $"Account type '{settlementAccount.AccountType}' cannot settle an electronic UPI/card payment.");
 
         var settlementDate = request.SettlementDate ?? _clock.BusinessDate;
+        await DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, verification.BranchId, settlementDate, ct);
+        if (settlementAccount.BranchId.HasValue && settlementAccount.BranchId.Value != verification.BranchId)
+            await DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, settlementAccount.BranchId.Value, settlementDate, ct);
+
         var now = _clock.UtcNow;
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
         var operationId = RequestAttribution.Normalize(
@@ -194,7 +198,7 @@ public record FlagPaymentVerificationExceptionCommand(
     public string RequiredPermission => "pos:checkout";
     public string? IdempotencyKey { get; init; }
     public string IdempotencyScope => $"payment_verification.flag:{VerificationId}";
-    public bool IdempotencyRequired => false;
+    public bool IdempotencyRequired => true;
 }
 
 public class FlagPaymentVerificationExceptionValidator : AbstractValidator<FlagPaymentVerificationExceptionCommand>
