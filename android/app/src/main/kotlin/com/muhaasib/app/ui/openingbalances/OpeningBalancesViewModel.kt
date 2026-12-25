@@ -1195,6 +1195,8 @@ class OpeningBalancesViewModel @Inject constructor(
             var page = 1
             val pageSize = 100
             val maxPages = 50
+            var totalReported = 0
+            var truncatedError: ApiError? = null
             while (page <= maxPages) {
                 when (val res = suppliersRepository.listSuppliers(page = page, pageSize = pageSize, expectedGeneration = gen)) {
                     is AppResult.Success -> {
@@ -1202,8 +1204,22 @@ class OpeningBalancesViewModel @Inject constructor(
                         val items = res.value.items
                         val previousCount = collected.size
                         items.forEach { collected[it.id] = it }
-                        val total = res.value.totalCount
-                        if (items.isEmpty() || collected.size == previousCount || collected.size >= total || items.size < pageSize) {
+                        totalReported = res.value.totalCount
+                        if (items.isEmpty() || collected.size >= totalReported || items.size < pageSize) {
+                            break
+                        }
+                        if (collected.size == previousCount) {
+                            truncatedError = ApiError(
+                                code = "suppliers_pagination_incomplete",
+                                message = "Loaded ${collected.size} of $totalReported suppliers because pagination stopped making progress.",
+                            )
+                            break
+                        }
+                        if (page == maxPages) {
+                            truncatedError = ApiError(
+                                code = "suppliers_pagination_limit_reached",
+                                message = "Showing the first ${collected.size} of $totalReported suppliers (page safety limit reached).",
+                            )
                             break
                         }
                         page += 1
@@ -1238,7 +1254,7 @@ class OpeningBalancesViewModel @Inject constructor(
                     isLoadingSuppliers = false,
                     suppliers = allSuppliers,
                     selectedSupplierId = nextSupplierId,
-                    suppliersError = null,
+                    suppliersError = truncatedError,
                     pendingConfirmation = nextPending,
                 )
             }

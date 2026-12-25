@@ -498,4 +498,103 @@ public class SupplierInvoiceImportTests : IAsyncLifetime
         var res = await _client.SendAsync(req);
         res.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
+
+    [Fact]
+    public async Task Import_PendingWithHsnOnlyEditOnPostedLine_SkipsDuplicatePurchase()
+    {
+        var token = IssueToken();
+        const string sourceRef = "file-hash-pending-hsn-edit-05";
+
+        var req1 = new HttpRequestMessage(HttpMethod.Post, "/api/imports/supplier-invoice");
+        req1.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        req1.Headers.Add(BranchContextMiddleware.HeaderName, _branchId.ToString());
+        req1.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        req1.Content = JsonContent.Create(new ImportSupplierInvoiceCommand(
+            SupplierId: _supplierId,
+            SupplierInvoiceNo: "INV-HSN-EDIT",
+            InvoiceDate: new DateOnly(2026, 10, 5),
+            SourceRef: sourceRef,
+            Lines: new[]
+            {
+                new SupplierInvoiceImportLine("unique usb cable", "85444299", 3, 180m, null),
+                new SupplierInvoiceImportLine("still missing sku", null, 1, 50m, null)
+            }));
+        var res1 = await _client.SendAsync(req1);
+        res1.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Changing only HSN code on the already-posted line must not repost it even with a new Idempotency-Key.
+        var req2 = new HttpRequestMessage(HttpMethod.Post, "/api/imports/supplier-invoice");
+        req2.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        req2.Headers.Add(BranchContextMiddleware.HeaderName, _branchId.ToString());
+        req2.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        req2.Content = JsonContent.Create(new ImportSupplierInvoiceCommand(
+            SupplierId: _supplierId,
+            SupplierInvoiceNo: "INV-HSN-EDIT",
+            InvoiceDate: new DateOnly(2026, 10, 5),
+            SourceRef: sourceRef,
+            Lines: new[]
+            {
+                new SupplierInvoiceImportLine("unique usb cable", "85449999", 3, 180m, null),
+                new SupplierInvoiceImportLine("still missing sku", null, 1, 50m, null)
+            }));
+        var res2 = await _client.SendAsync(req2);
+        res2.StatusCode.Should().Be(HttpStatusCode.OK);
+        var result2 = await res2.Content.ReadFromJsonAsync<ImportResult>();
+        result2!.Status.Should().Be(ImportStatus.Pending);
+        result2.PurchasesCreated.Should().Be(1);
+
+        var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+        await using var db = new MuhaasibDbContext(options, new NullAccessScope());
+        var count = await db.Purchases.IgnoreQueryFilters()
+            .CountAsync(p => p.TenantId == _tenantId && p.SupplierInvoiceNo == "INV-HSN-EDIT");
+        count.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Import_PendingWithModifiedQtyOnPostedLine_ReturnsConflictWithoutPosting()
+    {
+        var token = IssueToken();
+        const string sourceRef = "file-hash-pending-qty-edit-06";
+
+        var req1 = new HttpRequestMessage(HttpMethod.Post, "/api/imports/supplier-invoice");
+        req1.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        req1.Headers.Add(BranchContextMiddleware.HeaderName, _branchId.ToString());
+        req1.Content = JsonContent.Create(new ImportSupplierInvoiceCommand(
+            SupplierId: _supplierId,
+            SupplierInvoiceNo: "INV-QTY-EDIT",
+            InvoiceDate: new DateOnly(2026, 10, 5),
+            SourceRef: sourceRef,
+            Lines: new[]
+            {
+                new SupplierInvoiceImportLine("unique usb cable", "85444299", 3, 180m, null),
+                new SupplierInvoiceImportLine("missing item xyz", null, 1, 50m, null)
+            }));
+        (await _client.SendAsync(req1)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var req2 = new HttpRequestMessage(HttpMethod.Post, "/api/imports/supplier-invoice");
+        req2.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        req2.Headers.Add(BranchContextMiddleware.HeaderName, _branchId.ToString());
+        req2.Content = JsonContent.Create(new ImportSupplierInvoiceCommand(
+            SupplierId: _supplierId,
+            SupplierInvoiceNo: "INV-QTY-EDIT",
+            InvoiceDate: new DateOnly(2026, 10, 5),
+            SourceRef: sourceRef,
+            Lines: new[]
+            {
+                new SupplierInvoiceImportLine("unique usb cable", "85444299", 5, 180m, null),
+                new SupplierInvoiceImportLine("missing item xyz", null, 1, 50m, null)
+            }));
+        var res2 = await _client.SendAsync(req2);
+        res2.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+        await using var db = new MuhaasibDbContext(options, new NullAccessScope());
+        var count = await db.Purchases.IgnoreQueryFilters()
+            .CountAsync(p => p.TenantId == _tenantId && p.SupplierInvoiceNo == "INV-QTY-EDIT");
+        count.Should().Be(1);
+    }
 }

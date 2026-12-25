@@ -684,6 +684,18 @@ class OpeningBalancesRepositoryAndViewModelTests {
         awaitState(vm) { !it.isLoadingSuppliers && it.suppliers.size == 120 }
         assertEquals(120, vm.uiState.value.suppliers.size)
         assertEquals("sup-120", vm.uiState.value.suppliers.last().id)
+        assertNull(vm.uiState.value.suppliersError)
+
+        // If a server stops making progress before totalCount, surface an explicit error instead of silent truncation.
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val items = (1..100).joinToString(",") { """{"id":"sup-$it","name":"Supplier $it"}""" }
+                return MockResponse().setResponseCode(200).setBody("""{"items":[$items],"totalCount":120,"page":1,"pageSize":100}""")
+            }
+        }
+        vm.loadSuppliers()
+        awaitState(vm) { !it.isLoadingSuppliers && it.suppliersError != null }
+        assertEquals("suppliers_pagination_incomplete", vm.uiState.value.suppliersError?.code)
     }
 
     @Test

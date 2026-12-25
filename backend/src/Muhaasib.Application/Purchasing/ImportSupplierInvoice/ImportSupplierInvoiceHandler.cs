@@ -35,6 +35,7 @@ public class ImportSupplierInvoiceHandler : IRequestHandler<ImportSupplierInvoic
 
         ImportResultPayload? existingPayload = null;
         var remainingPostedLineCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var postedProductIds = new HashSet<Guid>();
         var postedLineKeys = new List<string>();
         var priorPurchasesCreated = 0;
 
@@ -114,6 +115,11 @@ public class ImportSupplierInvoiceHandler : IRequestHandler<ImportSupplierInvoic
                 foreach (var key in existingPayload.PostedLineKeys)
                 {
                     remainingPostedLineCounts[key] = remainingPostedLineCounts.GetValueOrDefault(key) + 1;
+                    var parsedProductId = ExtractProductIdFromKey(key);
+                    if (parsedProductId.HasValue)
+                    {
+                        postedProductIds.Add(parsedProductId.Value);
+                    }
                 }
                 priorPurchasesCreated = existingPayload.PurchasesCreated;
             }
@@ -149,8 +155,11 @@ public class ImportSupplierInvoiceHandler : IRequestHandler<ImportSupplierInvoic
             }
         }
 
-        // Step 3: Process only unambiguous lines not already posted under this SourceRef
-        var newlyCreated = 0;
+        // Step 3: Process only unambiguous lines not already posted under this SourceRef.
+        // Any modification (qty, rate, IMEI) to a line whose product already posted is rejected
+        // so Pending resumes can never double-post purchases; HSN edits are ignored since HSN is
+        // not persisted on StockInCommand.
+        var toPostLines = new List<(Guid ProductId, SupplierInvoiceImportLine Line, string LineKey)>();
         foreach (var (productId, line) in matchedLines)
         {
             var lineKey = BuildPostedLineKey(productId, line);
@@ -160,6 +169,19 @@ public class ImportSupplierInvoiceHandler : IRequestHandler<ImportSupplierInvoic
                 continue;
             }
 
+            if (postedProductIds.Contains(productId))
+            {
+                throw new DomainValidationException(
+                    "import_batch_pending_reconciliation",
+                    "A previously posted line for this product was modified in the pending invoice. Reconcile posted purchases before submitting changes under a new SourceRef.");
+            }
+
+            toPostLines.Add((productId, line, lineKey));
+        }
+
+        var newlyCreated = 0;
+        foreach (var (productId, line, lineKey) in toPostLines)
+        {
             IReadOnlyList<string>? imeis = !string.IsNullOrWhiteSpace(line.Imei)
                 ? new[] { line.Imei }
                 : null;
@@ -236,8 +258,24 @@ public class ImportSupplierInvoiceHandler : IRequestHandler<ImportSupplierInvoic
             line.Qty.ToString(CultureInfo.InvariantCulture),
             line.Rate.ToString("0.00", CultureInfo.InvariantCulture),
             (line.Imei ?? string.Empty).Trim(),
-            (line.HsnCode ?? string.Empty).Trim(),
         });
+
+    private static Guid? ExtractProductIdFromKey(string key)
+    {
+        try
+        {
+            var parts = JsonSerializer.Deserialize<string[]>(key);
+            if (parts is { Length: > 0 } && Guid.TryParseExact(parts[0], "N", out var id))
+            {
+                return id;
+            }
+        }
+        catch (JsonException)
+        {
+            // Ignore malformed entries; caller still enforces exact key match.
+        }
+        return null;
+    }
 
     private record ImportResultPayload(
         int ProductsMatched,
