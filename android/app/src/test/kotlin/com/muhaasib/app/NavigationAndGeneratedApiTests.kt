@@ -149,6 +149,7 @@ class NavigationAndGeneratedApiTests {
         assertFalse(ModuleId.EMPLOYEE_ADVANCES in workerIds)
         assertFalse(ModuleId.DIAGNOSTICS in workerIds)
         assertFalse(ModuleId.REPORTS in workerIds)
+        assertFalse(ModuleId.OPENING_BALANCES in workerIds)
         assertFalse(ModuleId.SETUP_ADMIN in workerIds)
         assertTrue(ModuleId.CASH in workerIds)
         assertTrue(ModuleId.EXPENSES in workerIds)
@@ -177,6 +178,7 @@ class NavigationAndGeneratedApiTests {
             ),
         ).map { it.id }.toSet()
         assertTrue(ModuleId.REPORTS in profitWorkerIds)
+        assertFalse(ModuleId.OPENING_BALANCES in profitWorkerIds)
         assertFalse(ModuleId.SETUP_ADMIN in profitWorkerIds)
         assertFalse(ModuleId.APPROVALS in profitWorkerIds)
         assertFalse(ModuleId.DIAGNOSTICS in profitWorkerIds)

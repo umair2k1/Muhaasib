@@ -94,12 +94,13 @@ public class OpeningBalancesController : ControllerBase
 
     [HttpPost("batches/import")]
     [AllowNullBranchContext]
+    [Consumes("multipart/form-data")]
     [RequiredIdempotencyKeyHeader]
     [RequestSizeLimit(OpeningBalanceLimits.MaxFileSizeBytes + 1024 * 1024)]
     [ProducesResponseType(typeof(OpeningBalanceBatchDetailDto), StatusCodes.Status201Created)]
     public async Task<ActionResult<OpeningBalanceBatchDetailDto>> StageFileImport(
         [FromForm] string category,
-        [FromForm] IFormFile file,
+        IFormFile file,
         [FromForm] DateOnly? asOfDate,
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
         [FromServices] IdempotencyReplayFlag replayFlag,

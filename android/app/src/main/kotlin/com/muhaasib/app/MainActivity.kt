@@ -96,6 +96,11 @@ import com.muhaasib.app.ui.reports.ReportsEvent
 import com.muhaasib.app.ui.reports.ReportsScreen
 import com.muhaasib.app.ui.reports.ReportsUiState
 import com.muhaasib.app.ui.reports.ReportsViewModel
+import com.muhaasib.app.ui.openingbalances.OpeningBalanceFileHelper
+import com.muhaasib.app.ui.openingbalances.OpeningBalancesEvent
+import com.muhaasib.app.ui.openingbalances.OpeningBalancesScreen
+import com.muhaasib.app.ui.openingbalances.OpeningBalancesUiState
+import com.muhaasib.app.ui.openingbalances.OpeningBalancesViewModel
 import com.muhaasib.app.ui.customers.CustomersScreen
 import com.muhaasib.app.ui.customers.CustomersViewModel
 import com.muhaasib.app.ui.inventory.InventoryScreen
@@ -178,6 +183,7 @@ internal data class RootScreenBindings(
     val savingsViewModel: (@Composable (ViewModelStoreOwner) -> SavingsViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val employeeAdvancesViewModel: (@Composable (ViewModelStoreOwner) -> EmployeeAdvancesViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val reportsViewModel: (@Composable (ViewModelStoreOwner) -> ReportsViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
+    val openingBalancesViewModel: (@Composable (ViewModelStoreOwner) -> OpeningBalancesViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val approvalsViewModel: (@Composable (ViewModelStoreOwner) -> ApprovalsViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val syncQueueViewModel: (@Composable (ViewModelStoreOwner) -> SyncQueueViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
 )
@@ -520,6 +526,7 @@ internal fun MuhaasibRoot(
                                 currentRoute == AppRoutes.SAVINGS ||
                                 currentRoute == AppRoutes.EMPLOYEE_ADVANCES ||
                                 currentRoute == AppRoutes.REPORTS ||
+                                currentRoute == AppRoutes.OPENING_BALANCES ||
                                 currentRoute == AppRoutes.APPROVALS
                         else -> currentRoute == destination.route
                     }
@@ -1540,6 +1547,168 @@ internal fun MuhaasibRoot(
                             onDismissEmployeeAdvancesError = {},
                             onDismissExportError = {},
                             onDismissFilterError = {},
+                        )
+                    }
+                }
+                composable(AppRoutes.OPENING_BALANCES) {
+                    val vm = if (session.isOwner) bindings.openingBalancesViewModel?.invoke(sessionStoreOwner) else null
+                    val latestContext by rememberUpdatedState(LocalContext.current)
+                    if (vm != null) {
+                        val obState by vm.uiState.collectAsStateWithLifecycle()
+                        LaunchedEffect(vm) {
+                            vm.refreshActiveSection()
+                        }
+                        LaunchedEffect(vm, realtimeRefreshSignals) {
+                            if (realtimeRefreshSignals != null) {
+                                realtimeRefreshSignals.collect { scopes ->
+                                    if ("all" in scopes || "opening_balances" in scopes || "suppliers" in scopes || "inventory" in scopes) {
+                                        vm.refreshActiveSection()
+                                    }
+                                }
+                            }
+                        }
+                        LaunchedEffect(vm) {
+                            vm.events.collect { event ->
+                                when (event) {
+                                    is OpeningBalancesEvent.ShareTemplate -> {
+                                        val shareRes = OpeningBalanceFileHelper.shareTemplate(latestContext, event.payload)
+                                        if (shareRes is com.muhaasib.app.core.network.AppResult.Failure) {
+                                            vm.reportFileError(shareRes.error)
+                                        }
+                                    }
+                                    is OpeningBalancesEvent.SessionSaved ->
+                                        snackbarHostState.showSnackbar(latestContext.getString(R.string.ob_session_saved))
+                                    is OpeningBalancesEvent.BatchStaged ->
+                                        snackbarHostState.showSnackbar(
+                                            latestContext.getString(R.string.ob_batch_staged_message, event.batchNumber),
+                                        )
+                                    is OpeningBalancesEvent.BatchCommitted ->
+                                        snackbarHostState.showSnackbar(
+                                            latestContext.getString(R.string.ob_batch_committed_message, event.batchNumber),
+                                        )
+                                    is OpeningBalancesEvent.BatchDiscarded ->
+                                        snackbarHostState.showSnackbar(
+                                            latestContext.getString(R.string.ob_batch_discarded_message, event.batchNumber),
+                                        )
+                                    is OpeningBalancesEvent.SignedOff ->
+                                        snackbarHostState.showSnackbar(latestContext.getString(R.string.ob_sign_off_success))
+                                    is OpeningBalancesEvent.SupplierInvoiceCsvLoaded ->
+                                        snackbarHostState.showSnackbar(
+                                            latestContext.getString(R.string.ob_si_csv_loaded_format, event.count, event.fileName),
+                                        )
+                                    is OpeningBalancesEvent.SupplierInvoiceImported ->
+                                        snackbarHostState.showSnackbar(
+                                            latestContext.getString(R.string.ob_si_result_purchases_format, event.purchasesCreated),
+                                        )
+                                }
+                            }
+                        }
+                        OpeningBalancesScreen(
+                            state = obState,
+                            onSelectTab = vm::selectTab,
+                            onSelectWizardStep = vm::selectWizardStep,
+                            onRefresh = vm::refreshActiveSection,
+                            onSetAsOfDate = vm::setAsOfDateInput,
+                            onSetControlTotal = vm::setControlTotalInput,
+                            onSaveSession = vm::saveSession,
+                            onDownloadCombinedTemplate = vm::downloadCombinedWorkbookTemplate,
+                            onDownloadCategoryTemplate = vm::downloadCategoryTemplate,
+                            onSelectCategory = vm::selectCategory,
+                            onSetEntryMode = vm::setEntryMode,
+                            onSetSelectedFile = vm::setSelectedImportFile,
+                            onReportFileError = vm::reportFileError,
+                            onStageSelectedFile = vm::stageSelectedFile,
+                            onAddManualRow = vm::addManualRow,
+                            onRemoveManualRow = vm::removeManualRow,
+                            onUpdateManualRowField = vm::updateManualRowField,
+                            onStageManualRows = vm::stageManualRows,
+                            onSetBatchCategoryFilter = vm::setBatchCategoryFilter,
+                            onSetBatchStatusFilter = vm::setBatchStatusFilter,
+                            onOpenBatchDetail = vm::openBatchDetail,
+                            onCloseBatchDetail = vm::closeBatchDetail,
+                            onRequestCommitBatch = vm::requestCommitConfirmation,
+                            onRequestDiscardBatch = vm::requestDiscardConfirmation,
+                            onSetSignOffNotes = vm::setSignOffNotes,
+                            onRequestSignOff = vm::requestSignOffConfirmation,
+                            onSetJournalCategoryFilter = vm::setJournalCategoryFilter,
+                            onOpenJournalForBatch = vm::openJournalForBatch,
+                            onClearJournalBatchFilter = vm::clearJournalBatchFilter,
+                            onSelectSupplier = vm::selectSupplier,
+                            onSetSupplierInvoiceNo = vm::setSupplierInvoiceNo,
+                            onSetSupplierInvoiceDate = vm::setSupplierInvoiceDate,
+                            onSetSupplierSourceRef = vm::setSupplierSourceRef,
+                            onAddSupplierInvoiceLine = vm::addSupplierInvoiceLine,
+                            onRemoveSupplierInvoiceLine = vm::removeSupplierInvoiceLine,
+                            onUpdateSupplierInvoiceLine = vm::updateSupplierInvoiceLine,
+                            onLoadSupplierInvoiceCsv = vm::loadSupplierInvoiceLinesFromCsv,
+                            onRequestSupplierImport = vm::requestSupplierImportConfirmation,
+                            onConfirmPending = vm::confirmPendingAction,
+                            onDismissConfirmation = vm::dismissConfirmation,
+                            onOpenEmployeeAdvances = {
+                                navController.navigate(AppRoutes.EMPLOYEE_ADVANCES) {
+                                    launchSingleTop = true
+                                }
+                            },
+                            onDismissStatusError = vm::dismissStatusError,
+                            onDismissBatchesError = vm::dismissBatchesError,
+                            onDismissBatchDetailError = vm::dismissBatchDetailError,
+                            onDismissReconciliationError = vm::dismissReconciliationError,
+                            onDismissJournalError = vm::dismissJournalError,
+                            onDismissSuppliersError = vm::dismissSuppliersError,
+                            onDismissSupplierImportError = vm::dismissSupplierImportError,
+                            onDismissActionError = vm::dismissActionError,
+                        )
+                    } else {
+                        OpeningBalancesScreen(
+                            state = OpeningBalancesUiState(isOwner = false),
+                            onSelectTab = {},
+                            onSelectWizardStep = {},
+                            onRefresh = {},
+                            onSetAsOfDate = {},
+                            onSetControlTotal = { _, _ -> },
+                            onSaveSession = {},
+                            onDownloadCombinedTemplate = {},
+                            onDownloadCategoryTemplate = { _, _ -> },
+                            onSelectCategory = {},
+                            onSetEntryMode = {},
+                            onSetSelectedFile = {},
+                            onReportFileError = {},
+                            onStageSelectedFile = {},
+                            onAddManualRow = {},
+                            onRemoveManualRow = {},
+                            onUpdateManualRowField = { _, _, _ -> },
+                            onStageManualRows = {},
+                            onSetBatchCategoryFilter = {},
+                            onSetBatchStatusFilter = {},
+                            onOpenBatchDetail = {},
+                            onCloseBatchDetail = {},
+                            onRequestCommitBatch = {},
+                            onRequestDiscardBatch = {},
+                            onSetSignOffNotes = {},
+                            onRequestSignOff = {},
+                            onSetJournalCategoryFilter = {},
+                            onOpenJournalForBatch = {},
+                            onClearJournalBatchFilter = {},
+                            onSelectSupplier = {},
+                            onSetSupplierInvoiceNo = {},
+                            onSetSupplierInvoiceDate = {},
+                            onSetSupplierSourceRef = {},
+                            onAddSupplierInvoiceLine = {},
+                            onRemoveSupplierInvoiceLine = {},
+                            onUpdateSupplierInvoiceLine = { _, _ -> },
+                            onLoadSupplierInvoiceCsv = { _, _ -> },
+                            onRequestSupplierImport = {},
+                            onConfirmPending = {},
+                            onDismissConfirmation = {},
+                            onOpenEmployeeAdvances = {},
+                            onDismissStatusError = {},
+                            onDismissBatchesError = {},
+                            onDismissBatchDetailError = {},
+                            onDismissReconciliationError = {},
+                            onDismissJournalError = {},
+                            onDismissSuppliersError = {},
+                            onDismissSupplierImportError = {},
+                            onDismissActionError = {},
                         )
                     }
                 }

@@ -994,107 +994,128 @@ class ReportsRepository @Inject constructor(
         fallbackMimeType: String,
         maxBytes: Long = ExportFileSanitizer.MAX_EXPORT_BYTES,
         call: suspend () -> Response<ResponseBody>,
-    ): AppResult<ExportFilePayload> = try {
-        val response = call()
-        if (response.isSuccessful) {
-            val rawReq = response.raw().request
-            val body = response.body()
-            val readOutcome = body?.use { it.byteStream().readCappedExportBytes(maxBytes) }
-            when (readOutcome) {
-                null -> AppResult.Failure(
-                    ApiError(
-                        code = "empty_response",
-                        message = "Server returned an empty export file.",
-                        httpStatus = response.code(),
-                        correlationId = response.headers()["X-Correlation-ID"],
-                        traceId = response.headers()["X-Trace-ID"] ?: response.headers()["traceparent"],
-                        requestMethod = rawReq.method,
-                        requestPath = rawReq.url.encodedPath,
-                        occurredAtUtc = Instant.now().toString(),
-                    ),
-                )
-                is CappedReadResult.Oversized -> AppResult.Failure(
-                    ApiError(
-                        code = "export_too_large",
-                        message = "Export file exceeds the 25 MB mobile download limit.",
-                        httpStatus = response.code(),
-                        correlationId = response.headers()["X-Correlation-ID"],
-                        traceId = response.headers()["X-Trace-ID"] ?: response.headers()["traceparent"],
-                        requestMethod = rawReq.method,
-                        requestPath = rawReq.url.encodedPath,
-                        occurredAtUtc = Instant.now().toString(),
-                    ),
-                )
-                is CappedReadResult.Success -> if (readOutcome.bytes.isEmpty()) {
-                    AppResult.Failure(
-                        ApiError(
-                            code = "empty_response",
-                            message = "Server returned an empty export file.",
-                            httpStatus = response.code(),
-                            correlationId = response.headers()["X-Correlation-ID"],
-                            traceId = response.headers()["X-Trace-ID"] ?: response.headers()["traceparent"],
-                            requestMethod = rawReq.method,
-                            requestPath = rawReq.url.encodedPath,
-                            occurredAtUtc = Instant.now().toString(),
-                        ),
-                    )
-                } else {
-                    val fileName = ExportFileSanitizer.extractFileName(
-                        contentDisposition = response.headers()["Content-Disposition"],
-                        fallbackFileName = fallbackFileName,
-                    )
-                    val mimeType = ExportFileSanitizer.normalizeMimeType(
-                        rawContentType = response.headers()["Content-Type"],
-                        fallbackMimeType = fallbackMimeType,
-                    )
-                    AppResult.Success(ExportFilePayload(fileName = fileName, mimeType = mimeType, bytes = readOutcome.bytes))
-                }
-            }
-        } else {
-            val rawReq = response.raw().request
-            val rawError = response.errorBody()?.use { it.string() }
-            AppResult.Failure(
-                ApiProblemParser.parseHttpError(
-                    statusCode = response.code(),
-                    rawBody = rawError,
-                    correlationIdHeader = response.headers()["X-Correlation-ID"],
-                    traceIdHeader = response.headers()["X-Trace-ID"] ?: response.headers()["traceparent"],
+    ): AppResult<ExportFilePayload> = safeCappedDownloadCall(
+        fallbackFileName = fallbackFileName,
+        fallbackMimeType = fallbackMimeType,
+        maxBytes = maxBytes,
+        oversizedCode = "export_too_large",
+        oversizedMessage = "Export file exceeds the 25 MB mobile download limit.",
+        emptyMessage = "Server returned an empty export file.",
+        call = call,
+    )
+}
+
+/**
+ * Shared capped binary download helper used by exports and opening-balance templates.
+ */
+internal suspend fun safeCappedDownloadCall(
+    fallbackFileName: String,
+    fallbackMimeType: String,
+    maxBytes: Long,
+    oversizedCode: String,
+    oversizedMessage: String,
+    emptyMessage: String,
+    call: suspend () -> Response<ResponseBody>,
+): AppResult<ExportFilePayload> = try {
+    val response = call()
+    if (response.isSuccessful) {
+        val rawReq = response.raw().request
+        val body = response.body()
+        val readOutcome = body?.use { it.byteStream().readCappedBytes(maxBytes) }
+        when (readOutcome) {
+            null -> AppResult.Failure(
+                ApiError(
+                    code = "empty_response",
+                    message = emptyMessage,
+                    httpStatus = response.code(),
+                    correlationId = response.headers()["X-Correlation-ID"],
+                    traceId = response.headers()["X-Trace-ID"] ?: response.headers()["traceparent"],
                     requestMethod = rawReq.method,
                     requestPath = rawReq.url.encodedPath,
+                    occurredAtUtc = Instant.now().toString(),
                 ),
             )
+            is CappedReadResult.Oversized -> AppResult.Failure(
+                ApiError(
+                    code = oversizedCode,
+                    message = oversizedMessage,
+                    httpStatus = response.code(),
+                    correlationId = response.headers()["X-Correlation-ID"],
+                    traceId = response.headers()["X-Trace-ID"] ?: response.headers()["traceparent"],
+                    requestMethod = rawReq.method,
+                    requestPath = rawReq.url.encodedPath,
+                    occurredAtUtc = Instant.now().toString(),
+                ),
+            )
+            is CappedReadResult.Success -> if (readOutcome.bytes.isEmpty()) {
+                AppResult.Failure(
+                    ApiError(
+                        code = "empty_response",
+                        message = emptyMessage,
+                        httpStatus = response.code(),
+                        correlationId = response.headers()["X-Correlation-ID"],
+                        traceId = response.headers()["X-Trace-ID"] ?: response.headers()["traceparent"],
+                        requestMethod = rawReq.method,
+                        requestPath = rawReq.url.encodedPath,
+                        occurredAtUtc = Instant.now().toString(),
+                    ),
+                )
+            } else {
+                val fileName = ExportFileSanitizer.extractFileName(
+                    contentDisposition = response.headers()["Content-Disposition"],
+                    fallbackFileName = fallbackFileName,
+                )
+                val mimeType = ExportFileSanitizer.normalizeMimeType(
+                    rawContentType = response.headers()["Content-Type"],
+                    fallbackMimeType = fallbackMimeType,
+                )
+                AppResult.Success(ExportFilePayload(fileName = fileName, mimeType = mimeType, bytes = readOutcome.bytes))
+            }
         }
-    } catch (c: CancellationException) {
-        throw c
-    } catch (_: ExportTooLargeException) {
+    } else {
+        val rawReq = response.raw().request
+        val rawError = response.errorBody()?.use { it.string() }
         AppResult.Failure(
-            ApiError(
-                code = "export_too_large",
-                message = "Export file exceeds the 25 MB mobile download limit.",
+            ApiProblemParser.parseHttpError(
+                statusCode = response.code(),
+                rawBody = rawError,
+                correlationIdHeader = response.headers()["X-Correlation-ID"],
+                traceIdHeader = response.headers()["X-Trace-ID"] ?: response.headers()["traceparent"],
+                requestMethod = rawReq.method,
+                requestPath = rawReq.url.encodedPath,
             ),
         )
-    } catch (t: Throwable) {
-        AppResult.Failure(ApiProblemParser.fromException(t))
     }
+} catch (c: CancellationException) {
+    throw c
+} catch (_: ExportTooLargeException) {
+    AppResult.Failure(
+        ApiError(
+            code = oversizedCode,
+            message = oversizedMessage,
+        ),
+    )
+} catch (t: Throwable) {
+    AppResult.Failure(ApiProblemParser.fromException(t))
+}
 
-    private sealed interface CappedReadResult {
-        data class Success(val bytes: ByteArray) : CappedReadResult
-        data object Oversized : CappedReadResult
-    }
+private sealed interface CappedReadResult {
+    data class Success(val bytes: ByteArray) : CappedReadResult
+    data object Oversized : CappedReadResult
+}
 
-    private fun InputStream.readCappedExportBytes(maxBytes: Long): CappedReadResult {
-        val out = ByteArrayOutputStream()
-        val buffer = ByteArray(16 * 1024)
-        var total = 0L
-        while (true) {
-            val read = read(buffer)
-            if (read <= 0) break
-            total += read
-            if (total > maxBytes) {
-                return CappedReadResult.Oversized
-            }
-            out.write(buffer, 0, read)
+private fun InputStream.readCappedBytes(maxBytes: Long): CappedReadResult {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(16 * 1024)
+    var total = 0L
+    while (true) {
+        val read = read(buffer)
+        if (read <= 0) break
+        total += read
+        if (total > maxBytes) {
+            return CappedReadResult.Oversized
         }
-        return CappedReadResult.Success(out.toByteArray())
+        out.write(buffer, 0, read)
     }
+    return CappedReadResult.Success(out.toByteArray())
 }
