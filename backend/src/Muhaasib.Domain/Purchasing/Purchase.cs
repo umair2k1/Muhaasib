@@ -12,7 +12,7 @@ public class Purchase
     public Guid BranchId { get; private set; }
     public Guid ProductId { get; private set; }
     public Guid? ProductVariantId { get; private set; }
-    public int Qty { get; private set; }
+    public decimal Qty { get; private set; }
     public decimal PurchaseRate { get; private set; }
     public decimal Freight { get; private set; }
     public decimal PurchaseDiscount { get; private set; }
@@ -48,7 +48,7 @@ public class Purchase
 
     private Purchase() { }
 
-    public static Purchase Create(Guid tenantId, Guid branchId, Guid productId, int qty,
+    public static Purchase Create(Guid tenantId, Guid branchId, Guid productId, decimal qty,
         decimal purchaseRate, Guid? supplierId, string? supplierName, string? supplierPhone,
         string? supplierAddress, DateOnly purchaseDate, Guid createdBy,
         string? supplierInvoiceNo = null, Guid? importBatchId = null,
@@ -128,7 +128,7 @@ public class Purchase
     }
 
     public static Purchase Rehydrate(
-        Guid id, Guid tenantId, Guid branchId, Guid productId, int qty,
+        Guid id, Guid tenantId, Guid branchId, Guid productId, decimal qty,
         decimal purchaseRate, Guid? supplierId, string? supplierName, string? supplierPhone,
         string? supplierAddress, string? sellerName, string? sellerPhone, string? sellerAddress,
         string? supplierInvoiceNo, Guid? importBatchId, DateOnly purchaseDate, Guid createdBy, DateTimeOffset createdAt,

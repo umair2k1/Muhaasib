@@ -19,7 +19,7 @@ public class CustomerSavingsGift
     public Guid? ProductId { get; private set; }
     public Guid? ProductVariantId { get; private set; }
     public string ItemDescription { get; private set; } = default!;
-    public int Quantity { get; private set; }
+    public decimal Quantity { get; private set; }
     public decimal EstimatedValue { get; private set; }
     public bool StockDeducted { get; private set; }
     public string? Notes { get; private set; }
@@ -42,7 +42,7 @@ public class CustomerSavingsGift
         Guid? productId,
         Guid? productVariantId,
         string itemDescription,
-        int quantity,
+        decimal quantity,
         decimal estimatedValue,
         bool stockDeducted,
         string? notes,
@@ -71,7 +71,7 @@ public class CustomerSavingsGift
         Guid? productId,
         Guid? productVariantId,
         string itemDescription,
-        int quantity,
+        decimal quantity,
         decimal estimatedValue,
         bool stockDeducted,
         string? notes,
@@ -100,7 +100,7 @@ public class CustomerSavingsGift
         Guid? productId,
         Guid? productVariantId,
         string itemDescription,
-        int quantity,
+        decimal quantity,
         decimal estimatedValue,
         bool stockDeducted,
         string? notes,
@@ -124,8 +124,7 @@ public class CustomerSavingsGift
         var normalizedType = SavingsGiftType.Normalize(giftType);
         if (normalizedType == SavingsGiftType.WithPurchase && (!saleId.HasValue || saleId.Value == Guid.Empty))
             throw new DomainValidationException("invalid_savings_gift", "WithPurchase gift must be linked to a sale.");
-        if (quantity <= 0)
-            throw new DomainValidationException("invalid_savings_gift_quantity", "Gift quantity must be greater than zero.");
+        QuantityRules.EnsurePositive(quantity, "Gift quantity", "invalid_savings_gift_quantity");
         if (estimatedValue < 0m)
             throw new DomainValidationException("invalid_savings_gift_value", "Estimated gift value cannot be negative.");
         if (stockDeducted && (!productId.HasValue || productId.Value == Guid.Empty))
@@ -149,7 +148,7 @@ public class CustomerSavingsGift
             ProductId = productId,
             ProductVariantId = productVariantId,
             ItemDescription = normalizedDescription,
-            Quantity = quantity,
+            Quantity = QuantityRules.NormalizeScale(quantity),
             EstimatedValue = Money.Round2(estimatedValue),
             StockDeducted = stockDeducted,
             Notes = CustomerSavingsAccount.NormalizeOptional(notes, SavingsLimits.MaxNotesLength, "invalid_savings_notes", "Notes"),

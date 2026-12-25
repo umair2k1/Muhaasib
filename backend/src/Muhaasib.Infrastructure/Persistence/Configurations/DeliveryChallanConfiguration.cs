@@ -36,7 +36,7 @@ public class DeliveryChallanConfiguration : IEntityTypeConfiguration<DeliveryCha
         builder.Property(d => d.VehicleNumber).HasColumnName("vehicle_number").HasMaxLength(32);
         builder.Property(d => d.TransporterName).HasColumnName("transporter_name").HasMaxLength(150);
         builder.Property(d => d.Notes).HasColumnName("notes").HasMaxLength(1000);
-        builder.Property(d => d.TotalQty).HasColumnName("total_qty").IsRequired();
+        builder.Property(d => d.TotalQty).HasColumnName("total_qty").HasPrecision(18, 3).IsRequired();
         builder.Property(d => d.DeclaredValue).HasColumnName("declared_value").HasPrecision(18, 2).IsRequired();
         builder.Property(d => d.Status).HasColumnName("status").HasMaxLength(20).HasDefaultValue(DeliveryChallanStatus.Issued).IsRequired();
         builder.Property(d => d.ConvertedSaleId).HasColumnName("converted_sale_id");
@@ -82,7 +82,7 @@ public class DeliveryChallanItemConfiguration : IEntityTypeConfiguration<Deliver
         builder.Property(i => i.ProductVariantId).HasColumnName("product_variant_id");
         builder.Property(i => i.ItemName).HasColumnName("item_name").HasMaxLength(200).IsRequired();
         builder.Property(i => i.HsnSnapshot).HasColumnName("hsn_snapshot").HasMaxLength(32);
-        builder.Property(i => i.Qty).HasColumnName("qty").IsRequired();
+        builder.Property(i => i.Qty).HasColumnName("qty").HasPrecision(18, 3).IsRequired();
         builder.Property(i => i.UnitValue).HasColumnName("unit_value").HasPrecision(18, 2).IsRequired();
         builder.Property(i => i.LineTotal).HasColumnName("line_total").HasPrecision(18, 2).IsRequired();
         builder.Property(i => i.Imei).HasColumnName("imei");

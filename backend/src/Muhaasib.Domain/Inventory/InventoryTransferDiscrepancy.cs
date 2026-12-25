@@ -1,3 +1,4 @@
+using Muhaasib.Domain.Common;
 using Muhaasib.Domain.Exceptions;
 
 namespace Muhaasib.Domain.Inventory;
@@ -21,7 +22,7 @@ public class InventoryTransferDiscrepancy
     public Guid ProductId { get; private set; }
     public Guid? ProductVariantId { get; private set; }
     public string DiscrepancyType { get; private set; } = default!;
-    public int Qty { get; private set; }
+    public decimal Qty { get; private set; }
     public decimal UnitCost { get; private set; }
     public string Reason { get; private set; } = default!;
     public Guid RecordedBy { get; private set; }
@@ -40,7 +41,7 @@ public class InventoryTransferDiscrepancy
         Guid productId,
         Guid? productVariantId,
         string discrepancyType,
-        int qty,
+        decimal qty,
         decimal unitCost,
         string reason,
         Guid recordedBy,
@@ -50,8 +51,7 @@ public class InventoryTransferDiscrepancy
     {
         if (!TransferDiscrepancyType.All.Contains(discrepancyType))
             throw new DomainValidationException("invalid_discrepancy_type", $"Unknown discrepancy type '{discrepancyType}'.");
-        if (qty <= 0)
-            throw new DomainValidationException("invalid_quantity", "Discrepancy quantity must be positive.");
+        QuantityRules.EnsurePositive(qty, "Discrepancy quantity");
         if (unitCost < 0m)
             throw new DomainValidationException("invalid_cost", "Discrepancy unit cost cannot be negative.");
         if (string.IsNullOrWhiteSpace(reason))
@@ -88,7 +88,7 @@ public class InventoryTransferDiscrepancy
         Guid productId,
         Guid? productVariantId,
         string discrepancyType,
-        int qty,
+        decimal qty,
         decimal unitCost,
         string reason,
         Guid recordedBy,

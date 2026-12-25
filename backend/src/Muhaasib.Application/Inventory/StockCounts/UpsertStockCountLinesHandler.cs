@@ -79,18 +79,21 @@ public class UpsertStockCountLinesHandler : IRequestHandler<UpsertStockCountLine
 
             var existingLine = session.Lines.FirstOrDefault(l =>
                 l.ProductId == input.ProductId && l.ProductVariantId == input.ProductVariantId);
+            var convertedCount = await UomResolutionHelper.ConvertToBaseAsync(
+                _db, _scope.TenantId, input.ProductId, input.ProductVariantId,
+                input.CountedQty, input.Unit, allowZero: true, fieldName: "Counted quantity", ct: ct);
 
             if (existingLine is not null)
             {
-                session.AddOrUpdateLine(input.ProductId, input.ProductVariantId, existingLine.SystemQty, input.CountedQty, existingLine.UnitCost, input.Notes);
+                session.AddOrUpdateLine(input.ProductId, input.ProductVariantId, existingLine.SystemQty, convertedCount.BaseQty, existingLine.UnitCost, input.Notes);
             }
             else
             {
                 var systemQty = branchItemLookup.TryGetValue((input.ProductId, input.ProductVariantId), out var bi)
                     ? bi.StockQty
-                    : 0;
+                    : 0m;
                 var unitCost = await _stockService.GetPooledAverageCostAsync(input.ProductId, input.ProductVariantId, ct, session.BranchId);
-                session.AddOrUpdateLine(input.ProductId, input.ProductVariantId, systemQty, input.CountedQty, unitCost, input.Notes);
+                session.AddOrUpdateLine(input.ProductId, input.ProductVariantId, systemQty, convertedCount.BaseQty, unitCost, input.Notes);
             }
         }
 

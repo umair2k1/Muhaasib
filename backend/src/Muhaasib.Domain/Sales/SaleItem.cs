@@ -1,4 +1,5 @@
 using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Common;
 
 namespace Muhaasib.Domain.Sales;
 
@@ -12,7 +13,10 @@ public class SaleItem
     public string PriceTier { get; private set; } = Catalog.PriceTier.Retail;
     public string ItemName { get; private set; } = default!;
     public string Category { get; private set; } = default!;
-    public int Qty { get; private set; }
+    public decimal Qty { get; private set; }
+    public string UnitOfMeasureSnapshot { get; private set; } = UnitOfMeasure.Pcs;
+    public decimal? EnteredQty { get; private set; }
+    public string? EnteredUnit { get; private set; }
     public decimal PricePerUnit { get; private set; }
     public decimal ListPricePerUnit { get; private set; }
     public decimal DiscountAmount { get; private set; }
@@ -38,7 +42,7 @@ public class SaleItem
         Guid? productId,
         string itemName,
         string category,
-        int qty,
+        decimal qty,
         decimal pricePerUnit,
         decimal? purchasePriceSnapshot,
         string? hsnSnapshot,
@@ -55,9 +59,18 @@ public class SaleItem
         decimal discountPercent = 0m,
         bool isSavingsSpecialPriceApplied = false,
         decimal? savingsSpecialPriceSnapshot = null,
+        string? unitOfMeasureSnapshot = null,
+        decimal? enteredQty = null,
+        string? enteredUnit = null,
         decimal igst = 0m,
         decimal gstRateSnapshot = 0m)
     {
+        QuantityRules.EnsurePositive(qty);
+        if (enteredQty.HasValue)
+        {
+            QuantityRules.EnsurePositive(enteredQty.Value, "Entered quantity");
+        }
+
         return new SaleItem
         {
             Id = Guid.NewGuid(),
@@ -68,7 +81,10 @@ public class SaleItem
             PriceTier = Catalog.PriceTier.Normalize(priceTier),
             ItemName = itemName,
             Category = category,
-            Qty = qty,
+            Qty = QuantityRules.NormalizeScale(qty),
+            UnitOfMeasureSnapshot = UnitOfMeasure.Normalize(unitOfMeasureSnapshot),
+            EnteredQty = enteredQty.HasValue ? QuantityRules.NormalizeScale(enteredQty.Value) : null,
+            EnteredUnit = UnitOfMeasure.NormalizeOptional(enteredUnit),
             PricePerUnit = pricePerUnit,
             ListPricePerUnit = listPricePerUnit ?? pricePerUnit,
             DiscountAmount = discountAmount,
@@ -92,11 +108,12 @@ public class SaleItem
 
     public static SaleItem Rehydrate(
         Guid id, Guid tenantId, Guid saleId, Guid? productId, string itemName, string category,
-        int qty, decimal pricePerUnit, decimal? purchasePriceSnapshot, string? hsnSnapshot,
+        decimal qty, decimal pricePerUnit, decimal? purchasePriceSnapshot, string? hsnSnapshot,
         bool isGift, decimal taxable, decimal cgst, decimal sgst, string? imei,
         Guid? productVariantId = null, string? priceTier = null, string? serialStatus = null,
         decimal? listPricePerUnit = null, decimal discountAmount = 0m, decimal discountPercent = 0m,
         bool isSavingsSpecialPriceApplied = false, decimal? savingsSpecialPriceSnapshot = null,
+        string? unitOfMeasureSnapshot = null, decimal? enteredQty = null, string? enteredUnit = null,
         decimal igst = 0m, decimal gstRateSnapshot = 0m)
     {
         return new SaleItem
@@ -110,6 +127,9 @@ public class SaleItem
             ItemName = itemName,
             Category = category,
             Qty = qty,
+            UnitOfMeasureSnapshot = string.IsNullOrWhiteSpace(unitOfMeasureSnapshot) ? UnitOfMeasure.Pcs : unitOfMeasureSnapshot,
+            EnteredQty = enteredQty,
+            EnteredUnit = enteredUnit,
             PricePerUnit = pricePerUnit,
             ListPricePerUnit = listPricePerUnit ?? pricePerUnit,
             DiscountAmount = discountAmount,
@@ -133,7 +153,7 @@ public class SaleItem
 
     public void AttachSerial(string serialNumber, bool allUnitsRegistered)
     {
-        if (Qty == 1)
+        if (Qty == 1m)
         {
             Imei = serialNumber.Trim();
         }

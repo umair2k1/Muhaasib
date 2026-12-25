@@ -3,7 +3,7 @@ using Muhaasib.Application.Abstractions;
 
 namespace Muhaasib.Application.Purchasing.StockIn;
 
-public record StockInCommand(Guid ProductId, int Qty, decimal PurchaseRate,
+public record StockInCommand(Guid ProductId, decimal Qty, decimal PurchaseRate,
     Guid? SupplierId, string? SupplierName, string? SupplierPhone, string? SupplierAddress,
     DateOnly PurchaseDate, string? SupplierInvoiceNo, IReadOnlyList<string>? Imeis,
     Guid? ProductVariantId = null,
@@ -15,7 +15,8 @@ public record StockInCommand(Guid ProductId, int Qty, decimal PurchaseRate,
     string? PaymentMode = null,
     Guid? PaymentAccountId = null,
     string? DocumentClassification = null,
-    Guid? SupplierPaymentApprovalRequestId = null)
+    Guid? SupplierPaymentApprovalRequestId = null,
+    string? Unit = null)
     : IRequest<StockInResult>, IRequiresPermission, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => "purchases:manage";
@@ -26,7 +27,7 @@ public record StockInCommand(Guid ProductId, int Qty, decimal PurchaseRate,
 
 public record StockInResult(
     Guid PurchaseId,
-    int NewStockQty,
+    decimal NewStockQty,
     IReadOnlyList<Guid> CreatedImeiIds,
     decimal PooledAverageCost = 0m,
     decimal RecognizedUnitCost = 0m,

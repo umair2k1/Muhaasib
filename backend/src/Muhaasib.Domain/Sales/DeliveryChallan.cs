@@ -72,7 +72,7 @@ public class DeliveryChallan
     public string? VehicleNumber { get; private set; }
     public string? TransporterName { get; private set; }
     public string? Notes { get; private set; }
-    public int TotalQty { get; private set; }
+    public decimal TotalQty { get; private set; }
     public decimal DeclaredValue { get; private set; }
     public string Status { get; private set; } = DeliveryChallanStatus.Issued;
     public Guid? ConvertedSaleId { get; private set; }
@@ -150,7 +150,7 @@ public class DeliveryChallan
         string? vehicleNumber,
         string? transporterName,
         string? notes,
-        int totalQty,
+        decimal totalQty,
         decimal declaredValue,
         string status,
         Guid? convertedSaleId,
@@ -222,7 +222,7 @@ public class DeliveryChallanItem
     public Guid? ProductVariantId { get; private set; }
     public string ItemName { get; private set; } = default!;
     public string? HsnSnapshot { get; private set; }
-    public int Qty { get; private set; }
+    public decimal Qty { get; private set; }
     public decimal UnitValue { get; private set; }
     public decimal LineTotal { get; private set; }
     public string? Imei { get; private set; }
@@ -236,7 +236,7 @@ public class DeliveryChallanItem
         Guid? productVariantId,
         string itemName,
         string? hsnSnapshot,
-        int qty,
+        decimal qty,
         decimal unitValue,
         string? imei = null)
     {
@@ -272,7 +272,7 @@ public class DeliveryChallanItem
         Guid? productVariantId,
         string itemName,
         string? hsnSnapshot,
-        int qty,
+        decimal qty,
         decimal unitValue,
         decimal lineTotal,
         string? imei = null) => new()

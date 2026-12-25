@@ -47,7 +47,7 @@ public record GstTaxTotalsDto(
 public record GstHsnSummaryRowDto(
     string Hsn,
     decimal GstRate,
-    int Qty,
+    decimal Qty,
     decimal TaxableValue,
     decimal Cgst,
     decimal Sgst,
@@ -262,7 +262,7 @@ public sealed class GetGstSummaryReportHandler : IRequestHandler<GetGstSummaryRe
         }
 
         // HSN summary: post-discount taxable outward sale lines minus taxable credit note lines (grouped by HSN + GST rate).
-        var hsnBuckets = new Dictionary<(string Hsn, decimal Rate), (int Qty, decimal Taxable, decimal Cgst, decimal Sgst, decimal Igst, decimal Total)>();
+        var hsnBuckets = new Dictionary<(string Hsn, decimal Rate), (decimal Qty, decimal Taxable, decimal Cgst, decimal Sgst, decimal Igst, decimal Total)>();
         var taxableSaleIds = sales.Where(s => s.InvoiceType != InvoiceType.BillOfSupply).Select(s => s.Id).ToHashSet();
         var saleLinesBySaleId = saleLines
             .Where(l => taxableSaleIds.Contains(l.SaleId))

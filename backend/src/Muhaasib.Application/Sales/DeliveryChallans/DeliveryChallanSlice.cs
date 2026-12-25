@@ -17,7 +17,7 @@ public record DeliveryChallanLineInput(
     Guid? ProductVariantId,
     string ItemName,
     string? HsnCode,
-    int Qty,
+    decimal Qty,
     decimal UnitValue,
     string? Imei = null);
 
@@ -27,7 +27,7 @@ public record DeliveryChallanItemDto(
     Guid? ProductVariantId,
     string ItemName,
     string? HsnSnapshot,
-    int Qty,
+    decimal Qty,
     decimal UnitValue,
     decimal LineTotal,
     string? Imei);
@@ -40,7 +40,7 @@ public record DeliveryChallanSummaryDto(
     string ChallanType,
     Guid? CustomerId,
     string RecipientName,
-    int TotalQty,
+    decimal TotalQty,
     decimal DeclaredValue,
     string Status,
     Guid? ConvertedSaleId,
@@ -60,7 +60,7 @@ public record DeliveryChallanDetailDto(
     string? VehicleNumber,
     string? TransporterName,
     string? Notes,
-    int TotalQty,
+    decimal TotalQty,
     decimal DeclaredValue,
     string Status,
     Guid? ConvertedSaleId,

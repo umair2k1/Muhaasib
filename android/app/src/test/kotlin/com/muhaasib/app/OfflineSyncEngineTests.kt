@@ -139,7 +139,7 @@ class OfflineSyncEngineTests {
                     branchId = "branch-1",
                     productName = "Cooker 5L",
                     category = "Cookware",
-                    stockQty = 10,
+                    stockQty = BigDecimal("10"),
                     costPrice = BigDecimal("1000.00"),
                     effectiveSellPrice = BigDecimal("1500.00"),
                     gstRate = BigDecimal("12.00"),
@@ -216,7 +216,7 @@ class OfflineSyncEngineTests {
     fun offlineCheckout_enqueuesAtomically_recordsProvisionalMovement_andDoesNotMutateConfirmedStock() = runBlocking {
         val outcome = outboxRepo.enqueueSaleCheckout(
             branchId = "branch-1",
-            lines = listOf(OfflineCheckoutLinePayload("p1", "Cooker 5L", 2)),
+            lines = listOf(OfflineCheckoutLinePayload("p1", "Cooker 5L", BigDecimal("2"))),
             customerId = null,
             walkInCustomerName = "Walk-in",
             invoiceDiscount = BigDecimal.ZERO,
@@ -234,18 +234,18 @@ class OfflineSyncEngineTests {
 
         // Confirmed cached stock remains 10; provisional movement records -2
         val inv = db.inventoryDao().searchForBranch("branch-1", "").first()
-        assertEquals(10, inv.stockQty)
+        assertEquals(BigDecimal("10"), inv.stockQty)
         val movements = db.provisionalInventoryDao().getForBranch("branch-1")
         assertEquals(1, movements.size)
-        assertEquals(-2, movements.first().qtyDelta)
+        assertEquals(BigDecimal("-2"), movements.first().qtyDelta)
 
         val invVm = InventoryViewModel(authRepo, catalogueRepo, outboxRepo, networkMonitor, barcodeRepo, com.muhaasib.app.data.repository.CategoriesRepository(apiProvider))
         try {
             val invState = withTimeout(5_000) {
-                invVm.uiState.first { it.provisionalDeltaByBranchProduct["branch-1" to "p1"] == -2 }
+                invVm.uiState.first { it.provisionalDeltaByBranchProduct["branch-1" to "p1"]?.compareTo(BigDecimal("-2")) == 0 }
             }
-            assertEquals(10, invState.items.first().stockQty)
-            assertEquals(-2, invState.provisionalDeltaByBranchProduct["branch-1" to "p1"])
+            assertEquals(BigDecimal("10"), invState.items.first().stockQty)
+            assertEquals(BigDecimal("-2"), invState.provisionalDeltaByBranchProduct["branch-1" to "p1"])
         } finally {
             invVm.viewModelScope.cancel()
         }
@@ -259,7 +259,7 @@ class OfflineSyncEngineTests {
         // 2. Create offline UPI sale referencing local customer
         val saleRes = outboxRepo.enqueueSaleCheckout(
             branchId = "branch-1",
-            lines = listOf(OfflineCheckoutLinePayload("p1", "Cooker 5L", 1)),
+            lines = listOf(OfflineCheckoutLinePayload("p1", "Cooker 5L", BigDecimal("1"))),
             customerId = custRes.localEntityId,
             walkInCustomerName = null,
             invoiceDiscount = BigDecimal.ZERO,
@@ -325,7 +325,7 @@ class OfflineSyncEngineTests {
     fun syncEngine_retriesTransient500WithSameOperationId_andMovesConflictsToNeedsAttention() = runBlocking {
         val sale1 = outboxRepo.enqueueSaleCheckout(
             branchId = "branch-1",
-            lines = listOf(OfflineCheckoutLinePayload("p1", "Cooker 5L", 1)),
+            lines = listOf(OfflineCheckoutLinePayload("p1", "Cooker 5L", BigDecimal("1"))),
             customerId = null,
             walkInCustomerName = "Walk-in",
             invoiceDiscount = BigDecimal.ZERO,
@@ -404,7 +404,7 @@ class OfflineSyncEngineTests {
         // 1st op: allowed with warning (1/1 == 100% >= 50%)
         val first = outboxRepo.enqueueSaleCheckout(
             branchId = "branch-1",
-            lines = listOf(OfflineCheckoutLinePayload("p1", "Cooker 5L", 1)),
+            lines = listOf(OfflineCheckoutLinePayload("p1", "Cooker 5L", BigDecimal("1"))),
             customerId = null,
             walkInCustomerName = "Cust 1",
             invoiceDiscount = BigDecimal.ZERO,
@@ -418,7 +418,7 @@ class OfflineSyncEngineTests {
         // 2nd op: hard-limit blocked (count 2 > 1)
         val blocked = outboxRepo.enqueueSaleCheckout(
             branchId = "branch-1",
-            lines = listOf(OfflineCheckoutLinePayload("p1", "Cooker 5L", 1)),
+            lines = listOf(OfflineCheckoutLinePayload("p1", "Cooker 5L", BigDecimal("1"))),
             customerId = null,
             walkInCustomerName = "Cust 2",
             invoiceDiscount = BigDecimal.ZERO,
@@ -432,7 +432,7 @@ class OfflineSyncEngineTests {
         // 2nd op with Owner Review exception: saved durably
         val overrideSave = outboxRepo.enqueueSaleCheckout(
             branchId = "branch-1",
-            lines = listOf(OfflineCheckoutLinePayload("p1", "Cooker 5L", 1)),
+            lines = listOf(OfflineCheckoutLinePayload("p1", "Cooker 5L", BigDecimal("1"))),
             customerId = null,
             walkInCustomerName = "Cust 2",
             invoiceDiscount = BigDecimal.ZERO,
@@ -452,7 +452,7 @@ class OfflineSyncEngineTests {
             as OfflineEnqueueOutcome.Enqueued
         val opInvalid = outboxRepo.enqueueSaleCheckout(
             branchId = "branch-1",
-            lines = listOf(OfflineCheckoutLinePayload("p1", "Cooker 5L", 1)),
+            lines = listOf(OfflineCheckoutLinePayload("p1", "Cooker 5L", BigDecimal("1"))),
             customerId = null,
             walkInCustomerName = "Bad Sale",
             invoiceDiscount = BigDecimal.ZERO,
@@ -493,6 +493,6 @@ class OfflineSyncEngineTests {
         assertEquals(OutboxStatuses.PENDING_SYNC, db.outboxDao().getById(opInvalid.operationId)?.status)
         val restoredMovements = db.provisionalInventoryDao().getForBranch("branch-1")
         assertEquals(1, restoredMovements.size)
-        assertEquals(-1, restoredMovements.first().qtyDelta)
+        assertEquals(BigDecimal("-1"), restoredMovements.first().qtyDelta)
     }
 }

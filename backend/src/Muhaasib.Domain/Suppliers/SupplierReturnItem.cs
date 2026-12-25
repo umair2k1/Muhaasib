@@ -10,7 +10,7 @@ public class SupplierReturnItem
     public Guid ReturnId { get; private set; }
     public Guid? ProductId { get; private set; }
     public string ItemName { get; private set; } = default!;
-    public int Qty { get; private set; }
+    public decimal Qty { get; private set; }
     public decimal PurchasePrice { get; private set; }
     public decimal ReturnRate { get; private set; }
     public decimal LineTotal { get; private set; }
@@ -23,7 +23,7 @@ public class SupplierReturnItem
         Guid returnId,
         Guid? productId,
         string itemName,
-        int qty,
+        decimal qty,
         decimal purchasePrice,
         decimal returnRate,
         string[]? imeiNumbers = null)
@@ -31,8 +31,7 @@ public class SupplierReturnItem
         if (string.IsNullOrWhiteSpace(itemName))
             throw new DomainValidationException("invalid_item_name", "Item name is required.");
 
-        if (qty <= 0)
-            throw new DomainValidationException("invalid_qty", "Item quantity must be greater than zero.");
+        QuantityRules.EnsurePositive(qty, "Item quantity", "invalid_qty");
 
         if (purchasePrice < 0)
             throw new DomainValidationException("invalid_purchase_price", "Purchase price cannot be negative.");
@@ -40,7 +39,8 @@ public class SupplierReturnItem
         if (returnRate < 0)
             throw new DomainValidationException("invalid_return_rate", "Return rate cannot be negative.");
 
-        var lineTotal = Money.Round2(qty * returnRate);
+        var normalizedQty = QuantityRules.NormalizeScale(qty);
+        var lineTotal = Money.Round2(normalizedQty * returnRate);
 
         return new SupplierReturnItem
         {
@@ -49,7 +49,7 @@ public class SupplierReturnItem
             ReturnId = returnId,
             ProductId = productId,
             ItemName = itemName,
-            Qty = qty,
+            Qty = normalizedQty,
             PurchasePrice = purchasePrice,
             ReturnRate = returnRate,
             LineTotal = lineTotal,
@@ -59,7 +59,7 @@ public class SupplierReturnItem
 
     public static SupplierReturnItem Rehydrate(
         Guid id, Guid tenantId, Guid returnId, Guid? productId, string itemName,
-        int qty, decimal purchasePrice, decimal returnRate, decimal lineTotal, string[]? imeiNumbers)
+        decimal qty, decimal purchasePrice, decimal returnRate, decimal lineTotal, string[]? imeiNumbers)
     {
         return new SupplierReturnItem
         {
@@ -81,7 +81,7 @@ public class SupplierReturnItem
         Guid returnId,
         Guid? productId,
         string itemName,
-        int qty,
+        decimal qty,
         decimal purchasePrice,
         decimal returnRate,
         decimal lineTotal,
@@ -90,8 +90,7 @@ public class SupplierReturnItem
         if (string.IsNullOrWhiteSpace(itemName))
             throw new DomainValidationException("invalid_item_name", "Item name is required.");
 
-        if (qty <= 0)
-            throw new DomainValidationException("invalid_qty", "Item quantity must be greater than zero.");
+        QuantityRules.EnsurePositive(qty, "Item quantity", "invalid_qty");
 
         if (purchasePrice < 0)
             throw new DomainValidationException("invalid_purchase_price", "Purchase price cannot be negative.");
@@ -106,7 +105,7 @@ public class SupplierReturnItem
             ReturnId = returnId,
             ProductId = productId,
             ItemName = itemName,
-            Qty = qty,
+            Qty = QuantityRules.NormalizeScale(qty),
             PurchasePrice = purchasePrice,
             ReturnRate = returnRate,
             LineTotal = lineTotal,

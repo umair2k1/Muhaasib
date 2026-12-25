@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Muhaasib.Infrastructure.Migrations
 {
     [DbContext(typeof(MuhaasibDbContext))]
-    [Migration("20261225171721_064_GstDocumentsIgstCreditDebitNotes")]
-    partial class _064_GstDocumentsIgstCreditDebitNotes
+    [Migration("20261225184642_065_GstDocumentsIgstCreditDebitNotes")]
+    partial class _065_GstDocumentsIgstCreditDebitNotes
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -915,6 +915,12 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<bool>("AllowDecimalQty")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("allow_decimal_qty");
+
                     b.Property<string>("AttributeValues")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -1005,6 +1011,16 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("savings_special_price");
 
+                    b.Property<decimal?>("SecondaryToBaseFactor")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasColumnName("secondary_to_base_factor");
+
+                    b.Property<string>("SecondaryUnitOfMeasure")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("secondary_unit_of_measure");
+
                     b.Property<decimal>("SellPrice")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
@@ -1013,6 +1029,14 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
+
+                    b.Property<string>("UnitOfMeasure")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("pcs")
+                        .HasColumnName("unit_of_measure");
 
                     b.Property<int?>("WarrantyMonths")
                         .HasColumnType("integer")
@@ -1036,7 +1060,14 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.HasIndex("TenantId", "Name")
                         .HasDatabaseName("ix_products_tenant_name");
 
-                    b.ToTable("products", "public");
+                    b.ToTable("products", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_products_secondary_uom_pair", "(secondary_unit_of_measure IS NULL AND secondary_to_base_factor IS NULL) OR (secondary_unit_of_measure IS NOT NULL AND secondary_to_base_factor > 0 AND secondary_unit_of_measure <> unit_of_measure AND secondary_unit_of_measure IN ('pcs','kg','g','L','ml','m','cm','box','pack','bag'))");
+
+                            t.HasCheckConstraint("ck_products_serialized_no_decimal", "NOT (is_serialized AND allow_decimal_qty)");
+
+                            t.HasCheckConstraint("ck_products_unit_of_measure", "unit_of_measure IN ('pcs','kg','g','L','ml','m','cm','box','pack','bag')");
+                        });
                 });
 
             modelBuilder.Entity("Muhaasib.Domain.Catalog.ProductBarcode", b =>
@@ -1173,6 +1204,10 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<bool?>("AllowDecimalQty")
+                        .HasColumnType("boolean")
+                        .HasColumnName("allow_decimal_qty");
+
                     b.Property<string>("AttributeValues")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -1231,6 +1266,16 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("savings_special_price");
 
+                    b.Property<decimal?>("SecondaryToBaseFactor")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasColumnName("secondary_to_base_factor");
+
+                    b.Property<string>("SecondaryUnitOfMeasure")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("secondary_unit_of_measure");
+
                     b.Property<decimal>("SellPrice")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
@@ -1245,6 +1290,11 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
+
+                    b.Property<string>("UnitOfMeasure")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("unit_of_measure");
 
                     b.Property<decimal?>("WholesalePrice")
                         .HasPrecision(18, 2)
@@ -1262,7 +1312,12 @@ namespace Muhaasib.Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("ux_product_variants_tenant_sku");
 
-                    b.ToTable("product_variants", "public");
+                    b.ToTable("product_variants", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_product_variants_secondary_uom_pair", "(secondary_unit_of_measure IS NULL AND secondary_to_base_factor IS NULL) OR (secondary_unit_of_measure IS NOT NULL AND secondary_to_base_factor > 0 AND secondary_unit_of_measure IN ('pcs','kg','g','L','ml','m','cm','box','pack','bag') AND (unit_of_measure IS NULL OR secondary_unit_of_measure <> unit_of_measure))");
+
+                            t.HasCheckConstraint("ck_product_variants_unit_of_measure", "unit_of_measure IS NULL OR unit_of_measure IN ('pcs','kg','g','L','ml','m','cm','box','pack','bag')");
+                        });
                 });
 
             modelBuilder.Entity("Muhaasib.Domain.Customers.Customer", b =>
@@ -2901,21 +2956,24 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasDefaultValue(0m)
                         .HasColumnName("cost_price");
 
-                    b.Property<int>("DamagedQty")
+                    b.Property<decimal>("DamagedQty")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasDefaultValue(0)
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasDefaultValue(0m)
                         .HasColumnName("damaged_qty");
 
-                    b.Property<int>("InTransitQty")
+                    b.Property<decimal>("InTransitQty")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasDefaultValue(0)
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasDefaultValue(0m)
                         .HasColumnName("in_transit_qty");
 
-                    b.Property<int>("LowStockThreshold")
-                        .HasColumnType("integer")
-                        .HasDefaultValue(3)
+                    b.Property<decimal>("LowStockThreshold")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasDefaultValue(3m)
                         .HasColumnName("low_stock_threshold");
 
                     b.Property<Guid>("ProductId")
@@ -2931,10 +2989,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("sell_price_override");
 
-                    b.Property<int>("StockQty")
+                    b.Property<decimal>("StockQty")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasDefaultValue(0)
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasDefaultValue(0m)
                         .HasColumnName("stock_qty");
 
                     b.Property<Guid>("TenantId")
@@ -2969,8 +3028,9 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<int>("AddedQty")
-                        .HasColumnType("integer")
+                    b.Property<decimal>("AddedQty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
                         .HasColumnName("added_qty");
 
                     b.Property<decimal>("BasePurchaseRate")
@@ -3009,8 +3069,9 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("new_avg_cost");
 
-                    b.Property<int>("NewTotalQty")
-                        .HasColumnType("integer")
+                    b.Property<decimal>("NewTotalQty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
                         .HasColumnName("new_total_qty");
 
                     b.Property<decimal>("NonCreditableTax")
@@ -3037,8 +3098,9 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("previous_avg_cost");
 
-                    b.Property<int>("PreviousTotalQty")
-                        .HasColumnType("integer")
+                    b.Property<decimal>("PreviousTotalQty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
                         .HasColumnName("previous_total_qty");
 
                     b.Property<Guid>("ProductId")
@@ -3132,10 +3194,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
 
-                    b.Property<int>("TotalQty")
+                    b.Property<decimal>("TotalQty")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasDefaultValue(0)
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasDefaultValue(0m)
                         .HasColumnName("total_qty");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
@@ -3285,8 +3348,9 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("product_variant_id");
 
-                    b.Property<int>("QtyDelta")
-                        .HasColumnType("integer")
+                    b.Property<decimal>("QtyDelta")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
                         .HasColumnName("qty_delta");
 
                     b.Property<string>("RefId")
@@ -3350,10 +3414,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
 
-                    b.Property<int>("DamagedQty")
+                    b.Property<decimal>("DamagedQty")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasDefaultValue(0)
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasDefaultValue(0m)
                         .HasColumnName("damaged_qty");
 
                     b.Property<string>("DeviceId")
@@ -3390,8 +3455,9 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("product_variant_id");
 
-                    b.Property<int>("Qty")
-                        .HasColumnType("integer")
+                    b.Property<decimal>("Qty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
                         .HasColumnName("qty");
 
                     b.Property<DateTimeOffset?>("ReceivedAt")
@@ -3412,16 +3478,18 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("character varying(128)")
                         .HasColumnName("received_operation_id");
 
-                    b.Property<int>("ReceivedQty")
+                    b.Property<decimal>("ReceivedQty")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasDefaultValue(0)
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasDefaultValue(0m)
                         .HasColumnName("received_qty");
 
-                    b.Property<int>("ShortQty")
+                    b.Property<decimal>("ShortQty")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasDefaultValue(0)
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasDefaultValue(0m)
                         .HasColumnName("short_qty");
 
                     b.Property<string>("Status")
@@ -3498,8 +3566,9 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("product_variant_id");
 
-                    b.Property<int>("Qty")
-                        .HasColumnType("integer")
+                    b.Property<decimal>("Qty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
                         .HasColumnName("qty");
 
                     b.Property<string>("Reason")
@@ -3570,10 +3639,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("branch_id");
 
-                    b.Property<int>("DamagedQty")
+                    b.Property<decimal>("DamagedQty")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasDefaultValue(0)
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasDefaultValue(0m)
                         .HasColumnName("damaged_qty");
 
                     b.Property<string>("DeviceId")
@@ -3601,16 +3671,18 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("received_by");
 
-                    b.Property<int>("ReceivedQty")
+                    b.Property<decimal>("ReceivedQty")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasDefaultValue(0)
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasDefaultValue(0m)
                         .HasColumnName("received_qty");
 
-                    b.Property<int>("ShortQty")
+                    b.Property<decimal>("ShortQty")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasDefaultValue(0)
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasDefaultValue(0m)
                         .HasColumnName("short_qty");
 
                     b.Property<Guid>("TenantId")
@@ -3640,8 +3712,9 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<int?>("AdjustmentQty")
-                        .HasColumnType("integer")
+                    b.Property<decimal?>("AdjustmentQty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
                         .HasColumnName("adjustment_qty");
 
                     b.Property<string>("AdjustmentReferenceId")
@@ -3649,8 +3722,9 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("character varying(128)")
                         .HasColumnName("adjustment_reference_id");
 
-                    b.Property<int>("AvailableQtyBeforeSale")
-                        .HasColumnType("integer")
+                    b.Property<decimal>("AvailableQtyBeforeSale")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
                         .HasColumnName("available_qty_before_sale");
 
                     b.Property<Guid>("BranchId")
@@ -3697,8 +3771,9 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("product_variant_id");
 
-                    b.Property<int>("RequestedQty")
-                        .HasColumnType("integer")
+                    b.Property<decimal>("RequestedQty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
                         .HasColumnName("requested_qty");
 
                     b.Property<string>("ResolutionNotes")
@@ -3727,8 +3802,9 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("sale_item_id");
 
-                    b.Property<int>("ShortageQty")
-                        .HasColumnType("integer")
+                    b.Property<decimal>("ShortageQty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
                         .HasColumnName("shortage_qty");
 
                     b.Property<string>("Status")
@@ -3778,8 +3854,9 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<int>("CountedQty")
-                        .HasColumnType("integer")
+                    b.Property<decimal>("CountedQty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
                         .HasColumnName("counted_qty");
 
                     b.Property<string>("Notes")
@@ -3799,8 +3876,9 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("session_id");
 
-                    b.Property<int>("SystemQty")
-                        .HasColumnType("integer")
+                    b.Property<decimal>("SystemQty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
                         .HasColumnName("system_qty");
 
                     b.Property<Guid>("TenantId")
@@ -4348,8 +4426,9 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("posted_ref_type");
 
-                    b.Property<int?>("Quantity")
-                        .HasColumnType("integer")
+                    b.Property<decimal?>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
                         .HasColumnName("quantity");
 
                     b.Property<Guid>("TenantId")
@@ -5230,8 +5309,9 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("purchase_rate");
 
-                    b.Property<int>("Qty")
-                        .HasColumnType("integer")
+                    b.Property<decimal>("Qty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
                         .HasColumnName("qty");
 
                     b.Property<string>("ReclassificationReason")
@@ -5592,8 +5672,9 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("product_variant_id");
 
-                    b.Property<int>("Qty")
-                        .HasColumnType("integer")
+                    b.Property<decimal>("Qty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
                         .HasColumnName("qty");
 
                     b.Property<decimal>("Sgst")
@@ -5799,8 +5880,9 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
 
-                    b.Property<int>("TotalQty")
-                        .HasColumnType("integer")
+                    b.Property<decimal>("TotalQty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
                         .HasColumnName("total_qty");
 
                     b.Property<string>("TransporterName")
@@ -5877,8 +5959,9 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("product_variant_id");
 
-                    b.Property<int>("Qty")
-                        .HasColumnType("integer")
+                    b.Property<decimal>("Qty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
                         .HasColumnName("qty");
 
                     b.Property<Guid>("TenantId")
@@ -6410,8 +6493,9 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("product_id");
 
-                    b.Property<int>("Qty")
-                        .HasColumnType("integer")
+                    b.Property<decimal>("Qty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
                         .HasColumnName("qty");
 
                     b.Property<decimal>("ReturnAmount")
@@ -6472,6 +6556,16 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("numeric(5,2)")
                         .HasDefaultValue(0m)
                         .HasColumnName("discount_percent");
+
+                    b.Property<decimal?>("EnteredQty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasColumnName("entered_qty");
+
+                    b.Property<string>("EnteredUnit")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("entered_unit");
 
                     b.Property<decimal>("GstRateSnapshot")
                         .ValueGeneratedOnAdd()
@@ -6545,8 +6639,9 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("purchase_price_snapshot");
 
-                    b.Property<int>("Qty")
-                        .HasColumnType("integer")
+                    b.Property<decimal>("Qty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
                         .HasColumnName("qty");
 
                     b.Property<Guid>("SaleId")
@@ -6580,6 +6675,14 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
 
+                    b.Property<string>("UnitOfMeasureSnapshot")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("pcs")
+                        .HasColumnName("unit_of_measure_snapshot");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ProductId");
@@ -6592,7 +6695,10 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.HasIndex("TenantId", "SaleId")
                         .HasDatabaseName("ix_sale_items_sale");
 
-                    b.ToTable("sale_items", "public");
+                    b.ToTable("sale_items", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_sale_items_entered_qty", "entered_qty IS NULL OR entered_qty > 0");
+                        });
                 });
 
             modelBuilder.Entity("Muhaasib.Domain.Sales.WarrantyRegistration", b =>
@@ -6878,8 +6984,9 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("product_variant_id");
 
-                    b.Property<int>("Quantity")
-                        .HasColumnType("integer")
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
                         .HasColumnName("quantity");
 
                     b.Property<Guid>("RecordedByUserId")
@@ -7380,8 +7487,9 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasDefaultValue(0m)
                         .HasColumnName("total_igst");
 
-                    b.Property<int>("TotalQty")
-                        .HasColumnType("integer")
+                    b.Property<decimal>("TotalQty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
                         .HasColumnName("total_qty");
 
                     b.Property<decimal>("TotalSgst")
@@ -7477,8 +7585,9 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("product_id");
 
-                    b.Property<int>("Qty")
-                        .HasColumnType("integer")
+                    b.Property<decimal>("Qty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
                         .HasColumnName("qty");
 
                     b.Property<decimal>("ReturnRate")
@@ -7710,8 +7819,9 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("total_amount");
 
-                    b.Property<int>("TotalQty")
-                        .HasColumnType("integer")
+                    b.Property<decimal>("TotalQty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
                         .HasColumnName("total_qty");
 
                     b.HasKey("Id");
@@ -7766,8 +7876,9 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("purchase_price");
 
-                    b.Property<int>("Qty")
-                        .HasColumnType("integer")
+                    b.Property<decimal>("Qty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
                         .HasColumnName("qty");
 
                     b.Property<Guid>("ReturnId")

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Inventory;
 using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Common;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Tax;
@@ -53,6 +54,10 @@ public class PricingResolver
                 .FirstOrDefaultAsync(ct);
         }
 
+        var effectiveUom = product.ResolveEffectiveUom(variant);
+        var conversion = QuantityRules.ConvertToBase(line.Qty, line.Unit, effectiveUom);
+        var baseQty = conversion.BaseQty;
+
         var targetVariantId = variant?.Id ?? line.ProductVariantId;
         var branchInv = await _db.Set<BranchInventory>()
             .Where(bi => bi.TenantId == _scope.TenantId && bi.BranchId == branchId && bi.ProductId == product.Id
@@ -87,8 +92,7 @@ public class PricingResolver
             && (!line.OverridePricePerUnit.HasValue || line.OverridePricePerUnit.Value == savingsSpecialPrice.Value);
         decimal baseUnitPrice = line.OverridePricePerUnit ?? savingsSpecialPrice ?? standardPrice;
         bool hasLineDiscount = !line.IsGift && (line.DiscountAmount is > 0m || line.DiscountPercent is > 0m);
-        decimal rawLineGross = baseUnitPrice * line.Qty;
-        decimal lineGross = hasLineDiscount ? Muhaasib.Domain.Common.Money.Round2(rawLineGross) : rawLineGross;
+        decimal lineGross = Money.Round2(baseUnitPrice * baseQty);
         decimal lineDiscountAmount = 0m;
         decimal lineDiscountPercent = 0m;
 
@@ -140,15 +144,14 @@ public class PricingResolver
         }
 
         bool hasAppliedLineDiscount = !line.IsGift && lineDiscountAmount > 0m;
-        decimal effectiveLineGross = hasAppliedLineDiscount ? lineGross : rawLineGross;
         decimal netLineTotal = line.IsGift
             ? 0m
             : hasAppliedLineDiscount
-                ? Muhaasib.Domain.Common.Money.Round2(effectiveLineGross - lineDiscountAmount)
-                : rawLineGross;
+                ? Money.Round2(lineGross - lineDiscountAmount)
+                : lineGross;
         decimal pricePerUnit = line.IsGift || !hasAppliedLineDiscount
             ? baseUnitPrice
-            : (line.Qty > 0 ? Muhaasib.Domain.Common.Money.Round2(netLineTotal / line.Qty) : baseUnitPrice);
+            : (baseQty > 0m ? Money.Round2(netLineTotal / baseQty) : baseUnitPrice);
 
         Guid? imeiRowId = null;
         var resolvedCosts = new List<decimal>();
@@ -166,9 +169,9 @@ public class PricingResolver
             }
         }
 
-        if (requestedSerials.Count > line.Qty)
+        if (requestedSerials.Count > baseQty)
             throw new DomainValidationException("too_many_serials",
-                $"Provided {requestedSerials.Count} serial numbers for '{product.Name}', but line quantity is {line.Qty}.");
+                $"Provided {requestedSerials.Count} serial numbers for '{product.Name}', but line quantity is {QuantityRules.Format(baseQty, conversion.BaseUnit)}.");
 
         var seenSerials = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var serial in requestedSerials)
@@ -224,7 +227,7 @@ public class PricingResolver
             product.Id,
             product.Name,
             product.Category,
-            line.Qty,
+            baseQty,
             pricePerUnit,
             costBasis,
             product.HsnCode,
@@ -250,6 +253,9 @@ public class PricingResolver
             IsSavingsSpecialPriceApplied: isSavingsSpecialPriceApplied,
             SavingsSpecialPriceSnapshot: isSavingsSpecialPriceApplied ? savingsSpecialPrice : null,
             OverridePricePerUnit: line.OverridePricePerUnit,
+            UnitOfMeasure: conversion.BaseUnit,
+            EnteredQty: conversion.EnteredQty,
+            EnteredUnit: conversion.EnteredUnit,
             LineIgst: tax.Igst,
             IsTaxable: isLineTaxable);
     }

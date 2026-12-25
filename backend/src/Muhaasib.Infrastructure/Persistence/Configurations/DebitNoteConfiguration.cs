@@ -38,7 +38,7 @@ public class DebitNoteConfiguration : IEntityTypeConfiguration<DebitNote>
         builder.Property(d => d.SettlementType).HasColumnName("settlement_type").HasMaxLength(32).IsRequired();
         builder.Property(d => d.Reason).HasColumnName("reason").HasMaxLength(500);
         builder.Property(d => d.Notes).HasColumnName("notes").HasMaxLength(1000);
-        builder.Property(d => d.TotalQty).HasColumnName("total_qty").IsRequired();
+        builder.Property(d => d.TotalQty).HasColumnName("total_qty").HasPrecision(18, 3).IsRequired();
         builder.Property(d => d.TotalTaxable).HasColumnName("total_taxable").HasPrecision(18, 2).IsRequired();
         builder.Property(d => d.TotalCgst).HasColumnName("total_cgst").HasPrecision(18, 2).IsRequired();
         builder.Property(d => d.TotalSgst).HasColumnName("total_sgst").HasPrecision(18, 2).IsRequired();
@@ -91,7 +91,7 @@ public class DebitNoteItemConfiguration : IEntityTypeConfiguration<DebitNoteItem
         builder.Property(i => i.ItemName).HasColumnName("item_name").HasMaxLength(200).IsRequired();
         builder.Property(i => i.HsnSnapshot).HasColumnName("hsn_snapshot").HasMaxLength(32);
         builder.Property(i => i.GstRate).HasColumnName("gst_rate").HasPrecision(5, 2).HasDefaultValue(0m).IsRequired();
-        builder.Property(i => i.Qty).HasColumnName("qty").IsRequired();
+        builder.Property(i => i.Qty).HasColumnName("qty").HasPrecision(18, 3).IsRequired();
         builder.Property(i => i.ReturnRate).HasColumnName("return_rate").HasPrecision(18, 2).IsRequired();
         builder.Property(i => i.Taxable).HasColumnName("taxable").HasPrecision(18, 2).IsRequired();
         builder.Property(i => i.Cgst).HasColumnName("cgst").HasPrecision(18, 2).IsRequired();

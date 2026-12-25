@@ -341,6 +341,34 @@ internal static class OpeningBalanceHelper
         return true;
     }
 
+    public static bool TryParsePositiveQty(string raw, out decimal value, out string? error)
+    {
+        value = 0m;
+        error = null;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            error = "Quantity is required.";
+            return false;
+        }
+
+        var cleaned = raw.Replace(",", string.Empty, StringComparison.Ordinal).Trim();
+        if (!decimal.TryParse(cleaned, NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var parsed)
+            || parsed <= 0m)
+        {
+            error = $"Quantity '{raw}' must be a positive number.";
+            return false;
+        }
+
+        if (!Muhaasib.Domain.Common.QuantityRules.HasValidScale(parsed))
+        {
+            error = $"Quantity '{raw}' cannot have more than {Muhaasib.Domain.Common.QuantityRules.MaxScale} decimal places.";
+            return false;
+        }
+
+        value = Muhaasib.Domain.Common.QuantityRules.NormalizeScale(parsed);
+        return true;
+    }
+
     public static async Task<OpeningBalanceReconciliationReportDto> BuildReconciliationReportAsync(
         IReportingDbContext db,
         Guid tenantId,

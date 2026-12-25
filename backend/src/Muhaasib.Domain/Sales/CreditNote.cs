@@ -211,7 +211,7 @@ public class CreditNoteItem
     public string Category { get; private set; } = default!;
     public string? HsnSnapshot { get; private set; }
     public decimal GstRate { get; private set; }
-    public int Qty { get; private set; }
+    public decimal Qty { get; private set; }
     public decimal UnitPrice { get; private set; }
     public decimal Taxable { get; private set; }
     public decimal Cgst { get; private set; }
@@ -233,7 +233,7 @@ public class CreditNoteItem
         string category,
         string? hsnSnapshot,
         decimal gstRate,
-        int qty,
+        decimal qty,
         decimal unitPrice,
         decimal taxable,
         decimal cgst,
@@ -285,7 +285,7 @@ public class CreditNoteItem
         string category,
         string? hsnSnapshot,
         decimal gstRate,
-        int qty,
+        decimal qty,
         decimal unitPrice,
         decimal taxable,
         decimal cgst,

@@ -18,8 +18,8 @@ public class StockCountLineConfiguration : IEntityTypeConfiguration<StockCountLi
         builder.Property(x => x.SessionId).HasColumnName("session_id").IsRequired();
         builder.Property(x => x.ProductId).HasColumnName("product_id").IsRequired();
         builder.Property(x => x.ProductVariantId).HasColumnName("product_variant_id");
-        builder.Property(x => x.SystemQty).HasColumnName("system_qty").IsRequired();
-        builder.Property(x => x.CountedQty).HasColumnName("counted_qty").IsRequired();
+        builder.Property(x => x.SystemQty).HasColumnName("system_qty").HasPrecision(18, 3).IsRequired();
+        builder.Property(x => x.CountedQty).HasColumnName("counted_qty").HasPrecision(18, 3).IsRequired();
         builder.Property(x => x.UnitCost).HasColumnName("unit_cost").HasPrecision(18, 2).IsRequired();
         builder.Property(x => x.Notes).HasColumnName("notes").HasMaxLength(300);
 

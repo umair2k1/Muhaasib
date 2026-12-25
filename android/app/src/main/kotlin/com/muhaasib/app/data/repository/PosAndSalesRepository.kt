@@ -38,11 +38,12 @@ data class RecordedPaymentOutcome(
 
 data class CartItemInput(
     val productId: String,
-    val qty: Int,
+    val qty: BigDecimal,
     val imei: String? = null,
     val isGift: Boolean = false,
     val overridePricePerUnit: BigDecimal? = null,
     val productVariantId: String? = null,
+    val unit: String? = null,
 )
 
 data class PaymentInput(
@@ -86,6 +87,7 @@ class PosAndSalesRepository @Inject constructor(
                     isGift = it.isGift,
                     overridePricePerUnit = it.overridePricePerUnit,
                     productVariantId = it.productVariantId,
+                    unit = it.unit,
                 )
             },
             customerId = customerId,

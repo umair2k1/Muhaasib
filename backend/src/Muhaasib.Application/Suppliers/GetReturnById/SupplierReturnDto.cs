@@ -3,7 +3,7 @@ namespace Muhaasib.Application.Suppliers.GetReturnById;
 public record SupplierReturnItemDto(
     Guid Id,
     string ItemName,
-    int Qty,
+    decimal Qty,
     decimal ReturnRate,
     decimal LineTotal,
     string[]? ImeiNumbers
@@ -19,7 +19,7 @@ public record SupplierReturnDto(
     string SupplierName,
     string? SupplierPhone,
     string? SupplierAddress,
-    int TotalQty,
+    decimal TotalQty,
     decimal TotalAmount,
     string SettlementType,
     string? Reason,

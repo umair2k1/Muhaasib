@@ -23,7 +23,7 @@ public class InventoryTransferDiscrepancyConfiguration : IEntityTypeConfiguratio
         builder.Property(x => x.ProductId).HasColumnName("product_id").IsRequired();
         builder.Property(x => x.ProductVariantId).HasColumnName("product_variant_id");
         builder.Property(x => x.DiscrepancyType).HasColumnName("discrepancy_type").HasMaxLength(32).IsRequired();
-        builder.Property(x => x.Qty).HasColumnName("qty").IsRequired();
+        builder.Property(x => x.Qty).HasColumnName("qty").HasPrecision(18, 3).IsRequired();
         builder.Property(x => x.UnitCost).HasColumnName("unit_cost").HasPrecision(18, 2).IsRequired();
         builder.Property(x => x.Reason).HasColumnName("reason").HasMaxLength(500).IsRequired();
         builder.Property(x => x.RecordedBy).HasColumnName("recorded_by").IsRequired();

@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Muhaasib.Infrastructure.Migrations
 {
     /// <inheritdoc />
-    public partial class _064_GstDocumentsIgstCreditDebitNotes : Migration
+    public partial class _065_GstDocumentsIgstCreditDebitNotes : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
@@ -174,7 +174,7 @@ namespace Muhaasib.Infrastructure.Migrations
                     settlement_type = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: false),
                     reason = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
                     notes = table.Column<string>(type: "character varying(1000)", maxLength: 1000, nullable: true),
-                    total_qty = table.Column<int>(type: "integer", nullable: false),
+                    total_qty = table.Column<decimal>(type: "numeric(18,3)", precision: 18, scale: 3, nullable: false),
                     total_taxable = table.Column<decimal>(type: "numeric(18,2)", precision: 18, scale: 2, nullable: false),
                     total_cgst = table.Column<decimal>(type: "numeric(18,2)", precision: 18, scale: 2, nullable: false),
                     total_sgst = table.Column<decimal>(type: "numeric(18,2)", precision: 18, scale: 2, nullable: false),
@@ -239,7 +239,7 @@ namespace Muhaasib.Infrastructure.Migrations
                     vehicle_number = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: true),
                     transporter_name = table.Column<string>(type: "character varying(150)", maxLength: 150, nullable: true),
                     notes = table.Column<string>(type: "character varying(1000)", maxLength: 1000, nullable: true),
-                    total_qty = table.Column<int>(type: "integer", nullable: false),
+                    total_qty = table.Column<decimal>(type: "numeric(18,3)", precision: 18, scale: 3, nullable: false),
                     declared_value = table.Column<decimal>(type: "numeric(18,2)", precision: 18, scale: 2, nullable: false),
                     status = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false, defaultValue: "Issued"),
                     converted_sale_id = table.Column<Guid>(type: "uuid", nullable: true),
@@ -358,7 +358,7 @@ namespace Muhaasib.Infrastructure.Migrations
                     category = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: false),
                     hsn_snapshot = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: true),
                     gst_rate = table.Column<decimal>(type: "numeric(5,2)", precision: 5, scale: 2, nullable: false, defaultValue: 0m),
-                    qty = table.Column<int>(type: "integer", nullable: false),
+                    qty = table.Column<decimal>(type: "numeric(18,3)", precision: 18, scale: 3, nullable: false),
                     unit_price = table.Column<decimal>(type: "numeric(18,2)", precision: 18, scale: 2, nullable: false),
                     taxable = table.Column<decimal>(type: "numeric(18,2)", precision: 18, scale: 2, nullable: false),
                     cgst = table.Column<decimal>(type: "numeric(18,2)", precision: 18, scale: 2, nullable: false),
@@ -401,7 +401,7 @@ namespace Muhaasib.Infrastructure.Migrations
                     item_name = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
                     hsn_snapshot = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: true),
                     gst_rate = table.Column<decimal>(type: "numeric(5,2)", precision: 5, scale: 2, nullable: false, defaultValue: 0m),
-                    qty = table.Column<int>(type: "integer", nullable: false),
+                    qty = table.Column<decimal>(type: "numeric(18,3)", precision: 18, scale: 3, nullable: false),
                     return_rate = table.Column<decimal>(type: "numeric(18,2)", precision: 18, scale: 2, nullable: false),
                     taxable = table.Column<decimal>(type: "numeric(18,2)", precision: 18, scale: 2, nullable: false),
                     cgst = table.Column<decimal>(type: "numeric(18,2)", precision: 18, scale: 2, nullable: false),
@@ -442,7 +442,7 @@ namespace Muhaasib.Infrastructure.Migrations
                     product_variant_id = table.Column<Guid>(type: "uuid", nullable: true),
                     item_name = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
                     hsn_snapshot = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: true),
-                    qty = table.Column<int>(type: "integer", nullable: false),
+                    qty = table.Column<decimal>(type: "numeric(18,3)", precision: 18, scale: 3, nullable: false),
                     unit_value = table.Column<decimal>(type: "numeric(18,2)", precision: 18, scale: 2, nullable: false),
                     line_total = table.Column<decimal>(type: "numeric(18,2)", precision: 18, scale: 2, nullable: false),
                     imei = table.Column<string>(type: "text", nullable: true)

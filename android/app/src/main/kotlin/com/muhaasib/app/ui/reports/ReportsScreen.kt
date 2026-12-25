@@ -803,7 +803,7 @@ private fun DailySalesSection(
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(stringResource(R.string.reports_by_category), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            report.byCategory.filter { it.itemsSold > 0 || it.revenue > BigDecimal.ZERO }.forEach { cat ->
+                            report.byCategory.filter { it.itemsSold > BigDecimal.ZERO || it.revenue > BigDecimal.ZERO }.forEach { cat ->
                                 KeyValueRow("${cat.category} (${cat.itemsSold})", Formatters.currency(cat.revenue))
                             }
                         }
@@ -1649,7 +1649,7 @@ private fun StockAdjustmentsSection(
                         KeyValueRow(stringResource(R.string.reports_qty_removed), "-${report.totalQtyRemoved ?: 0}")
                         KeyValueRow(
                             stringResource(R.string.reports_net_qty_delta),
-                            formatIsolatedSignedDelta(report.netQtyDelta ?: 0),
+                            formatIsolatedSignedDelta(report.netQtyDelta ?: java.math.BigDecimal.ZERO),
                             emphasize = true,
                         )
                         if (state.canViewCost) {
@@ -2499,7 +2499,7 @@ private fun StockAdjustmentEntryCard(entry: StockAdjustmentEntryDto, showCost: B
         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(entry.productName.orEmpty(), fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(formatIsolatedSignedDelta(entry.qtyDelta ?: 0), fontWeight = FontWeight.Bold)
+                Text(formatIsolatedSignedDelta(entry.qtyDelta ?: java.math.BigDecimal.ZERO), fontWeight = FontWeight.Bold)
             }
             val movementLabel = formatMovementType(entry.movementType.orEmpty())
             val costPart = if (showCost) " • ${Formatters.currency(entry.valueDelta)}" else ""

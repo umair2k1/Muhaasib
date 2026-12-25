@@ -195,4 +195,4 @@ public class InventoryController : ControllerBase
 
 public record UpsertStockCountLinesRequest(IReadOnlyList<CreateStockCountLineInput> Lines);
 public record CancelStockCountRequest(string Reason);
-public record ResolveStockDiscrepancyRequest(string ResolutionType, string Notes, int? AdjustmentQty = null);
+public record ResolveStockDiscrepancyRequest(string ResolutionType, string Notes, decimal? AdjustmentQty = null);

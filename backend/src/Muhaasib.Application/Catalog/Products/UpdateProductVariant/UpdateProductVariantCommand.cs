@@ -16,7 +16,13 @@ public record UpdateProductVariantCommand(
     decimal? WholesalePrice = null,
     decimal? MinimumSellingPrice = null,
     bool ClearWholesalePrice = false,
-    bool ClearMinimumSellingPrice = false) : IRequest, IRequiresPermission
+    bool ClearMinimumSellingPrice = false,
+    string? UnitOfMeasure = null,
+    bool? AllowDecimalQty = null,
+    string? SecondaryUnitOfMeasure = null,
+    decimal? SecondaryToBaseFactor = null,
+    bool ClearUnitOfMeasureOverrides = false,
+    bool ClearSecondaryUnit = false) : IRequest, IRequiresPermission
 {
     public string RequiredPermission => "inventory:manage";
 }

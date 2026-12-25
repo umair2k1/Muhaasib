@@ -8,7 +8,16 @@ public class ProductConfiguration : IEntityTypeConfiguration<Product>
 {
     public void Configure(EntityTypeBuilder<Product> builder)
     {
-        builder.ToTable("products");
+        builder.ToTable("products", t =>
+        {
+            t.HasCheckConstraint("ck_products_serialized_no_decimal", "NOT (is_serialized AND allow_decimal_qty)");
+            t.HasCheckConstraint(
+                "ck_products_unit_of_measure",
+                "unit_of_measure IN ('pcs','kg','g','L','ml','m','cm','box','pack','bag')");
+            t.HasCheckConstraint(
+                "ck_products_secondary_uom_pair",
+                "(secondary_unit_of_measure IS NULL AND secondary_to_base_factor IS NULL) OR (secondary_unit_of_measure IS NOT NULL AND secondary_to_base_factor > 0 AND secondary_unit_of_measure <> unit_of_measure AND secondary_unit_of_measure IN ('pcs','kg','g','L','ml','m','cm','box','pack','bag'))");
+        });
 
         builder.HasKey(p => p.Id);
 
@@ -91,6 +100,25 @@ public class ProductConfiguration : IEntityTypeConfiguration<Product>
             .HasColumnName("requires_serial_for_warranty")
             .HasDefaultValue(true)
             .IsRequired();
+
+        builder.Property(p => p.UnitOfMeasure)
+            .HasColumnName("unit_of_measure")
+            .HasMaxLength(16)
+            .HasDefaultValue("pcs")
+            .IsRequired();
+
+        builder.Property(p => p.AllowDecimalQty)
+            .HasColumnName("allow_decimal_qty")
+            .HasDefaultValue(false)
+            .IsRequired();
+
+        builder.Property(p => p.SecondaryUnitOfMeasure)
+            .HasColumnName("secondary_unit_of_measure")
+            .HasMaxLength(16);
+
+        builder.Property(p => p.SecondaryToBaseFactor)
+            .HasColumnName("secondary_to_base_factor")
+            .HasPrecision(18, 3);
 
         builder.Property(p => p.CreatedAt)
             .HasColumnName("created_at")

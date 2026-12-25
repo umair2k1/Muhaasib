@@ -20,7 +20,7 @@ public record SalesMetrics(
     decimal Profit,
     decimal GstCollected,
     int InvoiceCount,
-    int ItemsSold);
+    decimal ItemsSold);
 
 public record AuthorizedBranch(Guid Id, string Name);
 
@@ -92,7 +92,7 @@ public static class ReportAggregationHelpers
         decimal profit = revenue - buyingCost;
         decimal gstCollected = linesList.Sum(li => li.Cgst + li.Sgst + li.Igst);
         int invoiceCount = salesList.Count;
-        int itemsSold = linesList.Where(li => !li.IsGift).Sum(li => li.Qty);
+        decimal itemsSold = linesList.Where(li => !li.IsGift).Sum(li => li.Qty);
 
         return new SalesMetrics(
             Revenue: revenue,
@@ -106,7 +106,8 @@ public static class ReportAggregationHelpers
     public static SalesSummaryDto SumSalesSummaries(IEnumerable<SalesSummaryDto> rows)
     {
         decimal revenue = 0m, cost = 0m, profit = 0m, gst = 0m;
-        int invoices = 0, items = 0;
+        int invoices = 0;
+        decimal items = 0m;
         foreach (var r in rows)
         {
             revenue += r.Revenue;

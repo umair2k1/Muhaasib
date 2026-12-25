@@ -10,7 +10,7 @@ public record NoBillReturnLineInput(
     string? Category,
     string? HsnCode,
     decimal GstRate,
-    int Qty,
+    decimal Qty,
     decimal UnitPrice,
     bool IsDamaged = false,
     string? Imei = null);

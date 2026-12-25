@@ -190,7 +190,7 @@ class SuppliersRepositoryAndViewModelTests {
     @Test
     fun landedCostMath_andParsingHelpers_useExactBigDecimal() {
         val preview = LandedCostMath.calculate(
-            qty = 4,
+            qty = BigDecimal("4"),
             purchaseRate = BigDecimal("1000.00"),
             freight = BigDecimal("200.00"),
             purchaseDiscount = BigDecimal("100.00"),
@@ -206,7 +206,7 @@ class SuppliersRepositoryAndViewModelTests {
 
         assertNull(
             LandedCostMath.calculate(
-                qty = 1,
+                qty = BigDecimal("1"),
                 purchaseRate = BigDecimal("100.00"),
                 purchaseDiscount = BigDecimal("500.00"),
             ),
@@ -325,7 +325,7 @@ class SuppliersRepositoryAndViewModelTests {
             branchId = "branch-1",
             command = StockInCommand(
                 productId = "prod-1",
-                qty = 4,
+                qty = BigDecimal("4"),
                 purchaseRate = BigDecimal("1000.00"),
                 supplierId = "sup-1",
                 purchaseDate = "2026-12-24",
@@ -368,7 +368,7 @@ class SuppliersRepositoryAndViewModelTests {
                 ReturnLineInput(
                     productId = "prod-1",
                     itemName = "Widget",
-                    qty = 1,
+                    qty = BigDecimal("1"),
                     purchasePrice = BigDecimal("900.00"),
                     returnRate = BigDecimal("900.00"),
                 ),

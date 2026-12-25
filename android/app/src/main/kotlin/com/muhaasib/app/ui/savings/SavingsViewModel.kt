@@ -1900,7 +1900,7 @@ class SavingsViewModel @Inject constructor(
         val stBefore = _uiState.value
         if (stBefore.isSubmittingAction) return
         val draft = stBefore.giftDraft ?: return
-        val quantity = draft.quantityText.trim().toIntOrNull()
+        val quantity = com.muhaasib.app.core.uom.QuantityUtils.parseDecimal(draft.quantityText)
         val estValue = parseNonNegativeMoney(draft.estimatedValueText)
         val validationMsg = when {
             draft.customerId.isBlank() -> "Select a customer."
@@ -1908,7 +1908,7 @@ class SavingsViewModel @Inject constructor(
             draft.itemDescription.trim().isEmpty() -> "Enter a gift item description."
             draft.itemDescription.length > SavingsLimits.MAX_ITEM_DESCRIPTION_LENGTH ->
                 "Item description must be at most ${SavingsLimits.MAX_ITEM_DESCRIPTION_LENGTH} characters."
-            quantity == null || quantity <= 0 -> "Enter a positive quantity."
+            quantity == null -> "Enter a positive quantity (up to 3 decimals)."
             estValue == null -> "Enter a valid non-negative estimated value (up to 2 decimal places)."
             draft.giftType == SavingsGiftTypes.WITH_PURCHASE && draft.saleId.trim().isEmpty() ->
                 "A Sale ID is required for With Purchase gifts."

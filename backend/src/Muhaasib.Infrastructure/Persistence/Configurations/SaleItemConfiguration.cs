@@ -9,7 +9,10 @@ public class SaleItemConfiguration : IEntityTypeConfiguration<SaleItem>
 {
     public void Configure(EntityTypeBuilder<SaleItem> builder)
     {
-        builder.ToTable("sale_items");
+        builder.ToTable("sale_items", t =>
+        {
+            t.HasCheckConstraint("ck_sale_items_entered_qty", "entered_qty IS NULL OR entered_qty > 0");
+        });
 
         builder.HasKey(i => i.Id);
 
@@ -46,7 +49,22 @@ public class SaleItemConfiguration : IEntityTypeConfiguration<SaleItem>
 
         builder.Property(i => i.Qty)
             .HasColumnName("qty")
+            .HasPrecision(18, 3)
             .IsRequired();
+
+        builder.Property(i => i.UnitOfMeasureSnapshot)
+            .HasColumnName("unit_of_measure_snapshot")
+            .HasMaxLength(16)
+            .HasDefaultValue("pcs")
+            .IsRequired();
+
+        builder.Property(i => i.EnteredQty)
+            .HasColumnName("entered_qty")
+            .HasPrecision(18, 3);
+
+        builder.Property(i => i.EnteredUnit)
+            .HasColumnName("entered_unit")
+            .HasMaxLength(16);
 
         builder.Property(i => i.PricePerUnit)
             .HasColumnName("price_per_unit")

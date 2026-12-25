@@ -142,13 +142,40 @@ public class UpdateProductHandler : IRequestHandler<UpdateProductCommand>
         if (request.IsSerialized.HasValue || request.WarrantyMonths.HasValue
             || request.ClearWarrantyMonths || request.RequiresSerialForWarranty.HasValue)
         {
+            var nextIsSerialized = request.IsSerialized ?? product.IsSerialized;
+            if (nextIsSerialized && await _db.Set<ProductVariant>().AnyAsync(
+                v => v.TenantId == _scope.TenantId && v.ProductId == product.Id && v.AllowDecimalQty == true, ct))
+            {
+                throw new DomainValidationException(
+                    "serialized_product_decimal_not_allowed",
+                    "Cannot mark product as serialized while any variant allows decimal quantities.");
+            }
             var effectiveWarrantyMonths = request.ClearWarrantyMonths
                 ? (int?)null
                 : (request.WarrantyMonths ?? product.WarrantyMonths);
             product.ConfigureSerializationAndWarranty(
-                request.IsSerialized ?? product.IsSerialized,
+                nextIsSerialized,
                 effectiveWarrantyMonths,
                 request.RequiresSerialForWarranty ?? product.RequiresSerialForWarranty);
+        }
+
+        if (request.UnitOfMeasure is not null || request.AllowDecimalQty.HasValue
+            || request.SecondaryUnitOfMeasure is not null || request.SecondaryToBaseFactor.HasValue
+            || request.ClearSecondaryUnit)
+        {
+            var nextBaseUnit = request.UnitOfMeasure ?? product.UnitOfMeasure;
+            var nextAllowDecimal = request.AllowDecimalQty ?? product.AllowDecimalQty;
+            var nextSecondaryUnit = request.ClearSecondaryUnit
+                ? null
+                : (request.SecondaryUnitOfMeasure ?? product.SecondaryUnitOfMeasure);
+            var nextSecondaryFactor = request.ClearSecondaryUnit
+                ? null
+                : (request.SecondaryToBaseFactor ?? product.SecondaryToBaseFactor);
+            product.ConfigureUnitOfMeasure(
+                nextBaseUnit,
+                nextAllowDecimal,
+                nextSecondaryUnit,
+                nextSecondaryFactor);
         }
 
         await _db.SaveChangesAsync(ct);

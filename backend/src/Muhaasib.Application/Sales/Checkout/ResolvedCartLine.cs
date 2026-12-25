@@ -6,7 +6,7 @@ public record ResolvedCartLine(
     Guid ProductId,
     string ProductName,
     string Category,
-    int Qty,
+    decimal Qty,
     decimal PricePerUnit,
     decimal? PurchasePriceSnapshot,
     string? HsnCode,
@@ -32,5 +32,8 @@ public record ResolvedCartLine(
     bool IsSavingsSpecialPriceApplied = false,
     decimal? SavingsSpecialPriceSnapshot = null,
     decimal? OverridePricePerUnit = null,
+    string UnitOfMeasure = "pcs",
+    decimal? EnteredQty = null,
+    string? EnteredUnit = null,
     decimal LineIgst = 0m,
     bool IsTaxable = true);

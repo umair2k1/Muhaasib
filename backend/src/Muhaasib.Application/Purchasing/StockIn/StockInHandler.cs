@@ -98,8 +98,13 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
                 ct);
         }
 
+        var convertedQty = await UomResolutionHelper.ConvertToBaseAsync(
+            _db, _scope.TenantId, request.ProductId, request.ProductVariantId,
+            request.Qty, request.Unit, allowZero: false, fieldName: "Purchase quantity", ct: ct);
+        var baseQty = convertedQty.BaseQty;
+
         var now = _clock.UtcNow;
-        var purchase = Purchase.Create(_scope.TenantId, branchId, request.ProductId, request.Qty,
+        var purchase = Purchase.Create(_scope.TenantId, branchId, request.ProductId, baseQty,
             request.PurchaseRate, request.SupplierId, request.SupplierName, request.SupplierPhone,
             request.SupplierAddress, request.PurchaseDate, _scope.UserId, request.SupplierInvoiceNo,
             createdAt: now, deviceId: deviceId, operationId: operationId,
@@ -134,14 +139,14 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
                 request.PurchaseDiscount,
                 request.NonCreditableTax,
                 request.OtherAdjustments)
-            .Allocate(request.Qty, request.PurchaseRate);
+            .Allocate(baseQty, request.PurchaseRate);
 
         var recalculation = await _stockService.RecordPurchaseStockAsync(
             branchId,
             request.ProductId,
             request.ProductVariantId,
             purchase.Id,
-            request.Qty,
+            baseQty,
             request.PurchaseRate,
             allocation,
             now,
@@ -240,7 +245,9 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
             {
                 request.ProductId,
                 request.ProductVariantId,
-                request.Qty,
+                Qty = baseQty,
+                EnteredQty = convertedQty.EnteredQty,
+                EnteredUnit = convertedQty.EnteredUnit,
                 request.PurchaseRate,
                 allocation.TotalLandedCost,
                 allocation.RecognizedUnitCost,

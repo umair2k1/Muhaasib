@@ -2495,7 +2495,11 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 p.Id, p.TenantId, p.Name, p.Category, p.SellPrice, p.PurchasePrice, p.GstRate,
                 p.IsTaxable, p.HsnCode, p.Description, p.IsActive, p.CreatedAt,
                 isSerialized: p.IsSerialized, warrantyMonths: p.WarrantyMonths, requiresSerialForWarranty: p.RequiresSerialForWarranty,
-                savingsSpecialPrice: p.SavingsSpecialPrice
+                savingsSpecialPrice: p.SavingsSpecialPrice,
+                unitOfMeasure: p.UnitOfMeasure,
+                allowDecimalQty: p.AllowDecimalQty,
+                secondaryUnitOfMeasure: p.SecondaryUnitOfMeasure,
+                secondaryToBaseFactor: p.SecondaryToBaseFactor
             )).ToList();
             await _db.Set<Product>().AddRangeAsync(productEntities, ct);
             counts["products"] = productEntities.Count;
@@ -2507,7 +2511,11 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             var variantEntities = productVariantDtos.Select(v => ProductVariant.Rehydrate(
                 v.Id, v.TenantId, v.ProductId, v.Sku, v.Name, v.SellPrice, v.PurchasePrice,
                 v.AttributeValues, v.IsDefault, v.IsActive, v.CreatedAt,
-                v.WholesalePrice, v.MinimumSellingPrice, v.SavingsSpecialPrice
+                v.WholesalePrice, v.MinimumSellingPrice, v.SavingsSpecialPrice,
+                unitOfMeasure: v.UnitOfMeasure,
+                allowDecimalQty: v.AllowDecimalQty,
+                secondaryUnitOfMeasure: v.SecondaryUnitOfMeasure,
+                secondaryToBaseFactor: v.SecondaryToBaseFactor
             )).ToList();
             await _db.Set<ProductVariant>().AddRangeAsync(variantEntities, ct);
             counts["product_variants"] = variantEntities.Count;
@@ -2523,8 +2531,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                               || string.Equals(t.Status, TransferStatus.PartiallyReceived, StringComparison.OrdinalIgnoreCase))
                              && t.ProductVariantId is null)
                     .GroupBy(t => (t.FromBranchId, t.ProductId))
-                    .ToDictionary(g => g.Key, g => g.Sum(t => Math.Max(0, t.Qty - t.ReceivedQty - t.DamagedQty - t.ShortQty)))
-                : new Dictionary<(Guid FromBranchId, Guid ProductId), int>();
+                    .ToDictionary(g => g.Key, g => g.Sum(t => Math.Max(0m, t.Qty - t.ReceivedQty - t.DamagedQty - t.ShortQty)))
+                : new Dictionary<(Guid FromBranchId, Guid ProductId), decimal>();
 
             var branchInvEntities = branchInvDtos.Select(bi =>
             {
@@ -2744,6 +2752,9 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 si.IsGift, si.Taxable, si.Cgst, si.Sgst, si.Imei, serialStatus: si.SerialStatus,
                 listPricePerUnit: si.ListPricePerUnit, discountAmount: si.DiscountAmount, discountPercent: si.DiscountPercent,
                 isSavingsSpecialPriceApplied: si.IsSavingsSpecialPriceApplied, savingsSpecialPriceSnapshot: si.SavingsSpecialPriceSnapshot,
+                unitOfMeasureSnapshot: si.UnitOfMeasureSnapshot,
+                enteredQty: si.EnteredQty,
+                enteredUnit: si.EnteredUnit,
                 igst: si.Igst, gstRateSnapshot: si.GstRateSnapshot
             )).ToList();
             await _db.Set<SaleItem>().AddRangeAsync(saleItemEntities, ct);

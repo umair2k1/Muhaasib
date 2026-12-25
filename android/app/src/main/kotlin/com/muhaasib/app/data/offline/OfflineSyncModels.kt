@@ -10,11 +10,15 @@ import java.math.BigDecimal
 data class OfflineCheckoutLinePayload(
     val productId: String,
     val productName: String,
-    val qty: Int,
+    @Contextual val qty: BigDecimal,
     val imei: String? = null,
     val isGift: Boolean = false,
     @Contextual val overridePricePerUnit: BigDecimal? = null,
     val productVariantId: String? = null,
+    val unit: String? = null,
+    val unitOfMeasure: String = "pcs",
+    @Contextual val enteredQty: BigDecimal? = null,
+    val enteredUnit: String? = null,
 )
 
 @Serializable

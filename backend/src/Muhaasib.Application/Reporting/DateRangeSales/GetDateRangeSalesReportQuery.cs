@@ -65,7 +65,7 @@ public record DateRangeProductVariantSalesDto(
     string? VariantName,
     string? Sku,
     string Category,
-    int QtySold,
+    decimal QtySold,
     decimal LineDiscountAmount,
     decimal Revenue,
     decimal Cost,
@@ -277,7 +277,7 @@ public class GetDateRangeSalesReportHandler : IRequestHandler<GetDateRangeSalesR
             int bInvoices = isLineFiltered
                 ? bLines.Select(l => l.SaleId).Distinct().Count()
                 : bSales.Count;
-            int bItems = bLines.Where(l => !l.IsGift).Sum(l => l.Qty);
+            decimal bItems = bLines.Where(l => !l.IsGift).Sum(l => l.Qty);
 
             var salesSummary = new SalesSummaryDto(
                 Revenue: bRevenue,

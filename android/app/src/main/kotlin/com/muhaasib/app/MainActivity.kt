@@ -630,6 +630,7 @@ internal fun MuhaasibRoot(
                         onAddCachedItem = vm::addCachedItemToCart,
                         onAddLiveItem = vm::addLiveItemToCart,
                         onUpdateQty = vm::updateLineQty,
+                        onSetLineQtyAndUnit = vm::setLineQtyAndUnit,
                         onSelectCustomer = vm::selectCustomer,
                         onCreateQuickCustomer = vm::createQuickCustomer,
                         onDiscountChanged = vm::onDiscountChanged,

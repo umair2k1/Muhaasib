@@ -1,3 +1,4 @@
+using Muhaasib.Domain.Common;
 using Muhaasib.Domain.Exceptions;
 
 namespace Muhaasib.Domain.Inventory;
@@ -9,12 +10,12 @@ public class BranchInventory
     public Guid BranchId { get; private set; }
     public Guid ProductId { get; private set; }
     public Guid? ProductVariantId { get; private set; }
-    public int StockQty { get; private set; }
-    public int InTransitQty { get; private set; }
-    public int DamagedQty { get; private set; }
+    public decimal StockQty { get; private set; }
+    public decimal InTransitQty { get; private set; }
+    public decimal DamagedQty { get; private set; }
     public decimal CostPrice { get; private set; }
     public decimal? SellPriceOverride { get; private set; }
-    public int LowStockThreshold { get; private set; } = 3;
+    public decimal LowStockThreshold { get; private set; } = 3m;
 
     private BranchInventory() { }
 
@@ -23,8 +24,8 @@ public class BranchInventory
 
     public static BranchInventory Rehydrate(
         Guid id, Guid tenantId, Guid branchId, Guid productId,
-        int stockQty, decimal costPrice, decimal? sellPriceOverride, int lowStockThreshold,
-        Guid? productVariantId = null, int inTransitQty = 0, int damagedQty = 0)
+        decimal stockQty, decimal costPrice, decimal? sellPriceOverride, decimal lowStockThreshold,
+        Guid? productVariantId = null, decimal inTransitQty = 0m, decimal damagedQty = 0m)
     {
         return new BranchInventory
         {
@@ -42,64 +43,64 @@ public class BranchInventory
         };
     }
 
-    public void IncreaseStock(int qty, decimal? newCostPrice = null)
+    public void IncreaseStock(decimal qty, decimal? newCostPrice = null)
     {
-        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
-        StockQty += qty;
+        QuantityRules.EnsurePositive(qty);
+        StockQty = QuantityRules.NormalizeScale(StockQty + qty);
         if (newCostPrice is not null && newCostPrice.Value > 0) CostPrice = newCostPrice.Value;
     }
 
-    public void DecreaseStock(int qty)
+    public void DecreaseStock(decimal qty)
     {
-        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
+        QuantityRules.EnsurePositive(qty);
         if (StockQty < qty) throw new DomainValidationException("insufficient_stock", "Not enough stock available.");
-        StockQty -= qty;
+        StockQty = QuantityRules.NormalizeScale(StockQty - qty);
     }
 
-    public void MoveToInTransit(int qty)
+    public void MoveToInTransit(decimal qty)
     {
-        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
+        QuantityRules.EnsurePositive(qty);
         if (StockQty < qty) throw new DomainValidationException("insufficient_stock", "Not enough stock available.");
-        StockQty -= qty;
-        InTransitQty += qty;
+        StockQty = QuantityRules.NormalizeScale(StockQty - qty);
+        InTransitQty = QuantityRules.NormalizeScale(InTransitQty + qty);
     }
 
-    public void ReleaseInTransit(int qty)
+    public void ReleaseInTransit(decimal qty)
     {
-        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
+        QuantityRules.EnsurePositive(qty);
         if (InTransitQty < qty)
             throw new DomainValidationException("insufficient_in_transit_stock", "Not enough in-transit stock to release.");
-        InTransitQty -= qty;
+        InTransitQty = QuantityRules.NormalizeScale(InTransitQty - qty);
     }
 
-    public void IncreaseDamagedStock(int qty, decimal? newCostPrice = null)
+    public void IncreaseDamagedStock(decimal qty, decimal? newCostPrice = null)
     {
-        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
-        DamagedQty += qty;
+        QuantityRules.EnsurePositive(qty);
+        DamagedQty = QuantityRules.NormalizeScale(DamagedQty + qty);
         if (newCostPrice is not null && newCostPrice.Value > 0) CostPrice = newCostPrice.Value;
     }
 
-    public void DecreaseDamagedStock(int qty)
+    public void DecreaseDamagedStock(decimal qty)
     {
-        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
+        QuantityRules.EnsurePositive(qty);
         if (DamagedQty < qty) throw new DomainValidationException("insufficient_damaged_stock", "Not enough damaged stock available.");
-        DamagedQty -= qty;
+        DamagedQty = QuantityRules.NormalizeScale(DamagedQty - qty);
     }
 
-    public void MoveToDamaged(int qty)
+    public void MoveToDamaged(decimal qty)
     {
-        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
+        QuantityRules.EnsurePositive(qty);
         if (StockQty < qty) throw new DomainValidationException("insufficient_stock", "Not enough stock available.");
-        StockQty -= qty;
-        DamagedQty += qty;
+        StockQty = QuantityRules.NormalizeScale(StockQty - qty);
+        DamagedQty = QuantityRules.NormalizeScale(DamagedQty + qty);
     }
 
-    public void RestoreDamagedToSellable(int qty)
+    public void RestoreDamagedToSellable(decimal qty)
     {
-        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
+        QuantityRules.EnsurePositive(qty);
         if (DamagedQty < qty) throw new DomainValidationException("insufficient_damaged_stock", "Not enough damaged stock available.");
-        DamagedQty -= qty;
-        StockQty += qty;
+        DamagedQty = QuantityRules.NormalizeScale(DamagedQty - qty);
+        StockQty = QuantityRules.NormalizeScale(StockQty + qty);
     }
 
     public void SetSellPriceOverride(decimal? price)
@@ -108,10 +109,10 @@ public class BranchInventory
         SellPriceOverride = price;
     }
 
-    public void SetLowStockThreshold(int threshold)
+    public void SetLowStockThreshold(decimal threshold)
     {
-        if (threshold < 0) throw new DomainValidationException("invalid_threshold", "Threshold cannot be negative.");
-        LowStockThreshold = threshold;
+        QuantityRules.EnsureNonNegative(threshold, "Threshold", "invalid_threshold");
+        LowStockThreshold = QuantityRules.NormalizeScale(threshold);
     }
 
     public decimal ResolveSellPrice(decimal productSellPrice) => SellPriceOverride ?? productSellPrice;

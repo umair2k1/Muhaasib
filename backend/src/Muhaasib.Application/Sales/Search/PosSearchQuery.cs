@@ -12,7 +12,12 @@ public record PosSearchResultDto(
     decimal SellPrice,
     decimal GstRate,
     string? HsnCode,
-    int StockQty,
+    decimal StockQty,
     string StockStatus,
     decimal? WholesalePrice = null,
-    decimal? MinimumSellingPrice = null);
+    decimal? MinimumSellingPrice = null,
+    string UnitOfMeasure = "pcs",
+    bool AllowDecimalQty = false,
+    string? SecondaryUnitOfMeasure = null,
+    decimal? SecondaryToBaseFactor = null,
+    bool IsSerialized = false);

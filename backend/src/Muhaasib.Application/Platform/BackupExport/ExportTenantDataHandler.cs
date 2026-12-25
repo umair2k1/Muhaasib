@@ -145,7 +145,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 p.Id, p.TenantId, p.Name, p.Category, p.SellPrice, p.PurchasePrice, p.GstRate,
                 p.IsTaxable, p.HsnCode, p.Description, p.IsActive, p.CreatedAt,
                 p.IsSerialized, p.WarrantyMonths, p.RequiresSerialForWarranty,
-                p.SavingsSpecialPrice
+                p.SavingsSpecialPrice,
+                p.UnitOfMeasure, p.AllowDecimalQty, p.SecondaryUnitOfMeasure, p.SecondaryToBaseFactor
             ))
             .ToArrayAsync(ct);
 
@@ -214,6 +215,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 si.IsGift, si.Taxable, si.Cgst, si.Sgst, si.Imei, si.SerialStatus,
                 si.ListPricePerUnit, si.DiscountAmount, si.DiscountPercent,
                 si.IsSavingsSpecialPriceApplied, si.SavingsSpecialPriceSnapshot,
+                si.UnitOfMeasureSnapshot, si.EnteredQty, si.EnteredUnit,
                 si.Igst, si.GstRateSnapshot
             ))
             .ToArrayAsync(ct);
@@ -532,7 +534,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .Select(v => new BackupProductVariantDto(
                 v.Id, v.TenantId, v.ProductId, v.Sku, v.Name, v.SellPrice, v.PurchasePrice,
                 v.AttributeValues, v.IsDefault, v.IsActive, v.CreatedAt,
-                v.WholesalePrice, v.MinimumSellingPrice, v.SavingsSpecialPrice
+                v.WholesalePrice, v.MinimumSellingPrice, v.SavingsSpecialPrice,
+                v.UnitOfMeasure, v.AllowDecimalQty, v.SecondaryUnitOfMeasure, v.SecondaryToBaseFactor
             ))
             .ToArrayAsync(ct);
 

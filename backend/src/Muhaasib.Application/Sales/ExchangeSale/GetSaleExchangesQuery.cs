@@ -11,7 +11,7 @@ public record SaleExchangeItemDto(
     Guid Id,
     Guid OriginalSaleItemId,
     Guid? ProductId,
-    int Qty,
+    decimal Qty,
     decimal ReturnAmount,
     bool IsDamaged);
 

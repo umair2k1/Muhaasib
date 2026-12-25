@@ -21,8 +21,8 @@ public record DashboardDto(
     IReadOnlyList<DailyRevenuePointDto> SevenDayRevenue,
     int PendingStockDiscrepancyCount = 0);
 
-public record LowStockItemDto(Guid ProductId, string Name, int StockQty, int Threshold);
-public record TopSellingItemDto(string ItemName, int TotalQtySold);
+public record LowStockItemDto(Guid ProductId, string Name, decimal StockQty, decimal Threshold);
+public record TopSellingItemDto(string ItemName, decimal TotalQtySold);
 public record DailyRevenuePointDto(DateOnly Date, decimal Revenue);
 
 public class GetDashboardHandler : IRequestHandler<GetDashboardQuery, DashboardDto>

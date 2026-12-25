@@ -117,7 +117,7 @@ class BarcodeSupportTests {
                     branchId = "b1",
                     productName = "Galaxy A55",
                     category = "Phones",
-                    stockQty = 7,
+                    stockQty = BigDecimal("7"),
                     costPrice = BigDecimal("30000.00"),
                     effectiveSellPrice = BigDecimal("38999.00"),
                     gstRate = BigDecimal("18.00"),
@@ -173,7 +173,7 @@ class BarcodeSupportTests {
         val mfgList = (mfgRes as AppResult.Success).value
         assertEquals(1, mfgList.size)
         assertEquals("v1", mfgList[0].productVariantId)
-        assertEquals(7, mfgList[0].stockQty)
+        assertEquals(BigDecimal("7"), mfgList[0].stockQty)
 
         val intRes = barcodeRepo.resolveBarcode("mhb-11223344", "b1", isOnline = false)
         assertTrue(intRes is AppResult.Success)

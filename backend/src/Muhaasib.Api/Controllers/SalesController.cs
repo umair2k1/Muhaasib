@@ -116,6 +116,9 @@ public class SalesController : ControllerBase
             Imei: item.Imei,
             IsGift: item.IsGift,
             Category: item.Category,
+            UnitOfMeasure: item.UnitOfMeasure,
+            EnteredQty: item.EnteredQty,
+            EnteredUnit: item.EnteredUnit,
             Igst: item.Igst,
             GstRate: item.GstRateSnapshot
         )).ToList();

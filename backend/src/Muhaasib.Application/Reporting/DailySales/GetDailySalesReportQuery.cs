@@ -18,10 +18,10 @@ public record SalesSummaryDto(
     decimal Profit,
     decimal GstCollected,
     int InvoiceCount,
-    int ItemsSold);
+    decimal ItemsSold);
 
 public record InventorySummaryDto(
-    int TotalStockVolume,
+    decimal TotalStockVolume,
     decimal StockWorthAtCost,
     decimal RetailValuation,
     int LowStockCount,
@@ -38,14 +38,14 @@ public record PaymentBreakdownDto(
 public record CategorySalesDto(
     string Category,
     decimal Revenue,
-    int ItemsSold);
+    decimal ItemsSold);
 
 public record ItemizedSaleLineDto(
     string InvoiceNumber,
     DateOnly Date,
     string CustomerName,
     string ItemName,
-    int Qty,
+    decimal Qty,
     decimal SellingValue,
     decimal CostValue,
     decimal Gst,
@@ -57,8 +57,8 @@ public record LowStockAlertDto(
     Guid ProductId,
     Guid? ProductVariantId,
     string ProductName,
-    int StockQty,
-    int LowStockThreshold,
+    decimal StockQty,
+    decimal LowStockThreshold,
     string StockStatus);
 
 public record PendingStockDiscrepancySummaryDto(
@@ -69,9 +69,9 @@ public record PendingStockDiscrepancySummaryDto(
     Guid ProductId,
     Guid? ProductVariantId,
     string ProductName,
-    int RequestedQty,
-    int AvailableQtyBeforeSale,
-    int ShortageQty,
+    decimal RequestedQty,
+    decimal AvailableQtyBeforeSale,
+    decimal ShortageQty,
     bool IsOfflineSync,
     DateTimeOffset CreatedAt,
     Guid CreatedBy,
@@ -204,7 +204,7 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
 
         var valResult = ValuationCalculator.Calculate(valuationLines);
 
-        int totalStockVolume = invRows.Sum(x => Math.Max(0, x.StockQty));
+        decimal totalStockVolume = invRows.Sum(x => Math.Max(0m, x.StockQty));
         int lowStockCount = invRows.Count(x => x.StockQty > 0 && x.StockQty <= x.LowStockThreshold);
         int outOfStockCount = invRows.Count(x => x.StockQty <= 0);
 

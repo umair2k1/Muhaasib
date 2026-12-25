@@ -64,14 +64,14 @@ data class CreateTransferDraft(
     val isLockedForRetry: Boolean = false,
     val lastError: ApiError? = null,
 ) {
-    val parsedQty: Int? get() = qtyText.trim().toIntOrNull()?.takeIf { it > 0 }
+    val parsedQty: java.math.BigDecimal? get() = com.muhaasib.app.core.uom.QuantityUtils.parseDecimal(qtyText)
     val parsedImeis: List<String> get() = parseTransferImeis(imeiText)
 }
 
 data class ReceiveTransferDraft(
     val transferId: String,
     val destinationBranchId: String,
-    val remainingInTransitQty: Int,
+    val remainingInTransitQty: java.math.BigDecimal,
     val isSerialized: Boolean,
     val inTransitImeis: List<String>,
     val receivedQtyText: String,
@@ -85,33 +85,38 @@ data class ReceiveTransferDraft(
     val isLockedForRetry: Boolean = false,
     val lastError: ApiError? = null,
 ) {
-    val parsedReceivedQty: Int get() = receivedQtyText.trim().toIntOrNull() ?: -1
-    val parsedDamagedQty: Int get() = damagedQtyText.trim().toIntOrNull() ?: -1
-    val parsedShortQty: Int get() = shortQtyText.trim().toIntOrNull() ?: -1
+    val parsedReceivedQty: java.math.BigDecimal
+        get() = com.muhaasib.app.core.uom.QuantityUtils.parseDecimal(receivedQtyText, allowZero = true) ?: java.math.BigDecimal(-1)
+    val parsedDamagedQty: java.math.BigDecimal
+        get() = com.muhaasib.app.core.uom.QuantityUtils.parseDecimal(damagedQtyText, allowZero = true) ?: java.math.BigDecimal(-1)
+    val parsedShortQty: java.math.BigDecimal
+        get() = com.muhaasib.app.core.uom.QuantityUtils.parseDecimal(shortQtyText, allowZero = true) ?: java.math.BigDecimal(-1)
 
-    val effectiveShortQty: Int
+    val effectiveShortQty: java.math.BigDecimal
         get() {
-            val r = parsedReceivedQty.coerceAtLeast(0)
-            val d = parsedDamagedQty.coerceAtLeast(0)
-            val s = parsedShortQty.coerceAtLeast(0)
+            val r = parsedReceivedQty.max(java.math.BigDecimal.ZERO)
+            val d = parsedDamagedQty.max(java.math.BigDecimal.ZERO)
+            val s = parsedShortQty.max(java.math.BigDecimal.ZERO)
             return if (closeRemainderAsShortage) {
-                s + (remainingInTransitQty - r - d - s).coerceAtLeast(0)
+                s.add(remainingInTransitQty.subtract(r).subtract(d).subtract(s).max(java.math.BigDecimal.ZERO))
             } else {
                 s
             }
         }
 
-    val totalProcessed: Int
-        get() = parsedReceivedQty.coerceAtLeast(0) + parsedDamagedQty.coerceAtLeast(0) + effectiveShortQty
+    val totalProcessed: java.math.BigDecimal
+        get() = parsedReceivedQty.max(java.math.BigDecimal.ZERO)
+            .add(parsedDamagedQty.max(java.math.BigDecimal.ZERO))
+            .add(effectiveShortQty)
 
     val requiresReason: Boolean
-        get() = parsedDamagedQty > 0 || effectiveShortQty > 0 || closeRemainderAsShortage
+        get() = parsedDamagedQty > java.math.BigDecimal.ZERO || effectiveShortQty > java.math.BigDecimal.ZERO || closeRemainderAsShortage
 }
 
 data class CloseDiscrepancyDraft(
     val transferId: String,
     val branchId: String,
-    val remainingInTransitQty: Int,
+    val remainingInTransitQty: java.math.BigDecimal,
     val reason: String = "",
     val idempotencyKey: String? = null,
     val isLockedForRetry: Boolean = false,
@@ -172,7 +177,7 @@ data class TransfersUiState(
         return branches.firstOrNull { it.id == id }?.name ?: id.take(8)
     }
 
-    fun stockQtyForProduct(productId: String): Int? =
+    fun stockQtyForProduct(productId: String): java.math.BigDecimal? =
         branchInventory.firstOrNull { it.productId == productId }?.stockQty
 }
 
@@ -614,7 +619,7 @@ class TransfersViewModel @Inject constructor(
                 actionError = null,
                 createDraft = current.copy(
                     imeiText = nextImeis.joinToString("\n"),
-                    qtyText = nextImeis.size.coerceAtLeast(current.parsedQty ?: 1).toString(),
+                    qtyText = java.math.BigDecimal.valueOf(nextImeis.size.toLong()).max(current.parsedQty ?: java.math.BigDecimal.ONE).stripTrailingZeros().toPlainString(),
                 ),
             )
         }
@@ -642,12 +647,12 @@ class TransfersViewModel @Inject constructor(
         val qty = draft.parsedQty
             ?: run {
                 _uiState.update {
-                    it.copy(actionError = ApiError(code = "invalid_quantity", message = "Quantity must be a positive whole number."))
+                    it.copy(actionError = ApiError(code = "invalid_quantity", message = "Quantity must be a positive number (up to 3 decimals)."))
                 }
                 return
             }
         val imeis = draft.parsedImeis
-        if (imeis.isNotEmpty() && imeis.size != qty) {
+        if (imeis.isNotEmpty() && java.math.BigDecimal.valueOf(imeis.size.toLong()).compareTo(qty) != 0) {
             _uiState.update {
                 it.copy(
                     actionError = ApiError(
@@ -813,8 +818,8 @@ class TransfersViewModel @Inject constructor(
         }
 
         val destBranchId = detail.toBranchId ?: return
-        val remaining = detail.remainingInTransitQty ?: 0
-        if (remaining <= 0) return
+        val remaining = detail.remainingInTransitQty ?: java.math.BigDecimal.ZERO
+        if (remaining <= java.math.BigDecimal.ZERO) return
 
         // Use transfer-scoped receivable eligibility rather than live IMEI InTransit status
         val receivableImeis = detail.imeis.orEmpty()
@@ -963,7 +968,7 @@ class TransfersViewModel @Inject constructor(
         val receivedQty = draft.parsedReceivedQty
         val damagedQty = draft.parsedDamagedQty
         val shortQty = draft.parsedShortQty
-        if (receivedQty < 0 || damagedQty < 0 || shortQty < 0) {
+        if (receivedQty < java.math.BigDecimal.ZERO || damagedQty < java.math.BigDecimal.ZERO || shortQty < java.math.BigDecimal.ZERO) {
             _uiState.update {
                 it.copy(actionError = ApiError(code = "invalid_quantity", message = "Receipt quantities cannot be negative."))
             }
@@ -993,18 +998,18 @@ class TransfersViewModel @Inject constructor(
             null
         }
 
-        val effReceived = if (draft.isSerialized) receivedImeis!!.size else receivedQty
-        val effDamaged = if (draft.isSerialized) damagedImeis!!.size else damagedQty
+        val effReceived = if (draft.isSerialized) java.math.BigDecimal.valueOf(receivedImeis!!.size.toLong()) else receivedQty
+        val effDamaged = if (draft.isSerialized) java.math.BigDecimal.valueOf(damagedImeis!!.size.toLong()) else damagedQty
         val effShort = if (draft.isSerialized) {
-            shortImeis!!.size
+            java.math.BigDecimal.valueOf(shortImeis!!.size.toLong())
         } else if (draft.closeRemainderAsShortage) {
-            shortQty + (draft.remainingInTransitQty - effReceived - effDamaged - shortQty).coerceAtLeast(0)
+            shortQty.add(draft.remainingInTransitQty.subtract(effReceived).subtract(effDamaged).subtract(shortQty).max(java.math.BigDecimal.ZERO))
         } else {
             shortQty
         }
 
-        val totalProcessed = effReceived + effDamaged + effShort
-        if (totalProcessed <= 0) {
+        val totalProcessed = effReceived.add(effDamaged).add(effShort)
+        if (totalProcessed <= java.math.BigDecimal.ZERO) {
             _uiState.update {
                 it.copy(actionError = ApiError(code = "invalid_quantity", message = "Enter at least one unit to receive, damage, or mark short."))
             }
@@ -1021,7 +1026,7 @@ class TransfersViewModel @Inject constructor(
             }
             return
         }
-        if ((effDamaged > 0 || effShort > 0) && draft.discrepancyReason.isBlank()) {
+        if ((effDamaged > java.math.BigDecimal.ZERO || effShort > java.math.BigDecimal.ZERO) && draft.discrepancyReason.isBlank()) {
             _uiState.update {
                 it.copy(
                     actionError = ApiError(
@@ -1033,11 +1038,11 @@ class TransfersViewModel @Inject constructor(
             return
         }
 
-        val isUnambiguousFullGood = effDamaged == 0 &&
-            effShort == 0 &&
-            effReceived == draft.remainingInTransitQty &&
-            (detail?.damagedQty ?: 0) == 0 &&
-            (detail?.shortQty ?: 0) == 0
+        val isUnambiguousFullGood = effDamaged.compareTo(java.math.BigDecimal.ZERO) == 0 &&
+            effShort.compareTo(java.math.BigDecimal.ZERO) == 0 &&
+            effReceived.compareTo(draft.remainingInTransitQty) == 0 &&
+            (detail?.damagedQty ?: java.math.BigDecimal.ZERO).compareTo(java.math.BigDecimal.ZERO) == 0 &&
+            (detail?.shortQty ?: java.math.BigDecimal.ZERO).compareTo(java.math.BigDecimal.ZERO) == 0
 
         val request = ReceiveTransferRequest(
             receivedQty = effReceived,
@@ -1134,8 +1139,8 @@ class TransfersViewModel @Inject constructor(
         }
 
         val branchId = state.activeBranch?.id ?: return
-        val remaining = detail.remainingInTransitQty ?: 0
-        if (remaining <= 0) return
+        val remaining = detail.remainingInTransitQty ?: java.math.BigDecimal.ZERO
+        if (remaining <= java.math.BigDecimal.ZERO) return
 
         _uiState.update {
             it.copy(

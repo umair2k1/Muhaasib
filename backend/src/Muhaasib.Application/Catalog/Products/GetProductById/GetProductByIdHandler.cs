@@ -48,14 +48,22 @@ public class GetProductByIdHandler : IRequestHandler<GetProductByIdQuery, Produc
                         v.IsActive,
                         v.WholesalePrice,
                         v.MinimumSellingPrice,
-                        v.SavingsSpecialPrice))
+                        v.SavingsSpecialPrice,
+                        v.UnitOfMeasure,
+                        v.AllowDecimalQty,
+                        v.SecondaryUnitOfMeasure,
+                        v.SecondaryToBaseFactor))
                     .ToList(),
                 p.WholesalePrice,
                 p.MinimumSellingPrice,
                 p.IsSerialized,
                 p.WarrantyMonths,
                 p.RequiresSerialForWarranty,
-                p.SavingsSpecialPrice))
+                p.SavingsSpecialPrice,
+                p.UnitOfMeasure,
+                p.AllowDecimalQty,
+                p.SecondaryUnitOfMeasure,
+                p.SecondaryToBaseFactor))
             .FirstOrDefaultAsync(ct);
 
         if (dto == null)

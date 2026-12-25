@@ -596,7 +596,7 @@ private fun TransferDetailDialog(
                     // Branch context hints
                     val isDraft = detail.status == TransferStatuses.DRAFT
                     val isInTransit = TransferStatuses.isInTransit(detail.status)
-                    val remaining = detail.remainingInTransitQty ?: 0
+                    val remaining = detail.remainingInTransitQty ?: java.math.BigDecimal.ZERO
                     if (isDraft && activeBranchId != detail.fromBranchId) {
                         Text(
                             text = stringResource(R.string.transfers_switch_to_dispatch, fromName),
@@ -705,7 +705,7 @@ private fun TransferDetailDialog(
                         ) {
                             Text(stringResource(R.string.transfers_dispatch))
                         }
-                    } else if (isInTransit && remaining > 0) {
+                    } else if (isInTransit && (remaining.compareTo(java.math.BigDecimal.ZERO) > 0)) {
                         Spacer(Modifier.height(4.dp))
                         if (activeBranchId == detail.toBranchId) {
                             Row(
@@ -1163,14 +1163,13 @@ private fun ReceiveTransferDialog(
                     )
                 }
 
-                val unassignedRemainder = (
-                    draft.remainingInTransitQty -
-                        draft.parsedReceivedQty.coerceAtLeast(0) -
-                        draft.parsedDamagedQty.coerceAtLeast(0) -
-                        draft.parsedShortQty.coerceAtLeast(0)
-                    ).coerceAtLeast(0)
+                val unassignedRemainder = draft.remainingInTransitQty
+                    .subtract(draft.parsedReceivedQty.max(java.math.BigDecimal.ZERO))
+                    .subtract(draft.parsedDamagedQty.max(java.math.BigDecimal.ZERO))
+                    .subtract(draft.parsedShortQty.max(java.math.BigDecimal.ZERO))
+                    .max(java.math.BigDecimal.ZERO)
 
-                if (unassignedRemainder > 0) {
+                if (unassignedRemainder > java.math.BigDecimal.ZERO) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
                             checked = draft.closeRemainderAsShortage,

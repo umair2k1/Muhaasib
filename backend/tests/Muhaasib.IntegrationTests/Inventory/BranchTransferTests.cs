@@ -221,7 +221,7 @@ public class BranchTransferTests : IAsyncLifetime
             .Options;
 
         // Measure initial tenant-wide stock
-        int initialTenantStock;
+        decimal initialTenantStock;
         await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
         {
             initialTenantStock = await db.BranchInventories.IgnoreQueryFilters()
@@ -352,7 +352,7 @@ public class BranchTransferTests : IAsyncLifetime
         jsonDouble.GetProperty("code").GetString().Should().Be("transfer_already_received");
 
         // 7. Verify TENANT-WIDE total stock is IDENTICAL before and after (Plan §10.6)
-        int finalTenantStock;
+        decimal finalTenantStock;
         await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
         {
             finalTenantStock = await db.BranchInventories.IgnoreQueryFilters()

@@ -81,6 +81,8 @@ public class GetPosProductHandler : IRequestHandler<GetPosProductQuery, PosProdu
         var wholesalePrice = defaultVariant?.WholesalePrice ?? product.WholesalePrice;
         var minimumSellingPrice = defaultVariant?.MinimumSellingPrice ?? product.MinimumSellingPrice;
 
+        var uom = product.ResolveEffectiveUom(defaultVariant);
+
         return new PosProductDetailDto(
             product.Id,
             product.Name,
@@ -92,6 +94,11 @@ public class GetPosProductHandler : IRequestHandler<GetPosProductQuery, PosProdu
             stockStatus,
             availableImeis.AsReadOnly(),
             wholesalePrice,
-            minimumSellingPrice);
+            minimumSellingPrice,
+            uom.BaseUnit,
+            uom.AllowDecimalQty,
+            uom.SecondaryUnit,
+            uom.SecondaryToBaseFactor,
+            product.IsSerialized);
     }
 }

@@ -12,7 +12,7 @@ public record VariantValuationDto(
     string? VariantName,
     string? Sku,
     string Category,
-    int TotalQty,
+    decimal TotalQty,
     decimal PooledAverageCost,
     decimal CostValuation,
     decimal RetailValuation,

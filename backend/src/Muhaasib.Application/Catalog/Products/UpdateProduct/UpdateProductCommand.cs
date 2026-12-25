@@ -23,7 +23,12 @@ public record UpdateProductCommand(
     bool? IsSerialized = null,
     int? WarrantyMonths = null,
     bool ClearWarrantyMonths = false,
-    bool? RequiresSerialForWarranty = null) : IRequest, IRequiresPermission
+    bool? RequiresSerialForWarranty = null,
+    string? UnitOfMeasure = null,
+    bool? AllowDecimalQty = null,
+    string? SecondaryUnitOfMeasure = null,
+    decimal? SecondaryToBaseFactor = null,
+    bool ClearSecondaryUnit = false) : IRequest, IRequiresPermission
 {
     public string RequiredPermission => "inventory:manage";
 }

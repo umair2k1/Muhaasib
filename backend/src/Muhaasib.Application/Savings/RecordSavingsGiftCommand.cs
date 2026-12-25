@@ -17,7 +17,7 @@ public record RecordSavingsGiftCommand(
     Guid CustomerId,
     string GiftType,
     string ItemDescription,
-    int Quantity = 1,
+    decimal Quantity = 1m,
     decimal EstimatedValue = 0m,
     Guid? SaleId = null,
     string? OccasionName = null,
@@ -26,7 +26,8 @@ public record RecordSavingsGiftCommand(
     bool DeductStock = false,
     DateOnly? GivenDate = null,
     Guid? BranchId = null,
-    string? Notes = null)
+    string? Notes = null,
+    string? Unit = null)
     : IRequest<SavingsGiftDto>, ISerializableRequest, IIdempotentRequest
 {
     public string? IdempotencyKey { get; init; }
@@ -41,7 +42,9 @@ public class RecordSavingsGiftValidator : AbstractValidator<RecordSavingsGiftCom
         RuleFor(x => x.CustomerId).NotEmpty();
         RuleFor(x => x.GiftType).NotEmpty().MaximumLength(32);
         RuleFor(x => x.ItemDescription).NotEmpty().MaximumLength(SavingsLimits.MaxItemDescriptionLength);
-        RuleFor(x => x.Quantity).GreaterThan(0);
+        RuleFor(x => x.Quantity).GreaterThan(0m)
+            .Must(QuantityRules.HasValidScale)
+            .WithMessage($"Quantity cannot have more than {QuantityRules.MaxScale} decimal places.");
         RuleFor(x => x.EstimatedValue).GreaterThanOrEqualTo(0m)
             .Must(v => decimal.Round(v, 2) == v)
             .WithMessage("EstimatedValue must be non-negative with at most 2 decimal places.");
@@ -131,25 +134,34 @@ public class RecordSavingsGiftHandler : IRequestHandler<RecordSavingsGiftCommand
         var now = _clock.UtcNow;
         var givenDate = request.GivenDate ?? _clock.BusinessDate;
 
+        var effectiveGiftQty = request.Quantity;
+        if (request.ProductId.HasValue)
+        {
+            var convertedGift = await UomResolutionHelper.ConvertToBaseAsync(
+                _db, _scope.TenantId, request.ProductId.Value, request.ProductVariantId,
+                request.Quantity, request.Unit, allowZero: false, fieldName: "Gift quantity", ct: ct);
+            effectiveGiftQty = convertedGift.BaseQty;
+        }
+
         var gift = CustomerSavingsGift.Create(
             _scope.TenantId, account.Id, request.CustomerId, branchId,
             request.GiftType, request.SaleId, request.OccasionName,
             request.ProductId, request.ProductVariantId,
-            request.ItemDescription, request.Quantity, request.EstimatedValue,
+            request.ItemDescription, effectiveGiftQty, request.EstimatedValue,
             request.DeductStock, request.Notes, givenDate,
             _scope.UserId, deviceId, operationId, now);
 
         if (request.DeductStock)
         {
             var deduction = await _stockService.DeductStockOrClampAsync(
-                branchId, request.ProductId!.Value, request.Quantity,
+                branchId, request.ProductId!.Value, effectiveGiftQty,
                 MovementType.GiftOut, "SavingsGift", gift.Id.ToString(), ct,
                 request.ProductVariantId, allowProductLevelFallback: true);
-            if (deduction.ShortageQty > 0)
+            if (deduction.ShortageQty > 0m)
             {
                 throw new DomainValidationException(
                     "insufficient_stock",
-                    $"Insufficient stock to deduct {request.Quantity} unit(s) for savings gift (available: {deduction.AvailableQtyBefore}).");
+                    $"Insufficient stock to deduct {QuantityRules.Format(effectiveGiftQty)} unit(s) for savings gift (available: {QuantityRules.Format(deduction.AvailableQtyBefore)}).");
             }
         }
 

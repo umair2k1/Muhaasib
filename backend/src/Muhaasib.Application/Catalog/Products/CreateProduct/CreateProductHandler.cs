@@ -51,7 +51,11 @@ public class CreateProductHandler : IRequestHandler<CreateProductCommand, Guid>
             request.MinimumSellingPrice,
             request.IsSerialized,
             request.WarrantyMonths,
-            request.RequiresSerialForWarranty);
+            request.RequiresSerialForWarranty,
+            request.UnitOfMeasure,
+            request.AllowDecimalQty,
+            request.SecondaryUnitOfMeasure,
+            request.SecondaryToBaseFactor);
 
         if (request.Description != null)
         {
@@ -96,6 +100,17 @@ public class CreateProductHandler : IRequestHandler<CreateProductCommand, Guid>
                     createdAt: now,
                     wholesalePrice: v.WholesalePrice,
                     minimumSellingPrice: v.MinimumSellingPrice);
+
+                if (v.UnitOfMeasure is not null || v.AllowDecimalQty.HasValue
+                    || v.SecondaryUnitOfMeasure is not null || v.SecondaryToBaseFactor.HasValue)
+                {
+                    variant.ConfigureUnitOfMeasureOverride(
+                        v.UnitOfMeasure,
+                        v.AllowDecimalQty,
+                        v.SecondaryUnitOfMeasure,
+                        v.SecondaryToBaseFactor,
+                        product);
+                }
 
                 variantsToCreate.Add(variant);
             }

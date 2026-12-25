@@ -8,7 +8,7 @@ public record CreditNotePdfLineDto(
     string ItemName,
     string? Hsn,
     decimal GstRate,
-    int Qty,
+    decimal Qty,
     decimal UnitPrice,
     decimal Taxable,
     decimal Cgst,
@@ -47,7 +47,7 @@ public record DebitNotePdfLineDto(
     string ItemName,
     string? Hsn,
     decimal GstRate,
-    int Qty,
+    decimal Qty,
     decimal ReturnRate,
     decimal Taxable,
     decimal Cgst,
@@ -84,7 +84,7 @@ public record DebitNotePdfDto(
 public record DeliveryChallanPdfLineDto(
     string ItemName,
     string? Hsn,
-    int Qty,
+    decimal Qty,
     decimal UnitValue,
     decimal LineTotal,
     string? Imei);
@@ -107,7 +107,7 @@ public record DeliveryChallanPdfDto(
     string? TransporterName,
     string? Notes,
     string Status,
-    int TotalQty,
+    decimal TotalQty,
     decimal DeclaredValue,
     IReadOnlyList<DeliveryChallanPdfLineDto> Lines);
 

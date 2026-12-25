@@ -3,7 +3,7 @@ using Muhaasib.Application.Abstractions;
 
 namespace Muhaasib.Application.Inventory.Adjustments;
 
-public record AdjustStockCommand(Guid ProductId, int QtyDelta, string Reason, Guid? ProductVariantId = null)
+public record AdjustStockCommand(Guid ProductId, decimal QtyDelta, string Reason, Guid? ProductVariantId = null, string? Unit = null)
     : IRequest<AdjustStockResult>, IHighImpactOperation, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => "inventory:adjustments";
@@ -12,4 +12,4 @@ public record AdjustStockCommand(Guid ProductId, int QtyDelta, string Reason, Gu
     public bool IdempotencyRequired => false;
 }
 
-public record AdjustStockResult(int NewStockQty);
+public record AdjustStockResult(decimal NewStockQty);

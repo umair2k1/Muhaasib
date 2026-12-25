@@ -9,7 +9,7 @@ public record CreditNoteItemDto(
     string Category,
     string? HsnSnapshot,
     decimal GstRate,
-    int Qty,
+    decimal Qty,
     decimal UnitPrice,
     decimal Taxable,
     decimal Cgst,

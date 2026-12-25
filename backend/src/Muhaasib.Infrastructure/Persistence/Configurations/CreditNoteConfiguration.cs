@@ -98,7 +98,7 @@ public class CreditNoteItemConfiguration : IEntityTypeConfiguration<CreditNoteIt
         builder.Property(i => i.Category).HasColumnName("category").HasMaxLength(100).IsRequired();
         builder.Property(i => i.HsnSnapshot).HasColumnName("hsn_snapshot").HasMaxLength(32);
         builder.Property(i => i.GstRate).HasColumnName("gst_rate").HasPrecision(5, 2).HasDefaultValue(0m).IsRequired();
-        builder.Property(i => i.Qty).HasColumnName("qty").IsRequired();
+        builder.Property(i => i.Qty).HasColumnName("qty").HasPrecision(18, 3).IsRequired();
         builder.Property(i => i.UnitPrice).HasColumnName("unit_price").HasPrecision(18, 2).IsRequired();
         builder.Property(i => i.Taxable).HasColumnName("taxable").HasPrecision(18, 2).IsRequired();
         builder.Property(i => i.Cgst).HasColumnName("cgst").HasPrecision(18, 2).IsRequired();

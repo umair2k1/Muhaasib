@@ -266,7 +266,7 @@ class NavigationAndGeneratedApiTests {
         val res = catRepo.stockIn(
             branchId = "branch-pinned",
             productId = "prod-1",
-            qty = 5,
+            qty = BigDecimal("5"),
             purchaseRate = BigDecimal("100.00"),
             supplierName = "Supplier A",
             supplierPhone = "9999900000",

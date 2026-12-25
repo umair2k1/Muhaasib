@@ -62,7 +62,7 @@ public record PurchaseReturnDetailDto(
     string ReturnNumber,
     Guid SupplierId,
     string SupplierName,
-    int TotalQty,
+    decimal TotalQty,
     decimal TotalAmount,
     string SettlementType,
     string? Reason);
@@ -74,7 +74,7 @@ public record BranchDiscountsAndReturnsDto(
     int SalesReturnCount,
     decimal SalesReturnsTotal,
     int PurchaseReturnCount,
-    int PurchaseReturnQty,
+    decimal PurchaseReturnQty,
     decimal PurchaseReturnsTotal);
 
 public record DiscountsAndReturnsReportDto(
@@ -87,7 +87,7 @@ public record DiscountsAndReturnsReportDto(
     decimal RefundsTotal,
     decimal ExchangeReturnsTotal,
     int PurchaseReturnCount,
-    int PurchaseReturnQty,
+    decimal PurchaseReturnQty,
     decimal PurchaseReturnsTotal,
     IReadOnlyList<BranchDiscountsAndReturnsDto> ByBranch,
     IReadOnlyList<SalesReturnDetailDto> SalesReturns,
@@ -262,5 +262,5 @@ public class GetDiscountsAndReturnsReportHandler
     }
 
     private sealed record SaleDiscountRow(Guid Id, Guid BranchId, decimal Discount, decimal SavingsBenefitDiscountAmount);
-    private sealed record PurchaseReturnRow(DateOnly ReturnDate, Guid BranchId, string ReturnNumber, Guid SupplierId, string SupplierName, int TotalQty, decimal TotalAmount, string SettlementType, string? Reason);
+    private sealed record PurchaseReturnRow(DateOnly ReturnDate, Guid BranchId, string ReturnNumber, Guid SupplierId, string SupplierName, decimal TotalQty, decimal TotalAmount, string SettlementType, string? Reason);
 }

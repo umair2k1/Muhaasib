@@ -28,7 +28,7 @@ public class DebitNote
     public string SettlementType { get; private set; } = default!;
     public string? Reason { get; private set; }
     public string? Notes { get; private set; }
-    public int TotalQty { get; private set; }
+    public decimal TotalQty { get; private set; }
     public decimal TotalTaxable { get; private set; }
     public decimal TotalCgst { get; private set; }
     public decimal TotalSgst { get; private set; }
@@ -61,7 +61,7 @@ public class DebitNote
         string settlementType,
         string? reason,
         string? notes,
-        int totalQty,
+        decimal totalQty,
         decimal totalTaxable,
         decimal totalCgst,
         decimal totalSgst,
@@ -131,7 +131,7 @@ public class DebitNote
         string settlementType,
         string? reason,
         string? notes,
-        int totalQty,
+        decimal totalQty,
         decimal totalTaxable,
         decimal totalCgst,
         decimal totalSgst,
@@ -189,7 +189,7 @@ public class DebitNoteItem
     public string ItemName { get; private set; } = default!;
     public string? HsnSnapshot { get; private set; }
     public decimal GstRate { get; private set; }
-    public int Qty { get; private set; }
+    public decimal Qty { get; private set; }
     public decimal ReturnRate { get; private set; }
     public decimal Taxable { get; private set; }
     public decimal Cgst { get; private set; }
@@ -208,7 +208,7 @@ public class DebitNoteItem
         string itemName,
         string? hsnSnapshot,
         decimal gstRate,
-        int qty,
+        decimal qty,
         decimal returnRate,
         decimal taxable,
         decimal cgst,
@@ -254,7 +254,7 @@ public class DebitNoteItem
         string itemName,
         string? hsnSnapshot,
         decimal gstRate,
-        int qty,
+        decimal qty,
         decimal returnRate,
         decimal taxable,
         decimal cgst,

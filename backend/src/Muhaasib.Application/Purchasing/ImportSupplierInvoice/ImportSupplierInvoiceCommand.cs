@@ -3,7 +3,7 @@ using Muhaasib.Application.Abstractions;
 
 namespace Muhaasib.Application.Purchasing.ImportSupplierInvoice;
 
-public record SupplierInvoiceImportLine(string ProductNameRaw, string? HsnCode, int Qty,
+public record SupplierInvoiceImportLine(string ProductNameRaw, string? HsnCode, decimal Qty,
     decimal Rate, string? Imei);
 
 public record ImportSupplierInvoiceCommand(Guid SupplierId, string SupplierInvoiceNo,

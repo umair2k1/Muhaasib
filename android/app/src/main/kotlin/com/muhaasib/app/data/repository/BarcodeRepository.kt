@@ -152,7 +152,7 @@ class BarcodeRepository @Inject constructor(
                 minimumSellingPrice = null,
                 gstRate = bc.gstRate ?: inv?.gstRate ?: prod?.gstRate ?: BigDecimal.ZERO,
                 hsnCode = bc.hsnCode ?: inv?.hsnCode ?: prod?.hsnCode,
-                stockQty = inv?.stockQty ?: 0,
+                stockQty = inv?.stockQty ?: BigDecimal.ZERO,
                 stockStatus = inv?.stockStatus ?: "OutOfStock",
                 matchedBarcode = bc.barcode,
                 barcodeType = bc.barcodeType,

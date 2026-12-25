@@ -35,7 +35,7 @@ public record PosBarcodeLookupDto(
     decimal? MinimumSellingPrice,
     decimal GstRate,
     string? HsnCode,
-    int StockQty,
+    decimal StockQty,
     string StockStatus,
     string MatchedBarcode,
     string BarcodeType,

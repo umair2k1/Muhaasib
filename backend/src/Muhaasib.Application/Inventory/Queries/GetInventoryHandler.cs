@@ -19,6 +19,8 @@ public class GetInventoryHandler : IRequestHandler<GetInventoryQuery, PagedResul
     {
         var query = from bi in _db.Set<BranchInventory>().AsNoTracking()
                     join p in _db.Set<Product>().AsNoTracking() on bi.ProductId equals p.Id
+                    join pv in _db.Set<ProductVariant>().AsNoTracking() on bi.ProductVariantId equals pv.Id into pvGroup
+                    from pv in pvGroup.DefaultIfEmpty()
                     select new
                     {
                         bi.ProductId,
@@ -34,7 +36,16 @@ public class GetInventoryHandler : IRequestHandler<GetInventoryQuery, PagedResul
                         ProductSellPrice = p.SellPrice,
                         p.GstRate,
                         p.HsnCode,
-                        bi.LowStockThreshold
+                        bi.LowStockThreshold,
+                        ProductUnit = p.UnitOfMeasure,
+                        ProductAllowDecimal = p.AllowDecimalQty,
+                        ProductIsSerialized = p.IsSerialized,
+                        ProductSecondaryUnit = p.SecondaryUnitOfMeasure,
+                        ProductSecondaryFactor = p.SecondaryToBaseFactor,
+                        VariantUnit = pv != null ? pv.UnitOfMeasure : null,
+                        VariantAllowDecimal = pv != null ? pv.AllowDecimalQty : null,
+                        VariantSecondaryUnit = pv != null ? pv.SecondaryUnitOfMeasure : null,
+                        VariantSecondaryFactor = pv != null ? pv.SecondaryToBaseFactor : null
                     };
 
         if (request.BranchIds != null && request.BranchIds.Length > 0)
@@ -99,6 +110,12 @@ public class GetInventoryHandler : IRequestHandler<GetInventoryQuery, PagedResul
                 status = "InStock";
             }
 
+            var uom = UomResolutionHelper.ResolveEffectiveUomFromValues(
+                x.ProductUnit, x.ProductAllowDecimal, x.ProductIsSerialized,
+                x.ProductSecondaryUnit, x.ProductSecondaryFactor,
+                x.VariantUnit, x.VariantAllowDecimal,
+                x.VariantSecondaryUnit, x.VariantSecondaryFactor);
+
             return new InventoryLineDto(
                 x.ProductId,
                 x.BranchId,
@@ -113,7 +130,11 @@ public class GetInventoryHandler : IRequestHandler<GetInventoryQuery, PagedResul
                 x.InTransitQty,
                 x.DamagedQty,
                 x.ProductVariantId,
-                x.LowStockThreshold);
+                x.LowStockThreshold,
+                uom.BaseUnit,
+                uom.AllowDecimalQty,
+                uom.SecondaryUnit,
+                uom.SecondaryToBaseFactor);
         }).ToList();
 
         return new PagedResult<InventoryLineDto>(items, totalCount, page, pageSize);

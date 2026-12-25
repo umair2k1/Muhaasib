@@ -34,17 +34,20 @@ public class BranchInventoryConfiguration : IEntityTypeConfiguration<BranchInven
 
         builder.Property(bi => bi.StockQty)
             .HasColumnName("stock_qty")
-            .HasDefaultValue(0)
+            .HasPrecision(18, 3)
+            .HasDefaultValue(0m)
             .IsRequired();
 
         builder.Property(bi => bi.InTransitQty)
             .HasColumnName("in_transit_qty")
-            .HasDefaultValue(0)
+            .HasPrecision(18, 3)
+            .HasDefaultValue(0m)
             .IsRequired();
 
         builder.Property(bi => bi.DamagedQty)
             .HasColumnName("damaged_qty")
-            .HasDefaultValue(0)
+            .HasPrecision(18, 3)
+            .HasDefaultValue(0m)
             .IsRequired();
 
         builder.Property(bi => bi.CostPrice)
@@ -59,7 +62,8 @@ public class BranchInventoryConfiguration : IEntityTypeConfiguration<BranchInven
 
         builder.Property(bi => bi.LowStockThreshold)
             .HasColumnName("low_stock_threshold")
-            .HasDefaultValue(3)
+            .HasPrecision(18, 3)
+            .HasDefaultValue(3m)
             .ValueGeneratedNever()
             .IsRequired();
 

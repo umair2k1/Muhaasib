@@ -1,3 +1,4 @@
+using Muhaasib.Domain.Common;
 using Muhaasib.Domain.Exceptions;
 
 namespace Muhaasib.Domain.Catalog;
@@ -17,6 +18,10 @@ public class ProductVariant
     public Dictionary<string, string> AttributeValues { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
     public bool IsDefault { get; private set; }
     public bool IsActive { get; private set; } = true;
+    public string? UnitOfMeasure { get; private set; }
+    public bool? AllowDecimalQty { get; private set; }
+    public string? SecondaryUnitOfMeasure { get; private set; }
+    public decimal? SecondaryToBaseFactor { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public uint RowVersion { get; private set; }
 
@@ -33,7 +38,11 @@ public class ProductVariant
         bool isDefault = false,
         DateTimeOffset? createdAt = null,
         decimal? wholesalePrice = null,
-        decimal? minimumSellingPrice = null)
+        decimal? minimumSellingPrice = null,
+        string? unitOfMeasure = null,
+        bool? allowDecimalQty = null,
+        string? secondaryUnitOfMeasure = null,
+        decimal? secondaryToBaseFactor = null)
     {
         var validSku = ValidateSku(sku);
         var validName = ValidateName(name);
@@ -45,6 +54,15 @@ public class ProductVariant
             throw new DomainValidationException("invalid_minimum_selling_price", "Minimum selling price cannot be negative.");
         if (purchasePrice < 0)
             throw new DomainValidationException("invalid_purchase_price", "Purchase price cannot be negative.");
+
+        var normalizedUnit = Common.UnitOfMeasure.NormalizeOptional(unitOfMeasure);
+        string? normalizedSecondary = null;
+        decimal? normalizedFactor = null;
+        if (normalizedUnit is not null || secondaryUnitOfMeasure is not null || secondaryToBaseFactor is not null)
+        {
+            (normalizedSecondary, normalizedFactor) = ValidateVariantSecondaryUnit(
+                normalizedUnit, secondaryUnitOfMeasure, secondaryToBaseFactor);
+        }
 
         return new ProductVariant
         {
@@ -60,6 +78,10 @@ public class ProductVariant
             AttributeValues = CloneAttributes(attributeValues),
             IsDefault = isDefault,
             IsActive = true,
+            UnitOfMeasure = normalizedUnit,
+            AllowDecimalQty = allowDecimalQty,
+            SecondaryUnitOfMeasure = normalizedSecondary,
+            SecondaryToBaseFactor = normalizedFactor,
             CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow()
         };
     }
@@ -106,6 +128,67 @@ public class ProductVariant
     public void SetDefault(bool isDefault) => IsDefault = isDefault;
     public void Activate() => IsActive = true;
     public void Deactivate() => IsActive = false;
+
+    public void ConfigureUnitOfMeasureOverride(
+        string? unitOfMeasure,
+        bool? allowDecimalQty,
+        string? secondaryUnitOfMeasure,
+        decimal? secondaryToBaseFactor,
+        Product parentProduct)
+    {
+        var normalizedUnit = Common.UnitOfMeasure.NormalizeOptional(unitOfMeasure);
+        if (parentProduct.IsSerialized && allowDecimalQty == true)
+        {
+            throw new DomainValidationException(
+                "serialized_product_decimal_not_allowed",
+                "Variants of serialized products cannot allow decimal quantities.");
+        }
+
+        var effectiveBaseForValidation = normalizedUnit ?? parentProduct.UnitOfMeasure;
+        var (normalizedSecondary, normalizedFactor) = QuantityRules.ValidateSecondaryUnit(
+            effectiveBaseForValidation,
+            secondaryUnitOfMeasure,
+            secondaryToBaseFactor);
+
+        UnitOfMeasure = normalizedUnit;
+        AllowDecimalQty = allowDecimalQty;
+        SecondaryUnitOfMeasure = normalizedSecondary;
+        SecondaryToBaseFactor = normalizedFactor;
+    }
+
+    private static (string? SecondaryUnit, decimal? SecondaryToBaseFactor) ValidateVariantSecondaryUnit(
+        string? normalizedBaseUnit,
+        string? secondaryUnit,
+        decimal? secondaryToBaseFactor)
+    {
+        var normalizedSecondary = Common.UnitOfMeasure.NormalizeOptional(secondaryUnit);
+        if (normalizedSecondary is null && secondaryToBaseFactor is null)
+        {
+            return (null, null);
+        }
+
+        if (normalizedBaseUnit is not null)
+        {
+            return QuantityRules.ValidateSecondaryUnit(normalizedBaseUnit, normalizedSecondary, secondaryToBaseFactor);
+        }
+
+        if (normalizedSecondary is null || secondaryToBaseFactor is null)
+        {
+            throw new DomainValidationException(
+                "invalid_unit_conversion_factor",
+                "Both secondary unit of measure and conversion factor must be specified together.");
+        }
+
+        QuantityRules.EnsureValidPrecision(secondaryToBaseFactor.Value, "Unit conversion factor", "invalid_unit_conversion_factor");
+        if (secondaryToBaseFactor.Value <= 0m)
+        {
+            throw new DomainValidationException(
+                "invalid_unit_conversion_factor",
+                "Unit conversion factor must be greater than zero.");
+        }
+
+        return (normalizedSecondary, secondaryToBaseFactor.Value);
+    }
 
     private static string ValidateSku(string sku)
     {
@@ -163,7 +246,11 @@ public class ProductVariant
         DateTimeOffset createdAt,
         decimal? wholesalePrice = null,
         decimal? minimumSellingPrice = null,
-        decimal? savingsSpecialPrice = null)
+        decimal? savingsSpecialPrice = null,
+        string? unitOfMeasure = null,
+        bool? allowDecimalQty = null,
+        string? secondaryUnitOfMeasure = null,
+        decimal? secondaryToBaseFactor = null)
     {
         if (sellPrice < 0)
             throw new DomainValidationException("invalid_sell_price", "Sell price cannot be negative.");
@@ -190,6 +277,10 @@ public class ProductVariant
             AttributeValues = CloneAttributes(attributeValues),
             IsDefault = isDefault,
             IsActive = isActive,
+            UnitOfMeasure = unitOfMeasure,
+            AllowDecimalQty = allowDecimalQty,
+            SecondaryUnitOfMeasure = secondaryUnitOfMeasure,
+            SecondaryToBaseFactor = secondaryToBaseFactor,
             CreatedAt = createdAt
         };
     }

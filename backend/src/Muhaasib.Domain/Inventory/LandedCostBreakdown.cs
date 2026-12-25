@@ -20,10 +20,9 @@ public readonly record struct LandedCostBreakdown(
 {
     public static LandedCostBreakdown Zero => new(0m, 0m, 0m, 0m);
 
-    public LandedCostAllocation Allocate(int qty, decimal purchaseRate)
+    public LandedCostAllocation Allocate(decimal qty, decimal purchaseRate)
     {
-        if (qty <= 0)
-            throw new DomainValidationException("invalid_quantity", "Purchase quantity must be positive.");
+        QuantityRules.EnsurePositive(qty, "Purchase quantity");
         if (purchaseRate < 0m)
             throw new DomainValidationException("invalid_purchase_rate", "Purchase rate cannot be negative.");
         if (Freight < 0m)

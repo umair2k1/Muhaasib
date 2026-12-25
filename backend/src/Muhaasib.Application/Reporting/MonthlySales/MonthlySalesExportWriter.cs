@@ -116,7 +116,7 @@ public static class MonthlySalesExportWriter
                     new[] { Txt("Profit"), Num(report.Sales.Profit) },
                     new[] { Txt("GST Collected"), Num(report.Sales.GstCollected) },
                     new[] { Txt("Invoice Count"), Int(report.Sales.InvoiceCount) },
-                    new[] { Txt("Items Sold"), Int(report.Sales.ItemsSold) },
+                    new[] { Txt("Items Sold"), Num(report.Sales.ItemsSold) },
                     new[] { Txt("Cash Payments"), Num(report.Payments.Cash) },
                     new[] { Txt("UPI Payments"), Num(report.Payments.Upi) },
                     new[] { Txt("Debit Card Payments"), Num(report.Payments.DebitCard) },
@@ -137,7 +137,7 @@ public static class MonthlySalesExportWriter
                     Num(b.Sales.Profit),
                     Num(b.Sales.GstCollected),
                     Int(b.Sales.InvoiceCount),
-                    Int(b.Sales.ItemsSold),
+                    Num(b.Sales.ItemsSold),
                     Num(b.CollectedAmount),
                     Num(b.OutstandingAmount),
                     Num(b.SavingsDepositsCollected)
@@ -148,7 +148,7 @@ public static class MonthlySalesExportWriter
                 report.ByCategory.Select(c => (IReadOnlyList<OpeningBalanceXlsxCodec.CellSpec>)new[]
                 {
                     Txt(c.Category),
-                    Int(c.ItemsSold),
+                    Num(c.ItemsSold),
                     Num(c.Revenue)
                 }).ToList()),
             new(
@@ -158,7 +158,7 @@ public static class MonthlySalesExportWriter
                 {
                     Txt(p.ItemName),
                     Txt(p.Category),
-                    Int(p.QtySold),
+                    Num(p.QtySold),
                     Num(p.Revenue),
                     Num(p.Cost),
                     Num(p.Profit),
@@ -175,7 +175,7 @@ public static class MonthlySalesExportWriter
                     Num(d.Sales.Profit),
                     Num(d.Sales.GstCollected),
                     Int(d.Sales.InvoiceCount),
-                    Int(d.Sales.ItemsSold),
+                    Num(d.Sales.ItemsSold),
                     Num(d.CollectedAmount),
                     Num(d.OutstandingAmount),
                     Num(d.SavingsDepositsCollected)

@@ -9,9 +9,9 @@ public record StockCountLineDto(
     Guid? ProductVariantId,
     string ProductName,
     string? VariantName,
-    int SystemQty,
-    int CountedQty,
-    int VarianceQty,
+    decimal SystemQty,
+    decimal CountedQty,
+    decimal VarianceQty,
     decimal UnitCost,
     decimal VarianceValue,
     string? Notes);
@@ -21,9 +21,9 @@ public record StockCountVarianceSummaryDto(
     int MatchedLines,
     int SurplusLines,
     int ShortageLines,
-    long TotalSurplusQty,
-    long TotalShortageQty,
-    long NetVarianceQty,
+    decimal TotalSurplusQty,
+    decimal TotalShortageQty,
+    decimal NetVarianceQty,
     decimal TotalVarianceValue);
 
 public record StockCountSessionDto(
@@ -53,7 +53,7 @@ public record StockCountSummaryDto(
     DateTimeOffset? CancelledAt,
     int TotalLines,
     int VarianceLines,
-    long NetVarianceQty,
+    decimal NetVarianceQty,
     decimal TotalVarianceValue);
 
 internal static class StockCountProjection
@@ -63,8 +63,8 @@ internal static class StockCountProjection
         var matched = 0;
         var surplusLines = 0;
         var shortageLines = 0;
-        long totalSurplusQty = 0;
-        long totalShortageQty = 0;
+        decimal totalSurplusQty = 0m;
+        decimal totalShortageQty = 0m;
         var totalVarianceValue = 0m;
 
         foreach (var line in lines)

@@ -1,3 +1,4 @@
+using Muhaasib.Domain.Common;
 using Muhaasib.Domain.Exceptions;
 
 namespace Muhaasib.Domain.Inventory;
@@ -11,7 +12,7 @@ public class InventoryMovement
     public Guid? ProductVariantId { get; private set; }
     public Guid? ImeiId { get; private set; }
     public string MovementType { get; private set; } = default!;
-    public int QtyDelta { get; private set; }
+    public decimal QtyDelta { get; private set; }
     public decimal UnitCost { get; private set; }
     public string RefType { get; private set; } = default!;
     public string RefId { get; private set; } = default!;
@@ -23,12 +24,13 @@ public class InventoryMovement
     private InventoryMovement() { }
 
     public static InventoryMovement Create(Guid tenantId, Guid branchId, Guid productId, Guid? imeiId,
-        string movementType, int qtyDelta, decimal unitCost, string refType, string refId, Guid? createdBy,
+        string movementType, decimal qtyDelta, decimal unitCost, string refType, string refId, Guid? createdBy,
         DateTimeOffset? createdAt = null, string? deviceId = null, string? operationId = null, Guid? productVariantId = null)
     {
         if (!Muhaasib.Domain.Inventory.MovementType.All.Contains(movementType))
             throw new DomainValidationException("invalid_movement_type", $"Unknown movement type '{movementType}'.");
-        if (qtyDelta == 0)
+        QuantityRules.EnsureValidPrecision(qtyDelta, "Quantity delta");
+        if (qtyDelta == 0m)
             throw new DomainValidationException("invalid_qty_delta", "Quantity delta cannot be zero.");
         if (string.IsNullOrWhiteSpace(refType)) throw new ArgumentException("RefType is required.", nameof(refType));
         if (string.IsNullOrWhiteSpace(refId)) throw new ArgumentException("RefId is required.", nameof(refId));
@@ -40,7 +42,7 @@ public class InventoryMovement
             ProductVariantId = productVariantId,
             ImeiId = imeiId,
             MovementType = movementType,
-            QtyDelta = qtyDelta,
+            QtyDelta = QuantityRules.NormalizeScale(qtyDelta),
             UnitCost = unitCost,
             RefType = refType,
             RefId = refId,
@@ -53,7 +55,7 @@ public class InventoryMovement
 
     public static InventoryMovement Rehydrate(
         long id, Guid tenantId, Guid branchId, Guid productId, Guid? imeiId,
-        string movementType, int qtyDelta, decimal unitCost, string refType, string refId,
+        string movementType, decimal qtyDelta, decimal unitCost, string refType, string refId,
         DateTimeOffset createdAt, Guid? createdBy, string? deviceId = null, string? operationId = null)
     {
         return new InventoryMovement

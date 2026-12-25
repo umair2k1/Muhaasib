@@ -5,7 +5,7 @@ namespace Muhaasib.Application.Inventory.Thresholds;
 
 public record UpdateLowStockThresholdCommand(
     Guid ProductId,
-    int LowStockThreshold,
+    decimal LowStockThreshold,
     Guid? ProductVariantId = null)
     : IRequest<UpdateLowStockThresholdResult>, IHighImpactOperation, ISerializableRequest, IIdempotentRequest
 {
@@ -19,4 +19,4 @@ public record UpdateLowStockThresholdResult(
     Guid BranchId,
     Guid ProductId,
     Guid? ProductVariantId,
-    int LowStockThreshold);
+    decimal LowStockThreshold);

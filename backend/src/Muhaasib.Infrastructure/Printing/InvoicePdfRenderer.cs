@@ -147,7 +147,7 @@ public class InvoicePdfRenderer
                             c.ConstantColumn(22);     // S.No
                             c.ConstantColumn(48);     // HSN
                             c.RelativeColumn(3.5f);   // Description
-                            c.ConstantColumn(28);     // Qty
+                            c.ConstantColumn(46);     // Qty
                             c.ConstantColumn(55);     // Rate
                             if (isBillOfSupply)
                             {
@@ -226,7 +226,10 @@ public class InvoicePdfRenderer
                                 }
                             });
 
-                            table.Cell().Element(RowStyle).AlignCenter().Text(line.Qty.ToString()).FontSize(8).Bold();
+                            var qtyLabel = line.EnteredQty.HasValue && !string.IsNullOrWhiteSpace(line.EnteredUnit)
+                                ? Muhaasib.Domain.Common.QuantityRules.Format(line.EnteredQty.Value, line.EnteredUnit)
+                                : Muhaasib.Domain.Common.QuantityRules.Format(line.Qty, line.UnitOfMeasure == "pcs" ? null : line.UnitOfMeasure);
+                            table.Cell().Element(RowStyle).AlignCenter().Text(qtyLabel).FontSize(7.5f).Bold();
                             table.Cell().Element(RowStyle).AlignRight().Text(line.PricePerUnit.ToString("F2")).FontSize(8);
                             if (isBillOfSupply)
                             {
