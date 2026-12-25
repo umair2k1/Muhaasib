@@ -87,6 +87,10 @@ import com.muhaasib.app.ui.wasooli.WasooliViewModel
 import com.muhaasib.app.ui.savings.SavingsEvent
 import com.muhaasib.app.ui.savings.SavingsScreen
 import com.muhaasib.app.ui.savings.SavingsViewModel
+import com.muhaasib.app.ui.employeeadvances.EmployeeAdvancesEvent
+import com.muhaasib.app.ui.employeeadvances.EmployeeAdvancesScreen
+import com.muhaasib.app.ui.employeeadvances.EmployeeAdvancesUiState
+import com.muhaasib.app.ui.employeeadvances.EmployeeAdvancesViewModel
 import com.muhaasib.app.ui.customers.CustomersScreen
 import com.muhaasib.app.ui.customers.CustomersViewModel
 import com.muhaasib.app.ui.inventory.InventoryScreen
@@ -166,6 +170,7 @@ internal data class RootScreenBindings(
     val warrantiesViewModel: (@Composable (ViewModelStoreOwner) -> WarrantiesViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val wasooliViewModel: (@Composable (ViewModelStoreOwner) -> WasooliViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val savingsViewModel: (@Composable (ViewModelStoreOwner) -> SavingsViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
+    val employeeAdvancesViewModel: (@Composable (ViewModelStoreOwner) -> EmployeeAdvancesViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val approvalsViewModel: (@Composable (ViewModelStoreOwner) -> ApprovalsViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val syncQueueViewModel: (@Composable (ViewModelStoreOwner) -> SyncQueueViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
 )
@@ -345,6 +350,7 @@ internal fun MuhaasibRoot(
         currentRoute == AppRoutes.WARRANTIES ||
         currentRoute == AppRoutes.WASOOLI ||
         currentRoute == AppRoutes.SAVINGS ||
+        currentRoute == AppRoutes.EMPLOYEE_ADVANCES ||
         currentRoute == AppRoutes.APPROVALS
     val activeScreenContext = when (currentRoute) {
         AppRoutes.POS -> "POS"
@@ -362,6 +368,7 @@ internal fun MuhaasibRoot(
         AppRoutes.WARRANTIES -> "Warranties & Serials"
         AppRoutes.WASOOLI -> "Wasooli Collections"
         AppRoutes.SAVINGS -> "Customer Savings"
+        AppRoutes.EMPLOYEE_ADVANCES -> "Employee Advances"
         AppRoutes.SETTINGS -> "Settings & Devices"
         AppRoutes.SYNC_QUEUE -> "Sync Queue"
         else -> currentRoute
@@ -423,6 +430,7 @@ internal fun MuhaasibRoot(
                             AppRoutes.WARRANTIES -> stringResource(R.string.warranties_screen_title)
                             AppRoutes.WASOOLI -> stringResource(R.string.wasooli_screen_title)
                             AppRoutes.SAVINGS -> stringResource(R.string.savings_screen_title)
+                            AppRoutes.EMPLOYEE_ADVANCES -> stringResource(R.string.advances_screen_title)
                             AppRoutes.SETTINGS -> stringResource(R.string.module_account_title)
                             AppRoutes.SYNC_QUEUE -> stringResource(R.string.sync_queue_title)
                             else -> if (active != null) {
@@ -693,7 +701,7 @@ internal fun MuhaasibRoot(
                         session = session,
                         moduleBadges = badges,
                         onOpenRoute = { route ->
-                            if (route == AppRoutes.APPROVALS && !session.isOwner) return@MoreModulesScreen
+                            if ((route == AppRoutes.APPROVALS || route == AppRoutes.EMPLOYEE_ADVANCES) && !session.isOwner) return@MoreModulesScreen
                             navController.navigate(route) {
                                 launchSingleTop = true
                             }
@@ -1247,6 +1255,124 @@ internal fun MuhaasibRoot(
                             onDismissPolicyError = vm::dismissPolicyError,
                             onDismissProductsError = vm::dismissProductsError,
                             onDismissActionError = vm::dismissActionError,
+                        )
+                    }
+                }
+                composable(AppRoutes.EMPLOYEE_ADVANCES) {
+                    val vm = if (session.isOwner) bindings.employeeAdvancesViewModel?.invoke(sessionStoreOwner) else null
+                    val latestContext by rememberUpdatedState(LocalContext.current)
+                    if (vm != null) {
+                        val advancesState by vm.uiState.collectAsStateWithLifecycle()
+                        LaunchedEffect(vm, realtimeRefreshSignals) {
+                            if (realtimeRefreshSignals != null) {
+                                realtimeRefreshSignals.collect { scopes ->
+                                    if ("all" in scopes || "advances" in scopes) {
+                                        vm.refreshAll()
+                                    }
+                                }
+                            }
+                        }
+                        LaunchedEffect(vm) {
+                            vm.events.collect { event ->
+                                val msgRes = when (event) {
+                                    EmployeeAdvancesEvent.ADVANCE_CREATED -> R.string.advances_toast_created
+                                    EmployeeAdvancesEvent.ADVANCE_DISBURSED -> R.string.advances_toast_disbursed
+                                    EmployeeAdvancesEvent.REPAYMENT_RECORDED -> R.string.advances_toast_repayment_recorded
+                                    EmployeeAdvancesEvent.SALARY_DEDUCTION_RECORDED -> R.string.advances_toast_salary_deduction_recorded
+                                    EmployeeAdvancesEvent.ENTRY_REVERSED -> R.string.advances_toast_entry_reversed
+                                    EmployeeAdvancesEvent.ADVANCE_CANCELLED -> R.string.advances_toast_cancelled
+                                }
+                                snackbarHostState.showSnackbar(latestContext.getString(msgRes))
+                            }
+                        }
+                        EmployeeAdvancesScreen(
+                            state = advancesState,
+                            onSelectTab = vm::selectTab,
+                            onRefreshAll = vm::refreshAll,
+                            onSetBranchScoped = vm::setBranchScoped,
+                            onSetEmployeeFilter = vm::setEmployeeFilter,
+                            onFilterByEmployeeAndShowAdvances = vm::filterByEmployeeAndShowAdvances,
+                            onSetTypeFilter = vm::setTypeFilter,
+                            onSetStatusFilter = vm::setStatusFilter,
+                            onLoadMore = vm::loadMore,
+                            onRetryWorkers = vm::loadWorkers,
+                            onOpenAdvanceDetail = vm::openAdvanceDetail,
+                            onCloseAdvanceDetail = vm::closeAdvanceDetail,
+                            onReloadDetail = vm::loadAdvanceDetail,
+                            onOpenCreateDialog = vm::openCreateDialog,
+                            onUpdateCreateDraft = vm::updateCreateDraft,
+                            onDismissCreateDialog = vm::dismissCreateDialog,
+                            onDiscardCreateRetry = vm::discardCreateRetry,
+                            onSubmitCreateAdvance = vm::submitCreateAdvance,
+                            onOpenDisburseDialog = vm::openDisburseDialog,
+                            onUpdateDisburseDraft = vm::updateDisburseDraft,
+                            onDismissDisburseDialog = vm::dismissDisburseDialog,
+                            onDiscardDisburseRetry = vm::discardDisburseRetry,
+                            onSubmitDisburseAdvance = vm::submitDisburseAdvance,
+                            onOpenRepaymentDialog = vm::openRepaymentDialog,
+                            onUpdateRepaymentDraft = vm::updateRepaymentDraft,
+                            onDismissRepaymentDialog = vm::dismissRepaymentDialog,
+                            onDiscardRepaymentRetry = vm::discardRepaymentRetry,
+                            onSubmitRepayment = vm::submitRepayment,
+                            onOpenReverseEntryDialog = vm::openReverseEntryDialog,
+                            onUpdateReverseDraft = vm::updateReverseDraft,
+                            onDismissReverseDialog = vm::dismissReverseDialog,
+                            onDiscardReverseRetry = vm::discardReverseRetry,
+                            onSubmitReverseEntry = vm::submitReverseEntry,
+                            onOpenCancelDialog = vm::openCancelDialog,
+                            onUpdateCancelDraft = vm::updateCancelDraft,
+                            onDismissCancelDialog = vm::dismissCancelDialog,
+                            onDiscardCancelRetry = vm::discardCancelRetry,
+                            onSubmitCancelAdvance = vm::submitCancelAdvance,
+                            onDismissListError = vm::dismissListError,
+                            onDismissWorkersError = vm::dismissWorkersError,
+                            onDismissDetailError = vm::dismissDetailError,
+                            onDismissActionError = vm::dismissActionError,
+                        )
+                    } else {
+                        EmployeeAdvancesScreen(
+                            state = EmployeeAdvancesUiState(isOwner = false),
+                            onSelectTab = {},
+                            onRefreshAll = {},
+                            onSetBranchScoped = {},
+                            onSetEmployeeFilter = {},
+                            onFilterByEmployeeAndShowAdvances = {},
+                            onSetTypeFilter = {},
+                            onSetStatusFilter = {},
+                            onLoadMore = {},
+                            onRetryWorkers = {},
+                            onOpenAdvanceDetail = {},
+                            onCloseAdvanceDetail = {},
+                            onReloadDetail = {},
+                            onOpenCreateDialog = {},
+                            onUpdateCreateDraft = {},
+                            onDismissCreateDialog = {},
+                            onDiscardCreateRetry = {},
+                            onSubmitCreateAdvance = {},
+                            onOpenDisburseDialog = {},
+                            onUpdateDisburseDraft = {},
+                            onDismissDisburseDialog = {},
+                            onDiscardDisburseRetry = {},
+                            onSubmitDisburseAdvance = {},
+                            onOpenRepaymentDialog = {},
+                            onUpdateRepaymentDraft = {},
+                            onDismissRepaymentDialog = {},
+                            onDiscardRepaymentRetry = {},
+                            onSubmitRepayment = {},
+                            onOpenReverseEntryDialog = { _, _ -> },
+                            onUpdateReverseDraft = {},
+                            onDismissReverseDialog = {},
+                            onDiscardReverseRetry = {},
+                            onSubmitReverseEntry = {},
+                            onOpenCancelDialog = {},
+                            onUpdateCancelDraft = {},
+                            onDismissCancelDialog = {},
+                            onDiscardCancelRetry = {},
+                            onSubmitCancelAdvance = {},
+                            onDismissListError = {},
+                            onDismissWorkersError = {},
+                            onDismissDetailError = {},
+                            onDismissActionError = {},
                         )
                     }
                 }
