@@ -1,5 +1,6 @@
 using FluentValidation;
 using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Common;
 using Muhaasib.Domain.Sales;
 
 namespace Muhaasib.Application.Sales.Checkout;
@@ -11,7 +12,13 @@ public class CheckoutValidator : AbstractValidator<CheckoutCommand>
         RuleFor(x => x.Lines).NotEmpty().WithMessage("Cart cannot be empty.");
         RuleForEach(x => x.Lines).ChildRules(line =>
         {
-            line.RuleFor(l => l.Qty).GreaterThan(0);
+            line.RuleFor(l => l.Qty)
+                .GreaterThan(0m)
+                .Must(QuantityRules.HasValidScale)
+                .WithMessage($"Quantity cannot have more than {QuantityRules.MaxScale} decimal places.");
+            line.RuleFor(l => l.Unit)
+                .Must(u => string.IsNullOrWhiteSpace(u) || UnitOfMeasure.IsValid(u))
+                .WithMessage($"Unit must be one of: {string.Join(", ", UnitOfMeasure.All)}.");
             line.RuleFor(l => l.OverridePricePerUnit).GreaterThanOrEqualTo(0)
                 .When(l => l.OverridePricePerUnit.HasValue);
             line.RuleFor(l => l.PriceTier)

@@ -306,8 +306,8 @@ public class ReconciliationJobTests : IAsyncLifetime
         sweep1.Should().NotBeNull();
         using (var doc1 = JsonDocument.Parse(sweep1!.ChangesJson!))
         {
-            doc1.RootElement.GetProperty("expected").GetInt32().Should().Be(10);
-            doc1.RootElement.GetProperty("actual").GetInt32().Should().Be(15);
+            doc1.RootElement.GetProperty("expected").GetDecimal().Should().Be(10m);
+            doc1.RootElement.GetProperty("actual").GetDecimal().Should().Be(15m);
         }
 
         // Sweep 2

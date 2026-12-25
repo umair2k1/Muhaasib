@@ -51,7 +51,7 @@
     <string name="pos_cached_catalogue_badge">مقامی کیش کیٹلاگ — فروخت آن لائن مرکزی سرور پر درج ہوتی ہے</string>
     <string name="pos_non_shop_warning">مقام %1$s (%2$s) میں نقد بلنگ کی سہولت نہیں ہے۔ براہ کرم دکان منتخب کریں۔</string>
     <string name="pos_offline_checkout_blocked">اس مرحلے میں آن لائن چیک آؤٹ کے لیے انٹرنیٹ ضروری ہے۔</string>
-    <string name="pos_cart_title">موجودہ بل (%1$d اشیاء)</string>
+    <string name="pos_cart_title">موجودہ بل (%1$s اشیاء)</string>
     <string name="pos_cart_empty">بل میں شامل کرنے کے لیے اوپر آئٹم پر ٹیپ کریں۔</string>
     <string name="pos_customer_walkin">عام گاہک</string>
     <string name="pos_select_customer">گاہک منتخب کریں</string>
@@ -69,7 +69,7 @@
     <string name="pos_receipt_total">کل رقم: %1$s</string>
     <string name="pos_receipt_paid">وصول شدہ: %1$s</string>
     <string name="pos_receipt_balance">بقایا رقم: %1$s</string>
-    <string name="pos_stock_badge">اسٹاک: %1$d</string>
+    <string name="pos_stock_badge">اسٹاک: %1$s</string>
 
     <!-- Customers -->
     <string name="customers_search_hint">گاہک کا نام یا فون تلاش کریں…</string>
@@ -108,7 +108,7 @@
     <string name="inventory_search_hint">آئٹم یا HSN تلاش کریں…</string>
     <string name="inventory_all_categories">تمام</string>
     <string name="inventory_provisional_warning">کیش شدہ اسٹاک (تازہ مرکزی اسٹاک کے لیے آن لائن ریفریش کریں)۔</string>
-    <string name="inventory_qty_price">تعداد: %1$d • قیمت: %2$s • GST: %3$s%%</string>
+    <string name="inventory_qty_price">تعداد: %1$s • قیمت: %2$s • GST: %3$s%%</string>
     <string name="inventory_add_product">آئٹم شامل کریں</string>
     <string name="inventory_edit_product">آئٹم ترمیم کریں</string>
     <string name="inventory_stock_in">اسٹاک ان</string>
@@ -294,7 +294,7 @@
     <string name="pos_save_with_owner_review">مالک کے جائزے کے ساتھ محفوظ کریں</string>
 
     <!-- Inventory & Settings Extracted Labels -->
-    <string name="inventory_provisional_delta">زیر التوا آف لائن تبدیلی: %1$s • متوقع اسٹاک: %2$d (ابھی سرور سے تصدیق نہیں)</string>
+    <string name="inventory_provisional_delta">زیر التوا آف لائن تبدیلی: %1$s • متوقع اسٹاک: %2$s (ابھی سرور سے تصدیق نہیں)</string>
     <string name="inventory_hsn_prefix">HSN %1$s</string>
     <string name="inventory_tax_exempt">ٹیکس سے مستثنیٰ</string>
     <string name="settings_gstin_value">GSTIN: %1$s</string>
@@ -675,8 +675,8 @@
     <string name="transfers_no_active_branch">ٹرانسفر بنانے یا کارروائی کے لیے فعال دکان یا گودام منتخب کریں۔</string>
     <string name="transfers_cost_note">پولڈ یونٹ لاگت برقرار رہتی ہے — کوئی نفع و نقصان اثر نہیں۔</string>
     <string name="transfers_route_label">%1$s ← %2$s</string>
-    <string name="transfers_qty_summary">تعداد: %1$d • ٹرانزٹ میں: %2$d</string>
-    <string name="transfers_qty_breakdown">روانہ: %1$d • موصول: %2$d • خراب: %3$d • کم: %4$d • باقی: %5$d</string>
+    <string name="transfers_qty_summary">تعداد: %1$s • ٹرانزٹ میں: %2$s</string>
+    <string name="transfers_qty_breakdown">روانہ: %1$s • موصول: %2$s • خراب: %3$s • کم: %4$s • باقی: %5$s</string>
     <string name="transfers_unit_cost_label">یونٹ لاگت: %1$s</string>
     <string name="transfers_dest_branch_label">منزل کا مقام</string>
     <string name="transfers_no_dest_branches">کوئی دوسرا اسٹاک رکھنے والا مقام دستیاب نہیں۔</string>
@@ -693,10 +693,10 @@
     <string name="transfers_received_qty_label">موصول تعداد (صحیح)</string>
     <string name="transfers_damaged_qty_label">خراب تعداد</string>
     <string name="transfers_short_qty_label">کم تعداد</string>
-    <string name="transfers_close_remainder_shortage">باقی %1$d یونٹ کو کمی کے طور پر بند کریں</string>
+    <string name="transfers_close_remainder_shortage">باقی %1$s یونٹ کو کمی کے طور پر بند کریں</string>
     <string name="transfers_discrepancy_reason_label">فرق کی وجہ</string>
     <string name="transfers_notes_label">نوٹس (اختیاری)</string>
-    <string name="transfers_remaining_label">ٹرانزٹ میں باقی: %1$d</string>
+    <string name="transfers_remaining_label">ٹرانزٹ میں باقی: %1$s</string>
     <string name="transfers_processed_total_label">کارروائی: %1$d / %2$d</string>
     <string name="transfers_imei_outcome_unassigned">چھوڑیں</string>
     <string name="transfers_imei_outcome_received">صحیح</string>
@@ -705,7 +705,7 @@
     <string name="transfers_switch_to_dispatch">اس ٹرانسفر کو روانہ کرنے کے لیے %1$s پر جائیں۔</string>
     <string name="transfers_switch_to_receive">اس ٹرانسفر کو وصول کرنے کے لیے %1$s پر جائیں۔</string>
     <string name="transfers_switch_to_close">فرق بند کرنے کے لیے %1$s یا %2$s پر جائیں۔</string>
-    <string name="transfers_close_discrepancy_warning">باقی %1$d ٹرانزٹ یونٹس کو کمی کے طور پر بند کرتا ہے اور صرف کاسٹ پول تعداد ایڈجسٹ کرتا ہے (کوئی نفع و نقصان اثر نہیں)۔</string>
+    <string name="transfers_close_discrepancy_warning">باقی %1$s ٹرانزٹ یونٹس کو کمی کے طور پر بند کرتا ہے اور صرف کاسٹ پول تعداد ایڈجسٹ کرتا ہے (کوئی نفع و نقصان اثر نہیں)۔</string>
     <string name="transfers_barcode_not_found">بارکوڈ %1$s کے لیے کوئی پروڈکٹ نہیں ملا۔</string>
     <string name="transfers_imei_not_on_transfer">اسکین کردہ IMEI %1$s اس ٹرانسفر میں ٹرانزٹ میں نہیں ہے۔</string>
     <string name="transfers_imei_added">IMEI %1$s شامل ہو گیا۔</string>
@@ -714,8 +714,8 @@
     <string name="transfers_toast_dispatched">ٹرانسفر روانہ کر دیا گیا۔</string>
     <string name="transfers_toast_received">ٹرانسفر وصولی درج ہو گئی۔</string>
     <string name="transfers_toast_discrepancy_closed">ٹرانسفر فرق کے ساتھ بند ہو گیا۔</string>
-    <string name="transfers_receipt_line">+%1$d صحیح • %2$d خراب • %3$d کم</string>
-    <string name="transfers_product_stock_suffix">%1$s (اسٹاک: %2$d)</string>
+    <string name="transfers_receipt_line">+%1$s صحیح • %2$s خراب • %3$s کم</string>
+    <string name="transfers_product_stock_suffix">%1$s (اسٹاک: %2$s)</string>
     <string name="transfers_pending_retry_hint">غیر مکمل درخواست محفوظ ہے۔ اسی کلید سے دوبارہ کوشش کرنے یا حذف کرنے کے لیے دوبارہ کھولیں۔</string>
 
     <!-- Warranties & Serials (#88) -->
@@ -1176,7 +1176,7 @@
     <string name="reports_consolidated_label">مجموعی</string>
     <string name="reports_top_selling_items">سب سے زیادہ فروخت ہونے والی اشیاء</string>
     <string name="reports_low_stock_alerts">کم اسٹاک انتباہ</string>
-    <string name="reports_stock_vs_threshold">%1$d / %2$d</string>
+    <string name="reports_stock_vs_threshold">%1$s / %2$s</string>
     <string name="reports_sales_summary">فروخت کا خلاصہ</string>
     <string name="reports_revenue">آمدنی</string>
     <string name="reports_cost">لاگت خرید</string>
@@ -1302,7 +1302,7 @@
     <string name="reports_export_scope_current_format">دکان: %1$s</string>
     <string name="reports_export_scope_all_shops">تمام قابلِ رسائی دکانیں</string>
     <string name="reports_entries_count_format">%1$d اندراجات</string>
-    <string name="reports_product_subtitle_format">%1$s • مقدار %2$d</string>
+    <string name="reports_product_subtitle_format">%1$s • مقدار %2$s</string>
     <string name="reports_customer_row_detail_format">%1$s • غیر ادا شدہ %2$s • غیر مختص %3$s</string>
     <string name="reports_supplier_row_detail_format">خریداری %1$s • ادائیگی %2$s • ایڈوانس %3$s</string>
     <string name="reports_employee_advance_row_detail_format">جاری کردہ %1$s • نقد %2$s • کٹوتی %3$s</string>
@@ -1462,7 +1462,7 @@
     <string name="ob_line_valid">درست</string>
     <string name="ob_line_invalid">غلط</string>
     <string name="ob_line_duplicate">ڈپلیکیٹ</string>
-    <string name="ob_line_qty_cost_format">مقدار %1$d × %2$s</string>
+    <string name="ob_line_qty_cost_format">مقدار %1$s × %2$s</string>
     <string name="ob_line_posted_ref_format">پوسٹڈ: %1$s / %2$s</string>
     <string name="ob_confirm_commit_title">ابتدائی بیلنس بیچ کمٹ کریں؟</string>
     <string name="ob_confirm_commit_body">%1$s (%2$s، %3$d قطاریں، کل %4$s) کمٹ کرنے سے OPENING-EQUITY کے مقابل مستقل اندراجات بنیں گے۔ اسے واپس نہیں کیا جا سکتا۔</string>

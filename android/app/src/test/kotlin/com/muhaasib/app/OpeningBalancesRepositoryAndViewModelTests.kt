@@ -269,7 +269,7 @@ class OpeningBalancesRepositoryAndViewModelTests {
         assertEquals(2, parsed.lines.size)
         assertEquals("Samsung \"25W\" Charger, Fast", parsed.lines[0].productNameRaw)
         assertEquals("8504", parsed.lines[0].hsnCode)
-        assertEquals(5, parsed.lines[0].qty)
+        assertEquals(BigDecimal("5"), parsed.lines[0].qty)
         assertEquals(BigDecimal("1200.50"), parsed.lines[0].rate)
         assertEquals("356938035643809", parsed.lines[0].imei)
         assertNull(parsed.lines[1].hsnCode)
@@ -386,7 +386,7 @@ class OpeningBalancesRepositoryAndViewModelTests {
             supplierInvoiceNo = "INV-42",
             invoiceDate = "2026-12-25",
             sourceRef = "src-42",
-            lines = listOf(SupplierInvoiceImportLine(productNameRaw = "Charger", hsnCode = "8504", qty = 2, rate = BigDecimal("500.00"))),
+            lines = listOf(SupplierInvoiceImportLine(productNameRaw = "Charger", hsnCode = "8504", qty = BigDecimal("2"), rate = BigDecimal("500.00"))),
             idempotencyKey = idem6.toString(),
         )
         assertTrue(importRes is AppResult.Success)

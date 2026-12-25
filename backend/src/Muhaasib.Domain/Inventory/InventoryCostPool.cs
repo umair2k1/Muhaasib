@@ -6,9 +6,9 @@ namespace Muhaasib.Domain.Inventory;
 public readonly record struct PooledWacRecalculation(
     decimal PreviousAvgCost,
     decimal NewAvgCost,
-    int PreviousTotalQty,
-    int AddedQty,
-    int NewTotalQty,
+    decimal PreviousTotalQty,
+    decimal AddedQty,
+    decimal NewTotalQty,
     decimal ExistingValue,
     decimal AddedTotalCost,
     decimal NewTotalValue,
@@ -20,7 +20,7 @@ public class InventoryCostPool
     public Guid TenantId { get; private set; }
     public Guid ProductId { get; private set; }
     public Guid? ProductVariantId { get; private set; }
-    public int TotalQty { get; private set; }
+    public decimal TotalQty { get; private set; }
     public decimal AverageUnitCost { get; private set; }
     public decimal LastRecognizedUnitCost { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
@@ -33,13 +33,12 @@ public class InventoryCostPool
         Guid productId,
         Guid? productVariantId,
         decimal initialAverageUnitCost,
-        int initialTotalQty = 0,
+        decimal initialTotalQty = 0m,
         DateTimeOffset? updatedAt = null)
     {
         if (initialAverageUnitCost < 0m)
             throw new DomainValidationException("invalid_cost", "Average unit cost cannot be negative.");
-        if (initialTotalQty < 0)
-            throw new DomainValidationException("invalid_quantity", "Total quantity cannot be negative.");
+        QuantityRules.EnsureNonNegative(initialTotalQty, "Total quantity");
 
         var rounded = Money.Round2(initialAverageUnitCost);
         return new InventoryCostPool
@@ -48,7 +47,7 @@ public class InventoryCostPool
             TenantId = tenantId,
             ProductId = productId,
             ProductVariantId = productVariantId,
-            TotalQty = initialTotalQty,
+            TotalQty = QuantityRules.NormalizeScale(initialTotalQty),
             AverageUnitCost = rounded,
             LastRecognizedUnitCost = rounded,
             UpdatedAt = updatedAt ?? TimeProvider.System.GetUtcNow()
@@ -56,7 +55,7 @@ public class InventoryCostPool
     }
 
     public PooledWacRecalculation ApplyPurchase(
-        int addedQty,
+        decimal addedQty,
         decimal addedTotalCost,
         DateTimeOffset? updatedAt = null)
     {
@@ -73,9 +72,10 @@ public class InventoryCostPool
         return result;
     }
 
-    public void AdjustQty(int qtyDelta, DateTimeOffset? updatedAt = null)
+    public void AdjustQty(decimal qtyDelta, DateTimeOffset? updatedAt = null)
     {
-        TotalQty = Math.Max(0, TotalQty + qtyDelta);
+        QuantityRules.EnsureValidPrecision(qtyDelta, "Quantity delta");
+        TotalQty = QuantityRules.NormalizeScale(Math.Max(0m, TotalQty + qtyDelta));
         UpdatedAt = updatedAt ?? TimeProvider.System.GetUtcNow();
     }
 
@@ -94,7 +94,7 @@ public class InventoryCostPool
         Guid tenantId,
         Guid productId,
         Guid? productVariantId,
-        int totalQty,
+        decimal totalQty,
         decimal averageUnitCost,
         decimal lastRecognizedUnitCost,
         DateTimeOffset updatedAt)
@@ -105,7 +105,7 @@ public class InventoryCostPool
             throw new DomainValidationException("invalid_tenant_id", "Tenant ID is required.");
         if (productId == Guid.Empty)
             throw new DomainValidationException("invalid_product_id", "Product ID is required.");
-        if (totalQty < 0)
+        if (totalQty < 0m)
             throw new DomainValidationException("invalid_quantity", "Total quantity cannot be negative.");
         if (averageUnitCost < 0m || lastRecognizedUnitCost < 0m)
             throw new DomainValidationException("invalid_cost", "Cost pool unit costs cannot be negative.");
@@ -128,15 +128,14 @@ public class InventoryCostPool
     /// Reuses <see cref="ValuationCalculator.RecalculatePooledWac"/> so multi-location opening stock blends accurately.
     /// </summary>
     public PooledWacRecalculation ApplyOpeningBalance(
-        int openingQty,
+        decimal openingQty,
         decimal openingUnitCost,
         DateTimeOffset? updatedAt = null)
     {
-        if (openingQty <= 0)
-            throw new DomainValidationException("invalid_quantity", "Opening stock quantity must be positive.");
+        QuantityRules.EnsurePositive(openingQty, "Opening stock quantity");
         if (openingUnitCost < 0m)
             throw new DomainValidationException("invalid_cost", "Opening unit cost cannot be negative.");
-        if ((long)TotalQty + openingQty > int.MaxValue)
+        if (TotalQty + openingQty > QuantityRules.MaxQuantity)
             throw new DomainValidationException("invalid_quantity", "Combined inventory quantity exceeds maximum supported limit.");
 
         decimal addedTotalCost;

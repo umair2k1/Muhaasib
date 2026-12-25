@@ -46,6 +46,7 @@ public class PurchaseConfiguration : IEntityTypeConfiguration<Purchase>
 
         builder.Property(x => x.Qty)
             .HasColumnName("qty")
+            .HasPrecision(18, 3)
             .IsRequired();
 
         builder.Property(x => x.PurchaseRate)

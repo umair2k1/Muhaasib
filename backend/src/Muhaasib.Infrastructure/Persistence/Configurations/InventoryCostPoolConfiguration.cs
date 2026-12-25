@@ -29,6 +29,7 @@ public class InventoryCostPoolConfiguration : IEntityTypeConfiguration<Inventory
 
         builder.Property(x => x.TotalQty)
             .HasColumnName("total_qty")
+            .HasPrecision(18, 3)
             .HasDefaultValue(0)
             .IsRequired();
 

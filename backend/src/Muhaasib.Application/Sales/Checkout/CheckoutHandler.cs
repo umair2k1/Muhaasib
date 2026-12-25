@@ -475,7 +475,10 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
                 discountAmount: line.DiscountAmount,
                 discountPercent: line.DiscountPercent,
                 isSavingsSpecialPriceApplied: line.IsSavingsSpecialPriceApplied,
-                savingsSpecialPriceSnapshot: line.SavingsSpecialPriceSnapshot);
+                savingsSpecialPriceSnapshot: line.SavingsSpecialPriceSnapshot,
+                unitOfMeasureSnapshot: line.UnitOfMeasure,
+                enteredQty: line.EnteredQty,
+                enteredUnit: line.EnteredUnit);
 
             sale.AddItem(item);
             await _db.Set<SaleItem>().AddAsync(item, ct);
@@ -526,7 +529,8 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
                 var serialUnits = line.SerialUnits ?? Array.Empty<ResolvedSerialUnit>();
                 if (line.IsSerialized || line.WarrantyMonths is > 0)
                 {
-                    for (var unitIdx = 0; unitIdx < line.Qty; unitIdx++)
+                    var warrantyUnitCount = QuantityRules.IsInteger(line.Qty) ? (int)line.Qty : 1;
+                    for (var unitIdx = 0; unitIdx < warrantyUnitCount; unitIdx++)
                     {
                         var serialUnit = unitIdx < serialUnits.Count ? serialUnits[unitIdx] : null;
                         var registration = WarrantyRegistration.Create(

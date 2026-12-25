@@ -1476,10 +1476,10 @@ class OpeningBalancesViewModel @Inject constructor(
                     error = ApiError(code = "line_invalid", message = "Line $lineNo: product name is required."),
                 )
             }
-            val qty = draft.qty.trim().toIntOrNull()
-            if (qty == null || qty <= 0) {
+            val qty = com.muhaasib.app.core.uom.QuantityUtils.parseDecimal(draft.qty)
+            if (qty == null) {
                 return SupplierInvoiceValidationResult(
-                    error = ApiError(code = "line_invalid", message = "Line $lineNo: quantity must be a positive whole number."),
+                    error = ApiError(code = "line_invalid", message = "Line $lineNo: quantity must be a positive number (up to 3 decimals)."),
                 )
             }
             val rate = SupplierInvoiceCsvParser.parseNonNegativeRate(draft.rate)

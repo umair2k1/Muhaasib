@@ -114,7 +114,10 @@ public class SalesController : ControllerBase
             Cgst: item.Cgst,
             Sgst: item.Sgst,
             Imei: item.Imei,
-            IsGift: item.IsGift
+            IsGift: item.IsGift,
+            UnitOfMeasure: item.UnitOfMeasure,
+            EnteredQty: item.EnteredQty,
+            EnteredUnit: item.EnteredUnit
         )).ToList();
 
         return new InvoicePdfDto(

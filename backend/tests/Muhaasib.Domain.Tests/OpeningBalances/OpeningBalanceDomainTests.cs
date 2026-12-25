@@ -215,8 +215,8 @@ public class OpeningBalanceDomainTests
     [Fact]
     public void InventoryCostPool_ApplyOpeningBalance_RejectsQuantityOverflow()
     {
-        var pool = InventoryCostPool.Create(Guid.NewGuid(), Guid.NewGuid(), null, 0m, 1, FixedNow);
-        var act = () => pool.ApplyOpeningBalance(int.MaxValue, 10m, FixedNow);
+        var pool = InventoryCostPool.Create(Guid.NewGuid(), Guid.NewGuid(), null, 0m, 1m, FixedNow);
+        var act = () => pool.ApplyOpeningBalance(Muhaasib.Domain.Common.QuantityRules.MaxQuantity, 10m, FixedNow);
         act.Should().Throw<DomainValidationException>().Which.Code.Should().Be("invalid_quantity");
     }
 

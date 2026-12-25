@@ -548,10 +548,10 @@ class ViewModelsEndToEndTests {
         try {
             vm.submitOnlineCheckout()
             val pendingDraft = vm.uiState.awaitState { it.isSubmittingCheckout }
-            assertEquals(1, pendingDraft.cart.single().qty)
+            assertEquals(BigDecimal("1"), pendingDraft.cart.single().qty)
             // Attempted draft mutation while submitting must be blocked
             vm.addCachedItemToCart(item)
-            assertEquals(1, vm.uiState.value.cart.single().qty)
+            assertEquals(BigDecimal("1"), vm.uiState.value.cart.single().qty)
         } finally {
             releaseCheckout.complete(Unit)
         }

@@ -2,7 +2,7 @@ namespace Muhaasib.Infrastructure.Printing;
 
 public record SupplierReturnLineDto(
     string ItemName,
-    int Qty,
+    decimal Qty,
     decimal ReturnRate,
     decimal LineTotal,
     string[]? ImeiNumbers

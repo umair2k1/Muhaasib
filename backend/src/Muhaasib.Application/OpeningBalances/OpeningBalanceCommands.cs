@@ -369,7 +369,7 @@ public class StageOpeningBalanceImportHandler
         public HashSet<Guid> WorkersWithOpeningBalance { get; init; } = new();
         public HashSet<Guid> AccountsWithOpeningBalance { get; init; } = new();
         public HashSet<(Guid BranchId, Guid ProductId, Guid? VariantId)> InventoryWithOpeningBalance { get; init; } = new();
-        public Dictionary<(Guid ProductId, Guid? VariantId), int> CostPoolQtyByKey { get; init; } = new();
+        public Dictionary<(Guid ProductId, Guid? VariantId), decimal> CostPoolQtyByKey { get; init; } = new();
     }
 
     private async Task<ValidationContext> LoadValidationContextAsync(Guid tenantId, string category, CancellationToken ct)
@@ -447,7 +447,7 @@ public class StageOpeningBalanceImportHandler
                 .Select(p => new { p.ProductId, p.ProductVariantId, p.TotalQty })
                 .ToListAsync(ct))
                 .ToDictionary(x => (x.ProductId, x.ProductVariantId), x => x.TotalQty)
-            : new Dictionary<(Guid, Guid?), int>();
+            : new Dictionary<(Guid, Guid?), decimal>();
 
         return new ValidationContext
         {
@@ -473,7 +473,7 @@ public class StageOpeningBalanceImportHandler
         string? ExternalRef,
         string? EntityKey,
         decimal Amount,
-        int? Qty,
+        decimal? Qty,
         decimal? UnitCost,
         List<OpeningBalanceLineIssueDto> Issues,
         bool IsDuplicate)
@@ -498,7 +498,7 @@ public class StageOpeningBalanceImportHandler
             issues.Add(new("notes", "invalid_opening_balance_notes", $"Notes exceed {OpeningBalanceLimits.MaxNotesLength} characters.", false));
 
         decimal amount = 0m;
-        int? qty = null;
+        decimal? qty = null;
         decimal? unitCost = null;
         var isDuplicate = false;
 
@@ -640,7 +640,7 @@ public class StageOpeningBalanceImportHandler
                 else if (!branch.HoldsInventory)
                     issues.Add(new("branch_code", "non_inventory_location_not_allowed", $"Location '{branch.Name}' does not hold inventory.", false));
 
-                if (!OpeningBalanceHelper.TryParsePositiveInt(qtyRaw, out var parsedQty, out var qtyErr))
+                if (!OpeningBalanceHelper.TryParsePositiveQty(qtyRaw, out var parsedQty, out var qtyErr))
                     issues.Add(new("qty", "invalid_quantity", qtyErr!, false));
                 else
                     qty = parsedQty;

@@ -595,8 +595,8 @@ class ReportsRepositoryAndViewModelTests {
                 todayRevenue = BigDecimal("4200.00"),
                 todayInvoiceCount = 7,
                 monthlyProfit = BigDecimal("1800.00"),
-                lowStockItems = listOf(DashboardLowStockItemDto("p1", "USB Cable", 1, 5)),
-                topSellingItems = listOf(DashboardTopSellingItemDto("Charger", 14)),
+                lowStockItems = listOf(DashboardLowStockItemDto("p1", "USB Cable", BigDecimal("1"), BigDecimal("5"))),
+                topSellingItems = listOf(DashboardTopSellingItemDto("Charger", BigDecimal("14"))),
                 sevenDayRevenue = listOf(DashboardDailyRevenuePointDto("2026-12-25", BigDecimal("4200.00"))),
                 pendingStockDiscrepancyCount = 1,
             ),
@@ -896,7 +896,7 @@ class ReportsRepositoryAndViewModelTests {
                     DailyItemizedSaleLineDto(
                         invoiceNumber = "INV-$idx",
                         itemName = "Item $idx",
-                        qty = 1,
+                        qty = BigDecimal("1"),
                         sellingValue = BigDecimal("10.00"),
                     )
                 },
@@ -1029,7 +1029,7 @@ class ReportsRepositoryAndViewModelTests {
                     DailyItemizedSaleLineDto(
                         invoiceNumber = "INV-$idx",
                         itemName = "LineItem #$idx",
-                        qty = 1,
+                        qty = BigDecimal("1"),
                         sellingValue = BigDecimal("10.00"),
                     )
                 },

@@ -95,8 +95,8 @@ public class StockInValidator : AbstractValidator<StockInCommand>
 
         When(x => x.Imeis != null && x.Imeis.Count > 0, () =>
         {
-            RuleFor(x => x.Imeis!.Count)
-                .Equal(x => x.Qty)
+            RuleFor(x => x)
+                .Must(x => x.Imeis!.Count == x.Qty)
                 .WithMessage("The number of IMEIs must exactly match the purchase quantity.");
 
             RuleForEach(x => x.Imeis)

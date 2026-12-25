@@ -6,10 +6,12 @@ namespace Muhaasib.Application.Suppliers.CreateReturn;
 public record ReturnLineInput(
     Guid? ProductId,
     string ItemName,
-    int Qty,
+    decimal Qty,
     decimal PurchasePrice,
     decimal ReturnRate,
-    string[]? ImeiNumbers = null);
+    string[]? ImeiNumbers = null,
+    string? Unit = null,
+    Guid? ProductVariantId = null);
 
 public record CreateSupplierReturnCommand(
     Guid SupplierId,

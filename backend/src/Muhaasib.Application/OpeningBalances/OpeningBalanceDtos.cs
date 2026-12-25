@@ -53,7 +53,7 @@ public record OpeningBalanceStagedLineDto(
     string? ExternalRef,
     string? EntityKey,
     decimal Amount,
-    int? Quantity,
+    decimal? Quantity,
     decimal? UnitCost,
     bool IsValid,
     bool IsDuplicate,

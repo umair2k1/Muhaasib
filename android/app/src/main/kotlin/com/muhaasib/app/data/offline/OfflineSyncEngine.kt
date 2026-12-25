@@ -398,11 +398,12 @@ class OfflineSyncEngine @Inject constructor(
             lines = payload.lines.map {
                 CheckoutCartLine(
                     productId = it.productId,
-                    qty = it.qty,
+                    qty = it.enteredQty ?: it.qty,
                     imei = it.imei,
                     isGift = it.isGift,
                     overridePricePerUnit = it.overridePricePerUnit,
                     productVariantId = it.productVariantId,
+                    unit = it.enteredUnit ?: it.unit,
                 )
             },
             customerId = resolvedCustomerId,

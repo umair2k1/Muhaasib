@@ -48,6 +48,7 @@ public class SupplierReturnConfiguration : IEntityTypeConfiguration<SupplierRetu
 
         builder.Property(r => r.TotalQty)
             .HasColumnName("total_qty")
+            .HasPrecision(18, 3)
             .IsRequired();
 
         builder.Property(r => r.TotalAmount)

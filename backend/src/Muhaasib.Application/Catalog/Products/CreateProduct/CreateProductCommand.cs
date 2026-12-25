@@ -19,7 +19,11 @@ public record CreateProductCommand(
     decimal? MinimumSellingPrice = null,
     bool IsSerialized = false,
     int? WarrantyMonths = null,
-    bool RequiresSerialForWarranty = true) : IRequest<Guid>, IRequiresPermission
+    bool RequiresSerialForWarranty = true,
+    string? UnitOfMeasure = null,
+    bool AllowDecimalQty = false,
+    string? SecondaryUnitOfMeasure = null,
+    decimal? SecondaryToBaseFactor = null) : IRequest<Guid>, IRequiresPermission
 {
     public string RequiredPermission => "inventory:manage";
 }

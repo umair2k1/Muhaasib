@@ -75,7 +75,7 @@ public class SaleExchangeItemConfiguration : IEntityTypeConfiguration<SaleExchan
         builder.Property(i => i.SaleExchangeId).HasColumnName("sale_exchange_id").IsRequired();
         builder.Property(i => i.OriginalSaleItemId).HasColumnName("original_sale_item_id").IsRequired();
         builder.Property(i => i.ProductId).HasColumnName("product_id");
-        builder.Property(i => i.Qty).HasColumnName("qty").IsRequired();
+        builder.Property(i => i.Qty).HasColumnName("qty").HasPrecision(18, 3).IsRequired();
         builder.Property(i => i.ReturnAmount).HasColumnName("return_amount").HasPrecision(18, 2).IsRequired();
         builder.Property(i => i.IsDamaged).HasColumnName("is_damaged").HasDefaultValue(false).IsRequired();
 

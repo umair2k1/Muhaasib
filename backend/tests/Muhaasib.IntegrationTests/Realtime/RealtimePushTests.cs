@@ -517,8 +517,8 @@ public class RealtimePushIntegrationTests : IAsyncLifetime
         var invRes = await _client.SendAsync(invReq, cts.Token);
         invRes.StatusCode.Should().Be(HttpStatusCode.OK);
         var invJson = JsonDocument.Parse(await invRes.Content.ReadAsStringAsync(cts.Token));
-        var qty = invJson.RootElement.GetProperty("items")[0].GetProperty("stockQty").GetInt32();
-        qty.Should().Be(18);
+        var qty = invJson.RootElement.GetProperty("items")[0].GetProperty("stockQty").GetDecimal();
+        qty.Should().Be(18m);
 
         var custReq = new HttpRequestMessage(HttpMethod.Get, $"/api/customers/{_customerId}");
         custReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokenB);

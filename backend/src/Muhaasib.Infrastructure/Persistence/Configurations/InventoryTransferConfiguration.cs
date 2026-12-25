@@ -38,21 +38,25 @@ public class InventoryTransferConfiguration : IEntityTypeConfiguration<Inventory
 
         builder.Property(x => x.Qty)
             .HasColumnName("qty")
+            .HasPrecision(18, 3)
             .IsRequired();
 
         builder.Property(x => x.ReceivedQty)
             .HasColumnName("received_qty")
-            .HasDefaultValue(0)
+            .HasPrecision(18, 3)
+            .HasDefaultValue(0m)
             .IsRequired();
 
         builder.Property(x => x.DamagedQty)
             .HasColumnName("damaged_qty")
-            .HasDefaultValue(0)
+            .HasPrecision(18, 3)
+            .HasDefaultValue(0m)
             .IsRequired();
 
         builder.Property(x => x.ShortQty)
             .HasColumnName("short_qty")
-            .HasDefaultValue(0)
+            .HasPrecision(18, 3)
+            .HasDefaultValue(0m)
             .IsRequired();
 
         builder.Ignore(x => x.RemainingInTransitQty);

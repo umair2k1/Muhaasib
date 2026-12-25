@@ -429,7 +429,7 @@ class MainActivitySessionIsolationTests {
                     name = "Phone",
                     sellPrice = BigDecimal("500.00"),
                     gstRate = BigDecimal.ZERO,
-                    stockQty = 5,
+                    stockQty = BigDecimal("5"),
                 ),
             )
             firstStoreOwnerVm!!.onDiscountChanged("25")
@@ -706,7 +706,7 @@ class MainActivitySessionIsolationTests {
                 productId = "p-$idx",
                 productName = "Phone Model $idx",
                 category = "Phones",
-                stockQty = 5,
+                stockQty = BigDecimal("5"),
                 costPrice = BigDecimal("400.00"),
                 effectiveSellPrice = BigDecimal("500.00"),
                 gstRate = BigDecimal.ZERO,
@@ -721,8 +721,8 @@ class MainActivitySessionIsolationTests {
                 name = "Cart Line $idx",
                 unitPrice = BigDecimal("500.00"),
                 gstRate = BigDecimal.ZERO,
-                qty = 1,
-                cachedStockQty = 5,
+                qty = BigDecimal("1"),
+                cachedStockQty = BigDecimal("5"),
             )
         }
         composeRule.setContent {

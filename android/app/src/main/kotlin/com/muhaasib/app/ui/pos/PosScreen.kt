@@ -71,6 +71,7 @@ fun PosScreen(
     onAddCachedItem: (com.muhaasib.app.data.local.InventoryCacheEntity) -> Unit,
     onAddLiveItem: (com.muhaasib.app.api.generated.models.PosSearchResultDto) -> Unit,
     onUpdateQty: (String, Int) -> Unit,
+    onSetLineQtyAndUnit: (String, String, String) -> String? = { _, _, _ -> null },
     onSelectCustomer: (CustomerCacheEntity?) -> Unit,
     onCreateQuickCustomer: (String, String?) -> Unit,
     onDiscountChanged: (String) -> Unit,
@@ -91,6 +92,7 @@ fun PosScreen(
     var showCustomerPicker by remember { mutableStateOf(false) }
     var showNewCustomerDialog by remember { mutableStateOf(false) }
     var showScannerDialog by remember { mutableStateOf(false) }
+    var editingQtyLine by remember { mutableStateOf<PosCartLine?>(null) }
 
     HardwareScannerBroadcastEffect(
         enabled = !state.isSubmittingCheckout,
@@ -288,7 +290,12 @@ fun PosScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = stringResource(R.string.pos_cart_title, state.cart.sumOf { it.qty }),
+                        text = stringResource(
+                            R.string.pos_cart_title,
+                            com.muhaasib.app.core.uom.QuantityUtils.format(
+                                state.cart.fold(java.math.BigDecimal.ZERO) { acc, line -> acc.add(line.qty) },
+                            ),
+                        ),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                     )
@@ -329,8 +336,14 @@ fun PosScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(line.displayName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                    val unitPriceLabel = "${Formatters.currency(line.unitPrice)}/${line.uom.baseUnit}"
+                                    val qtySummary = if (line.selectedUnit != line.uom.baseUnit) {
+                                        "${line.formattedEnteredQty} (${line.formattedBaseQty})"
+                                    } else {
+                                        line.formattedEnteredQty
+                                    }
                                     Text(
-                                        text = "${Formatters.currency(line.unitPrice)} × ${line.qty} = ${Formatters.currency(line.lineTotal)}",
+                                        text = "$unitPriceLabel × $qtySummary = ${Formatters.currency(line.lineTotal)}",
                                         style = MaterialTheme.typography.bodySmall,
                                     )
                                 }
@@ -341,7 +354,15 @@ fun PosScreen(
                                     ) {
                                         Icon(Icons.Default.Remove, contentDescription = null)
                                     }
-                                    Text("${line.qty}", fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        text = line.formattedEnteredQty,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier
+                                            .clickable(enabled = !state.isSubmittingCheckout) {
+                                                editingQtyLine = line
+                                            }
+                                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                                    )
                                     IconButton(
                                         onClick = { onUpdateQty(line.lineKey, 1) },
                                         enabled = !state.isSubmittingCheckout,
@@ -471,6 +492,20 @@ fun PosScreen(
             }
         }
     }
+    }
+
+    editingQtyLine?.let { target ->
+        PosQuantityUnitDialog(
+            line = target,
+            onDismiss = { editingQtyLine = null },
+            onConfirm = { rawQty, selectedUnit ->
+                val error = onSetLineQtyAndUnit(target.lineKey, rawQty, selectedUnit)
+                if (error == null) {
+                    editingQtyLine = null
+                }
+                error
+            },
+        )
     }
 
     if (showScannerDialog) {
@@ -722,6 +757,114 @@ fun NewCustomerDialog(
             Button(
                 onClick = { onSave(name, phone, gstin) },
                 enabled = name.isNotBlank(),
+            ) {
+                Text(stringResource(R.string.action_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun PosQuantityUnitDialog(
+    line: PosCartLine,
+    onDismiss: () -> Unit,
+    onConfirm: (rawQty: String, selectedUnit: String) -> String?,
+) {
+    var qtyText by remember(line.lineKey) {
+        mutableStateOf(com.muhaasib.app.core.uom.QuantityUtils.format(line.enteredQty))
+    }
+    var selectedUnit by remember(line.lineKey) { mutableStateOf(line.selectedUnit) }
+    var errorMessage by remember(line.lineKey) { mutableStateOf<String?>(null) }
+
+    val allowedUnits = remember(line.uom) { line.uom.allowedUnits }
+    val allowDecimalKeyboard = line.uom.allowDecimalQty || selectedUnit != line.uom.baseUnit
+    val livePreview = remember(qtyText, selectedUnit, line.uom, line.unitPrice) {
+        com.muhaasib.app.core.uom.QuantityUtils.parseAndConvertToBase(
+            rawQty = qtyText,
+            selectedUnit = selectedUnit,
+            uom = line.uom,
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(line.displayName) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Base price: ${Formatters.currency(line.unitPrice)} / ${line.uom.baseUnit}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = qtyText,
+                    onValueChange = {
+                        qtyText = it
+                        errorMessage = null
+                    },
+                    label = { Text("Quantity ($selectedUnit)") },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (allowDecimalKeyboard) KeyboardType.Decimal else KeyboardType.Number,
+                    ),
+                    singleLine = true,
+                    isError = errorMessage != null,
+                    supportingText = errorMessage?.let { msg -> { Text(msg) } },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (allowedUnits.size > 1) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(allowedUnits) { unit ->
+                            FilterChip(
+                                selected = selectedUnit == unit,
+                                onClick = {
+                                    selectedUnit = unit
+                                    errorMessage = null
+                                },
+                                label = { Text(unit) },
+                            )
+                        }
+                    }
+                }
+                when (val preview = livePreview) {
+                    is com.muhaasib.app.core.uom.ParsedQuantityResult.Valid -> {
+                        val total = com.muhaasib.app.core.uom.QuantityUtils.calculateLineTotal(
+                            preview.baseQty,
+                            line.unitPrice,
+                        )
+                        val baseLabel = com.muhaasib.app.core.uom.QuantityUtils.format(preview.baseQty, preview.baseUnit)
+                        Text(
+                            text = if (preview.enteredUnit != preview.baseUnit) {
+                                "Converts to $baseLabel · Line total ${Formatters.currency(total)}"
+                            } else {
+                                "Line total ${Formatters.currency(total)}"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    is com.muhaasib.app.core.uom.ParsedQuantityResult.Invalid -> {
+                        Text(
+                            text = preview.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val err = onConfirm(qtyText, selectedUnit)
+                    if (err != null) {
+                        errorMessage = err
+                    }
+                },
             ) {
                 Text(stringResource(R.string.action_save))
             }

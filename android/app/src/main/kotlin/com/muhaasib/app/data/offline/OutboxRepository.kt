@@ -283,7 +283,7 @@ class OutboxRepository @Inject constructor(
                 branchId = branchId,
                 productId = line.productId,
                 productName = line.productName,
-                qtyDelta = -line.qty,
+                qtyDelta = line.qty.negate(),
                 createdAtEpochMs = now,
             )
         }
@@ -605,7 +605,7 @@ class OutboxRepository @Inject constructor(
                         branchId = payload.branchId,
                         productId = line.productId,
                         productName = line.productName,
-                        qtyDelta = -line.qty,
+                        qtyDelta = line.qty.negate(),
                         createdAtEpochMs = op.createdAtEpochMs,
                     )
                 }

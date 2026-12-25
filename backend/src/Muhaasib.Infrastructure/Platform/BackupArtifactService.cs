@@ -830,7 +830,7 @@ public sealed class BackupArtifactService : IBackupArtifactService
             if (raw is JsonElement el
                 && el.TryGetProperty("stockQty", out var sq)
                 && sq.ValueKind == JsonValueKind.Number
-                && sq.GetInt32() < 0)
+                && sq.GetDecimal() < 0m)
             {
                 throw new DomainException("backup_integrity_check_failed", "Backup snapshot violates non-negative stock invariant.");
             }

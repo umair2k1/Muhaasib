@@ -1,3 +1,4 @@
+using Muhaasib.Domain.Common;
 using Muhaasib.Domain.Exceptions;
 
 namespace Muhaasib.Domain.Inventory;
@@ -34,11 +35,11 @@ public class InventoryTransfer
     public Guid ToBranchId { get; private set; }
     public Guid ProductId { get; private set; }
     public Guid? ProductVariantId { get; private set; }
-    public int Qty { get; private set; }
-    public int ReceivedQty { get; private set; }
-    public int DamagedQty { get; private set; }
-    public int ShortQty { get; private set; }
-    public int RemainingInTransitQty => Status == TransferStatus.Draft ? 0 : Qty - ReceivedQty - DamagedQty - ShortQty;
+    public decimal Qty { get; private set; }
+    public decimal ReceivedQty { get; private set; }
+    public decimal DamagedQty { get; private set; }
+    public decimal ShortQty { get; private set; }
+    public decimal RemainingInTransitQty => Status == TransferStatus.Draft ? 0m : QuantityRules.NormalizeScale(Qty - ReceivedQty - DamagedQty - ShortQty);
     public decimal UnitCost { get; private set; }
     public string Status { get; private set; } = default!;
     public Guid[]? ImeiIds { get; private set; }
@@ -59,7 +60,7 @@ public class InventoryTransfer
     private InventoryTransfer() { }
 
     public static InventoryTransfer CreateDraft(Guid tenantId, Guid fromBranchId, Guid toBranchId,
-        Guid productId, int qty, Guid[]? imeiIds, Guid createdBy, DateTimeOffset? createdAt = null,
+        Guid productId, decimal qty, Guid[]? imeiIds, Guid createdBy, DateTimeOffset? createdAt = null,
         string? deviceId = null, string? operationId = null, Guid? productVariantId = null, decimal unitCost = 0m)
     {
         ValidateCreateArgs(fromBranchId, toBranchId, qty, unitCost);
@@ -85,7 +86,7 @@ public class InventoryTransfer
     }
 
     public static InventoryTransfer CreatePending(Guid tenantId, Guid fromBranchId, Guid toBranchId,
-        Guid productId, int qty, Guid[]? imeiIds, Guid createdBy, DateTimeOffset? createdAt = null,
+        Guid productId, decimal qty, Guid[]? imeiIds, Guid createdBy, DateTimeOffset? createdAt = null,
         string? deviceId = null, string? operationId = null, Guid? productVariantId = null, decimal unitCost = 0m)
     {
         ValidateCreateArgs(fromBranchId, toBranchId, qty, unitCost);
@@ -112,12 +113,11 @@ public class InventoryTransfer
         };
     }
 
-    private static void ValidateCreateArgs(Guid fromBranchId, Guid toBranchId, int qty, decimal unitCost)
+    private static void ValidateCreateArgs(Guid fromBranchId, Guid toBranchId, decimal qty, decimal unitCost)
     {
         if (fromBranchId == toBranchId)
             throw new DomainValidationException("invalid_transfer_destination", "Cannot transfer to the same branch.");
-        if (qty <= 0)
-            throw new DomainValidationException("invalid_quantity", "Transfer quantity must be positive.");
+        QuantityRules.EnsurePositive(qty, "Transfer quantity");
         if (unitCost < 0m)
             throw new DomainValidationException("invalid_cost", "Transfer unit cost cannot be negative.");
     }
@@ -128,7 +128,7 @@ public class InventoryTransfer
         Guid fromBranchId,
         Guid toBranchId,
         Guid productId,
-        int qty,
+        decimal qty,
         string status,
         Guid[]? imeiIds,
         Guid createdBy,
@@ -141,9 +141,9 @@ public class InventoryTransfer
         string? receivedOperationId = null,
         Guid? productVariantId = null,
         decimal unitCost = 0m,
-        int receivedQty = 0,
-        int damagedQty = 0,
-        int shortQty = 0,
+        decimal receivedQty = 0m,
+        decimal damagedQty = 0m,
+        decimal shortQty = 0m,
         Guid? dispatchedBy = null,
         DateTimeOffset? dispatchedAt = null,
         Guid? closedBy = null,
@@ -198,9 +198,9 @@ public class InventoryTransfer
     }
 
     public void RecordReceipt(
-        int receivedQty,
-        int damagedQty,
-        int shortQty,
+        decimal receivedQty,
+        decimal damagedQty,
+        decimal shortQty,
         Guid receivedBy,
         DateTimeOffset? receivedAt = null,
         string? receivedDeviceId = null,
@@ -212,29 +212,30 @@ public class InventoryTransfer
         if (!TransferStatus.IsInTransit(Status))
             throw new DomainValidationException("transfer_already_received", "Transfer has already been received or closed.");
 
-        if (receivedQty < 0 || damagedQty < 0 || shortQty < 0)
-            throw new DomainValidationException("invalid_quantity", "Receipt quantities cannot be negative.");
+        QuantityRules.EnsureNonNegative(receivedQty, "Received quantity");
+        QuantityRules.EnsureNonNegative(damagedQty, "Damaged quantity");
+        QuantityRules.EnsureNonNegative(shortQty, "Short quantity");
 
-        long totalProcessed = (long)receivedQty + damagedQty + shortQty;
-        if (totalProcessed <= 0)
+        decimal totalProcessed = receivedQty + damagedQty + shortQty;
+        if (totalProcessed <= 0m)
             throw new DomainValidationException("invalid_quantity", "At least one receipt, damage, or shortage quantity must be positive.");
 
         if (totalProcessed > RemainingInTransitQty)
             throw new DomainValidationException("transfer_receipt_exceeds_remaining",
-                $"Cannot process {totalProcessed} units; only {RemainingInTransitQty} units remain in transit.");
+                $"Cannot process {QuantityRules.Format(totalProcessed)} units; only {QuantityRules.Format(RemainingInTransitQty)} units remain in transit.");
 
         var now = receivedAt ?? TimeProvider.System.GetUtcNow();
-        ReceivedQty += receivedQty;
-        DamagedQty += damagedQty;
-        ShortQty += shortQty;
+        ReceivedQty = QuantityRules.NormalizeScale(ReceivedQty + receivedQty);
+        DamagedQty = QuantityRules.NormalizeScale(DamagedQty + damagedQty);
+        ShortQty = QuantityRules.NormalizeScale(ShortQty + shortQty);
         ReceivedBy = receivedBy;
         ReceivedAt = now;
         ReceivedDeviceId = Common.AttributionNormalizer.Normalize(receivedDeviceId);
         ReceivedOperationId = Common.AttributionNormalizer.Normalize(receivedOperationId);
 
-        if (RemainingInTransitQty == 0)
+        if (RemainingInTransitQty == 0m)
         {
-            if (DamagedQty > 0 || ShortQty > 0)
+            if (DamagedQty > 0m || ShortQty > 0m)
             {
                 Status = TransferStatus.ClosedWithDiscrepancy;
                 ClosedBy = receivedBy;
@@ -255,7 +256,7 @@ public class InventoryTransfer
         }
     }
 
-    public int CloseWithDiscrepancy(
+    public decimal CloseWithDiscrepancy(
         Guid closedBy,
         string reason,
         DateTimeOffset? closedAt = null,
@@ -264,7 +265,7 @@ public class InventoryTransfer
     {
         if (Status == TransferStatus.Draft)
             throw new DomainValidationException("transfer_not_dispatched", "Draft transfer cannot be closed with discrepancy.");
-        if (!TransferStatus.IsInTransit(Status) || RemainingInTransitQty <= 0)
+        if (!TransferStatus.IsInTransit(Status) || RemainingInTransitQty <= 0m)
             throw new DomainValidationException("transfer_already_received", "Transfer has no remaining in-transit quantity to close.");
         if (string.IsNullOrWhiteSpace(reason))
             throw new DomainValidationException("discrepancy_reason_required", "A reason is required to close remaining in-transit stock as a discrepancy.");
@@ -272,7 +273,7 @@ public class InventoryTransfer
         var shortQty = RemainingInTransitQty;
         var now = closedAt ?? TimeProvider.System.GetUtcNow();
 
-        ShortQty += shortQty;
+        ShortQty = QuantityRules.NormalizeScale(ShortQty + shortQty);
         Status = TransferStatus.ClosedWithDiscrepancy;
         ClosedBy = closedBy;
         ClosedAt = now;

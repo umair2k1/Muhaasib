@@ -101,7 +101,7 @@ public static class DiscountsAndReturnsExportWriter
                     new[] { Txt("Refunds Total"), Num(report.RefundsTotal) },
                     new[] { Txt("Exchange Returns Total"), Num(report.ExchangeReturnsTotal) },
                     new[] { Txt("Purchase Return Count"), Int(report.PurchaseReturnCount) },
-                    new[] { Txt("Purchase Return Qty"), Int(report.PurchaseReturnQty) },
+                    new[] { Txt("Purchase Return Qty"), Num(report.PurchaseReturnQty) },
                     new[] { Txt("Purchase Returns Total"), Num(report.PurchaseReturnsTotal) }
                 }),
             new(
@@ -112,7 +112,7 @@ public static class DiscountsAndReturnsExportWriter
                     Txt(b.BranchName), Num(b.Discounts.LineDiscountTotal), Num(b.Discounts.RegularBillDiscountTotal),
                     Num(b.Discounts.SavingsBenefitDiscountTotal), Num(b.Discounts.TotalDiscounts),
                     Int(b.Discounts.DiscountedInvoiceCount), Int(b.SalesReturnCount), Num(b.SalesReturnsTotal),
-                    Int(b.PurchaseReturnCount), Int(b.PurchaseReturnQty), Num(b.PurchaseReturnsTotal)
+                    Int(b.PurchaseReturnCount), Num(b.PurchaseReturnQty), Num(b.PurchaseReturnsTotal)
                 }).ToList()),
             new(
                 "Sales Returns",
@@ -130,7 +130,7 @@ public static class DiscountsAndReturnsExportWriter
                 {
                     Txt(pr.ReturnDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
                     Txt(pr.BranchName), Txt(pr.ReturnNumber), Txt(pr.SupplierName),
-                    Int(pr.TotalQty), Num(pr.TotalAmount), Txt(pr.SettlementType), Txt(pr.Reason ?? "")
+                    Num(pr.TotalQty), Num(pr.TotalAmount), Txt(pr.SettlementType), Txt(pr.Reason ?? "")
                 }).ToList())
         };
 

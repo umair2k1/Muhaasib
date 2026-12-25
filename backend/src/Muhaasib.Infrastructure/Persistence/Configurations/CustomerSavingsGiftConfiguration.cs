@@ -44,7 +44,7 @@ public class CustomerSavingsGiftConfiguration : IEntityTypeConfiguration<Custome
         builder.Property(x => x.ProductId).HasColumnName("product_id");
         builder.Property(x => x.ProductVariantId).HasColumnName("product_variant_id");
         builder.Property(x => x.ItemDescription).HasColumnName("item_description").HasMaxLength(SavingsLimits.MaxItemDescriptionLength).IsRequired();
-        builder.Property(x => x.Quantity).HasColumnName("quantity").IsRequired();
+        builder.Property(x => x.Quantity).HasColumnName("quantity").HasPrecision(18, 3).IsRequired();
         builder.Property(x => x.EstimatedValue).HasColumnName("estimated_value").HasPrecision(18, 2).IsRequired();
         builder.Property(x => x.StockDeducted).HasColumnName("stock_deducted").HasDefaultValue(false).IsRequired();
         builder.Property(x => x.Notes).HasColumnName("notes").HasMaxLength(SavingsLimits.MaxNotesLength);

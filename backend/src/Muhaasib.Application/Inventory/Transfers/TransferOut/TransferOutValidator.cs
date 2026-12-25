@@ -13,12 +13,12 @@ public class TransferOutValidator : AbstractValidator<TransferOutCommand>
             .NotEmpty().WithMessage("Product ID is required.");
 
         RuleFor(x => x.Qty)
-            .GreaterThan(0).WithMessage("Transfer quantity must be positive.");
+            .GreaterThan(0m).WithMessage("Transfer quantity must be positive.");
 
         When(x => x.ImeiStrings != null && x.ImeiStrings.Count > 0, () =>
         {
-            RuleFor(x => x.ImeiStrings!.Count)
-                .Equal(x => x.Qty)
+            RuleFor(x => x)
+                .Must(x => x.ImeiStrings!.Count == x.Qty)
                 .WithMessage("The number of IMEIs must match the transfer quantity.");
 
             RuleForEach(x => x.ImeiStrings)

@@ -19,7 +19,7 @@ class MuhaasibJsonAndProblemTests {
     @Test
     fun bigDecimal_serializesAsUnquotedJsonNumber_andDeserializesNumbersWithoutRounding() {
         val cmd = CheckoutCommand(
-            lines = listOf(CheckoutCartLine(productId = "p-1", qty = 2, isGift = false)),
+            lines = listOf(CheckoutCartLine(productId = "p-1", qty = java.math.BigDecimal("2"), isGift = false)),
             invoiceDiscount = BigDecimal("15.75"),
             invoiceType = "TaxInvoice",
             payments = listOf(CheckoutPayment(paymentMode = "Cash", amount = BigDecimal("199.95"))),

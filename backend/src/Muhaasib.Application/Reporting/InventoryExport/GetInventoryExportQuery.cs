@@ -14,7 +14,7 @@ public record GetInventoryExportQuery(string[]? Categories = null, Guid[]? Branc
 public record PhysicalInventoryExportRowDto(
     string Item,
     string Category,
-    int Quantity,
+    decimal Quantity,
     decimal PurchasePrice,
     decimal SellingPrice,
     decimal Gst,
@@ -84,7 +84,7 @@ public class GetInventoryExportHandler : IRequestHandler<GetInventoryExportQuery
 
             foreach (var p in physicalProducts)
             {
-                stockByProduct.TryGetValue(p.Id, out int quantity);
+                stockByProduct.TryGetValue(p.Id, out decimal quantity);
                 supplierByProduct.TryGetValue(p.Id, out string? supplier);
                 imeisByProduct.TryGetValue(p.Id, out var imeiList);
 

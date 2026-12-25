@@ -29,9 +29,9 @@ public class PendingStockDiscrepancy
     public string InvoiceNumber { get; private set; } = default!;
     public Guid ProductId { get; private set; }
     public Guid? ProductVariantId { get; private set; }
-    public int RequestedQty { get; private set; }
-    public int AvailableQtyBeforeSale { get; private set; }
-    public int ShortageQty { get; private set; }
+    public decimal RequestedQty { get; private set; }
+    public decimal AvailableQtyBeforeSale { get; private set; }
+    public decimal ShortageQty { get; private set; }
     public decimal UnitCost { get; private set; }
     public string Status { get; private set; } = StockDiscrepancyStatus.Pending;
     public bool IsOfflineSync { get; private set; }
@@ -43,7 +43,7 @@ public class PendingStockDiscrepancy
     public DateTimeOffset? ResolvedAt { get; private set; }
     public string? ResolutionType { get; private set; }
     public string? ResolutionNotes { get; private set; }
-    public int? AdjustmentQty { get; private set; }
+    public decimal? AdjustmentQty { get; private set; }
     public string? AdjustmentReferenceId { get; private set; }
 
     private PendingStockDiscrepancy() { }
@@ -56,8 +56,8 @@ public class PendingStockDiscrepancy
         string invoiceNumber,
         Guid productId,
         Guid? productVariantId,
-        int requestedQty,
-        int availableQtyBeforeSale,
+        decimal requestedQty,
+        decimal availableQtyBeforeSale,
         decimal unitCost,
         bool isOfflineSync,
         Guid createdBy,
@@ -67,10 +67,8 @@ public class PendingStockDiscrepancy
     {
         if (string.IsNullOrWhiteSpace(invoiceNumber))
             throw new DomainValidationException("invalid_invoice_number", "Invoice number is required.");
-        if (requestedQty <= 0)
-            throw new DomainValidationException("invalid_quantity", "Requested quantity must be positive.");
-        if (availableQtyBeforeSale < 0)
-            throw new DomainValidationException("invalid_quantity", "Available quantity before sale cannot be negative.");
+        QuantityRules.EnsurePositive(requestedQty, "Requested quantity");
+        QuantityRules.EnsureNonNegative(availableQtyBeforeSale, "Available quantity before sale");
         if (availableQtyBeforeSale >= requestedQty)
             throw new DomainValidationException("invalid_shortage_quantity", "Shortage quantity must be positive.");
         if (unitCost < 0m)
@@ -88,7 +86,7 @@ public class PendingStockDiscrepancy
             ProductVariantId = productVariantId,
             RequestedQty = requestedQty,
             AvailableQtyBeforeSale = availableQtyBeforeSale,
-            ShortageQty = requestedQty - availableQtyBeforeSale,
+            ShortageQty = QuantityRules.NormalizeScale(requestedQty - availableQtyBeforeSale),
             UnitCost = Money.Round2(unitCost),
             Status = StockDiscrepancyStatus.Pending,
             IsOfflineSync = isOfflineSync,
@@ -104,7 +102,7 @@ public class PendingStockDiscrepancy
         DateTimeOffset resolvedAt,
         string resolutionType,
         string notes,
-        int? adjustmentQty = null,
+        decimal? adjustmentQty = null,
         string? adjustmentReferenceId = null)
     {
         if (!string.Equals(Status, StockDiscrepancyStatus.Pending, StringComparison.Ordinal))
@@ -118,8 +116,9 @@ public class PendingStockDiscrepancy
 
         if (string.Equals(resolutionType, StockDiscrepancyResolutionType.StockAdjustment, StringComparison.Ordinal))
         {
-            if (adjustmentQty is null or <= 0)
+            if (adjustmentQty is null or <= 0m)
                 throw new DomainValidationException("discrepancy_adjustment_qty_required", "A positive adjustment quantity is required when resolving via stock adjustment.");
+            QuantityRules.EnsureValidPrecision(adjustmentQty.Value, "Adjustment quantity");
             if (string.IsNullOrWhiteSpace(adjustmentReferenceId))
                 throw new DomainValidationException("discrepancy_adjustment_ref_required", "An adjustment reference ID is required when resolving via stock adjustment.");
         }
@@ -146,9 +145,9 @@ public class PendingStockDiscrepancy
         string invoiceNumber,
         Guid productId,
         Guid? productVariantId,
-        int requestedQty,
-        int availableQtyBeforeSale,
-        int shortageQty,
+        decimal requestedQty,
+        decimal availableQtyBeforeSale,
+        decimal shortageQty,
         decimal unitCost,
         string status,
         bool isOfflineSync,
@@ -160,7 +159,7 @@ public class PendingStockDiscrepancy
         DateTimeOffset? resolvedAt,
         string? resolutionType,
         string? resolutionNotes,
-        int? adjustmentQty,
+        decimal? adjustmentQty,
         string? adjustmentReferenceId)
     {
         return new PendingStockDiscrepancy

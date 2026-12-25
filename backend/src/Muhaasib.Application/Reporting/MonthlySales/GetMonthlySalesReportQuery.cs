@@ -46,7 +46,7 @@ public record MonthlyProductSalesDto(
     Guid? ProductId,
     string ItemName,
     string Category,
-    int QtySold,
+    decimal QtySold,
     decimal Revenue,
     decimal Cost,
     decimal Profit,
@@ -429,7 +429,8 @@ public class GetMonthlySalesReportHandler : IRequestHandler<GetMonthlySalesRepor
     private static SalesSummaryDto SumSales(IEnumerable<SalesSummaryDto> rows)
     {
         decimal revenue = 0m, cost = 0m, profit = 0m, gst = 0m;
-        int invoices = 0, items = 0;
+        int invoices = 0;
+        decimal items = 0m;
         foreach (var r in rows)
         {
             revenue += r.Revenue;

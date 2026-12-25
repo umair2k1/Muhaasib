@@ -83,7 +83,7 @@ public class SupplierReturnPdfRenderer
                         {
                             c.ConstantColumn(22);     // S.No
                             c.RelativeColumn(4);      // Description
-                            c.ConstantColumn(40);     // Qty
+                            c.ConstantColumn(48);     // Qty
                             c.ConstantColumn(70);     // Rate (₹)
                             c.ConstantColumn(80);     // Total (₹)
                         });
@@ -116,7 +116,7 @@ public class SupplierReturnPdfRenderer
                                 }
                             });
 
-                            table.Cell().Element(RStyle).AlignCenter().Text(line.Qty.ToString()).FontSize(8).Bold();
+                            table.Cell().Element(RStyle).AlignCenter().Text(Muhaasib.Domain.Common.QuantityRules.Format(line.Qty)).FontSize(8).Bold();
                             table.Cell().Element(RStyle).AlignRight().Text(line.ReturnRate.ToString("F2")).FontSize(8);
                             table.Cell().Element(RStyle).AlignRight().Text(line.LineTotal.ToString("F2")).FontSize(8.5f).Bold().FontColor("#0f172a");
                         }
@@ -140,7 +140,7 @@ public class SupplierReturnPdfRenderer
                             tc.Item().Row(r =>
                             {
                                 r.RelativeItem().Text("Total Units:").FontSize(8).FontColor("#475569");
-                                r.AutoItem().Text(dto.Lines.Sum(l => l.Qty).ToString()).FontSize(8).Bold();
+                                r.AutoItem().Text(Muhaasib.Domain.Common.QuantityRules.Format(dto.Lines.Sum(l => l.Qty))).FontSize(8).Bold();
                             });
                             tc.Item().PaddingTop(2).LineHorizontal(1f).LineColor("#0f172a");
                             tc.Item().PaddingTop(2).Row(r =>

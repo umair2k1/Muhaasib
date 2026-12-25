@@ -48,14 +48,17 @@ public class InventoryCostHistoryConfiguration : IEntityTypeConfiguration<Invent
 
         builder.Property(x => x.PreviousTotalQty)
             .HasColumnName("previous_total_qty")
+            .HasPrecision(18, 3)
             .IsRequired();
 
         builder.Property(x => x.AddedQty)
             .HasColumnName("added_qty")
+            .HasPrecision(18, 3)
             .IsRequired();
 
         builder.Property(x => x.NewTotalQty)
             .HasColumnName("new_total_qty")
+            .HasPrecision(18, 3)
             .IsRequired();
 
         builder.Property(x => x.BasePurchaseRate)

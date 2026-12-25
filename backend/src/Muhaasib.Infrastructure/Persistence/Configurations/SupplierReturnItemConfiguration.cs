@@ -36,6 +36,7 @@ public class SupplierReturnItemConfiguration : IEntityTypeConfiguration<Supplier
 
         builder.Property(i => i.Qty)
             .HasColumnName("qty")
+            .HasPrecision(18, 3)
             .IsRequired();
 
         builder.Property(i => i.PurchasePrice)

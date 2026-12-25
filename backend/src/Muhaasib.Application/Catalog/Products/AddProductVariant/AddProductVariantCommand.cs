@@ -12,7 +12,11 @@ public record AddProductVariantCommand(
     IReadOnlyDictionary<string, string?>? AttributeValues = null,
     bool IsDefault = false,
     decimal? WholesalePrice = null,
-    decimal? MinimumSellingPrice = null) : IRequest<Guid>, IRequiresPermission
+    decimal? MinimumSellingPrice = null,
+    string? UnitOfMeasure = null,
+    bool? AllowDecimalQty = null,
+    string? SecondaryUnitOfMeasure = null,
+    decimal? SecondaryToBaseFactor = null) : IRequest<Guid>, IRequiresPermission
 {
     public string RequiredPermission => "inventory:manage";
 }

@@ -3,14 +3,17 @@ namespace Muhaasib.Infrastructure.Printing;
 public record InvoicePdfLineDto(
     string ItemName,
     string? Hsn,
-    int Qty,
+    decimal Qty,
     decimal PricePerUnit,
     decimal Taxable,
     decimal Cgst,
     decimal Sgst,
     string? Imei,
     bool IsGift,
-    string? Category = null
+    string? Category = null,
+    string UnitOfMeasure = "pcs",
+    decimal? EnteredQty = null,
+    string? EnteredUnit = null
 );
 
 public record InvoicePdfDto(

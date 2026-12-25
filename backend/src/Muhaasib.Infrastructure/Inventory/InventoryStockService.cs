@@ -29,11 +29,11 @@ public class InventoryStockService : IInventoryStockService
         _operationContext = operationContext;
     }
 
-    public async Task ReserveAndDecrementStockAsync(Guid branchId, Guid productId, int qty,
+    public async Task ReserveAndDecrementStockAsync(Guid branchId, Guid productId, decimal qty,
         string movementType, string refType, string refId, CancellationToken ct, Guid? productVariantId = null,
         bool allowProductLevelFallback = false)
     {
-        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
+        QuantityRules.EnsurePositive(qty);
 
         var costPrice = await _db.Set<BranchInventory>()
             .Where(bi => bi.TenantId == _scope.TenantId && bi.BranchId == branchId && bi.ProductId == productId
@@ -121,19 +121,19 @@ public class InventoryStockService : IInventoryStockService
         }
     }
 
-    public async Task<StockDeductionResult> DeductStockOrClampAsync(Guid branchId, Guid productId, int qty,
+    public async Task<StockDeductionResult> DeductStockOrClampAsync(Guid branchId, Guid productId, decimal qty,
         string movementType, string refType, string refId, CancellationToken ct, Guid? productVariantId = null,
         bool allowProductLevelFallback = false)
     {
-        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
+        QuantityRules.EnsurePositive(qty);
 
         var candidate = await LockInventoryRowForDeductionAsync(branchId, productId, productVariantId, allowProductLevelFallback, ct);
 
         Guid? effectiveVariantId = candidate is null ? productVariantId : candidate.ProductVariantId;
-        var availableBefore = candidate?.StockQty ?? 0;
+        var availableBefore = candidate?.StockQty ?? 0m;
         var costPrice = candidate?.CostPrice ?? 0m;
-        var deductedQty = Math.Min(qty, Math.Max(0, availableBefore));
-        var shortageQty = qty - deductedQty;
+        var deductedQty = Math.Min(qty, Math.Max(0m, availableBefore));
+        var shortageQty = QuantityRules.NormalizeScale(qty - deductedQty);
 
         var pooledCost = await FindPoolAverageCostAsync(productId, effectiveVariantId, ct);
         if (!pooledCost.HasValue && candidate is null && productVariantId.HasValue)
@@ -142,7 +142,7 @@ public class InventoryStockService : IInventoryStockService
         }
         var movementUnitCost = pooledCost ?? costPrice;
 
-        if (candidate is not null && deductedQty > 0)
+        if (candidate is not null && deductedQty > 0m)
         {
             await _db.Database.ExecuteSqlInterpolatedAsync($@"
                 UPDATE branch_inventory
@@ -187,12 +187,12 @@ public class InventoryStockService : IInventoryStockService
 
         return new StockDeductionResult(
             DeductedQty: deductedQty,
-            AvailableQtyBefore: Math.Max(0, availableBefore),
+            AvailableQtyBefore: Math.Max(0m, availableBefore),
             ShortageQty: shortageQty,
             UnitCost: Money.Round2(movementUnitCost));
     }
 
-    private sealed record LockedInventoryRow(Guid Id, Guid? ProductVariantId, int StockQty, decimal CostPrice);
+    private sealed record LockedInventoryRow(Guid Id, Guid? ProductVariantId, decimal StockQty, decimal CostPrice);
 
     private async Task<LockedInventoryRow?> LockInventoryRowForDeductionAsync(
         Guid branchId, Guid productId, Guid? productVariantId, bool allowProductLevelFallback, CancellationToken ct)
@@ -233,11 +233,11 @@ public class InventoryStockService : IInventoryStockService
             .FirstOrDefaultAsync(ct);
     }
 
-    public async Task IncreaseStockAsync(Guid branchId, Guid productId, int qty, decimal? newCostPrice,
+    public async Task IncreaseStockAsync(Guid branchId, Guid productId, decimal qty, decimal? newCostPrice,
         string movementType, string refType, string refId, CancellationToken ct, Guid? productVariantId = null,
         bool applyCostOnlyIfNewRow = false)
     {
-        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
+        QuantityRules.EnsurePositive(qty);
 
         var row = await FindOrCreateBranchInventoryAsync(branchId, productId, productVariantId, ct);
         var isNewRow = _db.Entry(row).State == EntityState.Added;
@@ -253,10 +253,10 @@ public class InventoryStockService : IInventoryStockService
         await RecordMovementAsync(branchId, productId, movementType, qty, row.CostPrice, refType, refId, productVariantId, ct);
     }
 
-    public async Task DispatchTransferStockAsync(Guid branchId, Guid productId, int qty,
+    public async Task DispatchTransferStockAsync(Guid branchId, Guid productId, decimal qty,
         string refType, string refId, CancellationToken ct, Guid? productVariantId = null)
     {
-        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
+        QuantityRules.EnsurePositive(qty);
 
         var costPrice = await _db.Set<BranchInventory>()
             .Where(bi => bi.TenantId == _scope.TenantId && bi.BranchId == branchId && bi.ProductId == productId
@@ -294,10 +294,10 @@ public class InventoryStockService : IInventoryStockService
         await RecordMovementAsync(branchId, productId, MovementType.TransferOut, -qty, movementUnitCost, refType, refId, productVariantId, ct);
     }
 
-    public async Task ReleaseInTransitStockAsync(Guid branchId, Guid productId, int qty,
+    public async Task ReleaseInTransitStockAsync(Guid branchId, Guid productId, decimal qty,
         CancellationToken ct, Guid? productVariantId = null)
     {
-        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
+        QuantityRules.EnsurePositive(qty);
 
         var released = await _db.Database
             .SqlQuery<bool>($@"SELECT public.release_branch_in_transit_stock({_scope.TenantId}, {branchId}, {productId}, {productVariantId}, {qty}) AS ""Value""")
@@ -308,11 +308,11 @@ public class InventoryStockService : IInventoryStockService
                 "Not enough in-transit stock at source branch for the requested receipt or closure.");
     }
 
-    public async Task IncreaseDamagedStockAsync(Guid branchId, Guid productId, int qty, decimal? unitCost,
+    public async Task IncreaseDamagedStockAsync(Guid branchId, Guid productId, decimal qty, decimal? unitCost,
         string refType, string refId, CancellationToken ct, Guid? productVariantId = null,
         string movementType = MovementType.TransferDamaged)
     {
-        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
+        QuantityRules.EnsurePositive(qty);
 
         var row = await FindOrCreateBranchInventoryAsync(branchId, productId, productVariantId, ct);
         row.IncreaseDamagedStock(qty, unitCost);
@@ -321,11 +321,11 @@ public class InventoryStockService : IInventoryStockService
         await RecordMovementAsync(branchId, productId, movementType, qty, movementCost, refType, refId, productVariantId, ct);
     }
 
-    public async Task MoveStockToDamagedAsync(Guid branchId, Guid productId, int qty,
+    public async Task MoveStockToDamagedAsync(Guid branchId, Guid productId, decimal qty,
         string refType, string refId, CancellationToken ct, Guid? productVariantId = null,
         IReadOnlyList<string>? serialNumbers = null)
     {
-        if (qty <= 0) throw new DomainValidationException("invalid_quantity", "Quantity must be positive.");
+        QuantityRules.EnsurePositive(qty);
 
         if (serialNumbers is { Count: > 0 })
         {
@@ -395,12 +395,13 @@ public class InventoryStockService : IInventoryStockService
         await RecordMovementAsync(branchId, productId, MovementType.DamagedAdjustment, -qty, movementCost, refType, refId, productVariantId, ct);
     }
 
-    public async Task AdjustDamagedStockAsync(Guid branchId, Guid productId, int qtyDelta,
+    public async Task AdjustDamagedStockAsync(Guid branchId, Guid productId, decimal qtyDelta,
         string refType, string refId, CancellationToken ct, Guid? productVariantId = null)
     {
-        if (qtyDelta == 0) throw new DomainValidationException("invalid_quantity", "Quantity delta cannot be zero.");
+        QuantityRules.EnsureValidPrecision(qtyDelta, "Quantity delta");
+        if (qtyDelta == 0m) throw new DomainValidationException("invalid_quantity", "Quantity delta cannot be zero.");
 
-        if (qtyDelta > 0)
+        if (qtyDelta > 0m)
         {
             await IncreaseDamagedStockAsync(branchId, productId, qtyDelta, null, refType, refId, ct, productVariantId, MovementType.DamagedAdjustment);
             await AdjustCostPoolQtyAsync(productId, productVariantId, qtyDelta, ct);
@@ -444,7 +445,7 @@ public class InventoryStockService : IInventoryStockService
         await RecordMovementAsync(branchId, productId, MovementType.DamagedAdjustment, -qty, movementCost, refType, refId, productVariantId, ct);
     }
 
-    public Task AdjustCostPoolQuantityOnlyAsync(Guid productId, Guid? productVariantId, int qtyDelta, CancellationToken ct) =>
+    public Task AdjustCostPoolQuantityOnlyAsync(Guid productId, Guid? productVariantId, decimal qtyDelta, CancellationToken ct) =>
         AdjustCostPoolQtyAsync(productId, productVariantId, qtyDelta, ct);
 
     private async Task<BranchInventory> FindOrCreateBranchInventoryAsync(
@@ -468,7 +469,7 @@ public class InventoryStockService : IInventoryStockService
     }
 
     private async Task RecordMovementAsync(
-        Guid branchId, Guid productId, string movementType, int qtyDelta, decimal unitCost,
+        Guid branchId, Guid productId, string movementType, decimal qtyDelta, decimal unitCost,
         string refType, string refId, Guid? productVariantId, CancellationToken ct)
     {
         var movement = InventoryMovement.Create(
@@ -542,7 +543,7 @@ public class InventoryStockService : IInventoryStockService
         Guid productId,
         Guid? productVariantId,
         Guid purchaseId,
-        int qty,
+        decimal qty,
         decimal basePurchaseRate,
         LandedCostAllocation allocation,
         DateTimeOffset now,
@@ -692,9 +693,9 @@ public class InventoryStockService : IInventoryStockService
             .FirstOrDefaultAsync(ct);
     }
 
-    private async Task AdjustCostPoolQtyAsync(Guid productId, Guid? productVariantId, int qtyDelta, CancellationToken ct)
+    private async Task AdjustCostPoolQtyAsync(Guid productId, Guid? productVariantId, decimal qtyDelta, CancellationToken ct)
     {
-        if (qtyDelta == 0) return;
+        if (qtyDelta == 0m) return;
 
         if (productVariantId.HasValue)
         {

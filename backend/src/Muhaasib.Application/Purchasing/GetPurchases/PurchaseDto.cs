@@ -4,7 +4,7 @@ public record PurchaseDto(
     Guid Id,
     Guid BranchId,
     Guid ProductId,
-    int Qty,
+    decimal Qty,
     decimal PurchaseRate,
     Guid? SupplierId,
     string? SupplierName,

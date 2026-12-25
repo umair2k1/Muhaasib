@@ -24,7 +24,7 @@ public class OpeningBalanceStagedLineConfiguration : IEntityTypeConfiguration<Op
         builder.Property(x => x.ExternalRef).HasColumnName("external_ref").HasMaxLength(OpeningBalanceLimits.MaxRefLength);
         builder.Property(x => x.EntityKey).HasColumnName("entity_key").HasMaxLength(OpeningBalanceLimits.MaxEntityKeyLength);
         builder.Property(x => x.Amount).HasColumnName("amount").HasPrecision(18, 2).IsRequired();
-        builder.Property(x => x.Quantity).HasColumnName("quantity");
+        builder.Property(x => x.Quantity).HasColumnName("quantity").HasPrecision(18, 3);
         builder.Property(x => x.UnitCost).HasColumnName("unit_cost").HasPrecision(18, 2);
         builder.Property(x => x.NormalizedDataJson).HasColumnName("normalized_data_json").HasColumnType("jsonb").HasDefaultValueSql("'{}'::jsonb").IsRequired();
         builder.Property(x => x.IsValid).HasColumnName("is_valid").IsRequired();

@@ -17,9 +17,9 @@ public class InventoryTransferReceiptConfiguration : IEntityTypeConfiguration<In
         builder.Property(x => x.TenantId).HasColumnName("tenant_id").IsRequired();
         builder.Property(x => x.TransferId).HasColumnName("transfer_id").IsRequired();
         builder.Property(x => x.BranchId).HasColumnName("branch_id").IsRequired();
-        builder.Property(x => x.ReceivedQty).HasColumnName("received_qty").HasDefaultValue(0).IsRequired();
-        builder.Property(x => x.DamagedQty).HasColumnName("damaged_qty").HasDefaultValue(0).IsRequired();
-        builder.Property(x => x.ShortQty).HasColumnName("short_qty").HasDefaultValue(0).IsRequired();
+        builder.Property(x => x.ReceivedQty).HasColumnName("received_qty").HasPrecision(18, 3).HasDefaultValue(0m).IsRequired();
+        builder.Property(x => x.DamagedQty).HasColumnName("damaged_qty").HasPrecision(18, 3).HasDefaultValue(0m).IsRequired();
+        builder.Property(x => x.ShortQty).HasColumnName("short_qty").HasPrecision(18, 3).HasDefaultValue(0m).IsRequired();
         builder.Property(x => x.Notes).HasColumnName("notes").HasMaxLength(1000);
         builder.Property(x => x.ReceivedBy).HasColumnName("received_by").IsRequired();
         builder.Property(x => x.ReceivedAt).HasColumnName("received_at").HasDefaultValueSql("now()").IsRequired();

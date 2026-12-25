@@ -164,7 +164,7 @@ data class PurchaseFormDraft(
 ) {
     val preview: LandedCostPreview?
         get() {
-            val qty = qtyText.trim().toIntOrNull() ?: return null
+            val qty = com.muhaasib.app.core.uom.QuantityUtils.parseDecimal(qtyText) ?: return null
             val rate = parseBoundedNonNegativeMoney(purchaseRateText) ?: return null
             val freight = parseBoundedNonNegativeMoney(freightText.ifBlank { "0" }) ?: return null
             val discount = parseBoundedNonNegativeMoney(purchaseDiscountText.ifBlank { "0" }) ?: return null
@@ -219,9 +219,9 @@ data class SupplierReturnDraft(
 ) {
     val estimatedTotal: BigDecimal
         get() = lines.fold(BigDecimal.ZERO) { acc, line ->
-            val qty = line.qtyText.trim().toIntOrNull()?.takeIf { it > 0 } ?: return@fold acc
+            val qty = com.muhaasib.app.core.uom.QuantityUtils.parseDecimal(line.qtyText) ?: return@fold acc
             val rate = parseBoundedNonNegativeMoney(line.returnRateText) ?: return@fold acc
-            acc.add(rate.multiply(BigDecimal.valueOf(qty.toLong())))
+            acc.add(rate.multiply(qty))
         }.setScale(2, RoundingMode.HALF_UP)
 }
 
@@ -1136,7 +1136,7 @@ class SuppliersViewModel @Inject constructor(
             return
         }
 
-        val qty = draft.qtyText.trim().toInt()
+        val qty = com.muhaasib.app.core.uom.QuantityUtils.parseDecimal(draft.qtyText)!!
         val rate = parseBoundedNonNegativeMoney(draft.purchaseRateText)!!
         val freight = parseBoundedNonNegativeMoney(draft.freightText.ifBlank { "0" })!!
         val discount = parseBoundedNonNegativeMoney(draft.purchaseDiscountText.ifBlank { "0" })!!
@@ -1305,9 +1305,9 @@ class SuppliersViewModel @Inject constructor(
         if (draft.productId.isBlank()) {
             return ApiError(code = "product_required", message = "Select a product.")
         }
-        val qty = draft.qtyText.trim().toIntOrNull()
-        if (qty == null || qty <= 0) {
-            return ApiError(code = "invalid_qty", message = "Quantity must be greater than zero.")
+        val qty = com.muhaasib.app.core.uom.QuantityUtils.parseDecimal(draft.qtyText)
+        if (qty == null) {
+            return ApiError(code = "invalid_qty", message = "Quantity must be greater than zero (up to 3 decimals).")
         }
         val rate = parseBoundedNonNegativeMoney(draft.purchaseRateText)
             ?: return ApiError(code = "invalid_rate", message = "Enter a valid non-negative purchase rate.")
@@ -1342,7 +1342,7 @@ class SuppliersViewModel @Inject constructor(
         }
         val imeis = parseImeiList(draft.imeisText)
         if (imeis.isNotEmpty()) {
-            if (imeis.size != qty) {
+            if (java.math.BigDecimal.valueOf(imeis.size.toLong()).compareTo(qty) != 0) {
                 return ApiError(code = "imei_count_mismatch", message = "IMEI count (${imeis.size}) must match quantity ($qty).")
             }
             if (imeis.map { it.lowercase() }.distinct().size != imeis.size) {
@@ -1848,10 +1848,10 @@ class SuppliersViewModel @Inject constructor(
                 }
                 return
             }
-            val qty = line.qtyText.trim().toIntOrNull()
-            if (qty == null || qty <= 0) {
+            val qty = com.muhaasib.app.core.uom.QuantityUtils.parseDecimal(line.qtyText)
+            if (qty == null) {
                 _uiState.update {
-                    it.copy(returnDraft = draft.copy(error = ApiError("invalid_qty", "Return quantity must be greater than zero.")))
+                    it.copy(returnDraft = draft.copy(error = ApiError("invalid_qty", "Return quantity must be greater than zero (up to 3 decimals).")))
                 }
                 return
             }
@@ -1870,7 +1870,7 @@ class SuppliersViewModel @Inject constructor(
                     return
                 }
             val imeis = parseImeiList(line.imeisText)
-            if (imeis.isNotEmpty() && imeis.size != qty) {
+            if (imeis.isNotEmpty() && java.math.BigDecimal.valueOf(imeis.size.toLong()).compareTo(qty) != 0) {
                 _uiState.update {
                     it.copy(returnDraft = draft.copy(error = ApiError("imei_count_mismatch", "IMEI count must match return quantity.")))
                 }
