@@ -437,7 +437,8 @@ public class PriorityReportsTests : IAsyncLifetime
             var branchMonthly = await GetJsonAsync<MonthlySalesReportDto>(
                 $"/api/reports/monthly-sales?year={_year}&month={_month}&branchIds={branchId}");
             decimal sumRev = 0m, sumCost = 0m, sumProfit = 0m, sumGst = 0m, sumCollected = 0m, sumOutstanding = 0m, sumSavings = 0m;
-            int sumInv = 0, sumItems = 0;
+            int sumInv = 0;
+            decimal sumItems = 0m;
 
             foreach (var day in new[] { _day1, _day2, _day3 })
             {

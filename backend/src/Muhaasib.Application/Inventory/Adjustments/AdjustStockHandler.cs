@@ -37,20 +37,23 @@ public class AdjustStockHandler : IRequestHandler<AdjustStockCommand, AdjustStoc
                 "non_inventory_location_not_allowed",
                 $"Location '{branchCaps.Branch.Name}' ({branchCaps.Branch.LocationType}) is not configured to hold inventory.");
         var refId = Guid.NewGuid().ToString();
+        var baseDelta = await UomResolutionHelper.ConvertSignedDeltaToBaseAsync(
+            _db, _scope.TenantId, request.ProductId, request.ProductVariantId,
+            request.QtyDelta, request.Unit, ct);
 
-        if (request.QtyDelta > 0)
+        if (baseDelta > 0m)
         {
-            await _stockService.IncreaseStockAsync(branchId, request.ProductId, request.QtyDelta,
+            await _stockService.IncreaseStockAsync(branchId, request.ProductId, baseDelta,
                 null, MovementType.Adjustment, "Adjustment", refId, ct, request.ProductVariantId);
         }
         else
         {
             await _stockService.ReserveAndDecrementStockAsync(branchId, request.ProductId,
-                -request.QtyDelta, MovementType.Adjustment, "Adjustment", refId, ct, request.ProductVariantId);
+                -baseDelta, MovementType.Adjustment, "Adjustment", refId, ct, request.ProductVariantId);
         }
 
         await _audit.WriteAsync(branchId, "inventory.adjusted", "Product", request.ProductId.ToString(),
-            new { RefId = refId, request.QtyDelta, request.Reason, request.ProductVariantId }, ct);
+            new { RefId = refId, QtyDelta = baseDelta, request.Reason, request.ProductVariantId, EnteredQtyDelta = request.QtyDelta, EnteredUnit = request.Unit }, ct);
 
         await _db.SaveChangesAsync(ct);
 

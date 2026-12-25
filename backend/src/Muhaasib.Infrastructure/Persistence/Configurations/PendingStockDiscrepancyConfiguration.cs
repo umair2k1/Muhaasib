@@ -22,9 +22,9 @@ public class PendingStockDiscrepancyConfiguration : IEntityTypeConfiguration<Pen
         builder.Property(x => x.InvoiceNumber).HasColumnName("invoice_number").HasMaxLength(64).IsRequired();
         builder.Property(x => x.ProductId).HasColumnName("product_id").IsRequired();
         builder.Property(x => x.ProductVariantId).HasColumnName("product_variant_id");
-        builder.Property(x => x.RequestedQty).HasColumnName("requested_qty").IsRequired();
-        builder.Property(x => x.AvailableQtyBeforeSale).HasColumnName("available_qty_before_sale").IsRequired();
-        builder.Property(x => x.ShortageQty).HasColumnName("shortage_qty").IsRequired();
+        builder.Property(x => x.RequestedQty).HasColumnName("requested_qty").HasPrecision(18, 3).IsRequired();
+        builder.Property(x => x.AvailableQtyBeforeSale).HasColumnName("available_qty_before_sale").HasPrecision(18, 3).IsRequired();
+        builder.Property(x => x.ShortageQty).HasColumnName("shortage_qty").HasPrecision(18, 3).IsRequired();
         builder.Property(x => x.UnitCost).HasColumnName("unit_cost").HasPrecision(18, 2).IsRequired();
         builder.Property(x => x.Status).HasColumnName("status").HasMaxLength(32).IsRequired();
         builder.Property(x => x.IsOfflineSync).HasColumnName("is_offline_sync").IsRequired().HasDefaultValue(false);
@@ -36,7 +36,7 @@ public class PendingStockDiscrepancyConfiguration : IEntityTypeConfiguration<Pen
         builder.Property(x => x.ResolvedAt).HasColumnName("resolved_at");
         builder.Property(x => x.ResolutionType).HasColumnName("resolution_type").HasMaxLength(32);
         builder.Property(x => x.ResolutionNotes).HasColumnName("resolution_notes").HasMaxLength(500);
-        builder.Property(x => x.AdjustmentQty).HasColumnName("adjustment_qty");
+        builder.Property(x => x.AdjustmentQty).HasColumnName("adjustment_qty").HasPrecision(18, 3);
         builder.Property(x => x.AdjustmentReferenceId).HasColumnName("adjustment_reference_id").HasMaxLength(128);
 
         builder.HasIndex(x => new { x.TenantId, x.BranchId, x.Status })

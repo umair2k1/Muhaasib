@@ -72,7 +72,12 @@ public class ProductsController : ControllerBase
             body.IsSerialized,
             body.WarrantyMonths,
             body.ClearWarrantyMonths,
-            body.RequiresSerialForWarranty), ct);
+            body.RequiresSerialForWarranty,
+            body.UnitOfMeasure,
+            body.AllowDecimalQty,
+            body.SecondaryUnitOfMeasure,
+            body.SecondaryToBaseFactor,
+            body.ClearSecondaryUnit), ct);
         return NoContent();
     }
 
@@ -108,7 +113,11 @@ public class ProductsController : ControllerBase
             body.AttributeValues,
             body.IsDefault,
             body.WholesalePrice,
-            body.MinimumSellingPrice), ct);
+            body.MinimumSellingPrice,
+            body.UnitOfMeasure,
+            body.AllowDecimalQty,
+            body.SecondaryUnitOfMeasure,
+            body.SecondaryToBaseFactor), ct);
         return CreatedAtAction(nameof(ListVariants), new { id }, new CreatedIdResponse(variantId));
     }
 
@@ -133,7 +142,13 @@ public class ProductsController : ControllerBase
             body.WholesalePrice,
             body.MinimumSellingPrice,
             body.ClearWholesalePrice,
-            body.ClearMinimumSellingPrice), ct);
+            body.ClearMinimumSellingPrice,
+            body.UnitOfMeasure,
+            body.AllowDecimalQty,
+            body.SecondaryUnitOfMeasure,
+            body.SecondaryToBaseFactor,
+            body.ClearUnitOfMeasureOverrides,
+            body.ClearSecondaryUnit), ct);
         return NoContent();
     }
 
@@ -251,7 +266,12 @@ public record UpdateProductBody(
     bool? IsSerialized = null,
     int? WarrantyMonths = null,
     bool ClearWarrantyMonths = false,
-    bool? RequiresSerialForWarranty = null);
+    bool? RequiresSerialForWarranty = null,
+    string? UnitOfMeasure = null,
+    bool? AllowDecimalQty = null,
+    string? SecondaryUnitOfMeasure = null,
+    decimal? SecondaryToBaseFactor = null,
+    bool ClearSecondaryUnit = false);
 
 public record AddProductVariantBody(
     string Sku,
@@ -261,7 +281,11 @@ public record AddProductVariantBody(
     IReadOnlyDictionary<string, string?>? AttributeValues = null,
     bool IsDefault = false,
     decimal? WholesalePrice = null,
-    decimal? MinimumSellingPrice = null);
+    decimal? MinimumSellingPrice = null,
+    string? UnitOfMeasure = null,
+    bool? AllowDecimalQty = null,
+    string? SecondaryUnitOfMeasure = null,
+    decimal? SecondaryToBaseFactor = null);
 
 public record UpdateProductVariantBody(
     string? Sku = null,
@@ -274,7 +298,13 @@ public record UpdateProductVariantBody(
     decimal? WholesalePrice = null,
     decimal? MinimumSellingPrice = null,
     bool ClearWholesalePrice = false,
-    bool ClearMinimumSellingPrice = false);
+    bool ClearMinimumSellingPrice = false,
+    string? UnitOfMeasure = null,
+    bool? AllowDecimalQty = null,
+    string? SecondaryUnitOfMeasure = null,
+    decimal? SecondaryToBaseFactor = null,
+    bool ClearUnitOfMeasureOverrides = false,
+    bool ClearSecondaryUnit = false);
 
 public record SetBranchPriceBody(Guid BranchId, decimal? SellPriceOverride = null);
 

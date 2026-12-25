@@ -12,7 +12,7 @@ public record SaleLineDto(
     Guid Id,
     string ItemName,
     string Category,
-    int Qty,
+    decimal Qty,
     decimal PricePerUnit,
     decimal Taxable,
     decimal Cgst,
@@ -26,7 +26,10 @@ public record SaleLineDto(
     decimal DiscountPercent = 0m,
     decimal LineTotal = 0m,
     bool IsSavingsSpecialPriceApplied = false,
-    decimal? SavingsSpecialPriceSnapshot = null);
+    decimal? SavingsSpecialPriceSnapshot = null,
+    string UnitOfMeasure = "pcs",
+    decimal? EnteredQty = null,
+    string? EnteredUnit = null);
 
 public record PaymentRecordDto(
     Guid Id,
@@ -125,7 +128,10 @@ public class GetSaleByIdHandler : IRequestHandler<GetSaleByIdQuery, SaleDetailDt
                     i.DiscountPercent,
                     i.Taxable + i.Cgst + i.Sgst,
                     i.IsSavingsSpecialPriceApplied,
-                    i.SavingsSpecialPriceSnapshot)).ToList(),
+                    i.SavingsSpecialPriceSnapshot,
+                    i.UnitOfMeasureSnapshot,
+                    i.EnteredQty,
+                    i.EnteredUnit)).ToList(),
                 Payments = db.Set<CustomerPayment>()
                     .Where(p => p.SaleId == s.Id)
                     .OrderBy(p => p.CreatedAt)

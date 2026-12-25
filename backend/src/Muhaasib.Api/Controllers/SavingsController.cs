@@ -220,7 +220,8 @@ public class SavingsController : ControllerBase
             body.DeductStock,
             body.GivenDate,
             body.BranchId,
-            body.Notes)
+            body.Notes,
+            body.Unit)
         {
             IdempotencyKey = idempotencyKey
         }, ct);
@@ -314,7 +315,7 @@ public class SavingsController : ControllerBase
         Guid CustomerId,
         string GiftType,
         string ItemDescription,
-        int Quantity = 1,
+        decimal Quantity = 1m,
         decimal EstimatedValue = 0m,
         Guid? SaleId = null,
         string? OccasionName = null,
@@ -323,7 +324,8 @@ public class SavingsController : ControllerBase
         bool DeductStock = false,
         DateOnly? GivenDate = null,
         Guid? BranchId = null,
-        string? Notes = null);
+        string? Notes = null,
+        string? Unit = null);
     public record UpdateSavingsSettingsBody(decimal BenefitDiscountPercent, bool AllowDiscountStacking);
     public record SetSavingsSpecialPriceBody(decimal? SpecialPrice, Guid? ProductVariantId = null);
 }

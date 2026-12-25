@@ -61,6 +61,17 @@ public class AddProductVariantHandler : IRequestHandler<AddProductVariantCommand
             request.WholesalePrice,
             request.MinimumSellingPrice);
 
+        if (request.UnitOfMeasure is not null || request.AllowDecimalQty.HasValue
+            || request.SecondaryUnitOfMeasure is not null || request.SecondaryToBaseFactor.HasValue)
+        {
+            variant.ConfigureUnitOfMeasureOverride(
+                request.UnitOfMeasure,
+                request.AllowDecimalQty,
+                request.SecondaryUnitOfMeasure,
+                request.SecondaryToBaseFactor,
+                product);
+        }
+
         await _db.Set<ProductVariant>().AddAsync(variant, ct);
         await _db.SaveChangesAsync(ct);
         return variant.Id;

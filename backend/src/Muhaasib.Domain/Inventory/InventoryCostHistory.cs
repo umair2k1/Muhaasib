@@ -10,9 +10,9 @@ public class InventoryCostHistory
     public Guid? PurchaseId { get; private set; }
     public decimal PreviousAvgCost { get; private set; }
     public decimal NewAvgCost { get; private set; }
-    public int PreviousTotalQty { get; private set; }
-    public int AddedQty { get; private set; }
-    public int NewTotalQty { get; private set; }
+    public decimal PreviousTotalQty { get; private set; }
+    public decimal AddedQty { get; private set; }
+    public decimal NewTotalQty { get; private set; }
     public decimal BasePurchaseRate { get; private set; }
     public decimal Freight { get; private set; }
     public decimal PurchaseDiscount { get; private set; }
@@ -77,9 +77,9 @@ public class InventoryCostHistory
         Guid? purchaseId,
         decimal previousAvgCost,
         decimal newAvgCost,
-        int previousTotalQty,
-        int addedQty,
-        int newTotalQty,
+        decimal previousTotalQty,
+        decimal addedQty,
+        decimal newTotalQty,
         decimal basePurchaseRate,
         decimal freight,
         decimal purchaseDiscount,

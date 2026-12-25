@@ -9,6 +9,9 @@ import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.core.network.ClockProvider
 import com.muhaasib.app.core.network.NetworkMonitor
+import com.muhaasib.app.core.uom.EffectiveUom
+import com.muhaasib.app.core.uom.ParsedQuantityResult
+import com.muhaasib.app.core.uom.QuantityUtils
 import com.muhaasib.app.data.local.BranchEntity
 import com.muhaasib.app.data.local.CustomerCacheEntity
 import com.muhaasib.app.data.local.InventoryCacheEntity
@@ -47,10 +50,13 @@ data class PosCartLine(
     val name: String,
     val unitPrice: BigDecimal,
     val gstRate: BigDecimal,
-    val qty: Int,
-    val cachedStockQty: Int,
+    val qty: BigDecimal,
+    val cachedStockQty: BigDecimal,
     val productVariantId: String? = null,
     val variantName: String? = null,
+    val uom: EffectiveUom = EffectiveUom(),
+    val enteredQty: BigDecimal = qty,
+    val selectedUnit: String = uom.baseUnit,
 ) {
     val lineKey: String
         get() = if (productVariantId.isNullOrBlank()) productId else "$productId:$productVariantId"
@@ -63,7 +69,13 @@ data class PosCartLine(
         }
 
     val lineTotal: BigDecimal
-        get() = unitPrice.multiply(BigDecimal(qty)).setScale(2, RoundingMode.HALF_UP)
+        get() = QuantityUtils.calculateLineTotal(qty, unitPrice)
+
+    val formattedEnteredQty: String
+        get() = QuantityUtils.format(enteredQty, selectedUnit)
+
+    val formattedBaseQty: String
+        get() = QuantityUtils.format(qty, uom.baseUnit)
 }
 
 data class OfflineQueuedReceiptInfo(
@@ -324,7 +336,7 @@ class PosViewModel @Inject constructor(
             name = match.productName.orEmpty(),
             price = match.sellPrice ?: BigDecimal.ZERO,
             gstRate = match.gstRate ?: BigDecimal.ZERO,
-            stockQty = match.stockQty ?: 0,
+            stockQty = match.stockQty ?: BigDecimal.ZERO,
             productVariantId = match.productVariantId,
             variantName = match.variantName,
         )
@@ -364,6 +376,12 @@ class PosViewModel @Inject constructor(
             price = item.effectiveSellPrice,
             gstRate = item.gstRate,
             stockQty = item.stockQty,
+            uom = EffectiveUom(
+                baseUnit = item.unitOfMeasure,
+                allowDecimalQty = item.allowDecimalQty,
+                secondaryUnit = item.secondaryUnitOfMeasure,
+                secondaryToBaseFactor = item.secondaryToBaseFactor,
+            ),
         )
     }
 
@@ -374,7 +392,13 @@ class PosViewModel @Inject constructor(
             name = item.name.orEmpty(),
             price = item.sellPrice ?: BigDecimal.ZERO,
             gstRate = item.gstRate ?: BigDecimal.ZERO,
-            stockQty = item.stockQty ?: 0,
+            stockQty = item.stockQty ?: BigDecimal.ZERO,
+            uom = EffectiveUom(
+                baseUnit = item.unitOfMeasure ?: QuantityUtils.DEFAULT_UNIT,
+                allowDecimalQty = item.allowDecimalQty ?: false,
+                secondaryUnit = item.secondaryUnitOfMeasure,
+                secondaryToBaseFactor = item.secondaryToBaseFactor,
+            ),
         )
     }
 
@@ -383,9 +407,10 @@ class PosViewModel @Inject constructor(
         name: String,
         price: BigDecimal,
         gstRate: BigDecimal,
-        stockQty: Int,
+        stockQty: BigDecimal,
         productVariantId: String? = null,
         variantName: String? = null,
+        uom: EffectiveUom = EffectiveUom(),
     ) {
         if (mutableState.value.isSubmittingCheckout) return
         val targetKey = if (productVariantId.isNullOrBlank()) productId else "$productId:$productVariantId"
@@ -393,8 +418,18 @@ class PosViewModel @Inject constructor(
             if (current.isSubmittingCheckout) return@update current
             val existing = current.cart.firstOrNull { it.lineKey == targetKey }
             val nextCart = if (existing != null) {
+                val nextEntered = existing.enteredQty.add(BigDecimal.ONE)
+                val converted = QuantityUtils.parseAndConvertToBase(
+                    rawQty = nextEntered.toPlainString(),
+                    selectedUnit = existing.selectedUnit,
+                    uom = existing.uom,
+                )
                 current.cart.map { line ->
-                    if (line.lineKey == targetKey) line.copy(qty = line.qty + 1) else line
+                    if (line.lineKey == targetKey && converted is ParsedQuantityResult.Valid) {
+                        line.copy(qty = converted.baseQty, enteredQty = converted.enteredQty)
+                    } else {
+                        line
+                    }
                 }
             } else {
                 current.cart + PosCartLine(
@@ -402,10 +437,13 @@ class PosViewModel @Inject constructor(
                     name = name,
                     unitPrice = price,
                     gstRate = gstRate,
-                    qty = 1,
+                    qty = BigDecimal.ONE,
                     cachedStockQty = stockQty,
                     productVariantId = productVariantId,
                     variantName = variantName,
+                    uom = uom,
+                    enteredQty = BigDecimal.ONE,
+                    selectedUnit = QuantityUtils.normalizeUnit(uom.baseUnit),
                 )
             }
             current.copy(cart = nextCart, error = null)
@@ -421,10 +459,55 @@ class PosViewModel @Inject constructor(
             val nextCart = state.cart.mapNotNull { line ->
                 val matches = line.lineKey == lineKeyOrProductId || (line.productVariantId == null && line.productId == lineKeyOrProductId)
                 if (!matches) return@mapNotNull line
-                val nextQty = line.qty + delta
-                if (nextQty <= 0) null else line.copy(qty = nextQty)
+                val nextEntered = line.enteredQty.add(BigDecimal.valueOf(delta.toLong()))
+                if (nextEntered <= BigDecimal.ZERO) return@mapNotNull null
+                val converted = QuantityUtils.parseAndConvertToBase(
+                    rawQty = nextEntered.toPlainString(),
+                    selectedUnit = line.selectedUnit,
+                    uom = line.uom,
+                )
+                if (converted is ParsedQuantityResult.Valid) {
+                    line.copy(qty = converted.baseQty, enteredQty = converted.enteredQty)
+                } else {
+                    line
+                }
             }
             state.copy(cart = nextCart)
+        }
+    }
+
+    fun setLineQtyAndUnit(lineKeyOrProductId: String, rawQty: String, selectedUnit: String): String? {
+        val current = mutableState.value
+        if (current.isSubmittingCheckout) return null
+        val target = current.cart.firstOrNull {
+            it.lineKey == lineKeyOrProductId || (it.productVariantId == null && it.productId == lineKeyOrProductId)
+        } ?: return null
+
+        return when (
+            val parsed = QuantityUtils.parseAndConvertToBase(
+                rawQty = rawQty,
+                selectedUnit = selectedUnit,
+                uom = target.uom,
+            )
+        ) {
+            is ParsedQuantityResult.Invalid -> parsed.message
+            is ParsedQuantityResult.Valid -> {
+                mutableState.update { state ->
+                    val nextCart = state.cart.map { line ->
+                        if (line.lineKey == target.lineKey) {
+                            line.copy(
+                                qty = parsed.baseQty,
+                                enteredQty = parsed.enteredQty,
+                                selectedUnit = parsed.enteredUnit,
+                            )
+                        } else {
+                            line
+                        }
+                    }
+                    state.copy(cart = nextCart, error = null)
+                }
+                null
+            }
         }
     }
 
@@ -648,7 +731,12 @@ class PosViewModel @Inject constructor(
 
         val submittedBranchId = branch.id
         val linesToSend = draft.cart.map {
-            CartItemInput(productId = it.productId, qty = it.qty, productVariantId = it.productVariantId)
+            CartItemInput(
+                productId = it.productId,
+                qty = it.enteredQty,
+                productVariantId = it.productVariantId,
+                unit = it.selectedUnit,
+            )
         }
         val submittedCustomerId = draft.selectedCustomer?.id
         val walkInCustomerName = if (submittedCustomerId == null) "Walk-in Customer" else null
@@ -692,6 +780,10 @@ class PosViewModel @Inject constructor(
                     productName = it.displayName,
                     qty = it.qty,
                     productVariantId = it.productVariantId,
+                    unit = it.uom.baseUnit,
+                    unitOfMeasure = it.uom.baseUnit,
+                    enteredQty = it.enteredQty,
+                    enteredUnit = it.selectedUnit,
                 )
             }
             val offlinePayments = payments.map {

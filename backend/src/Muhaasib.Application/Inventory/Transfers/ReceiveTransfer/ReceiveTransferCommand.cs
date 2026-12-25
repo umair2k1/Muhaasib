@@ -8,16 +8,16 @@ public record ReceiveTransferResultDto(
     Guid TransferId,
     Guid? ReceiptId,
     string Status,
-    int ReceivedQty,
-    int DamagedQty,
-    int ShortQty,
-    int RemainingInTransitQty);
+    decimal ReceivedQty,
+    decimal DamagedQty,
+    decimal ShortQty,
+    decimal RemainingInTransitQty);
 
 public record ReceiveTransferCommand(
     Guid TransferId,
-    int? ReceivedQty = null,
-    int DamagedQty = 0,
-    int ShortQty = 0,
+    decimal? ReceivedQty = null,
+    decimal DamagedQty = 0m,
+    decimal ShortQty = 0m,
     bool CloseRemainderAsShortage = false,
     string? DiscrepancyReason = null,
     string? Notes = null,
@@ -29,5 +29,5 @@ public record ReceiveTransferCommand(
     public string RequiredPermission => "inventory:manage";
     public string? IdempotencyKey { get; init; }
     public string IdempotencyScope => $"inventory.transfer_receive:{TransferId}";
-    public bool IdempotencyRequired => ReceivedQty.HasValue || DamagedQty > 0 || ShortQty > 0 || CloseRemainderAsShortage;
+    public bool IdempotencyRequired => ReceivedQty.HasValue || DamagedQty > 0m || ShortQty > 0m || CloseRemainderAsShortage;
 }

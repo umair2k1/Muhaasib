@@ -108,8 +108,8 @@ public class StockCountSession
     public StockCountLine AddOrUpdateLine(
         Guid productId,
         Guid? productVariantId,
-        int systemQty,
-        int countedQty,
+        decimal systemQty,
+        decimal countedQty,
         decimal unitCost,
         string? notes = null)
     {
@@ -176,12 +176,12 @@ public class StockCountLine
     public Guid SessionId { get; private set; }
     public Guid ProductId { get; private set; }
     public Guid? ProductVariantId { get; private set; }
-    public int SystemQty { get; private set; }
-    public int CountedQty { get; private set; }
+    public decimal SystemQty { get; private set; }
+    public decimal CountedQty { get; private set; }
     public decimal UnitCost { get; private set; }
     public string? Notes { get; private set; }
 
-    public int VarianceQty => CountedQty - SystemQty;
+    public decimal VarianceQty => QuantityRules.NormalizeScale(CountedQty - SystemQty);
     public decimal VarianceValue => Money.Round2(VarianceQty * UnitCost);
 
     private StockCountLine() { }
@@ -191,17 +191,15 @@ public class StockCountLine
         Guid sessionId,
         Guid productId,
         Guid? productVariantId,
-        int systemQty,
-        int countedQty,
+        decimal systemQty,
+        decimal countedQty,
         decimal unitCost,
         string? notes = null)
     {
         if (productId == Guid.Empty)
             throw new DomainValidationException("invalid_product", "Product ID is required.");
-        if (systemQty < 0)
-            throw new DomainValidationException("invalid_system_qty", "System quantity cannot be negative.");
-        if (countedQty < 0)
-            throw new DomainValidationException("invalid_counted_qty", "Counted quantity cannot be negative.");
+        QuantityRules.EnsureNonNegative(systemQty, "System quantity", "invalid_system_qty");
+        QuantityRules.EnsureNonNegative(countedQty, "Counted quantity", "invalid_counted_qty");
         if (unitCost < 0m)
             throw new DomainValidationException("invalid_unit_cost", "Unit cost cannot be negative.");
 
@@ -212,8 +210,8 @@ public class StockCountLine
             SessionId = sessionId,
             ProductId = productId,
             ProductVariantId = productVariantId,
-            SystemQty = systemQty,
-            CountedQty = countedQty,
+            SystemQty = QuantityRules.NormalizeScale(systemQty),
+            CountedQty = QuantityRules.NormalizeScale(countedQty),
             UnitCost = Money.Round2(unitCost),
             Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim()
         };
@@ -225,8 +223,8 @@ public class StockCountLine
         Guid sessionId,
         Guid productId,
         Guid? productVariantId,
-        int systemQty,
-        int countedQty,
+        decimal systemQty,
+        decimal countedQty,
         decimal unitCost,
         string? notes)
     {
@@ -244,12 +242,11 @@ public class StockCountLine
         };
     }
 
-    public void UpdateCount(int countedQty, string? notes = null)
+    public void UpdateCount(decimal countedQty, string? notes = null)
     {
-        if (countedQty < 0)
-            throw new DomainValidationException("invalid_counted_qty", "Counted quantity cannot be negative.");
+        QuantityRules.EnsureNonNegative(countedQty, "Counted quantity", "invalid_counted_qty");
 
-        CountedQty = countedQty;
+        CountedQty = QuantityRules.NormalizeScale(countedQty);
         if (notes is not null)
         {
             Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();

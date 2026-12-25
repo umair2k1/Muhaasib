@@ -51,7 +51,7 @@
     <string name="pos_cached_catalogue_badge">Local cached catalogue dekh rahe hain — sales online server par post hoti hain</string>
     <string name="pos_non_shop_warning">Location %1$s (%2$s) mein cash POS billing nahi hoti. Koi Dukaan select karein.</string>
     <string name="pos_offline_checkout_blocked">Is phase mein online checkout ke liye internet zaroori hai.</string>
-    <string name="pos_cart_title">Abhi ka Bill (%1$d items)</string>
+    <string name="pos_cart_title">Abhi ka Bill (%1$s items)</string>
     <string name="pos_cart_empty">Bill mein add karne ke liye upar item par tap karein.</string>
     <string name="pos_customer_walkin">Walk-in Customer</string>
     <string name="pos_select_customer">Customer Chunein</string>
@@ -69,7 +69,7 @@
     <string name="pos_receipt_total">Total Bill: %1$s</string>
     <string name="pos_receipt_paid">Mila Hua: %1$s</string>
     <string name="pos_receipt_balance">Baaki (Due): %1$s</string>
-    <string name="pos_stock_badge">Stock: %1$d</string>
+    <string name="pos_stock_badge">Stock: %1$s</string>
 
     <!-- Customers -->
     <string name="customers_search_hint">Customer ka naam ya phone search karein…</string>
@@ -108,7 +108,7 @@
     <string name="inventory_search_hint">Product ya HSN search karein…</string>
     <string name="inventory_all_categories">Sabhi</string>
     <string name="inventory_provisional_warning">Cached stock list (latest central stock ke liye online refresh karein).</string>
-    <string name="inventory_qty_price">Qty: %1$d • Price: %2$s • GST: %3$s%%</string>
+    <string name="inventory_qty_price">Qty: %1$s • Price: %2$s • GST: %3$s%%</string>
     <string name="inventory_add_product">Product Jodein</string>
     <string name="inventory_edit_product">Product Edit Karein</string>
     <string name="inventory_stock_in">Stock In</string>
@@ -294,7 +294,7 @@
     <string name="pos_save_with_owner_review">Owner Review ke Saath Save Karein</string>
 
     <!-- Inventory & Settings Extracted Labels -->
-    <string name="inventory_provisional_delta">Pending offline movement: %1$s • Andazan stock: %2$d (abhi server se confirm nahi)</string>
+    <string name="inventory_provisional_delta">Pending offline movement: %1$s • Andazan stock: %2$s (abhi server se confirm nahi)</string>
     <string name="inventory_hsn_prefix">HSN %1$s</string>
     <string name="inventory_tax_exempt">Tax Free</string>
     <string name="settings_gstin_value">GSTIN: %1$s</string>
@@ -675,8 +675,8 @@
     <string name="transfers_no_active_branch">Transfer banane ya action lene ke liye active dukaan ya godown chunein.</string>
     <string name="transfers_cost_note">Pooled unit cost preserve hoti hai — koi P&amp;L asar nahi.</string>
     <string name="transfers_route_label">%1$s → %2$s</string>
-    <string name="transfers_qty_summary">Qty: %1$d • Transit mein: %2$d</string>
-    <string name="transfers_qty_breakdown">Bheja: %1$d • Mila: %2$d • Damaged: %3$d • Short: %4$d • Baaki: %5$d</string>
+    <string name="transfers_qty_summary">Qty: %1$s • Transit mein: %2$s</string>
+    <string name="transfers_qty_breakdown">Bheja: %1$s • Mila: %2$s • Damaged: %3$s • Short: %4$s • Baaki: %5$s</string>
     <string name="transfers_unit_cost_label">Unit cost: %1$s</string>
     <string name="transfers_dest_branch_label">Destination Location</string>
     <string name="transfers_no_dest_branches">Koi aur inventory-holding location uplabdh nahi hai.</string>
@@ -693,10 +693,10 @@
     <string name="transfers_received_qty_label">Received Qty (Sahi)</string>
     <string name="transfers_damaged_qty_label">Damaged Qty</string>
     <string name="transfers_short_qty_label">Short Qty</string>
-    <string name="transfers_close_remainder_shortage">Baaki %1$d unit ko shortage mark karke band karein</string>
+    <string name="transfers_close_remainder_shortage">Baaki %1$s unit ko shortage mark karke band karein</string>
     <string name="transfers_discrepancy_reason_label">Discrepancy Reason</string>
     <string name="transfers_notes_label">Notes (optional)</string>
-    <string name="transfers_remaining_label">Transit mein baaki: %1$d</string>
+    <string name="transfers_remaining_label">Transit mein baaki: %1$s</string>
     <string name="transfers_processed_total_label">Processing: %1$d / %2$d</string>
     <string name="transfers_imei_outcome_unassigned">Skip</string>
     <string name="transfers_imei_outcome_received">Sahi</string>
@@ -705,7 +705,7 @@
     <string name="transfers_switch_to_dispatch">Is transfer ko dispatch karne ke liye %1$s par switch karein.</string>
     <string name="transfers_switch_to_receive">Is transfer ko receive karne ke liye %1$s par switch karein.</string>
     <string name="transfers_switch_to_close">Discrepancy band karne ke liye %1$s ya %2$s par switch karein.</string>
-    <string name="transfers_close_discrepancy_warning">Baaki %1$d transit unit(s) ko shortage mark karke sirf cost pool qty adjust karta hai (koi P&amp;L asar nahi).</string>
+    <string name="transfers_close_discrepancy_warning">Baaki %1$s transit unit(s) ko shortage mark karke sirf cost pool qty adjust karta hai (koi P&amp;L asar nahi).</string>
     <string name="transfers_barcode_not_found">Barcode %1$s ke liye koi product nahi mila.</string>
     <string name="transfers_imei_not_on_transfer">Scan kiya gaya IMEI %1$s is transfer par transit mein nahi hai.</string>
     <string name="transfers_imei_added">IMEI %1$s add ho gaya.</string>
@@ -714,8 +714,8 @@
     <string name="transfers_toast_dispatched">Transfer dispatch ho gaya.</string>
     <string name="transfers_toast_received">Transfer receipt darj ho gayi.</string>
     <string name="transfers_toast_discrepancy_closed">Transfer discrepancy ke saath band hua.</string>
-    <string name="transfers_receipt_line">+%1$d sahi • %2$d damaged • %3$d short</string>
-    <string name="transfers_product_stock_suffix">%1$s (Stock: %2$d)</string>
+    <string name="transfers_receipt_line">+%1$s sahi • %2$s damaged • %3$s short</string>
+    <string name="transfers_product_stock_suffix">%1$s (Stock: %2$s)</string>
     <string name="transfers_pending_retry_hint">Adhoora request safe hai. Usi key se retry karne ya discard karne ke liye dobara kholein.</string>
 
     <!-- Warranties & Serials (#88) -->
@@ -1176,7 +1176,7 @@
     <string name="reports_consolidated_label">Consolidated</string>
     <string name="reports_top_selling_items">Top-Selling Items</string>
     <string name="reports_low_stock_alerts">Low-Stock Alerts</string>
-    <string name="reports_stock_vs_threshold">%1$d / %2$d</string>
+    <string name="reports_stock_vs_threshold">%1$s / %2$s</string>
     <string name="reports_sales_summary">Sales Summary</string>
     <string name="reports_revenue">Revenue</string>
     <string name="reports_cost">Buying Cost</string>
@@ -1302,7 +1302,7 @@
     <string name="reports_export_scope_current_format">Shop: %1$s</string>
     <string name="reports_export_scope_all_shops">Sabhi accessible shops</string>
     <string name="reports_entries_count_format">%1$d entries</string>
-    <string name="reports_product_subtitle_format">%1$s • Qty %2$d</string>
+    <string name="reports_product_subtitle_format">%1$s • Qty %2$s</string>
     <string name="reports_customer_row_detail_format">%1$s • Baki %2$s • Unalloc %3$s</string>
     <string name="reports_supplier_row_detail_format">Purchases %1$s • Paid %2$s • Advance %3$s</string>
     <string name="reports_employee_advance_row_detail_format">Diye %1$s • Cash %2$s • Deducted %3$s</string>
@@ -1462,7 +1462,7 @@
     <string name="ob_line_valid">Valid</string>
     <string name="ob_line_invalid">Invalid</string>
     <string name="ob_line_duplicate">Duplicate</string>
-    <string name="ob_line_qty_cost_format">Qty %1$d × %2$s</string>
+    <string name="ob_line_qty_cost_format">Qty %1$s × %2$s</string>
     <string name="ob_line_posted_ref_format">Posted: %1$s / %2$s</string>
     <string name="ob_confirm_commit_title">Opening-Balance Batch Commit Karein?</string>
     <string name="ob_confirm_commit_body">%1$s (%2$s, %3$d rows, total %4$s) commit karne se OPENING-EQUITY ke against permanent opening-balance entries banengi. Ye undo nahi ho sakta.</string>

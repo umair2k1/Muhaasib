@@ -87,6 +87,10 @@ class CatalogueAndInventoryRepository @Inject constructor(
                     description = dto.description,
                     isActive = dto.isActive ?: true,
                     lastSyncedAtEpochMs = now,
+                    unitOfMeasure = dto.unitOfMeasure ?: "pcs",
+                    allowDecimalQty = dto.allowDecimalQty ?: false,
+                    secondaryUnitOfMeasure = dto.secondaryUnitOfMeasure,
+                    secondaryToBaseFactor = dto.secondaryToBaseFactor,
                 )
             },
         )
@@ -142,13 +146,17 @@ class CatalogueAndInventoryRepository @Inject constructor(
                     branchId = dto.branchId ?: branchId,
                     productName = dto.productName.orEmpty(),
                     category = dto.category.orEmpty(),
-                    stockQty = dto.stockQty ?: 0,
+                    stockQty = dto.stockQty ?: BigDecimal.ZERO,
                     costPrice = dto.costPrice ?: BigDecimal.ZERO,
                     effectiveSellPrice = dto.effectiveSellPrice ?: BigDecimal.ZERO,
                     gstRate = dto.gstRate ?: BigDecimal.ZERO,
                     hsnCode = dto.hsnCode,
                     stockStatus = dto.stockStatus ?: "OutOfStock",
                     lastSyncedAtEpochMs = now,
+                    unitOfMeasure = dto.unitOfMeasure ?: "pcs",
+                    allowDecimalQty = dto.allowDecimalQty ?: false,
+                    secondaryUnitOfMeasure = dto.secondaryUnitOfMeasure,
+                    secondaryToBaseFactor = dto.secondaryToBaseFactor,
                 )
             },
         )
@@ -197,6 +205,10 @@ class CatalogueAndInventoryRepository @Inject constructor(
         branchSellPriceOverride: BigDecimal?,
         categoryId: String? = null,
         attributeValues: Map<String, String>? = null,
+        unitOfMeasure: String = "pcs",
+        allowDecimalQty: Boolean = false,
+        secondaryUnitOfMeasure: String? = null,
+        secondaryToBaseFactor: BigDecimal? = null,
     ): AppResult<String> = withContext(ioDispatcher) {
         val created = safeApiCall {
             apiProvider.productsApi().productsCreate(
@@ -211,6 +223,10 @@ class CatalogueAndInventoryRepository @Inject constructor(
                     isTaxable = isTaxable,
                     categoryId = categoryId?.trim()?.ifEmpty { null },
                     attributeValues = attributeValues?.takeIf { it.isNotEmpty() },
+                    unitOfMeasure = unitOfMeasure,
+                    allowDecimalQty = allowDecimalQty,
+                    secondaryUnitOfMeasure = secondaryUnitOfMeasure?.trim()?.ifEmpty { null },
+                    secondaryToBaseFactor = secondaryToBaseFactor,
                 ),
             )
         }
@@ -261,6 +277,11 @@ class CatalogueAndInventoryRepository @Inject constructor(
         applyBranchOverride: Boolean = false,
         categoryId: String? = null,
         attributeValues: Map<String, String>? = null,
+        unitOfMeasure: String? = null,
+        allowDecimalQty: Boolean? = null,
+        secondaryUnitOfMeasure: String? = null,
+        secondaryToBaseFactor: BigDecimal? = null,
+        clearSecondaryUnit: Boolean = false,
     ): AppResult<Unit> = withContext(ioDispatcher) {
         val updated = safeApiCall {
             apiProvider.productsApi().productsUpdate(
@@ -277,6 +298,11 @@ class CatalogueAndInventoryRepository @Inject constructor(
                     isActive = isActive,
                     categoryId = categoryId?.trim()?.ifEmpty { null },
                     attributeValues = attributeValues,
+                    unitOfMeasure = unitOfMeasure,
+                    allowDecimalQty = allowDecimalQty,
+                    secondaryUnitOfMeasure = secondaryUnitOfMeasure?.trim()?.ifEmpty { null },
+                    secondaryToBaseFactor = secondaryToBaseFactor,
+                    clearSecondaryUnit = clearSecondaryUnit,
                 ),
             )
         }
@@ -310,12 +336,13 @@ class CatalogueAndInventoryRepository @Inject constructor(
     suspend fun stockIn(
         branchId: String,
         productId: String,
-        qty: Int,
+        qty: BigDecimal,
         purchaseRate: BigDecimal,
         supplierName: String?,
         supplierPhone: String?,
         supplierInvoiceNo: String?,
         idempotencyKey: String,
+        unit: String? = null,
     ): AppResult<StockInResult> = withContext(ioDispatcher) {
         val purchaseDate = Instant.ofEpochMilli(clock.nowEpochMs())
             .atZone(ZoneId.systemDefault())
@@ -332,6 +359,7 @@ class CatalogueAndInventoryRepository @Inject constructor(
                     purchaseDate = purchaseDate,
                     supplierInvoiceNo = supplierInvoiceNo?.trim()?.ifEmpty { null },
                     idempotencyKey = idempotencyKey,
+                    unit = unit,
                 ),
                 idempotencyKey = idempotencyKey,
             )

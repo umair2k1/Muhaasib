@@ -8,7 +8,15 @@ public class ProductVariantConfiguration : IEntityTypeConfiguration<ProductVaria
 {
     public void Configure(EntityTypeBuilder<ProductVariant> builder)
     {
-        builder.ToTable("product_variants");
+        builder.ToTable("product_variants", t =>
+        {
+            t.HasCheckConstraint(
+                "ck_product_variants_unit_of_measure",
+                "unit_of_measure IS NULL OR unit_of_measure IN ('pcs','kg','g','L','ml','m','cm','box','pack','bag')");
+            t.HasCheckConstraint(
+                "ck_product_variants_secondary_uom_pair",
+                "(secondary_unit_of_measure IS NULL AND secondary_to_base_factor IS NULL) OR (secondary_unit_of_measure IS NOT NULL AND secondary_to_base_factor > 0 AND secondary_unit_of_measure IN ('pcs','kg','g','L','ml','m','cm','box','pack','bag') AND (unit_of_measure IS NULL OR secondary_unit_of_measure <> unit_of_measure))");
+        });
 
         builder.HasKey(v => v.Id);
 
@@ -25,6 +33,10 @@ public class ProductVariantConfiguration : IEntityTypeConfiguration<ProductVaria
         builder.Property(v => v.AttributeValues).HasJsonbStringDictionary("attribute_values");
         builder.Property(v => v.IsDefault).HasColumnName("is_default").HasDefaultValue(false).IsRequired();
         builder.Property(v => v.IsActive).HasColumnName("is_active").HasDefaultValue(true).IsRequired();
+        builder.Property(v => v.UnitOfMeasure).HasColumnName("unit_of_measure").HasMaxLength(16);
+        builder.Property(v => v.AllowDecimalQty).HasColumnName("allow_decimal_qty");
+        builder.Property(v => v.SecondaryUnitOfMeasure).HasColumnName("secondary_unit_of_measure").HasMaxLength(16);
+        builder.Property(v => v.SecondaryToBaseFactor).HasColumnName("secondary_to_base_factor").HasPrecision(18, 3);
         builder.Property(v => v.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("now()").IsRequired();
         builder.Property(v => v.RowVersion).HasColumnName("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
 

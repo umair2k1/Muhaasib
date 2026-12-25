@@ -92,7 +92,11 @@ public record BackupProductDto(
     bool IsSerialized = false,
     int? WarrantyMonths = null,
     bool RequiresSerialForWarranty = true,
-    decimal? SavingsSpecialPrice = null
+    decimal? SavingsSpecialPrice = null,
+    string UnitOfMeasure = "pcs",
+    bool AllowDecimalQty = false,
+    string? SecondaryUnitOfMeasure = null,
+    decimal? SecondaryToBaseFactor = null
 );
 
 public record BackupBranchInventoryDto(
@@ -100,12 +104,12 @@ public record BackupBranchInventoryDto(
     Guid TenantId,
     Guid BranchId,
     Guid ProductId,
-    int StockQty,
+    decimal StockQty,
     decimal CostPrice,
     decimal? SellPriceOverride,
-    int LowStockThreshold,
-    int InTransitQty = 0,
-    int DamagedQty = 0,
+    decimal LowStockThreshold,
+    decimal InTransitQty = 0,
+    decimal DamagedQty = 0,
     Guid? ProductVariantId = null
 );
 
@@ -114,7 +118,7 @@ public record BackupPurchaseDto(
     Guid TenantId,
     Guid BranchId,
     Guid ProductId,
-    int Qty,
+    decimal Qty,
     decimal PurchaseRate,
     Guid? SupplierId,
     string? SupplierName,
@@ -165,7 +169,7 @@ public record BackupInventoryMovementDto(
     Guid ProductId,
     Guid? ImeiId,
     string MovementType,
-    int QtyDelta,
+    decimal QtyDelta,
     decimal UnitCost,
     string RefType,
     string RefId,
@@ -218,7 +222,7 @@ public record BackupSaleItemDto(
     Guid? ProductId,
     string ItemName,
     string Category,
-    int Qty,
+    decimal Qty,
     decimal PricePerUnit,
     decimal? PurchasePriceSnapshot,
     string? HsnSnapshot,
@@ -232,7 +236,10 @@ public record BackupSaleItemDto(
     decimal DiscountAmount = 0m,
     decimal DiscountPercent = 0m,
     bool IsSavingsSpecialPriceApplied = false,
-    decimal? SavingsSpecialPriceSnapshot = null
+    decimal? SavingsSpecialPriceSnapshot = null,
+    string UnitOfMeasureSnapshot = "pcs",
+    decimal? EnteredQty = null,
+    string? EnteredUnit = null
 );
 
 public record BackupWarrantyRegistrationDto(
@@ -430,7 +437,7 @@ public record BackupSupplierReturnDto(
     Guid SupplierId,
     string? SupplierPhone,
     string? SupplierAddress,
-    int TotalQty,
+    decimal TotalQty,
     decimal TotalAmount,
     string SettlementType,
     string? Reason,
@@ -447,7 +454,7 @@ public record BackupSupplierReturnItemDto(
     Guid ReturnId,
     Guid? ProductId,
     string ItemName,
-    int Qty,
+    decimal Qty,
     decimal PurchasePrice,
     decimal ReturnRate,
     decimal LineTotal,
@@ -565,7 +572,7 @@ public record BackupInventoryTransferDto(
     Guid FromBranchId,
     Guid ToBranchId,
     Guid ProductId,
-    int Qty,
+    decimal Qty,
     string Status,
     Guid[]? ImeiIds,
     Guid CreatedBy,
@@ -578,9 +585,9 @@ public record BackupInventoryTransferDto(
     string? ReceivedOperationId = null,
     Guid? ProductVariantId = null,
     decimal UnitCost = 0m,
-    int ReceivedQty = 0,
-    int DamagedQty = 0,
-    int ShortQty = 0,
+    decimal ReceivedQty = 0,
+    decimal DamagedQty = 0,
+    decimal ShortQty = 0,
     Guid? DispatchedBy = null,
     DateTimeOffset? DispatchedAt = null,
     Guid? ClosedBy = null,
@@ -593,9 +600,9 @@ public record BackupInventoryTransferReceiptDto(
     Guid TenantId,
     Guid TransferId,
     Guid BranchId,
-    int ReceivedQty,
-    int DamagedQty,
-    int ShortQty,
+    decimal ReceivedQty,
+    decimal DamagedQty,
+    decimal ShortQty,
     string? Notes,
     Guid ReceivedBy,
     DateTimeOffset ReceivedAt,
@@ -613,7 +620,7 @@ public record BackupInventoryTransferDiscrepancyDto(
     Guid ProductId,
     Guid? ProductVariantId,
     string DiscrepancyType,
-    int Qty,
+    decimal Qty,
     decimal UnitCost,
     string Reason,
     Guid RecordedBy,
@@ -732,8 +739,8 @@ public record BackupStockCountLineDto(
     Guid SessionId,
     Guid ProductId,
     Guid? ProductVariantId,
-    int SystemQty,
-    int CountedQty,
+    decimal SystemQty,
+    decimal CountedQty,
     decimal UnitCost,
     string? Notes
 );
@@ -747,9 +754,9 @@ public record BackupPendingStockDiscrepancyDto(
     string InvoiceNumber,
     Guid ProductId,
     Guid? ProductVariantId,
-    int RequestedQty,
-    int AvailableQtyBeforeSale,
-    int ShortageQty,
+    decimal RequestedQty,
+    decimal AvailableQtyBeforeSale,
+    decimal ShortageQty,
     decimal UnitCost,
     string Status,
     bool IsOfflineSync,
@@ -761,7 +768,7 @@ public record BackupPendingStockDiscrepancyDto(
     DateTimeOffset? ResolvedAt = null,
     string? ResolutionType = null,
     string? ResolutionNotes = null,
-    int? AdjustmentQty = null,
+    decimal? AdjustmentQty = null,
     string? AdjustmentReferenceId = null
 );
 
@@ -779,7 +786,11 @@ public record BackupProductVariantDto(
     DateTimeOffset CreatedAt,
     decimal? WholesalePrice = null,
     decimal? MinimumSellingPrice = null,
-    decimal? SavingsSpecialPrice = null
+    decimal? SavingsSpecialPrice = null,
+    string? UnitOfMeasure = null,
+    bool? AllowDecimalQty = null,
+    string? SecondaryUnitOfMeasure = null,
+    decimal? SecondaryToBaseFactor = null
 );
 
 public record BackupDocumentAttachmentDto(
@@ -996,7 +1007,7 @@ public record BackupCustomerSavingsGiftDto(
     Guid? ProductId,
     Guid? ProductVariantId,
     string ItemDescription,
-    int Quantity,
+    decimal Quantity,
     decimal EstimatedValue,
     bool StockDeducted,
     string? Notes,
@@ -1163,7 +1174,7 @@ public record BackupOpeningBalanceStagedLineDto(
     string? ExternalRef,
     string? EntityKey,
     decimal Amount,
-    int? Quantity,
+    decimal? Quantity,
     decimal? UnitCost,
     string NormalizedDataJson,
     bool IsValid,
@@ -1202,7 +1213,7 @@ public record BackupInventoryCostPoolDto(
     Guid TenantId,
     Guid ProductId,
     Guid? ProductVariantId,
-    int TotalQty,
+    decimal TotalQty,
     decimal AverageUnitCost,
     decimal LastRecognizedUnitCost,
     DateTimeOffset UpdatedAt
@@ -1217,9 +1228,9 @@ public record BackupInventoryCostHistoryDto(
     Guid? PurchaseId,
     decimal PreviousAvgCost,
     decimal NewAvgCost,
-    int PreviousTotalQty,
-    int AddedQty,
-    int NewTotalQty,
+    decimal PreviousTotalQty,
+    decimal AddedQty,
+    decimal NewTotalQty,
     decimal BasePurchaseRate,
     decimal Freight,
     decimal PurchaseDiscount,

@@ -119,13 +119,13 @@ public class PosSearchHandler : IRequestHandler<PosSearchQuery, IReadOnlyList<Po
 
         foreach (var product in matchedProducts)
         {
-            int stockQty;
+            decimal stockQty;
             string stockStatus;
 
             if (inventoryByProduct.TryGetValue(product.Id, out var inv))
             {
                 stockQty = inv.StockQty;
-                if (stockQty <= 0)
+                if (stockQty <= 0m)
                 {
                     stockStatus = "OutOfStock";
                 }
@@ -140,7 +140,7 @@ public class PosSearchHandler : IRequestHandler<PosSearchQuery, IReadOnlyList<Po
             }
             else
             {
-                stockQty = 0;
+                stockQty = 0m;
                 stockStatus = "OutOfStock";
             }
 
@@ -150,6 +150,7 @@ public class PosSearchHandler : IRequestHandler<PosSearchQuery, IReadOnlyList<Po
                 variantById.TryGetValue(matchedVarId, out selectedVariant);
             }
             selectedVariant ??= defaultVariantByProduct.GetValueOrDefault(product.Id);
+            var uom = product.ResolveEffectiveUom(selectedVariant);
 
             results.Add(new PosSearchResultDto(
                 product.Id,
@@ -161,7 +162,12 @@ public class PosSearchHandler : IRequestHandler<PosSearchQuery, IReadOnlyList<Po
                 stockQty,
                 stockStatus,
                 selectedVariant?.WholesalePrice ?? product.WholesalePrice,
-                selectedVariant?.MinimumSellingPrice ?? product.MinimumSellingPrice));
+                selectedVariant?.MinimumSellingPrice ?? product.MinimumSellingPrice,
+                uom.BaseUnit,
+                uom.AllowDecimalQty,
+                uom.SecondaryUnit,
+                uom.SecondaryToBaseFactor,
+                product.IsSerialized));
         }
 
         // Order results so exact barcode / IMEI / SKU matches appear first, followed by name ordering

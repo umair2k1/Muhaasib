@@ -159,9 +159,9 @@ public record PendingStockDiscrepancyItemDto(
     Guid ProductId,
     Guid? ProductVariantId,
     string ProductName,
-    int RequestedQty,
-    int AvailableQtyBeforeSale,
-    int ShortageQty,
+    decimal RequestedQty,
+    decimal AvailableQtyBeforeSale,
+    decimal ShortageQty,
     bool IsOfflineSync,
     DateTimeOffset CreatedAt);
 

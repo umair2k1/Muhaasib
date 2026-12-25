@@ -106,7 +106,7 @@ public static class DateRangeSalesExportWriter
                     new[] { Txt("Profit"), Num(report.Sales.Profit) },
                     new[] { Txt("GST Collected"), Num(report.Sales.GstCollected) },
                     new[] { Txt("Invoice Count"), Int(report.Sales.InvoiceCount) },
-                    new[] { Txt("Items Sold"), Int(report.Sales.ItemsSold) },
+                    new[] { Txt("Items Sold"), Num(report.Sales.ItemsSold) },
                     new[] { Txt("Total Collected"), Num(report.CollectedAmount) },
                     new[] { Txt("Outstanding Amount"), Num(report.OutstandingAmount) },
                     new[] { Txt("Savings Deposits (Separate Liability)"), Num(report.SavingsDepositsCollected) }
@@ -117,7 +117,7 @@ public static class DateRangeSalesExportWriter
                 report.ByBranch.Select(b => (IReadOnlyList<OpeningBalanceXlsxCodec.CellSpec>)new[]
                 {
                     Txt(b.BranchName), Num(b.Sales.Revenue), Num(b.Sales.BuyingCost), Num(b.Sales.Profit),
-                    Num(b.Sales.GstCollected), Int(b.Sales.InvoiceCount), Int(b.Sales.ItemsSold),
+                    Num(b.Sales.GstCollected), Int(b.Sales.InvoiceCount), Num(b.Sales.ItemsSold),
                     Num(b.CollectedAmount), Num(b.OutstandingAmount), Num(b.SavingsDepositsCollected)
                 }).ToList()),
             new(
@@ -125,7 +125,7 @@ public static class DateRangeSalesExportWriter
                 new[] { "Category", "ItemsSold", "Revenue" },
                 report.ByCategory.Select(c => (IReadOnlyList<OpeningBalanceXlsxCodec.CellSpec>)new[]
                 {
-                    Txt(c.Category), Int(c.ItemsSold), Num(c.Revenue)
+                    Txt(c.Category), Num(c.ItemsSold), Num(c.Revenue)
                 }).ToList()),
             new(
                 "By Product Variant",
@@ -133,7 +133,7 @@ public static class DateRangeSalesExportWriter
                 report.ByProductVariant.Select(p => (IReadOnlyList<OpeningBalanceXlsxCodec.CellSpec>)new[]
                 {
                     Txt(p.ItemName), Txt(p.VariantName ?? ""), Txt(p.Sku ?? ""), Txt(p.Category),
-                    Int(p.QtySold), Num(p.LineDiscountAmount), Num(p.Revenue), Num(p.Cost), Num(p.Profit), Num(p.GstCollected)
+                    Num(p.QtySold), Num(p.LineDiscountAmount), Num(p.Revenue), Num(p.Cost), Num(p.Profit), Num(p.GstCollected)
                 }).ToList())
         };
 

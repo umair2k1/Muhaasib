@@ -65,9 +65,9 @@ public static class StockAdjustmentsExportWriter
                 {
                     new[] { Txt("Period"), Txt($"{report.From:yyyy-MM-dd} to {report.To:yyyy-MM-dd}") },
                     new[] { Txt("Total Movements"), Int(report.TotalMovements) },
-                    new[] { Txt("Total Qty Added"), Int(report.TotalQtyAdded) },
-                    new[] { Txt("Total Qty Removed"), Int(report.TotalQtyRemoved) },
-                    new[] { Txt("Net Qty Delta"), Int(report.NetQtyDelta) },
+                    new[] { Txt("Total Qty Added"), Num(report.TotalQtyAdded) },
+                    new[] { Txt("Total Qty Removed"), Num(report.TotalQtyRemoved) },
+                    new[] { Txt("Net Qty Delta"), Num(report.NetQtyDelta) },
                     new[] { Txt("Net Value Delta"), Num(report.NetValueDelta) }
                 }),
             new(
@@ -75,14 +75,14 @@ public static class StockAdjustmentsExportWriter
                 new[] { "MovementType", "Count", "QtyAdded", "QtyRemoved", "NetQtyDelta", "NetValueDelta" },
                 report.ByMovementType.Select(t => (IReadOnlyList<OpeningBalanceXlsxCodec.CellSpec>)new[]
                 {
-                    Txt(t.MovementType), Int(t.Count), Int(t.QtyAdded), Int(t.QtyRemoved), Int(t.NetQtyDelta), Num(t.NetValueDelta)
+                    Txt(t.MovementType), Int(t.Count), Num(t.QtyAdded), Num(t.QtyRemoved), Num(t.NetQtyDelta), Num(t.NetValueDelta)
                 }).ToList()),
             new(
                 "By Branch",
                 new[] { "Branch", "Count", "QtyAdded", "QtyRemoved", "NetQtyDelta", "NetValueDelta" },
                 report.ByBranch.Select(b => (IReadOnlyList<OpeningBalanceXlsxCodec.CellSpec>)new[]
                 {
-                    Txt(b.BranchName), Int(b.Count), Int(b.QtyAdded), Int(b.QtyRemoved), Int(b.NetQtyDelta), Num(b.NetValueDelta)
+                    Txt(b.BranchName), Int(b.Count), Num(b.QtyAdded), Num(b.QtyRemoved), Num(b.NetQtyDelta), Num(b.NetValueDelta)
                 }).ToList()),
             new(
                 "Adjustments",
@@ -91,7 +91,7 @@ public static class StockAdjustmentsExportWriter
                 {
                     Txt(e.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
                     Txt(e.BranchName), Txt(e.ProductName), Txt(e.VariantName ?? ""), Txt(e.Sku ?? ""),
-                    Txt(e.MovementType), Int(e.QtyDelta), Num(e.UnitCost), Num(e.ValueDelta),
+                    Txt(e.MovementType), Num(e.QtyDelta), Num(e.UnitCost), Num(e.ValueDelta),
                     Txt(e.RefType), Txt(e.RefId), Txt(e.ReferenceLabel ?? ""), Txt(e.Reason ?? ""),
                     Txt(e.CreatedByName ?? ""), Txt(e.DeviceId ?? ""), Txt(e.OperationId ?? "")
                 }).ToList())

@@ -51,7 +51,7 @@
     <string name="pos_cached_catalogue_badge">Browsing local cached catalogue — sales post online to central server</string>
     <string name="pos_non_shop_warning">Location %1$s (%2$s) does not support cash POS billing. Switch to a Shop location.</string>
     <string name="pos_offline_checkout_blocked">Internet connection required for online checkout in this phase.</string>
-    <string name="pos_cart_title">Current Bill (%1$d items)</string>
+    <string name="pos_cart_title">Current Bill (%1$s items)</string>
     <string name="pos_cart_empty">Tap products above to add to bill.</string>
     <string name="pos_customer_walkin">Walk-in Customer</string>
     <string name="pos_select_customer">Select Customer</string>
@@ -69,7 +69,7 @@
     <string name="pos_receipt_total">Grand Total: %1$s</string>
     <string name="pos_receipt_paid">Paid: %1$s</string>
     <string name="pos_receipt_balance">Due Balance: %1$s</string>
-    <string name="pos_stock_badge">Stock: %1$d</string>
+    <string name="pos_stock_badge">Stock: %1$s</string>
 
     <!-- Customers -->
     <string name="customers_search_hint">Search customer name or phone…</string>
@@ -108,7 +108,7 @@
     <string name="inventory_search_hint">Search product or HSN…</string>
     <string name="inventory_all_categories">All</string>
     <string name="inventory_provisional_warning">Cached inventory snapshot (multi-device awareness: refresh online for latest central stock).</string>
-    <string name="inventory_qty_price">Qty: %1$d • Price: %2$s • GST: %3$s%%</string>
+    <string name="inventory_qty_price">Qty: %1$s • Price: %2$s • GST: %3$s%%</string>
     <string name="inventory_add_product">Add Product</string>
     <string name="inventory_edit_product">Edit Product</string>
     <string name="inventory_stock_in">Stock In</string>
@@ -294,7 +294,7 @@
     <string name="pos_save_with_owner_review">Save with Owner Review</string>
 
     <!-- Inventory & Settings Extracted Labels -->
-    <string name="inventory_provisional_delta">Pending offline movement: %1$s • Provisional est: %2$d (not yet server-confirmed)</string>
+    <string name="inventory_provisional_delta">Pending offline movement: %1$s • Provisional est: %2$s (not yet server-confirmed)</string>
     <string name="inventory_hsn_prefix">HSN %1$s</string>
     <string name="inventory_tax_exempt">Exempt</string>
     <string name="settings_gstin_value">GSTIN: %1$s</string>
@@ -675,8 +675,8 @@
     <string name="transfers_no_active_branch">Select an active shop or godown to create or act on transfers.</string>
     <string name="transfers_cost_note">Preserves pooled unit cost — zero P&amp;L impact.</string>
     <string name="transfers_route_label">%1$s → %2$s</string>
-    <string name="transfers_qty_summary">Qty: %1$d • In transit: %2$d</string>
-    <string name="transfers_qty_breakdown">Dispatched: %1$d • Received: %2$d • Damaged: %3$d • Short: %4$d • Remaining: %5$d</string>
+    <string name="transfers_qty_summary">Qty: %1$s • In transit: %2$s</string>
+    <string name="transfers_qty_breakdown">Dispatched: %1$s • Received: %2$s • Damaged: %3$s • Short: %4$s • Remaining: %5$s</string>
     <string name="transfers_unit_cost_label">Unit cost: %1$s</string>
     <string name="transfers_dest_branch_label">Destination Location</string>
     <string name="transfers_no_dest_branches">No other inventory-holding locations available.</string>
@@ -693,10 +693,10 @@
     <string name="transfers_received_qty_label">Received Qty (Good)</string>
     <string name="transfers_damaged_qty_label">Damaged Qty</string>
     <string name="transfers_short_qty_label">Short Qty</string>
-    <string name="transfers_close_remainder_shortage">Close remaining %1$d unit(s) as shortage</string>
+    <string name="transfers_close_remainder_shortage">Close remaining %1$s unit(s) as shortage</string>
     <string name="transfers_discrepancy_reason_label">Discrepancy Reason</string>
     <string name="transfers_notes_label">Notes (optional)</string>
-    <string name="transfers_remaining_label">Remaining in transit: %1$d</string>
+    <string name="transfers_remaining_label">Remaining in transit: %1$s</string>
     <string name="transfers_processed_total_label">Processing: %1$d of %2$d</string>
     <string name="transfers_imei_outcome_unassigned">Skip</string>
     <string name="transfers_imei_outcome_received">Good</string>
@@ -705,7 +705,7 @@
     <string name="transfers_switch_to_dispatch">Switch to %1$s to dispatch this transfer.</string>
     <string name="transfers_switch_to_receive">Switch to %1$s to receive this transfer.</string>
     <string name="transfers_switch_to_close">Switch to %1$s or %2$s to close discrepancy.</string>
-    <string name="transfers_close_discrepancy_warning">Closes remaining %1$d in-transit unit(s) as shortage and adjusts cost pool quantity only (no P&amp;L impact).</string>
+    <string name="transfers_close_discrepancy_warning">Closes remaining %1$s in-transit unit(s) as shortage and adjusts cost pool quantity only (no P&amp;L impact).</string>
     <string name="transfers_barcode_not_found">No matching product found for barcode %1$s.</string>
     <string name="transfers_imei_not_on_transfer">Scanned IMEI %1$s is not in transit on this transfer.</string>
     <string name="transfers_imei_added">Added IMEI %1$s.</string>
@@ -714,8 +714,8 @@
     <string name="transfers_toast_dispatched">Transfer dispatched.</string>
     <string name="transfers_toast_received">Transfer receipt recorded.</string>
     <string name="transfers_toast_discrepancy_closed">Transfer closed with discrepancy.</string>
-    <string name="transfers_receipt_line">+%1$d good • %2$d damaged • %3$d short</string>
-    <string name="transfers_product_stock_suffix">%1$s (Stock: %2$d)</string>
+    <string name="transfers_receipt_line">+%1$s good • %2$s damaged • %3$s short</string>
+    <string name="transfers_product_stock_suffix">%1$s (Stock: %2$s)</string>
     <string name="transfers_pending_retry_hint">Unresolved request preserved. Reopen to retry with the same key or discard.</string>
 
     <!-- Warranties & Serials (#88) -->
@@ -1176,7 +1176,7 @@
     <string name="reports_consolidated_label">Consolidated</string>
     <string name="reports_top_selling_items">Top-Selling Items</string>
     <string name="reports_low_stock_alerts">Low-Stock Alerts</string>
-    <string name="reports_stock_vs_threshold">%1$d / %2$d</string>
+    <string name="reports_stock_vs_threshold">%1$s / %2$s</string>
     <string name="reports_sales_summary">Sales Summary</string>
     <string name="reports_revenue">Revenue</string>
     <string name="reports_cost">Buying Cost</string>
@@ -1302,7 +1302,7 @@
     <string name="reports_export_scope_current_format">Shop: %1$s</string>
     <string name="reports_export_scope_all_shops">All accessible shops</string>
     <string name="reports_entries_count_format">%1$d entries</string>
-    <string name="reports_product_subtitle_format">%1$s • Qty %2$d</string>
+    <string name="reports_product_subtitle_format">%1$s • Qty %2$s</string>
     <string name="reports_customer_row_detail_format">%1$s • Unpaid %2$s • Unalloc %3$s</string>
     <string name="reports_supplier_row_detail_format">Purchases %1$s • Paid %2$s • Advance %3$s</string>
     <string name="reports_employee_advance_row_detail_format">Disbursed %1$s • Cash %2$s • Deducted %3$s</string>
@@ -1462,7 +1462,7 @@
     <string name="ob_line_valid">Valid</string>
     <string name="ob_line_invalid">Invalid</string>
     <string name="ob_line_duplicate">Duplicate</string>
-    <string name="ob_line_qty_cost_format">Qty %1$d × %2$s</string>
+    <string name="ob_line_qty_cost_format">Qty %1$s × %2$s</string>
     <string name="ob_line_posted_ref_format">Posted: %1$s / %2$s</string>
     <string name="ob_confirm_commit_title">Commit Opening-Balance Batch?</string>
     <string name="ob_confirm_commit_body">Committing %1$s (%2$s, %3$d rows, total %4$s) writes immutable opening-balance ledger entries balanced against OPENING-EQUITY. This cannot be undone.</string>

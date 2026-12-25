@@ -526,8 +526,8 @@ public class GetProfitAndLossReportHandler : IRequestHandler<GetProfitAndLossRep
     }
 
     private sealed record SaleHeaderRow(Guid Id, Guid BranchId, DateTimeOffset SaleDate, decimal GrandTotal, decimal Discount, decimal SavingsBenefitDiscountAmount);
-    private sealed record SaleLineRow(Guid Id, Guid SaleId, Guid? ProductId, Guid? ProductVariantId, int Qty, bool IsGift, decimal? PurchasePriceSnapshot, decimal DiscountAmount);
-    private sealed record ReturnMovementRow(Guid BranchId, string MovementType, string RefId, Guid ProductId, Guid? ProductVariantId, int QtyDelta, decimal UnitCost);
+    private sealed record SaleLineRow(Guid Id, Guid SaleId, Guid? ProductId, Guid? ProductVariantId, decimal Qty, bool IsGift, decimal? PurchasePriceSnapshot, decimal DiscountAmount);
+    private sealed record ReturnMovementRow(Guid BranchId, string MovementType, string RefId, Guid ProductId, Guid? ProductVariantId, decimal QtyDelta, decimal UnitCost);
     private sealed record PurchaseReturnRow(Guid Id, Guid BranchId, decimal TotalAmount);
-    private sealed record PurchaseReturnItemCostRow(Guid ReturnId, Guid? ProductId, int Qty, decimal PurchasePrice);
+    private sealed record PurchaseReturnItemCostRow(Guid ReturnId, Guid? ProductId, decimal Qty, decimal PurchasePrice);
 }

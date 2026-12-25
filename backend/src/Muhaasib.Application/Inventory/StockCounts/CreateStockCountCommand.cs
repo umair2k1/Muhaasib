@@ -6,8 +6,9 @@ namespace Muhaasib.Application.Inventory.StockCounts;
 public record CreateStockCountLineInput(
     Guid ProductId,
     Guid? ProductVariantId,
-    int CountedQty,
-    string? Notes = null);
+    decimal CountedQty,
+    string? Notes = null,
+    string? Unit = null);
 
 public record CreateStockCountCommand(
     string? Notes = null,

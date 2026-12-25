@@ -73,28 +73,28 @@ public class ReceiveTransferHandler : IRequestHandler<ReceiveTransferCommand, Re
                 "non_inventory_location_not_allowed",
                 $"Destination location '{destCaps.Branch.Name}' ({destCaps.Branch.LocationType}) is not configured to hold inventory.");
 
-        int receivedQty;
-        int damagedQty = request.DamagedQty;
-        int shortQty = request.ShortQty;
+        decimal receivedQty;
+        decimal damagedQty = request.DamagedQty;
+        decimal shortQty = request.ShortQty;
 
-        if (request.ReceivedQty is null && damagedQty == 0 && shortQty == 0 && !request.CloseRemainderAsShortage)
+        if (request.ReceivedQty is null && damagedQty == 0m && shortQty == 0m && !request.CloseRemainderAsShortage)
         {
             receivedQty = transfer.RemainingInTransitQty;
         }
         else
         {
-            receivedQty = request.ReceivedQty ?? 0;
+            receivedQty = request.ReceivedQty ?? 0m;
             if (request.CloseRemainderAsShortage)
             {
                 var remainder = transfer.RemainingInTransitQty - receivedQty - damagedQty - shortQty;
-                if (remainder > 0)
+                if (remainder > 0m)
                 {
                     shortQty += remainder;
                 }
             }
         }
 
-        if ((damagedQty > 0 || shortQty > 0) && string.IsNullOrWhiteSpace(request.DiscrepancyReason))
+        if ((damagedQty > 0m || shortQty > 0m) && string.IsNullOrWhiteSpace(request.DiscrepancyReason))
         {
             throw new DomainValidationException("discrepancy_reason_required",
                 "A reason is required when recording damaged or short stock.");
@@ -226,9 +226,9 @@ public class ReceiveTransferHandler : IRequestHandler<ReceiveTransferCommand, Re
     private async Task UpdateTransferImeisAsync(
         InventoryTransfer transfer,
         Guid currentBranchId,
-        int receivedQty,
-        int damagedQty,
-        int shortQty,
+        decimal receivedQty,
+        decimal damagedQty,
+        decimal shortQty,
         ReceiveTransferCommand request,
         CancellationToken ct)
     {
@@ -278,7 +278,7 @@ public class ReceiveTransferHandler : IRequestHandler<ReceiveTransferCommand, Re
 
     private void ApplyImeiOutcome(
         IReadOnlyList<string>? codes,
-        int expectedQty,
+        decimal expectedQty,
         string outcomeLabel,
         Dictionary<string, InventoryImei> imeiByCode,
         HashSet<string> seenImeis,

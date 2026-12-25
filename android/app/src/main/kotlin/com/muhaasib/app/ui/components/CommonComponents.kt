@@ -238,6 +238,12 @@ fun formatIsolatedSignedDelta(delta: Int): String {
     return "\u2066$signed\u2069"
 }
 
+fun formatIsolatedSignedDelta(delta: java.math.BigDecimal): String {
+    val formatted = com.muhaasib.app.core.uom.QuantityUtils.format(delta)
+    val signed = if (delta > java.math.BigDecimal.ZERO) "+$formatted" else formatted
+    return "\u2066$signed\u2069"
+}
+
 data class PendingPaymentDraft(
     val saleId: String,
     val amountText: String,

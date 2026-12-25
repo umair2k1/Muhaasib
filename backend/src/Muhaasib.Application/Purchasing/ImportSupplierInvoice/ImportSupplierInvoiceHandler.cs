@@ -283,7 +283,7 @@ public class ImportSupplierInvoiceHandler : IRequestHandler<ImportSupplierInvoic
         int LineIndex,
         Guid ProductId,
         string ProductNameNormalized,
-        int Qty,
+        decimal Qty,
         decimal Rate,
         string Imei);
 

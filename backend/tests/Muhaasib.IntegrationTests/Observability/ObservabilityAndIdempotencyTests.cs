@@ -409,7 +409,7 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
         // 4. AdjustStock
         var adjustKey = Guid.NewGuid().ToString();
         var adjustCmd = new AdjustStockCommand(_productAId, -2, "Damaged box");
-        int adjustedQty;
+        decimal adjustedQty;
         using (var req1 = NewAuthedRequest(HttpMethod.Post, "/api/inventory/adjustments", adjustCmd, adjustKey))
         {
             var resp1 = await _client.SendAsync(req1);
@@ -1222,7 +1222,7 @@ public class ObservabilityAndIdempotencyTests : IAsyncLifetime
         var distinctAdjKey = Guid.NewGuid().ToString();
         var distinctAdjOpId = "op-adj-" + Guid.NewGuid().ToString("N")[..12];
         var adjBody = new AdjustStockCommand(_productAId, 2, "Cycle count correction");
-        int postAdjStock;
+        decimal postAdjStock;
         using (var adjReq = NewAuthedRequest(HttpMethod.Post, "/api/inventory/adjustments", adjBody, distinctAdjKey, distinctAdjOpId))
         {
             var adjResp = await _client.SendAsync(adjReq);

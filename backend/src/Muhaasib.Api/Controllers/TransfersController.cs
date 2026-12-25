@@ -13,9 +13,9 @@ using Muhaasib.Application.Inventory.Transfers.TransferOut;
 namespace Muhaasib.Api.Controllers;
 
 public record ReceiveTransferRequest(
-    int? ReceivedQty = null,
-    int DamagedQty = 0,
-    int ShortQty = 0,
+    decimal? ReceivedQty = null,
+    decimal DamagedQty = 0m,
+    decimal ShortQty = 0m,
     bool CloseRemainderAsShortage = false,
     string? DiscrepancyReason = null,
     string? Notes = null,
@@ -84,8 +84,8 @@ public class TransfersController : ControllerBase
         var command = new ReceiveTransferCommand(
             id,
             body?.ReceivedQty,
-            body?.DamagedQty ?? 0,
-            body?.ShortQty ?? 0,
+            body?.DamagedQty ?? 0m,
+            body?.ShortQty ?? 0m,
             body?.CloseRemainderAsShortage ?? false,
             body?.DiscrepancyReason,
             body?.Notes,

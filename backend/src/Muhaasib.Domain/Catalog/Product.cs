@@ -1,3 +1,4 @@
+using Muhaasib.Domain.Common;
 using Muhaasib.Domain.Exceptions;
 
 namespace Muhaasib.Domain.Catalog;
@@ -25,6 +26,10 @@ public class Product
     public bool IsSerialized { get; private set; }
     public int? WarrantyMonths { get; private set; }
     public bool RequiresSerialForWarranty { get; private set; } = true;
+    public string UnitOfMeasure { get; private set; } = Common.UnitOfMeasure.Pcs;
+    public bool AllowDecimalQty { get; private set; }
+    public string? SecondaryUnitOfMeasure { get; private set; }
+    public decimal? SecondaryToBaseFactor { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public uint RowVersion { get; private set; }
 
@@ -37,7 +42,9 @@ public class Product
         decimal purchasePrice, decimal gstRate, string? hsnCode, DateTimeOffset? createdAt = null,
         Guid? categoryId = null, IReadOnlyDictionary<string, string>? attributeValues = null,
         decimal? wholesalePrice = null, decimal? minimumSellingPrice = null,
-        bool isSerialized = false, int? warrantyMonths = null, bool requiresSerialForWarranty = true)
+        bool isSerialized = false, int? warrantyMonths = null, bool requiresSerialForWarranty = true,
+        string? unitOfMeasure = null, bool allowDecimalQty = false,
+        string? secondaryUnitOfMeasure = null, decimal? secondaryToBaseFactor = null)
     {
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Product name is required.", nameof(name));
         var trimmedCategory = category?.Trim() ?? string.Empty;
@@ -50,6 +57,13 @@ public class Product
         if (purchasePrice < 0) throw new DomainValidationException("invalid_purchase_price", "Purchase price cannot be negative.");
         if (gstRate < 0) throw new DomainValidationException("invalid_gst_rate", "GST rate cannot be negative.");
         if (warrantyMonths is < 0 or > MaxWarrantyMonths) throw new DomainValidationException("invalid_warranty_months", $"Warranty months must be between 0 and {MaxWarrantyMonths}.");
+        var normalizedUom = Common.UnitOfMeasure.Normalize(unitOfMeasure);
+        if (isSerialized && allowDecimalQty)
+            throw new DomainValidationException(
+                "serialized_product_decimal_not_allowed",
+                "Serialized products cannot allow decimal quantities.");
+        var (normalizedSecondary, normalizedFactor) = QuantityRules.ValidateSecondaryUnit(
+            normalizedUom, secondaryUnitOfMeasure, secondaryToBaseFactor);
 
         return new Product
         {
@@ -68,6 +82,10 @@ public class Product
             IsSerialized = isSerialized,
             WarrantyMonths = warrantyMonths,
             RequiresSerialForWarranty = requiresSerialForWarranty,
+            UnitOfMeasure = normalizedUom,
+            AllowDecimalQty = allowDecimalQty,
+            SecondaryUnitOfMeasure = normalizedSecondary,
+            SecondaryToBaseFactor = normalizedFactor,
             CreatedAt = createdAt ?? TimeProvider.System.GetUtcNow()
         };
     }
@@ -78,7 +96,9 @@ public class Product
         string? hsnCode, string? description, bool isActive, DateTimeOffset createdAt,
         decimal? wholesalePrice = null, decimal? minimumSellingPrice = null,
         bool isSerialized = false, int? warrantyMonths = null, bool requiresSerialForWarranty = true,
-        decimal? savingsSpecialPrice = null)
+        decimal? savingsSpecialPrice = null,
+        string? unitOfMeasure = null, bool allowDecimalQty = false,
+        string? secondaryUnitOfMeasure = null, decimal? secondaryToBaseFactor = null)
     {
         return new Product
         {
@@ -99,6 +119,10 @@ public class Product
             IsSerialized = isSerialized,
             WarrantyMonths = warrantyMonths,
             RequiresSerialForWarranty = requiresSerialForWarranty,
+            UnitOfMeasure = string.IsNullOrWhiteSpace(unitOfMeasure) ? Common.UnitOfMeasure.Pcs : unitOfMeasure,
+            AllowDecimalQty = allowDecimalQty,
+            SecondaryUnitOfMeasure = secondaryUnitOfMeasure,
+            SecondaryToBaseFactor = secondaryToBaseFactor,
             CreatedAt = createdAt
         };
     }
@@ -186,9 +210,73 @@ public class Product
     {
         if (warrantyMonths is < 0 or > MaxWarrantyMonths)
             throw new DomainValidationException("invalid_warranty_months", $"Warranty months must be between 0 and {MaxWarrantyMonths}.");
+        if (isSerialized && AllowDecimalQty)
+            throw new DomainValidationException(
+                "serialized_product_decimal_not_allowed",
+                "Serialized products cannot allow decimal quantities.");
+        if (isSerialized && _variants.Any(v => v.AllowDecimalQty == true))
+            throw new DomainValidationException(
+                "serialized_product_decimal_not_allowed",
+                "Cannot mark product as serialized while any variant allows decimal quantities.");
         IsSerialized = isSerialized;
         WarrantyMonths = warrantyMonths;
         RequiresSerialForWarranty = requiresSerialForWarranty;
+    }
+
+    public void ConfigureUnitOfMeasure(
+        string? unitOfMeasure,
+        bool allowDecimalQty,
+        string? secondaryUnitOfMeasure = null,
+        decimal? secondaryToBaseFactor = null)
+    {
+        var normalizedUom = Common.UnitOfMeasure.Normalize(unitOfMeasure);
+        if (IsSerialized && allowDecimalQty)
+            throw new DomainValidationException(
+                "serialized_product_decimal_not_allowed",
+                "Serialized products cannot allow decimal quantities.");
+        var (normalizedSecondary, normalizedFactor) = QuantityRules.ValidateSecondaryUnit(
+            normalizedUom, secondaryUnitOfMeasure, secondaryToBaseFactor);
+
+        UnitOfMeasure = normalizedUom;
+        AllowDecimalQty = allowDecimalQty;
+        SecondaryUnitOfMeasure = normalizedSecondary;
+        SecondaryToBaseFactor = normalizedFactor;
+    }
+
+    public EffectiveUom ResolveEffectiveUom(ProductVariant? variant = null)
+    {
+        if (variant is null)
+        {
+            return new EffectiveUom(
+                BaseUnit: UnitOfMeasure,
+                AllowDecimalQty: !IsSerialized && AllowDecimalQty,
+                SecondaryUnit: SecondaryUnitOfMeasure,
+                SecondaryToBaseFactor: SecondaryToBaseFactor);
+        }
+
+        var overridesBase = !string.IsNullOrWhiteSpace(variant.UnitOfMeasure);
+        var baseUnit = overridesBase ? variant.UnitOfMeasure! : UnitOfMeasure;
+        var allowDecimal = !IsSerialized && (variant.AllowDecimalQty ?? AllowDecimalQty);
+
+        string? secondaryUnit;
+        decimal? secondaryFactor;
+        if (!string.IsNullOrWhiteSpace(variant.SecondaryUnitOfMeasure) && variant.SecondaryToBaseFactor is > 0m)
+        {
+            secondaryUnit = variant.SecondaryUnitOfMeasure;
+            secondaryFactor = variant.SecondaryToBaseFactor;
+        }
+        else if (overridesBase)
+        {
+            secondaryUnit = null;
+            secondaryFactor = null;
+        }
+        else
+        {
+            secondaryUnit = SecondaryUnitOfMeasure;
+            secondaryFactor = SecondaryToBaseFactor;
+        }
+
+        return new EffectiveUom(baseUnit, allowDecimal, secondaryUnit, secondaryFactor);
     }
 
     public void Deactivate() => IsActive = false;

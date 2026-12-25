@@ -119,14 +119,17 @@ object ReportExportFormats {
 data class DashboardLowStockItemDto(
     val productId: String = "",
     val name: String = "",
-    val stockQty: Int = 0,
-    val threshold: Int = 0,
+    @Serializable(with = BigDecimalNumberSerializer::class)
+    val stockQty: BigDecimal = BigDecimal.ZERO,
+    @Serializable(with = BigDecimalNumberSerializer::class)
+    val threshold: BigDecimal = BigDecimal.ZERO,
 )
 
 @Serializable
 data class DashboardTopSellingItemDto(
     val itemName: String = "",
-    val totalQtySold: Int = 0,
+    @Serializable(with = BigDecimalNumberSerializer::class)
+    val totalQtySold: BigDecimal = BigDecimal.ZERO,
 )
 
 @Serializable
@@ -160,12 +163,14 @@ data class DailySalesMetricsDto(
     @Serializable(with = BigDecimalNumberSerializer::class)
     val gstCollected: BigDecimal = BigDecimal.ZERO,
     val invoiceCount: Int = 0,
-    val itemsSold: Int = 0,
+    @Serializable(with = BigDecimalNumberSerializer::class)
+    val itemsSold: BigDecimal = BigDecimal.ZERO,
 )
 
 @Serializable
 data class DailyInventorySummaryDto(
-    val totalStockVolume: Int = 0,
+    @Serializable(with = BigDecimalNumberSerializer::class)
+    val totalStockVolume: BigDecimal = BigDecimal.ZERO,
     @Serializable(with = BigDecimalNumberSerializer::class)
     val stockWorthAtCost: BigDecimal = BigDecimal.ZERO,
     @Serializable(with = BigDecimalNumberSerializer::class)
@@ -195,7 +200,8 @@ data class DailyCategorySalesDto(
     val category: String = "",
     @Serializable(with = BigDecimalNumberSerializer::class)
     val revenue: BigDecimal = BigDecimal.ZERO,
-    val itemsSold: Int = 0,
+    @Serializable(with = BigDecimalNumberSerializer::class)
+    val itemsSold: BigDecimal = BigDecimal.ZERO,
 )
 
 @Serializable
@@ -204,7 +210,8 @@ data class DailyItemizedSaleLineDto(
     val date: String = "",
     val customerName: String = "",
     val itemName: String = "",
-    val qty: Int = 0,
+    @Serializable(with = BigDecimalNumberSerializer::class)
+    val qty: BigDecimal = BigDecimal.ZERO,
     @Serializable(with = BigDecimalNumberSerializer::class)
     val sellingValue: BigDecimal = BigDecimal.ZERO,
     @Serializable(with = BigDecimalNumberSerializer::class)
@@ -221,8 +228,10 @@ data class DailyLowStockAlertDto(
     val productId: String = "",
     val productVariantId: String? = null,
     val productName: String = "",
-    val stockQty: Int = 0,
-    val lowStockThreshold: Int = 0,
+    @Serializable(with = BigDecimalNumberSerializer::class)
+    val stockQty: BigDecimal = BigDecimal.ZERO,
+    @Serializable(with = BigDecimalNumberSerializer::class)
+    val lowStockThreshold: BigDecimal = BigDecimal.ZERO,
     val stockStatus: String = "",
 )
 
@@ -235,9 +244,12 @@ data class DailyPendingStockDiscrepancyDto(
     val productId: String = "",
     val productVariantId: String? = null,
     val productName: String = "",
-    val requestedQty: Int = 0,
-    val availableQtyBeforeSale: Int = 0,
-    val shortageQty: Int = 0,
+    @Serializable(with = BigDecimalNumberSerializer::class)
+    val requestedQty: BigDecimal = BigDecimal.ZERO,
+    @Serializable(with = BigDecimalNumberSerializer::class)
+    val availableQtyBeforeSale: BigDecimal = BigDecimal.ZERO,
+    @Serializable(with = BigDecimalNumberSerializer::class)
+    val shortageQty: BigDecimal = BigDecimal.ZERO,
     val isOfflineSync: Boolean = false,
 )
 

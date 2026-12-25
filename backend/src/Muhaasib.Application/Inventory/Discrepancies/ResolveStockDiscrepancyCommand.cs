@@ -16,7 +16,7 @@ public record ResolveStockDiscrepancyCommand(
     Guid DiscrepancyId,
     string ResolutionType,
     string Notes,
-    int? AdjustmentQty = null)
+    decimal? AdjustmentQty = null)
     : IRequest<PendingStockDiscrepancyDto>, IHighImpactOperation, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => PermissionCatalog.InventoryAdjustments;
@@ -43,8 +43,9 @@ public class ResolveStockDiscrepancyValidator : AbstractValidator<ResolveStockDi
         {
             RuleFor(x => x.AdjustmentQty)
                 .NotNull()
-                .GreaterThan(0)
-                .WithMessage("AdjustmentQty must be a positive integer when resolving via StockAdjustment.");
+                .GreaterThan(0m)
+                .Must(q => !q.HasValue || Muhaasib.Domain.Common.QuantityRules.HasValidScale(q.Value))
+                .WithMessage($"AdjustmentQty must be positive with at most {Muhaasib.Domain.Common.QuantityRules.MaxScale} decimal places when resolving via StockAdjustment.");
         });
         When(x => x.ResolutionType == StockDiscrepancyResolutionType.DocumentedResolution, () =>
         {

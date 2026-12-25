@@ -81,7 +81,7 @@ data class InventoryUiState(
     val categories: List<String> = emptyList(),
     val items: List<InventoryCacheEntity> = emptyList(),
     val products: List<ProductCacheEntity> = emptyList(),
-    val provisionalDeltaByBranchProduct: Map<Pair<String, String>, Int> = emptyMap(),
+    val provisionalDeltaByBranchProduct: Map<Pair<String, String>, BigDecimal> = emptyMap(),
     val provisionalMovementCount: Int = 0,
     val lastSyncedMs: Long? = null,
     val actionSuccessSeq: Long = 0L,
@@ -209,7 +209,7 @@ class InventoryViewModel @Inject constructor(
         val apiErr = values[17] as ApiError?
 
         val deltaByBranchProduct = provisional.groupBy { it.branchId to it.productId }
-            .mapValues { (_, list) -> list.sumOf { it.qtyDelta } }
+            .mapValues { (_, list) -> list.fold(BigDecimal.ZERO) { acc, m -> acc.add(m.qtyDelta) } }
 
         InventoryUiState(
             activeBranch = branch,
@@ -671,9 +671,9 @@ class InventoryViewModel @Inject constructor(
             actionError.value = ApiError(code = "validation_error", message = "Select a product.")
             return
         }
-        val qty = qtyText.trim().toIntOrNull()
-        if (qty == null || qty <= 0) {
-            actionError.value = ApiError(code = "validation_error", message = "Quantity must be a positive integer.")
+        val qty = com.muhaasib.app.core.uom.QuantityUtils.parseDecimal(qtyText)
+        if (qty == null) {
+            actionError.value = ApiError(code = "validation_error", message = "Quantity must be a positive number (up to 3 decimals).")
             return
         }
         val unitCost = unitCostText.trim().toBigDecimalOrNull()

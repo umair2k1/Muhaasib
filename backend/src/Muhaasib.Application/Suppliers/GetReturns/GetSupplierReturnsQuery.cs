@@ -10,7 +10,7 @@ public record SupplierReturnSummaryDto(
     DateOnly ReturnDate,
     Guid SupplierId,
     string SupplierName,
-    int TotalQty,
+    decimal TotalQty,
     decimal TotalAmount,
     string SettlementType,
     string? Reason,

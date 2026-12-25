@@ -42,6 +42,7 @@ public class InventoryMovementConfiguration : IEntityTypeConfiguration<Inventory
 
         builder.Property(im => im.QtyDelta)
             .HasColumnName("qty_delta")
+            .HasPrecision(18, 3)
             .IsRequired();
 
         builder.Property(im => im.UnitCost)

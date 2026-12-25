@@ -174,7 +174,7 @@ public class SaleExchangeItem
     public Guid SaleExchangeId { get; private set; }
     public Guid OriginalSaleItemId { get; private set; }
     public Guid? ProductId { get; private set; }
-    public int Qty { get; private set; }
+    public decimal Qty { get; private set; }
     public decimal ReturnAmount { get; private set; }
     public bool IsDamaged { get; private set; }
 
@@ -185,12 +185,11 @@ public class SaleExchangeItem
         Guid saleExchangeId,
         Guid originalSaleItemId,
         Guid? productId,
-        int qty,
+        decimal qty,
         decimal returnAmount,
         bool isDamaged)
     {
-        if (qty <= 0)
-            throw new DomainValidationException("invalid_return_qty", "Returned item quantity must be positive.");
+        QuantityRules.EnsurePositive(qty, "Returned item quantity", "invalid_return_qty");
         if (returnAmount < 0m)
             throw new DomainValidationException("invalid_return_amount", "Returned item amount cannot be negative.");
 
@@ -201,7 +200,7 @@ public class SaleExchangeItem
             SaleExchangeId = saleExchangeId,
             OriginalSaleItemId = originalSaleItemId,
             ProductId = productId,
-            Qty = qty,
+            Qty = QuantityRules.NormalizeScale(qty),
             ReturnAmount = Money.Round2(returnAmount),
             IsDamaged = isDamaged
         };
@@ -213,7 +212,7 @@ public class SaleExchangeItem
         Guid saleExchangeId,
         Guid originalSaleItemId,
         Guid? productId,
-        int qty,
+        decimal qty,
         decimal returnAmount,
         bool isDamaged) =>
         new()

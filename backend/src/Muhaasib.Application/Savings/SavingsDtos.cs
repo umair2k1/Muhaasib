@@ -85,7 +85,7 @@ public record SavingsGiftDto(
     Guid? ProductId,
     Guid? ProductVariantId,
     string ItemDescription,
-    int Quantity,
+    decimal Quantity,
     decimal EstimatedValue,
     bool StockDeducted,
     string? Notes,

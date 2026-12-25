@@ -16,6 +16,7 @@ import com.muhaasib.app.di.IoDispatcher
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.math.BigDecimal
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -114,13 +115,14 @@ class TransfersRepository @Inject constructor(
     suspend fun createTransfer(
         toBranchId: String,
         productId: String,
-        qty: Int,
+        qty: BigDecimal,
         productVariantId: String? = null,
         imeiStrings: List<String>? = null,
         dispatchImmediately: Boolean = true,
         sourceBranchId: String,
         idempotencyKey: String = UUID.randomUUID().toString(),
         expectedGeneration: Long? = null,
+        unit: String? = null,
     ): AppResult<CreatedIdResponse> = withContext(ioDispatcher) {
         val gen = expectedGeneration ?: apiProvider.sessionVault.currentGeneration()
         val body = TransferOutCommand(
@@ -130,6 +132,7 @@ class TransfersRepository @Inject constructor(
             imeiStrings = imeiStrings?.takeIf { it.isNotEmpty() },
             productVariantId = productVariantId,
             dispatchImmediately = dispatchImmediately,
+            unit = unit,
         )
         safeApiCall {
             apiProvider.transfersApi(expectedGeneration = gen, branchId = sourceBranchId)

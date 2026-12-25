@@ -209,6 +209,17 @@ Required behaviour:
 
 The system must never silently create stock or hide the discrepancy.
 
+### 5.8 Units of measure and selling by weight
+
+Products may be tracked and sold either by whole-unit count or by fractional weight/volume/length:
+
+- **Quantity precision:** All stock, movement, cost-pool, transfer, count, purchase, sale, return, opening-balance, and gift quantities are stored in **`numeric(18,3)`** (up to 3 decimal places, e.g. `0.001 kg` = `1 g`). Inputs or conversions that exceed 3 decimal places in the canonical base unit are **rejected** (`invalid_quantity_precision`) and never silently truncated.
+- **Canonical base unit:** Supported units are `pcs`, `kg`, `g`, `L`, `ml`, `m`, `cm`, `box`, `pack`, and `bag`. Every SKU stores stock ledger quantities, pooled weighted-average cost, and unit prices in its canonical base unit.
+- **Dual-unit & metric conversion:** SKUs may optionally configure a `SecondaryUnitOfMeasure` and `SecondaryToBaseFactor` (how many base units equal 1 secondary unit, e.g. `1 bag = 25 kg`). Built-in metric pairs (`kg ↔ g`, `L ↔ ml`, `m ↔ cm`) are automatically available for entry and billing. Converting an entered quantity to the base unit must yield at most 3 decimal places.
+- **Rounding rules:** Line subtotals use standard half-up rounding (`Money.Round2`, `MidpointRounding.AwayFromZero`) on `baseQty * unitPrice`. GST splits preserve `cgst + sgst = totalGst` via `TaxEngine`. Pooled weighted-average cost recalculations use exact decimal quantities and round unit costs via `Money.Round2`.
+- **Variant overrides & serialized items:** `ProductVariant` inherits `UnitOfMeasure`, `AllowDecimalQty`, `SecondaryUnitOfMeasure`, and `SecondaryToBaseFactor` from `Product` by default, with optional per-variant overrides (e.g. loose vs sealed pack). Serialized products (`IsSerialized = true`) strictly enforce integer-only quantities on both product and variants; enabling decimal quantities on a serialized item is rejected.
+- **Manual entry:** Weight-based quantities are entered manually in v1; variable-weight EAN-13 scale barcode parsing is out of scope.
+
 ## 6. Sales, billing and payments
 
 ### 6.1 Sales workflow

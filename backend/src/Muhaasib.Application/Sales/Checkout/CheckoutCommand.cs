@@ -6,7 +6,7 @@ namespace Muhaasib.Application.Sales.Checkout;
 
 public record CheckoutCartLine(
     Guid ProductId,
-    int Qty,
+    decimal Qty,
     string? Imei,
     bool IsGift,
     decimal? OverridePricePerUnit,
@@ -14,7 +14,8 @@ public record CheckoutCartLine(
     string? PriceTier = null,
     IReadOnlyList<string>? SerialNumbers = null,
     decimal? DiscountAmount = null,
-    decimal? DiscountPercent = null);
+    decimal? DiscountPercent = null,
+    string? Unit = null);
 
 public record CheckoutPayment(
     string PaymentMode,
@@ -48,9 +49,9 @@ public record CheckoutStockDiscrepancyDto(
     Guid SaleItemId,
     Guid ProductId,
     Guid? ProductVariantId,
-    int RequestedQty,
-    int AvailableQtyBeforeSale,
-    int ShortageQty,
+    decimal RequestedQty,
+    decimal AvailableQtyBeforeSale,
+    decimal ShortageQty,
     bool IsOfflineSync);
 
 public record CheckoutResult(

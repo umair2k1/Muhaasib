@@ -117,12 +117,14 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.delete_tenant_data_for_restore(uuid) TO storeos_app;
 
+DROP FUNCTION IF EXISTS public.release_branch_in_transit_stock(uuid, uuid, uuid, uuid, integer);
+
 CREATE OR REPLACE FUNCTION public.release_branch_in_transit_stock(
     p_tenant_id uuid,
     p_from_branch_id uuid,
     p_product_id uuid,
     p_product_variant_id uuid,
-    p_qty integer)
+    p_qty numeric)
 RETURNS boolean
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -152,8 +154,8 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.release_branch_in_transit_stock(uuid, uuid, uuid, uuid, integer) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.release_branch_in_transit_stock(uuid, uuid, uuid, uuid, integer) TO storeos_app;
+REVOKE ALL ON FUNCTION public.release_branch_in_transit_stock(uuid, uuid, uuid, uuid, numeric) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.release_branch_in_transit_stock(uuid, uuid, uuid, uuid, numeric) TO storeos_app;
 
 CREATE SCHEMA IF NOT EXISTS hangfire;
 GRANT ALL ON SCHEMA hangfire TO storeos_app;

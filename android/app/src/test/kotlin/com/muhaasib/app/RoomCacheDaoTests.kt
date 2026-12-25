@@ -67,7 +67,7 @@ class RoomCacheDaoTests {
                     branchId = "b1",
                     productName = "Prestige Cooker 5L",
                     category = "Cookware",
-                    stockQty = 12,
+                    stockQty = BigDecimal("12"),
                     costPrice = BigDecimal("1425.50"),
                     effectiveSellPrice = BigDecimal("1899.95"),
                     gstRate = BigDecimal("12.00"),
@@ -180,7 +180,7 @@ class RoomCacheDaoTests {
             v1Helper.close()
 
             val migratedDb = Room.databaseBuilder(context, MuhaasibDatabase::class.java, dbName)
-                .addMigrations(MuhaasibDatabase.MIGRATION_1_2, MuhaasibDatabase.MIGRATION_2_3)
+                .addMigrations(MuhaasibDatabase.MIGRATION_1_2, MuhaasibDatabase.MIGRATION_2_3, MuhaasibDatabase.MIGRATION_3_4)
                 .allowMainThreadQueries()
                 .build()
             try {

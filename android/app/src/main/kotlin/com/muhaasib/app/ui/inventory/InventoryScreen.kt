@@ -305,21 +305,27 @@ fun InventoryScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(item.productName, fontWeight = FontWeight.SemiBold)
                                     Text(item.category, style = MaterialTheme.typography.bodySmall)
+                                    val qtyLabel = com.muhaasib.app.core.uom.QuantityUtils.format(
+                                        item.stockQty,
+                                        item.unitOfMeasure,
+                                    )
                                     Text(
                                         text = stringResource(
                                             R.string.inventory_qty_price,
-                                            item.stockQty,
+                                            qtyLabel,
                                             Formatters.currency(item.effectiveSellPrice),
                                             item.gstRate.toPlainString(),
                                         ),
                                         style = MaterialTheme.typography.bodySmall,
                                     )
-                                    val pendingDelta = state.provisionalDeltaByBranchProduct[item.branchId to item.productId] ?: 0
-                                    if (pendingDelta != 0) {
-                                        val estStock = (item.stockQty + pendingDelta).coerceAtLeast(0)
+                                    val pendingDelta = state.provisionalDeltaByBranchProduct[item.branchId to item.productId]
+                                        ?: java.math.BigDecimal.ZERO
+                                    if (pendingDelta.compareTo(java.math.BigDecimal.ZERO) != 0) {
+                                        val estStock = item.stockQty.add(pendingDelta).max(java.math.BigDecimal.ZERO)
                                         val deltaText = formatIsolatedSignedDelta(pendingDelta)
+                                        val estLabel = com.muhaasib.app.core.uom.QuantityUtils.format(estStock, item.unitOfMeasure)
                                         Text(
-                                            text = stringResource(R.string.inventory_provisional_delta, deltaText, estStock),
+                                            text = stringResource(R.string.inventory_provisional_delta, deltaText, estLabel),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.tertiary,
                                         )

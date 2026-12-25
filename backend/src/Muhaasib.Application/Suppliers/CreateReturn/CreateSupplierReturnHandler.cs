@@ -74,24 +74,35 @@ public class CreateSupplierReturnHandler : IRequestHandler<CreateSupplierReturnC
         await _db.SaveChangesAsync(ct);
 
         decimal totalAmount = 0m;
-        int totalQty = 0;
+        decimal totalQty = 0m;
 
         foreach (var line in request.Lines)
         {
+            var effectiveQty = line.Qty;
             if (line.ProductId is not null)
             {
-                await _stockService.ReserveAndDecrementStockAsync(branchId, line.ProductId.Value, line.Qty,
-                    MovementType.SupplierReturn, "SupplierReturn", supplierReturn.Id.ToString(), ct);
+                var converted = await UomResolutionHelper.ConvertToBaseAsync(
+                    _db, _scope.TenantId, line.ProductId.Value, line.ProductVariantId,
+                    line.Qty, line.Unit, allowZero: false, fieldName: "Return quantity", ct: ct);
+                effectiveQty = converted.BaseQty;
+
+                await _stockService.ReserveAndDecrementStockAsync(branchId, line.ProductId.Value, effectiveQty,
+                    MovementType.SupplierReturn, "SupplierReturn", supplierReturn.Id.ToString(), ct,
+                    productVariantId: line.ProductVariantId);
+            }
+            else
+            {
+                QuantityRules.EnsurePositive(effectiveQty, "Return quantity");
             }
 
-            var lineTotal = Money.Round2(line.Qty * line.ReturnRate);
+            var lineTotal = Money.Round2(effectiveQty * line.ReturnRate);
             var item = SupplierReturnItem.Create(_scope.TenantId, supplierReturn.Id, line.ProductId,
-                line.ItemName, line.Qty, line.PurchasePrice, line.ReturnRate, lineTotal, line.ImeiNumbers);
+                line.ItemName, effectiveQty, line.PurchasePrice, line.ReturnRate, lineTotal, line.ImeiNumbers);
             supplierReturn.AddItem(item);
             await _db.Set<SupplierReturnItem>().AddAsync(item, ct);
 
             totalAmount += lineTotal;
-            totalQty += line.Qty;
+            totalQty += effectiveQty;
 
             if (line.ImeiNumbers is { Length: > 0 })
             {

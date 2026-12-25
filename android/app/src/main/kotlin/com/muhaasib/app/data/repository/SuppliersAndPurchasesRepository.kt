@@ -115,7 +115,7 @@ object LandedCostMath {
     private val zero = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
 
     fun calculate(
-        qty: Int,
+        qty: BigDecimal,
         purchaseRate: BigDecimal,
         freight: BigDecimal = BigDecimal.ZERO,
         purchaseDiscount: BigDecimal = BigDecimal.ZERO,
@@ -123,13 +123,13 @@ object LandedCostMath {
         otherAdjustments: BigDecimal = BigDecimal.ZERO,
         amountPaid: BigDecimal = BigDecimal.ZERO,
     ): LandedCostPreview? {
-        if (qty <= 0) return null
+        if (qty <= BigDecimal.ZERO) return null
         if (purchaseRate < BigDecimal.ZERO || freight < BigDecimal.ZERO ||
             purchaseDiscount < BigDecimal.ZERO || nonCreditableTax < BigDecimal.ZERO
         ) {
             return null
         }
-        val baseTotal = purchaseRate.multiply(BigDecimal.valueOf(qty.toLong())).setScale(2, RoundingMode.HALF_UP)
+        val baseTotal = purchaseRate.multiply(qty).setScale(2, RoundingMode.HALF_UP)
         val total = baseTotal
             .add(freight)
             .subtract(purchaseDiscount)
@@ -137,7 +137,7 @@ object LandedCostMath {
             .add(otherAdjustments)
             .setScale(2, RoundingMode.HALF_UP)
         if (total < BigDecimal.ZERO) return null
-        val unitCost = total.divide(BigDecimal.valueOf(qty.toLong()), 2, RoundingMode.HALF_UP)
+        val unitCost = total.divide(qty, 2, RoundingMode.HALF_UP)
         val paid = amountPaid.setScale(2, RoundingMode.HALF_UP)
         val outstanding = total.subtract(paid).max(zero)
         return LandedCostPreview(
@@ -211,7 +211,7 @@ data class PurchaseItemDto(
     val id: String,
     val branchId: String? = null,
     val productId: String = "",
-    val qty: Int = 0,
+    @Contextual val qty: BigDecimal = BigDecimal.ZERO,
     @Contextual val purchaseRate: BigDecimal = BigDecimal.ZERO,
     val supplierId: String? = null,
     val supplierName: String? = null,
@@ -263,7 +263,7 @@ data class SupplierReturnSummaryItemDto(
     val returnDate: String = "",
     val supplierId: String = "",
     val supplierName: String = "",
-    val totalQty: Int = 0,
+    @Contextual val totalQty: BigDecimal = BigDecimal.ZERO,
     @Contextual val totalAmount: BigDecimal = BigDecimal.ZERO,
     val settlementType: String = "",
     val reason: String? = null,
@@ -651,7 +651,7 @@ class SuppliersAndPurchasesRepository @Inject constructor(
                             returnDate = dto.returnDate.orEmpty(),
                             supplierId = dto.supplierId.orEmpty(),
                             supplierName = dto.supplierName.orEmpty(),
-                            totalQty = dto.totalQty ?: 0,
+                            totalQty = dto.totalQty ?: BigDecimal.ZERO,
                             totalAmount = dto.totalAmount ?: BigDecimal.ZERO,
                             settlementType = dto.settlementType.orEmpty(),
                             reason = dto.reason,
@@ -871,7 +871,7 @@ private fun PurchaseDto.toPurchaseItemDtoOrNull(): PurchaseItemDto? {
         id = purchaseId,
         branchId = branchId,
         productId = productId.orEmpty(),
-        qty = qty ?: 0,
+        qty = qty ?: BigDecimal.ZERO,
         purchaseRate = purchaseRate ?: BigDecimal.ZERO,
         supplierId = supplierId,
         supplierName = supplierName,

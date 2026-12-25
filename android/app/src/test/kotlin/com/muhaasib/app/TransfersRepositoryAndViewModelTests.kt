@@ -274,7 +274,7 @@ class TransfersRepositoryAndViewModelTests {
         val createRes = transfersRepo.createTransfer(
             toBranchId = "branch-shop1",
             productId = "prod-1",
-            qty = 2,
+            qty = BigDecimal("2"),
             imeiStrings = listOf("IMEI-1", "IMEI-2"),
             dispatchImmediately = false,
             sourceBranchId = "branch-godown",
@@ -317,7 +317,7 @@ class TransfersRepositoryAndViewModelTests {
         val receiveRes = transfersRepo.receiveTransfer(
             transferId = "trf-new",
             destinationBranchId = "branch-shop1",
-            request = ReceiveTransferRequest(receivedQty = 1, receivedImeiStrings = listOf("IMEI-1")),
+            request = ReceiveTransferRequest(receivedQty = BigDecimal("1"), receivedImeiStrings = listOf("IMEI-1")),
             idempotencyKey = "idem-receive-1",
         )
         assertTrue(receiveRes is AppResult.Success)
@@ -490,10 +490,10 @@ class TransfersRepositoryAndViewModelTests {
             toBranchId = "branch-shop1",
             productId = "prod-1",
             productName = "Pressure Cooker",
-            qty = 4,
+            qty = BigDecimal("4"),
             status = TransferStatuses.PENDING,
             createdAt = OffsetDateTime.parse("2026-12-24T10:00:00Z"),
-            remainingInTransitQty = 4,
+            remainingInTransitQty = BigDecimal("4"),
             unitCost = BigDecimal("1000.00"),
         )
         var clickedId: String? = null

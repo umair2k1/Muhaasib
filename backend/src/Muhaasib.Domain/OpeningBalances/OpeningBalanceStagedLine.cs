@@ -16,7 +16,7 @@ public class OpeningBalanceStagedLine
     public string? ExternalRef { get; private set; }
     public string? EntityKey { get; private set; }
     public decimal Amount { get; private set; }
-    public int? Quantity { get; private set; }
+    public decimal? Quantity { get; private set; }
     public decimal? UnitCost { get; private set; }
     public string NormalizedDataJson { get; private set; } = "{}";
     public bool IsValid { get; private set; }
@@ -35,7 +35,7 @@ public class OpeningBalanceStagedLine
         string? externalRef,
         string? entityKey,
         decimal amount,
-        int? quantity,
+        decimal? quantity,
         decimal? unitCost,
         string normalizedDataJson,
         bool isValid,
@@ -57,7 +57,7 @@ public class OpeningBalanceStagedLine
         string? externalRef,
         string? entityKey,
         decimal amount,
-        int? quantity,
+        decimal? quantity,
         decimal? unitCost,
         string normalizedDataJson,
         bool isValid,
@@ -87,7 +87,7 @@ public class OpeningBalanceStagedLine
         string? externalRef,
         string? entityKey,
         decimal amount,
-        int? quantity,
+        decimal? quantity,
         decimal? unitCost,
         string normalizedDataJson,
         bool isValid,
@@ -107,8 +107,8 @@ public class OpeningBalanceStagedLine
             throw new DomainValidationException("invalid_opening_balance_line", "Line number must be positive.");
         if (amount < 0m || amount > OpeningBalanceLimits.MaxAmount || decimal.Round(amount, 2) != amount)
             throw new DomainValidationException("invalid_opening_balance_amount", "Line amount must be non-negative with at most 2 decimal places.");
-        if (quantity.HasValue && quantity.Value < 0)
-            throw new DomainValidationException("invalid_quantity", "Quantity cannot be negative.");
+        if (quantity.HasValue)
+            QuantityRules.EnsureNonNegative(quantity.Value);
         if (unitCost.HasValue && (unitCost.Value < 0m || unitCost.Value > OpeningBalanceLimits.MaxAmount || decimal.Round(unitCost.Value, 2) != unitCost.Value))
             throw new DomainValidationException("invalid_cost", "Unit cost must be non-negative with at most 2 decimal places.");
 

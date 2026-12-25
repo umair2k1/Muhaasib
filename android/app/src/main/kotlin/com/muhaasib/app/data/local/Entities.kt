@@ -35,6 +35,10 @@ data class ProductCacheEntity(
     val description: String?,
     val isActive: Boolean,
     val lastSyncedAtEpochMs: Long,
+    val unitOfMeasure: String = "pcs",
+    val allowDecimalQty: Boolean = false,
+    val secondaryUnitOfMeasure: String? = null,
+    val secondaryToBaseFactor: BigDecimal? = null,
 )
 
 @Entity(
@@ -47,13 +51,17 @@ data class InventoryCacheEntity(
     val branchId: String,
     val productName: String,
     val category: String,
-    val stockQty: Int,
+    val stockQty: BigDecimal,
     val costPrice: BigDecimal,
     val effectiveSellPrice: BigDecimal,
     val gstRate: BigDecimal,
     val hsnCode: String?,
     val stockStatus: String,
     val lastSyncedAtEpochMs: Long,
+    val unitOfMeasure: String = "pcs",
+    val allowDecimalQty: Boolean = false,
+    val secondaryUnitOfMeasure: String? = null,
+    val secondaryToBaseFactor: BigDecimal? = null,
 )
 
 @Entity(
@@ -169,7 +177,7 @@ data class ProvisionalInventoryMovementEntity(
     val branchId: String,
     val productId: String,
     val productName: String,
-    val qtyDelta: Int,
+    val qtyDelta: BigDecimal,
     val createdAtEpochMs: Long,
 )
 
@@ -209,5 +217,9 @@ data class BarcodeCacheEntity(
     val gstRate: BigDecimal? = null,
     val hsnCode: String? = null,
     val syncedBranchId: String? = null,
+    val unitOfMeasure: String = "pcs",
+    val allowDecimalQty: Boolean = false,
+    val secondaryUnitOfMeasure: String? = null,
+    val secondaryToBaseFactor: BigDecimal? = null,
 )
 

@@ -183,7 +183,7 @@ class NetworkAuthAndApiClientTests {
         val salesRepo = PosAndSalesRepository(apiProvider, db.saleDao(), db.syncMetadataDao(), clock, cacheCoordinator)
         val checkoutRes = salesRepo.checkoutOnline(
             idempotencyKey = "op-checkout-1",
-            lines = listOf(CartItemInput("prod-1", 1)),
+            lines = listOf(CartItemInput("prod-1", BigDecimal("1"))),
             customerId = null,
             walkInCustomerName = "Walk-in Customer",
             invoiceDiscount = BigDecimal.ZERO,
@@ -539,7 +539,7 @@ class NetworkAuthAndApiClientTests {
         sessionVault.updateActiveBranch("b-shop-2")
         val pinnedRes = salesRepo.checkoutOnline(
             idempotencyKey = "op-pinned",
-            lines = listOf(CartItemInput("p-1", 1)),
+            lines = listOf(CartItemInput("p-1", BigDecimal("1"))),
             customerId = null,
             walkInCustomerName = "Walk-in",
             invoiceDiscount = BigDecimal.ZERO,
@@ -626,7 +626,7 @@ class NetworkAuthAndApiClientTests {
         }
         job1.join()
         val finalInv = db.inventoryDao().observeForBranch("b-shop-1", null, "").first().single()
-        assertEquals(4, finalInv.stockQty)
+        assertEquals(BigDecimal("4"), finalInv.stockQty)
         assertEquals(2_000L, db.syncMetadataDao().getScope("inventory:b-shop-1")?.lastSyncedAtEpochMs)
     }
 

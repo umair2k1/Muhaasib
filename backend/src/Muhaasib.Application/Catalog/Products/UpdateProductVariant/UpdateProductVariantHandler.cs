@@ -103,6 +103,29 @@ public class UpdateProductVariantHandler : IRequestHandler<UpdateProductVariantC
             else variant.Deactivate();
         }
 
+        if (request.ClearUnitOfMeasureOverrides || request.ClearSecondaryUnit
+            || request.UnitOfMeasure is not null || request.AllowDecimalQty.HasValue
+            || request.SecondaryUnitOfMeasure is not null || request.SecondaryToBaseFactor.HasValue)
+        {
+            var parentProduct = await _db.Set<Product>()
+                .AsNoTracking()
+                .FirstAsync(p => p.Id == request.ProductId, ct);
+
+            if (request.ClearUnitOfMeasureOverrides)
+            {
+                variant.ConfigureUnitOfMeasureOverride(null, null, null, null, parentProduct);
+            }
+            else
+            {
+                variant.ConfigureUnitOfMeasureOverride(
+                    request.UnitOfMeasure ?? variant.UnitOfMeasure,
+                    request.AllowDecimalQty ?? variant.AllowDecimalQty,
+                    request.ClearSecondaryUnit ? null : (request.SecondaryUnitOfMeasure ?? variant.SecondaryUnitOfMeasure),
+                    request.ClearSecondaryUnit ? null : (request.SecondaryToBaseFactor ?? variant.SecondaryToBaseFactor),
+                    parentProduct);
+            }
+        }
+
         await _db.SaveChangesAsync(ct);
     }
 }

@@ -83,7 +83,7 @@ public class ResolveBarcodeHandler : IRequestHandler<ResolveBarcodeQuery, IReadO
         var results = new List<PosBarcodeLookupDto>(matches.Count);
         foreach (var m in matches)
         {
-            var stockQty = 0;
+            var stockQty = 0m;
             var stockStatus = "OutOfStock";
             var effectiveSellPrice = m.SellPrice;
             if (invByVariant.TryGetValue(m.VariantId, out var inv))

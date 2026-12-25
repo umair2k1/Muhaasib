@@ -95,7 +95,7 @@ public record StockAdjustmentEntryDto(
     string? VariantName,
     string? Sku,
     string MovementType,
-    int QtyDelta,
+    decimal QtyDelta,
     decimal UnitCost,
     decimal ValueDelta,
     string RefType,
@@ -110,27 +110,27 @@ public record StockAdjustmentEntryDto(
 public record StockAdjustmentTypeSummaryDto(
     string MovementType,
     int Count,
-    int QtyAdded,
-    int QtyRemoved,
-    int NetQtyDelta,
+    decimal QtyAdded,
+    decimal QtyRemoved,
+    decimal NetQtyDelta,
     decimal NetValueDelta);
 
 public record StockAdjustmentBranchSummaryDto(
     Guid BranchId,
     string BranchName,
     int Count,
-    int QtyAdded,
-    int QtyRemoved,
-    int NetQtyDelta,
+    decimal QtyAdded,
+    decimal QtyRemoved,
+    decimal NetQtyDelta,
     decimal NetValueDelta);
 
 public record StockAdjustmentsReportDto(
     DateOnly From,
     DateOnly To,
     int TotalMovements,
-    int TotalQtyAdded,
-    int TotalQtyRemoved,
-    int NetQtyDelta,
+    decimal TotalQtyAdded,
+    decimal TotalQtyRemoved,
+    decimal NetQtyDelta,
     decimal NetValueDelta,
     IReadOnlyList<StockAdjustmentTypeSummaryDto> ByMovementType,
     IReadOnlyList<StockAdjustmentBranchSummaryDto> ByBranch,
@@ -332,7 +332,7 @@ public class GetStockAdjustmentsReportHandler
             return !present || auditVariantId == movementVariantId;
         }
 
-        static bool QtyMatchesAudit(string? changesJson, string movementType, int movementQtyDelta)
+        static bool QtyMatchesAudit(string? changesJson, string movementType, decimal movementQtyDelta)
         {
             var auditQty = ReportAggregationHelpers.TryReadDecimalProperty(changesJson, "QtyDelta");
             if (!auditQty.HasValue) return true;

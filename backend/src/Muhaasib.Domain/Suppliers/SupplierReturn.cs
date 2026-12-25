@@ -1,3 +1,4 @@
+using Muhaasib.Domain.Common;
 using Muhaasib.Domain.Exceptions;
 
 namespace Muhaasib.Domain.Suppliers;
@@ -14,7 +15,7 @@ public class SupplierReturn
     public Guid SupplierId { get; private set; }
     public string? SupplierPhone { get; private set; }
     public string? SupplierAddress { get; private set; }
-    public int TotalQty { get; private set; }
+    public decimal TotalQty { get; private set; }
     public decimal TotalAmount { get; private set; }
     public string SettlementType { get; private set; } = default!;
     public string? Reason { get; private set; }
@@ -74,7 +75,7 @@ public class SupplierReturn
 
     public static SupplierReturn Rehydrate(
         Guid id, Guid tenantId, Guid branchId, string returnNumber, DateOnly returnDate,
-        Guid supplierId, string? supplierPhone, string? supplierAddress, int totalQty,
+        Guid supplierId, string? supplierPhone, string? supplierAddress, decimal totalQty,
         decimal totalAmount, string settlementType, string? reason, string? notes,
         Guid createdBy, DateTimeOffset createdAt,
         string? deviceId = null, string? operationId = null)
@@ -105,20 +106,20 @@ public class SupplierReturn
     {
         if (item == null) throw new ArgumentNullException(nameof(item));
         _items.Add(item);
-        TotalQty += item.Qty;
+        TotalQty = QuantityRules.NormalizeScale(TotalQty + item.Qty);
         TotalAmount += item.LineTotal;
     }
 
-    public void SetTotals(int totalQty, decimal totalAmount)
+    public void SetTotals(decimal totalQty, decimal totalAmount)
     {
-        TotalQty = totalQty;
+        TotalQty = QuantityRules.NormalizeScale(totalQty);
         TotalAmount = totalAmount;
     }
 
     public SupplierReturnItem AddItem(
         Guid? productId,
         string itemName,
-        int qty,
+        decimal qty,
         decimal purchasePrice,
         decimal returnRate,
         string[]? imeiNumbers = null)

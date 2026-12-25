@@ -275,7 +275,7 @@ class SavingsRepositoryAndViewModelTests {
         assertTrue(savingsRepo.transfer(TransferCustomerSavingsBody(custAId, custBId, BigDecimal("200.00"), branchId = branchId), idempotencyKey = "k-tr") is AppResult.Success)
         assertTrue(savingsRepo.settleUdhaar(SettleSavingsAgainstUdhaarBody(custAId, BigDecimal("200.00"), branchId = branchId), idempotencyKey = "k-settle") is AppResult.Success)
         assertTrue(savingsRepo.getGifts(custAId) is AppResult.Success)
-        assertTrue(savingsRepo.recordGift(RecordSavingsGiftBody(custAId, SavingsGiftTypes.SPECIAL_OCCASION, "Mug", 1, BigDecimal("120.00"), branchId = branchId), idempotencyKey = "k-gift") is AppResult.Success)
+        assertTrue(savingsRepo.recordGift(RecordSavingsGiftBody(custAId, SavingsGiftTypes.SPECIAL_OCCASION, "Mug", BigDecimal("1"), BigDecimal("120.00"), branchId = branchId), idempotencyKey = "k-gift") is AppResult.Success)
         assertTrue(savingsRepo.getSettings() is AppResult.Success)
         val updatedPolicy = savingsRepo.updateSettings(BigDecimal("7.50"), true, idempotencyKey = "k-pol")
         assertTrue(updatedPolicy is AppResult.Success)

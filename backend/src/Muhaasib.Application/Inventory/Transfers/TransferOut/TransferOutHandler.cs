@@ -96,6 +96,11 @@ public class TransferOutHandler : IRequestHandler<TransferOutCommand, Guid>
         var pooledCost = await _stockService.GetPooledAverageCostAsync(
             request.ProductId, request.ProductVariantId, ct, fromBranchId);
 
+        var convertedQty = await UomResolutionHelper.ConvertToBaseAsync(
+            _db, _scope.TenantId, request.ProductId, request.ProductVariantId,
+            request.Qty, request.Unit, allowZero: false, fieldName: "Transfer quantity", ct: ct);
+        var baseQty = convertedQty.BaseQty;
+
         var imeiArray = imeiIds.Count > 0 ? imeiIds.ToArray() : null;
         var transfer = request.DispatchImmediately
             ? InventoryTransfer.CreatePending(
@@ -103,7 +108,7 @@ public class TransferOutHandler : IRequestHandler<TransferOutCommand, Guid>
                 fromBranchId,
                 request.ToBranchId,
                 request.ProductId,
-                request.Qty,
+                baseQty,
                 imeiArray,
                 _scope.UserId,
                 deviceId: deviceId,
@@ -115,7 +120,7 @@ public class TransferOutHandler : IRequestHandler<TransferOutCommand, Guid>
                 fromBranchId,
                 request.ToBranchId,
                 request.ProductId,
-                request.Qty,
+                baseQty,
                 imeiArray,
                 _scope.UserId,
                 deviceId: deviceId,
@@ -130,7 +135,7 @@ public class TransferOutHandler : IRequestHandler<TransferOutCommand, Guid>
             await _stockService.DispatchTransferStockAsync(
                 fromBranchId,
                 request.ProductId,
-                request.Qty,
+                baseQty,
                 "Transfer",
                 transfer.Id.ToString(),
                 ct,

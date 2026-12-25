@@ -107,9 +107,12 @@ public class CreateStockCountHandler : IRequestHandler<CreateStockCountCommand, 
 
                 var systemQty = branchItemLookup.TryGetValue((input.ProductId, input.ProductVariantId), out var bi)
                     ? bi.StockQty
-                    : 0;
+                    : 0m;
+                var convertedCount = await UomResolutionHelper.ConvertToBaseAsync(
+                    _db, _scope.TenantId, input.ProductId, input.ProductVariantId,
+                    input.CountedQty, input.Unit, allowZero: true, fieldName: "Counted quantity", ct: ct);
                 var unitCost = await _stockService.GetPooledAverageCostAsync(input.ProductId, input.ProductVariantId, ct, branchId);
-                session.AddOrUpdateLine(input.ProductId, input.ProductVariantId, systemQty, input.CountedQty, unitCost, input.Notes);
+                session.AddOrUpdateLine(input.ProductId, input.ProductVariantId, systemQty, convertedCount.BaseQty, unitCost, input.Notes);
             }
         }
         else if (request.SnapshotAllBranchItems)

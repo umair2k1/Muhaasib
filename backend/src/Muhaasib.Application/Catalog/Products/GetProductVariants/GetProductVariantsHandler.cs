@@ -44,7 +44,11 @@ public class GetProductVariantsHandler : IRequestHandler<GetProductVariantsQuery
                 v.IsActive,
                 v.WholesalePrice,
                 v.MinimumSellingPrice,
-                v.SavingsSpecialPrice))
+                v.SavingsSpecialPrice,
+                v.UnitOfMeasure,
+                v.AllowDecimalQty,
+                v.SecondaryUnitOfMeasure,
+                v.SecondaryToBaseFactor))
             .ToListAsync(ct);
     }
 }

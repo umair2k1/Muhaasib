@@ -61,21 +61,24 @@ public class RecordDamagedStockHandler : IRequestHandler<RecordDamagedStockComma
         }
 
         var refId = Guid.NewGuid().ToString();
+        var baseDelta = await UomResolutionHelper.ConvertSignedDeltaToBaseAsync(
+            _db, _scope.TenantId, request.ProductId, request.ProductVariantId,
+            request.QtyDelta, request.Unit, ct);
 
         if (string.Equals(request.Action, DamagedStockAction.MoveFromSellable, StringComparison.Ordinal))
         {
-            if (product.IsSerialized && (request.SerialNumbers is null || request.SerialNumbers.Count != request.QtyDelta))
+            if (product.IsSerialized && (request.SerialNumbers is null || request.SerialNumbers.Count != baseDelta))
                 throw new DomainValidationException("imei_count_mismatch",
-                    $"Serialized product requires exactly {request.QtyDelta} serial/IMEI number(s) when moving to damaged stock.");
+                    $"Serialized product requires exactly {baseDelta} serial/IMEI number(s) when moving to damaged stock.");
 
             await _stockService.MoveStockToDamagedAsync(
-                branchId, request.ProductId, request.QtyDelta, "DamagedStock", refId, ct,
+                branchId, request.ProductId, baseDelta, "DamagedStock", refId, ct,
                 request.ProductVariantId, request.SerialNumbers);
         }
         else
         {
             await _stockService.AdjustDamagedStockAsync(
-                branchId, request.ProductId, request.QtyDelta, "DamagedStock", refId, ct, request.ProductVariantId);
+                branchId, request.ProductId, baseDelta, "DamagedStock", refId, ct, request.ProductVariantId);
         }
 
         await _audit.WriteAsync(
@@ -83,7 +86,7 @@ public class RecordDamagedStockHandler : IRequestHandler<RecordDamagedStockComma
             "inventory.damaged_recorded",
             "Product",
             request.ProductId.ToString(),
-            new { RefId = refId, request.Action, request.QtyDelta, request.Reason, request.ProductVariantId },
+            new { RefId = refId, request.Action, QtyDelta = baseDelta, request.Reason, request.ProductVariantId, EnteredQtyDelta = request.QtyDelta, EnteredUnit = request.Unit },
             ct);
 
         await _db.SaveChangesAsync(ct);

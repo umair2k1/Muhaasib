@@ -294,9 +294,9 @@ object SupplierInvoiceCsvParser {
                 errors.add("Row $lineNo: product_name is required.")
                 rowValid = false
             }
-            val qty = qtyRaw.toIntOrNull()
-            if (qty == null || qty <= 0) {
-                errors.add("Row $lineNo: qty '$qtyRaw' must be a positive whole number.")
+            val qty = com.muhaasib.app.core.uom.QuantityUtils.parseDecimal(qtyRaw)
+            if (qty == null) {
+                errors.add("Row $lineNo: qty '$qtyRaw' must be a positive number with up to 3 decimal places.")
                 rowValid = false
             }
             val rate = parseNonNegativeRate(rateRaw)
