@@ -298,3 +298,33 @@ fun parsePositivePaymentAmount(amountText: String): BigDecimal? {
     val normalized = parseBoundedNonNegativeMoney(amountText) ?: return null
     return normalized.takeIf { it > BigDecimal.ZERO }
 }
+
+@Composable
+fun OwnerOnlyAccessCard(
+    title: String,
+    message: String,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
