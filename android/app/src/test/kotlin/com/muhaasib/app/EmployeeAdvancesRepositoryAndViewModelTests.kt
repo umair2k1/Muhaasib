@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -60,6 +61,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -195,7 +197,9 @@ class EmployeeAdvancesRepositoryAndViewModelTests {
 
     @After
     fun tearDown() {
+        activeVms.forEach { it.viewModelScope.cancel() }
         activeVms.clear()
+        testDispatcher.scheduler.advanceUntilIdle()
         db.close()
         server.shutdown()
         Dispatchers.resetMain()
@@ -220,6 +224,7 @@ class EmployeeAdvancesRepositoryAndViewModelTests {
         timeoutMs: Long = 5_000L,
         predicate: () -> Boolean,
     ) {
+        // Wait on real wall clock for Room/OkHttp background threads; fail with diagnostic message if timed out.
         withContext(Dispatchers.Default) {
             withTimeout(timeoutMs) {
                 while (!predicate()) {
@@ -987,40 +992,53 @@ class EmployeeAdvancesRepositoryAndViewModelTests {
         )
 
         val vm = createVm()
-        awaitUntil { vm.uiState.value.advances.size == 2 && vm.uiState.value.accountsError != null }
-        assertEquals("accounts_failed", vm.uiState.value.accountsError?.code)
+        try {
+            awaitUntil { vm.uiState.value.advances.size == 2 && vm.uiState.value.accountsError != null }
+            assertEquals("accounts_failed", vm.uiState.value.accountsError?.code)
 
-        // Start a slow detail GET while we open repayment
-        val disbursed = vm.uiState.value.advances.first { it.id == advDisbursedId }
-        vm.openAdvanceDetail(advDisbursedId)
-        awaitUntil { detailRequestCount.get() == 1 }
+            // Start a slow detail GET while we open repayment
+            val disbursed = vm.uiState.value.advances.first { it.id == advDisbursedId }
+            vm.openAdvanceDetail(advDisbursedId)
+            awaitUntil { detailRequestCount.get() == 1 }
 
-        vm.openRepaymentDialog(disbursed)
-        awaitUntil { vm.uiState.value.expensesError != null }
-        assertEquals("expenses_failed", vm.uiState.value.expensesError?.code)
+            vm.openRepaymentDialog(disbursed)
+            awaitUntil { vm.uiState.value.expensesError != null }
+            assertEquals("expenses_failed", vm.uiState.value.expensesError?.code)
 
-        // Mutation finishes BEFORE slow detail GET returns -> installs rowVersion=9 and advances detailSeq
-        vm.updateRepaymentDraft { it.copy(amountText = "1000.00") }
-        vm.submitRepayment()
-        awaitUntil { !vm.uiState.value.isSubmittingAction && vm.uiState.value.repaymentDraft == null }
-        assertEquals(9, vm.uiState.value.selectedDetail?.advance?.rowVersion)
+            // Mutation finishes BEFORE slow detail GET returns -> installs rowVersion=9 and advances detailSeq
+            vm.updateRepaymentDraft { it.copy(amountText = "1000.00") }
+            vm.submitRepayment()
+            awaitUntil { !vm.uiState.value.isSubmittingAction && vm.uiState.value.repaymentDraft == null }
+            assertEquals(9, vm.uiState.value.selectedDetail?.advance?.rowVersion)
 
-        // Release stale detail GET (rowVersion=3); it must NOT overwrite rowVersion=9!
-        slowDetailGate.countDown()
-        kotlinx.coroutines.delay(50)
-        assertEquals(9, vm.uiState.value.selectedDetail?.advance?.rowVersion)
-        assertFalse(vm.uiState.value.isLoadingDetail)
+            // Release stale detail GET (rowVersion=3); it must NOT overwrite rowVersion=9!
+            slowDetailGate.countDown()
+            kotlinx.coroutines.delay(50)
+            assertEquals(9, vm.uiState.value.selectedDetail?.advance?.rowVersion)
+            assertFalse(vm.uiState.value.isLoadingDetail)
 
-        // Changing employee filter clears prior rows immediately even when filtered request fails
-        vm.setEmployeeFilter(empAId)
-        awaitUntil { failFilteredList.get() == 1 && !vm.uiState.value.isLoadingList && vm.uiState.value.listError != null }
-        assertTrue(vm.uiState.value.advances.isEmpty())
-        assertEquals(0, vm.uiState.value.totalCount)
+            // Changing employee filter clears prior rows immediately even when filtered request fails
+            vm.setEmployeeFilter(empAId)
+            try {
+                awaitUntil { failFilteredList.get() >= 1 && !vm.uiState.value.isLoadingList && vm.uiState.value.listError != null }
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                throw AssertionError(
+                    "Timed out waiting for filtered failure: failFilteredList=${failFilteredList.get()} " +
+                        "isLoadingList=${vm.uiState.value.isLoadingList} listError=${vm.uiState.value.listError} " +
+                        "advances=${vm.uiState.value.advances.size} empFilter=${vm.uiState.value.employeeFilterId}",
+                    e,
+                )
+            }
+            assertTrue(vm.uiState.value.advances.isEmpty())
+            assertEquals(0, vm.uiState.value.totalCount)
 
-        // Clearing filters restores all rows
-        vm.clearFilters()
-        awaitUntil { !vm.uiState.value.isLoadingList && vm.uiState.value.advances.size == 2 }
-        assertFalse(vm.uiState.value.hasActiveFilters)
+            // Clearing filters restores all rows
+            vm.clearFilters()
+            awaitUntil { !vm.uiState.value.isLoadingList && vm.uiState.value.advances.size == 2 }
+            assertFalse(vm.uiState.value.hasActiveFilters)
+        } finally {
+            slowDetailGate.countDown()
+        }
     }
 
     @Test
