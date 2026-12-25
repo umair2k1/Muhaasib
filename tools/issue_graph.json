@@ -495,6 +495,24 @@
       "blocked_by_human": [],
       "later_phase": false,
       "profiles": ["android"]
+    },
+    "122": {
+      "phase": 7,
+      "order": 54,
+      "slug": "full-invoice-wise-purchases",
+      "depends_on": [4, 26, 27, 40, 86],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "android"]
+    },
+    "123": {
+      "phase": 7,
+      "order": 55,
+      "slug": "standalone-customer-udhaari",
+      "depends_on": [8, 10, 12, 22, 23, 36, 39, 84],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "android"]
     }
   }
 }
