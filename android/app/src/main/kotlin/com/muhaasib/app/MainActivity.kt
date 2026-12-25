@@ -91,6 +91,11 @@ import com.muhaasib.app.ui.employeeadvances.EmployeeAdvancesEvent
 import com.muhaasib.app.ui.employeeadvances.EmployeeAdvancesScreen
 import com.muhaasib.app.ui.employeeadvances.EmployeeAdvancesUiState
 import com.muhaasib.app.ui.employeeadvances.EmployeeAdvancesViewModel
+import com.muhaasib.app.ui.reports.ExportShareHelper
+import com.muhaasib.app.ui.reports.ReportsEvent
+import com.muhaasib.app.ui.reports.ReportsScreen
+import com.muhaasib.app.ui.reports.ReportsUiState
+import com.muhaasib.app.ui.reports.ReportsViewModel
 import com.muhaasib.app.ui.customers.CustomersScreen
 import com.muhaasib.app.ui.customers.CustomersViewModel
 import com.muhaasib.app.ui.inventory.InventoryScreen
@@ -98,6 +103,7 @@ import com.muhaasib.app.ui.inventory.InventoryViewModel
 import com.muhaasib.app.ui.login.LoginScreen
 import com.muhaasib.app.ui.login.LoginViewModel
 import com.muhaasib.app.ui.navigation.AppRoutes
+import com.muhaasib.app.ui.navigation.BackendPermissions
 import com.muhaasib.app.ui.navigation.BottomNavDestination
 import com.muhaasib.app.ui.navigation.LedgerHubScreen
 import com.muhaasib.app.ui.navigation.LedgerSubTab
@@ -171,6 +177,7 @@ internal data class RootScreenBindings(
     val wasooliViewModel: (@Composable (ViewModelStoreOwner) -> WasooliViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val savingsViewModel: (@Composable (ViewModelStoreOwner) -> SavingsViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val employeeAdvancesViewModel: (@Composable (ViewModelStoreOwner) -> EmployeeAdvancesViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
+    val reportsViewModel: (@Composable (ViewModelStoreOwner) -> ReportsViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val approvalsViewModel: (@Composable (ViewModelStoreOwner) -> ApprovalsViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val syncQueueViewModel: (@Composable (ViewModelStoreOwner) -> SyncQueueViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
 )
@@ -351,6 +358,7 @@ internal fun MuhaasibRoot(
         currentRoute == AppRoutes.WASOOLI ||
         currentRoute == AppRoutes.SAVINGS ||
         currentRoute == AppRoutes.EMPLOYEE_ADVANCES ||
+        currentRoute == AppRoutes.REPORTS ||
         currentRoute == AppRoutes.APPROVALS
     val activeScreenContext = when (currentRoute) {
         AppRoutes.POS -> "POS"
@@ -369,6 +377,7 @@ internal fun MuhaasibRoot(
         AppRoutes.WASOOLI -> "Wasooli Collections"
         AppRoutes.SAVINGS -> "Customer Savings"
         AppRoutes.EMPLOYEE_ADVANCES -> "Employee Advances"
+        AppRoutes.REPORTS -> "Reports & Exports"
         AppRoutes.SETTINGS -> "Settings & Devices"
         AppRoutes.SYNC_QUEUE -> "Sync Queue"
         else -> currentRoute
@@ -431,6 +440,7 @@ internal fun MuhaasibRoot(
                             AppRoutes.WASOOLI -> stringResource(R.string.wasooli_screen_title)
                             AppRoutes.SAVINGS -> stringResource(R.string.savings_screen_title)
                             AppRoutes.EMPLOYEE_ADVANCES -> stringResource(R.string.advances_screen_title)
+                            AppRoutes.REPORTS -> stringResource(R.string.reports_screen_title)
                             AppRoutes.SETTINGS -> stringResource(R.string.module_account_title)
                             AppRoutes.SYNC_QUEUE -> stringResource(R.string.sync_queue_title)
                             else -> if (active != null) {
@@ -509,6 +519,7 @@ internal fun MuhaasibRoot(
                                 currentRoute == AppRoutes.WASOOLI ||
                                 currentRoute == AppRoutes.SAVINGS ||
                                 currentRoute == AppRoutes.EMPLOYEE_ADVANCES ||
+                                currentRoute == AppRoutes.REPORTS ||
                                 currentRoute == AppRoutes.APPROVALS
                         else -> currentRoute == destination.route
                     }
@@ -703,6 +714,7 @@ internal fun MuhaasibRoot(
                         moduleBadges = badges,
                         onOpenRoute = { route ->
                             if ((route == AppRoutes.APPROVALS || route == AppRoutes.EMPLOYEE_ADVANCES) && !session.isOwner) return@MoreModulesScreen
+                            if (route == AppRoutes.REPORTS && !session.isOwner && BackendPermissions.REPORTS_PROFIT_VIEW !in session.permissions) return@MoreModulesScreen
                             navController.navigate(route) {
                                 launchSingleTop = true
                             }
@@ -1388,6 +1400,146 @@ internal fun MuhaasibRoot(
                             onDismissExpensesError = {},
                             onDismissDetailError = {},
                             onDismissActionError = {},
+                        )
+                    }
+                }
+                composable(AppRoutes.REPORTS) {
+                    val canViewReports = session.isOwner || BackendPermissions.REPORTS_PROFIT_VIEW in session.permissions
+                    val vm = if (canViewReports) bindings.reportsViewModel?.invoke(sessionStoreOwner) else null
+                    val latestContext by rememberUpdatedState(LocalContext.current)
+                    if (vm != null) {
+                        val reportsState by vm.uiState.collectAsStateWithLifecycle()
+                        LaunchedEffect(vm) {
+                            vm.refreshActiveSection()
+                        }
+                        LaunchedEffect(vm, realtimeRefreshSignals) {
+                            if (realtimeRefreshSignals != null) {
+                                realtimeRefreshSignals.collect { scopes ->
+                                    if (
+                                        "all" in scopes ||
+                                        "reports" in scopes ||
+                                        "sales" in scopes ||
+                                        "cash" in scopes ||
+                                        "expenses" in scopes ||
+                                        "inventory" in scopes ||
+                                        "savings" in scopes ||
+                                        "advances" in scopes ||
+                                        "approvals" in scopes
+                                    ) {
+                                        vm.refreshActiveSection()
+                                    }
+                                }
+                            }
+                        }
+                        LaunchedEffect(vm) {
+                            vm.events.collect { event ->
+                                when (event) {
+                                    is ReportsEvent.ShareExport -> {
+                                        val shareRes = ExportShareHelper.shareExport(latestContext, event.payload)
+                                        if (shareRes is com.muhaasib.app.core.network.AppResult.Failure) {
+                                            vm.reportExportError(shareRes.error)
+                                        }
+                                    }
+                                    is ReportsEvent.PrintPdf -> {
+                                        val started = com.muhaasib.app.ui.components.PdfPrintHelper.printPdfBytes(
+                                            latestContext,
+                                            event.jobName,
+                                            event.bytes,
+                                        )
+                                        if (!started) {
+                                            vm.reportExportError(
+                                                ApiError(
+                                                    code = "print_unavailable",
+                                                    message = latestContext.getString(R.string.reports_export_no_app),
+                                                ),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        ReportsScreen(
+                            state = reportsState,
+                            onSelectTab = vm::selectTab,
+                            onSelectPrioritySection = vm::selectPrioritySection,
+                            onSelectOperationalSection = vm::selectOperationalSection,
+                            onSetBranchScoped = vm::setBranchScoped,
+                            onSetSelectedDate = vm::setSelectedDate,
+                            onStepSelectedDate = vm::stepSelectedDate,
+                            onStepMonth = vm::stepMonth,
+                            onSetDateRange = vm::setDateRange,
+                            onApplyPresetDays = vm::applyQuickPresetDays,
+                            onApplyCurrentMonthPreset = vm::applyCurrentMonthPreset,
+                            onSetDayEndBranch = vm::setDayEndBranch,
+                            onSetCustomerSearch = vm::setCustomerSearch,
+                            onSetCustomerIncludeZero = vm::setCustomerIncludeZero,
+                            onSetSupplierSearch = vm::setSupplierSearch,
+                            onSetSupplierIncludeZero = vm::setSupplierIncludeZero,
+                            onToggleLedgerClassification = vm::toggleLedgerClassification,
+                            onClearLedgerClassifications = vm::clearLedgerClassifications,
+                            onSetDateRangeCategoryFilter = vm::setDateRangeCategoryFilter,
+                            onSetInventoryCategoryFilter = vm::setInventoryCategoryFilter,
+                            onToggleMovementType = vm::toggleMovementType,
+                            onSetAdvancesIncludeSettled = vm::setAdvancesIncludeSettled,
+                            onRefresh = vm::refreshActiveSection,
+                            onExport = vm::downloadAndShareExport,
+                            onDismissOverviewError = vm::dismissOverviewError,
+                            onDismissDailySalesError = vm::dismissDailySalesError,
+                            onDismissMonthlySalesError = vm::dismissMonthlySalesError,
+                            onDismissBusinessLedgerError = vm::dismissBusinessLedgerError,
+                            onDismissDayEndError = vm::dismissDayEndError,
+                            onDismissCustomerOutstandingError = vm::dismissCustomerOutstandingError,
+                            onDismissDateRangeSalesError = vm::dismissDateRangeSalesError,
+                            onDismissDiscountsReturnsError = vm::dismissDiscountsReturnsError,
+                            onDismissSupplierOutstandingError = vm::dismissSupplierOutstandingError,
+                            onDismissStockAdjustmentsError = vm::dismissStockAdjustmentsError,
+                            onDismissProfitAndLossError = vm::dismissProfitAndLossError,
+                            onDismissSavingsError = vm::dismissSavingsError,
+                            onDismissEmployeeAdvancesError = vm::dismissEmployeeAdvancesError,
+                            onDismissExportError = vm::dismissExportError,
+                            onDismissFilterError = vm::dismissFilterError,
+                        )
+                    } else {
+                        ReportsScreen(
+                            state = ReportsUiState(isOwner = false, permissions = emptySet()),
+                            onSelectTab = {},
+                            onSelectPrioritySection = {},
+                            onSelectOperationalSection = {},
+                            onSetBranchScoped = {},
+                            onSetSelectedDate = {},
+                            onStepSelectedDate = {},
+                            onStepMonth = {},
+                            onSetDateRange = { _, _ -> },
+                            onApplyPresetDays = {},
+                            onApplyCurrentMonthPreset = {},
+                            onSetDayEndBranch = {},
+                            onSetCustomerSearch = {},
+                            onSetCustomerIncludeZero = {},
+                            onSetSupplierSearch = {},
+                            onSetSupplierIncludeZero = {},
+                            onToggleLedgerClassification = {},
+                            onClearLedgerClassifications = {},
+                            onSetDateRangeCategoryFilter = {},
+                            onSetInventoryCategoryFilter = {},
+                            onToggleMovementType = {},
+                            onSetAdvancesIncludeSettled = {},
+                            onRefresh = {},
+                            onExport = { _, _, _ -> },
+                            onDismissOverviewError = {},
+                            onDismissDailySalesError = {},
+                            onDismissMonthlySalesError = {},
+                            onDismissBusinessLedgerError = {},
+                            onDismissDayEndError = {},
+                            onDismissCustomerOutstandingError = {},
+                            onDismissDateRangeSalesError = {},
+                            onDismissDiscountsReturnsError = {},
+                            onDismissSupplierOutstandingError = {},
+                            onDismissStockAdjustmentsError = {},
+                            onDismissProfitAndLossError = {},
+                            onDismissSavingsError = {},
+                            onDismissEmployeeAdvancesError = {},
+                            onDismissExportError = {},
+                            onDismissFilterError = {},
                         )
                     }
                 }

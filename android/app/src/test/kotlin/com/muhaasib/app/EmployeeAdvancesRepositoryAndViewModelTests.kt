@@ -147,6 +147,8 @@ class EmployeeAdvancesRepositoryAndViewModelTests {
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Room.inMemoryDatabaseBuilder(context, MuhaasibDatabase::class.java)
             .allowMainThreadQueries()
+            .setQueryExecutor(Runnable::run)
+            .setTransactionExecutor(Runnable::run)
             .build()
         authRepo = AuthRepository(
             apiProvider,

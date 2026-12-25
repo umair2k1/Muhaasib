@@ -11,12 +11,14 @@ import com.muhaasib.app.api.generated.apis.DevicesApi
 import com.muhaasib.app.api.generated.apis.EmployeeAdvancesApi
 import com.muhaasib.app.api.generated.apis.ExpenseCategoriesApi
 import com.muhaasib.app.api.generated.apis.ExpensesApi
+import com.muhaasib.app.api.generated.apis.ExportsApi
 import com.muhaasib.app.api.generated.apis.InventoryApi
 import com.muhaasib.app.api.generated.apis.ManifestApi
 import com.muhaasib.app.api.generated.apis.OfflineSyncApi
 import com.muhaasib.app.api.generated.apis.PosApi
 import com.muhaasib.app.api.generated.apis.ProductsApi
 import com.muhaasib.app.api.generated.apis.PurchasesApi
+import com.muhaasib.app.api.generated.apis.ReportsApi
 import com.muhaasib.app.api.generated.apis.SalesApi
 import com.muhaasib.app.api.generated.apis.SavingsApi
 import com.muhaasib.app.api.generated.apis.SettingsApi
@@ -262,6 +264,26 @@ class MuhaasibApiProvider @Inject constructor(
         ).create(EmployeeAdvancesApi::class.java)
     fun expenseCategoriesApi(expectedGeneration: Long? = null): ExpenseCategoriesApi =
         retrofitFor(expectedGeneration = expectedGeneration).create(ExpenseCategoriesApi::class.java)
+    fun reportsApi(
+        expectedGeneration: Long? = null,
+        branchId: String? = null,
+        pinBranchHeader: Boolean = false,
+    ): ReportsApi =
+        retrofitFor(
+            expectedGeneration = expectedGeneration,
+            branchId = branchId,
+            pinBranchHeader = pinBranchHeader,
+        ).create(ReportsApi::class.java)
+    fun exportsApi(
+        expectedGeneration: Long? = null,
+        branchId: String? = null,
+        pinBranchHeader: Boolean = false,
+    ): ExportsApi =
+        retrofitFor(
+            expectedGeneration = expectedGeneration,
+            branchId = branchId,
+            pinBranchHeader = pinBranchHeader,
+        ).create(ExportsApi::class.java)
     fun offlineSyncWriteApi(expectedGeneration: Long? = null): OfflineSyncWriteApi =
         retrofitFor(expectedGeneration = expectedGeneration).create(OfflineSyncWriteApi::class.java)
 }
