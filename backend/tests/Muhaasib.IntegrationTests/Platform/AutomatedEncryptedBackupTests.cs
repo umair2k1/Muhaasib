@@ -81,6 +81,7 @@ public class AutomatedEncryptedBackupTests : IAsyncLifetime
         await using var db = CreateOwnerDbContext();
         await db.ExecuteRawSqlAsync("DELETE FROM public.inventory_imeis WHERE tenant_id = {0}", new object[] { _tenantId });
         await db.ExecuteRawSqlAsync("DELETE FROM public.purchases WHERE tenant_id = {0}", new object[] { _tenantId });
+        await db.ExecuteRawSqlAsync("DELETE FROM public.purchase_invoices WHERE tenant_id = {0}", new object[] { _tenantId });
         await db.ExecuteRawSqlAsync("DELETE FROM public.invoice_sequences WHERE tenant_id = {0}", new object[] { _tenantId });
         await db.ExecuteRawSqlAsync("SELECT public.delete_tenant_data_for_restore({0})", new object[] { _tenantId });
         await db.ExecuteRawSqlAsync("DELETE FROM public.backup_alerts WHERE tenant_id = {0}", new object[] { _tenantId });
@@ -491,6 +492,7 @@ public class AutomatedEncryptedBackupTests : IAsyncLifetime
             // Wipe tenant business rows (NOT backup_records!) and restore from decrypted package
             await db.ExecuteRawSqlAsync("DELETE FROM public.inventory_imeis WHERE tenant_id = {0}", new object[] { tenantId });
             await db.ExecuteRawSqlAsync("DELETE FROM public.purchases WHERE tenant_id = {0}", new object[] { tenantId });
+        await db.ExecuteRawSqlAsync("DELETE FROM public.purchase_invoices WHERE tenant_id = {0}", new object[] { tenantId });
             await db.ExecuteRawSqlAsync("DELETE FROM public.invoice_sequences WHERE tenant_id = {0}", new object[] { tenantId });
             await db.ExecuteRawSqlAsync("SELECT public.delete_tenant_data_for_restore({0})", new object[] { tenantId });
 
@@ -533,6 +535,7 @@ public class AutomatedEncryptedBackupTests : IAsyncLifetime
             }
             await db.ExecuteRawSqlAsync("DELETE FROM public.inventory_imeis WHERE tenant_id = {0}", new object[] { tenantId });
             await db.ExecuteRawSqlAsync("DELETE FROM public.purchases WHERE tenant_id = {0}", new object[] { tenantId });
+        await db.ExecuteRawSqlAsync("DELETE FROM public.purchase_invoices WHERE tenant_id = {0}", new object[] { tenantId });
             await db.ExecuteRawSqlAsync("DELETE FROM public.invoice_sequences WHERE tenant_id = {0}", new object[] { tenantId });
             await db.ExecuteRawSqlAsync("SELECT public.delete_tenant_data_for_restore({0})", new object[] { tenantId });
             await db.ExecuteRawSqlAsync("DELETE FROM public.backup_alerts WHERE tenant_id = {0}", new object[] { tenantId });

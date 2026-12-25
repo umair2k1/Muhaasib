@@ -8,12 +8,25 @@ namespace Muhaasib.Domain.Purchasing;
 public class Purchase
 {
     public Guid Id { get; private set; }
+    public Guid PurchaseInvoiceId { get; private set; }
+    public int LineNumber { get; private set; } = 1;
     public Guid TenantId { get; private set; }
     public Guid BranchId { get; private set; }
     public Guid ProductId { get; private set; }
     public Guid? ProductVariantId { get; private set; }
     public decimal Qty { get; private set; }
     public decimal PurchaseRate { get; private set; }
+    public decimal LineDiscount { get; private set; }
+    public decimal LineSubtotal { get; private set; }
+    public string? HsnCode { get; private set; }
+    public decimal GstRate { get; private set; }
+    public bool IsTaxCreditable { get; private set; } = true;
+    public decimal Cgst { get; private set; }
+    public decimal Sgst { get; private set; }
+    public decimal Igst { get; private set; }
+    public decimal CreditableTax { get; private set; }
+    public decimal LineNonCreditableTax { get; private set; }
+    public decimal AllocatedNonCreditableTax { get; private set; }
     public decimal Freight { get; private set; }
     public decimal PurchaseDiscount { get; private set; }
     public decimal NonCreditableTax { get; private set; }
@@ -86,17 +99,31 @@ public class Purchase
         var allocation = landedBreakdown.Allocate(qty, purchaseRate);
 
         var (normalizedTotal, normalizedPaid, normalizedOutstanding, normalizedMode) =
-            ValidateAndResolvePaymentTerms(allocation.TotalLandedCost, amountPaid, paymentMode, paymentAccountId);
+            PurchaseInvoice.ValidateAndResolvePaymentTerms(allocation.TotalLandedCost, amountPaid, paymentMode, paymentAccountId);
 
+        var id = Guid.NewGuid();
         return new Purchase
         {
-            Id = Guid.NewGuid(),
+            Id = id,
+            PurchaseInvoiceId = id,
+            LineNumber = 1,
             TenantId = tenantId,
             BranchId = branchId,
             ProductId = productId,
             ProductVariantId = productVariantId,
             Qty = qty,
             PurchaseRate = purchaseRate,
+            LineDiscount = 0m,
+            LineSubtotal = allocation.BaseCost,
+            HsnCode = null,
+            GstRate = 0m,
+            IsTaxCreditable = true,
+            Cgst = 0m,
+            Sgst = 0m,
+            Igst = 0m,
+            CreditableTax = 0m,
+            LineNonCreditableTax = 0m,
+            AllocatedNonCreditableTax = allocation.NonCreditableTax,
             Freight = allocation.Freight,
             PurchaseDiscount = allocation.PurchaseDiscount,
             NonCreditableTax = allocation.NonCreditableTax,
@@ -127,6 +154,92 @@ public class Purchase
         };
     }
 
+    internal static Purchase CreateForInvoice(
+        Guid id,
+        Guid purchaseInvoiceId,
+        int lineNumber,
+        Guid tenantId,
+        Guid branchId,
+        AllocatedPurchaseLine allocated,
+        Guid? supplierId,
+        string? supplierName,
+        string? supplierPhone,
+        string? supplierAddress,
+        string? sellerName,
+        string? sellerPhone,
+        string? sellerAddress,
+        string? supplierInvoiceNo,
+        Guid? importBatchId,
+        string documentClassification,
+        DateOnly purchaseDate,
+        Guid createdBy,
+        DateTimeOffset createdAt,
+        string? deviceId,
+        string? operationId,
+        decimal amountPaid,
+        string paymentMode,
+        Guid? paymentAccountId,
+        Guid? supplierPaymentApprovalRequestId)
+    {
+        var (normalizedTotal, normalizedPaid, normalizedOutstanding, normalizedMode) =
+            PurchaseInvoice.ValidateAndResolvePaymentTerms(
+                allocated.LineTotalAmount,
+                amountPaid,
+                paymentMode,
+                paymentAccountId);
+
+        return new Purchase
+        {
+            Id = id,
+            PurchaseInvoiceId = purchaseInvoiceId,
+            LineNumber = lineNumber,
+            TenantId = tenantId,
+            BranchId = branchId,
+            ProductId = allocated.ProductId,
+            ProductVariantId = allocated.ProductVariantId,
+            Qty = allocated.Qty,
+            PurchaseRate = allocated.PurchaseRate,
+            LineDiscount = allocated.LineDiscount,
+            LineSubtotal = allocated.LineSubtotal,
+            HsnCode = allocated.HsnCode,
+            GstRate = allocated.GstRate,
+            IsTaxCreditable = allocated.IsTaxCreditable,
+            Cgst = allocated.Cgst,
+            Sgst = allocated.Sgst,
+            Igst = allocated.Igst,
+            CreditableTax = allocated.CreditableTax,
+            LineNonCreditableTax = allocated.LineNonCreditableTax,
+            AllocatedNonCreditableTax = allocated.AllocatedNonCreditableTax,
+            Freight = allocated.AllocatedFreight,
+            PurchaseDiscount = allocated.AllocatedPurchaseDiscount,
+            NonCreditableTax = allocated.TotalNonCreditableTax,
+            OtherAdjustments = allocated.AllocatedOtherAdjustments,
+            TotalLandedCost = allocated.TotalLandedCost,
+            RecognizedUnitCost = allocated.RecognizedUnitCost,
+            TotalAmount = normalizedTotal,
+            AmountPaid = normalizedPaid,
+            OutstandingAmount = normalizedOutstanding,
+            PaymentMode = normalizedMode,
+            PaymentAccountId = paymentAccountId,
+            SupplierId = supplierId,
+            SupplierName = supplierName,
+            SupplierPhone = supplierPhone,
+            SupplierAddress = supplierAddress,
+            SellerName = sellerName,
+            SellerPhone = sellerPhone,
+            SellerAddress = sellerAddress,
+            SupplierInvoiceNo = supplierInvoiceNo,
+            ImportBatchId = importBatchId,
+            DocumentClassification = documentClassification,
+            SupplierPaymentApprovalRequestId = supplierPaymentApprovalRequestId,
+            PurchaseDate = purchaseDate,
+            CreatedBy = createdBy,
+            CreatedAt = createdAt,
+            DeviceId = deviceId,
+            OperationId = operationId
+        };
+    }
+
     public static Purchase Rehydrate(
         Guid id, Guid tenantId, Guid branchId, Guid productId, decimal qty,
         decimal purchaseRate, Guid? supplierId, string? supplierName, string? supplierPhone,
@@ -140,7 +253,20 @@ public class Purchase
         string? paymentMode = null, Guid? paymentAccountId = null,
         string? documentClassification = null, Guid? reclassifiedByUserId = null,
         DateTimeOffset? reclassifiedAt = null, string? reclassificationReason = null,
-        Guid? supplierPaymentApprovalRequestId = null)
+        Guid? supplierPaymentApprovalRequestId = null,
+        Guid? purchaseInvoiceId = null,
+        int lineNumber = 1,
+        decimal lineDiscount = 0m,
+        decimal? lineSubtotal = null,
+        string? hsnCode = null,
+        decimal gstRate = 0m,
+        bool isTaxCreditable = true,
+        decimal cgst = 0m,
+        decimal sgst = 0m,
+        decimal igst = 0m,
+        decimal creditableTax = 0m,
+        decimal lineNonCreditableTax = 0m,
+        decimal? allocatedNonCreditableTax = null)
     {
         if (supplierPaymentApprovalRequestId == Guid.Empty)
             throw new DomainValidationException("invalid_approval_record", "Supplier payment approval request ID cannot be empty.");
@@ -157,14 +283,22 @@ public class Purchase
                 "Supplier invoice number is required when classifying a purchase as INVOICED.");
         }
 
-        var allocation = new LandedCostBreakdown(freight, purchaseDiscount, nonCreditableTax, otherAdjustments)
-            .Allocate(qty, purchaseRate);
+        var gross = Money.Round2(qty * purchaseRate);
+        var roundedLineDiscount = Money.Round2(lineDiscount);
+        if (roundedLineDiscount < 0m)
+            throw new DomainValidationException("invalid_line_discount", "Line discount cannot be negative.");
+        if (roundedLineDiscount > gross)
+            throw new DomainValidationException("discount_exceeds_line_total", "Line discount cannot exceed line gross amount.");
+        var resolvedLineSubtotal = lineSubtotal.HasValue ? Money.Round2(lineSubtotal.Value) : Money.Round2(gross - roundedLineDiscount);
 
-        var resolvedLandedCost = totalLandedCost ?? allocation.TotalLandedCost;
-        var resolvedTotal = Money.Round2(totalAmount ?? resolvedLandedCost);
+        var resolvedLandedCost = totalLandedCost.HasValue
+            ? Money.Round2(totalLandedCost.Value)
+            : Money.Round2(resolvedLineSubtotal + freight - purchaseDiscount + nonCreditableTax + otherAdjustments);
+        var resolvedRecognizedUnitCost = recognizedUnitCost ?? Money.Round2(resolvedLandedCost / qty);
+        var resolvedTotal = Money.Round2(totalAmount ?? Money.Round2(resolvedLandedCost + creditableTax));
         var resolvedPaid = Money.Round2(amountPaid ?? 0m);
         var (normalizedTotal, normalizedPaid, computedOutstanding, normalizedMode) =
-            ValidateAndResolvePaymentTerms(resolvedTotal, resolvedPaid, paymentMode, paymentAccountId);
+            PurchaseInvoice.ValidateAndResolvePaymentTerms(resolvedTotal, resolvedPaid, paymentMode, paymentAccountId);
 
         if (outstandingAmount.HasValue && Money.Round2(outstandingAmount.Value) != computedOutstanding)
         {
@@ -173,21 +307,36 @@ public class Purchase
                 "Outstanding amount must equal total amount minus amount paid.");
         }
 
+        var resolvedAllocatedNonCreditableTax = allocatedNonCreditableTax ?? Money.Round2(nonCreditableTax - lineNonCreditableTax);
+
         return new Purchase
         {
             Id = id,
+            PurchaseInvoiceId = purchaseInvoiceId is { } invId && invId != Guid.Empty ? invId : id,
+            LineNumber = lineNumber > 0 ? lineNumber : 1,
             TenantId = tenantId,
             BranchId = branchId,
             ProductId = productId,
             ProductVariantId = productVariantId,
             Qty = qty,
             PurchaseRate = purchaseRate,
-            Freight = allocation.Freight,
-            PurchaseDiscount = allocation.PurchaseDiscount,
-            NonCreditableTax = allocation.NonCreditableTax,
-            OtherAdjustments = allocation.OtherAdjustments,
+            LineDiscount = roundedLineDiscount,
+            LineSubtotal = resolvedLineSubtotal,
+            HsnCode = string.IsNullOrWhiteSpace(hsnCode) ? null : hsnCode.Trim(),
+            GstRate = Money.Round2(gstRate),
+            IsTaxCreditable = isTaxCreditable,
+            Cgst = Money.Round2(cgst),
+            Sgst = Money.Round2(sgst),
+            Igst = Money.Round2(igst),
+            CreditableTax = Money.Round2(creditableTax),
+            LineNonCreditableTax = Money.Round2(lineNonCreditableTax),
+            AllocatedNonCreditableTax = Money.Round2(resolvedAllocatedNonCreditableTax),
+            Freight = Money.Round2(freight),
+            PurchaseDiscount = Money.Round2(purchaseDiscount),
+            NonCreditableTax = Money.Round2(nonCreditableTax),
+            OtherAdjustments = Money.Round2(otherAdjustments),
             TotalLandedCost = resolvedLandedCost,
-            RecognizedUnitCost = recognizedUnitCost ?? allocation.RecognizedUnitCost,
+            RecognizedUnitCost = resolvedRecognizedUnitCost,
             TotalAmount = normalizedTotal,
             AmountPaid = normalizedPaid,
             OutstandingAmount = computedOutstanding,
@@ -213,6 +362,24 @@ public class Purchase
             DeviceId = Common.AttributionNormalizer.Normalize(deviceId),
             OperationId = Common.AttributionNormalizer.Normalize(operationId)
         };
+    }
+
+    internal void SetSupplierPaymentApproval(Guid approvalRequestId)
+    {
+        SupplierPaymentApprovalRequestId = approvalRequestId;
+    }
+
+    internal void SyncClassificationFromInvoice(
+        string supplierInvoiceNo,
+        Guid reclassifiedByUserId,
+        DateTimeOffset reclassifiedAt,
+        string reason)
+    {
+        SupplierInvoiceNo = supplierInvoiceNo;
+        DocumentClassification = PurchaseDocumentClassification.Invoiced;
+        ReclassifiedByUserId = reclassifiedByUserId;
+        ReclassifiedAt = reclassifiedAt;
+        ReclassificationReason = reason;
     }
 
     /// <summary>
@@ -277,69 +444,5 @@ public class Purchase
         ReclassifiedByUserId = reclassifiedByUserId;
         ReclassifiedAt = reclassifiedAt;
         ReclassificationReason = trimmedReason;
-    }
-
-    private static (decimal TotalAmount, decimal AmountPaid, decimal OutstandingAmount, string PaymentMode)
-        ValidateAndResolvePaymentTerms(
-            decimal totalAmount,
-            decimal amountPaid,
-            string? paymentMode,
-            Guid? paymentAccountId)
-    {
-        if (paymentAccountId == Guid.Empty)
-            throw new DomainValidationException("invalid_payment_account_id", "Payment account ID cannot be empty.");
-
-        var normalizedTotal = Money.Round2(totalAmount);
-        var normalizedPaid = Money.Round2(amountPaid);
-
-        if (normalizedTotal < 0m)
-            throw new DomainValidationException("invalid_landed_cost", "Total purchase amount cannot be negative.");
-
-        if (normalizedPaid < 0m)
-            throw new DomainValidationException("invalid_payment_amount", "Amount paid cannot be negative.");
-
-        if (normalizedPaid > normalizedTotal)
-            throw new DomainValidationException("payment_exceeds_total", "Amount paid cannot exceed total purchase amount.");
-
-        string resolvedMode;
-        if (string.IsNullOrWhiteSpace(paymentMode))
-        {
-            if (normalizedPaid > 0m)
-            {
-                throw new DomainValidationException(
-                    "invalid_payment_mode",
-                    "Payment mode is required when amount paid is greater than zero.");
-            }
-
-            resolvedMode = SupplierPaymentMode.Credit;
-        }
-        else
-        {
-            if (!SupplierPaymentMode.IsValid(paymentMode))
-            {
-                throw new DomainValidationException(
-                    "invalid_payment_mode",
-                    $"Unknown supplier payment mode '{paymentMode}'.");
-            }
-
-            resolvedMode = SupplierPaymentMode.Normalize(paymentMode);
-
-            if (normalizedPaid > 0m && string.Equals(resolvedMode, SupplierPaymentMode.Credit, StringComparison.Ordinal))
-            {
-                throw new DomainValidationException(
-                    "invalid_payment_mode",
-                    "Credit mode cannot be used when amount paid is greater than zero.");
-            }
-
-            if (normalizedPaid == 0m && !string.Equals(resolvedMode, SupplierPaymentMode.Credit, StringComparison.Ordinal))
-            {
-                throw new DomainValidationException(
-                    "invalid_payment_mode",
-                    "Payment mode must be Credit when amount paid is zero.");
-            }
-        }
-
-        var outstanding = Money.Round2(normalizedTotal - normalizedPaid);
-        return (normalizedTotal, normalizedPaid, outstanding, resolvedMode);
     }
 }

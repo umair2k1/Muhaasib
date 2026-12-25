@@ -104,6 +104,8 @@ import java.util.UUID
 private data class AttachmentTarget(
     val purchaseId: String? = null,
     val draftKey: String? = null,
+    val invoiceId: String? = null,
+    val invoiceDraftKey: String? = null,
 )
 
 @Composable
@@ -167,6 +169,29 @@ fun SuppliersAndPurchasesScreen(
     onSubmitReturn: () -> Unit,
     onPrintReturnNotePdf: (SupplierReturnSummary) -> Unit,
     onArchiveReturnNotePdf: (SupplierReturnSummary) -> Unit,
+    // Multi-line Purchase Invoices (with optional defaults for existing tests)
+    onLoadMorePurchaseInvoices: () -> Unit = {},
+    onOpenNewPurchaseInvoice: () -> Unit = {},
+    onUpdatePurchaseInvoiceDraft: ((PurchaseInvoiceFormDraft) -> PurchaseInvoiceFormDraft) -> Unit = {},
+    onAddPurchaseInvoiceLine: () -> Unit = {},
+    onRemovePurchaseInvoiceLine: (String) -> Unit = {},
+    onUpdatePurchaseInvoiceLine: (String, (PurchaseInvoiceLineDraft) -> PurchaseInvoiceLineDraft) -> Unit = { _, _ -> },
+    onSelectProductForInvoiceLine: (String, PickerProductItem) -> Unit = { _, _ -> },
+    onSearchPickerProducts: (String) -> Unit = {},
+    onSetPurchaseInvoiceDraftAttachment: (String, String, ByteArray, String?) -> Unit = { _, _, _, _ -> },
+    onDismissPurchaseInvoiceDialog: () -> Unit = {},
+    onDiscardPurchaseInvoiceRetry: () -> Unit = {},
+    onSubmitPurchaseInvoice: () -> Unit = {},
+    onRequestPurchaseInvoiceApproval: () -> Unit = {},
+    onOpenPurchaseInvoiceDetail: (com.muhaasib.app.data.repository.PurchaseInvoiceSummaryItemDto) -> Unit = {},
+    onClosePurchaseInvoiceDetail: () -> Unit = {},
+    onUploadDetailInvoiceAttachment: (String, String, String, ByteArray) -> Unit = { _, _, _, _ -> },
+    onRetryDetailInvoiceAttachment: () -> Unit = {},
+    onOpenReclassifyInvoiceDialog: (com.muhaasib.app.data.repository.PurchaseInvoiceDetailDto) -> Unit = {},
+    onUpdateReclassifyInvoiceDraft: ((ReclassifyPurchaseInvoiceDraft) -> ReclassifyPurchaseInvoiceDraft) -> Unit = {},
+    onDismissReclassifyInvoiceDialog: () -> Unit = {},
+    onDiscardReclassifyInvoiceRetry: () -> Unit = {},
+    onSubmitReclassifyInvoice: () -> Unit = {},
     // Dismiss errors
     onDismissSuppliersError: () -> Unit,
     onDismissSupplierDetailError: () -> Unit,
@@ -183,6 +208,24 @@ fun SuppliersAndPurchasesScreen(
     val handlePickedBytes: (AttachmentTarget?, String, String, ByteArray) -> Unit = { target, name, mime, bytes ->
         when {
             target == null -> Unit
+            target.invoiceId != null -> {
+                if (state.selectedPurchaseInvoice?.id == target.invoiceId) {
+                    onUploadDetailInvoiceAttachment(target.invoiceId, name, mime, bytes)
+                } else {
+                    onReportAttachmentError(
+                        ApiError("attachment_target_changed", "The purchase invoice changed before the file was read."),
+                    )
+                }
+            }
+            target.invoiceDraftKey != null -> {
+                if (state.purchaseInvoiceFormDraft?.idempotencyKey == target.invoiceDraftKey) {
+                    onSetPurchaseInvoiceDraftAttachment(name, mime, bytes, target.invoiceDraftKey)
+                } else {
+                    onReportAttachmentError(
+                        ApiError("attachment_target_changed", "The purchase invoice draft changed before the file was read."),
+                    )
+                }
+            }
             target.purchaseId != null -> {
                 if (state.selectedPurchase?.id == target.purchaseId) {
                     onUploadDetailAttachment(target.purchaseId, name, mime, bytes)
@@ -298,7 +341,7 @@ fun SuppliersAndPurchasesScreen(
                 onClick = {
                     when (state.activeTab) {
                         SuppliersTab.SUPPLIERS -> onOpenCreateSupplier()
-                        SuppliersTab.PURCHASES -> onOpenNewPurchase()
+                        SuppliersTab.PURCHASES -> onOpenNewPurchaseInvoice()
                         SuppliersTab.RETURNS -> onOpenCreateReturn()
                     }
                 },
@@ -358,14 +401,14 @@ fun SuppliersAndPurchasesScreen(
                     onRecordPayment = onOpenRecordTransaction,
                     onDismissError = onDismissSuppliersError,
                 )
-                SuppliersTab.PURCHASES -> PurchasesTabContent(
+                SuppliersTab.PURCHASES -> PurchaseInvoicesTabContent(
                     state = state,
                     activeBranchName = activeBranchName,
                     onSetBranchScoped = onSetPurchaseBranchScoped,
                     onSetFilter = onSetPurchaseClassificationFilter,
                     onRefresh = onRefreshAll,
-                    onLoadMore = onLoadMorePurchases,
-                    onOpenPurchase = onOpenPurchaseDetail,
+                    onLoadMore = onLoadMorePurchaseInvoices,
+                    onOpenInvoice = onOpenPurchaseInvoiceDetail,
                     onDismissError = onDismissPurchasesError,
                 )
                 SuppliersTab.RETURNS -> ReturnsTabContent(
@@ -416,6 +459,63 @@ fun SuppliersAndPurchasesScreen(
             onDiscardRetry = onDiscardTransactionRetry,
             onDismiss = onDismissTransactionDialog,
             onSubmit = onSubmitTransaction,
+        )
+    }
+
+    state.purchaseInvoiceFormDraft?.let { draft ->
+        PurchaseInvoiceFormDialog(
+            draft = draft,
+            isOnline = state.isOnline,
+            isOwner = state.isOwner,
+            suppliers = state.suppliers,
+            paymentAccounts = state.paymentAccounts,
+            approvedApprovals = state.approvedApprovalsForSupplier(draft.supplierId),
+            branchId = state.activeBranchId,
+            pickerQuery = state.pickerQuery,
+            pickerResults = state.pickerResults,
+            isSearchingProducts = state.isSearchingProducts,
+            isSyncingProducts = state.isSyncingProducts,
+            onSyncProducts = onSyncProducts,
+            onPickerQueryChanged = onSearchPickerProducts,
+            onUpdate = onUpdatePurchaseInvoiceDraft,
+            onAddLine = onAddPurchaseInvoiceLine,
+            onRemoveLine = onRemovePurchaseInvoiceLine,
+            onUpdateLine = onUpdatePurchaseInvoiceLine,
+            onSelectProductForLine = onSelectProductForInvoiceLine,
+            onPickAttachment = { startFilePicker(AttachmentTarget(invoiceDraftKey = draft.idempotencyKey)) },
+            onCaptureAttachment = { startCamera(AttachmentTarget(invoiceDraftKey = draft.idempotencyKey)) },
+            onRequestApproval = onRequestPurchaseInvoiceApproval,
+            onDiscardRetry = onDiscardPurchaseInvoiceRetry,
+            onDismiss = onDismissPurchaseInvoiceDialog,
+            onSubmit = onSubmitPurchaseInvoice,
+        )
+    }
+
+    state.selectedPurchaseInvoice?.let { invoice ->
+        PurchaseInvoiceDetailDialog(
+            invoice = invoice,
+            attachments = state.selectedPurchaseInvoiceAttachments,
+            isLoadingAttachments = state.isLoadingPurchaseInvoiceAttachments,
+            isUploading = state.isUploadingPurchaseInvoiceAttachment,
+            hasFailedUpload = state.failedPurchaseInvoiceAttachment != null,
+            error = state.purchaseInvoiceDetailError,
+            onPickAttachment = { startFilePicker(AttachmentTarget(invoiceId = invoice.id)) },
+            onCaptureAttachment = { startCamera(AttachmentTarget(invoiceId = invoice.id)) },
+            onRetryUpload = onRetryDetailInvoiceAttachment,
+            onOpenReclassify = { onOpenReclassifyInvoiceDialog(invoice) },
+            onDismissError = onDismissPurchaseDetailError,
+            onClose = onClosePurchaseInvoiceDetail,
+        )
+    }
+
+    state.reclassifyInvoiceDraft?.let { draft ->
+        ReclassifyPurchaseInvoiceDialog(
+            draft = draft,
+            isOwner = state.isOwner,
+            onUpdate = onUpdateReclassifyInvoiceDraft,
+            onDiscardRetry = onDiscardReclassifyInvoiceRetry,
+            onDismiss = onDismissReclassifyInvoiceDialog,
+            onSubmit = onSubmitReclassifyInvoice,
         )
     }
 

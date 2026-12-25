@@ -13,6 +13,7 @@ using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Documents;
+using Muhaasib.Domain.Common;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.FinanceOps;
 using Muhaasib.Domain.Identity;
@@ -330,6 +331,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         var branchInvDtos = DeserializeTable<BackupBranchInventoryDto>(request.Backup.BranchInventories);
         var supplierDtos = DeserializeTable<BackupSupplierDto>(request.Backup.Suppliers);
         var importBatchDtos = DeserializeTable<BackupImportBatchDto>(request.Backup.ImportBatches);
+        var purchaseInvoiceDtos = DeserializeTable<BackupPurchaseInvoiceDto>(request.Backup.PurchaseInvoices);
+        var hasExplicitPurchaseInvoices = request.Backup.PurchaseInvoices is not null;
         var purchaseDtos = DeserializeTable<BackupPurchaseDto>(request.Backup.Purchases);
         var imeiDtos = DeserializeTable<BackupInventoryImeiDto>(request.Backup.InventoryImeis);
         var transferDtos = DeserializeTable<BackupInventoryTransferDto>(request.Backup.InventoryTransfers);
@@ -613,6 +616,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             || HasForeignTenant(branchInvDtos, x => x.TenantId)
             || HasForeignTenant(supplierDtos, x => x.TenantId)
             || HasForeignTenant(importBatchDtos, x => x.TenantId)
+            || HasForeignTenant(purchaseInvoiceDtos, x => x.TenantId)
             || HasForeignTenant(purchaseDtos, x => x.TenantId)
             || HasForeignTenant(imeiDtos, x => x.TenantId)
             || HasForeignTenant(transferDtos, x => x.TenantId)
@@ -2022,6 +2026,9 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                                    || (ar.ApproverUserId.HasValue && !importedUserIds.Contains(ar.ApproverUserId.Value)))
             || approvalThresholdDtos.Any(at => !importedUserIds.Contains(at.UpdatedByUserId)
                                             || (at.WorkerUserId.HasValue && !importedUserIds.Contains(at.WorkerUserId.Value)))
+            || purchaseInvoiceDtos.Any(pi => !importedBranchIds.Contains(pi.BranchId)
+                                            || (pi.ReclassifiedByUserId.HasValue && !importedUserIds.Contains(pi.ReclassifiedByUserId.Value))
+                                            || (pi.DuplicateOverrideByUserId.HasValue && !importedUserIds.Contains(pi.DuplicateOverrideByUserId.Value)))
             || purchaseDtos.Any(p => p.ReclassifiedByUserId.HasValue && !importedUserIds.Contains(p.ReclassifiedByUserId.Value))
             || deviceDtos.Any(d => !importedUserIds.Contains(d.RequestedByUserId)
                                 || (d.ApprovedByUserId.HasValue && !importedUserIds.Contains(d.ApprovedByUserId.Value))
@@ -2051,6 +2058,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         var importedApprovalIds = approvalDtos.Select(a => a.Id).ToHashSet();
         if (expenseDtos.Any(e => e.ApprovalRequestId.HasValue && !importedApprovalIds.Contains(e.ApprovalRequestId.Value))
             || supplierTxnDtos.Any(st => st.ApprovalRequestId.HasValue && !importedApprovalIds.Contains(st.ApprovalRequestId.Value))
+            || purchaseInvoiceDtos.Any(pi => pi.SupplierPaymentApprovalRequestId.HasValue && !importedApprovalIds.Contains(pi.SupplierPaymentApprovalRequestId.Value))
             || purchaseDtos.Any(p => p.SupplierPaymentApprovalRequestId.HasValue && !importedApprovalIds.Contains(p.SupplierPaymentApprovalRequestId.Value)))
         {
             return new ImportResultDto(false, new(), "invalid_backup_reference: Record references an approval request outside the restored tenant.");
@@ -2058,9 +2066,29 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
 
         if (expenseDtos.Where(e => e.ApprovalRequestId.HasValue).GroupBy(e => e.ApprovalRequestId!.Value).Any(g => g.Count() > 1)
             || supplierTxnDtos.Where(st => st.ApprovalRequestId.HasValue).GroupBy(st => st.ApprovalRequestId!.Value).Any(g => g.Count() > 1)
+            || purchaseInvoiceDtos.Where(pi => pi.SupplierPaymentApprovalRequestId.HasValue).GroupBy(pi => pi.SupplierPaymentApprovalRequestId!.Value).Any(g => g.Count() > 1)
             || purchaseDtos.Where(p => p.SupplierPaymentApprovalRequestId.HasValue).GroupBy(p => p.SupplierPaymentApprovalRequestId!.Value).Any(g => g.Count() > 1))
         {
             return new ImportResultDto(false, new(), "invalid_backup_reference: Multiple records reference the same approval request within a table.");
+        }
+
+        var importedPurchaseInvoiceIds = purchaseInvoiceDtos.Select(pi => pi.Id).ToHashSet();
+        if (hasExplicitPurchaseInvoices
+            && purchaseDtos.Any(p => p.PurchaseInvoiceId.HasValue && !importedPurchaseInvoiceIds.Contains(p.PurchaseInvoiceId.Value)))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Purchase line references a purchase invoice outside the restored tenant.");
+        }
+        if (purchaseInvoiceDtos.Any(pi =>
+                pi.ReclassificationReason is not null
+                && (pi.ReclassificationReason.Trim().Length > 500 || pi.ReclassificationReason.Contains('\0'))))
+        {
+            return new ImportResultDto(false, new(), "invalid_reclassification_reason: Purchase invoice reclassification reason must not exceed 500 characters or contain NUL characters.");
+        }
+        if (purchaseInvoiceDtos.Any(pi =>
+                pi.DuplicateOverrideReason is not null
+                && (pi.DuplicateOverrideReason.Trim().Length > 500 || pi.DuplicateOverrideReason.Contains('\0'))))
+        {
+            return new ImportResultDto(false, new(), "invalid_duplicate_override_reason: Purchase invoice duplicate override reason must not exceed 500 characters or contain NUL characters.");
         }
 
         if (purchaseDtos.Any(p =>
@@ -2077,7 +2105,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
 
         if (orderedDocumentAttachments.Any(d => d.OwnerType switch
             {
-                DocumentOwnerType.Purchase => !snapshotIds.Purchases.Contains(d.OwnerId),
+                DocumentOwnerType.Purchase => !importedPurchaseInvoiceIds.Contains(d.OwnerId) && !snapshotIds.Purchases.Contains(d.OwnerId),
                 DocumentOwnerType.Expense => !snapshotIds.Expenses.Contains(d.OwnerId),
                 DocumentOwnerType.SaleInvoice => !snapshotIds.Sales.Contains(d.OwnerId),
                 DocumentOwnerType.SupplierReturn => !snapshotIds.SupplierReturns.Contains(d.OwnerId),
@@ -2570,6 +2598,64 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             counts["import_batches"] = importBatchEntities.Count;
         }
 
+        // PurchaseInvoices (inserted before Purchases to satisfy purchases.purchase_invoice_id FK; synthesize for legacy backups)
+        if (hasExplicitPurchaseInvoices && purchaseInvoiceDtos.Count > 0)
+        {
+            var invoiceEntities = purchaseInvoiceDtos.Select(pi => PurchaseInvoice.Rehydrate(
+                pi.Id, pi.TenantId, pi.BranchId, pi.SupplierId,
+                pi.SupplierName, pi.SupplierPhone, pi.SupplierAddress, pi.SupplierGstin,
+                pi.SellerName, pi.SellerPhone, pi.SellerAddress,
+                pi.SupplierInvoiceNo, pi.NormalizedSupplierInvoiceNo, pi.FinancialYear,
+                pi.PurchaseDate, pi.DocumentClassification, pi.PlaceOfSupplyStateCode, pi.IsInterState, pi.ImportBatchId,
+                pi.Subtotal, pi.LineDiscountTotal, pi.Freight, pi.PurchaseDiscount, pi.NonCreditableTax, pi.OtherAdjustments,
+                pi.CreditableTaxTotal, pi.LineNonCreditableTaxTotal, pi.NonCreditableTaxTotal, pi.TotalTax,
+                pi.TotalCgst, pi.TotalSgst, pi.TotalIgst, pi.TotalLandedCost, pi.TotalAmount,
+                pi.PrintedBillTotal, pi.RoundOffVariance,
+                pi.AmountPaid, pi.OutstandingAmount, pi.PaymentMode, pi.PaymentAccountId,
+                pi.SupplierPaymentApprovalRequestId,
+                pi.ReclassifiedByUserId, pi.ReclassifiedAt, pi.ReclassificationReason,
+                pi.DuplicateOverrideByUserId, pi.DuplicateOverrideAt, pi.DuplicateOverrideReason,
+                pi.CreatedBy, pi.CreatedAt, pi.DeviceId, pi.OperationId
+            )).ToList();
+            await _db.Set<PurchaseInvoice>().AddRangeAsync(invoiceEntities, ct);
+            counts["purchase_invoices"] = invoiceEntities.Count;
+        }
+        else if (!hasExplicitPurchaseInvoices && purchaseDtos.Count > 0)
+        {
+            var legacyInvoiceEntities = purchaseDtos.Select(p =>
+            {
+                var lineGross = Money.Round2(p.Qty * p.PurchaseRate);
+                var landed = p.TotalLandedCost ?? Money.Round2(lineGross + p.Freight - p.PurchaseDiscount + p.NonCreditableTax + p.OtherAdjustments);
+                var total = Money.Round2(p.TotalAmount ?? landed);
+                var paid = Money.Round2(p.AmountPaid ?? 0m);
+                var outstanding = p.OutstandingAmount.HasValue ? Money.Round2(p.OutstandingAmount.Value) : Money.Round2(total - paid);
+                return PurchaseInvoice.Rehydrate(
+                    p.Id, p.TenantId, p.BranchId, p.SupplierId,
+                    p.SupplierName, p.SupplierPhone, p.SupplierAddress, supplierGstin: null,
+                    p.SellerName, p.SellerPhone, p.SellerAddress,
+                    p.SupplierInvoiceNo, normalizedSupplierInvoiceNo: null, financialYear: null,
+                    p.PurchaseDate, p.DocumentClassification, placeOfSupplyStateCode: null, isInterState: false, p.ImportBatchId,
+                    subtotal: lineGross, lineDiscountTotal: 0m,
+                    freight: p.Freight, purchaseDiscount: p.PurchaseDiscount,
+                    nonCreditableTax: p.NonCreditableTax, otherAdjustments: p.OtherAdjustments,
+                    creditableTaxTotal: 0m, lineNonCreditableTaxTotal: 0m, nonCreditableTaxTotal: p.NonCreditableTax,
+                    totalTax: p.NonCreditableTax, totalCgst: 0m, totalSgst: 0m, totalIgst: 0m,
+                    totalLandedCost: landed, totalAmount: total,
+                    printedBillTotal: null, roundOffVariance: null,
+                    amountPaid: paid, outstandingAmount: outstanding,
+                    paymentMode: p.PaymentMode, paymentAccountId: p.PaymentAccountId,
+                    supplierPaymentApprovalRequestId: p.SupplierPaymentApprovalRequestId,
+                    reclassifiedByUserId: p.ReclassifiedByUserId,
+                    reclassifiedAt: p.ReclassifiedAt,
+                    reclassificationReason: p.ReclassificationReason,
+                    duplicateOverrideByUserId: null, duplicateOverrideAt: null, duplicateOverrideReason: null,
+                    createdBy: p.CreatedBy, createdAt: p.CreatedAt,
+                    deviceId: p.DeviceId, operationId: p.OperationId);
+            }).ToList();
+            await _db.Set<PurchaseInvoice>().AddRangeAsync(legacyInvoiceEntities, ct);
+            counts["purchase_invoices"] = legacyInvoiceEntities.Count;
+        }
+
         // Purchases
         if (purchaseDtos.Count > 0)
         {
@@ -2578,13 +2664,28 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 p.SupplierName, p.SupplierPhone, p.SupplierAddress, p.SellerName, p.SellerPhone,
                 p.SellerAddress, p.SupplierInvoiceNo, p.ImportBatchId, p.PurchaseDate, p.CreatedBy, p.CreatedAt,
                 p.DeviceId, p.OperationId,
+                productVariantId: p.ProductVariantId,
+                freight: p.Freight, purchaseDiscount: p.PurchaseDiscount,
+                nonCreditableTax: p.NonCreditableTax, otherAdjustments: p.OtherAdjustments,
+                totalLandedCost: p.TotalLandedCost, recognizedUnitCost: p.RecognizedUnitCost,
                 totalAmount: p.TotalAmount, amountPaid: p.AmountPaid, outstandingAmount: p.OutstandingAmount,
                 paymentMode: p.PaymentMode, paymentAccountId: p.PaymentAccountId,
                 documentClassification: p.DocumentClassification,
                 reclassifiedByUserId: p.ReclassifiedByUserId,
                 reclassifiedAt: p.ReclassifiedAt,
                 reclassificationReason: p.ReclassificationReason,
-                supplierPaymentApprovalRequestId: p.SupplierPaymentApprovalRequestId
+                supplierPaymentApprovalRequestId: p.SupplierPaymentApprovalRequestId,
+                purchaseInvoiceId: p.PurchaseInvoiceId ?? p.Id,
+                lineNumber: p.LineNumber,
+                lineDiscount: p.LineDiscount,
+                lineSubtotal: p.LineSubtotal,
+                hsnCode: p.HsnCode,
+                gstRate: p.GstRate,
+                isTaxCreditable: p.IsTaxCreditable,
+                cgst: p.Cgst, sgst: p.Sgst, igst: p.Igst,
+                creditableTax: p.CreditableTax,
+                lineNonCreditableTax: p.LineNonCreditableTax,
+                allocatedNonCreditableTax: p.AllocatedNonCreditableTax
             )).ToList();
             await _db.Set<Purchase>().AddRangeAsync(purchaseEntities, ct);
             counts["purchases"] = purchaseEntities.Count;

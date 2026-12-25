@@ -8624,6 +8624,405 @@
         }
       }
     },
+    "/api/purchases/invoices": {
+      "post": {
+        "tags": [
+          "Purchases"
+        ],
+        "operationId": "Purchases_CreateInvoice",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePurchaseInvoiceCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseInvoiceDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Purchases"
+        ],
+        "operationId": "Purchases_ListInvoices",
+        "parameters": [
+          {
+            "name": "SupplierId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "BranchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "FromDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 3
+          },
+          {
+            "name": "ToDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 4
+          },
+          {
+            "name": "DocumentClassification",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 5
+          },
+          {
+            "name": "Page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "x-position": 6
+          },
+          {
+            "name": "PageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "x-position": 7
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfPurchaseInvoiceSummaryDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/purchases/invoices/unbilled": {
+      "get": {
+        "tags": [
+          "Purchases"
+        ],
+        "operationId": "Purchases_ListUnbilledInvoices",
+        "parameters": [
+          {
+            "name": "supplierId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "branchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "fromDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 3
+          },
+          {
+            "name": "toDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 4
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            },
+            "x-position": 5
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50
+            },
+            "x-position": 6
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfPurchaseInvoiceSummaryDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/purchases/invoices/{id}": {
+      "get": {
+        "tags": [
+          "Purchases"
+        ],
+        "operationId": "Purchases_GetInvoiceById",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseInvoiceDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/purchases/invoices/{id}/reclassify-document": {
+      "post": {
+        "tags": [
+          "Purchases"
+        ],
+        "operationId": "Purchases_ReclassifyInvoice",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 3
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReclassifyPurchaseInvoiceBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseInvoiceDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/purchases/invoices/{id}/attachments": {
+      "post": {
+        "tags": [
+          "Purchases"
+        ],
+        "operationId": "Purchases_UploadInvoiceAttachment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentAttachmentDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Purchases"
+        ],
+        "operationId": "Purchases_ListInvoiceAttachments",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "includeRemoved",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "x-position": 2
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentAttachmentDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/purchases": {
       "post": {
         "tags": [
@@ -21525,6 +21924,11 @@
             "type": "array",
             "nullable": true,
             "items": {}
+          },
+          "purchaseInvoices": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
           }
         }
       },
@@ -23141,6 +23545,671 @@
           },
           "isPrimary": {
             "type": "boolean"
+          }
+        }
+      },
+      "PurchaseInvoiceDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "supplierId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "supplierName": {
+            "type": "string",
+            "nullable": true
+          },
+          "supplierPhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "supplierAddress": {
+            "type": "string",
+            "nullable": true
+          },
+          "supplierGstin": {
+            "type": "string",
+            "nullable": true
+          },
+          "sellerName": {
+            "type": "string",
+            "nullable": true
+          },
+          "sellerPhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "sellerAddress": {
+            "type": "string",
+            "nullable": true
+          },
+          "supplierInvoiceNo": {
+            "type": "string",
+            "nullable": true
+          },
+          "financialYear": {
+            "type": "string"
+          },
+          "purchaseDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "documentClassification": {
+            "type": "string"
+          },
+          "placeOfSupplyStateCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "isInterState": {
+            "type": "boolean"
+          },
+          "importBatchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "subtotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "lineDiscountTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "freight": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "purchaseDiscount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "nonCreditableTax": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "otherAdjustments": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "creditableTaxTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "lineNonCreditableTaxTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "nonCreditableTaxTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalTax": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalCgst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalSgst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalIgst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalLandedCost": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "printedBillTotal": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "roundOffVariance": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "amountPaid": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "outstandingAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "paymentMode": {
+            "type": "string"
+          },
+          "paymentAccountId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "supplierPaymentApprovalRequestId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "reclassifiedByUserId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "reclassifiedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "reclassificationReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "duplicateOverrideByUserId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "duplicateOverrideAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "duplicateOverrideReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "guid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "rowVersion": {
+            "type": "integer"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PurchaseInvoiceLineDto"
+            }
+          }
+        }
+      },
+      "PurchaseInvoiceLineDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "purchaseInvoiceId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "lineNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "productId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "productName": {
+            "type": "string",
+            "nullable": true
+          },
+          "productVariantId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "variantName": {
+            "type": "string",
+            "nullable": true
+          },
+          "qty": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "purchaseRate": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "lineDiscount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "lineSubtotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "hsnCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "gstRate": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "isTaxCreditable": {
+            "type": "boolean"
+          },
+          "cgst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "sgst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "igst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "creditableTax": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "lineNonCreditableTax": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "allocatedFreight": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "allocatedPurchaseDiscount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "allocatedNonCreditableTax": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "allocatedOtherAdjustments": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "nonCreditableTax": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalLandedCost": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "recognizedUnitCost": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "newStockQty": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "pooledAverageCost": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "createdImeiIds": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "string",
+              "format": "guid"
+            }
+          }
+        }
+      },
+      "CreatePurchaseInvoiceCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "purchaseDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PurchaseInvoiceLineInput"
+            }
+          },
+          "supplierId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "supplierName": {
+            "type": "string",
+            "nullable": true
+          },
+          "supplierPhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "supplierAddress": {
+            "type": "string",
+            "nullable": true
+          },
+          "supplierGstin": {
+            "type": "string",
+            "nullable": true
+          },
+          "sellerName": {
+            "type": "string",
+            "nullable": true
+          },
+          "sellerPhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "sellerAddress": {
+            "type": "string",
+            "nullable": true
+          },
+          "supplierInvoiceNo": {
+            "type": "string",
+            "nullable": true
+          },
+          "documentClassification": {
+            "type": "string",
+            "nullable": true
+          },
+          "placeOfSupplyStateCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "freight": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "purchaseDiscount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "nonCreditableTax": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "otherAdjustments": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "printedBillTotal": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "amountPaid": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "paymentMode": {
+            "type": "string",
+            "nullable": true
+          },
+          "paymentAccountId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "supplierPaymentApprovalRequestId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "duplicateOverrideReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "requiredPermission": {
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "idempotencyScope": {
+            "type": "string"
+          },
+          "idempotencyRequired": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PurchaseInvoiceLineInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "qty": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "purchaseRate": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "productVariantId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "lineDiscount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "hsnCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "gstRate": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "isTaxCreditable": {
+            "type": "boolean"
+          },
+          "imeis": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "string"
+            }
+          },
+          "unit": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "PagedResultOfPurchaseInvoiceSummaryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PurchaseInvoiceSummaryDto"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PurchaseInvoiceSummaryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "supplierId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "supplierName": {
+            "type": "string",
+            "nullable": true
+          },
+          "supplierInvoiceNo": {
+            "type": "string",
+            "nullable": true
+          },
+          "financialYear": {
+            "type": "string"
+          },
+          "purchaseDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "documentClassification": {
+            "type": "string"
+          },
+          "lineCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "subtotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "lineDiscountTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalTax": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "creditableTaxTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "nonCreditableTaxTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalLandedCost": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "printedBillTotal": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "roundOffVariance": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "amountPaid": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "outstandingAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "paymentMode": {
+            "type": "string"
+          },
+          "paymentAccountId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "supplierPaymentApprovalRequestId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "duplicateOverrideByUserId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "duplicateOverrideReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "rowVersion": {
+            "type": "integer"
+          }
+        }
+      },
+      "ReclassifyPurchaseInvoiceBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "supplierInvoiceNo": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "expectedRowVersion": {
+            "type": "integer",
+            "nullable": true
+          },
+          "duplicateOverrideReason": {
+            "type": "string",
+            "nullable": true
           }
         }
       },

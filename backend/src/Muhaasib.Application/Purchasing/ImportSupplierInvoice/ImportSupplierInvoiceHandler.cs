@@ -2,7 +2,9 @@ using System.Text.Json;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
-using Muhaasib.Application.Purchasing.StockIn;
+using Muhaasib.Application.Inventory;
+using Muhaasib.Application.Platform;
+using Muhaasib.Application.Suppliers;
 using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Platform;
@@ -14,21 +16,39 @@ public class ImportSupplierInvoiceHandler : IRequestHandler<ImportSupplierInvoic
     private readonly IAppDbContext _db;
     private readonly IAccessScope _scope;
     private readonly IBranchContext _branchContext;
-    private readonly IMediator _mediator;
+    private readonly IInventoryStockService _stockService;
+    private readonly ISupplierLedgerService _supplierLedger;
+    private readonly IAuditWriter _audit;
+    private readonly IBusinessClock _clock;
+    private readonly IClientRequestContext? _clientContext;
+    private readonly IOperationContext? _operationContext;
 
-    public ImportSupplierInvoiceHandler(IAppDbContext db, IAccessScope scope, IBranchContext branchContext, IMediator mediator)
+    public ImportSupplierInvoiceHandler(
+        IAppDbContext db,
+        IAccessScope scope,
+        IBranchContext branchContext,
+        IInventoryStockService stockService,
+        ISupplierLedgerService supplierLedger,
+        IAuditWriter audit,
+        IBusinessClock clock,
+        IClientRequestContext? clientContext = null,
+        IOperationContext? operationContext = null)
     {
         _db = db;
         _scope = scope;
         _branchContext = branchContext;
-        _mediator = mediator;
+        _stockService = stockService;
+        _supplierLedger = supplierLedger;
+        _audit = audit;
+        _clock = clock;
+        _clientContext = clientContext;
+        _operationContext = operationContext;
     }
 
     public async Task<ImportResult> Handle(ImportSupplierInvoiceCommand request, CancellationToken ct)
     {
         var branchId = _branchContext.CurrentBranchId;
 
-        // Step 1: Check import_batches for EXISTING row with SAME (tenant_id, source_ref)
         var existingBatch = await _db.Set<ImportBatch>()
             .FirstOrDefaultAsync(b => b.TenantId == _scope.TenantId && b.SourceRef == request.SourceRef, ct);
 
@@ -57,7 +77,6 @@ public class ImportSupplierInvoiceHandler : IRequestHandler<ImportSupplierInvoic
                 existingPayload = JsonSerializer.Deserialize<ImportResultPayload>(existingBatch.RecordCounts);
             }
 
-            // Fail closed if a legacy batch lacks subject metadata so we never return a receipt for a different invoice.
             if (existingPayload is null
                 || !existingPayload.SupplierId.HasValue
                 || string.IsNullOrWhiteSpace(existingPayload.SupplierInvoiceNo)
@@ -102,7 +121,6 @@ public class ImportSupplierInvoiceHandler : IRequestHandler<ImportSupplierInvoic
 
             if (existingBatch.Status == ImportStatus.Pending)
             {
-                // Fail closed for legacy Pending rows created before index-bound posted-line tracking existed.
                 if (existingPayload.PostedLines == null || !existingPayload.TotalLineCount.HasValue)
                 {
                     throw new DomainValidationException(
@@ -127,8 +145,6 @@ public class ImportSupplierInvoiceHandler : IRequestHandler<ImportSupplierInvoic
                     }
                 }
 
-                // Validate every previously posted line by its exact index BEFORE catalog lookup so
-                // edits (name, qty, exact decimal rate, IMEI), removals, and catalog renames cannot double-post.
                 foreach (var (lineIndex, posted) in postedByIndex)
                 {
                     if (lineIndex < 0 || lineIndex >= request.Lines.Count)
@@ -156,8 +172,6 @@ public class ImportSupplierInvoiceHandler : IRequestHandler<ImportSupplierInvoic
             }
         }
 
-        // Step 2: Fetch all tenant products and resolve only lines not already posted at their LineIndex.
-        // Previously posted lines remain matched regardless of subsequent catalog renames.
         var allProducts = await _db.Set<Product>()
             .Where(p => p.TenantId == _scope.TenantId)
             .Select(p => new { p.Id, p.Name })
@@ -170,9 +184,7 @@ public class ImportSupplierInvoiceHandler : IRequestHandler<ImportSupplierInvoic
         for (var i = 0; i < request.Lines.Count; i++)
         {
             if (postedByIndex.ContainsKey(i))
-            {
                 continue;
-            }
 
             var line = request.Lines[i];
             var rawName = line.ProductNameRaw.Trim();
@@ -195,45 +207,65 @@ public class ImportSupplierInvoiceHandler : IRequestHandler<ImportSupplierInvoic
             }
         }
 
-        // Step 3: Post only newly resolved unposted line indices.
-        var updatedPostedLines = postedByIndex.Values.OrderBy(p => p.LineIndex).ToList();
-        var newlyCreated = 0;
-        foreach (var (lineIndex, productId, line) in toPostLines)
-        {
-            IReadOnlyList<string>? imeis = !string.IsNullOrWhiteSpace(line.Imei)
-                ? new[] { line.Imei }
-                : null;
-
-            var stockInCmd = new StockInCommand(
-                ProductId: productId,
-                Qty: line.Qty,
-                PurchaseRate: line.Rate,
-                SupplierId: request.SupplierId,
-                SupplierName: null,
-                SupplierPhone: null,
-                SupplierAddress: null,
-                PurchaseDate: request.InvoiceDate,
-                SupplierInvoiceNo: request.SupplierInvoiceNo,
-                Imeis: imeis);
-
-            await _mediator.Send(stockInCmd, ct);
-            updatedPostedLines.Add(new PostedLineRecord(
-                lineIndex,
-                productId,
-                NormalizeLineText(line.ProductNameRaw),
-                line.Qty,
-                line.Rate,
-                NormalizeLineText(line.Imei)));
-            newlyCreated++;
-        }
-
-        // Step 4: Create or update import_batches row
         var batch = existingBatch ?? ImportBatch.Create(
             _scope.TenantId,
             branchId,
             ImportSourceType.SupplierInvoice,
             request.SourceRef,
             _scope.UserId);
+
+        if (existingBatch == null)
+        {
+            await _db.Set<ImportBatch>().AddAsync(batch, ct);
+            await _db.SaveChangesAsync(ct);
+        }
+
+        var updatedPostedLines = postedByIndex.Values.OrderBy(p => p.LineIndex).ToList();
+        var newlyCreated = 0;
+
+        if (toPostLines.Count > 0)
+        {
+            var lineInputs = toPostLines
+                .Select(x => new PurchaseInvoiceLineInput(
+                    ProductId: x.ProductId,
+                    Qty: x.Line.Qty,
+                    PurchaseRate: x.Line.Rate,
+                    HsnCode: x.Line.HsnCode,
+                    Imeis: !string.IsNullOrWhiteSpace(x.Line.Imei) ? new[] { x.Line.Imei } : null))
+                .ToList();
+
+            await PurchaseInvoicePostingService.PostAsync(
+                _db,
+                _scope,
+                _branchContext,
+                _stockService,
+                _supplierLedger,
+                _audit,
+                _clock,
+                _clientContext,
+                _operationContext,
+                new PurchaseInvoicePostRequest(
+                    PurchaseDate: request.InvoiceDate,
+                    Lines: lineInputs,
+                    SupplierId: request.SupplierId,
+                    SupplierInvoiceNo: request.SupplierInvoiceNo,
+                    ImportBatchId: batch.Id,
+                    MirrorSingleLinePaymentTerms: false,
+                    AuditAction: "purchase_invoice.imported"),
+                ct);
+
+            foreach (var (lineIndex, productId, line) in toPostLines)
+            {
+                updatedPostedLines.Add(new PostedLineRecord(
+                    lineIndex,
+                    productId,
+                    NormalizeLineText(line.ProductNameRaw),
+                    line.Qty,
+                    line.Rate,
+                    NormalizeLineText(line.Imei)));
+                newlyCreated++;
+            }
+        }
 
         var status = ambiguousLines.Count == 0 ? ImportStatus.Imported : ImportStatus.Pending;
         var totalPurchasesCreated = priorPurchasesCreated + newlyCreated;
@@ -250,20 +282,10 @@ public class ImportSupplierInvoiceHandler : IRequestHandler<ImportSupplierInvoic
             updatedPostedLines);
 
         var countsJson = JsonSerializer.Serialize(payload);
-
         if (status == ImportStatus.Imported)
-        {
             batch.MarkImported(countsJson);
-        }
         else
-        {
             batch.UpdateRecordCounts(countsJson);
-        }
-
-        if (existingBatch == null)
-        {
-            await _db.Set<ImportBatch>().AddAsync(batch, ct);
-        }
 
         await _db.SaveChangesAsync(ct);
 

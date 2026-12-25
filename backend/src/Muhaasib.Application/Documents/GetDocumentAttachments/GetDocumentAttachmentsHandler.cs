@@ -32,12 +32,21 @@ public sealed class GetDocumentAttachmentsHandler
             throw new DomainValidationException("attachment_invalid_owner_type", $"Invalid document owner type '{request.OwnerType}'.");
 
         DocumentStorageHelper.EnsurePermissionForOwner(_scope, canonicalOwnerType, isWrite: false);
-        await DocumentStorageHelper.ResolveOwnerBranchAsync(_db, _scope, canonicalOwnerType, request.OwnerId, ct);
+        var resolvedOwnerId = request.OwnerId;
+        if (canonicalOwnerType == DocumentOwnerType.Purchase)
+        {
+            var resolved = await DocumentStorageHelper.ResolvePurchaseInvoiceOwnerAsync(_db, _scope, request.OwnerId, ct);
+            resolvedOwnerId = resolved.ResolvedOwnerId;
+        }
+        else
+        {
+            await DocumentStorageHelper.ResolveOwnerBranchAsync(_db, _scope, canonicalOwnerType, request.OwnerId, ct);
+        }
 
         var query = _db.Set<DocumentAttachment>().AsNoTracking()
             .Where(d => d.TenantId == _scope.TenantId
                         && d.OwnerType == canonicalOwnerType
-                        && d.OwnerId == request.OwnerId);
+                        && d.OwnerId == resolvedOwnerId);
 
         if (!request.IncludeRemoved)
         {

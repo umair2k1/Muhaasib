@@ -160,6 +160,27 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             ))
             .ToArrayAsync(ct);
 
+        var purchaseInvoices = await _db.Set<PurchaseInvoice>().IgnoreQueryFilters()
+            .Where(pi => pi.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(pi => new BackupPurchaseInvoiceDto(
+                pi.Id, pi.TenantId, pi.BranchId, pi.SupplierId,
+                pi.SupplierName, pi.SupplierPhone, pi.SupplierAddress, pi.SupplierGstin,
+                pi.SellerName, pi.SellerPhone, pi.SellerAddress,
+                pi.SupplierInvoiceNo, pi.NormalizedSupplierInvoiceNo, pi.FinancialYear,
+                pi.PurchaseDate, pi.DocumentClassification, pi.PlaceOfSupplyStateCode, pi.IsInterState, pi.ImportBatchId,
+                pi.Subtotal, pi.LineDiscountTotal, pi.Freight, pi.PurchaseDiscount, pi.NonCreditableTax, pi.OtherAdjustments,
+                pi.CreditableTaxTotal, pi.LineNonCreditableTaxTotal, pi.NonCreditableTaxTotal, pi.TotalTax,
+                pi.TotalCgst, pi.TotalSgst, pi.TotalIgst, pi.TotalLandedCost, pi.TotalAmount,
+                pi.PrintedBillTotal, pi.RoundOffVariance,
+                pi.AmountPaid, pi.OutstandingAmount, pi.PaymentMode, pi.PaymentAccountId,
+                pi.SupplierPaymentApprovalRequestId,
+                pi.ReclassifiedByUserId, pi.ReclassifiedAt, pi.ReclassificationReason,
+                pi.DuplicateOverrideByUserId, pi.DuplicateOverrideAt, pi.DuplicateOverrideReason,
+                pi.CreatedBy, pi.CreatedAt, pi.DeviceId, pi.OperationId
+            ))
+            .ToArrayAsync(ct);
+
         var purchases = await _db.Set<Purchase>().IgnoreQueryFilters()
             .Where(p => p.TenantId == tenantId)
             .AsNoTracking()
@@ -169,7 +190,12 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 p.SellerAddress, p.SupplierInvoiceNo, p.ImportBatchId, p.PurchaseDate, p.CreatedBy, p.CreatedAt,
                 p.DeviceId, p.OperationId, p.TotalAmount, p.AmountPaid, p.OutstandingAmount, p.PaymentMode, p.PaymentAccountId,
                 p.DocumentClassification, p.ReclassifiedByUserId, p.ReclassifiedAt, p.ReclassificationReason,
-                p.SupplierPaymentApprovalRequestId
+                p.SupplierPaymentApprovalRequestId,
+                p.PurchaseInvoiceId, p.LineNumber, p.ProductVariantId,
+                p.LineDiscount, p.LineSubtotal, p.HsnCode, p.GstRate, p.IsTaxCreditable,
+                p.Cgst, p.Sgst, p.Igst, p.CreditableTax, p.LineNonCreditableTax, p.AllocatedNonCreditableTax,
+                p.Freight, p.PurchaseDiscount, p.NonCreditableTax, p.OtherAdjustments,
+                p.TotalLandedCost, p.RecognizedUnitCost
             ))
             .ToArrayAsync(ct);
 
@@ -943,7 +969,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             debitNoteItems.Cast<object>().ToArray(),
             deliveryChallans.Cast<object>().ToArray(),
             deliveryChallanItems.Cast<object>().ToArray(),
-            paymentReceipts.Cast<object>().ToArray()
+            paymentReceipts.Cast<object>().ToArray(),
+            purchaseInvoices.Cast<object>().ToArray()
         );
 
         if (request.UploadPlaintextToStorage)

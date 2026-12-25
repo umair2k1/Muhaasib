@@ -256,10 +256,10 @@ public class ReconciliationJob
             .Where(s => s.TenantId == tenantId)
             .ToListAsync(ct);
 
-        var purchasesSums = await db.Purchases.IgnoreQueryFilters()
-            .Where(p => p.TenantId == tenantId && p.SupplierId != null)
-            .GroupBy(p => p.SupplierId!.Value)
-            .Select(g => new { SupplierId = g.Key, TotalPurchases = g.Sum(p => p.Qty * p.PurchaseRate) })
+        var purchasesSums = await db.PurchaseInvoices.IgnoreQueryFilters()
+            .Where(pi => pi.TenantId == tenantId && pi.SupplierId != null)
+            .GroupBy(pi => pi.SupplierId!.Value)
+            .Select(g => new { SupplierId = g.Key, TotalPurchases = g.Sum(pi => pi.TotalAmount) })
             .ToDictionaryAsync(x => x.SupplierId, x => x.TotalPurchases, ct);
 
         var paymentSums = await db.SupplierTransactions.IgnoreQueryFilters()

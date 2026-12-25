@@ -133,6 +133,7 @@ public class CreditPurchaseAndLedgerIntegrationTests : IAsyncLifetime
             "DELETE FROM inventory_movements WHERE tenant_id = @tId; " +
             "DELETE FROM branch_inventory WHERE tenant_id = @tId; " +
             "DELETE FROM purchases WHERE tenant_id = @tId; " +
+            "DELETE FROM purchase_invoices WHERE tenant_id = @tId; " +
             "DELETE FROM suppliers WHERE tenant_id = @tId; " +
             "DELETE FROM products WHERE tenant_id = @tId; " +
             "DELETE FROM branches WHERE id = @bId; " +
