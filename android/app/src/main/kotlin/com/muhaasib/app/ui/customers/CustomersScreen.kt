@@ -71,6 +71,7 @@ fun CustomersScreen(
         invoiceNumber: String?,
         prefilledMessage: String?,
     ) -> Unit = { _, _, _, _, _, _ -> },
+    onOpenCustomerSavings: (customerId: String, customerName: String?) -> Unit = { _, _ -> },
     onUpdateReminderComposer: (channel: String?, message: String?, notes: String?) -> Unit = { _, _, _ -> },
     onSendReminder: (ReminderComposerState, String) -> Unit = { _, _ -> },
     onCloseReminderComposer: () -> Unit = {},
@@ -400,6 +401,17 @@ fun CustomersScreen(
                                 text = stringResource(R.string.customer_credit_limit, Formatters.currency(it)),
                                 style = MaterialTheme.typography.bodySmall,
                             )
+                        }
+                        if (customerId.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = {
+                                    onCloseCustomerAccount()
+                                    onOpenCustomerSavings(customerId, account.detail.name)
+                                },
+                                modifier = Modifier.padding(top = 4.dp),
+                            ) {
+                                Text(stringResource(R.string.customer_open_savings_button))
+                            }
                         }
                         if ((account.creditBalance?.consolidatedBalance ?: account.detail.currentCreditBalance ?: BigDecimal.ZERO) > BigDecimal.ZERO && customerId.isNotBlank()) {
                             OutlinedButton(
