@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -24,8 +25,6 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -43,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -93,8 +93,11 @@ fun EmployeeAdvancesScreen(
     onFilterByEmployeeAndShowAdvances: (String) -> Unit,
     onSetTypeFilter: (String?) -> Unit,
     onSetStatusFilter: (String?) -> Unit,
+    onClearFilters: () -> Unit = {},
     onLoadMore: () -> Unit,
     onRetryWorkers: () -> Unit,
+    onRetryAccounts: () -> Unit = {},
+    onRetryExpenses: () -> Unit = {},
     onOpenAdvanceDetail: (String) -> Unit,
     onCloseAdvanceDetail: () -> Unit,
     onReloadDetail: (String) -> Unit,
@@ -125,6 +128,8 @@ fun EmployeeAdvancesScreen(
     onSubmitCancelAdvance: () -> Unit,
     onDismissListError: () -> Unit,
     onDismissWorkersError: () -> Unit,
+    onDismissAccountsError: () -> Unit = {},
+    onDismissExpensesError: () -> Unit = {},
     onDismissDetailError: () -> Unit,
     onDismissActionError: () -> Unit,
     modifier: Modifier = Modifier,
@@ -212,6 +217,7 @@ fun EmployeeAdvancesScreen(
                 EmployeeAdvancesTab.BY_EMPLOYEE -> EmployeeSummariesPane(
                     state = state,
                     onRefresh = onRefreshAll,
+                    onClearFilters = onClearFilters,
                     onLoadMore = onLoadMore,
                     onSelectEmployee = onFilterByEmployeeAndShowAdvances,
                 )
@@ -241,6 +247,7 @@ fun EmployeeAdvancesScreen(
     state.createDraft?.let { draft ->
         CreateAdvanceDialog(
             draft = draft,
+            activeBranchId = state.activeBranchId,
             workers = state.workers,
             branches = state.branches,
             isSubmitting = state.isSubmittingAction,
@@ -256,6 +263,9 @@ fun EmployeeAdvancesScreen(
             draft = draft,
             branches = state.branches,
             paymentAccounts = state.paymentAccounts,
+            accountsError = state.accountsError,
+            onRetryAccounts = onRetryAccounts,
+            onDismissAccountsError = onDismissAccountsError,
             isSubmitting = state.isSubmittingAction,
             onUpdateDraft = onUpdateDisburseDraft,
             onDismiss = onDismissDisburseDialog,
@@ -269,7 +279,13 @@ fun EmployeeAdvancesScreen(
             draft = draft,
             branches = state.branches,
             paymentAccounts = state.paymentAccounts,
+            accountsError = state.accountsError,
+            onRetryAccounts = onRetryAccounts,
+            onDismissAccountsError = onDismissAccountsError,
             recentExpenses = state.recentExpenses,
+            expensesError = state.expensesError,
+            onRetryExpenses = onRetryExpenses,
+            onDismissExpensesError = onDismissExpensesError,
             isSubmitting = state.isSubmittingAction,
             onUpdateDraft = onUpdateRepaymentDraft,
             onDismiss = onDismissRepaymentDialog,
@@ -376,12 +392,13 @@ private fun AdvancesListPane(
     onLoadMore: () -> Unit,
     onOpenAdvanceDetail: (String) -> Unit,
 ) {
-    val employeeFilterOptions = remember(state.workers, state.advances) {
+    val inactiveFmt = stringResource(R.string.advances_employee_inactive_format)
+    val employeeFilterOptions = remember(state.workers, state.advances, inactiveFmt) {
         val map = linkedMapOf<String, String>()
         state.workers.forEach { w ->
             val id = w.id?.takeIf { it.isNotBlank() } ?: return@forEach
             val baseName = w.displayName?.takeIf { it.isNotBlank() } ?: id
-            map[id] = if (w.isActive == false) "$baseName (Inactive)" else baseName
+            map[id] = if (w.isActive == false) String.format(inactiveFmt, baseName) else baseName
         }
         state.advances.forEach { adv ->
             val id = adv.employeeUserId?.takeIf { it.isNotBlank() } ?: return@forEach
@@ -677,10 +694,7 @@ private fun AdvanceListCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 AdvanceStatusChip(status = status)
-                AssistChip(
-                    onClick = {},
-                    label = { Text(advanceTypeLabel(advance.advanceType.orEmpty()), style = MaterialTheme.typography.labelSmall) },
-                )
+                NonInteractiveLabelBadge(text = advanceTypeLabel(advance.advanceType.orEmpty()))
             }
 
             Row(
@@ -718,14 +732,27 @@ private fun AdvanceListCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EmployeeSummariesPane(
     state: EmployeeAdvancesUiState,
     onRefresh: () -> Unit,
+    onClearFilters: () -> Unit,
     onLoadMore: () -> Unit,
     onSelectEmployee: (String) -> Unit,
 ) {
     val summaries = state.employeeSummaries
+    val activeFilterLabels = buildList {
+        if (state.branchScoped) add(stringResource(R.string.advances_filter_active_shop))
+        state.employeeFilterId?.let { id ->
+            val name = state.workers.firstOrNull { it.id == id }?.displayName?.takeIf { it.isNotBlank() }
+                ?: state.advances.firstOrNull { it.employeeUserId == id }?.employeeName?.takeIf { it.isNotBlank() }
+                ?: id
+            add(name)
+        }
+        state.typeFilter?.let { add(advanceTypeLabel(it)) }
+        state.statusFilter?.let { add(advanceStatusLabel(it)) }
+    }
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -749,6 +776,45 @@ private fun EmployeeSummariesPane(
                         imageVector = Icons.Default.Refresh,
                         contentDescription = stringResource(R.string.action_refresh),
                     )
+                }
+            }
+            if (activeFilterLabels.isNotEmpty()) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.advances_active_filters_title),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                            TextButton(onClick = onClearFilters) {
+                                Text(stringResource(R.string.advances_clear_filters))
+                            }
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            activeFilterLabels.forEach { label ->
+                                NonInteractiveLabelBadge(
+                                    text = label,
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                    }
                 }
             }
             if (state.hasMoreAdvances) {
@@ -868,6 +934,25 @@ private fun EmployeeSummariesPane(
 }
 
 @Composable
+private fun NonInteractiveLabelBadge(
+    text: String,
+    containerColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceVariant,
+    contentColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = containerColor,
+        contentColor = contentColor,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
 private fun AdvanceStatusChip(status: String) {
     val containerColor = when (status) {
         EmployeeAdvanceStatuses.APPROVED -> MaterialTheme.colorScheme.tertiaryContainer
@@ -883,13 +968,10 @@ private fun AdvanceStatusChip(status: String) {
         EmployeeAdvanceStatuses.CANCELLED -> MaterialTheme.colorScheme.onErrorContainer
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    AssistChip(
-        onClick = {},
-        label = { Text(advanceStatusLabel(status), style = MaterialTheme.typography.labelSmall) },
-        colors = AssistChipDefaults.assistChipColors(
-            containerColor = containerColor,
-            labelColor = labelColor,
-        ),
+    NonInteractiveLabelBadge(
+        text = advanceStatusLabel(status),
+        containerColor = containerColor,
+        contentColor = labelColor,
     )
 }
 
@@ -967,10 +1049,7 @@ private fun AdvanceDetailDialog(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         AdvanceStatusChip(status = advance.status.orEmpty())
-                        AssistChip(
-                            onClick = {},
-                            label = { Text(advanceTypeLabel(advance.advanceType.orEmpty()), style = MaterialTheme.typography.labelSmall) },
-                        )
+                        NonInteractiveLabelBadge(text = advanceTypeLabel(advance.advanceType.orEmpty()))
                     }
 
                     DetailMetricRow(stringResource(R.string.advances_label_principal), Formatters.currency(advance.principalAmount))
@@ -992,9 +1071,10 @@ private fun AdvanceDetailDialog(
                         "${advance.approvedByName ?: "—"} • ${formatAdvanceTimestamp(advance.approvedAt)}",
                     )
                     if (advance.disbursedAt != null) {
+                        val modeDisplay = advance.disbursementPaymentMode?.takeIf { it.isNotBlank() }?.let { paymentModeLabel(it) } ?: "—"
                         DetailMetaRow(
                             stringResource(R.string.advances_label_disbursed_by),
-                            "${advance.disbursedByName ?: "—"} • ${advance.disbursementDate ?: "—"} • ${advance.disbursementPaymentMode ?: "—"}",
+                            "${advance.disbursedByName ?: "—"} • ${advance.disbursementDate ?: "—"} • $modeDisplay",
                         )
                         if (!advance.disbursementReference.isNullOrBlank()) {
                             DetailMetaRow(stringResource(R.string.advances_label_reference), advance.disbursementReference)
@@ -1115,7 +1195,7 @@ private fun LedgerEntryCard(
             Text(
                 text = listOfNotNull(
                     entry.entryDate?.takeIf { it.isNotBlank() },
-                    entry.paymentMode?.takeIf { it.isNotBlank() },
+                    entry.paymentMode?.takeIf { it.isNotBlank() }?.let { paymentModeLabel(it) },
                     entry.branchName?.takeIf { it.isNotBlank() },
                 ).joinToString(" • "),
                 style = MaterialTheme.typography.labelSmall,
@@ -1208,6 +1288,7 @@ private fun DetailMetaRow(label: String, value: String) {
 @Composable
 private fun CreateAdvanceDialog(
     draft: CreateAdvanceDraft,
+    activeBranchId: String?,
     workers: List<com.muhaasib.app.api.generated.models.WasooliWorkerOptionDto>,
     branches: List<BranchEntity>,
     isSubmitting: Boolean,
@@ -1216,19 +1297,21 @@ private fun CreateAdvanceDialog(
     onDiscardRetry: () -> Unit,
     onSubmit: () -> Unit,
 ) {
-    val activeWorkerOptions = remember(workers, draft.employeeUserId) {
-        val list = workers
+    val inactiveFmt = stringResource(R.string.advances_employee_inactive_format)
+    val activeWorkerOptions = remember(workers, draft.employeeUserId, inactiveFmt) {
+        workers
             .filter { it.isActive != false || it.id == draft.employeeUserId }
             .mapNotNull { w ->
                 val id = w.id?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 val name = w.displayName?.takeIf { it.isNotBlank() } ?: id
-                id to (if (w.isActive == false) "$name (Inactive)" else name)
+                id to (if (w.isActive == false) String.format(inactiveFmt, name) else name)
             }
-        list
     }
     val branchOptions = remember(branches, draft.branchId) {
         branches.filter { it.isActive || it.id == draft.branchId }
     }
+    val effectiveBranchId = draft.branchId?.takeIf { it.isNotBlank() } ?: activeBranchId
+    val allowNoneBranch = activeBranchId == null && branchOptions.isEmpty()
 
     AlertDialog(
         onDismissRequest = { if (!isSubmitting && !draft.isLockedForRetry) onDismiss() },
@@ -1251,7 +1334,7 @@ private fun CreateAdvanceDialog(
                 )
 
                 if (draft.isLockedForRetry) {
-                    RetryLockedBanner()
+                    RetryLockedBanner(restoredFromDisk = draft.restoredFromDisk)
                 }
 
                 draft.lastError?.let { err ->
@@ -1303,10 +1386,10 @@ private fun CreateAdvanceDialog(
                 )
 
                 BranchPickerDropdown(
-                    label = stringResource(R.string.advances_label_branch_optional),
-                    selectedBranchId = draft.branchId,
+                    label = stringResource(if (allowNoneBranch) R.string.advances_label_branch_optional else R.string.advances_label_branch),
+                    selectedBranchId = effectiveBranchId,
                     branches = branchOptions,
-                    noneLabel = stringResource(R.string.advances_option_none),
+                    noneLabel = if (allowNoneBranch) stringResource(R.string.advances_option_none) else null,
                     enabled = !draft.isLockedForRetry && !isSubmitting,
                     onSelect = { id -> onUpdateDraft { it.copy(branchId = id) } },
                 )
@@ -1350,6 +1433,9 @@ private fun DisburseAdvanceDialog(
     draft: DisburseAdvanceDraft,
     branches: List<BranchEntity>,
     paymentAccounts: List<FinancialAccountDto>,
+    accountsError: com.muhaasib.app.core.network.ApiError?,
+    onRetryAccounts: () -> Unit,
+    onDismissAccountsError: () -> Unit,
     isSubmitting: Boolean,
     onUpdateDraft: ((DisburseAdvanceDraft) -> DisburseAdvanceDraft) -> Unit,
     onDismiss: () -> Unit,
@@ -1389,11 +1475,21 @@ private fun DisburseAdvanceDialog(
                 )
 
                 if (draft.isLockedForRetry) {
-                    RetryLockedBanner()
+                    RetryLockedBanner(restoredFromDisk = draft.restoredFromDisk)
                 }
 
                 draft.lastError?.let { err ->
                     ApiErrorBanner(error = err, screenContext = "Employee Advances / Disburse")
+                }
+
+                accountsError?.let { err ->
+                    ApiErrorBanner(
+                        error = err,
+                        onDismiss = onDismissAccountsError,
+                        actionLabel = stringResource(R.string.action_retry),
+                        onAction = onRetryAccounts,
+                        screenContext = "Employee Advances / Payment Accounts",
+                    )
                 }
 
                 Text(text = stringResource(R.string.advances_label_payment_mode), style = MaterialTheme.typography.labelMedium)
@@ -1403,7 +1499,7 @@ private fun DisburseAdvanceDialog(
                             selected = draft.paymentMode == mode,
                             onClick = { if (!draft.isLockedForRetry && !isSubmitting) onUpdateDraft { it.copy(paymentMode = mode) } },
                             enabled = !draft.isLockedForRetry && !isSubmitting,
-                            label = { Text(mode) },
+                            label = { Text(paymentModeLabel(mode)) },
                         )
                     }
                 }
@@ -1492,7 +1588,13 @@ private fun RecordRepaymentDialog(
     draft: RecordRepaymentDraft,
     branches: List<BranchEntity>,
     paymentAccounts: List<FinancialAccountDto>,
+    accountsError: com.muhaasib.app.core.network.ApiError?,
+    onRetryAccounts: () -> Unit,
+    onDismissAccountsError: () -> Unit,
     recentExpenses: List<ExpenseDto>,
+    expensesError: com.muhaasib.app.core.network.ApiError?,
+    onRetryExpenses: () -> Unit,
+    onDismissExpensesError: () -> Unit,
     isSubmitting: Boolean,
     onUpdateDraft: ((RecordRepaymentDraft) -> RecordRepaymentDraft) -> Unit,
     onDismiss: () -> Unit,
@@ -1531,11 +1633,29 @@ private fun RecordRepaymentDialog(
                 )
 
                 if (draft.isLockedForRetry) {
-                    RetryLockedBanner()
+                    RetryLockedBanner(restoredFromDisk = draft.restoredFromDisk)
                 }
 
                 draft.lastError?.let { err ->
                     ApiErrorBanner(error = err, screenContext = "Employee Advances / Repayment")
+                }
+
+                if (!isSalaryDeduction && accountsError != null) {
+                    ApiErrorBanner(
+                        error = accountsError,
+                        onDismiss = onDismissAccountsError,
+                        actionLabel = stringResource(R.string.action_retry),
+                        onAction = onRetryAccounts,
+                        screenContext = "Employee Advances / Payment Accounts",
+                    )
+                } else if (isSalaryDeduction && expensesError != null) {
+                    ApiErrorBanner(
+                        error = expensesError,
+                        onDismiss = onDismissExpensesError,
+                        actionLabel = stringResource(R.string.action_retry),
+                        onAction = onRetryExpenses,
+                        screenContext = "Employee Advances / Recent Expenses",
+                    )
                 }
 
                 Text(text = stringResource(R.string.advances_label_entry_type), style = MaterialTheme.typography.labelMedium)
@@ -1594,7 +1714,7 @@ private fun RecordRepaymentDialog(
                                 selected = draft.paymentMode == mode,
                                 onClick = { if (!draft.isLockedForRetry && !isSubmitting) onUpdateDraft { it.copy(paymentMode = mode) } },
                                 enabled = !draft.isLockedForRetry && !isSubmitting,
-                                label = { Text(mode) },
+                                label = { Text(paymentModeLabel(mode)) },
                             )
                         }
                     }
@@ -1704,7 +1824,7 @@ private fun ReverseEntryDialog(
                 )
 
                 if (draft.isLockedForRetry) {
-                    RetryLockedBanner()
+                    RetryLockedBanner(restoredFromDisk = draft.restoredFromDisk)
                 }
 
                 draft.lastError?.let { err ->
@@ -1784,7 +1904,7 @@ private fun CancelAdvanceDialog(
                 )
 
                 if (draft.isLockedForRetry) {
-                    RetryLockedBanner()
+                    RetryLockedBanner(restoredFromDisk = draft.restoredFromDisk)
                 }
 
                 draft.lastError?.let { err ->
@@ -1825,13 +1945,16 @@ private fun CancelAdvanceDialog(
 }
 
 @Composable
-private fun RetryLockedBanner() {
+private fun RetryLockedBanner(restoredFromDisk: Boolean = false) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
     ) {
         Text(
-            text = stringResource(R.string.advances_retry_locked_note),
+            text = stringResource(
+                if (restoredFromDisk) R.string.advances_pending_attempt_restored
+                else R.string.advances_retry_locked_note,
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onTertiaryContainer,
             modifier = Modifier.padding(10.dp),
@@ -1904,14 +2027,14 @@ private fun BranchPickerDropdown(
     label: String,
     selectedBranchId: String?,
     branches: List<BranchEntity>,
-    noneLabel: String,
+    noneLabel: String?,
     enabled: Boolean,
     onSelect: (String?) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val selectedLabel = selectedBranchId?.let { id ->
         branches.firstOrNull { it.id == id }?.name ?: id
-    } ?: noneLabel
+    } ?: noneLabel.orEmpty()
 
     ExposedDropdownMenuBox(
         expanded = expanded && enabled,
@@ -1932,13 +2055,15 @@ private fun BranchPickerDropdown(
             expanded = expanded && enabled,
             onDismissRequest = { expanded = false },
         ) {
-            DropdownMenuItem(
-                text = { Text(noneLabel) },
-                onClick = {
-                    expanded = false
-                    onSelect(null)
-                },
-            )
+            if (noneLabel != null) {
+                DropdownMenuItem(
+                    text = { Text(noneLabel) },
+                    onClick = {
+                        expanded = false
+                        onSelect(null)
+                    },
+                )
+            }
             branches.forEach { branch ->
                 DropdownMenuItem(
                     text = { Text("${branch.name} (${branch.code})") },
@@ -2081,6 +2206,15 @@ private fun advanceStatusLabel(status: String): String = when (status) {
     EmployeeAdvanceStatuses.SETTLED -> stringResource(R.string.advances_status_settled)
     EmployeeAdvanceStatuses.CANCELLED -> stringResource(R.string.advances_status_cancelled)
     else -> status
+}
+
+@Composable
+private fun paymentModeLabel(mode: String): String = when (mode) {
+    ExpensePaymentModes.CASH -> stringResource(R.string.advances_payment_mode_cash)
+    ExpensePaymentModes.UPI -> stringResource(R.string.advances_payment_mode_upi)
+    ExpensePaymentModes.BANK_TRANSFER -> stringResource(R.string.advances_payment_mode_bank_transfer)
+    ExpensePaymentModes.CHEQUE -> stringResource(R.string.advances_payment_mode_cheque)
+    else -> mode
 }
 
 @Composable

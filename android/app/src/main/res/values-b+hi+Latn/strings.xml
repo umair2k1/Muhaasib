@@ -1123,4 +1123,12 @@
     <string name="advances_toast_entry_reversed">Ledger entry reverse ho gayi.</string>
     <string name="advances_toast_cancelled">Approved advance cancel ho gaya.</string>
     <string name="advances_loading">Load ho raha hai…</string>
+    <string name="advances_payment_mode_cash">Cash</string>
+    <string name="advances_payment_mode_upi">UPI</string>
+    <string name="advances_payment_mode_bank_transfer">Bank Transfer</string>
+    <string name="advances_payment_mode_cheque">Cheque</string>
+    <string name="advances_employee_inactive_format">%1$s (Inactive)</string>
+    <string name="advances_active_filters_title">Active filters</string>
+    <string name="advances_clear_filters">Filters hatayein</string>
+    <string name="advances_pending_attempt_restored">Unresolved attempt restore hua. Same key se retry karein ya edit karne ke liye discard karein.</string>
 </resources>

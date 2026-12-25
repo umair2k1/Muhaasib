@@ -107,11 +107,16 @@ class EmployeeAdvancesRepository @Inject constructor(
         body: CreateEmployeeAdvanceBody,
         headerBranchId: String? = body.branchId,
         idempotencyKey: String = UUID.randomUUID().toString(),
+        pinBranchHeader: Boolean = false,
         expectedGeneration: Long? = null,
     ): AppResult<EmployeeAdvanceDto> = withContext(ioDispatcher) {
         val gen = expectedGeneration ?: apiProvider.sessionVault.currentGeneration()
         safeApiCall {
-            apiProvider.employeeAdvancesApi(expectedGeneration = gen, branchId = headerBranchId)
+            apiProvider.employeeAdvancesApi(
+                expectedGeneration = gen,
+                branchId = headerBranchId,
+                pinBranchHeader = pinBranchHeader,
+            )
                 .employeeAdvancesCreate(
                     createEmployeeAdvanceBody = body,
                     idempotencyKey = idempotencyKey,
@@ -124,11 +129,16 @@ class EmployeeAdvancesRepository @Inject constructor(
         body: DisburseEmployeeAdvanceBody,
         headerBranchId: String? = body.branchId,
         idempotencyKey: String = UUID.randomUUID().toString(),
+        pinBranchHeader: Boolean = false,
         expectedGeneration: Long? = null,
     ): AppResult<EmployeeAdvanceDetailDto> = withContext(ioDispatcher) {
         val gen = expectedGeneration ?: apiProvider.sessionVault.currentGeneration()
         safeApiCall {
-            apiProvider.employeeAdvancesApi(expectedGeneration = gen, branchId = headerBranchId)
+            apiProvider.employeeAdvancesApi(
+                expectedGeneration = gen,
+                branchId = headerBranchId,
+                pinBranchHeader = pinBranchHeader,
+            )
                 .employeeAdvancesDisburse(
                     id = id.trim(),
                     disburseEmployeeAdvanceBody = body,
@@ -142,11 +152,16 @@ class EmployeeAdvancesRepository @Inject constructor(
         body: RecordEmployeeAdvanceRepaymentBody,
         headerBranchId: String? = body.branchId,
         idempotencyKey: String = UUID.randomUUID().toString(),
+        pinBranchHeader: Boolean = false,
         expectedGeneration: Long? = null,
     ): AppResult<EmployeeAdvanceDetailDto> = withContext(ioDispatcher) {
         val gen = expectedGeneration ?: apiProvider.sessionVault.currentGeneration()
         safeApiCall {
-            apiProvider.employeeAdvancesApi(expectedGeneration = gen, branchId = headerBranchId)
+            apiProvider.employeeAdvancesApi(
+                expectedGeneration = gen,
+                branchId = headerBranchId,
+                pinBranchHeader = pinBranchHeader,
+            )
                 .employeeAdvancesRecordRepayment(
                     id = id.trim(),
                     recordEmployeeAdvanceRepaymentBody = body,
@@ -161,11 +176,16 @@ class EmployeeAdvancesRepository @Inject constructor(
         body: ReverseEmployeeAdvanceEntryBody,
         headerBranchId: String? = null,
         idempotencyKey: String = UUID.randomUUID().toString(),
+        pinBranchHeader: Boolean = false,
         expectedGeneration: Long? = null,
     ): AppResult<EmployeeAdvanceDetailDto> = withContext(ioDispatcher) {
         val gen = expectedGeneration ?: apiProvider.sessionVault.currentGeneration()
         safeApiCall {
-            apiProvider.employeeAdvancesApi(expectedGeneration = gen, branchId = headerBranchId)
+            apiProvider.employeeAdvancesApi(
+                expectedGeneration = gen,
+                branchId = headerBranchId,
+                pinBranchHeader = pinBranchHeader,
+            )
                 .employeeAdvancesReverseEntry(
                     id = id.trim(),
                     entryId = entryId.trim(),
@@ -180,11 +200,16 @@ class EmployeeAdvancesRepository @Inject constructor(
         body: CancelEmployeeAdvanceBody,
         headerBranchId: String? = null,
         idempotencyKey: String = UUID.randomUUID().toString(),
+        pinBranchHeader: Boolean = false,
         expectedGeneration: Long? = null,
     ): AppResult<EmployeeAdvanceDto> = withContext(ioDispatcher) {
         val gen = expectedGeneration ?: apiProvider.sessionVault.currentGeneration()
         safeApiCall {
-            apiProvider.employeeAdvancesApi(expectedGeneration = gen, branchId = headerBranchId)
+            apiProvider.employeeAdvancesApi(
+                expectedGeneration = gen,
+                branchId = headerBranchId,
+                pinBranchHeader = pinBranchHeader,
+            )
                 .employeeAdvancesCancel(
                     id = id.trim(),
                     cancelEmployeeAdvanceBody = body,

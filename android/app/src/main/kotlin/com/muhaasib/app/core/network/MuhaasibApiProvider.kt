@@ -184,10 +184,14 @@ class MuhaasibApiProvider @Inject constructor(
         return created
     }
 
-    private fun retrofitFor(expectedGeneration: Long? = null, branchId: String? = null): Retrofit {
+    private fun retrofitFor(
+        expectedGeneration: Long? = null,
+        branchId: String? = null,
+        pinBranchHeader: Boolean = false,
+    ): Retrofit {
         val base = retrofit()
         val pinnedBranch = branchId?.trim()?.takeIf { it.isNotEmpty() }
-        if (expectedGeneration == null && pinnedBranch == null) return base
+        if (expectedGeneration == null && pinnedBranch == null && !pinBranchHeader) return base
         return base.newBuilder()
             .callFactory { request ->
                 var builder = request.newBuilder()
@@ -196,7 +200,10 @@ class MuhaasibApiProvider @Inject constructor(
                     builder = builder.tag(SessionGenerationTag::class.java, SessionGenerationTag(expectedGeneration))
                     modified = true
                 }
-                if (pinnedBranch != null && request.header("X-Branch-Id").isNullOrBlank()) {
+                if (pinBranchHeader) {
+                    builder = builder.tag(ExplicitBranchHeaderTag::class.java, ExplicitBranchHeaderTag(pinnedBranch))
+                    modified = true
+                } else if (pinnedBranch != null && request.header("X-Branch-Id").isNullOrBlank()) {
                     builder = builder.header("X-Branch-Id", pinnedBranch)
                     modified = true
                 }
@@ -243,8 +250,16 @@ class MuhaasibApiProvider @Inject constructor(
         retrofitFor(expectedGeneration = expectedGeneration).create(ApprovalsApi::class.java)
     fun expensesApi(expectedGeneration: Long? = null, branchId: String? = null): ExpensesApi =
         retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(ExpensesApi::class.java)
-    fun employeeAdvancesApi(expectedGeneration: Long? = null, branchId: String? = null): EmployeeAdvancesApi =
-        retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(EmployeeAdvancesApi::class.java)
+    fun employeeAdvancesApi(
+        expectedGeneration: Long? = null,
+        branchId: String? = null,
+        pinBranchHeader: Boolean = false,
+    ): EmployeeAdvancesApi =
+        retrofitFor(
+            expectedGeneration = expectedGeneration,
+            branchId = branchId,
+            pinBranchHeader = pinBranchHeader,
+        ).create(EmployeeAdvancesApi::class.java)
     fun expenseCategoriesApi(expectedGeneration: Long? = null): ExpenseCategoriesApi =
         retrofitFor(expectedGeneration = expectedGeneration).create(ExpenseCategoriesApi::class.java)
     fun offlineSyncWriteApi(expectedGeneration: Long? = null): OfflineSyncWriteApi =

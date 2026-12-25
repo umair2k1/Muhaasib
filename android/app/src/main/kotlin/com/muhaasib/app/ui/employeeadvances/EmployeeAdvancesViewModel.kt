@@ -15,6 +15,9 @@ import com.muhaasib.app.api.generated.models.WasooliWorkerOptionDto
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.core.network.ClockProvider
+import com.muhaasib.app.core.network.MuhaasibJson
+import com.muhaasib.app.core.security.KeyValueVault
+import com.muhaasib.app.core.security.StoredSession
 import com.muhaasib.app.data.local.BranchEntity
 import com.muhaasib.app.data.repository.AuthRepository
 import com.muhaasib.app.data.repository.CashRepository
@@ -36,7 +39,10 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import java.math.BigDecimal
+import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -87,6 +93,7 @@ data class CreateAdvanceDraft(
     val idempotencyKey: String? = null,
     val headerBranchId: String? = null,
     val isLockedForRetry: Boolean = false,
+    val restoredFromDisk: Boolean = false,
     val lastError: ApiError? = null,
 )
 
@@ -106,6 +113,7 @@ data class DisburseAdvanceDraft(
     val idempotencyKey: String? = null,
     val headerBranchId: String? = null,
     val isLockedForRetry: Boolean = false,
+    val restoredFromDisk: Boolean = false,
     val lastError: ApiError? = null,
 )
 
@@ -127,6 +135,7 @@ data class RecordRepaymentDraft(
     val idempotencyKey: String? = null,
     val headerBranchId: String? = null,
     val isLockedForRetry: Boolean = false,
+    val restoredFromDisk: Boolean = false,
     val lastError: ApiError? = null,
 )
 
@@ -142,6 +151,7 @@ data class ReverseEntryDraft(
     val idempotencyKey: String? = null,
     val headerBranchId: String? = null,
     val isLockedForRetry: Boolean = false,
+    val restoredFromDisk: Boolean = false,
     val lastError: ApiError? = null,
 )
 
@@ -154,7 +164,126 @@ data class CancelAdvanceDraft(
     val idempotencyKey: String? = null,
     val headerBranchId: String? = null,
     val isLockedForRetry: Boolean = false,
+    val restoredFromDisk: Boolean = false,
     val lastError: ApiError? = null,
+)
+
+@Serializable
+private data class PersistedApiError(
+    val code: String,
+    val message: String,
+    val httpStatus: Int? = null,
+    val correlationId: String? = null,
+    val isNetworkError: Boolean = false,
+) {
+    fun toApiError(): ApiError = ApiError(
+        code = code,
+        message = message,
+        httpStatus = httpStatus,
+        correlationId = correlationId,
+        isNetworkError = isNetworkError,
+    )
+
+    companion object {
+        fun from(error: ApiError?): PersistedApiError? = error?.let {
+            PersistedApiError(
+                code = it.code,
+                message = it.message,
+                httpStatus = it.httpStatus,
+                correlationId = it.correlationId,
+                isNetworkError = it.isNetworkError,
+            )
+        }
+    }
+}
+
+@Serializable
+private data class PersistedCreateAdvanceDraft(
+    val employeeUserId: String,
+    val advanceType: String,
+    val principalAmountText: String,
+    val advanceDateText: String,
+    val branchId: String? = null,
+    val notes: String = "",
+    val idempotencyKey: String,
+    val headerBranchId: String? = null,
+    val lastError: PersistedApiError? = null,
+)
+
+@Serializable
+private data class PersistedDisburseAdvanceDraft(
+    val advanceId: String,
+    val employeeName: String,
+    val advanceType: String,
+    val principalAmount: String,
+    val advanceDate: String? = null,
+    val expectedRowVersion: Int? = null,
+    val paymentMode: String,
+    val disbursementDateText: String,
+    val branchId: String? = null,
+    val paymentAccountId: String? = null,
+    val reference: String = "",
+    val notes: String = "",
+    val idempotencyKey: String,
+    val headerBranchId: String? = null,
+    val lastError: PersistedApiError? = null,
+)
+
+@Serializable
+private data class PersistedRecordRepaymentDraft(
+    val advanceId: String,
+    val employeeName: String,
+    val outstandingBalance: String,
+    val disbursementDate: String? = null,
+    val expectedRowVersion: Int? = null,
+    val entryType: String,
+    val amountText: String,
+    val entryDateText: String,
+    val paymentMode: String,
+    val branchId: String? = null,
+    val paymentAccountId: String? = null,
+    val linkedExpenseId: String? = null,
+    val reference: String = "",
+    val notes: String = "",
+    val idempotencyKey: String,
+    val headerBranchId: String? = null,
+    val lastError: PersistedApiError? = null,
+)
+
+@Serializable
+private data class PersistedReverseEntryDraft(
+    val advanceId: String,
+    val entryId: String,
+    val entryType: String,
+    val entryAmount: String,
+    val entryDate: String? = null,
+    val expectedRowVersion: Int? = null,
+    val reason: String,
+    val reversalDateText: String,
+    val idempotencyKey: String,
+    val headerBranchId: String? = null,
+    val lastError: PersistedApiError? = null,
+)
+
+@Serializable
+private data class PersistedCancelAdvanceDraft(
+    val advanceId: String,
+    val employeeName: String,
+    val principalAmount: String,
+    val expectedRowVersion: Int? = null,
+    val reason: String,
+    val idempotencyKey: String,
+    val headerBranchId: String? = null,
+    val lastError: PersistedApiError? = null,
+)
+
+@Serializable
+private data class PersistedAdvanceDrafts(
+    val create: PersistedCreateAdvanceDraft? = null,
+    val disburse: PersistedDisburseAdvanceDraft? = null,
+    val repayment: PersistedRecordRepaymentDraft? = null,
+    val reverse: PersistedReverseEntryDraft? = null,
+    val cancel: PersistedCancelAdvanceDraft? = null,
 )
 
 data class EmployeeAdvancesUiState(
@@ -181,8 +310,10 @@ data class EmployeeAdvancesUiState(
     val workersError: ApiError? = null,
     val paymentAccounts: List<FinancialAccountDto> = emptyList(),
     val isLoadingAccounts: Boolean = false,
+    val accountsError: ApiError? = null,
     val recentExpenses: List<ExpenseDto> = emptyList(),
     val isLoadingExpenses: Boolean = false,
+    val expensesError: ApiError? = null,
     // Detail modal
     val selectedAdvanceId: String? = null,
     val selectedDetail: EmployeeAdvanceDetailDto? = null,
@@ -199,6 +330,9 @@ data class EmployeeAdvancesUiState(
 ) {
     val hasMoreAdvances: Boolean
         get() = advances.size < totalCount
+
+    val hasActiveFilters: Boolean
+        get() = branchScoped || employeeFilterId != null || typeFilter != null || statusFilter != null
 
     val totals: EmployeeAdvancesTotals
         get() {
@@ -272,7 +406,30 @@ data class EmployeeAdvancesUiState(
 
 private fun ApiError.isAmbiguousOutcome(): Boolean {
     val status = httpStatus
-    return isNetworkError || status == null || status == 408 || status == 429 || status >= 500
+    return isNetworkError || status == null || status in 200..299 ||
+        status == 408 || status == 429 || status >= 500
+}
+
+private fun ApiError.isDefinitiveValidationRejection(): Boolean =
+    httpStatus in setOf(400, 422) &&
+        code != "idempotency_in_progress" &&
+        code != "idempotency_key_reuse"
+
+/**
+ * Determines whether a failed mutation attempt must remain locked with its original
+ * idempotency key and request payload. Once a draft is uncertain ([wasLocked]), only
+ * explicit validation rejections (400/422) release the lock automatically; non-definitive
+ * errors (401/403/404/409/stale_state/in_progress/key_reuse/network/5xx/2xx-empty)
+ * keep the retry lock so a committed write is never accidentally re-issued with a new key.
+ */
+private fun ApiError.keepsRetryLock(wasLocked: Boolean): Boolean {
+    if (isAmbiguousOutcome() || code == "idempotency_in_progress" || code == "idempotency_key_reuse") {
+        return true
+    }
+    if (wasLocked) {
+        return !isDefinitiveValidationRejection()
+    }
+    return false
 }
 
 private val PLAIN_ADVANCE_MONEY_REGEX = Regex("""^\d{1,16}(?:\.\d{1,2})?$""")
@@ -295,6 +452,18 @@ private fun parseOptionalIsoDate(raw: String): Result<String?> {
 private fun isStaleStateError(error: ApiError): Boolean =
     error.code.equals("employee_advance_stale_state", ignoreCase = true)
 
+private fun persistenceFailureError(): ApiError = ApiError(
+    code = "persistence_failed",
+    message = "Could not securely save recovery state before sending. Please retry.",
+)
+
+private fun pendingDraftStorageKey(session: StoredSession): String {
+    val raw = "${session.serverBaseUrl.trim().trimEnd('/')}|${session.tenantId}|${session.userId}"
+    val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
+    val hex = digest.joinToString("") { "%02x".format(it) }.take(32)
+    return "ea_pending_drafts_$hex"
+}
+
 @HiltViewModel
 class EmployeeAdvancesViewModel internal constructor(
     private val authRepository: AuthRepository,
@@ -303,6 +472,7 @@ class EmployeeAdvancesViewModel internal constructor(
     private val cashRepository: CashRepository,
     private val expensesRepository: ExpensesRepository,
     private val clockProvider: ClockProvider,
+    private val keyValueVault: KeyValueVault,
     private val zoneId: ZoneId,
 ) : ViewModel() {
 
@@ -314,6 +484,7 @@ class EmployeeAdvancesViewModel internal constructor(
         cashRepository: CashRepository,
         expensesRepository: ExpensesRepository,
         clockProvider: ClockProvider,
+        keyValueVault: KeyValueVault,
     ) : this(
         authRepository = authRepository,
         advancesRepository = advancesRepository,
@@ -321,6 +492,7 @@ class EmployeeAdvancesViewModel internal constructor(
         cashRepository = cashRepository,
         expensesRepository = expensesRepository,
         clockProvider = clockProvider,
+        keyValueVault = keyValueVault,
         zoneId = ZoneId.systemDefault(),
     )
 
@@ -331,6 +503,7 @@ class EmployeeAdvancesViewModel internal constructor(
     val events: SharedFlow<EmployeeAdvancesEvent> = _events.asSharedFlow()
 
     private var observedGeneration: Long = -1L
+    private var activeStorageKey: String? = null
     private var listSeq = 0L
     private var detailSeq = 0L
     private var workersSeq = 0L
@@ -353,11 +526,17 @@ class EmployeeAdvancesViewModel internal constructor(
                     workersSeq++
                     accountsSeq++
                     expensesSeq++
-                    _uiState.value = EmployeeAdvancesUiState(
+                    activeStorageKey = if (session != null && session.isOwner) pendingDraftStorageKey(session) else null
+                    val baseState = EmployeeAdvancesUiState(
                         isOwner = session?.isOwner == true,
                         activeBranchId = session?.activeBranchId,
                         branches = branches,
                     )
+                    _uiState.value = if (session != null && session.isOwner) {
+                        restorePersistedDrafts(baseState)
+                    } else {
+                        baseState
+                    }
                     if (session != null && session.isOwner) {
                         refreshAll()
                     }
@@ -368,6 +547,7 @@ class EmployeeAdvancesViewModel internal constructor(
                 val prevOwner = _uiState.value.isOwner
                 val nowOwner = session?.isOwner == true
                 val nowBranch = session?.activeBranchId
+                activeStorageKey = if (session != null && nowOwner) pendingDraftStorageKey(session) else null
                 _uiState.update {
                     it.copy(
                         isOwner = nowOwner,
@@ -377,12 +557,143 @@ class EmployeeAdvancesViewModel internal constructor(
                 }
 
                 if (!prevOwner && nowOwner) {
+                    _uiState.update { restorePersistedDrafts(it) }
                     refreshAll()
                 } else if (nowOwner && prevBranch != nowBranch && _uiState.value.branchScoped) {
-                    loadAdvances(page = 1, append = false)
+                    reloadForNewQuery()
                 }
             }
         }
+    }
+
+    private fun readPersistedDrafts(): PersistedAdvanceDrafts {
+        val key = activeStorageKey ?: return PersistedAdvanceDrafts()
+        val raw = keyValueVault.getString(key)?.takeIf { it.isNotBlank() } ?: return PersistedAdvanceDrafts()
+        return runCatching {
+            MuhaasibJson.instance.decodeFromString(PersistedAdvanceDrafts.serializer(), raw)
+        }.getOrElse { PersistedAdvanceDrafts() }
+    }
+
+    private fun writePersistedDrafts(update: (PersistedAdvanceDrafts) -> PersistedAdvanceDrafts): Boolean {
+        val key = activeStorageKey ?: return false
+        val next = update(readPersistedDrafts())
+        val isEmpty = next.create == null &&
+            next.disburse == null &&
+            next.repayment == null &&
+            next.reverse == null &&
+            next.cancel == null
+        return if (isEmpty) {
+            keyValueVault.remove(key)
+        } else {
+            val encoded = MuhaasibJson.instance.encodeToString(PersistedAdvanceDrafts.serializer(), next)
+            keyValueVault.putStringSync(key, encoded)
+        }
+    }
+
+    private fun restorePersistedDrafts(base: EmployeeAdvancesUiState): EmployeeAdvancesUiState {
+        val persisted = readPersistedDrafts()
+        val create = persisted.create?.let {
+            CreateAdvanceDraft(
+                employeeUserId = it.employeeUserId,
+                advanceType = it.advanceType,
+                principalAmountText = it.principalAmountText,
+                advanceDateText = it.advanceDateText,
+                branchId = it.branchId,
+                notes = it.notes,
+                idempotencyKey = it.idempotencyKey,
+                headerBranchId = it.headerBranchId,
+                isLockedForRetry = true,
+                restoredFromDisk = true,
+                lastError = it.lastError?.toApiError(),
+            )
+        }
+        val disburse = persisted.disburse?.let {
+            DisburseAdvanceDraft(
+                advanceId = it.advanceId,
+                employeeName = it.employeeName,
+                advanceType = it.advanceType,
+                principalAmount = it.principalAmount.toBigDecimalOrNull() ?: BigDecimal.ZERO,
+                advanceDate = it.advanceDate,
+                expectedRowVersion = it.expectedRowVersion,
+                paymentMode = it.paymentMode,
+                disbursementDateText = it.disbursementDateText,
+                branchId = it.branchId,
+                paymentAccountId = it.paymentAccountId,
+                reference = it.reference,
+                notes = it.notes,
+                idempotencyKey = it.idempotencyKey,
+                headerBranchId = it.headerBranchId,
+                isLockedForRetry = true,
+                restoredFromDisk = true,
+                lastError = it.lastError?.toApiError(),
+            )
+        }
+        val repayment = persisted.repayment?.let {
+            RecordRepaymentDraft(
+                advanceId = it.advanceId,
+                employeeName = it.employeeName,
+                outstandingBalance = it.outstandingBalance.toBigDecimalOrNull() ?: BigDecimal.ZERO,
+                disbursementDate = it.disbursementDate,
+                expectedRowVersion = it.expectedRowVersion,
+                entryType = it.entryType,
+                amountText = it.amountText,
+                entryDateText = it.entryDateText,
+                paymentMode = it.paymentMode,
+                branchId = it.branchId,
+                paymentAccountId = it.paymentAccountId,
+                linkedExpenseId = it.linkedExpenseId,
+                reference = it.reference,
+                notes = it.notes,
+                idempotencyKey = it.idempotencyKey,
+                headerBranchId = it.headerBranchId,
+                isLockedForRetry = true,
+                restoredFromDisk = true,
+                lastError = it.lastError?.toApiError(),
+            )
+        }
+        val reverse = persisted.reverse?.let {
+            ReverseEntryDraft(
+                advanceId = it.advanceId,
+                entryId = it.entryId,
+                entryType = it.entryType,
+                entryAmount = it.entryAmount.toBigDecimalOrNull() ?: BigDecimal.ZERO,
+                entryDate = it.entryDate,
+                expectedRowVersion = it.expectedRowVersion,
+                reason = it.reason,
+                reversalDateText = it.reversalDateText,
+                idempotencyKey = it.idempotencyKey,
+                headerBranchId = it.headerBranchId,
+                isLockedForRetry = true,
+                restoredFromDisk = true,
+                lastError = it.lastError?.toApiError(),
+            )
+        }
+        val cancel = persisted.cancel?.let {
+            CancelAdvanceDraft(
+                advanceId = it.advanceId,
+                employeeName = it.employeeName,
+                principalAmount = it.principalAmount.toBigDecimalOrNull() ?: BigDecimal.ZERO,
+                expectedRowVersion = it.expectedRowVersion,
+                reason = it.reason,
+                idempotencyKey = it.idempotencyKey,
+                headerBranchId = it.headerBranchId,
+                isLockedForRetry = true,
+                restoredFromDisk = true,
+                lastError = it.lastError?.toApiError(),
+            )
+        }
+        val restoredAdvanceId = disburse?.advanceId
+            ?: repayment?.advanceId
+            ?: reverse?.advanceId
+            ?: cancel?.advanceId
+        return base.copy(
+            createDraft = base.createDraft ?: create,
+            disburseDraft = base.disburseDraft ?: disburse,
+            repaymentDraft = base.repaymentDraft ?: repayment,
+            reverseDraft = base.reverseDraft ?: reverse,
+            cancelDraft = base.cancelDraft ?: cancel,
+            selectedAdvanceId = base.selectedAdvanceId ?: restoredAdvanceId,
+        )
     }
 
     private fun todayIso(): String =
@@ -406,41 +717,69 @@ class EmployeeAdvancesViewModel internal constructor(
         }
     }
 
+    private fun reloadForNewQuery() {
+        _uiState.update {
+            it.copy(
+                advances = emptyList(),
+                totalCount = 0,
+                currentPage = 1,
+                listError = null,
+            )
+        }
+        loadAdvances(page = 1, append = false)
+    }
+
     fun setBranchScoped(scoped: Boolean) {
         if (_uiState.value.branchScoped == scoped) return
         _uiState.update { it.copy(branchScoped = scoped) }
-        loadAdvances(page = 1, append = false)
+        reloadForNewQuery()
     }
 
     fun setEmployeeFilter(employeeUserId: String?) {
         val normalized = employeeUserId?.trim()?.takeIf { it.isNotEmpty() }
         if (_uiState.value.employeeFilterId == normalized) return
         _uiState.update { it.copy(employeeFilterId = normalized) }
-        loadAdvances(page = 1, append = false)
+        reloadForNewQuery()
     }
 
     fun filterByEmployeeAndShowAdvances(employeeUserId: String) {
+        val changed = _uiState.value.employeeFilterId != employeeUserId
         _uiState.update {
             it.copy(
                 selectedTab = EmployeeAdvancesTab.ADVANCES,
                 employeeFilterId = employeeUserId,
             )
         }
-        loadAdvances(page = 1, append = false)
+        if (changed) {
+            reloadForNewQuery()
+        }
     }
 
     fun setTypeFilter(advanceType: String?) {
         val normalized = advanceType?.trim()?.takeIf { it.isNotEmpty() }
         if (_uiState.value.typeFilter == normalized) return
         _uiState.update { it.copy(typeFilter = normalized) }
-        loadAdvances(page = 1, append = false)
+        reloadForNewQuery()
     }
 
     fun setStatusFilter(status: String?) {
         val normalized = status?.trim()?.takeIf { it.isNotEmpty() }
         if (_uiState.value.statusFilter == normalized) return
         _uiState.update { it.copy(statusFilter = normalized) }
-        loadAdvances(page = 1, append = false)
+        reloadForNewQuery()
+    }
+
+    fun clearFilters() {
+        if (!_uiState.value.hasActiveFilters) return
+        _uiState.update {
+            it.copy(
+                branchScoped = false,
+                employeeFilterId = null,
+                typeFilter = null,
+                statusFilter = null,
+            )
+        }
+        reloadForNewQuery()
     }
 
     fun loadAdvances(page: Int = 1, append: Boolean = false) {
@@ -550,7 +889,7 @@ class EmployeeAdvancesViewModel internal constructor(
         if (!_uiState.value.isOwner) return
         val expectedGen = authRepository.sessionSnapshotWithGeneration().first
         val reqSeq = ++accountsSeq
-        _uiState.update { it.copy(isLoadingAccounts = true) }
+        _uiState.update { it.copy(isLoadingAccounts = true, accountsError = null) }
         viewModelScope.launch {
             val result = cashRepository.getAccounts(
                 includeInactive = false,
@@ -562,10 +901,17 @@ class EmployeeAdvancesViewModel internal constructor(
             }
             when (result) {
                 is AppResult.Success -> _uiState.update {
-                    it.copy(paymentAccounts = result.value, isLoadingAccounts = false)
+                    it.copy(
+                        paymentAccounts = result.value,
+                        isLoadingAccounts = false,
+                        accountsError = null,
+                    )
                 }
                 is AppResult.Failure -> _uiState.update {
-                    it.copy(isLoadingAccounts = false)
+                    it.copy(
+                        isLoadingAccounts = false,
+                        accountsError = result.error,
+                    )
                 }
             }
         }
@@ -575,7 +921,7 @@ class EmployeeAdvancesViewModel internal constructor(
         if (!_uiState.value.isOwner) return
         val expectedGen = authRepository.sessionSnapshotWithGeneration().first
         val reqSeq = ++expensesSeq
-        _uiState.update { it.copy(isLoadingExpenses = true) }
+        _uiState.update { it.copy(isLoadingExpenses = true, expensesError = null) }
         viewModelScope.launch {
             val result = expensesRepository.listExpenses(
                 branchId = branchId,
@@ -588,10 +934,17 @@ class EmployeeAdvancesViewModel internal constructor(
             }
             when (result) {
                 is AppResult.Success -> _uiState.update {
-                    it.copy(recentExpenses = result.value.items, isLoadingExpenses = false)
+                    it.copy(
+                        recentExpenses = result.value.items,
+                        isLoadingExpenses = false,
+                        expensesError = null,
+                    )
                 }
                 is AppResult.Failure -> _uiState.update {
-                    it.copy(isLoadingExpenses = false)
+                    it.copy(
+                        isLoadingExpenses = false,
+                        expensesError = result.error,
+                    )
                 }
             }
         }
@@ -670,7 +1023,7 @@ class EmployeeAdvancesViewModel internal constructor(
                     employeeUserId = activeWorkerId,
                     advanceType = EmployeeAdvanceTypes.SALARY_ADVANCE,
                     advanceDateText = todayIso(),
-                    branchId = it.activeBranchId,
+                    branchId = it.activeBranchId ?: it.branches.firstOrNull { b -> b.isActive }?.id,
                 ),
                 actionError = null,
             )
@@ -687,13 +1040,13 @@ class EmployeeAdvancesViewModel internal constructor(
 
     fun dismissCreateDialog() {
         val cur = _uiState.value.createDraft ?: return
-        if (_uiState.value.isSubmittingAction) return
-        if (cur.isLockedForRetry) return
+        if (_uiState.value.isSubmittingAction || cur.isLockedForRetry) return
         _uiState.update { it.copy(createDraft = null) }
     }
 
     fun discardCreateRetry() {
         if (_uiState.value.isSubmittingAction) return
+        writePersistedDrafts { it.copy(create = null) }
         _uiState.update { it.copy(createDraft = null, actionError = null) }
     }
 
@@ -727,17 +1080,43 @@ class EmployeeAdvancesViewModel internal constructor(
             return
         }
 
-        val branchId = draft.branchId?.trim()?.takeIf { it.isNotEmpty() }
+        // Bind the effective branch explicitly on the first submit so UI, body, and header always match on retries.
+        val wasLocked = draft.isLockedForRetry
+        val effectiveBranchId = if (wasLocked) {
+            draft.branchId?.trim()?.takeIf { it.isNotEmpty() }
+        } else {
+            draft.branchId?.trim()?.takeIf { it.isNotEmpty() } ?: cur.activeBranchId
+        }
+        val headerBranchId = if (wasLocked) draft.headerBranchId else effectiveBranchId
         val idempotencyKey = draft.idempotencyKey ?: UUID.randomUUID().toString()
-        val headerBranchId = if (draft.isLockedForRetry) draft.headerBranchId else branchId
         val expectedGen = authRepository.sessionSnapshotWithGeneration().first
+
+        val persistedRecord = PersistedCreateAdvanceDraft(
+            employeeUserId = employeeId,
+            advanceType = draft.advanceType,
+            principalAmountText = draft.principalAmountText,
+            advanceDateText = draft.advanceDateText,
+            branchId = effectiveBranchId,
+            notes = draft.notes,
+            idempotencyKey = idempotencyKey,
+            headerBranchId = headerBranchId,
+            lastError = null,
+        )
+        if (!writePersistedDrafts { it.copy(create = persistedRecord) }) {
+            _uiState.update { state ->
+                state.copy(createDraft = state.createDraft?.copy(lastError = persistenceFailureError()))
+            }
+            return
+        }
 
         _uiState.update {
             it.copy(
                 isSubmittingAction = true,
                 createDraft = draft.copy(
+                    branchId = effectiveBranchId,
                     idempotencyKey = idempotencyKey,
                     headerBranchId = headerBranchId,
+                    isLockedForRetry = true,
                     lastError = null,
                 ),
             )
@@ -750,16 +1129,18 @@ class EmployeeAdvancesViewModel internal constructor(
                     advanceType = draft.advanceType,
                     principalAmount = amount,
                     advanceDate = parsedDate.getOrNull(),
-                    branchId = branchId,
+                    branchId = effectiveBranchId,
                     notes = notes,
                 ),
                 headerBranchId = headerBranchId,
                 idempotencyKey = idempotencyKey,
+                pinBranchHeader = true,
                 expectedGeneration = expectedGen,
             )
             if (authRepository.sessionSnapshotWithGeneration().first != expectedGen) return@launch
             when (result) {
                 is AppResult.Success -> {
+                    writePersistedDrafts { it.copy(create = null) }
                     _uiState.update {
                         it.copy(
                             isSubmittingAction = false,
@@ -771,12 +1152,19 @@ class EmployeeAdvancesViewModel internal constructor(
                     loadAdvances(page = 1, append = false)
                 }
                 is AppResult.Failure -> {
-                    val ambiguous = result.error.isAmbiguousOutcome()
+                    val keepLocked = result.error.keepsRetryLock(wasLocked)
+                    if (keepLocked) {
+                        writePersistedDrafts {
+                            it.copy(create = persistedRecord.copy(lastError = PersistedApiError.from(result.error)))
+                        }
+                    } else {
+                        writePersistedDrafts { it.copy(create = null) }
+                    }
                     _uiState.update { state ->
                         state.copy(
                             isSubmittingAction = false,
                             createDraft = state.createDraft?.copy(
-                                isLockedForRetry = ambiguous,
+                                isLockedForRetry = keepLocked,
                                 lastError = result.error,
                             ),
                         )
@@ -844,6 +1232,7 @@ class EmployeeAdvancesViewModel internal constructor(
 
     fun discardDisburseRetry() {
         if (_uiState.value.isSubmittingAction) return
+        writePersistedDrafts { it.copy(disburse = null) }
         _uiState.update { it.copy(disburseDraft = null, actionError = null) }
     }
 
@@ -885,11 +1274,36 @@ class EmployeeAdvancesViewModel internal constructor(
             return
         }
 
+        val wasLocked = draft.isLockedForRetry
         val branchId = draft.branchId?.trim()?.takeIf { it.isNotEmpty() }
+        val headerBranchId = if (wasLocked) draft.headerBranchId else (branchId ?: cur.activeBranchId)
         val accountId = draft.paymentAccountId?.trim()?.takeIf { it.isNotEmpty() }
         val idempotencyKey = draft.idempotencyKey ?: UUID.randomUUID().toString()
-        val headerBranchId = if (draft.isLockedForRetry) draft.headerBranchId else branchId
         val expectedGen = authRepository.sessionSnapshotWithGeneration().first
+
+        val persistedRecord = PersistedDisburseAdvanceDraft(
+            advanceId = draft.advanceId,
+            employeeName = draft.employeeName,
+            advanceType = draft.advanceType,
+            principalAmount = draft.principalAmount.toPlainString(),
+            advanceDate = draft.advanceDate,
+            expectedRowVersion = draft.expectedRowVersion,
+            paymentMode = draft.paymentMode,
+            disbursementDateText = draft.disbursementDateText,
+            branchId = branchId,
+            paymentAccountId = accountId,
+            reference = draft.reference,
+            notes = draft.notes,
+            idempotencyKey = idempotencyKey,
+            headerBranchId = headerBranchId,
+            lastError = null,
+        )
+        if (!writePersistedDrafts { it.copy(disburse = persistedRecord) }) {
+            _uiState.update { state ->
+                state.copy(disburseDraft = state.disburseDraft?.copy(lastError = persistenceFailureError()))
+            }
+            return
+        }
 
         _uiState.update {
             it.copy(
@@ -897,6 +1311,7 @@ class EmployeeAdvancesViewModel internal constructor(
                 disburseDraft = draft.copy(
                     idempotencyKey = idempotencyKey,
                     headerBranchId = headerBranchId,
+                    isLockedForRetry = true,
                     lastError = null,
                 ),
             )
@@ -916,34 +1331,50 @@ class EmployeeAdvancesViewModel internal constructor(
                 ),
                 headerBranchId = headerBranchId,
                 idempotencyKey = idempotencyKey,
+                pinBranchHeader = true,
                 expectedGeneration = expectedGen,
             )
             if (authRepository.sessionSnapshotWithGeneration().first != expectedGen) return@launch
             when (result) {
                 is AppResult.Success -> {
+                    writePersistedDrafts { it.copy(disburse = null) }
+                    // Invalidate any pending detail GET before installing the authoritative mutation result.
+                    detailSeq++
                     _uiState.update { state ->
+                        val matchesOpen = state.selectedAdvanceId == draft.advanceId
                         state.copy(
                             isSubmittingAction = false,
                             disburseDraft = null,
                             actionError = null,
-                            selectedDetail = if (state.selectedAdvanceId == draft.advanceId) result.value else state.selectedDetail,
+                            selectedDetail = if (matchesOpen) result.value else state.selectedDetail,
+                            isLoadingDetail = if (matchesOpen) false else state.isLoadingDetail,
+                            detailError = if (matchesOpen) null else state.detailError,
                         )
                     }
                     _events.tryEmit(EmployeeAdvancesEvent.ADVANCE_DISBURSED)
                     loadAdvances(page = 1, append = false)
                 }
                 is AppResult.Failure -> {
-                    val ambiguous = result.error.isAmbiguousOutcome()
+                    val keepLocked = result.error.keepsRetryLock(wasLocked)
+                    val closeStale = isStaleStateError(result.error) && !keepLocked
+                    if (keepLocked) {
+                        writePersistedDrafts {
+                            it.copy(disburse = persistedRecord.copy(lastError = PersistedApiError.from(result.error)))
+                        }
+                    } else {
+                        writePersistedDrafts { it.copy(disburse = null) }
+                    }
                     _uiState.update { state ->
                         state.copy(
                             isSubmittingAction = false,
-                            disburseDraft = state.disburseDraft?.copy(
-                                isLockedForRetry = ambiguous,
+                            disburseDraft = if (closeStale) null else state.disburseDraft?.copy(
+                                isLockedForRetry = keepLocked,
                                 lastError = result.error,
                             ),
+                            actionError = if (closeStale) result.error else state.actionError,
                         )
                     }
-                    if (isStaleStateError(result.error)) {
+                    if (closeStale) {
                         loadAdvanceDetail(draft.advanceId)
                         loadAdvances(page = 1, append = false)
                     }
@@ -1021,6 +1452,7 @@ class EmployeeAdvancesViewModel internal constructor(
 
     fun discardRepaymentRetry() {
         if (_uiState.value.isSubmittingAction) return
+        writePersistedDrafts { it.copy(repayment = null) }
         _uiState.update { it.copy(repaymentDraft = null, actionError = null) }
     }
 
@@ -1079,13 +1511,40 @@ class EmployeeAdvancesViewModel internal constructor(
             return
         }
 
+        val wasLocked = draft.isLockedForRetry
         val branchId = draft.branchId?.trim()?.takeIf { it.isNotEmpty() }
+        val headerBranchId = if (wasLocked) draft.headerBranchId else (branchId ?: cur.activeBranchId)
         val paymentMode = if (isSalaryDeduction) null else draft.paymentMode
         val paymentAccountId = if (isSalaryDeduction) null else draft.paymentAccountId?.trim()?.takeIf { it.isNotEmpty() }
         val linkedExpenseId = if (isSalaryDeduction) draft.linkedExpenseId?.trim()?.takeIf { it.isNotEmpty() } else null
         val idempotencyKey = draft.idempotencyKey ?: UUID.randomUUID().toString()
-        val headerBranchId = if (draft.isLockedForRetry) draft.headerBranchId else branchId
         val expectedGen = authRepository.sessionSnapshotWithGeneration().first
+
+        val persistedRecord = PersistedRecordRepaymentDraft(
+            advanceId = draft.advanceId,
+            employeeName = draft.employeeName,
+            outstandingBalance = draft.outstandingBalance.toPlainString(),
+            disbursementDate = draft.disbursementDate,
+            expectedRowVersion = draft.expectedRowVersion,
+            entryType = draft.entryType,
+            amountText = draft.amountText,
+            entryDateText = draft.entryDateText,
+            paymentMode = draft.paymentMode,
+            branchId = branchId,
+            paymentAccountId = paymentAccountId,
+            linkedExpenseId = linkedExpenseId,
+            reference = draft.reference,
+            notes = draft.notes,
+            idempotencyKey = idempotencyKey,
+            headerBranchId = headerBranchId,
+            lastError = null,
+        )
+        if (!writePersistedDrafts { it.copy(repayment = persistedRecord) }) {
+            _uiState.update { state ->
+                state.copy(repaymentDraft = state.repaymentDraft?.copy(lastError = persistenceFailureError()))
+            }
+            return
+        }
 
         _uiState.update {
             it.copy(
@@ -1093,6 +1552,7 @@ class EmployeeAdvancesViewModel internal constructor(
                 repaymentDraft = draft.copy(
                     idempotencyKey = idempotencyKey,
                     headerBranchId = headerBranchId,
+                    isLockedForRetry = true,
                     lastError = null,
                 ),
             )
@@ -1115,17 +1575,23 @@ class EmployeeAdvancesViewModel internal constructor(
                 ),
                 headerBranchId = headerBranchId,
                 idempotencyKey = idempotencyKey,
+                pinBranchHeader = true,
                 expectedGeneration = expectedGen,
             )
             if (authRepository.sessionSnapshotWithGeneration().first != expectedGen) return@launch
             when (result) {
                 is AppResult.Success -> {
+                    writePersistedDrafts { it.copy(repayment = null) }
+                    detailSeq++
                     _uiState.update { state ->
+                        val matchesOpen = state.selectedAdvanceId == draft.advanceId
                         state.copy(
                             isSubmittingAction = false,
                             repaymentDraft = null,
                             actionError = null,
-                            selectedDetail = if (state.selectedAdvanceId == draft.advanceId) result.value else state.selectedDetail,
+                            selectedDetail = if (matchesOpen) result.value else state.selectedDetail,
+                            isLoadingDetail = if (matchesOpen) false else state.isLoadingDetail,
+                            detailError = if (matchesOpen) null else state.detailError,
                         )
                     }
                     _events.tryEmit(
@@ -1138,17 +1604,26 @@ class EmployeeAdvancesViewModel internal constructor(
                     loadAdvances(page = 1, append = false)
                 }
                 is AppResult.Failure -> {
-                    val ambiguous = result.error.isAmbiguousOutcome()
+                    val keepLocked = result.error.keepsRetryLock(wasLocked)
+                    val closeStale = isStaleStateError(result.error) && !keepLocked
+                    if (keepLocked) {
+                        writePersistedDrafts {
+                            it.copy(repayment = persistedRecord.copy(lastError = PersistedApiError.from(result.error)))
+                        }
+                    } else {
+                        writePersistedDrafts { it.copy(repayment = null) }
+                    }
                     _uiState.update { state ->
                         state.copy(
                             isSubmittingAction = false,
-                            repaymentDraft = state.repaymentDraft?.copy(
-                                isLockedForRetry = ambiguous,
+                            repaymentDraft = if (closeStale) null else state.repaymentDraft?.copy(
+                                isLockedForRetry = keepLocked,
                                 lastError = result.error,
                             ),
+                            actionError = if (closeStale) result.error else state.actionError,
                         )
                     }
-                    if (isStaleStateError(result.error)) {
+                    if (closeStale) {
                         loadAdvanceDetail(draft.advanceId)
                         loadAdvances(page = 1, append = false)
                     }
@@ -1187,7 +1662,7 @@ class EmployeeAdvancesViewModel internal constructor(
                     entryDate = entry.entryDate,
                     expectedRowVersion = advance.rowVersion,
                     reversalDateText = todayIso(),
-                    headerBranchId = entry.branchId ?: advance.branchId,
+                    headerBranchId = entry.branchId ?: advance.branchId ?: it.activeBranchId,
                 ),
                 actionError = null,
             )
@@ -1210,6 +1685,7 @@ class EmployeeAdvancesViewModel internal constructor(
 
     fun discardReverseRetry() {
         if (_uiState.value.isSubmittingAction) return
+        writePersistedDrafts { it.copy(reverse = null) }
         _uiState.update { it.copy(reverseDraft = null, actionError = null) }
     }
 
@@ -1246,15 +1722,38 @@ class EmployeeAdvancesViewModel internal constructor(
             }
         }
 
+        val wasLocked = draft.isLockedForRetry
         val idempotencyKey = draft.idempotencyKey ?: UUID.randomUUID().toString()
-        val headerBranchId = draft.headerBranchId
+        val headerBranchId = if (wasLocked) draft.headerBranchId else (draft.headerBranchId ?: cur.activeBranchId)
         val expectedGen = authRepository.sessionSnapshotWithGeneration().first
+
+        val persistedRecord = PersistedReverseEntryDraft(
+            advanceId = draft.advanceId,
+            entryId = draft.entryId,
+            entryType = draft.entryType,
+            entryAmount = draft.entryAmount.toPlainString(),
+            entryDate = draft.entryDate,
+            expectedRowVersion = draft.expectedRowVersion,
+            reason = draft.reason,
+            reversalDateText = draft.reversalDateText,
+            idempotencyKey = idempotencyKey,
+            headerBranchId = headerBranchId,
+            lastError = null,
+        )
+        if (!writePersistedDrafts { it.copy(reverse = persistedRecord) }) {
+            _uiState.update { state ->
+                state.copy(reverseDraft = state.reverseDraft?.copy(lastError = persistenceFailureError()))
+            }
+            return
+        }
 
         _uiState.update {
             it.copy(
                 isSubmittingAction = true,
                 reverseDraft = draft.copy(
                     idempotencyKey = idempotencyKey,
+                    headerBranchId = headerBranchId,
+                    isLockedForRetry = true,
                     lastError = null,
                 ),
             )
@@ -1271,34 +1770,49 @@ class EmployeeAdvancesViewModel internal constructor(
                 ),
                 headerBranchId = headerBranchId,
                 idempotencyKey = idempotencyKey,
+                pinBranchHeader = true,
                 expectedGeneration = expectedGen,
             )
             if (authRepository.sessionSnapshotWithGeneration().first != expectedGen) return@launch
             when (result) {
                 is AppResult.Success -> {
+                    writePersistedDrafts { it.copy(reverse = null) }
+                    detailSeq++
                     _uiState.update { state ->
+                        val matchesOpen = state.selectedAdvanceId == draft.advanceId
                         state.copy(
                             isSubmittingAction = false,
                             reverseDraft = null,
                             actionError = null,
-                            selectedDetail = if (state.selectedAdvanceId == draft.advanceId) result.value else state.selectedDetail,
+                            selectedDetail = if (matchesOpen) result.value else state.selectedDetail,
+                            isLoadingDetail = if (matchesOpen) false else state.isLoadingDetail,
+                            detailError = if (matchesOpen) null else state.detailError,
                         )
                     }
                     _events.tryEmit(EmployeeAdvancesEvent.ENTRY_REVERSED)
                     loadAdvances(page = 1, append = false)
                 }
                 is AppResult.Failure -> {
-                    val ambiguous = result.error.isAmbiguousOutcome()
+                    val keepLocked = result.error.keepsRetryLock(wasLocked)
+                    val closeStale = isStaleStateError(result.error) && !keepLocked
+                    if (keepLocked) {
+                        writePersistedDrafts {
+                            it.copy(reverse = persistedRecord.copy(lastError = PersistedApiError.from(result.error)))
+                        }
+                    } else {
+                        writePersistedDrafts { it.copy(reverse = null) }
+                    }
                     _uiState.update { state ->
                         state.copy(
                             isSubmittingAction = false,
-                            reverseDraft = state.reverseDraft?.copy(
-                                isLockedForRetry = ambiguous,
+                            reverseDraft = if (closeStale) null else state.reverseDraft?.copy(
+                                isLockedForRetry = keepLocked,
                                 lastError = result.error,
                             ),
+                            actionError = if (closeStale) result.error else state.actionError,
                         )
                     }
-                    if (isStaleStateError(result.error)) {
+                    if (closeStale) {
                         loadAdvanceDetail(draft.advanceId)
                         loadAdvances(page = 1, append = false)
                     }
@@ -1327,7 +1841,7 @@ class EmployeeAdvancesViewModel internal constructor(
                     employeeName = advance.employeeName.orEmpty(),
                     principalAmount = advance.principalAmount ?: BigDecimal.ZERO,
                     expectedRowVersion = advance.rowVersion,
-                    headerBranchId = advance.branchId,
+                    headerBranchId = advance.branchId ?: it.activeBranchId,
                 ),
                 actionError = null,
             )
@@ -1350,6 +1864,7 @@ class EmployeeAdvancesViewModel internal constructor(
 
     fun discardCancelRetry() {
         if (_uiState.value.isSubmittingAction) return
+        writePersistedDrafts { it.copy(cancel = null) }
         _uiState.update { it.copy(cancelDraft = null, actionError = null) }
     }
 
@@ -1368,15 +1883,35 @@ class EmployeeAdvancesViewModel internal constructor(
             return
         }
 
+        val wasLocked = draft.isLockedForRetry
         val idempotencyKey = draft.idempotencyKey ?: UUID.randomUUID().toString()
-        val headerBranchId = draft.headerBranchId
+        val headerBranchId = if (wasLocked) draft.headerBranchId else (draft.headerBranchId ?: cur.activeBranchId)
         val expectedGen = authRepository.sessionSnapshotWithGeneration().first
+
+        val persistedRecord = PersistedCancelAdvanceDraft(
+            advanceId = draft.advanceId,
+            employeeName = draft.employeeName,
+            principalAmount = draft.principalAmount.toPlainString(),
+            expectedRowVersion = draft.expectedRowVersion,
+            reason = draft.reason,
+            idempotencyKey = idempotencyKey,
+            headerBranchId = headerBranchId,
+            lastError = null,
+        )
+        if (!writePersistedDrafts { it.copy(cancel = persistedRecord) }) {
+            _uiState.update { state ->
+                state.copy(cancelDraft = state.cancelDraft?.copy(lastError = persistenceFailureError()))
+            }
+            return
+        }
 
         _uiState.update {
             it.copy(
                 isSubmittingAction = true,
                 cancelDraft = draft.copy(
                     idempotencyKey = idempotencyKey,
+                    headerBranchId = headerBranchId,
+                    isLockedForRetry = true,
                     lastError = null,
                 ),
             )
@@ -1391,11 +1926,13 @@ class EmployeeAdvancesViewModel internal constructor(
                 ),
                 headerBranchId = headerBranchId,
                 idempotencyKey = idempotencyKey,
+                pinBranchHeader = true,
                 expectedGeneration = expectedGen,
             )
             if (authRepository.sessionSnapshotWithGeneration().first != expectedGen) return@launch
             when (result) {
                 is AppResult.Success -> {
+                    writePersistedDrafts { it.copy(cancel = null) }
                     _uiState.update {
                         it.copy(
                             isSubmittingAction = false,
@@ -1410,17 +1947,26 @@ class EmployeeAdvancesViewModel internal constructor(
                     }
                 }
                 is AppResult.Failure -> {
-                    val ambiguous = result.error.isAmbiguousOutcome()
+                    val keepLocked = result.error.keepsRetryLock(wasLocked)
+                    val closeStale = isStaleStateError(result.error) && !keepLocked
+                    if (keepLocked) {
+                        writePersistedDrafts {
+                            it.copy(cancel = persistedRecord.copy(lastError = PersistedApiError.from(result.error)))
+                        }
+                    } else {
+                        writePersistedDrafts { it.copy(cancel = null) }
+                    }
                     _uiState.update { state ->
                         state.copy(
                             isSubmittingAction = false,
-                            cancelDraft = state.cancelDraft?.copy(
-                                isLockedForRetry = ambiguous,
+                            cancelDraft = if (closeStale) null else state.cancelDraft?.copy(
+                                isLockedForRetry = keepLocked,
                                 lastError = result.error,
                             ),
+                            actionError = if (closeStale) result.error else state.actionError,
                         )
                     }
-                    if (isStaleStateError(result.error)) {
+                    if (closeStale) {
                         loadAdvanceDetail(draft.advanceId)
                         loadAdvances(page = 1, append = false)
                     }
@@ -1441,6 +1987,14 @@ class EmployeeAdvancesViewModel internal constructor(
 
     fun dismissWorkersError() {
         _uiState.update { it.copy(workersError = null) }
+    }
+
+    fun dismissAccountsError() {
+        _uiState.update { it.copy(accountsError = null) }
+    }
+
+    fun dismissExpensesError() {
+        _uiState.update { it.copy(expensesError = null) }
     }
 
     fun dismissDetailError() {

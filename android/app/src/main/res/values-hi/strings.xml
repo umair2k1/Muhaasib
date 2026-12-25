@@ -1114,7 +1114,7 @@
     <string name="advances_action_reverse_entry">रिवर्स करें</string>
     <string name="advances_cancel_dialog_title">स्वीकृत एडवांस रद्द करें</string>
     <string name="advances_action_cancel">एडवांस रद्द करें</string>
-    <string name="advances_retry_locked_note">अनुरोध का परिणाम अनिश्चित था। उसी कुंजी से पुनः प्रयास करें या बदलाव के लिए रद्द करें।</string>
+    <string name="advances_retry_locked_note">अनुरोध का परिणाम अनिश्चित था। उसी कुंजी से पुनः प्रयास करें या बदलाव के लिए त्यागें।</string>
     <string name="advances_discard_retry">त्यागें</string>
     <string name="advances_toast_created">कर्मचारी एडवांस बनाया और स्वीकृत किया गया।</string>
     <string name="advances_toast_disbursed">एडवांस वितरित हुआ।</string>
@@ -1123,4 +1123,12 @@
     <string name="advances_toast_entry_reversed">लेज़र प्रविष्टि रिवर्स हुई।</string>
     <string name="advances_toast_cancelled">स्वीकृत एडवांस रद्द हुआ।</string>
     <string name="advances_loading">लोड हो रहा है…</string>
+    <string name="advances_payment_mode_cash">नकद</string>
+    <string name="advances_payment_mode_upi">UPI</string>
+    <string name="advances_payment_mode_bank_transfer">बैंक ट्रांसफ़र</string>
+    <string name="advances_payment_mode_cheque">चेक</string>
+    <string name="advances_employee_inactive_format">%1$s (निष्क्रिय)</string>
+    <string name="advances_active_filters_title">सक्रिय फ़िल्टर</string>
+    <string name="advances_clear_filters">फ़िल्टर हटाएँ</string>
+    <string name="advances_pending_attempt_restored">अनिर्णीत प्रयास पुनः लोड हुआ। उसी कुंजी से पुनः प्रयास करें या बदलाव के लिए त्यागें।</string>
 </resources>

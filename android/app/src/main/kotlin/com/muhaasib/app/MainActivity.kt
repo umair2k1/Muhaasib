@@ -508,6 +508,7 @@ internal fun MuhaasibRoot(
                                 currentRoute == AppRoutes.TRANSFERS ||
                                 currentRoute == AppRoutes.WASOOLI ||
                                 currentRoute == AppRoutes.SAVINGS ||
+                                currentRoute == AppRoutes.EMPLOYEE_ADVANCES ||
                                 currentRoute == AppRoutes.APPROVALS
                         else -> currentRoute == destination.route
                     }
@@ -1263,6 +1264,10 @@ internal fun MuhaasibRoot(
                     val latestContext by rememberUpdatedState(LocalContext.current)
                     if (vm != null) {
                         val advancesState by vm.uiState.collectAsStateWithLifecycle()
+                        // Refresh on route entry (without clearing locked retry drafts) in case SSE signals were missed while away.
+                        LaunchedEffect(vm) {
+                            vm.refreshAll()
+                        }
                         LaunchedEffect(vm, realtimeRefreshSignals) {
                             if (realtimeRefreshSignals != null) {
                                 realtimeRefreshSignals.collect { scopes ->
@@ -1294,8 +1299,11 @@ internal fun MuhaasibRoot(
                             onFilterByEmployeeAndShowAdvances = vm::filterByEmployeeAndShowAdvances,
                             onSetTypeFilter = vm::setTypeFilter,
                             onSetStatusFilter = vm::setStatusFilter,
+                            onClearFilters = vm::clearFilters,
                             onLoadMore = vm::loadMore,
                             onRetryWorkers = vm::loadWorkers,
+                            onRetryAccounts = vm::loadPaymentAccounts,
+                            onRetryExpenses = { vm.loadRecentExpensesForSalaryLink(branchId = null) },
                             onOpenAdvanceDetail = vm::openAdvanceDetail,
                             onCloseAdvanceDetail = vm::closeAdvanceDetail,
                             onReloadDetail = vm::loadAdvanceDetail,
@@ -1326,6 +1334,8 @@ internal fun MuhaasibRoot(
                             onSubmitCancelAdvance = vm::submitCancelAdvance,
                             onDismissListError = vm::dismissListError,
                             onDismissWorkersError = vm::dismissWorkersError,
+                            onDismissAccountsError = vm::dismissAccountsError,
+                            onDismissExpensesError = vm::dismissExpensesError,
                             onDismissDetailError = vm::dismissDetailError,
                             onDismissActionError = vm::dismissActionError,
                         )
@@ -1339,8 +1349,11 @@ internal fun MuhaasibRoot(
                             onFilterByEmployeeAndShowAdvances = {},
                             onSetTypeFilter = {},
                             onSetStatusFilter = {},
+                            onClearFilters = {},
                             onLoadMore = {},
                             onRetryWorkers = {},
+                            onRetryAccounts = {},
+                            onRetryExpenses = {},
                             onOpenAdvanceDetail = {},
                             onCloseAdvanceDetail = {},
                             onReloadDetail = {},
@@ -1371,6 +1384,8 @@ internal fun MuhaasibRoot(
                             onSubmitCancelAdvance = {},
                             onDismissListError = {},
                             onDismissWorkersError = {},
+                            onDismissAccountsError = {},
+                            onDismissExpensesError = {},
                             onDismissDetailError = {},
                             onDismissActionError = {},
                         )

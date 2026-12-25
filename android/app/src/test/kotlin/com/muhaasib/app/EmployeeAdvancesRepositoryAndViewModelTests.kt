@@ -100,6 +100,7 @@ class EmployeeAdvancesRepositoryAndViewModelTests {
 
     private val testDispatcher = UnconfinedTestDispatcher()
     private lateinit var server: MockWebServer
+    private lateinit var vault: InMemoryKeyValueVault
     private lateinit var db: MuhaasibDatabase
     private lateinit var sessionVault: SessionVault
     private lateinit var apiProvider: MuhaasibApiProvider
@@ -129,6 +130,7 @@ class EmployeeAdvancesRepositoryAndViewModelTests {
         server = MockWebServer()
         server.start()
         val vault = InMemoryKeyValueVault()
+        this.vault = vault
         sessionVault = SessionVault(vault)
         sessionVault.setServerBaseUrl(server.url("/").toString())
         val deviceProvider = DeviceIdentityProvider(sessionVault)
@@ -235,6 +237,7 @@ class EmployeeAdvancesRepositoryAndViewModelTests {
             cashRepository = cashRepo,
             expensesRepository = expensesRepo,
             clockProvider = clock,
+            keyValueVault = vault,
             zoneId = ZoneId.of("Asia/Kolkata"),
         )
         activeVms.add(vm)
@@ -696,14 +699,13 @@ class EmployeeAdvancesRepositoryAndViewModelTests {
         vm.submitReverseEntry()
         assertEquals("reversal_reason_required", vm.uiState.value.reverseDraft?.lastError?.code)
 
-        // 409 stale_state does NOT lock draft for retry and triggers reload of detail
+        // 409 stale_state on first attempt (definitively not committed) closes stale draft, surfaces actionError, and reloads detail
         vm.updateReverseDraft { it.copy(reason = "Duplicate entry") }
         vm.submitReverseEntry()
-        awaitUntil { !vm.uiState.value.isSubmittingAction && vm.uiState.value.reverseDraft?.lastError != null && detailLoads.get() > beforeLoads }
-        assertFalse(vm.uiState.value.reverseDraft?.isLockedForRetry == true)
-        assertEquals("employee_advance_stale_state", vm.uiState.value.reverseDraft?.lastError?.code)
+        awaitUntil { !vm.uiState.value.isSubmittingAction && vm.uiState.value.reverseDraft == null && detailLoads.get() > beforeLoads }
+        assertNull(vm.uiState.value.reverseDraft)
+        assertEquals("employee_advance_stale_state", vm.uiState.value.actionError?.code)
         assertTrue(detailLoads.get() > beforeLoads)
-        vm.dismissReverseDialog()
 
         // Cancel approved advance enforces reason
         val approved = vm.uiState.value.advances.first { it.id == advApprovedId }
@@ -877,5 +879,185 @@ class EmployeeAdvancesRepositoryAndViewModelTests {
         composeRule.onNodeWithText("Employees (1)").assertIsDisplayed()
         composeRule.onNodeWithText("Bilal Ahmed").performClick()
         assertEquals(empBId, pickedEmp)
+    }
+
+    @Test
+    fun viewModel_persistsUnresolvedCreateAcrossProcessDeath_keepsLockOn403And2xxEmpty_andPinsBranchHeader() = runTest {
+        sessionVault.saveNewSession(sampleSession(isOwner = true))
+        val createAttempt = AtomicInteger(0)
+        val seenKeys = CopyOnWriteArrayList<String?>()
+        val seenBranches = CopyOnWriteArrayList<String?>()
+        server.dispatcher = defaultDispatcher(
+            overrideHandler = { req ->
+                if (req.method == "POST" && req.requestUrl?.encodedPath == "/api/employee-advances") {
+                    seenKeys.add(req.getHeader("Idempotency-Key"))
+                    seenBranches.add(req.getHeader("X-Branch-Id"))
+                    when (createAttempt.incrementAndGet()) {
+                        1 -> MockResponse().setResponseCode(200).setBody("") // 2xx empty body -> ambiguous!
+                        2 -> MockResponse().setResponseCode(403).setBody("""{"code":"forbidden","detail":"Temporarily denied"}""")
+                        3 -> MockResponse().setResponseCode(409).setBody("""{"code":"idempotency_in_progress","detail":"Still processing"}""")
+                        else -> MockResponse().setResponseCode(201).setBody(advanceJson(advApprovedId))
+                    }
+                } else {
+                    null
+                }
+            },
+        )
+
+        val vm1 = createVm()
+        awaitUntil { vm1.uiState.value.workers.isNotEmpty() }
+
+        vm1.openCreateDialog()
+        vm1.updateCreateDraft { it.copy(principalAmountText = "1234.50", advanceDateText = "2026-12-25", branchId = branchShopId) }
+        vm1.submitCreateAdvance()
+        // Attempt 1: 2xx empty body must lock the draft and persist it!
+        awaitUntil { !vm1.uiState.value.isSubmittingAction && vm1.uiState.value.createDraft?.lastError != null }
+        assertTrue(vm1.uiState.value.createDraft?.isLockedForRetry == true)
+        val firstKey = seenKeys[0]
+        assertEquals(branchShopId, seenBranches[0])
+
+        // Simulate process death by constructing a fresh ViewModel sharing the same KeyValueVault
+        // and changing active branch to Central Godown.
+        sessionVault.updateActiveBranch(branchGodownId)
+        val vm2 = createVm()
+        awaitUntil { vm2.uiState.value.createDraft != null }
+        val restored = vm2.uiState.value.createDraft!!
+        assertTrue(restored.isLockedForRetry)
+        assertTrue(restored.restoredFromDisk)
+        assertEquals(firstKey, restored.idempotencyKey)
+        assertEquals("1234.50", restored.principalAmountText)
+        assertEquals(branchShopId, restored.headerBranchId)
+
+        // Attempt 2: 403 on a locked retry must keep retry lock
+        vm2.submitCreateAdvance()
+        awaitUntil { !vm2.uiState.value.isSubmittingAction && vm2.uiState.value.createDraft?.lastError?.code == "forbidden" }
+        assertTrue(vm2.uiState.value.createDraft?.isLockedForRetry == true)
+        assertEquals(firstKey, seenKeys[1])
+        assertEquals(branchShopId, seenBranches[1])
+
+        // Attempt 3: idempotency_in_progress must keep retry lock
+        vm2.submitCreateAdvance()
+        awaitUntil { !vm2.uiState.value.isSubmittingAction && vm2.uiState.value.createDraft?.lastError?.code == "idempotency_in_progress" }
+        assertTrue(vm2.uiState.value.createDraft?.isLockedForRetry == true)
+        assertEquals(firstKey, seenKeys[2])
+        assertEquals(branchShopId, seenBranches[2])
+
+        // Attempt 4: succeeds with same key & pinned branch, clears persisted draft
+        vm2.submitCreateAdvance()
+        awaitUntil { !vm2.uiState.value.isSubmittingAction && vm2.uiState.value.createDraft == null }
+        assertEquals(firstKey, seenKeys[3])
+        assertEquals(branchShopId, seenBranches[3])
+
+        val vm3 = createVm()
+        awaitUntil { vm3.uiState.value.advances.isNotEmpty() }
+        assertNull(vm3.uiState.value.createDraft)
+    }
+
+    @Test
+    fun viewModel_clearsRowsOnFilterFailure_surfacesAccountAndExpenseErrors_andGuardsDetailSeq() = runTest {
+        sessionVault.saveNewSession(sampleSession(isOwner = true))
+        val failFilteredList = AtomicInteger(0)
+        val slowDetailGate = java.util.concurrent.CountDownLatch(1)
+        val detailRequestCount = AtomicInteger(0)
+
+        server.dispatcher = defaultDispatcher(
+            overrideHandler = { req ->
+                val path = req.requestUrl?.encodedPath.orEmpty()
+                when {
+                    req.method == "GET" && path == "/api/employee-advances" && req.requestUrl?.queryParameter("employeeUserId") == empAId -> {
+                        failFilteredList.incrementAndGet()
+                        MockResponse().setResponseCode(500).setBody("""{"code":"server_error","detail":"Filter failed"}""")
+                    }
+                    req.method == "GET" && path == "/api/cash/accounts" ->
+                        MockResponse().setResponseCode(500).setBody("""{"code":"accounts_failed","detail":"Accounts unavailable"}""")
+                    req.method == "GET" && path == "/api/expenses" ->
+                        MockResponse().setResponseCode(500).setBody("""{"code":"expenses_failed","detail":"Expenses unavailable"}""")
+                    req.method == "GET" && path == "/api/employee-advances/$advDisbursedId" -> {
+                        detailRequestCount.incrementAndGet()
+                        slowDetailGate.await()
+                        null // fall through to old rowVersion=3 payload
+                    }
+                    req.method == "POST" && path == "/api/employee-advances/$advDisbursedId/repayments" ->
+                        MockResponse().setResponseCode(200).setBody(
+                            detailJson(advanceJson(advDisbursedId, status = EmployeeAdvanceStatuses.DISBURSED, disbursed = "10000.00", repaid = "3000.00", deducted = "1000.00", outstanding = "6000.00", disbursementDate = "2026-12-21", rowVersion = 9)),
+                        )
+                    else -> null
+                }
+            },
+        )
+
+        val vm = createVm()
+        awaitUntil { vm.uiState.value.advances.size == 2 && vm.uiState.value.accountsError != null }
+        assertEquals("accounts_failed", vm.uiState.value.accountsError?.code)
+
+        // Start a slow detail GET while we open repayment
+        val disbursed = vm.uiState.value.advances.first { it.id == advDisbursedId }
+        vm.openAdvanceDetail(advDisbursedId)
+        awaitUntil { detailRequestCount.get() == 1 }
+
+        vm.openRepaymentDialog(disbursed)
+        awaitUntil { vm.uiState.value.expensesError != null }
+        assertEquals("expenses_failed", vm.uiState.value.expensesError?.code)
+
+        // Mutation finishes BEFORE slow detail GET returns -> installs rowVersion=9 and advances detailSeq
+        vm.updateRepaymentDraft { it.copy(amountText = "1000.00") }
+        vm.submitRepayment()
+        awaitUntil { !vm.uiState.value.isSubmittingAction && vm.uiState.value.repaymentDraft == null }
+        assertEquals(9, vm.uiState.value.selectedDetail?.advance?.rowVersion)
+
+        // Release stale detail GET (rowVersion=3); it must NOT overwrite rowVersion=9!
+        slowDetailGate.countDown()
+        kotlinx.coroutines.delay(50)
+        assertEquals(9, vm.uiState.value.selectedDetail?.advance?.rowVersion)
+        assertFalse(vm.uiState.value.isLoadingDetail)
+
+        // Changing employee filter clears prior rows immediately even when filtered request fails
+        vm.setEmployeeFilter(empAId)
+        awaitUntil { failFilteredList.get() == 1 && !vm.uiState.value.isLoadingList && vm.uiState.value.listError != null }
+        assertTrue(vm.uiState.value.advances.isEmpty())
+        assertEquals(0, vm.uiState.value.totalCount)
+
+        // Clearing filters restores all rows
+        vm.clearFilters()
+        awaitUntil { !vm.uiState.value.isLoadingList && vm.uiState.value.advances.size == 2 }
+        assertFalse(vm.uiState.value.hasActiveFilters)
+    }
+
+    @Test
+    fun screen_byEmployeeTab_showsActiveFiltersAndClearAction() {
+        var cleared = false
+        composeRule.setContent {
+            MuhaasibTheme {
+                EmployeeAdvancesScreen(
+                    state = EmployeeAdvancesUiState(
+                        isOwner = true,
+                        selectedTab = EmployeeAdvancesTab.BY_EMPLOYEE,
+                        employeeFilterId = empBId,
+                        statusFilter = EmployeeAdvanceStatuses.DISBURSED,
+                        workers = listOf(WasooliWorkerOptionDto(empBId, "Bilal Ahmed", true)),
+                        advances = emptyList(),
+                        totalCount = 0,
+                    ),
+                    onSelectTab = {}, onRefreshAll = {}, onSetBranchScoped = {},
+                    onSetEmployeeFilter = {}, onFilterByEmployeeAndShowAdvances = {},
+                    onSetTypeFilter = {}, onSetStatusFilter = {}, onClearFilters = { cleared = true },
+                    onLoadMore = {}, onRetryWorkers = {}, onOpenAdvanceDetail = {}, onCloseAdvanceDetail = {},
+                    onReloadDetail = {}, onOpenCreateDialog = {}, onUpdateCreateDraft = {},
+                    onDismissCreateDialog = {}, onDiscardCreateRetry = {}, onSubmitCreateAdvance = {},
+                    onOpenDisburseDialog = {}, onUpdateDisburseDraft = {}, onDismissDisburseDialog = {},
+                    onDiscardDisburseRetry = {}, onSubmitDisburseAdvance = {}, onOpenRepaymentDialog = {},
+                    onUpdateRepaymentDraft = {}, onDismissRepaymentDialog = {}, onDiscardRepaymentRetry = {},
+                    onSubmitRepayment = {}, onOpenReverseEntryDialog = { _, _ -> }, onUpdateReverseDraft = {},
+                    onDismissReverseDialog = {}, onDiscardReverseRetry = {}, onSubmitReverseEntry = {},
+                    onOpenCancelDialog = {}, onUpdateCancelDraft = {}, onDismissCancelDialog = {},
+                    onDiscardCancelRetry = {}, onSubmitCancelAdvance = {}, onDismissListError = {},
+                    onDismissWorkersError = {}, onDismissDetailError = {}, onDismissActionError = {},
+                )
+            }
+        }
+        composeRule.onNodeWithText("Active filters").assertIsDisplayed()
+        composeRule.onNodeWithText("Bilal Ahmed").assertIsDisplayed()
+        composeRule.onNodeWithText("Clear filters").performClick()
+        assertTrue(cleared)
     }
 }

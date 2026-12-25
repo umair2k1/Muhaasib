@@ -1123,4 +1123,12 @@
     <string name="advances_toast_entry_reversed">لیجر اندراج الٹ دیا گیا۔</string>
     <string name="advances_toast_cancelled">منظور شدہ ایڈوانس منسوخ ہو گیا۔</string>
     <string name="advances_loading">لوڈ ہو رہا ہے…</string>
+    <string name="advances_payment_mode_cash">نقد</string>
+    <string name="advances_payment_mode_upi">UPI</string>
+    <string name="advances_payment_mode_bank_transfer">بینک ٹرانسفر</string>
+    <string name="advances_payment_mode_cheque">چیک</string>
+    <string name="advances_employee_inactive_format">%1$s (غیر فعال)</string>
+    <string name="advances_active_filters_title">فعال فلٹرز</string>
+    <string name="advances_clear_filters">فلٹرز صاف کریں</string>
+    <string name="advances_pending_attempt_restored">غیر یقینی کوشش بحال ہو گئی۔ اسی کلید سے دوبارہ کوشش کریں یا ترمیم کے لیے ترک کریں۔</string>
 </resources>
