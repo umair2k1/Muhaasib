@@ -168,6 +168,8 @@ class DiagnosticsRepository @Inject constructor(
         correlationId: String? = null,
         operationId: String? = null,
         branchId: String? = null,
+        pinBranchHeader: Boolean = false,
+        occurredAt: OffsetDateTime? = null,
         idempotencyKey: String = UUID.randomUUID().toString(),
         expectedGeneration: Long? = null,
     ): AppResult<UploadClientDiagnosticsResult> = withContext(ioDispatcher) {
@@ -185,13 +187,13 @@ class DiagnosticsRepository @Inject constructor(
                 ApiError("diagnostic_fields_required", "Category, module, and message are required."),
             )
         }
-        val occurredAt = Instant.ofEpochMilli(clock.nowEpochMs()).atOffset(ZoneOffset.UTC)
+        val reportTimestamp = occurredAt ?: Instant.ofEpochMilli(clock.nowEpochMs()).atOffset(ZoneOffset.UTC)
         val item = ClientDiagnosticReportItem(
             severity = cleanSeverity,
             category = cleanCategory,
             module = cleanModule,
             message = cleanMessage,
-            occurredAt = occurredAt,
+            occurredAt = reportTimestamp,
             action = action.cleanRedactedOrNull(128),
             appVersion = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
             errorCode = errorCode.cleanRedactedOrNull(128),
@@ -200,7 +202,11 @@ class DiagnosticsRepository @Inject constructor(
             branchId = branchId?.trim()?.takeIf { it.isNotEmpty() },
         )
         safeApiCall {
-            apiProvider.diagnosticsApi(expectedGeneration = expectedGeneration).diagnosticsUploadClientErrors(
+            apiProvider.diagnosticsApi(
+                expectedGeneration = expectedGeneration,
+                branchId = branchId,
+                pinBranchHeader = pinBranchHeader,
+            ).diagnosticsUploadClientErrors(
                 uploadClientDiagnosticsCommand = UploadClientDiagnosticsCommand(reports = listOf(item)),
                 idempotencyKey = idempotencyKey,
             )
@@ -222,7 +228,8 @@ class DiagnosticsRepository @Inject constructor(
             runCatching { OffsetDateTime.parse(trimmed) }.getOrNull()?.let { return it }
             val date = runCatching { LocalDate.parse(trimmed) }.getOrNull() ?: return null
             return if (endOfDay) {
-                date.atTime(23, 59, 59).atOffset(ZoneOffset.ofHoursMinutes(5, 30)).withOffsetSameInstant(ZoneOffset.UTC)
+                // Include full PostgreSQL microsecond precision without rolling over to the next day.
+                date.atTime(23, 59, 59, 999_999_000).atOffset(ZoneOffset.ofHoursMinutes(5, 30)).withOffsetSameInstant(ZoneOffset.UTC)
             } else {
                 date.atStartOfDay().atOffset(ZoneOffset.ofHoursMinutes(5, 30)).withOffsetSameInstant(ZoneOffset.UTC)
             }

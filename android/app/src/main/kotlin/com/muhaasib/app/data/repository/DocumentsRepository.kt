@@ -173,6 +173,8 @@ class DocumentsRepository @Inject constructor(
         id: String,
         reason: String,
         idempotencyKey: String = UUID.randomUUID().toString(),
+        branchId: String? = null,
+        pinBranchHeader: Boolean = false,
         expectedGeneration: Long? = null,
     ): AppResult<DocumentAttachmentDto> = withContext(ioDispatcher) {
         val cleanId = id.trim()
@@ -186,7 +188,11 @@ class DocumentsRepository @Inject constructor(
             )
         }
         safeApiCall {
-            apiProvider.documentsApi(expectedGeneration = expectedGeneration).documentsRemove(
+            apiProvider.documentsApi(
+                expectedGeneration = expectedGeneration,
+                branchId = branchId,
+                pinBranchHeader = pinBranchHeader,
+            ).documentsRemove(
                 id = cleanId,
                 removeAttachmentBody = RemoveAttachmentBody(reason = cleanReason),
                 idempotencyKey = idempotencyKey,
@@ -201,6 +207,8 @@ class DocumentsRepository @Inject constructor(
         bytes: ByteArray,
         reason: String,
         idempotencyKey: String = UUID.randomUUID().toString(),
+        branchId: String? = null,
+        pinBranchHeader: Boolean = false,
         expectedGeneration: Long? = null,
     ): AppResult<DocumentAttachmentDto> = withContext(ioDispatcher) {
         val cleanId = id.trim()
@@ -235,7 +243,11 @@ class DocumentsRepository @Inject constructor(
             body = bytes.toRequestBody(canonicalMime.toMediaType()),
         )
         safeApiCall {
-            apiProvider.documentsApi(expectedGeneration = expectedGeneration).documentsReplace(
+            apiProvider.documentsApi(
+                expectedGeneration = expectedGeneration,
+                branchId = branchId,
+                pinBranchHeader = pinBranchHeader,
+            ).documentsReplace(
                 id = cleanId,
                 idempotencyKey = idempotencyKey,
                 file = filePart,

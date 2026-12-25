@@ -19,6 +19,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import java.util.UUID
 import javax.inject.Inject
 
@@ -63,8 +66,11 @@ class DiagnosticsViewModel @Inject constructor(
     private val _events = Channel<DiagnosticsEvent>(Channel.BUFFERED)
     val events: Flow<DiagnosticsEvent> = _events.receiveAsFlow()
 
+    private var searchReqSeq: Long = 0L
     private var pendingReportIdempotencyKey: String? = null
     private var pendingReportFingerprint: String? = null
+    private var pendingReportOccurredAt: OffsetDateTime? = null
+    private var pendingReportBranchId: String? = null
 
     init {
         val isOwner = authRepo.sessionSnapshotWithGeneration().second?.isOwner == true
@@ -109,10 +115,11 @@ class DiagnosticsViewModel @Inject constructor(
             return
         }
         val filter = buildFilter(page) ?: return
+        val reqId = ++searchReqSeq
         _uiState.update { it.copy(isLoading = true, listError = null, page = page.coerceAtLeast(1)) }
         viewModelScope.launch {
             when (val res = diagnosticsRepo.searchLogs(filter, expectedGeneration = gen)) {
-                is AppResult.Success -> if (isCurrentSession(gen)) {
+                is AppResult.Success -> if (isCurrentSession(gen) && reqId == searchReqSeq) {
                     _uiState.update {
                         it.copy(
                             isLoading = false,
@@ -125,7 +132,7 @@ class DiagnosticsViewModel @Inject constructor(
                         )
                     }
                 }
-                is AppResult.Failure -> if (isCurrentSession(gen)) {
+                is AppResult.Failure -> if (isCurrentSession(gen) && reqId == searchReqSeq) {
                     _uiState.update { it.copy(isLoading = false, listError = res.error) }
                 }
             }
@@ -165,14 +172,21 @@ class DiagnosticsViewModel @Inject constructor(
         if (session?.isOwner != true || _uiState.value.isUploadingReport) return
         val fingerprint = listOf(severity, category, module, message, action, errorCode, correlationId, operationId)
             .joinToString("|") { it?.trim().orEmpty() }
-        val key = if (pendingReportFingerprint == fingerprint && pendingReportIdempotencyKey != null) {
+        val isRetryMatch = pendingReportFingerprint == fingerprint && pendingReportIdempotencyKey != null
+        val key = if (isRetryMatch) {
             pendingReportIdempotencyKey!!
         } else {
             UUID.randomUUID().toString().also {
                 pendingReportFingerprint = fingerprint
                 pendingReportIdempotencyKey = it
+                pendingReportOccurredAt = Instant.now().atOffset(ZoneOffset.UTC)
+                pendingReportBranchId = session.activeBranchId
             }
         }
+        val occurredAt = pendingReportOccurredAt ?: Instant.now().atOffset(ZoneOffset.UTC).also {
+            pendingReportOccurredAt = it
+        }
+        val capturedBranchId = pendingReportBranchId
         _uiState.update { it.copy(isUploadingReport = true, actionError = null) }
         viewModelScope.launch {
             when (
@@ -185,14 +199,15 @@ class DiagnosticsViewModel @Inject constructor(
                     errorCode = errorCode,
                     correlationId = correlationId,
                     operationId = operationId,
-                    branchId = session.activeBranchId,
+                    branchId = capturedBranchId,
+                    pinBranchHeader = true,
+                    occurredAt = occurredAt,
                     idempotencyKey = key,
                     expectedGeneration = gen,
                 )
             ) {
                 is AppResult.Success -> if (isCurrentSession(gen)) {
-                    pendingReportIdempotencyKey = null
-                    pendingReportFingerprint = null
+                    clearPendingReport()
                     _uiState.update { it.copy(isUploadingReport = false, actionError = null) }
                     _events.trySend(
                         DiagnosticsEvent.ReportUploaded(
@@ -205,8 +220,7 @@ class DiagnosticsViewModel @Inject constructor(
                 }
                 is AppResult.Failure -> if (isCurrentSession(gen)) {
                     if (res.error.isDefinitivePreCommitRejection()) {
-                        pendingReportIdempotencyKey = null
-                        pendingReportFingerprint = null
+                        clearPendingReport()
                     }
                     _uiState.update { it.copy(isUploadingReport = false, actionError = res.error) }
                 }
@@ -214,8 +228,16 @@ class DiagnosticsViewModel @Inject constructor(
         }
     }
 
+    fun reportActionError(error: ApiError) = _uiState.update { it.copy(actionError = error) }
     fun dismissListError() = _uiState.update { it.copy(listError = null) }
     fun dismissActionError() = _uiState.update { it.copy(actionError = null) }
+
+    private fun clearPendingReport() {
+        pendingReportIdempotencyKey = null
+        pendingReportFingerprint = null
+        pendingReportOccurredAt = null
+        pendingReportBranchId = null
+    }
 
     private fun buildFilter(page: Int): DiagnosticSearchFilter? {
         val state = _uiState.value

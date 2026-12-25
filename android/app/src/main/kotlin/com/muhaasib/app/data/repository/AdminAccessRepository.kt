@@ -163,6 +163,13 @@ class AdminAccessRepository @Inject constructor(
         if (password.length < 8) {
             return@withContext AppResult.Failure(ApiError("invalid_password", "Password must be at least 8 characters."))
         }
+        val cleanRoleId = initialRoleId?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanBranchId = initialBranchId?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanBranchId != null && cleanRoleId == null) {
+            return@withContext AppResult.Failure(
+                ApiError("initial_role_required", "Select an initial role when assigning an initial branch."),
+            )
+        }
         safeJsonResponseCall(
             call = {
                 apiProvider.usersApi(expectedGeneration = expectedGeneration).usersCreate(
@@ -170,8 +177,8 @@ class AdminAccessRepository @Inject constructor(
                         email = cleanEmail,
                         displayName = cleanName,
                         password = password,
-                        initialRoleId = initialRoleId?.trim()?.takeIf { it.isNotEmpty() },
-                        initialBranchId = initialBranchId?.trim()?.takeIf { it.isNotEmpty() },
+                        initialRoleId = cleanRoleId,
+                        initialBranchId = cleanBranchId,
                     ),
                 )
             },

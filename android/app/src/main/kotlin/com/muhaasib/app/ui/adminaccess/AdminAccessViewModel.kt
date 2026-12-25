@@ -71,6 +71,10 @@ class AdminAccessViewModel @Inject constructor(
     private val _events = Channel<AdminAccessEvent>(Channel.BUFFERED)
     val events: Flow<AdminAccessEvent> = _events.receiveAsFlow()
 
+    private var usersReqSeq: Long = 0L
+    private var rolesReqSeq: Long = 0L
+    private var locationTypesReqSeq: Long = 0L
+
     init {
         val session = authRepo.sessionSnapshotWithGeneration().second
         val isOwner = session?.isOwner == true
@@ -121,13 +125,14 @@ class AdminAccessViewModel @Inject constructor(
     }
 
     private fun loadUsers(expectedGen: Long) {
+        val reqId = ++usersReqSeq
         _uiState.update { it.copy(isLoadingUsers = true, usersError = null) }
         viewModelScope.launch {
             when (val res = adminRepo.listUsers(expectedGeneration = expectedGen)) {
-                is AppResult.Success -> if (isCurrentSession(expectedGen)) {
+                is AppResult.Success -> if (isCurrentSession(expectedGen) && reqId == usersReqSeq) {
                     _uiState.update { it.copy(isLoadingUsers = false, users = res.value, usersError = null) }
                 }
-                is AppResult.Failure -> if (isCurrentSession(expectedGen)) {
+                is AppResult.Failure -> if (isCurrentSession(expectedGen) && reqId == usersReqSeq) {
                     _uiState.update { it.copy(isLoadingUsers = false, usersError = res.error) }
                 }
             }
@@ -135,13 +140,14 @@ class AdminAccessViewModel @Inject constructor(
     }
 
     private fun loadRoles(expectedGen: Long) {
+        val reqId = ++rolesReqSeq
         _uiState.update { it.copy(isLoadingRoles = true, rolesError = null) }
         viewModelScope.launch {
             when (val res = adminRepo.listRoles(expectedGeneration = expectedGen)) {
-                is AppResult.Success -> if (isCurrentSession(expectedGen)) {
+                is AppResult.Success -> if (isCurrentSession(expectedGen) && reqId == rolesReqSeq) {
                     _uiState.update { it.copy(isLoadingRoles = false, roles = res.value, rolesError = null) }
                 }
-                is AppResult.Failure -> if (isCurrentSession(expectedGen)) {
+                is AppResult.Failure -> if (isCurrentSession(expectedGen) && reqId == rolesReqSeq) {
                     _uiState.update { it.copy(isLoadingRoles = false, rolesError = res.error) }
                 }
             }
@@ -152,6 +158,7 @@ class AdminAccessViewModel @Inject constructor(
         expectedGen: Long,
         includeInactive: Boolean = _uiState.value.includeInactiveLocationTypes,
     ) {
+        val reqId = ++locationTypesReqSeq
         _uiState.update { it.copy(isLoadingLocationTypes = true, locationTypesError = null) }
         viewModelScope.launch {
             when (
@@ -160,12 +167,12 @@ class AdminAccessViewModel @Inject constructor(
                     expectedGeneration = expectedGen,
                 )
             ) {
-                is AppResult.Success -> if (isCurrentSession(expectedGen)) {
+                is AppResult.Success -> if (isCurrentSession(expectedGen) && reqId == locationTypesReqSeq) {
                     _uiState.update {
                         it.copy(isLoadingLocationTypes = false, locationTypes = res.value, locationTypesError = null)
                     }
                 }
-                is AppResult.Failure -> if (isCurrentSession(expectedGen)) {
+                is AppResult.Failure -> if (isCurrentSession(expectedGen) && reqId == locationTypesReqSeq) {
                     _uiState.update { it.copy(isLoadingLocationTypes = false, locationTypesError = res.error) }
                 }
             }

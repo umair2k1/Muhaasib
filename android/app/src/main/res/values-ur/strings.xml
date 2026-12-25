@@ -1707,4 +1707,17 @@
     <string name="liab_toast_created">واجب شامل ہو گیا۔</string>
     <string name="liab_toast_updated">واجب اپڈیٹ ہو گیا۔</string>
     <string name="liab_toast_repayment_recorded">ادائیگی درج ہو گئی۔</string>
+    <string name="admin_initial_role_required_for_branch">ڈیفالٹ شاخ دینے کے لیے پہلے ابتدائی کردار منتخب کریں۔</string>
+    <string name="docs_integrity_scope_active">صرف فعال</string>
+    <string name="docs_integrity_scope_all">فعال + ہٹائے گئے</string>
+    <string name="docs_integrity_verified_at_format">دائرہ: %1$s • تصدیق کا وقت: %2$s</string>
+    <string name="docs_integrity_stale_warning">دائرہ تبدیل ہوا یا جانچ ناکام ہوئی — تازہ نتیجے کے لیے دوبارہ آرکائیو چیک کریں۔</string>
+    <string name="docs_remove_target_format">ہدف: %1$s (%2$s…)</string>
+    <string name="docs_replace_target_format">تبدیلی: %1$s (%2$s…)</string>
+    <string name="keys_retry_passphrase_warning">پچھلی کوشش میں بحالی پاس فریز شامل تھا جو حفاظت کے لیے صاف کر دیا گیا۔ دوبارہ درج کریں یا بغیر پاس فریز کے دوبارہ کوشش کی تصدیق کریں۔</string>
+    <string name="keys_retry_without_passphrase_confirm">بغیر بحالی پاس فریز کے دوبارہ کوشش کریں</string>
+    <string name="liab_pending_repayment_banner">غیر مصدقہ ادائیگی: %2$s کے لیے %1$s (%3$s)۔ اصل آئی ڈی سے محفوظ دوبارہ کوشش کریں یا بیلنس چیک کر کے ختم کریں۔</string>
+    <string name="liab_retry_pending">محفوظ دوبارہ کوشش</string>
+    <string name="liab_dismiss_pending">ختم کریں</string>
+    <string name="liab_account_stale_warning">منتخب ادائیگی اکاؤنٹ اب فعال دکان کے لیے درست نہیں ہے۔</string>
 </resources>

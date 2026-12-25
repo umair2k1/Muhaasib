@@ -1707,4 +1707,17 @@
     <string name="liab_toast_created">Liability add ho gayi.</string>
     <string name="liab_toast_updated">Liability update ho gayi.</string>
     <string name="liab_toast_repayment_recorded">Repayment record ho gaya.</string>
+    <string name="admin_initial_role_required_for_branch">Default branch dene ke liye pehle initial role chunein.</string>
+    <string name="docs_integrity_scope_active">Sirf active</string>
+    <string name="docs_integrity_scope_all">Active + Removed</string>
+    <string name="docs_integrity_verified_at_format">Scope: %1$s • Check time: %2$s</string>
+    <string name="docs_integrity_stale_warning">Scope badal gaya ya rerun fail hua — fresh result ke liye dobara Verify Archive chalayein.</string>
+    <string name="docs_remove_target_format">Target: %1$s (%2$s…)</string>
+    <string name="docs_replace_target_format">Replacing: %1$s (%2$s…)</string>
+    <string name="keys_retry_passphrase_warning">Pichhli koshish mein recovery passphrase diya gaya tha jo safety ke liye clear ho gaya. Dobara dalein ya bina passphrase ke retry confirm karein.</string>
+    <string name="keys_retry_without_passphrase_confirm">Bina recovery passphrase retry karein</string>
+    <string name="liab_pending_repayment_banner">Unconfirmed repayment: %2$s ke liye %1$s (%3$s). Original ID se safely retry karein ya balance check karke dismiss karein.</string>
+    <string name="liab_retry_pending">Safely Retry</string>
+    <string name="liab_dismiss_pending">Dismiss</string>
+    <string name="liab_account_stale_warning">Selected payment account active shop ke liye ab valid nahi hai.</string>
 </resources>

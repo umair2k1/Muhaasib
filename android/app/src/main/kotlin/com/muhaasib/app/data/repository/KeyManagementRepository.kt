@@ -39,6 +39,15 @@ object KeyManagementLimits {
         }
         return null
     }
+
+    /** Matches backend `VerifyRecoveryPassphraseValidator` (non-empty, max 256; no 12-char min). */
+    fun validateVerifyPassphrase(passphrase: String): String? {
+        if (passphrase.isBlank()) return "Recovery passphrase is required."
+        if (passphrase.length > MAX_RECOVERY_PASSPHRASE_LENGTH) {
+            return "Recovery passphrase cannot exceed $MAX_RECOVERY_PASSPHRASE_LENGTH characters."
+        }
+        return null
+    }
 }
 
 data class RevokeKeyOutcome(
@@ -62,6 +71,8 @@ class KeyManagementRepository @Inject constructor(
         recoveryPassphrase: String? = null,
         reason: String? = null,
         idempotencyKey: String = UUID.randomUUID().toString(),
+        branchId: String? = null,
+        pinBranchHeader: Boolean = false,
         expectedGeneration: Long? = null,
     ): AppResult<TenantEncryptionKeyDto> = withContext(ioDispatcher) {
         val cleanPass = recoveryPassphrase?.takeIf { it.isNotBlank() }
@@ -70,7 +81,11 @@ class KeyManagementRepository @Inject constructor(
         }
         val cleanReason = reason?.trim()?.takeIf { it.isNotEmpty() }?.take(KeyManagementLimits.MAX_REASON_LENGTH)
         safeApiCall {
-            apiProvider.keyManagementApi(expectedGeneration = expectedGeneration).keyManagementRotate(
+            apiProvider.keyManagementApi(
+                expectedGeneration = expectedGeneration,
+                branchId = branchId,
+                pinBranchHeader = pinBranchHeader,
+            ).keyManagementRotate(
                 idempotencyKey = idempotencyKey,
                 rotateTenantKeyBody = RotateTenantKeyBody(
                     recoveryPassphrase = cleanPass,
@@ -83,13 +98,19 @@ class KeyManagementRepository @Inject constructor(
     suspend fun configureRecoveryKey(
         recoveryPassphrase: String,
         idempotencyKey: String = UUID.randomUUID().toString(),
+        branchId: String? = null,
+        pinBranchHeader: Boolean = false,
         expectedGeneration: Long? = null,
     ): AppResult<TenantEncryptionKeyDto> = withContext(ioDispatcher) {
         KeyManagementLimits.validateRequiredPassphrase(recoveryPassphrase)?.let { msg ->
             return@withContext AppResult.Failure(ApiError("invalid_recovery_passphrase", msg))
         }
         safeApiCall {
-            apiProvider.keyManagementApi(expectedGeneration = expectedGeneration).keyManagementConfigureRecovery(
+            apiProvider.keyManagementApi(
+                expectedGeneration = expectedGeneration,
+                branchId = branchId,
+                pinBranchHeader = pinBranchHeader,
+            ).keyManagementConfigureRecovery(
                 idempotencyKey = idempotencyKey,
                 configureRecoveryKeyBody = ConfigureRecoveryKeyBody(recoveryPassphrase = recoveryPassphrase),
             )
@@ -101,7 +122,7 @@ class KeyManagementRepository @Inject constructor(
         keyVersion: Int? = null,
         expectedGeneration: Long? = null,
     ): AppResult<RecoveryVerificationResult> = withContext(ioDispatcher) {
-        KeyManagementLimits.validateRequiredPassphrase(recoveryPassphrase)?.let { msg ->
+        KeyManagementLimits.validateVerifyPassphrase(recoveryPassphrase)?.let { msg ->
             return@withContext AppResult.Failure(ApiError("invalid_recovery_passphrase", msg))
         }
         safeApiCall {
@@ -119,6 +140,8 @@ class KeyManagementRepository @Inject constructor(
         reason: String? = null,
         replacementRecoveryPassphrase: String? = null,
         idempotencyKey: String = UUID.randomUUID().toString(),
+        branchId: String? = null,
+        pinBranchHeader: Boolean = false,
         expectedGeneration: Long? = null,
     ): AppResult<RevokeKeyOutcome> = withContext(ioDispatcher) {
         if (version < 1) {
@@ -131,7 +154,11 @@ class KeyManagementRepository @Inject constructor(
         val cleanReason = reason?.trim()?.takeIf { it.isNotEmpty() }?.take(KeyManagementLimits.MAX_REASON_LENGTH)
         when (
             val res = safeApiCall {
-                apiProvider.keyManagementApi(expectedGeneration = expectedGeneration).keyManagementRevoke(
+                apiProvider.keyManagementApi(
+                    expectedGeneration = expectedGeneration,
+                    branchId = branchId,
+                    pinBranchHeader = pinBranchHeader,
+                ).keyManagementRevoke(
                     version = version,
                     idempotencyKey = idempotencyKey,
                     revokeTenantKeyBody = RevokeTenantKeyBody(

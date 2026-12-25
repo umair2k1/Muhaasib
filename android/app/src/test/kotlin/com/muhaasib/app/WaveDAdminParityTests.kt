@@ -575,4 +575,144 @@ class WaveDAdminParityTests {
         }
         composeRule.onNodeWithText("Copy details").assertIsDisplayed()
     }
+
+    @Test
+    fun codeRabbitRound1Regressions_areCovered() = runTest(testDispatcher) {
+        sessionVault.saveNewSession(session(isOwner = true))
+
+        // 1. Diagnostics end-of-day bound includes PostgreSQL microsecond precision (.999999)
+        val upper = DiagnosticsRepository.parseIsoDateBound("2026-12-25", endOfDay = true)
+        assertEquals("2026-12-25T18:29:59.999999Z", upper?.toString())
+
+        // 2. Admin create user rejects initialBranchId without initialRoleId
+        val adminRepo = AdminAccessRepository(apiProvider, ioDispatcher = testDispatcher)
+        val missingRoleRes = adminRepo.createUser("x@shop.in", "X", "StrongPass1!", initialRoleId = null, initialBranchId = "branch-1")
+        assertEquals("initial_role_required", (missingRoleRes as AppResult.Failure).error.code)
+
+        // 3. KeyManagement verifyRecovery accepts short non-empty passphrases while configure keeps >= 12
+        val keyRepo = KeyManagementRepository(apiProvider, ioDispatcher = testDispatcher)
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"verified":true,"keyVersion":1,"keyFingerprint":"aa"}"""))
+        assertTrue(keyRepo.verifyRecoveryPassphrase("short-pw") is AppResult.Success)
+        assertEquals("/api/security/keys/recovery/verify", server.takeRequest(5, TimeUnit.SECONDS)!!.path)
+        assertEquals("invalid_recovery_passphrase", (keyRepo.configureRecoveryKey("short-pw") as AppResult.Failure).error.code)
+
+        // 4. Diagnostics upload retains identical occurredAt + branchId + Idempotency-Key across retry after branch switch
+        val diagRepo = DiagnosticsRepository(apiProvider, clock, ioDispatcher = testDispatcher)
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":50,"hasMore":false}"""))
+        val diagVm = DiagnosticsViewModel(diagRepo, authRepo)
+        withContext(Dispatchers.Default.limitedParallelism(1)) {
+            withTimeout(5_000) { diagVm.uiState.first { !it.isLoading } }
+        }
+        assertEquals("/api/diagnostics/logs?source=all&page=1&pageSize=50", server.takeRequest(5, TimeUnit.SECONDS)!!.path)
+
+        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"code":"server_error","title":"Temp"}"""))
+        diagVm.uploadClientErrorReport("Error", "cat", "mod", "msg", null, null, null, null)
+        withContext(Dispatchers.Default.limitedParallelism(1)) {
+            withTimeout(5_000) { diagVm.uiState.first { !it.isUploadingReport && it.actionError != null } }
+        }
+        val firstDiagReq = server.takeRequest(5, TimeUnit.SECONDS)!!
+        val firstDiagBody = firstDiagReq.body.readUtf8()
+        val firstDiagKey = firstDiagReq.getHeader("Idempotency-Key")
+        val firstDiagBranch = firstDiagReq.getHeader("X-Branch-Id")
+
+        sessionVault.updateActiveBranch("branch-2")
+        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"code":"server_error","title":"Temp"}"""))
+        diagVm.uploadClientErrorReport("Error", "cat", "mod", "msg", null, null, null, null)
+        withContext(Dispatchers.Default.limitedParallelism(1)) {
+            withTimeout(5_000) { diagVm.uiState.first { !it.isUploadingReport && it.actionError != null } }
+        }
+        val retryDiagReq = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals(firstDiagKey, retryDiagReq.getHeader("Idempotency-Key"))
+        assertEquals(firstDiagBranch, retryDiagReq.getHeader("X-Branch-Id"))
+        assertEquals(firstDiagBody, retryDiagReq.body.readUtf8())
+
+        // 5. Documents removeDocument targets explicit ID even if activeDocument changes & verify marks stale on toggle
+        val docA = "11111111-1111-1111-1111-111111111111"
+        val docB = "22222222-2222-2222-2222-222222222222"
+        val docsRepo = DocumentsRepository(apiProvider, ioDispatcher = testDispatcher)
+        val docsVm = DocumentsViewModel(docsRepo, authRepo)
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"id":"$docB","status":"Active"}"""))
+        docsVm.lookupDocument(docB)
+        withContext(Dispatchers.Default.limitedParallelism(1)) {
+            withTimeout(5_000) { docsVm.uiState.first { !it.isLoadingDocument && it.activeDocument?.id == docB } }
+        }
+        server.takeRequest(5, TimeUnit.SECONDS)
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"id":"$docA","status":"Removed"}"""))
+        docsVm.removeDocument(docA, "Remove A")
+        withContext(Dispatchers.Default.limitedParallelism(1)) {
+            withTimeout(5_000) { docsVm.uiState.first { !it.isMutating && it.recentLookups.any { d -> d.id == docA } } }
+        }
+        assertEquals("/api/documents/$docA/remove", server.takeRequest(5, TimeUnit.SECONDS)!!.path)
+        assertEquals(docB, docsVm.uiState.value.activeDocument?.id)
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"totalChecked":2,"validCount":2,"issueCount":0,"issues":[]}"""))
+        docsVm.verifyArchiveIntegrity()
+        withContext(Dispatchers.Default.limitedParallelism(1)) {
+            withTimeout(5_000) { docsVm.uiState.first { !it.isVerifying && it.verificationResult != null } }
+        }
+        server.takeRequest(5, TimeUnit.SECONDS)
+        assertEquals(false, docsVm.uiState.value.verificationScopeIncludeRemoved)
+        assertFalse(docsVm.uiState.value.verificationStale)
+        docsVm.setIncludeRemovedInVerification(true)
+        assertTrue(docsVm.uiState.value.verificationStale)
+
+        // 6. Liabilities persists pending repayment across VM recreation & replays original branch + Idempotency-Key
+        sessionVault.updateActiveBranch("branch-1")
+        val sharedVault = InMemoryKeyValueVault()
+        val liabRepo = LiabilitiesRepository(apiProvider, ioDispatcher = testDispatcher, keyValueVault = sharedVault)
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":50}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""[]"""))
+        val liabVm1 = LiabilitiesViewModel(liabRepo, authRepo)
+        withContext(Dispatchers.Default.limitedParallelism(1)) {
+            withTimeout(5_000) { liabVm1.uiState.first { !it.isLoadingList } }
+        }
+        server.takeRequest(5, TimeUnit.SECONDS)
+        server.takeRequest(5, TimeUnit.SECONDS)
+
+        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"code":"server_error","title":"Lost ack"}"""))
+        liabVm1.recordRepayment(
+            liabilityId = "l-9",
+            liabilityTitle = "Shop Loan",
+            amount = BigDecimal("100.00"),
+            paymentMode = "Cash",
+            paymentDate = "2026-12-25",
+            notes = null,
+            paymentAccountId = "acct-1",
+            expectedBranchId = "branch-1",
+        )
+        withContext(Dispatchers.Default.limitedParallelism(1)) {
+            withTimeout(5_000) { liabVm1.uiState.first { !it.isSubmitting && it.actionError != null } }
+        }
+        val origRepayReq = server.takeRequest(5, TimeUnit.SECONDS)!!
+        val origRepayKey = origRepayReq.getHeader("Idempotency-Key")
+        assertEquals("branch-1", origRepayReq.getHeader("X-Branch-Id"))
+
+        // Switch branch and recreate ViewModel (simulating restart after lost ack)
+        sessionVault.updateActiveBranch("branch-2")
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":50}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""[]"""))
+        val liabVm2 = LiabilitiesViewModel(liabRepo, authRepo)
+        withContext(Dispatchers.Default.limitedParallelism(1)) {
+            withTimeout(5_000) { liabVm2.uiState.first { !it.isLoadingList && it.pendingRepayment != null } }
+        }
+        server.takeRequest(5, TimeUnit.SECONDS)
+        server.takeRequest(5, TimeUnit.SECONDS)
+
+        // Fresh submission with stale branchId is rejected cleanly
+        liabVm2.recordRepayment("l-9", "Shop Loan", BigDecimal("50.00"), "Cash", "2026-12-25", null, "acct-1", expectedBranchId = "branch-1")
+        assertEquals("branch_changed", liabVm2.uiState.value.actionError?.code)
+
+        // Explicit retry of pending repayment replays original key and original branch-1
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"id":"pay-9"}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":50}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"id":"l-9","title":"Shop Loan","type":"Loan","totalPrincipal":500.00,"currentBalance":400.00}"""))
+        liabVm2.retryPendingRepayment()
+        withContext(Dispatchers.Default.limitedParallelism(1)) {
+            withTimeout(5_000) { liabVm2.uiState.first { !it.isSubmitting && it.pendingRepayment == null } }
+        }
+        val replayReq = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals(origRepayKey, replayReq.getHeader("Idempotency-Key"))
+        assertEquals("branch-1", replayReq.getHeader("X-Branch-Id"))
+    }
 }

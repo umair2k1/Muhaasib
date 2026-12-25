@@ -24,6 +24,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -68,7 +69,9 @@ fun LiabilitiesScreen(
     onCloseDetail: () -> Unit,
     onCreateLiability: (String, String, String?, BigDecimal, String?, String?, () -> Unit) -> Unit,
     onUpdateLiability: (String, String, String?, String?, String?, String?, () -> Unit) -> Unit,
-    onRecordRepayment: (String, BigDecimal, String, String, String?, String?, () -> Unit) -> Unit,
+    onRecordRepayment: (String, String, BigDecimal, String, String, String?, String?, String?, () -> Unit) -> Unit,
+    onRetryPendingRepayment: () -> Unit = {},
+    onDismissPendingRepayment: () -> Unit = {},
     onDismissListError: () -> Unit,
     onDismissActionError: () -> Unit,
     modifier: Modifier = Modifier,
@@ -104,6 +107,38 @@ fun LiabilitiesScreen(
                         onDismiss = onDismissActionError,
                         screenContext = "Liabilities",
                     )
+                }
+            }
+            state.pendingRepayment?.let { pending ->
+                item(key = "liab-pending-repayment") {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.liab_pending_repayment_banner,
+                                    Formatters.currency(pending.amount),
+                                    pending.liabilityTitle,
+                                    pending.paymentDate,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(enabled = !state.isSubmitting, onClick = onRetryPendingRepayment) {
+                                    Text(stringResource(R.string.liab_retry_pending))
+                                }
+                                TextButton(enabled = !state.isSubmitting, onClick = onDismissPendingRepayment) {
+                                    Text(stringResource(R.string.liab_dismiss_pending))
+                                }
+                            }
+                        }
+                    }
                 }
             }
             if (state.listError != null) {
@@ -265,6 +300,8 @@ fun LiabilitiesScreen(
         LiabilityEditorDialog(
             existing = null,
             isSubmitting = state.isSubmitting,
+            error = state.actionError,
+            onDismissError = onDismissActionError,
             onDismiss = { showCreateDialog = false },
             onCreate = { title, type, lender, principal, dueDate, notes ->
                 onCreateLiability(title, type, lender, principal, dueDate, notes) { showCreateDialog = false }
@@ -276,6 +313,8 @@ fun LiabilitiesScreen(
         LiabilityEditorDialog(
             existing = target,
             isSubmitting = state.isSubmitting,
+            error = state.actionError,
+            onDismissError = onDismissActionError,
             onDismiss = { editTarget = null },
             onCreate = { _, _, _, _, _, _ -> },
             onUpdate = { title, lender, dueDate, status, notes ->
@@ -289,9 +328,13 @@ fun LiabilitiesScreen(
             accounts = state.paymentAccounts,
             branchId = state.activeBranchId,
             isSubmitting = state.isSubmitting,
+            error = state.actionError,
+            onDismissError = onDismissActionError,
             onDismiss = { repayTarget = null },
-            onSubmit = { amount, mode, date, notes, accountId ->
-                onRecordRepayment(target.id, amount, mode, date, notes, accountId) { repayTarget = null }
+            onSubmit = { amount, mode, date, notes, accountId, confirmedBranchId ->
+                onRecordRepayment(target.id, target.title, amount, mode, date, notes, accountId, confirmedBranchId) {
+                    repayTarget = null
+                }
             },
         )
     }
@@ -302,6 +345,8 @@ fun LiabilitiesScreen(
 private fun LiabilityEditorDialog(
     existing: LiabilityAdminDto?,
     isSubmitting: Boolean,
+    error: com.muhaasib.app.core.network.ApiError?,
+    onDismissError: () -> Unit,
     onDismiss: () -> Unit,
     onCreate: (String, String, String?, BigDecimal, String?, String?) -> Unit,
     onUpdate: (String, String?, String?, String?, String?) -> Unit,
@@ -324,6 +369,9 @@ private fun LiabilityEditorDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (error != null) {
+                    ApiErrorBanner(error = error, onDismiss = onDismissError, screenContext = "Liabilities / Editor")
+                }
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -401,19 +449,24 @@ private fun RecordRepaymentDialog(
     accounts: List<FinancialAccountDto>,
     branchId: String?,
     isSubmitting: Boolean,
+    error: com.muhaasib.app.core.network.ApiError?,
+    onDismissError: () -> Unit,
     onDismiss: () -> Unit,
-    onSubmit: (BigDecimal, String, String, String?, String?) -> Unit,
+    onSubmit: (BigDecimal, String, String, String?, String?, String?) -> Unit,
 ) {
     val defaultDate = remember { LocalDate.now(ZoneId.of("Asia/Kolkata")).toString() }
-    var amountText by remember(liability) { mutableStateOf("") }
-    var paymentMode by remember { mutableStateOf(ExpensePaymentModes.CASH) }
-    var paymentDate by remember { mutableStateOf(defaultDate) }
-    var selectedAccountId by remember { mutableStateOf<String?>(null) }
-    var notes by remember { mutableStateOf("") }
+    var amountText by remember(liability.id) { mutableStateOf("") }
+    var paymentMode by remember(liability.id) { mutableStateOf(ExpensePaymentModes.CASH) }
+    var paymentDate by remember(liability.id) { mutableStateOf(defaultDate) }
+    var selectedAccountId by remember(liability.id, branchId, paymentMode) { mutableStateOf<String?>(null) }
+    var notes by remember(liability.id) { mutableStateOf("") }
 
     val compatibleAccounts = remember(accounts, paymentMode, branchId) {
         accounts.filter { ExpensePaymentModes.isAccountCompatible(it, paymentMode, branchId) }
     }
+    val selectedAccountStillValid = selectedAccountId == null ||
+        compatibleAccounts.any { it.id == selectedAccountId }
+    val effectiveAccountId = selectedAccountId?.takeIf { selectedAccountStillValid }
     val parsedAmount = parsePositivePaymentAmount(amountText)
 
     AlertDialog(
@@ -424,6 +477,16 @@ private fun RecordRepaymentDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (error != null) {
+                    ApiErrorBanner(error = error, onDismiss = onDismissError, screenContext = "Liabilities / Repayment")
+                }
+                if (!selectedAccountStillValid) {
+                    Text(
+                        text = stringResource(R.string.liab_account_stale_warning),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 Text(
                     text = stringResource(R.string.liab_remaining_format, Formatters.currency(liability.currentBalance)),
                     style = MaterialTheme.typography.bodySmall,
@@ -485,10 +548,14 @@ private fun RecordRepaymentDialog(
         },
         confirmButton = {
             Button(
-                enabled = !isSubmitting && parsedAmount != null && parsedAmount <= liability.currentBalance && paymentDate.isNotBlank(),
+                enabled = !isSubmitting &&
+                    parsedAmount != null &&
+                    parsedAmount <= liability.currentBalance &&
+                    paymentDate.isNotBlank() &&
+                    selectedAccountStillValid,
                 onClick = {
                     val amt = parsedAmount ?: return@Button
-                    onSubmit(amt, paymentMode, paymentDate, notes.trim().takeIf { it.isNotEmpty() }, selectedAccountId)
+                    onSubmit(amt, paymentMode, paymentDate, notes.trim().takeIf { it.isNotEmpty() }, effectiveAccountId, branchId)
                 },
             ) { Text(stringResource(R.string.action_confirm)) }
         },

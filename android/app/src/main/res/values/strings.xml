@@ -1707,4 +1707,17 @@
     <string name="liab_toast_created">Liability added.</string>
     <string name="liab_toast_updated">Liability updated.</string>
     <string name="liab_toast_repayment_recorded">Repayment recorded.</string>
+    <string name="admin_initial_role_required_for_branch">Select an initial role to assign a default branch.</string>
+    <string name="docs_integrity_scope_active">Active only</string>
+    <string name="docs_integrity_scope_all">Active + Removed</string>
+    <string name="docs_integrity_verified_at_format">Scope: %1$s • Verified at: %2$s</string>
+    <string name="docs_integrity_stale_warning">Scope changed or rerun failed — run Verify Archive again for current results.</string>
+    <string name="docs_remove_target_format">Target: %1$s (%2$s…)</string>
+    <string name="docs_replace_target_format">Replacing: %1$s (%2$s…)</string>
+    <string name="keys_retry_passphrase_warning">Previous attempt included a recovery passphrase that was cleared for security. Re-enter it to retry identically, or confirm omitting it.</string>
+    <string name="keys_retry_without_passphrase_confirm">Retry without recovery passphrase</string>
+    <string name="liab_pending_repayment_banner">Unconfirmed repayment: %1$s for %2$s (%3$s). Retry safely using the original ID or dismiss after verifying the balance.</string>
+    <string name="liab_retry_pending">Retry Safely</string>
+    <string name="liab_dismiss_pending">Dismiss</string>
+    <string name="liab_account_stale_warning">Selected payment account is no longer valid for the active shop.</string>
 </resources>

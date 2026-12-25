@@ -54,12 +54,16 @@ class KeyManagementViewModel @Inject constructor(
     private val _events = Channel<KeyManagementEvent>(Channel.BUFFERED)
     val events: Flow<KeyManagementEvent> = _events.receiveAsFlow()
 
+    private var keysReqSeq: Long = 0L
     private var pendingRotateKey: String? = null
     private var pendingRotateDigest: String? = null
+    private var pendingRotateBranchId: String? = null
     private var pendingConfigureKey: String? = null
     private var pendingConfigureDigest: String? = null
+    private var pendingConfigureBranchId: String? = null
     private var pendingRevokeKey: String? = null
     private var pendingRevokeDigest: String? = null
+    private var pendingRevokeBranchId: String? = null
 
     init {
         val isOwner = authRepo.sessionSnapshotWithGeneration().second?.isOwner == true
@@ -75,13 +79,14 @@ class KeyManagementViewModel @Inject constructor(
             _uiState.update { it.copy(isOwner = false) }
             return
         }
+        val reqId = ++keysReqSeq
         _uiState.update { it.copy(isLoading = true, listError = null) }
         viewModelScope.launch {
             when (val res = keyRepo.listKeys(expectedGeneration = gen)) {
-                is AppResult.Success -> if (isCurrentSession(gen)) {
+                is AppResult.Success -> if (isCurrentSession(gen) && reqId == keysReqSeq) {
                     _uiState.update { it.copy(isLoading = false, keys = res.value, listError = null) }
                 }
-                is AppResult.Failure -> if (isCurrentSession(gen)) {
+                is AppResult.Failure -> if (isCurrentSession(gen) && reqId == keysReqSeq) {
                     _uiState.update { it.copy(isLoading = false, listError = res.error) }
                 }
             }
@@ -98,8 +103,10 @@ class KeyManagementViewModel @Inject constructor(
             UUID.randomUUID().toString().also {
                 pendingRotateDigest = digest
                 pendingRotateKey = it
+                pendingRotateBranchId = session.activeBranchId
             }
         }
+        val pinnedBranch = pendingRotateBranchId
         _uiState.update { it.copy(isSubmitting = true, actionError = null) }
         viewModelScope.launch {
             when (
@@ -107,12 +114,15 @@ class KeyManagementViewModel @Inject constructor(
                     recoveryPassphrase = recoveryPassphrase,
                     reason = reason,
                     idempotencyKey = key,
+                    branchId = pinnedBranch,
+                    pinBranchHeader = true,
                     expectedGeneration = gen,
                 )
             ) {
                 is AppResult.Success -> if (isCurrentSession(gen)) {
                     pendingRotateKey = null
                     pendingRotateDigest = null
+                    pendingRotateBranchId = null
                     _uiState.update { it.copy(isSubmitting = false, actionError = null, lastVerification = null) }
                     _events.trySend(KeyManagementEvent.KeyRotated(res.value.keyVersion ?: 0))
                     onSuccess()
@@ -122,6 +132,7 @@ class KeyManagementViewModel @Inject constructor(
                     if (res.error.isDefinitivePreCommitRejection()) {
                         pendingRotateKey = null
                         pendingRotateDigest = null
+                        pendingRotateBranchId = null
                     }
                     _uiState.update { it.copy(isSubmitting = false, actionError = res.error) }
                 }
@@ -139,20 +150,25 @@ class KeyManagementViewModel @Inject constructor(
             UUID.randomUUID().toString().also {
                 pendingConfigureDigest = digest
                 pendingConfigureKey = it
+                pendingConfigureBranchId = session.activeBranchId
             }
         }
+        val pinnedBranch = pendingConfigureBranchId
         _uiState.update { it.copy(isSubmitting = true, actionError = null) }
         viewModelScope.launch {
             when (
                 val res = keyRepo.configureRecoveryKey(
                     recoveryPassphrase = recoveryPassphrase,
                     idempotencyKey = key,
+                    branchId = pinnedBranch,
+                    pinBranchHeader = true,
                     expectedGeneration = gen,
                 )
             ) {
                 is AppResult.Success -> if (isCurrentSession(gen)) {
                     pendingConfigureKey = null
                     pendingConfigureDigest = null
+                    pendingConfigureBranchId = null
                     _uiState.update { it.copy(isSubmitting = false, actionError = null, lastVerification = null) }
                     _events.trySend(KeyManagementEvent.RecoveryConfigured(res.value.keyVersion ?: 0))
                     onSuccess()
@@ -162,6 +178,7 @@ class KeyManagementViewModel @Inject constructor(
                     if (res.error.isDefinitivePreCommitRejection()) {
                         pendingConfigureKey = null
                         pendingConfigureDigest = null
+                        pendingConfigureBranchId = null
                     }
                     _uiState.update { it.copy(isSubmitting = false, actionError = res.error) }
                 }
@@ -209,8 +226,10 @@ class KeyManagementViewModel @Inject constructor(
             UUID.randomUUID().toString().also {
                 pendingRevokeDigest = digest
                 pendingRevokeKey = it
+                pendingRevokeBranchId = session.activeBranchId
             }
         }
+        val pinnedBranch = pendingRevokeBranchId
         _uiState.update { it.copy(isSubmitting = true, actionError = null) }
         viewModelScope.launch {
             when (
@@ -219,12 +238,15 @@ class KeyManagementViewModel @Inject constructor(
                     reason = reason,
                     replacementRecoveryPassphrase = replacementRecoveryPassphrase,
                     idempotencyKey = key,
+                    branchId = pinnedBranch,
+                    pinBranchHeader = true,
                     expectedGeneration = gen,
                 )
             ) {
                 is AppResult.Success -> if (isCurrentSession(gen)) {
                     pendingRevokeKey = null
                     pendingRevokeDigest = null
+                    pendingRevokeBranchId = null
                     _uiState.update { it.copy(isSubmitting = false, actionError = null, lastVerification = null) }
                     _events.trySend(
                         KeyManagementEvent.KeyRevoked(
@@ -239,6 +261,7 @@ class KeyManagementViewModel @Inject constructor(
                     if (res.error.isDefinitivePreCommitRejection()) {
                         pendingRevokeKey = null
                         pendingRevokeDigest = null
+                        pendingRevokeBranchId = null
                     }
                     _uiState.update { it.copy(isSubmitting = false, actionError = res.error) }
                 }

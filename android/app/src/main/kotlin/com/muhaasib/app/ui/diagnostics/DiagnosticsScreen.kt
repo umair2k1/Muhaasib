@@ -372,6 +372,8 @@ fun DiagnosticsScreen(
     if (showReportDialog) {
         SendClientReportDialog(
             isSubmitting = state.isUploadingReport,
+            error = state.actionError,
+            onDismissError = onDismissActionError,
             onDismiss = { showReportDialog = false },
             onSubmit = { severity, category, module, message, errorCode ->
                 onUploadClientReport(
@@ -405,6 +407,8 @@ private fun formatEntryCopy(entry: DiagnosticLogEntryDto): String = buildString 
 @Composable
 private fun SendClientReportDialog(
     isSubmitting: Boolean,
+    error: com.muhaasib.app.core.network.ApiError?,
+    onDismissError: () -> Unit,
     onDismiss: () -> Unit,
     onSubmit: (String, String, String, String, String?) -> Unit,
 ) {
@@ -422,6 +426,9 @@ private fun SendClientReportDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (error != null) {
+                    ApiErrorBanner(error = error, onDismiss = onDismissError, screenContext = "Diagnostics / Send Report")
+                }
                 Text(
                     text = stringResource(R.string.diag_report_privacy_note),
                     style = MaterialTheme.typography.bodySmall,

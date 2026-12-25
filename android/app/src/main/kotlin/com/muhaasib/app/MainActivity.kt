@@ -1854,7 +1854,7 @@ internal fun MuhaasibRoot(
                                     is DiagnosticsEvent.ShareBundle -> {
                                         val shareRes = ExportShareHelper.shareExport(latestContext, event.payload)
                                         if (shareRes is com.muhaasib.app.core.network.AppResult.Failure) {
-                                            snackbarHostState.showSnackbar(shareRes.error.message)
+                                            vm.reportActionError(shareRes.error)
                                         }
                                     }
                                     is DiagnosticsEvent.ReportUploaded -> {
@@ -1917,7 +1917,7 @@ internal fun MuhaasibRoot(
                                     is DocumentsEvent.ShareDocument -> {
                                         val shareRes = ExportShareHelper.shareExport(latestContext, event.payload)
                                         if (shareRes is com.muhaasib.app.core.network.AppResult.Failure) {
-                                            snackbarHostState.showSnackbar(shareRes.error.message)
+                                            vm.reportActionError(shareRes.error)
                                         }
                                     }
                                     DocumentsEvent.DocumentRemoved ->
@@ -1932,8 +1932,8 @@ internal fun MuhaasibRoot(
                             onLookupIdChange = vm::setLookupIdInput,
                             onLookup = vm::lookupDocument,
                             onDownload = vm::downloadActiveDocument,
-                            onRemove = vm::removeActiveDocument,
-                            onReplace = vm::replaceActiveDocument,
+                            onRemove = vm::removeDocument,
+                            onReplace = vm::replaceDocument,
                             onIncludeRemovedChange = vm::setIncludeRemovedInVerification,
                             onVerifyIntegrity = vm::verifyArchiveIntegrity,
                             onReportActionError = vm::reportActionError,
@@ -1947,8 +1947,8 @@ internal fun MuhaasibRoot(
                             onLookupIdChange = {},
                             onLookup = {},
                             onDownload = {},
-                            onRemove = { _, _ -> },
-                            onReplace = { _, _, _ -> },
+                            onRemove = { _, _, _ -> },
+                            onReplace = { _, _, _, _ -> },
                             onIncludeRemovedChange = {},
                             onVerifyIntegrity = {},
                             onReportActionError = {},
@@ -1973,6 +1973,12 @@ internal fun MuhaasibRoot(
                                 snackbarHostState.showSnackbar(latestContext.getString(msgRes))
                             }
                         }
+                        LaunchedEffect(vm) {
+                            vm.refresh()
+                        }
+                        LaunchedEffect(vm, shellState.activeBranch?.id) {
+                            vm.onActiveBranchChanged(shellState.activeBranch?.id)
+                        }
                         LaunchedEffect(vm, realtimeRefreshSignals) {
                             realtimeRefreshSignals?.collect { scopes ->
                                 if ("all" in scopes || "cash" in scopes) {
@@ -1988,7 +1994,21 @@ internal fun MuhaasibRoot(
                             onCloseDetail = vm::closeDetail,
                             onCreateLiability = vm::createLiability,
                             onUpdateLiability = vm::updateLiability,
-                            onRecordRepayment = vm::recordRepayment,
+                            onRecordRepayment = { id, title, amt, mode, date, notes, acctId, branchId, onSuccess ->
+                                vm.recordRepayment(
+                                    liabilityId = id,
+                                    liabilityTitle = title,
+                                    amount = amt,
+                                    paymentMode = mode,
+                                    paymentDate = date,
+                                    notes = notes,
+                                    paymentAccountId = acctId,
+                                    expectedBranchId = branchId,
+                                    onSuccess = onSuccess,
+                                )
+                            },
+                            onRetryPendingRepayment = vm::retryPendingRepayment,
+                            onDismissPendingRepayment = vm::dismissPendingRepayment,
                             onDismissListError = vm::dismissListError,
                             onDismissActionError = vm::dismissActionError,
                         )
@@ -2001,7 +2021,7 @@ internal fun MuhaasibRoot(
                             onCloseDetail = {},
                             onCreateLiability = { _, _, _, _, _, _, _ -> },
                             onUpdateLiability = { _, _, _, _, _, _, _ -> },
-                            onRecordRepayment = { _, _, _, _, _, _, _ -> },
+                            onRecordRepayment = { _, _, _, _, _, _, _, _, _ -> },
                             onDismissListError = {},
                             onDismissActionError = {},
                         )

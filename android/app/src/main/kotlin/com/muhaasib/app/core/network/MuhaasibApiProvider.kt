@@ -402,31 +402,47 @@ class MuhaasibApiProvider @Inject constructor(
     fun diagnosticsApi(
         expectedGeneration: Long? = null,
         branchId: String? = null,
+        pinBranchHeader: Boolean = false,
         maxResponseBytes: Long? = null,
     ): DiagnosticsApi =
         retrofitFor(
             expectedGeneration = expectedGeneration,
             branchId = branchId,
+            pinBranchHeader = pinBranchHeader,
             maxResponseBytes = maxResponseBytes,
         ).create(DiagnosticsApi::class.java)
     fun documentsApi(
         expectedGeneration: Long? = null,
+        branchId: String? = null,
+        pinBranchHeader: Boolean = false,
         maxResponseBytes: Long? = null,
     ): DocumentsApi =
         retrofitFor(
             expectedGeneration = expectedGeneration,
+            branchId = branchId,
+            pinBranchHeader = pinBranchHeader,
             maxResponseBytes = maxResponseBytes,
         ).create(DocumentsApi::class.java)
     fun keyManagementApi(
         expectedGeneration: Long? = null,
         branchId: String? = null,
+        pinBranchHeader: Boolean = false,
     ): KeyManagementApi =
-        retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(KeyManagementApi::class.java)
+        retrofitFor(
+            expectedGeneration = expectedGeneration,
+            branchId = branchId,
+            pinBranchHeader = pinBranchHeader,
+        ).create(KeyManagementApi::class.java)
     fun liabilitiesApi(
         expectedGeneration: Long? = null,
         branchId: String? = null,
+        pinBranchHeader: Boolean = false,
     ): LiabilitiesApi =
-        retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(LiabilitiesApi::class.java)
+        retrofitFor(
+            expectedGeneration = expectedGeneration,
+            branchId = branchId,
+            pinBranchHeader = pinBranchHeader,
+        ).create(LiabilitiesApi::class.java)
     fun offlineSyncWriteApi(expectedGeneration: Long? = null): OfflineSyncWriteApi =
         retrofitFor(expectedGeneration = expectedGeneration).create(OfflineSyncWriteApi::class.java)
 }

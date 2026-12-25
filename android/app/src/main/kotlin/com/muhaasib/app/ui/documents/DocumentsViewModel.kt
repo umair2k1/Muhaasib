@@ -45,6 +45,8 @@ data class DocumentsUiState(
     val activeDocument: DocumentAttachmentDto? = null,
     val recentLookups: List<DocumentAttachmentDto> = emptyList(),
     val verificationResult: DocumentArchiveVerificationResult? = null,
+    val verificationScopeIncludeRemoved: Boolean? = null,
+    val verificationStale: Boolean = false,
     val lookupError: ApiError? = null,
     val verificationError: ApiError? = null,
     val actionError: ApiError? = null,
@@ -62,10 +64,14 @@ class DocumentsViewModel @Inject constructor(
     private val _events = Channel<DocumentsEvent>(Channel.BUFFERED)
     val events: Flow<DocumentsEvent> = _events.receiveAsFlow()
 
+    private var lookupReqSeq: Long = 0L
+    private var verifyReqSeq: Long = 0L
     private var pendingRemoveKey: String? = null
     private var pendingRemoveFingerprint: String? = null
+    private var pendingRemoveBranchId: String? = null
     private var pendingReplaceKey: String? = null
     private var pendingReplaceFingerprint: String? = null
+    private var pendingReplaceBranchId: String? = null
 
     init {
         val isOwner = authRepo.sessionSnapshotWithGeneration().second?.isOwner == true
@@ -74,7 +80,12 @@ class DocumentsViewModel @Inject constructor(
 
     fun setLookupIdInput(value: String) = _uiState.update { it.copy(lookupIdInput = value) }
     fun setIncludeRemovedInVerification(include: Boolean) =
-        _uiState.update { it.copy(includeRemovedInVerification = include) }
+        _uiState.update {
+            it.copy(
+                includeRemovedInVerification = include,
+                verificationStale = it.verificationResult != null && it.verificationScopeIncludeRemoved != include,
+            )
+        }
 
     fun lookupDocument(idOverride: String? = null) {
         val (gen, session) = authRepo.sessionSnapshotWithGeneration()
@@ -83,10 +94,11 @@ class DocumentsViewModel @Inject constructor(
             return
         }
         val targetId = (idOverride ?: _uiState.value.lookupIdInput).trim()
+        val reqId = ++lookupReqSeq
         _uiState.update { it.copy(lookupIdInput = targetId, isLoadingDocument = true, lookupError = null) }
         viewModelScope.launch {
             when (val res = documentsRepo.getById(targetId, expectedGeneration = gen)) {
-                is AppResult.Success -> if (isCurrentSession(gen)) {
+                is AppResult.Success -> if (isCurrentSession(gen) && reqId == lookupReqSeq) {
                     _uiState.update { state ->
                         val updatedRecent = (listOf(res.value) + state.recentLookups.filter { it.id != res.value.id }).take(10)
                         state.copy(
@@ -97,7 +109,7 @@ class DocumentsViewModel @Inject constructor(
                         )
                     }
                 }
-                is AppResult.Failure -> if (isCurrentSession(gen)) {
+                is AppResult.Failure -> if (isCurrentSession(gen) && reqId == lookupReqSeq) {
                     _uiState.update { it.copy(isLoadingDocument = false, lookupError = res.error) }
                 }
             }
@@ -131,8 +143,9 @@ class DocumentsViewModel @Inject constructor(
         }
     }
 
-    fun removeActiveDocument(reason: String, onSuccess: () -> Unit = {}) {
-        val docId = _uiState.value.activeDocument?.id ?: return
+    fun removeDocument(targetDocId: String, reason: String, onSuccess: () -> Unit = {}) {
+        val docId = targetDocId.trim()
+        if (docId.isEmpty()) return
         val (gen, session) = authRepo.sessionSnapshotWithGeneration()
         if (session?.isOwner != true || _uiState.value.isMutating) return
         val fingerprint = "$docId|${reason.trim()}"
@@ -142,19 +155,32 @@ class DocumentsViewModel @Inject constructor(
             UUID.randomUUID().toString().also {
                 pendingRemoveFingerprint = fingerprint
                 pendingRemoveKey = it
+                pendingRemoveBranchId = session.activeBranchId
             }
         }
+        val pinnedBranch = pendingRemoveBranchId
         _uiState.update { it.copy(isMutating = true, actionError = null) }
         viewModelScope.launch {
-            when (val res = documentsRepo.remove(docId, reason, idempotencyKey = key, expectedGeneration = gen)) {
+            when (
+                val res = documentsRepo.remove(
+                    id = docId,
+                    reason = reason,
+                    idempotencyKey = key,
+                    branchId = pinnedBranch,
+                    pinBranchHeader = true,
+                    expectedGeneration = gen,
+                )
+            ) {
                 is AppResult.Success -> if (isCurrentSession(gen)) {
                     pendingRemoveKey = null
                     pendingRemoveFingerprint = null
+                    pendingRemoveBranchId = null
                     _uiState.update { state ->
                         val updatedRecent = (listOf(res.value) + state.recentLookups.filter { it.id != res.value.id }).take(10)
+                        val updatedActive = if (state.activeDocument?.id == docId) res.value else state.activeDocument
                         state.copy(
                             isMutating = false,
-                            activeDocument = res.value,
+                            activeDocument = updatedActive,
                             recentLookups = updatedRecent,
                             actionError = null,
                         )
@@ -166,6 +192,7 @@ class DocumentsViewModel @Inject constructor(
                     if (res.error.isDefinitivePreCommitRejection()) {
                         pendingRemoveKey = null
                         pendingRemoveFingerprint = null
+                        pendingRemoveBranchId = null
                     }
                     _uiState.update { it.copy(isMutating = false, actionError = res.error) }
                 }
@@ -173,8 +200,9 @@ class DocumentsViewModel @Inject constructor(
         }
     }
 
-    fun replaceActiveDocument(file: PickedReplacementFile, reason: String, onSuccess: () -> Unit = {}) {
-        val docId = _uiState.value.activeDocument?.id ?: return
+    fun replaceDocument(targetDocId: String, file: PickedReplacementFile, reason: String, onSuccess: () -> Unit = {}) {
+        val docId = targetDocId.trim()
+        if (docId.isEmpty()) return
         val (gen, session) = authRepo.sessionSnapshotWithGeneration()
         if (session?.isOwner != true || _uiState.value.isMutating) return
         val fileHash = DocumentLimits.computeSha256Hex(file.bytes)
@@ -185,8 +213,10 @@ class DocumentsViewModel @Inject constructor(
             UUID.randomUUID().toString().also {
                 pendingReplaceFingerprint = fingerprint
                 pendingReplaceKey = it
+                pendingReplaceBranchId = session.activeBranchId
             }
         }
+        val pinnedBranch = pendingReplaceBranchId
         _uiState.update { it.copy(isMutating = true, actionError = null) }
         viewModelScope.launch {
             when (
@@ -197,12 +227,15 @@ class DocumentsViewModel @Inject constructor(
                     bytes = file.bytes,
                     reason = reason,
                     idempotencyKey = key,
+                    branchId = pinnedBranch,
+                    pinBranchHeader = true,
                     expectedGeneration = gen,
                 )
             ) {
                 is AppResult.Success -> if (isCurrentSession(gen)) {
                     pendingReplaceKey = null
                     pendingReplaceFingerprint = null
+                    pendingReplaceBranchId = null
                     _uiState.update { state ->
                         val updatedRecent = (listOf(res.value) + state.recentLookups.filter { it.id != res.value.id }).take(10)
                         state.copy(
@@ -220,6 +253,7 @@ class DocumentsViewModel @Inject constructor(
                     if (res.error.isDefinitivePreCommitRejection()) {
                         pendingReplaceKey = null
                         pendingReplaceFingerprint = null
+                        pendingReplaceBranchId = null
                     }
                     _uiState.update { it.copy(isMutating = false, actionError = res.error) }
                 }
@@ -231,16 +265,29 @@ class DocumentsViewModel @Inject constructor(
         val (gen, session) = authRepo.sessionSnapshotWithGeneration()
         if (session?.isOwner != true || _uiState.value.isVerifying) return
         val includeRemoved = _uiState.value.includeRemovedInVerification
+        val reqId = ++verifyReqSeq
         _uiState.update { it.copy(isVerifying = true, verificationError = null) }
         viewModelScope.launch {
             when (val res = documentsRepo.verifyIntegrity(includeRemoved = includeRemoved, expectedGeneration = gen)) {
-                is AppResult.Success -> if (isCurrentSession(gen)) {
+                is AppResult.Success -> if (isCurrentSession(gen) && reqId == verifyReqSeq) {
                     _uiState.update {
-                        it.copy(isVerifying = false, verificationResult = res.value, verificationError = null)
+                        it.copy(
+                            isVerifying = false,
+                            verificationResult = res.value,
+                            verificationScopeIncludeRemoved = includeRemoved,
+                            verificationStale = it.includeRemovedInVerification != includeRemoved,
+                            verificationError = null,
+                        )
                     }
                 }
-                is AppResult.Failure -> if (isCurrentSession(gen)) {
-                    _uiState.update { it.copy(isVerifying = false, verificationError = res.error) }
+                is AppResult.Failure -> if (isCurrentSession(gen) && reqId == verifyReqSeq) {
+                    _uiState.update {
+                        it.copy(
+                            isVerifying = false,
+                            verificationStale = it.verificationResult != null,
+                            verificationError = res.error,
+                        )
+                    }
                 }
             }
         }

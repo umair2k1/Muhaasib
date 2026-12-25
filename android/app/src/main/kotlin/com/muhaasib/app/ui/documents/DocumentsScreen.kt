@@ -56,6 +56,16 @@ import com.muhaasib.app.ui.components.OwnerOnlyAccessCard
 import com.muhaasib.app.ui.openingbalances.OpeningBalanceFileHelper
 import kotlinx.coroutines.launch
 
+private data class DocumentActionTarget(
+    val id: String,
+    val fileName: String,
+)
+
+private data class PendingDocumentReplacement(
+    val target: DocumentActionTarget,
+    val file: PickedReplacementFile,
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DocumentsScreen(
@@ -63,8 +73,8 @@ fun DocumentsScreen(
     onLookupIdChange: (String) -> Unit,
     onLookup: (String?) -> Unit,
     onDownload: () -> Unit,
-    onRemove: (String, () -> Unit) -> Unit,
-    onReplace: (PickedReplacementFile, String, () -> Unit) -> Unit,
+    onRemove: (String, String, () -> Unit) -> Unit,
+    onReplace: (String, PickedReplacementFile, String, () -> Unit) -> Unit,
     onIncludeRemovedChange: (Boolean) -> Unit,
     onVerifyIntegrity: () -> Unit,
     onReportActionError: (ApiError) -> Unit,
@@ -84,13 +94,16 @@ fun DocumentsScreen(
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var showRemoveDialog by remember { mutableStateOf(false) }
-    var pendingReplaceFile by remember { mutableStateOf<PickedReplacementFile?>(null) }
+    var removeTarget by remember { mutableStateOf<DocumentActionTarget?>(null) }
+    var replacePickerTarget by remember { mutableStateOf<DocumentActionTarget?>(null) }
+    var pendingReplacement by remember { mutableStateOf<PendingDocumentReplacement?>(null) }
 
     val replacePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+        val capturedTarget = replacePickerTarget
+        replacePickerTarget = null
+        if (uri == null || capturedTarget == null) return@rememberLauncherForActivityResult
         scope.launch {
             when (
                 val picked = OpeningBalanceFileHelper.readPickedDocument(
@@ -100,10 +113,13 @@ fun DocumentsScreen(
                 )
             ) {
                 is AppResult.Success -> {
-                    pendingReplaceFile = PickedReplacementFile(
-                        fileName = picked.value.fileName,
-                        contentType = picked.value.contentType,
-                        bytes = picked.value.bytes,
+                    pendingReplacement = PendingDocumentReplacement(
+                        target = capturedTarget,
+                        file = PickedReplacementFile(
+                            fileName = picked.value.fileName,
+                            contentType = picked.value.contentType,
+                            bytes = picked.value.bytes,
+                        ),
                     )
                 }
                 is AppResult.Failure -> onReportActionError(picked.error)
@@ -185,9 +201,20 @@ fun DocumentsScreen(
                         onDownload = onDownload,
                         onOpenReplacement = { onLookup(it) },
                         onReplaceClick = {
+                            val docId = doc.id ?: return@DocumentDetailCard
+                            replacePickerTarget = DocumentActionTarget(
+                                id = docId,
+                                fileName = doc.originalFileName.orEmpty(),
+                            )
                             replacePicker.launch(DocumentLimits.allowedMimeTypes.toTypedArray())
                         },
-                        onRemoveClick = { showRemoveDialog = true },
+                        onRemoveClick = {
+                            val docId = doc.id ?: return@DocumentDetailCard
+                            removeTarget = DocumentActionTarget(
+                                id = docId,
+                                fileName = doc.originalFileName.orEmpty(),
+                            )
+                        },
                     )
                 }
             }
@@ -260,6 +287,13 @@ fun DocumentsScreen(
                             )
                         }
                         state.verificationResult?.let { res ->
+                            val scopeLabel = stringResource(
+                                if (state.verificationScopeIncludeRemoved == true) {
+                                    R.string.docs_integrity_scope_all
+                                } else {
+                                    R.string.docs_integrity_scope_active
+                                },
+                            )
                             Text(
                                 text = stringResource(
                                     R.string.docs_integrity_summary_format,
@@ -270,6 +304,22 @@ fun DocumentsScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )
+                            Text(
+                                text = stringResource(
+                                    R.string.docs_integrity_verified_at_format,
+                                    scopeLabel,
+                                    res.verifiedAt?.toString().orEmpty(),
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (state.verificationStale) {
+                                Text(
+                                    text = stringResource(R.string.docs_integrity_stale_warning),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
                             res.issues.orEmpty().forEach { issue ->
                                 Card(
                                     onClick = { issue.attachmentId?.let(onLookup) },
@@ -298,13 +348,25 @@ fun DocumentsScreen(
         }
     }
 
-    if (showRemoveDialog) {
-        var reason by remember { mutableStateOf("") }
+    removeTarget?.let { target ->
+        var reason by remember(target.id) { mutableStateOf("") }
         AlertDialog(
-            onDismissRequest = { if (!state.isMutating) showRemoveDialog = false },
+            onDismissRequest = { if (!state.isMutating) removeTarget = null },
             title = { Text(stringResource(R.string.docs_remove_confirm_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (state.actionError != null) {
+                        ApiErrorBanner(
+                            error = state.actionError,
+                            onDismiss = onDismissActionError,
+                            screenContext = "Documents / Remove",
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.docs_remove_target_format, target.fileName, target.id.take(8)),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                     Text(stringResource(R.string.docs_remove_confirm_body))
                     OutlinedTextField(
                         value = reason,
@@ -317,27 +379,49 @@ fun DocumentsScreen(
             confirmButton = {
                 Button(
                     enabled = !state.isMutating && reason.isNotBlank(),
-                    onClick = { onRemove(reason) { showRemoveDialog = false } },
+                    onClick = { onRemove(target.id, reason) { removeTarget = null } },
                 ) {
                     Text(stringResource(R.string.docs_action_remove))
                 }
             },
             dismissButton = {
-                TextButton(enabled = !state.isMutating, onClick = { showRemoveDialog = false }) {
+                TextButton(enabled = !state.isMutating, onClick = { removeTarget = null }) {
                     Text(stringResource(R.string.action_cancel))
                 }
             },
         )
     }
 
-    pendingReplaceFile?.let { file ->
-        var reason by remember { mutableStateOf("") }
+    pendingReplacement?.let { replacement ->
+        var reason by remember(replacement.target.id) { mutableStateOf("") }
         AlertDialog(
-            onDismissRequest = { if (!state.isMutating) pendingReplaceFile = null },
+            onDismissRequest = { if (!state.isMutating) pendingReplacement = null },
             title = { Text(stringResource(R.string.docs_replace_confirm_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.docs_replace_file_format, file.fileName, file.bytes.size))
+                    if (state.actionError != null) {
+                        ApiErrorBanner(
+                            error = state.actionError,
+                            onDismiss = onDismissActionError,
+                            screenContext = "Documents / Replace",
+                        )
+                    }
+                    Text(
+                        text = stringResource(
+                            R.string.docs_replace_target_format,
+                            replacement.target.fileName,
+                            replacement.target.id.take(8),
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        stringResource(
+                            R.string.docs_replace_file_format,
+                            replacement.file.fileName,
+                            replacement.file.bytes.size,
+                        ),
+                    )
                     OutlinedTextField(
                         value = reason,
                         onValueChange = { reason = it },
@@ -350,14 +434,14 @@ fun DocumentsScreen(
                 Button(
                     enabled = !state.isMutating && reason.isNotBlank(),
                     onClick = {
-                        onReplace(file, reason) { pendingReplaceFile = null }
+                        onReplace(replacement.target.id, replacement.file, reason) { pendingReplacement = null }
                     },
                 ) {
                     Text(stringResource(R.string.docs_action_replace))
                 }
             },
             dismissButton = {
-                TextButton(enabled = !state.isMutating, onClick = { pendingReplaceFile = null }) {
+                TextButton(enabled = !state.isMutating, onClick = { pendingReplacement = null }) {
                     Text(stringResource(R.string.action_cancel))
                 }
             },

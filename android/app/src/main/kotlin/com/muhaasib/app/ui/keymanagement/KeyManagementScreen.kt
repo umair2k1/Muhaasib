@@ -24,6 +24,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -304,6 +305,8 @@ fun KeyManagementScreen(
     if (showRotateDialog) {
         RotateKeyDialog(
             isSubmitting = state.isSubmitting,
+            error = state.actionError,
+            onDismissError = onDismissActionError,
             onDismiss = { showRotateDialog = false },
             onSubmit = { passphrase, reason ->
                 onRotateKey(passphrase, reason) { showRotateDialog = false }
@@ -315,7 +318,10 @@ fun KeyManagementScreen(
             title = stringResource(R.string.keys_action_configure_recovery),
             body = stringResource(R.string.keys_passphrase_hint, KeyManagementLimits.MIN_RECOVERY_PASSPHRASE_LENGTH),
             confirmLabel = stringResource(R.string.action_save),
+            minLength = KeyManagementLimits.MIN_RECOVERY_PASSPHRASE_LENGTH,
             isSubmitting = state.isSubmitting,
+            error = state.actionError,
+            onDismissError = onDismissActionError,
             onDismiss = { showConfigureDialog = false },
             onSubmit = { passphrase -> onConfigureRecovery(passphrase) { showConfigureDialog = false } },
         )
@@ -325,7 +331,10 @@ fun KeyManagementScreen(
             title = stringResource(R.string.keys_action_verify_recovery),
             body = stringResource(R.string.keys_verify_hint),
             confirmLabel = stringResource(R.string.action_confirm),
+            minLength = 1,
             isSubmitting = state.isSubmitting,
+            error = state.actionError,
+            onDismissError = onDismissActionError,
             onDismiss = { showVerifyDialog = false },
             onSubmit = { passphrase ->
                 onVerifyRecovery(passphrase, verifyTargetVersion) { showVerifyDialog = false }
@@ -336,6 +345,8 @@ fun KeyManagementScreen(
         RevokeKeyDialog(
             target = target,
             isSubmitting = state.isSubmitting,
+            error = state.actionError,
+            onDismissError = onDismissActionError,
             onDismiss = { revokeTarget = null },
             onSubmit = { reason, replacementPass ->
                 onRevokeKey(target.keyVersion ?: 0, reason, replacementPass) { revokeTarget = null }
@@ -347,11 +358,21 @@ fun KeyManagementScreen(
 @Composable
 private fun RotateKeyDialog(
     isSubmitting: Boolean,
+    error: com.muhaasib.app.core.network.ApiError?,
+    onDismissError: () -> Unit,
     onDismiss: () -> Unit,
     onSubmit: (String?, String?) -> Unit,
 ) {
     var recoveryPassphrase by remember { mutableStateOf("") }
     var reason by remember { mutableStateOf("") }
+    var submittedWithPassphrase by remember { mutableStateOf(false) }
+    var allowRetryWithoutPassphrase by remember { mutableStateOf(false) }
+
+    val passphraseOk = recoveryPassphrase.isEmpty() ||
+        recoveryPassphrase.length >= KeyManagementLimits.MIN_RECOVERY_PASSPHRASE_LENGTH
+    val retryChoiceOk = !submittedWithPassphrase ||
+        recoveryPassphrase.isNotBlank() ||
+        allowRetryWithoutPassphrase
 
     AlertDialog(
         onDismissRequest = {
@@ -363,6 +384,9 @@ private fun RotateKeyDialog(
         title = { Text(stringResource(R.string.keys_action_rotate)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (error != null) {
+                    ApiErrorBanner(error = error, onDismiss = onDismissError, screenContext = "Key Management / Rotate")
+                }
                 Text(
                     text = stringResource(R.string.keys_rotate_body, KeyManagementLimits.MIN_RECOVERY_PASSPHRASE_LENGTH),
                     style = MaterialTheme.typography.bodySmall,
@@ -377,21 +401,42 @@ private fun RotateKeyDialog(
                 )
                 OutlinedTextField(
                     value = recoveryPassphrase,
-                    onValueChange = { recoveryPassphrase = it },
+                    onValueChange = {
+                        recoveryPassphrase = it
+                        if (it.isNotBlank()) allowRetryWithoutPassphrase = false
+                    },
                     label = { Text(stringResource(R.string.keys_recovery_passphrase_optional_label)) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (submittedWithPassphrase && recoveryPassphrase.isBlank()) {
+                    Text(
+                        text = stringResource(R.string.keys_retry_passphrase_warning),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = allowRetryWithoutPassphrase,
+                            onCheckedChange = { allowRetryWithoutPassphrase = it },
+                        )
+                        Text(
+                            text = stringResource(R.string.keys_retry_without_passphrase_confirm),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
             Button(
-                enabled = !isSubmitting &&
-                    (recoveryPassphrase.isEmpty() || recoveryPassphrase.length >= KeyManagementLimits.MIN_RECOVERY_PASSPHRASE_LENGTH),
+                enabled = !isSubmitting && passphraseOk && retryChoiceOk,
                 onClick = {
                     val pass = recoveryPassphrase.takeIf { it.isNotBlank() }
+                    if (pass != null) submittedWithPassphrase = true
+                    allowRetryWithoutPassphrase = false
                     recoveryPassphrase = ""
                     onSubmit(pass, reason.trim().takeIf { it.isNotEmpty() })
                 },
@@ -414,7 +459,10 @@ private fun PassphraseOnlyDialog(
     title: String,
     body: String,
     confirmLabel: String,
+    minLength: Int,
     isSubmitting: Boolean,
+    error: com.muhaasib.app.core.network.ApiError?,
+    onDismissError: () -> Unit,
     onDismiss: () -> Unit,
     onSubmit: (String) -> Unit,
 ) {
@@ -430,6 +478,9 @@ private fun PassphraseOnlyDialog(
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (error != null) {
+                    ApiErrorBanner(error = error, onDismiss = onDismissError, screenContext = "Key Management / Passphrase")
+                }
                 Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(
                     value = passphrase,
@@ -444,7 +495,10 @@ private fun PassphraseOnlyDialog(
         },
         confirmButton = {
             Button(
-                enabled = !isSubmitting && passphrase.length >= KeyManagementLimits.MIN_RECOVERY_PASSPHRASE_LENGTH,
+                enabled = !isSubmitting &&
+                    passphrase.isNotBlank() &&
+                    passphrase.length >= minLength &&
+                    passphrase.length <= KeyManagementLimits.MAX_RECOVERY_PASSPHRASE_LENGTH,
                 onClick = {
                     val value = passphrase
                     passphrase = ""
@@ -468,12 +522,23 @@ private fun PassphraseOnlyDialog(
 private fun RevokeKeyDialog(
     target: TenantEncryptionKeyDto,
     isSubmitting: Boolean,
+    error: com.muhaasib.app.core.network.ApiError?,
+    onDismissError: () -> Unit,
     onDismiss: () -> Unit,
     onSubmit: (String?, String?) -> Unit,
 ) {
     val isActive = target.status.equals("Active", ignoreCase = true)
     var reason by remember { mutableStateOf("") }
     var replacementPassphrase by remember { mutableStateOf("") }
+    var submittedWithPassphrase by remember { mutableStateOf(false) }
+    var allowRetryWithoutPassphrase by remember { mutableStateOf(false) }
+
+    val passphraseOk = replacementPassphrase.isEmpty() ||
+        replacementPassphrase.length >= KeyManagementLimits.MIN_RECOVERY_PASSPHRASE_LENGTH
+    val retryChoiceOk = !isActive ||
+        !submittedWithPassphrase ||
+        replacementPassphrase.isNotBlank() ||
+        allowRetryWithoutPassphrase
 
     AlertDialog(
         onDismissRequest = {
@@ -485,6 +550,9 @@ private fun RevokeKeyDialog(
         title = { Text(stringResource(R.string.keys_revoke_confirm_title, target.keyVersion ?: 0)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (error != null) {
+                    ApiErrorBanner(error = error, onDismiss = onDismissError, screenContext = "Key Management / Revoke")
+                }
                 Text(
                     text = stringResource(
                         if (isActive) R.string.keys_revoke_active_warning else R.string.keys_revoke_warning,
@@ -502,22 +570,43 @@ private fun RevokeKeyDialog(
                 if (isActive) {
                     OutlinedTextField(
                         value = replacementPassphrase,
-                        onValueChange = { replacementPassphrase = it },
+                        onValueChange = {
+                            replacementPassphrase = it
+                            if (it.isNotBlank()) allowRetryWithoutPassphrase = false
+                        },
                         label = { Text(stringResource(R.string.keys_replacement_passphrase_label)) },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    if (submittedWithPassphrase && replacementPassphrase.isBlank()) {
+                        Text(
+                            text = stringResource(R.string.keys_retry_passphrase_warning),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = allowRetryWithoutPassphrase,
+                                onCheckedChange = { allowRetryWithoutPassphrase = it },
+                            )
+                            Text(
+                                text = stringResource(R.string.keys_retry_without_passphrase_confirm),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
                 }
             }
         },
         confirmButton = {
             Button(
-                enabled = !isSubmitting &&
-                    (replacementPassphrase.isEmpty() || replacementPassphrase.length >= KeyManagementLimits.MIN_RECOVERY_PASSPHRASE_LENGTH),
+                enabled = !isSubmitting && passphraseOk && retryChoiceOk,
                 onClick = {
                     val pass = replacementPassphrase.takeIf { it.isNotBlank() }
+                    if (pass != null) submittedWithPassphrase = true
+                    allowRetryWithoutPassphrase = false
                     replacementPassphrase = ""
                     onSubmit(reason.trim().takeIf { it.isNotEmpty() }, pass)
                 },

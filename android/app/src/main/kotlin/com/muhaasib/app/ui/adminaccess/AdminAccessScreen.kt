@@ -180,6 +180,8 @@ fun AdminAccessScreen(
             roles = state.roles,
             branches = state.branches,
             isSubmitting = state.isSubmitting,
+            error = state.actionError,
+            onDismissError = onDismissActionError,
             onDismiss = { showCreateUserDialog = false },
             onSubmit = { email, name, password, roleId, branchId ->
                 onCreateUser(email, name, password, roleId, branchId) { showCreateUserDialog = false }
@@ -192,6 +194,8 @@ fun AdminAccessScreen(
             roles = state.roles,
             branches = state.branches,
             isSubmitting = state.isSubmitting,
+            error = state.actionError,
+            onDismissError = onDismissActionError,
             onDismiss = { assignRoleTarget = null },
             onSubmit = { roleId, branchId ->
                 onAssignRole(user.id, roleId, branchId) { assignRoleTarget = null }
@@ -203,6 +207,8 @@ fun AdminAccessScreen(
             user = user,
             branches = state.branches,
             isSubmitting = state.isSubmitting,
+            error = state.actionError,
+            onDismissError = onDismissActionError,
             onDismiss = { assignBranchTarget = null },
             onSubmit = { branchId, isDefault ->
                 onAssignBranch(user.id, branchId, isDefault) { assignBranchTarget = null }
@@ -213,7 +219,18 @@ fun AdminAccessScreen(
         AlertDialog(
             onDismissRequest = { if (!state.isSubmitting) deactivateTarget = null },
             title = { Text(stringResource(R.string.admin_deactivate_confirm_title)) },
-            text = { Text(stringResource(R.string.admin_deactivate_confirm_body, user.displayName, user.email)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (state.actionError != null) {
+                        ApiErrorBanner(
+                            error = state.actionError,
+                            onDismiss = onDismissActionError,
+                            screenContext = "Admin / Deactivate User",
+                        )
+                    }
+                    Text(stringResource(R.string.admin_deactivate_confirm_body, user.displayName, user.email))
+                }
+            },
             confirmButton = {
                 Button(
                     enabled = !state.isSubmitting,
@@ -233,6 +250,8 @@ fun AdminAccessScreen(
         ResetPasswordDialog(
             user = user,
             isSubmitting = state.isSubmitting,
+            error = state.actionError,
+            onDismissError = onDismissActionError,
             onDismiss = { resetPasswordTarget = null },
             onSubmit = { tempPassword ->
                 onResetPassword(user.id, tempPassword) { resetPasswordTarget = null }
@@ -243,6 +262,8 @@ fun AdminAccessScreen(
         DiscountLimitDialog(
             user = user,
             isSubmitting = state.isSubmitting,
+            error = state.actionError,
+            onDismissError = onDismissActionError,
             onDismiss = { discountLimitTarget = null },
             onSubmit = { pct, amt ->
                 onSetDiscountLimit(user.id, pct, amt) { discountLimitTarget = null }
@@ -253,6 +274,8 @@ fun AdminAccessScreen(
         RoleEditorDialog(
             existing = null,
             isSubmitting = state.isSubmitting,
+            error = state.actionError,
+            onDismissError = onDismissActionError,
             onDismiss = { showCreateRoleDialog = false },
             onSubmit = { name, perms ->
                 onCreateRole(name, perms) { showCreateRoleDialog = false }
@@ -263,6 +286,8 @@ fun AdminAccessScreen(
         RoleEditorDialog(
             existing = role,
             isSubmitting = state.isSubmitting,
+            error = state.actionError,
+            onDismissError = onDismissActionError,
             onDismiss = { editRoleTarget = null },
             onSubmit = { name, perms ->
                 onUpdateRole(role.id, name, perms) { editRoleTarget = null }
@@ -273,6 +298,8 @@ fun AdminAccessScreen(
         LocationTypeEditorDialog(
             existing = null,
             isSubmitting = state.isSubmitting,
+            error = state.actionError,
+            onDismissError = onDismissActionError,
             onDismiss = { showCreateLocationTypeDialog = false },
             onSubmit = { code, name, cash, inv, _ ->
                 onCreateLocationType(code, name, cash, inv) { showCreateLocationTypeDialog = false }
@@ -283,6 +310,8 @@ fun AdminAccessScreen(
         LocationTypeEditorDialog(
             existing = lt,
             isSubmitting = state.isSubmitting,
+            error = state.actionError,
+            onDismissError = onDismissActionError,
             onDismiss = { editLocationTypeTarget = null },
             onSubmit = { _, name, cash, inv, active ->
                 onUpdateLocationType(lt.id, name, cash, inv, active) { editLocationTypeTarget = null }
@@ -610,6 +639,8 @@ private fun CreateUserDialog(
     roles: List<RoleAdminDto>,
     branches: List<BranchEntity>,
     isSubmitting: Boolean,
+    error: com.muhaasib.app.core.network.ApiError?,
+    onDismissError: () -> Unit,
     onDismiss: () -> Unit,
     onSubmit: (String, String, String, String?, String?) -> Unit,
 ) {
@@ -618,6 +649,7 @@ private fun CreateUserDialog(
     var password by remember { mutableStateOf("") }
     var selectedRoleId by remember { mutableStateOf<String?>(null) }
     var selectedBranchId by remember { mutableStateOf<String?>(null) }
+    val branchWithoutRole = selectedBranchId != null && selectedRoleId == null
 
     AlertDialog(
         onDismissRequest = {
@@ -632,6 +664,9 @@ private fun CreateUserDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (error != null) {
+                    ApiErrorBanner(error = error, onDismiss = onDismissError, screenContext = "Admin / Create User")
+                }
                 OutlinedTextField(
                     value = email,
                     onValueChange = { email = it },
@@ -662,7 +697,10 @@ private fun CreateUserDialog(
                         roles.filter { !it.isOwner }.forEach { role ->
                             FilterChip(
                                 selected = selectedRoleId == role.id,
-                                onClick = { selectedRoleId = if (selectedRoleId == role.id) null else role.id },
+                                onClick = {
+                                    selectedRoleId = if (selectedRoleId == role.id) null else role.id
+                                    if (selectedRoleId == null) selectedBranchId = null
+                                },
                                 label = { Text(role.name) },
                             )
                         }
@@ -674,17 +712,25 @@ private fun CreateUserDialog(
                         branches.forEach { branch ->
                             FilterChip(
                                 selected = selectedBranchId == branch.id,
+                                enabled = selectedRoleId != null,
                                 onClick = { selectedBranchId = if (selectedBranchId == branch.id) null else branch.id },
                                 label = { Text(branch.code) },
                             )
                         }
+                    }
+                    if (selectedRoleId == null) {
+                        Text(
+                            text = stringResource(R.string.admin_initial_role_required_for_branch),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
         },
         confirmButton = {
             Button(
-                enabled = !isSubmitting && email.isNotBlank() && displayName.isNotBlank() && password.length >= 8,
+                enabled = !isSubmitting && email.isNotBlank() && displayName.isNotBlank() && password.length >= 8 && !branchWithoutRole,
                 onClick = {
                     val pwd = password
                     password = ""
@@ -715,6 +761,8 @@ private fun AssignRoleDialog(
     roles: List<RoleAdminDto>,
     branches: List<BranchEntity>,
     isSubmitting: Boolean,
+    error: com.muhaasib.app.core.network.ApiError?,
+    onDismissError: () -> Unit,
     onDismiss: () -> Unit,
     onSubmit: (String, String?) -> Unit,
 ) {
@@ -727,6 +775,9 @@ private fun AssignRoleDialog(
         title = { Text(stringResource(R.string.admin_assign_role_title, user.displayName)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (error != null) {
+                    ApiErrorBanner(error = error, onDismiss = onDismissError, screenContext = "Admin / Assign Role")
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     roles.forEach { role ->
                         FilterChip(
@@ -784,6 +835,8 @@ private fun AssignBranchDialog(
     user: UserAdminDto,
     branches: List<BranchEntity>,
     isSubmitting: Boolean,
+    error: com.muhaasib.app.core.network.ApiError?,
+    onDismissError: () -> Unit,
     onDismiss: () -> Unit,
     onSubmit: (String, Boolean) -> Unit,
 ) {
@@ -795,6 +848,9 @@ private fun AssignBranchDialog(
         title = { Text(stringResource(R.string.admin_assign_branch_title, user.displayName)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (error != null) {
+                    ApiErrorBanner(error = error, onDismiss = onDismissError, screenContext = "Admin / Assign Branch")
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     branches.forEach { branch ->
                         FilterChip(
@@ -828,6 +884,8 @@ private fun AssignBranchDialog(
 private fun ResetPasswordDialog(
     user: UserAdminDto,
     isSubmitting: Boolean,
+    error: com.muhaasib.app.core.network.ApiError?,
+    onDismissError: () -> Unit,
     onDismiss: () -> Unit,
     onSubmit: (String) -> Unit,
 ) {
@@ -843,6 +901,9 @@ private fun ResetPasswordDialog(
         title = { Text(stringResource(R.string.admin_reset_password_title, user.displayName)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (error != null) {
+                    ApiErrorBanner(error = error, onDismiss = onDismissError, screenContext = "Admin / Reset Password")
+                }
                 Text(
                     text = stringResource(R.string.admin_reset_password_hint),
                     style = MaterialTheme.typography.bodySmall,
@@ -889,6 +950,8 @@ private fun ResetPasswordDialog(
 private fun DiscountLimitDialog(
     user: UserAdminDto,
     isSubmitting: Boolean,
+    error: com.muhaasib.app.core.network.ApiError?,
+    onDismissError: () -> Unit,
     onDismiss: () -> Unit,
     onSubmit: (BigDecimal?, BigDecimal?) -> Unit,
 ) {
@@ -916,6 +979,9 @@ private fun DiscountLimitDialog(
         title = { Text(stringResource(R.string.admin_discount_limit_title, user.displayName)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (error != null) {
+                    ApiErrorBanner(error = error, onDismiss = onDismissError, screenContext = "Admin / Discount Limit")
+                }
                 OutlinedTextField(
                     value = percentText,
                     onValueChange = { percentText = it },
@@ -954,6 +1020,8 @@ private fun DiscountLimitDialog(
 private fun RoleEditorDialog(
     existing: RoleAdminDto?,
     isSubmitting: Boolean,
+    error: com.muhaasib.app.core.network.ApiError?,
+    onDismissError: () -> Unit,
     onDismiss: () -> Unit,
     onSubmit: (String, List<String>) -> Unit,
 ) {
@@ -971,6 +1039,9 @@ private fun RoleEditorDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (error != null) {
+                    ApiErrorBanner(error = error, onDismiss = onDismissError, screenContext = "Admin / Role Editor")
+                }
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -1024,6 +1095,8 @@ private fun RoleEditorDialog(
 private fun LocationTypeEditorDialog(
     existing: LocationTypeAdminDto?,
     isSubmitting: Boolean,
+    error: com.muhaasib.app.core.network.ApiError?,
+    onDismissError: () -> Unit,
     onDismiss: () -> Unit,
     onSubmit: (String, String, Boolean, Boolean, Boolean) -> Unit,
 ) {
@@ -1042,6 +1115,9 @@ private fun LocationTypeEditorDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (error != null) {
+                    ApiErrorBanner(error = error, onDismiss = onDismissError, screenContext = "Admin / Location Type")
+                }
                 if (existing == null) {
                     OutlinedTextField(
                         value = code,

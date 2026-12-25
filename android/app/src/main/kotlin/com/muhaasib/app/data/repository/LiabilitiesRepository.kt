@@ -11,6 +11,7 @@ import com.muhaasib.app.core.network.MuhaasibJson
 import com.muhaasib.app.core.network.safeApiCall
 import com.muhaasib.app.core.network.safeJsonResponseCall
 import com.muhaasib.app.core.network.safeVoidApiCall
+import com.muhaasib.app.core.security.KeyValueVault
 import com.muhaasib.app.di.IoDispatcher
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -64,11 +65,58 @@ data class LiabilityPagedResultDto(
     val pageSize: Int = 50,
 )
 
+@Serializable
+data class PendingLiabilityRepayment(
+    val liabilityId: String,
+    val liabilityTitle: String,
+    val idempotencyKey: String,
+    @Contextual val amount: BigDecimal,
+    val paymentMode: String,
+    val paymentDate: String,
+    val notes: String? = null,
+    val paymentAccountId: String? = null,
+    val branchId: String? = null,
+)
+
 @Singleton
 class LiabilitiesRepository @Inject constructor(
     private val apiProvider: MuhaasibApiProvider,
-    @IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
+    private val keyValueVault: KeyValueVault,
 ) {
+    private val optionalVault: KeyValueVault? = keyValueVault
+
+    constructor(
+        apiProvider: MuhaasibApiProvider,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    ) : this(apiProvider, ioDispatcher, NoOpKeyValueVault)
+
+    private object NoOpKeyValueVault : KeyValueVault {
+        override fun getString(key: String): String? = null
+        override fun putString(key: String, value: String) = Unit
+        override fun putStringSync(key: String, value: String): Boolean = true
+        override fun remove(key: String): Boolean = true
+        override fun clear(): Boolean = true
+    }
+
+    fun loadPendingRepayment(tenantId: String, userId: String): PendingLiabilityRepayment? {
+        val raw = optionalVault?.getString(pendingKey(tenantId, userId)) ?: return null
+        return runCatching {
+            MuhaasibJson.instance.decodeFromString(PendingLiabilityRepayment.serializer(), raw)
+        }.getOrNull()
+    }
+
+    fun savePendingRepayment(tenantId: String, userId: String, pending: PendingLiabilityRepayment) {
+        val encoded = MuhaasibJson.instance.encodeToString(PendingLiabilityRepayment.serializer(), pending)
+        optionalVault?.putStringSync(pendingKey(tenantId, userId), encoded)
+    }
+
+    fun clearPendingRepayment(tenantId: String, userId: String) {
+        optionalVault?.remove(pendingKey(tenantId, userId))
+    }
+
+    private fun pendingKey(tenantId: String, userId: String): String =
+        "pending_liability_repayment:$tenantId:$userId"
     suspend fun listLiabilities(
         page: Int = 1,
         pageSize: Int = 50,
@@ -105,6 +153,8 @@ class LiabilitiesRepository @Inject constructor(
         dueDate: String?,
         notes: String?,
         idempotencyKey: String = UUID.randomUUID().toString(),
+        branchId: String? = null,
+        pinBranchHeader: Boolean = false,
         expectedGeneration: Long? = null,
     ): AppResult<String> = withContext(ioDispatcher) {
         val cleanTitle = title.trim()
@@ -123,7 +173,11 @@ class LiabilitiesRepository @Inject constructor(
         }
         safeJsonResponseCall(
             call = {
-                apiProvider.liabilitiesApi(expectedGeneration = expectedGeneration).liabilitiesCreate(
+                apiProvider.liabilitiesApi(
+                    expectedGeneration = expectedGeneration,
+                    branchId = branchId,
+                    pinBranchHeader = pinBranchHeader,
+                ).liabilitiesCreate(
                     createLiabilityCommand = CreateLiabilityCommand(
                         title = cleanTitle,
                         type = type,
@@ -178,6 +232,8 @@ class LiabilitiesRepository @Inject constructor(
         notes: String?,
         paymentAccountId: String?,
         idempotencyKey: String = UUID.randomUUID().toString(),
+        branchId: String? = null,
+        pinBranchHeader: Boolean = false,
         expectedGeneration: Long? = null,
     ): AppResult<String> = withContext(ioDispatcher) {
         if (amount <= BigDecimal.ZERO) {
@@ -193,7 +249,11 @@ class LiabilitiesRepository @Inject constructor(
         }
         safeJsonResponseCall(
             call = {
-                apiProvider.liabilitiesApi(expectedGeneration = expectedGeneration).liabilitiesRecordRepayment(
+                apiProvider.liabilitiesApi(
+                    expectedGeneration = expectedGeneration,
+                    branchId = branchId,
+                    pinBranchHeader = pinBranchHeader,
+                ).liabilitiesRecordRepayment(
                     id = liabilityId.trim(),
                     recordRepaymentBody = RecordRepaymentBody(
                         amount = amount,

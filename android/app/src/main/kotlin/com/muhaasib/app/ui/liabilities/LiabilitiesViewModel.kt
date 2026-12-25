@@ -8,6 +8,7 @@ import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.data.repository.AuthRepository
 import com.muhaasib.app.data.repository.LiabilitiesRepository
 import com.muhaasib.app.data.repository.LiabilityAdminDto
+import com.muhaasib.app.data.repository.PendingLiabilityRepayment
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -39,6 +40,7 @@ data class LiabilitiesUiState(
     val items: List<LiabilityAdminDto> = emptyList(),
     val selectedLiability: LiabilityAdminDto? = null,
     val paymentAccounts: List<FinancialAccountDto> = emptyList(),
+    val pendingRepayment: PendingLiabilityRepayment? = null,
     val listError: ApiError? = null,
     val actionError: ApiError? = null,
 ) {
@@ -57,19 +59,44 @@ class LiabilitiesViewModel @Inject constructor(
     private val _events = Channel<LiabilitiesEvent>(Channel.BUFFERED)
     val events: Flow<LiabilitiesEvent> = _events.receiveAsFlow()
 
+    private var listReqSeq: Long = 0L
+    private var detailReqSeq: Long = 0L
+    private var accountsReqSeq: Long = 0L
     private var pendingCreateKey: String? = null
     private var pendingCreateFingerprint: String? = null
+    private var pendingCreateBranchId: String? = null
     private var pendingRepaymentKey: String? = null
     private var pendingRepaymentFingerprint: String? = null
+    private var pendingRepaymentBranchId: String? = null
 
     init {
         val session = authRepo.sessionSnapshotWithGeneration().second
         val isOwner = session?.isOwner == true
-        _uiState.update { it.copy(isOwner = isOwner, activeBranchId = session?.activeBranchId) }
+        val persisted = if (isOwner && session != null) {
+            liabilitiesRepo.loadPendingRepayment(session.tenantId, session.userId)
+        } else {
+            null
+        }
+        _uiState.update {
+            it.copy(
+                isOwner = isOwner,
+                activeBranchId = session?.activeBranchId,
+                pendingRepayment = persisted,
+            )
+        }
         if (isOwner) {
             loadLiabilities(page = 1)
             loadPaymentAccounts()
         }
+    }
+
+    fun onActiveBranchChanged(branchId: String?) {
+        val (_, session) = authRepo.sessionSnapshotWithGeneration()
+        if (session?.isOwner != true) return
+        if (_uiState.value.activeBranchId == branchId) return
+        accountsReqSeq++
+        _uiState.update { it.copy(activeBranchId = branchId, paymentAccounts = emptyList()) }
+        loadPaymentAccounts()
     }
 
     fun refresh() {
@@ -85,6 +112,7 @@ class LiabilitiesViewModel @Inject constructor(
             return
         }
         val safePage = page.coerceAtLeast(1)
+        val reqId = ++listReqSeq
         _uiState.update {
             it.copy(isLoadingList = true, listError = null, page = safePage, activeBranchId = session.activeBranchId)
         }
@@ -96,7 +124,7 @@ class LiabilitiesViewModel @Inject constructor(
                     expectedGeneration = gen,
                 )
             ) {
-                is AppResult.Success -> if (isCurrentSession(gen)) {
+                is AppResult.Success -> if (isCurrentSession(gen) && reqId == listReqSeq) {
                     _uiState.update {
                         it.copy(
                             isLoadingList = false,
@@ -108,7 +136,7 @@ class LiabilitiesViewModel @Inject constructor(
                         )
                     }
                 }
-                is AppResult.Failure -> if (isCurrentSession(gen)) {
+                is AppResult.Failure -> if (isCurrentSession(gen) && reqId == listReqSeq) {
                     _uiState.update { it.copy(isLoadingList = false, listError = res.error) }
                 }
             }
@@ -118,28 +146,34 @@ class LiabilitiesViewModel @Inject constructor(
     fun openDetail(id: String) {
         val (gen, session) = authRepo.sessionSnapshotWithGeneration()
         if (session?.isOwner != true) return
+        val reqId = ++detailReqSeq
         _uiState.update { it.copy(isLoadingDetail = true, actionError = null) }
         viewModelScope.launch {
             when (val res = liabilitiesRepo.getLiabilityById(id, expectedGeneration = gen)) {
-                is AppResult.Success -> if (isCurrentSession(gen)) {
+                is AppResult.Success -> if (isCurrentSession(gen) && reqId == detailReqSeq) {
                     _uiState.update { it.copy(isLoadingDetail = false, selectedLiability = res.value) }
                 }
-                is AppResult.Failure -> if (isCurrentSession(gen)) {
+                is AppResult.Failure -> if (isCurrentSession(gen) && reqId == detailReqSeq) {
                     _uiState.update { it.copy(isLoadingDetail = false, actionError = res.error) }
                 }
             }
         }
     }
 
-    fun closeDetail() = _uiState.update { it.copy(selectedLiability = null) }
+    fun closeDetail() {
+        detailReqSeq++
+        _uiState.update { it.copy(isLoadingDetail = false, selectedLiability = null) }
+    }
 
     fun loadPaymentAccounts() {
         val (gen, session) = authRepo.sessionSnapshotWithGeneration()
         if (session?.isOwner != true) return
+        val targetBranch = session.activeBranchId
+        val reqId = ++accountsReqSeq
         viewModelScope.launch {
-            when (val res = liabilitiesRepo.loadPaymentAccounts(branchId = session.activeBranchId, expectedGeneration = gen)) {
-                is AppResult.Success -> if (isCurrentSession(gen)) {
-                    _uiState.update { it.copy(paymentAccounts = res.value, activeBranchId = session.activeBranchId) }
+            when (val res = liabilitiesRepo.loadPaymentAccounts(branchId = targetBranch, expectedGeneration = gen)) {
+                is AppResult.Success -> if (isCurrentSession(gen) && reqId == accountsReqSeq) {
+                    _uiState.update { it.copy(paymentAccounts = res.value, activeBranchId = targetBranch) }
                 }
                 is AppResult.Failure -> Unit
             }
@@ -165,8 +199,10 @@ class LiabilitiesViewModel @Inject constructor(
             UUID.randomUUID().toString().also {
                 pendingCreateFingerprint = fingerprint
                 pendingCreateKey = it
+                pendingCreateBranchId = session.activeBranchId
             }
         }
+        val pinnedBranch = pendingCreateBranchId
         _uiState.update { it.copy(isSubmitting = true, actionError = null) }
         viewModelScope.launch {
             when (
@@ -178,12 +214,15 @@ class LiabilitiesViewModel @Inject constructor(
                     dueDate = dueDate,
                     notes = notes,
                     idempotencyKey = key,
+                    branchId = pinnedBranch,
+                    pinBranchHeader = true,
                     expectedGeneration = gen,
                 )
             ) {
                 is AppResult.Success -> if (isCurrentSession(gen)) {
                     pendingCreateKey = null
                     pendingCreateFingerprint = null
+                    pendingCreateBranchId = null
                     _uiState.update { it.copy(isSubmitting = false, actionError = null) }
                     _events.trySend(LiabilitiesEvent.LiabilityCreated)
                     onSuccess()
@@ -193,6 +232,7 @@ class LiabilitiesViewModel @Inject constructor(
                     if (res.error.isDefinitivePreCommitRejection()) {
                         pendingCreateKey = null
                         pendingCreateFingerprint = null
+                        pendingCreateBranchId = null
                     }
                     _uiState.update { it.copy(isSubmitting = false, actionError = res.error) }
                 }
@@ -240,26 +280,66 @@ class LiabilitiesViewModel @Inject constructor(
 
     fun recordRepayment(
         liabilityId: String,
+        liabilityTitle: String,
         amount: BigDecimal,
         paymentMode: String,
         paymentDate: String,
         notes: String?,
         paymentAccountId: String?,
+        expectedBranchId: String? = null,
+        isPendingRetry: Boolean = false,
         onSuccess: () -> Unit = {},
     ) {
         val (gen, session) = authRepo.sessionSnapshotWithGeneration()
         if (session?.isOwner != true || _uiState.value.isSubmitting) return
+        if (!isPendingRetry && !paymentAccountId.isNullOrBlank() && expectedBranchId != null && expectedBranchId != session.activeBranchId) {
+            _uiState.update {
+                it.copy(
+                    actionError = ApiError(
+                        code = "branch_changed",
+                        message = "Active shop changed. Re-select a compatible payment account before confirming.",
+                    ),
+                )
+            }
+            return
+        }
         val fingerprint = listOf(liabilityId, amount.toPlainString(), paymentMode, paymentDate, notes, paymentAccountId)
             .joinToString("|") { it?.trim().orEmpty() }
-        val key = if (pendingRepaymentFingerprint == fingerprint && pendingRepaymentKey != null) {
-            pendingRepaymentKey!!
-        } else {
-            UUID.randomUUID().toString().also {
+        val existingPending = _uiState.value.pendingRepayment?.takeIf {
+            it.liabilityId == liabilityId &&
+                it.amount.compareTo(amount) == 0 &&
+                it.paymentMode == paymentMode &&
+                it.paymentDate == paymentDate &&
+                it.notes.orEmpty() == notes.orEmpty() &&
+                it.paymentAccountId.orEmpty() == paymentAccountId.orEmpty()
+        }
+        val key = when {
+            pendingRepaymentFingerprint == fingerprint && pendingRepaymentKey != null -> pendingRepaymentKey!!
+            existingPending != null -> existingPending.idempotencyKey.also {
                 pendingRepaymentFingerprint = fingerprint
                 pendingRepaymentKey = it
+                pendingRepaymentBranchId = existingPending.branchId
+            }
+            else -> UUID.randomUUID().toString().also {
+                pendingRepaymentFingerprint = fingerprint
+                pendingRepaymentKey = it
+                pendingRepaymentBranchId = expectedBranchId ?: session.activeBranchId
             }
         }
-        _uiState.update { it.copy(isSubmitting = true, actionError = null) }
+        val pinnedBranch = pendingRepaymentBranchId
+        val persisted = PendingLiabilityRepayment(
+            liabilityId = liabilityId,
+            liabilityTitle = liabilityTitle,
+            idempotencyKey = key,
+            amount = amount,
+            paymentMode = paymentMode,
+            paymentDate = paymentDate,
+            notes = notes?.trim()?.takeIf { it.isNotEmpty() },
+            paymentAccountId = paymentAccountId?.trim()?.takeIf { it.isNotEmpty() },
+            branchId = pinnedBranch,
+        )
+        liabilitiesRepo.savePendingRepayment(session.tenantId, session.userId, persisted)
+        _uiState.update { it.copy(isSubmitting = true, actionError = null, pendingRepayment = persisted) }
         viewModelScope.launch {
             when (
                 val res = liabilitiesRepo.recordRepayment(
@@ -270,13 +350,14 @@ class LiabilitiesViewModel @Inject constructor(
                     notes = notes,
                     paymentAccountId = paymentAccountId,
                     idempotencyKey = key,
+                    branchId = pinnedBranch,
+                    pinBranchHeader = true,
                     expectedGeneration = gen,
                 )
             ) {
                 is AppResult.Success -> if (isCurrentSession(gen)) {
-                    pendingRepaymentKey = null
-                    pendingRepaymentFingerprint = null
-                    _uiState.update { it.copy(isSubmitting = false, actionError = null) }
+                    clearPendingRepaymentState(session.tenantId, session.userId)
+                    _uiState.update { it.copy(isSubmitting = false, actionError = null, pendingRepayment = null) }
                     _events.trySend(LiabilitiesEvent.RepaymentRecorded)
                     onSuccess()
                     loadLiabilities(page = _uiState.value.page)
@@ -284,13 +365,42 @@ class LiabilitiesViewModel @Inject constructor(
                 }
                 is AppResult.Failure -> if (isCurrentSession(gen)) {
                     if (res.error.isDefinitivePreCommitRejection()) {
-                        pendingRepaymentKey = null
-                        pendingRepaymentFingerprint = null
+                        clearPendingRepaymentState(session.tenantId, session.userId)
+                        _uiState.update { it.copy(isSubmitting = false, actionError = res.error, pendingRepayment = null) }
+                    } else {
+                        _uiState.update { it.copy(isSubmitting = false, actionError = res.error) }
                     }
-                    _uiState.update { it.copy(isSubmitting = false, actionError = res.error) }
                 }
             }
         }
+    }
+
+    fun retryPendingRepayment() {
+        val pending = _uiState.value.pendingRepayment ?: return
+        recordRepayment(
+            liabilityId = pending.liabilityId,
+            liabilityTitle = pending.liabilityTitle,
+            amount = pending.amount,
+            paymentMode = pending.paymentMode,
+            paymentDate = pending.paymentDate,
+            notes = pending.notes,
+            paymentAccountId = pending.paymentAccountId,
+            expectedBranchId = pending.branchId,
+            isPendingRetry = true,
+        )
+    }
+
+    fun dismissPendingRepayment() {
+        val session = authRepo.sessionSnapshotWithGeneration().second ?: return
+        clearPendingRepaymentState(session.tenantId, session.userId)
+        _uiState.update { it.copy(pendingRepayment = null) }
+    }
+
+    private fun clearPendingRepaymentState(tenantId: String, userId: String) {
+        pendingRepaymentKey = null
+        pendingRepaymentFingerprint = null
+        pendingRepaymentBranchId = null
+        liabilitiesRepo.clearPendingRepayment(tenantId, userId)
     }
 
     fun dismissListError() = _uiState.update { it.copy(listError = null) }

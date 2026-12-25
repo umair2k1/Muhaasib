@@ -1707,4 +1707,17 @@
     <string name="liab_toast_created">देनदारी जोड़ी गई।</string>
     <string name="liab_toast_updated">देनदारी अपडेट हुई।</string>
     <string name="liab_toast_repayment_recorded">पुनर्भुगतान दर्ज हुआ।</string>
+    <string name="admin_initial_role_required_for_branch">डिफ़ॉल्ट शाखा देने के लिए पहले प्रारंभिक भूमिका चुनें।</string>
+    <string name="docs_integrity_scope_active">केवल सक्रिय</string>
+    <string name="docs_integrity_scope_all">सक्रिय + हटाए गए</string>
+    <string name="docs_integrity_verified_at_format">दायरा: %1$s • जाँच समय: %2$s</string>
+    <string name="docs_integrity_stale_warning">दायरा बदला या जाँच विफल हुई — वर्तमान स्थिति के लिए दोबारा जाँचें।</string>
+    <string name="docs_remove_target_format">लक्ष्य: %1$s (%2$s…)</string>
+    <string name="docs_replace_target_format">बदल रहे हैं: %1$s (%2$s…)</string>
+    <string name="keys_retry_passphrase_warning">पिछले प्रयास में रिकवरी पासफ़्रेज़ दिया गया था जिसे सुरक्षा के लिए साफ़ कर दिया गया है। पुनः दर्ज करें या बिना पासफ़्रेज़ जारी रखने की पुष्टि करें।</string>
+    <string name="keys_retry_without_passphrase_confirm">बिना रिकवरी पासफ़्रेज़ पुनः प्रयास करें</string>
+    <string name="liab_pending_repayment_banner">अपुष्ट पुनर्भुगतान: %2$s के लिए %1$s (%3$s)। मूल आईडी से सुरक्षित पुनः प्रयास करें या शेष जाँचने के बाद हटाएँ।</string>
+    <string name="liab_retry_pending">सुरक्षित पुनः प्रयास</string>
+    <string name="liab_dismiss_pending">हटाएँ</string>
+    <string name="liab_account_stale_warning">चुना गया भुगतान खाता सक्रिय दुकान के लिए अब मान्य नहीं है।</string>
 </resources>
