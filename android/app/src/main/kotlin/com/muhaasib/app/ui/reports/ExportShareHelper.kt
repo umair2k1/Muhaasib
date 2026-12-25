@@ -12,10 +12,22 @@ import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.data.repository.ExportFilePayload
 import com.muhaasib.app.data.repository.ExportFileSanitizer
 import com.muhaasib.app.data.repository.ReportExportFormats
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
+
+/**
+ * Purges locally cached report/export artifacts (under `cacheDir/exports`) during sign-out
+ * and Retry Cleanup without affecting files already delivered to external apps.
+ */
+fun interface ExportCacheCleaner {
+    fun clearCachedExports(): Boolean
+}
 
 object ExportShareHelper {
-    private const val EXPORTS_DIR = "exports"
+    internal const val EXPORTS_DIR = "exports"
     private const val STALE_FILE_AGE_MS = 24L * 60L * 60L * 1000L
 
     fun writeExportToCache(
@@ -31,7 +43,11 @@ object ExportShareHelper {
             else -> "csv"
         }
         val safeName = ExportFileSanitizer.sanitizeFileName(payload.fileName, "report-export.$fallbackExt")
-        val target = File(dir, safeName)
+        val ext = safeName.substringAfterLast('.', fallbackExt).ifBlank { fallbackExt }
+        val baseStem = safeName.substringBeforeLast('.', safeName).take(96).ifBlank { "report-export" }
+        // Give every shared export a unique filename so later exports never overwrite an active FileProvider grant.
+        val uniqueName = "$baseStem-${UUID.randomUUID().toString().take(8)}.$ext"
+        val target = File(dir, uniqueName)
         val canonicalDir = dir.canonicalFile
         val canonicalTarget = target.canonicalFile
         if (canonicalTarget.parentFile != canonicalDir) {
@@ -39,6 +55,18 @@ object ExportShareHelper {
         }
         canonicalTarget.outputStream().use { it.write(payload.bytes) }
         canonicalTarget
+    }
+
+    fun clearAllCachedExports(context: Context): Boolean {
+        val dir = File(context.cacheDir, EXPORTS_DIR)
+        if (!dir.exists()) return true
+        var allDeleted = true
+        dir.listFiles()?.forEach { child ->
+            if (!child.deleteRecursively()) {
+                allDeleted = false
+            }
+        }
+        return allDeleted
     }
 
     fun buildShareIntent(
@@ -64,12 +92,15 @@ object ExportShareHelper {
         }
     }
 
-    fun shareExport(
+    suspend fun shareExport(
         context: Context,
         payload: ExportFilePayload,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
         nowEpochMs: Long = System.currentTimeMillis(),
     ): AppResult<File> {
-        val file = writeExportToCache(context, payload, nowEpochMs).getOrElse { err ->
+        val file = withContext(ioDispatcher) {
+            writeExportToCache(context, payload, nowEpochMs)
+        }.getOrElse { err ->
             return AppResult.Failure(
                 ApiError(
                     code = "export_write_failed",
@@ -78,15 +109,18 @@ object ExportShareHelper {
             )
         }
         return try {
-            val chooser = buildShareIntent(
-                context = context,
-                file = file,
-                mimeType = payload.mimeType,
-                chooserTitle = context.getString(R.string.reports_share_chooser_title, file.name),
-            )
-            context.startActivity(chooser)
+            withContext(Dispatchers.Main.immediate) {
+                val chooser = buildShareIntent(
+                    context = context,
+                    file = file,
+                    mimeType = payload.mimeType,
+                    chooserTitle = context.getString(R.string.reports_share_chooser_title, file.name),
+                )
+                context.startActivity(chooser)
+            }
             AppResult.Success(file)
         } catch (ex: ActivityNotFoundException) {
+            withContext(ioDispatcher) { file.delete() }
             AppResult.Failure(
                 ApiError(
                     code = "no_share_app",
@@ -94,6 +128,7 @@ object ExportShareHelper {
                 ),
             )
         } catch (ex: Exception) {
+            withContext(ioDispatcher) { file.delete() }
             AppResult.Failure(
                 ApiError(
                     code = "export_share_failed",

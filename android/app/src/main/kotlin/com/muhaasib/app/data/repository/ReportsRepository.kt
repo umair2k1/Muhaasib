@@ -15,6 +15,7 @@ import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.ApiProblemParser
 import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.core.network.BigDecimalNumberSerializer
+import com.muhaasib.app.core.network.ExportTooLargeException
 import com.muhaasib.app.core.network.MuhaasibApiProvider
 import com.muhaasib.app.core.network.MuhaasibJson
 import com.muhaasib.app.core.network.safeApiCall
@@ -367,18 +368,28 @@ class ReportsRepository @Inject constructor(
     private fun headerBranchForSingle(branchId: String?): String? =
         branchId?.trim()?.takeIf(String::isNotEmpty)
 
-    private fun reportsApi(expectedGeneration: Long?, branchId: String?) =
+    private fun reportsApi(
+        expectedGeneration: Long?,
+        branchId: String?,
+        maxResponseBytes: Long? = null,
+    ) =
         apiProvider.reportsApi(
             expectedGeneration = expectedGeneration ?: apiProvider.sessionVault.currentGeneration(),
             branchId = branchId,
             pinBranchHeader = true,
+            maxResponseBytes = maxResponseBytes,
         )
 
-    private fun exportsApi(expectedGeneration: Long?, branchId: String?) =
+    private fun exportsApi(
+        expectedGeneration: Long?,
+        branchId: String?,
+        maxResponseBytes: Long = ExportFileSanitizer.MAX_EXPORT_BYTES,
+    ) =
         apiProvider.exportsApi(
             expectedGeneration = expectedGeneration ?: apiProvider.sessionVault.currentGeneration(),
             branchId = branchId,
             pinBranchHeader = true,
+            maxResponseBytes = maxResponseBytes,
         )
 
     // --- ReportsApi (22 endpoints) ---
@@ -420,7 +431,7 @@ class ReportsRepository @Inject constructor(
         val cleanDate = date?.trim()?.takeIf(String::isNotEmpty)
         val fallback = "daily-sales-${cleanDate?.replace("-", "") ?: "today"}.pdf"
         safeExportResponseCall(fallback, ReportExportFormats.MIME_PDF) {
-            reportsApi(expectedGeneration, headerBranchFor(branches)).reportsGetDailySalesPdf(
+            reportsApi(expectedGeneration, headerBranchFor(branches), ExportFileSanitizer.MAX_EXPORT_BYTES).reportsGetDailySalesPdf(
                 date = cleanDate,
                 branchIds = branches,
             )
@@ -466,7 +477,7 @@ class ReportsRepository @Inject constructor(
         val branches = cleanBranchIds(branchIds)
         val fallback = "monthly-sales-${"%04d%02d".format(year, month)}.pdf"
         safeExportResponseCall(fallback, ReportExportFormats.MIME_PDF) {
-            reportsApi(expectedGeneration, headerBranchFor(branches)).reportsGetMonthlySalesPdf(
+            reportsApi(expectedGeneration, headerBranchFor(branches), ExportFileSanitizer.MAX_EXPORT_BYTES).reportsGetMonthlySalesPdf(
                 year = year,
                 month = month,
                 branchIds = branches,
@@ -504,7 +515,7 @@ class ReportsRepository @Inject constructor(
         val classes = cleanBranchIds(classifications)
         val fallback = "business-ledger-${periodSlug(from, to)}.pdf"
         safeExportResponseCall(fallback, ReportExportFormats.MIME_PDF) {
-            reportsApi(expectedGeneration, headerBranchFor(branches)).reportsGetBusinessLedgerPdf(
+            reportsApi(expectedGeneration, headerBranchFor(branches), ExportFileSanitizer.MAX_EXPORT_BYTES).reportsGetBusinessLedgerPdf(
                 from = from?.trim()?.takeIf(String::isNotEmpty),
                 to = to?.trim()?.takeIf(String::isNotEmpty),
                 branchIds = branches,
@@ -574,7 +585,7 @@ class ReportsRepository @Inject constructor(
         val branches = cleanBranchIds(branchIds)
         val fallback = "date-range-sales-${periodSlug(from, to)}.pdf"
         safeExportResponseCall(fallback, ReportExportFormats.MIME_PDF) {
-            reportsApi(expectedGeneration, headerBranchFor(branches)).reportsGetDateRangeSalesPdf(
+            reportsApi(expectedGeneration, headerBranchFor(branches), ExportFileSanitizer.MAX_EXPORT_BYTES).reportsGetDateRangeSalesPdf(
                 from = from?.trim()?.takeIf(String::isNotEmpty),
                 to = to?.trim()?.takeIf(String::isNotEmpty),
                 branchIds = branches,
@@ -609,7 +620,7 @@ class ReportsRepository @Inject constructor(
         val branches = cleanBranchIds(branchIds)
         val fallback = "discounts-returns-${periodSlug(from, to)}.pdf"
         safeExportResponseCall(fallback, ReportExportFormats.MIME_PDF) {
-            reportsApi(expectedGeneration, headerBranchFor(branches)).reportsGetDiscountsAndReturnsPdf(
+            reportsApi(expectedGeneration, headerBranchFor(branches), ExportFileSanitizer.MAX_EXPORT_BYTES).reportsGetDiscountsAndReturnsPdf(
                 from = from?.trim()?.takeIf(String::isNotEmpty),
                 to = to?.trim()?.takeIf(String::isNotEmpty),
                 branchIds = branches,
@@ -641,7 +652,7 @@ class ReportsRepository @Inject constructor(
     ): AppResult<ExportFilePayload> = withContext(ioDispatcher) {
         val cleanBranch = headerBranchForSingle(branchId)
         safeExportResponseCall("supplier-outstanding.pdf", ReportExportFormats.MIME_PDF) {
-            reportsApi(expectedGeneration, cleanBranch).reportsGetSupplierOutstandingPdf(
+            reportsApi(expectedGeneration, cleanBranch, ExportFileSanitizer.MAX_EXPORT_BYTES).reportsGetSupplierOutstandingPdf(
                 branchId = cleanBranch,
                 includeZeroBalance = includeZeroBalance,
                 search = search?.trim()?.takeIf(String::isNotEmpty),
@@ -688,7 +699,7 @@ class ReportsRepository @Inject constructor(
         val types = cleanBranchIds(movementTypes)
         val fallback = "stock-adjustments-${periodSlug(from, to)}.pdf"
         safeExportResponseCall(fallback, ReportExportFormats.MIME_PDF) {
-            reportsApi(expectedGeneration, headerBranchFor(branches)).reportsGetStockAdjustmentsPdf(
+            reportsApi(expectedGeneration, headerBranchFor(branches), ExportFileSanitizer.MAX_EXPORT_BYTES).reportsGetStockAdjustmentsPdf(
                 from = from?.trim()?.takeIf(String::isNotEmpty),
                 to = to?.trim()?.takeIf(String::isNotEmpty),
                 branchIds = branches,
@@ -725,7 +736,7 @@ class ReportsRepository @Inject constructor(
         val branches = cleanBranchIds(branchIds)
         val fallback = "profit-and-loss-${periodSlug(from, to)}.pdf"
         safeExportResponseCall(fallback, ReportExportFormats.MIME_PDF) {
-            reportsApi(expectedGeneration, headerBranchFor(branches)).reportsGetProfitAndLossPdf(
+            reportsApi(expectedGeneration, headerBranchFor(branches), ExportFileSanitizer.MAX_EXPORT_BYTES).reportsGetProfitAndLossPdf(
                 from = from?.trim()?.takeIf(String::isNotEmpty),
                 to = to?.trim()?.takeIf(String::isNotEmpty),
                 branchIds = branches,
@@ -1055,6 +1066,13 @@ class ReportsRepository @Inject constructor(
         }
     } catch (c: CancellationException) {
         throw c
+    } catch (_: ExportTooLargeException) {
+        AppResult.Failure(
+            ApiError(
+                code = "export_too_large",
+                message = "Export file exceeds the 25 MB mobile download limit.",
+            ),
+        )
     } catch (t: Throwable) {
         AppResult.Failure(ApiProblemParser.fromException(t))
     }

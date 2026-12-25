@@ -19,6 +19,8 @@ import com.muhaasib.app.data.local.ProvisionalInventoryDao
 import com.muhaasib.app.data.local.QueueLimitCacheDao
 import com.muhaasib.app.data.local.SaleDao
 import com.muhaasib.app.data.local.SyncMetadataDao
+import com.muhaasib.app.ui.reports.ExportCacheCleaner
+import com.muhaasib.app.ui.reports.ExportShareHelper
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -59,6 +61,12 @@ object AppProvidesModule {
     @Provides
     @Singleton
     fun provideKeyWrappingCipher(): KeyWrappingCipher = AndroidKeyStoreWrappingManager()
+
+    @Provides
+    @Singleton
+    fun provideExportCacheCleaner(
+        @ApplicationContext context: Context,
+    ): ExportCacheCleaner = ExportCacheCleaner { ExportShareHelper.clearAllCachedExports(context) }
 
     @Provides
     @Singleton

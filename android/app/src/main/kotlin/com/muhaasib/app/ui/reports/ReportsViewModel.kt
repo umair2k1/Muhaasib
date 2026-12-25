@@ -29,13 +29,13 @@ import com.muhaasib.app.data.repository.ReportsRepository
 import com.muhaasib.app.ui.navigation.BackendPermissions
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -221,7 +221,11 @@ class ReportsViewModel @Inject constructor(
 
     private val businessZone: ZoneId = ZoneId.of("Asia/Kolkata")
     private val requestSeq = ConcurrentHashMap<String, AtomicLong>()
+    // Tracks the canonical applied query key for every loaded report section so stale results are never shown under changed filters.
+    private val loadedQueryKeys = ConcurrentHashMap<String, String>()
     private var observedGeneration: Long? = null
+    @Volatile
+    private var inFlightExportKind: ExportReportKind? = null
 
     private val todayLocalDate: LocalDate
         get() = Instant.ofEpochMilli(clock.nowEpochMs()).atZone(businessZone).toLocalDate()
@@ -229,8 +233,9 @@ class ReportsViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(buildInitialState())
     val uiState: StateFlow<ReportsUiState> = _uiState
 
-    private val _events = MutableSharedFlow<ReportsEvent>(extraBufferCapacity = 8)
-    val events: SharedFlow<ReportsEvent> = _events.asSharedFlow()
+    // Single-consumer buffered queue retains completed export actions if the user leaves Reports mid-download.
+    private val _events = Channel<ReportsEvent>(capacity = Channel.UNLIMITED)
+    val events: Flow<ReportsEvent> = _events.receiveAsFlow()
 
     init {
         viewModelScope.launch {
@@ -244,23 +249,24 @@ class ReportsViewModel @Inject constructor(
                 val generationChanged = observedGeneration != null && observedGeneration != generation
                 observedGeneration = generation
                 if (session == null) {
-                    requestSeq.values.forEach { it.incrementAndGet() }
+                    clearAllTrackingAndEvents()
                     _uiState.value = buildInitialState()
                     return@collect
                 }
 
                 val perms = session.permissions.toSet()
-                val previousBranchId = _uiState.value.activeBranchId
+                val prevState = _uiState.value
+                val previousBranchId = prevState.activeBranchId
                 val nextActiveBranch = session.activeBranchId
                 val nextDayEndBranch = when {
                     generationChanged -> nextActiveBranch ?: branches.firstOrNull()?.id
-                    _uiState.value.dayEndBranchId != null && branches.any { it.id == _uiState.value.dayEndBranchId } ->
-                        _uiState.value.dayEndBranchId
+                    prevState.dayEndBranchId != null && branches.any { it.id == prevState.dayEndBranchId } ->
+                        prevState.dayEndBranchId
                     else -> nextActiveBranch ?: branches.firstOrNull()?.id
                 }
 
                 if (generationChanged) {
-                    requestSeq.values.forEach { it.incrementAndGet() }
+                    clearAllTrackingAndEvents()
                     _uiState.value = buildInitialState().copy(
                         isOwner = session.isOwner,
                         permissions = perms,
@@ -269,11 +275,45 @@ class ReportsViewModel @Inject constructor(
                         dayEndBranchId = nextDayEndBranch,
                     )
                 } else {
+                    val canReports = session.isOwner || BackendPermissions.REPORTS_PROFIT_VIEW in perms
+                    val canPnl = session.isOwner || (
+                        BackendPermissions.REPORTS_PROFIT_VIEW in perms &&
+                            BackendPermissions.EXPENSES_MANAGE in perms
+                        )
+                    val canAdvances = session.isOwner
+                    val canExpenses = session.isOwner || BackendPermissions.EXPENSES_MANAGE in perms
+                    val canLiabilities = session.isOwner || "liabilities:manage" in perms
+
+                    if (!canReports) {
+                        clearAllTrackingAndEvents()
+                    } else {
+                        if (!canPnl) {
+                            nextSeq(KEY_PNL)
+                            loadedQueryKeys.remove(KEY_PNL)
+                            if (inFlightExportKind == ExportReportKind.PROFIT_AND_LOSS) {
+                                nextSeq(KEY_EXPORT)
+                                inFlightExportKind = null
+                            }
+                        }
+                        if (!canAdvances) {
+                            nextSeq(KEY_ADVANCES)
+                            loadedQueryKeys.remove(KEY_ADVANCES)
+                        }
+                    }
+
+                    val ledgerRestricted =
+                        (!canExpenses && prevState.canViewExpenses) ||
+                            (!canLiabilities && prevState.canViewLiabilities)
+                    if (ledgerRestricted) {
+                        nextSeq(KEY_LEDGER)
+                        loadedQueryKeys.remove(KEY_LEDGER)
+                    }
+
                     _uiState.update { state ->
                         val prunedClasses = state.selectedLedgerClassifications.filter { code ->
                             when (code) {
-                                BusinessLedgerClassifications.EXPENSE -> session.isOwner || BackendPermissions.EXPENSES_MANAGE in perms
-                                BusinessLedgerClassifications.LOAN_ADVANCE -> session.isOwner || "liabilities:manage" in perms
+                                BusinessLedgerClassifications.EXPENSE -> canExpenses
+                                BusinessLedgerClassifications.LOAN_ADVANCE -> session.isOwner || canLiabilities
                                 else -> true
                             }
                         }.toSet()
@@ -284,6 +324,18 @@ class ReportsViewModel @Inject constructor(
                             activeBranchId = nextActiveBranch,
                             dayEndBranchId = nextDayEndBranch,
                             selectedLedgerClassifications = prunedClasses,
+                            profitAndLoss = if (!canPnl) null else state.profitAndLoss,
+                            isProfitAndLossLoading = if (!canPnl) false else state.isProfitAndLossLoading,
+                            employeeAdvancesReport = if (!canAdvances) null else state.employeeAdvancesReport,
+                            isEmployeeAdvancesLoading = if (!canAdvances) false else state.isEmployeeAdvancesLoading,
+                            businessLedger = if (ledgerRestricted) null else state.businessLedger,
+                            activeExportKey = if (
+                                !canReports || (!canPnl && inFlightExportKind == null && state.activeExportKey?.startsWith("${ExportReportKind.PROFIT_AND_LOSS.name}:") == true)
+                            ) {
+                                null
+                            } else {
+                                state.activeExportKey
+                            },
                         )
                     }
                 }
@@ -293,6 +345,19 @@ class ReportsViewModel @Inject constructor(
                     refreshActiveSection()
                 }
             }
+        }
+    }
+
+    private fun clearAllTrackingAndEvents() {
+        requestSeq.values.forEach { it.incrementAndGet() }
+        loadedQueryKeys.clear()
+        inFlightExportKind = null
+        drainPendingEvents()
+    }
+
+    private fun drainPendingEvents() {
+        while (_events.tryReceive().isSuccess) {
+            // Discard queued events from a retired or de-authorized session.
         }
     }
 
@@ -327,6 +392,12 @@ class ReportsViewModel @Inject constructor(
         } else {
             null
         }
+
+    private fun branchKey(branchIds: List<String>?): String =
+        branchIds?.sorted()?.joinToString(",").orEmpty().ifEmpty { "ALL" }
+
+    private fun singleBranchKey(branchId: String?): String =
+        branchId?.trim()?.takeIf { it.isNotEmpty() } ?: "ALL"
 
     private fun validateIsoDate(raw: String, fieldLabel: String): String? {
         val trimmed = raw.trim()
@@ -371,8 +442,52 @@ class ReportsViewModel @Inject constructor(
     }
 
     fun setBranchScoped(scoped: Boolean) {
+        val changed = _uiState.value.branchScoped != scoped
         _uiState.update { it.copy(branchScoped = scoped) }
+        if (changed) {
+            // Invalidate all branch-scoped sections immediately so switching tabs never flashes prior scope totals.
+            invalidateBranchScopedCache()
+        }
         refreshActiveSection()
+    }
+
+    private fun invalidateBranchScopedCache() {
+        val keys = listOf(
+            KEY_OVERVIEW,
+            KEY_DAILY_SALES,
+            KEY_MONTHLY_SALES,
+            KEY_LEDGER,
+            KEY_CUSTOMER_OUTSTANDING,
+            KEY_DATE_RANGE_SALES,
+            KEY_DISCOUNTS_RETURNS,
+            KEY_SUPPLIER_OUTSTANDING,
+            KEY_STOCK_ADJUSTMENTS,
+            KEY_PNL,
+            KEY_SAVINGS,
+            KEY_ADVANCES,
+        )
+        keys.forEach {
+            nextSeq(it)
+            loadedQueryKeys.remove(it)
+        }
+        _uiState.update {
+            it.copy(
+                dashboard = null,
+                overviewDailySales = null,
+                pendingApprovalsCount = null,
+                dailySales = null,
+                monthlySales = null,
+                businessLedger = null,
+                customerOutstanding = null,
+                dateRangeSales = null,
+                discountsAndReturns = null,
+                supplierOutstanding = null,
+                stockAdjustments = null,
+                profitAndLoss = null,
+                savingsReport = null,
+                employeeAdvancesReport = null,
+            )
+        }
     }
 
     fun setSelectedDate(dateText: String) {
@@ -520,7 +635,7 @@ class ReportsViewModel @Inject constructor(
         }
     }
 
-    // --- Section Loaders ---
+    // --- Section Loaders (all keep results strictly bound to their applied query key) ---
 
     fun loadOverview() {
         val (gen, session) = authRepository.sessionSnapshotWithGeneration()
@@ -528,8 +643,20 @@ class ReportsViewModel @Inject constructor(
         val state = _uiState.value
         val validDate = validateIsoDate(state.selectedDate, "report") ?: return
         val branchIds = scopedBranchIds(state)
+        val queryKey = "date=$validDate|branch=${branchKey(branchIds)}|owner=${session.isOwner}"
+        val sameQuery = loadedQueryKeys[KEY_OVERVIEW] == queryKey
         val seq = nextSeq(KEY_OVERVIEW)
-        _uiState.update { it.copy(isOverviewLoading = true, overviewError = null, filterError = null) }
+        _uiState.update {
+            it.copy(
+                isOverviewLoading = true,
+                overviewError = null,
+                filterError = null,
+                dashboard = if (sameQuery) it.dashboard else null,
+                overviewDailySales = if (sameQuery) it.overviewDailySales else null,
+                branchComparison = if (sameQuery) it.branchComparison else null,
+                pendingApprovalsCount = if (sameQuery) it.pendingApprovalsCount else null,
+            )
+        }
 
         viewModelScope.launch {
             coroutineScope {
@@ -559,16 +686,24 @@ class ReportsViewModel @Inject constructor(
                     ?: (compareRes as? AppResult.Failure)?.error
                     ?: (approvalsRes as? AppResult.Failure)?.error
 
+                val anySucceeded = dashRes is AppResult.Success ||
+                    dailyRes is AppResult.Success ||
+                    compareRes is AppResult.Success ||
+                    approvalsRes is AppResult.Success
+                if (anySucceeded) {
+                    loadedQueryKeys[KEY_OVERVIEW] = queryKey
+                }
+
                 _uiState.update { current ->
                     current.copy(
                         isOverviewLoading = false,
-                        dashboard = (dashRes as? AppResult.Success)?.value ?: current.dashboard,
-                        overviewDailySales = (dailyRes as? AppResult.Success)?.value ?: current.overviewDailySales,
-                        branchComparison = (compareRes as? AppResult.Success)?.value ?: current.branchComparison,
+                        dashboard = (dashRes as? AppResult.Success)?.value ?: if (sameQuery) current.dashboard else null,
+                        overviewDailySales = (dailyRes as? AppResult.Success)?.value ?: if (sameQuery) current.overviewDailySales else null,
+                        branchComparison = (compareRes as? AppResult.Success)?.value ?: if (sameQuery) current.branchComparison else null,
                         pendingApprovalsCount = when (approvalsRes) {
                             is AppResult.Success -> approvalsRes.value
                             null -> null
-                            else -> current.pendingApprovalsCount
+                            else -> if (sameQuery) current.pendingApprovalsCount else null
                         },
                         overviewError = firstError,
                     )
@@ -583,18 +718,34 @@ class ReportsViewModel @Inject constructor(
         val state = _uiState.value
         val validDate = validateIsoDate(state.selectedDate, "report") ?: return
         val branchIds = scopedBranchIds(state)
+        val queryKey = "date=$validDate|branch=${branchKey(branchIds)}"
+        val sameQuery = loadedQueryKeys[KEY_DAILY_SALES] == queryKey
         val seq = nextSeq(KEY_DAILY_SALES)
-        _uiState.update { it.copy(isDailySalesLoading = true, dailySalesError = null, filterError = null) }
+        _uiState.update {
+            it.copy(
+                isDailySalesLoading = true,
+                dailySalesError = null,
+                filterError = null,
+                dailySales = if (sameQuery) it.dailySales else null,
+            )
+        }
 
         viewModelScope.launch {
             val result = reportsRepository.getDailySales(date = validDate, branchIds = branchIds, expectedGeneration = gen)
             if (!isCurrent(KEY_DAILY_SALES, seq, gen)) return@launch
             when (result) {
-                is AppResult.Success -> _uiState.update {
-                    it.copy(isDailySalesLoading = false, dailySales = result.value, dailySalesError = null)
+                is AppResult.Success -> {
+                    loadedQueryKeys[KEY_DAILY_SALES] = queryKey
+                    _uiState.update {
+                        it.copy(isDailySalesLoading = false, dailySales = result.value, dailySalesError = null)
+                    }
                 }
                 is AppResult.Failure -> _uiState.update {
-                    it.copy(isDailySalesLoading = false, dailySalesError = result.error)
+                    it.copy(
+                        isDailySalesLoading = false,
+                        dailySales = if (sameQuery) it.dailySales else null,
+                        dailySalesError = result.error,
+                    )
                 }
             }
         }
@@ -605,8 +756,17 @@ class ReportsViewModel @Inject constructor(
         if (session == null) return
         val state = _uiState.value
         val branchIds = scopedBranchIds(state)
+        val queryKey = "year=${state.selectedYear}|month=${state.selectedMonth}|branch=${branchKey(branchIds)}"
+        val sameQuery = loadedQueryKeys[KEY_MONTHLY_SALES] == queryKey
         val seq = nextSeq(KEY_MONTHLY_SALES)
-        _uiState.update { it.copy(isMonthlySalesLoading = true, monthlySalesError = null, filterError = null) }
+        _uiState.update {
+            it.copy(
+                isMonthlySalesLoading = true,
+                monthlySalesError = null,
+                filterError = null,
+                monthlySales = if (sameQuery) it.monthlySales else null,
+            )
+        }
 
         viewModelScope.launch {
             val result = reportsRepository.getMonthlySales(
@@ -617,11 +777,18 @@ class ReportsViewModel @Inject constructor(
             )
             if (!isCurrent(KEY_MONTHLY_SALES, seq, gen)) return@launch
             when (result) {
-                is AppResult.Success -> _uiState.update {
-                    it.copy(isMonthlySalesLoading = false, monthlySales = result.value, monthlySalesError = null)
+                is AppResult.Success -> {
+                    loadedQueryKeys[KEY_MONTHLY_SALES] = queryKey
+                    _uiState.update {
+                        it.copy(isMonthlySalesLoading = false, monthlySales = result.value, monthlySalesError = null)
+                    }
                 }
                 is AppResult.Failure -> _uiState.update {
-                    it.copy(isMonthlySalesLoading = false, monthlySalesError = result.error)
+                    it.copy(
+                        isMonthlySalesLoading = false,
+                        monthlySales = if (sameQuery) it.monthlySales else null,
+                        monthlySalesError = result.error,
+                    )
                 }
             }
         }
@@ -635,9 +802,18 @@ class ReportsViewModel @Inject constructor(
         val branchIds = scopedBranchIds(state)
         val allowedSelected = state.selectedLedgerClassifications
             .filter { it in state.availableLedgerClassifications }
+            .sorted()
             .takeIf { it.isNotEmpty() }
+        val queryKey = "from=$from|to=$to|branch=${branchKey(branchIds)}|classes=${allowedSelected?.joinToString(",").orEmpty()}"
+        val sameQuery = loadedQueryKeys[KEY_LEDGER] == queryKey
         val seq = nextSeq(KEY_LEDGER)
-        _uiState.update { it.copy(isBusinessLedgerLoading = true, businessLedgerError = null) }
+        _uiState.update {
+            it.copy(
+                isBusinessLedgerLoading = true,
+                businessLedgerError = null,
+                businessLedger = if (sameQuery) it.businessLedger else null,
+            )
+        }
 
         viewModelScope.launch {
             val result = reportsRepository.getBusinessLedger(
@@ -649,11 +825,18 @@ class ReportsViewModel @Inject constructor(
             )
             if (!isCurrent(KEY_LEDGER, seq, gen)) return@launch
             when (result) {
-                is AppResult.Success -> _uiState.update {
-                    it.copy(isBusinessLedgerLoading = false, businessLedger = result.value, businessLedgerError = null)
+                is AppResult.Success -> {
+                    loadedQueryKeys[KEY_LEDGER] = queryKey
+                    _uiState.update {
+                        it.copy(isBusinessLedgerLoading = false, businessLedger = result.value, businessLedgerError = null)
+                    }
                 }
                 is AppResult.Failure -> _uiState.update {
-                    it.copy(isBusinessLedgerLoading = false, businessLedgerError = result.error)
+                    it.copy(
+                        isBusinessLedgerLoading = false,
+                        businessLedger = if (sameQuery) it.businessLedger else null,
+                        businessLedgerError = result.error,
+                    )
                 }
             }
         }
@@ -665,17 +848,28 @@ class ReportsViewModel @Inject constructor(
         val state = _uiState.value
         val targetBranchId = state.dayEndBranchId ?: state.activeBranchId ?: state.branches.firstOrNull()?.id
         if (targetBranchId.isNullOrBlank()) {
+            loadedQueryKeys.remove(KEY_DAY_END)
             _uiState.update {
                 it.copy(
                     isDayEndLoading = false,
+                    dayEndClosing = null,
                     dayEndError = ApiError("branch_required", "Select a shop to view its day-end closing report."),
                 )
             }
             return
         }
         val validDate = validateIsoDate(state.selectedDate, "report") ?: return
+        val queryKey = "branch=$targetBranchId|date=$validDate"
+        val sameQuery = loadedQueryKeys[KEY_DAY_END] == queryKey
         val seq = nextSeq(KEY_DAY_END)
-        _uiState.update { it.copy(isDayEndLoading = true, dayEndError = null, filterError = null) }
+        _uiState.update {
+            it.copy(
+                isDayEndLoading = true,
+                dayEndError = null,
+                filterError = null,
+                dayEndClosing = if (sameQuery) it.dayEndClosing else null,
+            )
+        }
 
         viewModelScope.launch {
             val result = reportsRepository.getDayEndClosing(
@@ -685,11 +879,18 @@ class ReportsViewModel @Inject constructor(
             )
             if (!isCurrent(KEY_DAY_END, seq, gen)) return@launch
             when (result) {
-                is AppResult.Success -> _uiState.update {
-                    it.copy(isDayEndLoading = false, dayEndClosing = result.value, dayEndError = null)
+                is AppResult.Success -> {
+                    loadedQueryKeys[KEY_DAY_END] = queryKey
+                    _uiState.update {
+                        it.copy(isDayEndLoading = false, dayEndClosing = result.value, dayEndError = null)
+                    }
                 }
                 is AppResult.Failure -> _uiState.update {
-                    it.copy(isDayEndLoading = false, dayEndError = result.error)
+                    it.copy(
+                        isDayEndLoading = false,
+                        dayEndClosing = if (sameQuery) it.dayEndClosing else null,
+                        dayEndError = result.error,
+                    )
                 }
             }
         }
@@ -699,27 +900,44 @@ class ReportsViewModel @Inject constructor(
         val (gen, session) = authRepository.sessionSnapshotWithGeneration()
         if (session == null) return
         val state = _uiState.value
+        val branchId = scopedSingleBranchId(state)
+        val search = state.customerSearch.trim()
+        val queryKey = "branch=${singleBranchKey(branchId)}|zero=${state.customerIncludeZero}|q=$search"
+        val sameQuery = loadedQueryKeys[KEY_CUSTOMER_OUTSTANDING] == queryKey
         val seq = nextSeq(KEY_CUSTOMER_OUTSTANDING)
-        _uiState.update { it.copy(isCustomerOutstandingLoading = true, customerOutstandingError = null) }
+        _uiState.update {
+            it.copy(
+                isCustomerOutstandingLoading = true,
+                customerOutstandingError = null,
+                customerOutstanding = if (sameQuery) it.customerOutstanding else null,
+            )
+        }
 
         viewModelScope.launch {
             val result = reportsRepository.getCustomerOutstanding(
-                branchId = scopedSingleBranchId(state),
+                branchId = branchId,
                 includeZeroBalance = state.customerIncludeZero,
-                search = state.customerSearch,
+                search = search,
                 expectedGeneration = gen,
             )
             if (!isCurrent(KEY_CUSTOMER_OUTSTANDING, seq, gen)) return@launch
             when (result) {
-                is AppResult.Success -> _uiState.update {
-                    it.copy(
-                        isCustomerOutstandingLoading = false,
-                        customerOutstanding = result.value,
-                        customerOutstandingError = null,
-                    )
+                is AppResult.Success -> {
+                    loadedQueryKeys[KEY_CUSTOMER_OUTSTANDING] = queryKey
+                    _uiState.update {
+                        it.copy(
+                            isCustomerOutstandingLoading = false,
+                            customerOutstanding = result.value,
+                            customerOutstandingError = null,
+                        )
+                    }
                 }
                 is AppResult.Failure -> _uiState.update {
-                    it.copy(isCustomerOutstandingLoading = false, customerOutstandingError = result.error)
+                    it.copy(
+                        isCustomerOutstandingLoading = false,
+                        customerOutstanding = if (sameQuery) it.customerOutstanding else null,
+                        customerOutstandingError = result.error,
+                    )
                 }
             }
         }
@@ -730,24 +948,41 @@ class ReportsViewModel @Inject constructor(
         if (session == null) return
         val state = _uiState.value
         val (from, to) = validateDateRange(state.fromDate, state.toDate) ?: return
+        val branchIds = scopedBranchIds(state)
+        val category = state.dateRangeCategoryFilter.trim()
+        val queryKey = "from=$from|to=$to|branch=${branchKey(branchIds)}|cat=$category"
+        val sameQuery = loadedQueryKeys[KEY_DATE_RANGE_SALES] == queryKey
         val seq = nextSeq(KEY_DATE_RANGE_SALES)
-        _uiState.update { it.copy(isDateRangeSalesLoading = true, dateRangeSalesError = null) }
+        _uiState.update {
+            it.copy(
+                isDateRangeSalesLoading = true,
+                dateRangeSalesError = null,
+                dateRangeSales = if (sameQuery) it.dateRangeSales else null,
+            )
+        }
 
         viewModelScope.launch {
             val result = reportsRepository.getDateRangeSales(
                 from = from,
                 to = to,
-                branchIds = scopedBranchIds(state),
-                category = state.dateRangeCategoryFilter,
+                branchIds = branchIds,
+                category = category,
                 expectedGeneration = gen,
             )
             if (!isCurrent(KEY_DATE_RANGE_SALES, seq, gen)) return@launch
             when (result) {
-                is AppResult.Success -> _uiState.update {
-                    it.copy(isDateRangeSalesLoading = false, dateRangeSales = result.value, dateRangeSalesError = null)
+                is AppResult.Success -> {
+                    loadedQueryKeys[KEY_DATE_RANGE_SALES] = queryKey
+                    _uiState.update {
+                        it.copy(isDateRangeSalesLoading = false, dateRangeSales = result.value, dateRangeSalesError = null)
+                    }
                 }
                 is AppResult.Failure -> _uiState.update {
-                    it.copy(isDateRangeSalesLoading = false, dateRangeSalesError = result.error)
+                    it.copy(
+                        isDateRangeSalesLoading = false,
+                        dateRangeSales = if (sameQuery) it.dateRangeSales else null,
+                        dateRangeSalesError = result.error,
+                    )
                 }
             }
         }
@@ -758,27 +993,43 @@ class ReportsViewModel @Inject constructor(
         if (session == null) return
         val state = _uiState.value
         val (from, to) = validateDateRange(state.fromDate, state.toDate) ?: return
+        val branchIds = scopedBranchIds(state)
+        val queryKey = "from=$from|to=$to|branch=${branchKey(branchIds)}"
+        val sameQuery = loadedQueryKeys[KEY_DISCOUNTS_RETURNS] == queryKey
         val seq = nextSeq(KEY_DISCOUNTS_RETURNS)
-        _uiState.update { it.copy(isDiscountsReturnsLoading = true, discountsReturnsError = null) }
+        _uiState.update {
+            it.copy(
+                isDiscountsReturnsLoading = true,
+                discountsReturnsError = null,
+                discountsAndReturns = if (sameQuery) it.discountsAndReturns else null,
+            )
+        }
 
         viewModelScope.launch {
             val result = reportsRepository.getDiscountsAndReturns(
                 from = from,
                 to = to,
-                branchIds = scopedBranchIds(state),
+                branchIds = branchIds,
                 expectedGeneration = gen,
             )
             if (!isCurrent(KEY_DISCOUNTS_RETURNS, seq, gen)) return@launch
             when (result) {
-                is AppResult.Success -> _uiState.update {
-                    it.copy(
-                        isDiscountsReturnsLoading = false,
-                        discountsAndReturns = result.value,
-                        discountsReturnsError = null,
-                    )
+                is AppResult.Success -> {
+                    loadedQueryKeys[KEY_DISCOUNTS_RETURNS] = queryKey
+                    _uiState.update {
+                        it.copy(
+                            isDiscountsReturnsLoading = false,
+                            discountsAndReturns = result.value,
+                            discountsReturnsError = null,
+                        )
+                    }
                 }
                 is AppResult.Failure -> _uiState.update {
-                    it.copy(isDiscountsReturnsLoading = false, discountsReturnsError = result.error)
+                    it.copy(
+                        isDiscountsReturnsLoading = false,
+                        discountsAndReturns = if (sameQuery) it.discountsAndReturns else null,
+                        discountsReturnsError = result.error,
+                    )
                 }
             }
         }
@@ -788,27 +1039,44 @@ class ReportsViewModel @Inject constructor(
         val (gen, session) = authRepository.sessionSnapshotWithGeneration()
         if (session == null) return
         val state = _uiState.value
+        val branchId = scopedSingleBranchId(state)
+        val search = state.supplierSearch.trim()
+        val queryKey = "branch=${singleBranchKey(branchId)}|zero=${state.supplierIncludeZero}|q=$search"
+        val sameQuery = loadedQueryKeys[KEY_SUPPLIER_OUTSTANDING] == queryKey
         val seq = nextSeq(KEY_SUPPLIER_OUTSTANDING)
-        _uiState.update { it.copy(isSupplierOutstandingLoading = true, supplierOutstandingError = null) }
+        _uiState.update {
+            it.copy(
+                isSupplierOutstandingLoading = true,
+                supplierOutstandingError = null,
+                supplierOutstanding = if (sameQuery) it.supplierOutstanding else null,
+            )
+        }
 
         viewModelScope.launch {
             val result = reportsRepository.getSupplierOutstanding(
-                branchId = scopedSingleBranchId(state),
+                branchId = branchId,
                 includeZeroBalance = state.supplierIncludeZero,
-                search = state.supplierSearch,
+                search = search,
                 expectedGeneration = gen,
             )
             if (!isCurrent(KEY_SUPPLIER_OUTSTANDING, seq, gen)) return@launch
             when (result) {
-                is AppResult.Success -> _uiState.update {
-                    it.copy(
-                        isSupplierOutstandingLoading = false,
-                        supplierOutstanding = result.value,
-                        supplierOutstandingError = null,
-                    )
+                is AppResult.Success -> {
+                    loadedQueryKeys[KEY_SUPPLIER_OUTSTANDING] = queryKey
+                    _uiState.update {
+                        it.copy(
+                            isSupplierOutstandingLoading = false,
+                            supplierOutstanding = result.value,
+                            supplierOutstandingError = null,
+                        )
+                    }
                 }
                 is AppResult.Failure -> _uiState.update {
-                    it.copy(isSupplierOutstandingLoading = false, supplierOutstandingError = result.error)
+                    it.copy(
+                        isSupplierOutstandingLoading = false,
+                        supplierOutstanding = if (sameQuery) it.supplierOutstanding else null,
+                        supplierOutstandingError = result.error,
+                    )
                 }
             }
         }
@@ -819,28 +1087,45 @@ class ReportsViewModel @Inject constructor(
         if (session == null) return
         val state = _uiState.value
         val (from, to) = validateDateRange(state.fromDate, state.toDate) ?: return
+        val branchIds = scopedBranchIds(state)
+        val types = state.selectedMovementTypes.sorted().takeIf { it.isNotEmpty() }
+        val queryKey = "from=$from|to=$to|branch=${branchKey(branchIds)}|types=${types?.joinToString(",").orEmpty()}"
+        val sameQuery = loadedQueryKeys[KEY_STOCK_ADJUSTMENTS] == queryKey
         val seq = nextSeq(KEY_STOCK_ADJUSTMENTS)
-        _uiState.update { it.copy(isStockAdjustmentsLoading = true, stockAdjustmentsError = null) }
+        _uiState.update {
+            it.copy(
+                isStockAdjustmentsLoading = true,
+                stockAdjustmentsError = null,
+                stockAdjustments = if (sameQuery) it.stockAdjustments else null,
+            )
+        }
 
         viewModelScope.launch {
             val result = reportsRepository.getStockAdjustments(
                 from = from,
                 to = to,
-                branchIds = scopedBranchIds(state),
-                movementTypes = state.selectedMovementTypes.toList().takeIf { it.isNotEmpty() },
+                branchIds = branchIds,
+                movementTypes = types,
                 expectedGeneration = gen,
             )
             if (!isCurrent(KEY_STOCK_ADJUSTMENTS, seq, gen)) return@launch
             when (result) {
-                is AppResult.Success -> _uiState.update {
-                    it.copy(
-                        isStockAdjustmentsLoading = false,
-                        stockAdjustments = result.value,
-                        stockAdjustmentsError = null,
-                    )
+                is AppResult.Success -> {
+                    loadedQueryKeys[KEY_STOCK_ADJUSTMENTS] = queryKey
+                    _uiState.update {
+                        it.copy(
+                            isStockAdjustmentsLoading = false,
+                            stockAdjustments = result.value,
+                            stockAdjustmentsError = null,
+                        )
+                    }
                 }
                 is AppResult.Failure -> _uiState.update {
-                    it.copy(isStockAdjustmentsLoading = false, stockAdjustmentsError = result.error)
+                    it.copy(
+                        isStockAdjustmentsLoading = false,
+                        stockAdjustments = if (sameQuery) it.stockAdjustments else null,
+                        stockAdjustmentsError = result.error,
+                    )
                 }
             }
         }
@@ -851,6 +1136,7 @@ class ReportsViewModel @Inject constructor(
         if (session == null) return
         val state = _uiState.value
         if (!state.canViewProfitAndLoss) {
+            loadedQueryKeys.remove(KEY_PNL)
             _uiState.update {
                 it.copy(
                     isProfitAndLossLoading = false,
@@ -861,23 +1147,44 @@ class ReportsViewModel @Inject constructor(
             return
         }
         val (from, to) = validateDateRange(state.fromDate, state.toDate) ?: return
+        val branchIds = scopedBranchIds(state)
+        val queryKey = "from=$from|to=$to|branch=${branchKey(branchIds)}"
+        val sameQuery = loadedQueryKeys[KEY_PNL] == queryKey
         val seq = nextSeq(KEY_PNL)
-        _uiState.update { it.copy(isProfitAndLossLoading = true, profitAndLossError = null) }
+        _uiState.update {
+            it.copy(
+                isProfitAndLossLoading = true,
+                profitAndLossError = null,
+                profitAndLoss = if (sameQuery) it.profitAndLoss else null,
+            )
+        }
 
         viewModelScope.launch {
             val result = reportsRepository.getProfitAndLoss(
                 from = from,
                 to = to,
-                branchIds = scopedBranchIds(state),
+                branchIds = branchIds,
                 expectedGeneration = gen,
             )
             if (!isCurrent(KEY_PNL, seq, gen)) return@launch
+            if (!_uiState.value.canViewProfitAndLoss) {
+                loadedQueryKeys.remove(KEY_PNL)
+                _uiState.update { it.copy(isProfitAndLossLoading = false, profitAndLoss = null, profitAndLossError = null) }
+                return@launch
+            }
             when (result) {
-                is AppResult.Success -> _uiState.update {
-                    it.copy(isProfitAndLossLoading = false, profitAndLoss = result.value, profitAndLossError = null)
+                is AppResult.Success -> {
+                    loadedQueryKeys[KEY_PNL] = queryKey
+                    _uiState.update {
+                        it.copy(isProfitAndLossLoading = false, profitAndLoss = result.value, profitAndLossError = null)
+                    }
                 }
                 is AppResult.Failure -> _uiState.update {
-                    it.copy(isProfitAndLossLoading = false, profitAndLossError = result.error)
+                    it.copy(
+                        isProfitAndLossLoading = false,
+                        profitAndLoss = if (sameQuery) it.profitAndLoss else null,
+                        profitAndLossError = result.error,
+                    )
                 }
             }
         }
@@ -888,23 +1195,39 @@ class ReportsViewModel @Inject constructor(
         if (session == null) return
         val state = _uiState.value
         val (from, to) = validateDateRange(state.fromDate, state.toDate) ?: return
+        val branchId = scopedSingleBranchId(state)
+        val queryKey = "from=$from|to=$to|branch=${singleBranchKey(branchId)}"
+        val sameQuery = loadedQueryKeys[KEY_SAVINGS] == queryKey
         val seq = nextSeq(KEY_SAVINGS)
-        _uiState.update { it.copy(isSavingsLoading = true, savingsError = null) }
+        _uiState.update {
+            it.copy(
+                isSavingsLoading = true,
+                savingsError = null,
+                savingsReport = if (sameQuery) it.savingsReport else null,
+            )
+        }
 
         viewModelScope.launch {
             val result = reportsRepository.getSavingsReport(
                 fromDate = from,
                 toDate = to,
-                branchId = scopedSingleBranchId(state),
+                branchId = branchId,
                 expectedGeneration = gen,
             )
             if (!isCurrent(KEY_SAVINGS, seq, gen)) return@launch
             when (result) {
-                is AppResult.Success -> _uiState.update {
-                    it.copy(isSavingsLoading = false, savingsReport = result.value, savingsError = null)
+                is AppResult.Success -> {
+                    loadedQueryKeys[KEY_SAVINGS] = queryKey
+                    _uiState.update {
+                        it.copy(isSavingsLoading = false, savingsReport = result.value, savingsError = null)
+                    }
                 }
                 is AppResult.Failure -> _uiState.update {
-                    it.copy(isSavingsLoading = false, savingsError = result.error)
+                    it.copy(
+                        isSavingsLoading = false,
+                        savingsReport = if (sameQuery) it.savingsReport else null,
+                        savingsError = result.error,
+                    )
                 }
             }
         }
@@ -916,6 +1239,7 @@ class ReportsViewModel @Inject constructor(
         val state = _uiState.value
         // Owner-only endpoint on backend; skip network call for non-owners to avoid unnecessary 403 errors.
         if (!state.canViewEmployeeAdvances) {
+            loadedQueryKeys.remove(KEY_ADVANCES)
             _uiState.update {
                 it.copy(
                     isEmployeeAdvancesLoading = false,
@@ -926,27 +1250,49 @@ class ReportsViewModel @Inject constructor(
             return
         }
         val asOf = validateIsoDate(state.selectedDate, "as-of") ?: return
+        val branchId = scopedSingleBranchId(state)
+        val queryKey = "asOf=$asOf|branch=${singleBranchKey(branchId)}|settled=${state.advancesIncludeSettled}"
+        val sameQuery = loadedQueryKeys[KEY_ADVANCES] == queryKey
         val seq = nextSeq(KEY_ADVANCES)
-        _uiState.update { it.copy(isEmployeeAdvancesLoading = true, employeeAdvancesError = null, filterError = null) }
+        _uiState.update {
+            it.copy(
+                isEmployeeAdvancesLoading = true,
+                employeeAdvancesError = null,
+                filterError = null,
+                employeeAdvancesReport = if (sameQuery) it.employeeAdvancesReport else null,
+            )
+        }
 
         viewModelScope.launch {
             val result = reportsRepository.getEmployeeAdvanceBalances(
                 asOfDate = asOf,
-                branchId = scopedSingleBranchId(state),
+                branchId = branchId,
                 includeSettled = state.advancesIncludeSettled,
                 expectedGeneration = gen,
             )
             if (!isCurrent(KEY_ADVANCES, seq, gen)) return@launch
+            if (!_uiState.value.canViewEmployeeAdvances) {
+                loadedQueryKeys.remove(KEY_ADVANCES)
+                _uiState.update { it.copy(isEmployeeAdvancesLoading = false, employeeAdvancesReport = null, employeeAdvancesError = null) }
+                return@launch
+            }
             when (result) {
-                is AppResult.Success -> _uiState.update {
-                    it.copy(
-                        isEmployeeAdvancesLoading = false,
-                        employeeAdvancesReport = result.value,
-                        employeeAdvancesError = null,
-                    )
+                is AppResult.Success -> {
+                    loadedQueryKeys[KEY_ADVANCES] = queryKey
+                    _uiState.update {
+                        it.copy(
+                            isEmployeeAdvancesLoading = false,
+                            employeeAdvancesReport = result.value,
+                            employeeAdvancesError = null,
+                        )
+                    }
                 }
                 is AppResult.Failure -> _uiState.update {
-                    it.copy(isEmployeeAdvancesLoading = false, employeeAdvancesError = result.error)
+                    it.copy(
+                        isEmployeeAdvancesLoading = false,
+                        employeeAdvancesReport = if (sameQuery) it.employeeAdvancesReport else null,
+                        employeeAdvancesError = result.error,
+                    )
                 }
             }
         }
@@ -962,6 +1308,7 @@ class ReportsViewModel @Inject constructor(
         val (gen, session) = authRepository.sessionSnapshotWithGeneration()
         if (session == null) return
         val state = _uiState.value
+        if (!state.canViewReports) return
         if (state.activeExportKey != null) return
 
         val normalizedFormat = if (kind == ExportReportKind.DAILY_SALES_PDF) {
@@ -975,7 +1322,6 @@ class ReportsViewModel @Inject constructor(
             .filter { it in state.availableLedgerClassifications }
             .takeIf { it.isNotEmpty() }
 
-        // Pre-validate required date/period inputs before entering in-flight state.
         val singleDate = if (kind == ExportReportKind.DAILY_SALES_PDF) {
             validateIsoDate(state.selectedDate, "report") ?: return
         } else {
@@ -1009,6 +1355,7 @@ class ReportsViewModel @Inject constructor(
 
         val exportKey = "${kind.name}:$normalizedFormat:${if (printPdfInstead) "print" else "share"}"
         val seq = nextSeq(KEY_EXPORT)
+        inFlightExportKind = kind
         _uiState.update { it.copy(activeExportKey = exportKey, exportError = null, filterError = null) }
 
         viewModelScope.launch {
@@ -1099,6 +1446,23 @@ class ReportsViewModel @Inject constructor(
             }
 
             if (!isCurrent(KEY_EXPORT, seq, gen)) return@launch
+            inFlightExportKind = null
+
+            // Re-evaluate live permissions after download completes in case access was revoked mid-flight.
+            val latestState = _uiState.value
+            if (!latestState.canViewReports || (kind == ExportReportKind.PROFIT_AND_LOSS && !latestState.canViewProfitAndLoss)) {
+                _uiState.update {
+                    it.copy(
+                        activeExportKey = null,
+                        lastExportFileName = null,
+                        exportError = ApiError(
+                            code = "forbidden",
+                            message = "Permission changed while downloading. Export was discarded.",
+                        ),
+                    )
+                }
+                return@launch
+            }
 
             when (result) {
                 is AppResult.Success -> {
@@ -1111,9 +1475,9 @@ class ReportsViewModel @Inject constructor(
                         )
                     }
                     if (printPdfInstead && payload.mimeType == ReportExportFormats.MIME_PDF) {
-                        _events.emit(ReportsEvent.PrintPdf(payload.fileName.removeSuffix(".pdf"), payload.bytes))
+                        _events.trySend(ReportsEvent.PrintPdf(payload.fileName.removeSuffix(".pdf"), payload.bytes))
                     } else {
-                        _events.emit(ReportsEvent.ShareExport(payload))
+                        _events.trySend(ReportsEvent.ShareExport(payload))
                     }
                 }
                 is AppResult.Failure -> _uiState.update {

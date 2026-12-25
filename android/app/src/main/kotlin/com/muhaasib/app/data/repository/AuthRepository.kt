@@ -20,6 +20,7 @@ import com.muhaasib.app.data.local.MuhaasibDatabase
 import com.muhaasib.app.data.local.SyncMetadataDao
 import com.muhaasib.app.data.local.SyncMetadataEntity
 import com.muhaasib.app.di.IoDispatcher
+import com.muhaasib.app.ui.reports.ExportCacheCleaner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +44,7 @@ class AuthRepository @Inject constructor(
     private val clock: ClockProvider,
     private val cacheCoordinator: SessionCacheCoordinator,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val exportCacheCleaner: ExportCacheCleaner = ExportCacheCleaner { true },
 ) {
     val session: StateFlow<StoredSession?> = sessionVault.sessionFlow
     val sessionGeneration: StateFlow<Long> = sessionVault.generationFlow
@@ -395,6 +397,14 @@ class AuthRepository @Inject constructor(
         sessionVault.setPendingCachePurge(true)
         return try {
             database.clearAllCachedData()
+            if (!exportCacheCleaner.clearCachedExports()) {
+                return AppResult.Failure(
+                    ApiError(
+                        code = "local_cache_purge_failed",
+                        message = "Signed out, but cached export files could not be cleared cleanly. Tap Retry Cleanup.",
+                    ),
+                )
+            }
             sessionVault.setPendingCachePurge(false)
             AppResult.Success(Unit)
         } catch (c: CancellationException) {

@@ -48,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -302,6 +303,8 @@ private fun OverviewTabContent(
                 dateText = state.selectedDate,
                 onPrev = { onStepSelectedDate(-1) },
                 onNext = { onStepSelectedDate(1) },
+                prevContentDescription = stringResource(R.string.reports_cd_prev_date),
+                nextContentDescription = stringResource(R.string.reports_cd_next_date),
             )
         }
 
@@ -414,6 +417,13 @@ private fun OverviewTabContent(
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                         )
+                        if (state.branchScoped) {
+                            Text(
+                                text = stringResource(R.string.reports_scope_note_all_accessible),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         comparison.branches.forEach { row ->
                             KeyValueRow(
                                 label = "${row.branchName} (${row.invoiceCount})",
@@ -449,20 +459,21 @@ private fun OverviewTabContent(
         }
 
         if (dash != null && dash.lowStockItems.isNotEmpty()) {
-            item(key = "overview-low-stock") {
+            item(key = "overview-low-stock-header") {
+                Text(
+                    text = stringResource(R.string.reports_low_stock_alerts),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            items(dash.lowStockItems) { item ->
                 Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = stringResource(R.string.reports_low_stock_alerts),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
+                    Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        KeyValueRow(
+                            label = item.name,
+                            value = stringResource(R.string.reports_stock_vs_threshold, item.stockQty, item.threshold),
                         )
-                        dash.lowStockItems.take(10).forEach { item ->
-                            KeyValueRow(
-                                label = item.name,
-                                value = stringResource(R.string.reports_stock_vs_threshold, item.stockQty, item.threshold),
-                            )
-                        }
                     }
                 }
             }
@@ -807,7 +818,7 @@ private fun DailySalesSection(
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-                items(report.itemizedLog.take(50)) { line ->
+                items(report.itemizedLog) { line ->
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -837,7 +848,8 @@ private fun MonthlySalesSection(
     onDismissError: () -> Unit,
 ) {
     val report = state.monthlySales
-    val monthLabel = "${Month.of(state.selectedMonth).getDisplayName(TextStyle.FULL, Locale.ENGLISH)} ${state.selectedYear}"
+    val activeLocale = LocalConfiguration.current.locales.get(0) ?: Locale.getDefault()
+    val monthLabel = "${Month.of(state.selectedMonth).getDisplayName(TextStyle.FULL, activeLocale)} ${state.selectedYear}"
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -860,6 +872,8 @@ private fun MonthlySalesSection(
                 dateText = monthLabel,
                 onPrev = { onStepMonth(-1) },
                 onNext = { onStepMonth(1) },
+                prevContentDescription = stringResource(R.string.reports_cd_prev_month),
+                nextContentDescription = stringResource(R.string.reports_cd_next_month),
             )
         }
         item {
@@ -905,9 +919,13 @@ private fun MonthlySalesSection(
             }
             if (!report.byProduct.isNullOrEmpty()) {
                 item {
-                    Text(stringResource(R.string.reports_by_product), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        stringResource(R.string.reports_product_list_header_format, report.byProduct.size),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
-                items(report.byProduct.take(40)) { prod ->
+                items(report.byProduct) { prod ->
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(10.dp),
@@ -917,7 +935,11 @@ private fun MonthlySalesSection(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(prod.itemName.orEmpty(), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
-                                    "${prod.category.orEmpty()} • Qty ${prod.qtySold ?: 0}",
+                                    stringResource(
+                                        R.string.reports_product_subtitle_format,
+                                        prod.category.orEmpty(),
+                                        prod.qtySold ?: 0,
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -1072,7 +1094,7 @@ private fun BusinessLedgerSection(
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-                items(entries.take(80)) { entry ->
+                items(entries) { entry ->
                     LedgerEntryCard(entry)
                 }
             }
@@ -1142,7 +1164,7 @@ private fun DayEndClosingSection(
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            "${report.branchName.orEmpty()} • ${report.date.orEmpty()} • ${report.sessionStatus ?: "No Session"}",
+                            "${report.branchName.orEmpty()} • ${report.date.orEmpty()} • ${report.sessionStatus ?: stringResource(R.string.reports_no_session)}",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -1159,8 +1181,14 @@ private fun DayEndClosingSection(
                         KeyValueRow(stringResource(R.string.reports_savings_liability_note_label), Formatters.currency(report.savingsDepositsCollected))
                         HorizontalDivider()
                         KeyValueRow(stringResource(R.string.reports_expected_closing_cash), Formatters.currency(report.expectedClosingCash), emphasize = true)
-                        KeyValueRow(stringResource(R.string.reports_counted_closing_cash), Formatters.currency(report.countedClosingCash))
-                        KeyValueRow(stringResource(R.string.reports_cash_discrepancy), Formatters.currency(report.cashDiscrepancy))
+                        KeyValueRow(
+                            stringResource(R.string.reports_counted_closing_cash),
+                            report.countedClosingCash?.let { Formatters.currency(it) } ?: stringResource(R.string.reports_value_unavailable),
+                        )
+                        KeyValueRow(
+                            stringResource(R.string.reports_cash_discrepancy),
+                            report.cashDiscrepancy?.let { Formatters.currency(it) } ?: stringResource(R.string.reports_value_unavailable),
+                        )
                         if (!report.cashDiscrepancyReason.isNullOrBlank()) {
                             Text(report.cashDiscrepancyReason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         }
@@ -1339,7 +1367,14 @@ private fun DateRangeSalesSection(
             }
             val variants = report.byProductVariant.orEmpty()
             if (variants.isNotEmpty()) {
-                items(variants.take(50)) { v ->
+                item {
+                    Text(
+                        stringResource(R.string.reports_variant_list_header_format, variants.size),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                items(variants) { v ->
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(10.dp),
@@ -1353,7 +1388,11 @@ private fun DateRangeSalesSection(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    "${v.category.orEmpty()} • Qty ${v.qtySold ?: 0}",
+                                    stringResource(
+                                        R.string.reports_product_subtitle_format,
+                                        v.category.orEmpty(),
+                                        v.qtySold ?: 0,
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -1437,7 +1476,14 @@ private fun DiscountsReturnsSection(
             }
             val salesReturns = report.salesReturns.orEmpty()
             if (salesReturns.isNotEmpty()) {
-                items(salesReturns.take(40)) { sr ->
+                item {
+                    Text(
+                        stringResource(R.string.reports_sales_returns_header_format, salesReturns.size),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                items(salesReturns) { sr ->
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1577,7 +1623,7 @@ private fun StockAdjustmentsSection(
                     FilterChip(
                         selected = moveType in state.selectedMovementTypes,
                         onClick = { onToggleMovementType(moveType) },
-                        label = { Text(moveType) },
+                        label = { Text(formatMovementType(moveType)) },
                     )
                 }
             }
@@ -1612,8 +1658,18 @@ private fun StockAdjustmentsSection(
                     }
                 }
             }
-            items(report.propertyEntries.orEmpty().take(60)) { entry ->
-                StockAdjustmentEntryCard(entry, showCost = state.canViewCost)
+            val movements = report.propertyEntries.orEmpty()
+            if (movements.isNotEmpty()) {
+                item {
+                    Text(
+                        stringResource(R.string.reports_stock_movements_header_format, movements.size),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                items(movements) { entry ->
+                    StockAdjustmentEntryCard(entry, showCost = state.canViewCost)
+                }
             }
         }
         item { Spacer(Modifier.height(16.dp)) }
@@ -1854,7 +1910,14 @@ private fun ExportsTabContent(
     onSetInventoryCategoryFilter: (String) -> Unit,
     onExport: (ExportReportKind, String, Boolean) -> Unit,
 ) {
-    val monthLabel = "${Month.of(state.selectedMonth).getDisplayName(TextStyle.FULL, Locale.ENGLISH)} ${state.selectedYear}"
+    val activeLocale = LocalConfiguration.current.locales.get(0) ?: Locale.getDefault()
+    val monthLabel = "${Month.of(state.selectedMonth).getDisplayName(TextStyle.FULL, activeLocale)} ${state.selectedYear}"
+    val activeShopLabel = state.branches.firstOrNull { it.id == state.activeBranchId }?.name
+    val effectiveScopeLabel = if (state.branchScoped && !activeShopLabel.isNullOrBlank()) {
+        stringResource(R.string.reports_export_scope_current_format, activeShopLabel)
+    } else {
+        stringResource(R.string.reports_export_scope_all_shops)
+    }
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -1890,6 +1953,7 @@ private fun ExportsTabContent(
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(stringResource(R.string.reports_export_daily_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(effectiveScopeLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(
                         value = state.selectedDate,
                         onValueChange = onSetSelectedDate,
@@ -1910,7 +1974,7 @@ private fun ExportsTabContent(
         item {
             ExportCard(
                 title = stringResource(R.string.reports_section_monthly_sales),
-                subtitle = monthLabel,
+                subtitle = "$monthLabel • $effectiveScopeLabel",
                 supportsCsv = true,
                 supportsXlsx = true,
                 supportsPdf = true,
@@ -1919,10 +1983,10 @@ private fun ExportsTabContent(
                 headerAction = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { onStepMonth(-1) }) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null)
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = stringResource(R.string.reports_cd_prev_month))
                         }
                         IconButton(onClick = { onStepMonth(1) }) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = stringResource(R.string.reports_cd_next_month))
                         }
                     }
                 },
@@ -1931,7 +1995,7 @@ private fun ExportsTabContent(
         item {
             ExportCard(
                 title = stringResource(R.string.reports_section_business_ledger),
-                subtitle = "${state.fromDate} → ${state.toDate}",
+                subtitle = "${state.fromDate} → ${state.toDate} • $effectiveScopeLabel",
                 supportsCsv = true,
                 supportsXlsx = true,
                 supportsPdf = true,
@@ -1942,7 +2006,7 @@ private fun ExportsTabContent(
         item {
             ExportCard(
                 title = stringResource(R.string.reports_section_date_range_sales),
-                subtitle = "${state.fromDate} → ${state.toDate}",
+                subtitle = "${state.fromDate} → ${state.toDate} • $effectiveScopeLabel",
                 supportsCsv = true,
                 supportsXlsx = true,
                 supportsPdf = true,
@@ -1953,7 +2017,7 @@ private fun ExportsTabContent(
         item {
             ExportCard(
                 title = stringResource(R.string.reports_section_discounts_returns),
-                subtitle = "${state.fromDate} → ${state.toDate}",
+                subtitle = "${state.fromDate} → ${state.toDate} • $effectiveScopeLabel",
                 supportsCsv = true,
                 supportsXlsx = true,
                 supportsPdf = true,
@@ -1964,7 +2028,7 @@ private fun ExportsTabContent(
         item {
             ExportCard(
                 title = stringResource(R.string.reports_section_supplier_balances),
-                subtitle = stringResource(R.string.reports_export_supplier_subtitle),
+                subtitle = "${stringResource(R.string.reports_export_supplier_subtitle)} • $effectiveScopeLabel",
                 supportsCsv = true,
                 supportsXlsx = true,
                 supportsPdf = true,
@@ -1975,7 +2039,7 @@ private fun ExportsTabContent(
         item {
             ExportCard(
                 title = stringResource(R.string.reports_section_stock_adjustments),
-                subtitle = "${state.fromDate} → ${state.toDate}",
+                subtitle = "${state.fromDate} → ${state.toDate} • $effectiveScopeLabel",
                 supportsCsv = true,
                 supportsXlsx = true,
                 supportsPdf = true,
@@ -1987,7 +2051,7 @@ private fun ExportsTabContent(
             item {
                 ExportCard(
                     title = stringResource(R.string.reports_section_pnl),
-                    subtitle = "${state.fromDate} → ${state.toDate}",
+                    subtitle = "${state.fromDate} → ${state.toDate} • $effectiveScopeLabel",
                     supportsCsv = true,
                     supportsXlsx = true,
                     supportsPdf = true,
@@ -2000,6 +2064,7 @@ private fun ExportsTabContent(
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(stringResource(R.string.reports_export_inventory_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(effectiveScopeLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(
                         value = state.inventoryCategoryFilter,
                         onValueChange = onSetInventoryCategoryFilter,
@@ -2021,7 +2086,7 @@ private fun ExportsTabContent(
         item {
             ExportCard(
                 title = stringResource(R.string.reports_export_gstr1_title),
-                subtitle = "${state.fromDate} → ${state.toDate}",
+                subtitle = "${state.fromDate} → ${state.toDate} • ${stringResource(R.string.reports_export_scope_gstr1_all_shops)}",
                 supportsCsv = true,
                 supportsXlsx = false,
                 supportsPdf = false,
@@ -2137,6 +2202,8 @@ private fun DateStepperRow(
     dateText: String,
     onPrev: () -> Unit,
     onNext: () -> Unit,
+    prevContentDescription: String,
+    nextContentDescription: String,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -2145,11 +2212,11 @@ private fun DateStepperRow(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             IconButton(onClick = onPrev) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null)
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = prevContentDescription)
             }
             Text(dateText, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             IconButton(onClick = onNext) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = nextContentDescription)
             }
         }
     }
@@ -2168,7 +2235,7 @@ private fun DateInputWithStepper(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         IconButton(onClick = { onStep(-1) }) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = stringResource(R.string.reports_cd_prev_date))
         }
         OutlinedTextField(
             value = dateText,
@@ -2178,7 +2245,7 @@ private fun DateInputWithStepper(
             modifier = Modifier.weight(1f),
         )
         IconButton(onClick = { onStep(1) }) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = stringResource(R.string.reports_cd_next_date))
         }
         TextButton(onClick = onApply) {
             Text(stringResource(R.string.action_apply))
@@ -2347,7 +2414,7 @@ private fun ClassificationSummaryRow(summary: BusinessLedgerClassificationSummar
         Column(modifier = Modifier.weight(1f)) {
             Text(summary.label ?: summary.classification.orEmpty(), fontWeight = FontWeight.Medium)
             Text(
-                "${summary.entryCount ?: 0} entries",
+                stringResource(R.string.reports_entries_count_format, summary.entryCount ?: 0),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -2391,7 +2458,12 @@ private fun CustomerOutstandingRowCard(row: CustomerOutstandingRowDto) {
                 Text(Formatters.currency(row.outstandingBalance), fontWeight = FontWeight.Bold)
             }
             Text(
-                "${row.phone.orEmpty()} • Unpaid ${Formatters.currency(row.unpaidBillsBalance)} • Unalloc ${Formatters.currency(row.unallocatedPayments)}",
+                stringResource(
+                    R.string.reports_customer_row_detail_format,
+                    row.phone.orEmpty(),
+                    Formatters.currency(row.unpaidBillsBalance),
+                    Formatters.currency(row.unallocatedPayments),
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -2408,7 +2480,12 @@ private fun SupplierOutstandingRowCard(row: SupplierOutstandingRowDto) {
                 Text(Formatters.currency(row.outstandingPayable), fontWeight = FontWeight.Bold)
             }
             Text(
-                "Purchases ${Formatters.currency(row.totalPurchases)} • Paid ${Formatters.currency(row.totalPayments)} • Advance ${Formatters.currency(row.advanceCredit)}",
+                stringResource(
+                    R.string.reports_supplier_row_detail_format,
+                    Formatters.currency(row.totalPurchases),
+                    Formatters.currency(row.totalPayments),
+                    Formatters.currency(row.advanceCredit),
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -2424,9 +2501,10 @@ private fun StockAdjustmentEntryCard(entry: StockAdjustmentEntryDto, showCost: B
                 Text(entry.productName.orEmpty(), fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(formatIsolatedSignedDelta(entry.qtyDelta ?: 0), fontWeight = FontWeight.Bold)
             }
+            val movementLabel = formatMovementType(entry.movementType.orEmpty())
             val costPart = if (showCost) " • ${Formatters.currency(entry.valueDelta)}" else ""
             Text(
-                "${entry.date.orEmpty()} • ${entry.movementType.orEmpty()} • ${entry.branchName.orEmpty()}$costPart",
+                "${entry.date.orEmpty()} • $movementLabel • ${entry.branchName.orEmpty()}$costPart",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -2466,7 +2544,12 @@ private fun EmployeeAdvanceRowCard(row: EmployeeAdvanceBalanceRowDto) {
                 Text(Formatters.currency(row.totalOutstanding), fontWeight = FontWeight.Bold)
             }
             Text(
-                "Disbursed ${Formatters.currency(row.totalDisbursed)} • Cash ${Formatters.currency(row.totalCashRepaid)} • Deducted ${Formatters.currency(row.totalSalaryDeducted)}",
+                stringResource(
+                    R.string.reports_employee_advance_row_detail_format,
+                    Formatters.currency(row.totalDisbursed),
+                    Formatters.currency(row.totalCashRepaid),
+                    Formatters.currency(row.totalSalaryDeducted),
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -2498,20 +2581,29 @@ private fun EmptyReportMessage(text: String) {
     }
 }
 
+@Composable
 private fun formatLedgerClassification(code: String): String = when (code) {
-    BusinessLedgerClassifications.SALES_REVENUE -> "Sales"
-    BusinessLedgerClassifications.SALES_REVERSAL -> "Sales Reversal"
-    BusinessLedgerClassifications.CUSTOMER_PAYMENT -> "Cust Payment"
-    BusinessLedgerClassifications.SAVINGS_DEPOSIT -> "Savings Deposit"
-    BusinessLedgerClassifications.SAVINGS_MOVEMENT -> "Savings Move"
-    BusinessLedgerClassifications.LOAN_ADVANCE -> "Loan / Advance"
-    BusinessLedgerClassifications.INTERNAL_TRANSFER -> "Transfer"
-    BusinessLedgerClassifications.EXPENSE -> "Expense"
-    BusinessLedgerClassifications.PURCHASE -> "Purchase"
-    BusinessLedgerClassifications.SUPPLIER_PAYMENT -> "Supplier Pay"
-    BusinessLedgerClassifications.SUPPLIER_RETURN -> "Supplier Ret"
-    BusinessLedgerClassifications.WORKER_CASH -> "Worker Cash"
-    BusinessLedgerClassifications.OPENING_BALANCE -> "Opening Bal"
-    BusinessLedgerClassifications.ACCOUNT_ADJUSTMENT -> "Acct Adj"
+    BusinessLedgerClassifications.SALES_REVENUE -> stringResource(R.string.reports_class_sales)
+    BusinessLedgerClassifications.SALES_REVERSAL -> stringResource(R.string.reports_class_sales_reversal)
+    BusinessLedgerClassifications.CUSTOMER_PAYMENT -> stringResource(R.string.reports_class_customer_payment)
+    BusinessLedgerClassifications.SAVINGS_DEPOSIT -> stringResource(R.string.reports_class_savings_deposit)
+    BusinessLedgerClassifications.SAVINGS_MOVEMENT -> stringResource(R.string.reports_class_savings_movement)
+    BusinessLedgerClassifications.LOAN_ADVANCE -> stringResource(R.string.reports_class_loan_advance)
+    BusinessLedgerClassifications.INTERNAL_TRANSFER -> stringResource(R.string.reports_class_internal_transfer)
+    BusinessLedgerClassifications.EXPENSE -> stringResource(R.string.reports_class_expense)
+    BusinessLedgerClassifications.PURCHASE -> stringResource(R.string.reports_class_purchase)
+    BusinessLedgerClassifications.SUPPLIER_PAYMENT -> stringResource(R.string.reports_class_supplier_payment)
+    BusinessLedgerClassifications.SUPPLIER_RETURN -> stringResource(R.string.reports_class_supplier_return)
+    BusinessLedgerClassifications.WORKER_CASH -> stringResource(R.string.reports_class_worker_cash)
+    BusinessLedgerClassifications.OPENING_BALANCE -> stringResource(R.string.reports_class_opening_balance)
+    BusinessLedgerClassifications.ACCOUNT_ADJUSTMENT -> stringResource(R.string.reports_class_account_adjustment)
+    else -> code
+}
+
+@Composable
+private fun formatMovementType(code: String): String = when (code) {
+    StockAdjustmentMovementTypes.ADJUSTMENT -> stringResource(R.string.reports_movement_adjustment)
+    StockAdjustmentMovementTypes.STOCK_COUNT_ADJUSTMENT -> stringResource(R.string.reports_movement_stock_count)
+    StockAdjustmentMovementTypes.DAMAGED_ADJUSTMENT -> stringResource(R.string.reports_movement_damaged)
     else -> code
 }

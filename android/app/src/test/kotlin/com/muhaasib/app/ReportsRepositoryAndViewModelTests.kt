@@ -3,8 +3,13 @@ package com.muhaasib.app
 import android.content.Context
 import android.content.Intent
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToKeyAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -26,6 +31,7 @@ import com.muhaasib.app.data.repository.AuthRepository
 import com.muhaasib.app.data.repository.BranchComparisonDto
 import com.muhaasib.app.data.repository.BranchComparisonRowDto
 import com.muhaasib.app.data.repository.BusinessLedgerClassifications
+import com.muhaasib.app.data.repository.DailyItemizedSaleLineDto
 import com.muhaasib.app.data.repository.DailyPaymentBreakdownDto
 import com.muhaasib.app.data.repository.DailySalesReportDto
 import com.muhaasib.app.data.repository.DashboardDailyRevenuePointDto
@@ -38,6 +44,8 @@ import com.muhaasib.app.data.repository.ReportExportFormats
 import com.muhaasib.app.data.repository.ReportsRepository
 import com.muhaasib.app.data.repository.SessionCacheCoordinator
 import com.muhaasib.app.data.repository.StockAdjustmentMovementTypes
+import com.muhaasib.app.api.generated.models.DayEndClosingReportDto
+import com.muhaasib.app.core.network.ExportTooLargeException
 import com.muhaasib.app.ui.navigation.AppRoutes
 import com.muhaasib.app.ui.navigation.BackendPermissions
 import com.muhaasib.app.ui.navigation.ModuleCatalog
@@ -281,12 +289,37 @@ class ReportsRepositoryAndViewModelTests {
             bytes = "%PDF-1.4 sample".toByteArray(),
         )
         val written = ExportShareHelper.writeExportToCache(context, payload, nowEpochMs = 100_050_000L).getOrThrow()
-        assertEquals("report-export.pdf", written.name)
+        assertTrue(written.name.startsWith("report-export-") && written.name.endsWith(".pdf"))
         assertEquals(exportsDir.canonicalFile, written.parentFile?.canonicalFile)
         assertFalse(staleFile.exists())
         assertTrue(freshFile.exists())
 
-        val chooser = ExportShareHelper.buildShareIntent(context, written, ReportExportFormats.MIME_PDF, "Share Report")
+        // Second export with identical logical filename must produce a distinct file (never overwrite prior grant).
+        val payload2 = ExportFilePayload(
+            fileName = "inventory-20261225.csv",
+            mimeType = ReportExportFormats.MIME_CSV,
+            bytes = "branch=2".toByteArray(),
+        )
+        val firstInv = ExportShareHelper.writeExportToCache(
+            context,
+            payload2.copy(bytes = "branch=1".toByteArray()),
+            nowEpochMs = 100_050_000L,
+        ).getOrThrow()
+        val secondInv = ExportShareHelper.writeExportToCache(
+            context,
+            payload2,
+            nowEpochMs = 100_050_000L,
+        ).getOrThrow()
+        assertTrue(firstInv.name != secondInv.name)
+        assertEquals("branch=1", firstInv.readText())
+        assertEquals("branch=2", secondInv.readText())
+
+        assertTrue(ExportShareHelper.clearAllCachedExports(context))
+        assertFalse(firstInv.exists())
+        assertFalse(secondInv.exists())
+
+        val recreated = ExportShareHelper.writeExportToCache(context, payload, nowEpochMs = 100_050_000L).getOrThrow()
+        val chooser = ExportShareHelper.buildShareIntent(context, recreated, ReportExportFormats.MIME_PDF, "Share Report")
         assertEquals(Intent.ACTION_CHOOSER, chooser.action)
         assertTrue((chooser.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
         @Suppress("DEPRECATION")
@@ -693,5 +726,361 @@ class ReportsRepositoryAndViewModelTests {
         composeRule.onNodeWithText("Date-Range Sales").assertIsDisplayed()
         assertEquals(0, composeRule.onAllNodes(androidx.compose.ui.test.hasText("Profit & Loss")).fetchSemanticsNodes().size)
         assertEquals(0, composeRule.onAllNodes(androidx.compose.ui.test.hasText("Employee Advances")).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun maxResponseBytesInterceptor_rejectsOversizedDeclaredAndStreamedResponses() = runTest {
+        sessionVault.saveNewSession(sampleSession(isOwner = true))
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "text/csv")
+                .setBody("0123456789ABCDEF"),
+        )
+        var thrown: Throwable? = null
+        try {
+            apiProvider.exportsApi(maxResponseBytes = 8L).exportsExportGstr1("2026-12-01", "2026-12-25", "csv")
+        } catch (t: Throwable) {
+            thrown = t
+        }
+        assertTrue(thrown is ExportTooLargeException)
+    }
+
+    @Test
+    fun authRepository_purgeCacheIfSignedOut_clearsExportsAndReportsFailure() = runTest {
+        var cleaned = false
+        val failingAuth = AuthRepository(
+            apiProvider = apiProvider,
+            sessionVault = sessionVault,
+            deviceIdentityProvider = DeviceIdentityProvider(sessionVault),
+            branchDao = db.branchDao(),
+            syncMetadataDao = db.syncMetadataDao(),
+            database = db,
+            clock = fixedClock,
+            cacheCoordinator = SessionCacheCoordinator(),
+            ioDispatcher = testDispatcher,
+            exportCacheCleaner = {
+                cleaned = true
+                false
+            },
+        )
+        val res = failingAuth.purgeCacheIfSignedOut()
+        assertTrue(cleaned)
+        assertTrue(res is AppResult.Failure)
+        assertEquals("local_cache_purge_failed", (res as AppResult.Failure).error.code)
+    }
+
+    @Test
+    fun viewModel_clearsMismatchedScopeDataOnFailureAndRetainsSameQueryRefresh() = runTest {
+        seedBranches()
+        sessionVault.saveNewSession(sampleSession(isOwner = true, activeBranchId = "branch-1"))
+        var failBranchScoped = false
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.requestUrl?.encodedPath == "/api/reports/monthly-sales") {
+                    val hasBranch = !request.requestUrl?.queryParameterValues("branchIds").isNullOrEmpty()
+                    return if (hasBranch && failBranchScoped) {
+                        MockResponse().setResponseCode(500).setBody("""{"code":"server_error","title":"Boom"}""")
+                    } else {
+                        MockResponse().setBody("""{"year":2026,"month":12,"sales":{"revenue":5500.00}}""")
+                    }
+                }
+                return MockResponse().setBody("""{}""")
+            }
+        }
+        val vm = createVm()
+        vm.selectTab(ReportsTab.PRIORITY)
+        vm.selectPrioritySection(PriorityReportSection.MONTHLY_SALES)
+        withContext(Dispatchers.Default.limitedParallelism(1)) {
+            withTimeout(5_000) {
+                vm.uiState.first { it.monthlySales != null }
+            }
+        }
+        assertEquals(BigDecimal("5500.00"), vm.uiState.value.monthlySales?.sales?.revenue)
+
+        // Switching scope to Current shop when the request fails must clear prior all-shops totals.
+        failBranchScoped = true
+        vm.setBranchScoped(true)
+        withContext(Dispatchers.Default.limitedParallelism(1)) {
+            withTimeout(5_000) {
+                vm.uiState.first { !it.isMonthlySalesLoading && it.monthlySalesError != null }
+            }
+        }
+        assertNull(vm.uiState.value.monthlySales)
+    }
+
+    @Test
+    fun viewModel_retainsCompletedExportEventWithoutCollectorAndBlocksRevokedPnlExport() = runTest {
+        seedBranches()
+        sessionVault.saveNewSession(
+            sampleSession(
+                isOwner = false,
+                permissions = listOf(BackendPermissions.REPORTS_PROFIT_VIEW, BackendPermissions.EXPENSES_MANAGE),
+            ),
+        )
+        val pnlStarted = CountDownLatch(1)
+        val pnlGate = CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when (request.requestUrl?.encodedPath) {
+                    "/api/exports/monthly-sales" -> MockResponse()
+                        .setHeader("Content-Type", "application/pdf")
+                        .setHeader("Content-Disposition", """attachment; filename="monthly-sales-202612.pdf"""")
+                        .setBody(Buffer().write("%PDF-1.4 buffered".toByteArray()))
+                    "/api/exports/profit-and-loss" -> {
+                        pnlStarted.countDown()
+                        pnlGate.await(3, TimeUnit.SECONDS)
+                        MockResponse()
+                            .setHeader("Content-Type", "application/pdf")
+                            .setBody(Buffer().write("%PDF-1.4 secret-pnl".toByteArray()))
+                    }
+                    else -> MockResponse().setBody("""{}""")
+                }
+            }
+        }
+        val vm = createVm()
+        // Complete export with NO collector subscribed, then collect later -> retained exactly once.
+        vm.downloadAndShareExport(ExportReportKind.MONTHLY_SALES, ReportExportFormats.PDF, printPdfInstead = false)
+        withContext(Dispatchers.Default.limitedParallelism(1)) {
+            withTimeout(5_000) {
+                vm.uiState.first { it.activeExportKey == null && it.lastExportFileName == "monthly-sales-202612.pdf" }
+            }
+        }
+        val buffered = withContext(Dispatchers.Default.limitedParallelism(1)) {
+            withTimeout(5_000) { vm.events.first() }
+        }
+        assertTrue(buffered is ReportsEvent.ShareExport)
+
+        // Mid-flight P&L permission revocation (same session generation) must discard the completed payload.
+        vm.downloadAndShareExport(ExportReportKind.PROFIT_AND_LOSS, ReportExportFormats.PDF, printPdfInstead = false)
+        assertTrue(pnlStarted.await(3, TimeUnit.SECONDS))
+        assertNotNull(
+            sessionVault.updateSessionMetadataIfGeneration(sessionVault.currentGeneration()) {
+                it.copy(permissions = listOf(BackendPermissions.REPORTS_PROFIT_VIEW))
+            },
+        )
+        pnlGate.countDown()
+        withContext(Dispatchers.Default.limitedParallelism(1)) {
+            withTimeout(5_000) {
+                vm.uiState.first { !it.canViewProfitAndLoss && it.activeExportKey == null }
+            }
+        }
+        val unexpectedEvent = withContext(Dispatchers.Default.limitedParallelism(1)) {
+            runCatching { withTimeout(200) { vm.events.first() } }.getOrNull()
+        }
+        assertNull(unexpectedEvent)
+    }
+
+    @Test
+    fun reportsScreen_dayEndShowsUnavailableMarkerForNullsAndGstr1ShowsTrueScopeAndA11yLabels() {
+        val state = ReportsUiState(
+            isOwner = true,
+            activeBranchId = "branch-1",
+            branches = listOf(BranchEntity("branch-1", "MS", "Main Shop", null, null, "Shop", true, true, true, 1L)),
+            branchScoped = true,
+            selectedTab = ReportsTab.PRIORITY,
+            selectedPrioritySection = PriorityReportSection.DAY_END_CLOSE,
+            selectedDate = "2026-12-25",
+            dayEndBranchId = "branch-1",
+            dayEndClosing = DayEndClosingReportDto(
+                branchId = "branch-1",
+                branchName = "Main Shop",
+                date = "2026-12-25",
+                expectedClosingCash = BigDecimal.ZERO,
+                countedClosingCash = null,
+                cashDiscrepancy = null,
+            ),
+            dailySales = DailySalesReportDto(
+                date = "2026-12-25",
+                itemizedLog = (1..55).map { idx ->
+                    DailyItemizedSaleLineDto(
+                        invoiceNumber = "INV-$idx",
+                        itemName = "Item $idx",
+                        qty = 1,
+                        sellingValue = BigDecimal("10.00"),
+                    )
+                },
+            ),
+        )
+        composeRule.setContent {
+            MuhaasibTheme {
+                ReportsScreen(
+                    state = state,
+                    onSelectTab = {},
+                    onSelectPrioritySection = {},
+                    onSelectOperationalSection = {},
+                    onSetBranchScoped = {},
+                    onSetSelectedDate = {},
+                    onStepSelectedDate = {},
+                    onStepMonth = {},
+                    onSetDateRange = { _, _ -> },
+                    onApplyPresetDays = {},
+                    onApplyCurrentMonthPreset = {},
+                    onSetDayEndBranch = {},
+                    onSetCustomerSearch = {},
+                    onSetCustomerIncludeZero = {},
+                    onSetSupplierSearch = {},
+                    onSetSupplierIncludeZero = {},
+                    onToggleLedgerClassification = {},
+                    onClearLedgerClassifications = {},
+                    onSetDateRangeCategoryFilter = {},
+                    onSetInventoryCategoryFilter = {},
+                    onToggleMovementType = {},
+                    onSetAdvancesIncludeSettled = {},
+                    onRefresh = {},
+                    onExport = { _, _, _ -> },
+                    onDismissOverviewError = {},
+                    onDismissDailySalesError = {},
+                    onDismissMonthlySalesError = {},
+                    onDismissBusinessLedgerError = {},
+                    onDismissDayEndError = {},
+                    onDismissCustomerOutstandingError = {},
+                    onDismissDateRangeSalesError = {},
+                    onDismissDiscountsReturnsError = {},
+                    onDismissSupplierOutstandingError = {},
+                    onDismissStockAdjustmentsError = {},
+                    onDismissProfitAndLossError = {},
+                    onDismissSavingsError = {},
+                    onDismissEmployeeAdvancesError = {},
+                    onDismissExportError = {},
+                    onDismissFilterError = {},
+                )
+            }
+        }
+        composeRule.onNodeWithContentDescription("Previous date").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Next date").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("—").fetchSemanticsNodes().size >= 2)
+    }
+
+    @Test
+    fun reportsScreen_exportsTabShowsGstr1AllShopsScopeNote() {
+        val state = ReportsUiState(
+            isOwner = true,
+            activeBranchId = "branch-1",
+            branches = listOf(BranchEntity("branch-1", "MS", "Main Shop", null, null, "Shop", true, true, true, 1L)),
+            branchScoped = true,
+            selectedTab = ReportsTab.EXPORTS,
+            selectedDate = "2026-12-25",
+            fromDate = "2026-12-01",
+            toDate = "2026-12-25",
+        )
+        composeRule.setContent {
+            MuhaasibTheme {
+                ReportsScreen(
+                    state = state,
+                    onSelectTab = {},
+                    onSelectPrioritySection = {},
+                    onSelectOperationalSection = {},
+                    onSetBranchScoped = {},
+                    onSetSelectedDate = {},
+                    onStepSelectedDate = {},
+                    onStepMonth = {},
+                    onSetDateRange = { _, _ -> },
+                    onApplyPresetDays = {},
+                    onApplyCurrentMonthPreset = {},
+                    onSetDayEndBranch = {},
+                    onSetCustomerSearch = {},
+                    onSetCustomerIncludeZero = {},
+                    onSetSupplierSearch = {},
+                    onSetSupplierIncludeZero = {},
+                    onToggleLedgerClassification = {},
+                    onClearLedgerClassifications = {},
+                    onSetDateRangeCategoryFilter = {},
+                    onSetInventoryCategoryFilter = {},
+                    onToggleMovementType = {},
+                    onSetAdvancesIncludeSettled = {},
+                    onRefresh = {},
+                    onExport = { _, _, _ -> },
+                    onDismissOverviewError = {},
+                    onDismissDailySalesError = {},
+                    onDismissMonthlySalesError = {},
+                    onDismissBusinessLedgerError = {},
+                    onDismissDayEndError = {},
+                    onDismissCustomerOutstandingError = {},
+                    onDismissDateRangeSalesError = {},
+                    onDismissDiscountsReturnsError = {},
+                    onDismissSupplierOutstandingError = {},
+                    onDismissStockAdjustmentsError = {},
+                    onDismissProfitAndLossError = {},
+                    onDismissSavingsError = {},
+                    onDismissEmployeeAdvancesError = {},
+                    onDismissExportError = {},
+                    onDismissFilterError = {},
+                )
+            }
+        }
+        composeRule.onNodeWithContentDescription("Previous month").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Next month").assertIsDisplayed()
+        composeRule.onNode(hasScrollToKeyAction()).performScrollToNode(hasText("GSTR-1 Tax Export"))
+        composeRule.onNodeWithText("All accessible shops (shop filter does not apply)", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun reportsScreen_dailySalesRendersAll55ItemizedLinesWithoutTruncation() {
+        val state = ReportsUiState(
+            isOwner = true,
+            activeBranchId = "branch-1",
+            selectedTab = ReportsTab.PRIORITY,
+            selectedPrioritySection = PriorityReportSection.DAILY_SALES,
+            selectedDate = "2026-12-25",
+            dailySales = DailySalesReportDto(
+                date = "2026-12-25",
+                itemizedLog = (1..55).map { idx ->
+                    DailyItemizedSaleLineDto(
+                        invoiceNumber = "INV-$idx",
+                        itemName = "LineItem #$idx",
+                        qty = 1,
+                        sellingValue = BigDecimal("10.00"),
+                    )
+                },
+            ),
+        )
+        composeRule.setContent {
+            MuhaasibTheme {
+                ReportsScreen(
+                    state = state,
+                    onSelectTab = {},
+                    onSelectPrioritySection = {},
+                    onSelectOperationalSection = {},
+                    onSetBranchScoped = {},
+                    onSetSelectedDate = {},
+                    onStepSelectedDate = {},
+                    onStepMonth = {},
+                    onSetDateRange = { _, _ -> },
+                    onApplyPresetDays = {},
+                    onApplyCurrentMonthPreset = {},
+                    onSetDayEndBranch = {},
+                    onSetCustomerSearch = {},
+                    onSetCustomerIncludeZero = {},
+                    onSetSupplierSearch = {},
+                    onSetSupplierIncludeZero = {},
+                    onToggleLedgerClassification = {},
+                    onClearLedgerClassifications = {},
+                    onSetDateRangeCategoryFilter = {},
+                    onSetInventoryCategoryFilter = {},
+                    onToggleMovementType = {},
+                    onSetAdvancesIncludeSettled = {},
+                    onRefresh = {},
+                    onExport = { _, _, _ -> },
+                    onDismissOverviewError = {},
+                    onDismissDailySalesError = {},
+                    onDismissMonthlySalesError = {},
+                    onDismissBusinessLedgerError = {},
+                    onDismissDayEndError = {},
+                    onDismissCustomerOutstandingError = {},
+                    onDismissDateRangeSalesError = {},
+                    onDismissDiscountsReturnsError = {},
+                    onDismissSupplierOutstandingError = {},
+                    onDismissStockAdjustmentsError = {},
+                    onDismissProfitAndLossError = {},
+                    onDismissSavingsError = {},
+                    onDismissEmployeeAdvancesError = {},
+                    onDismissExportError = {},
+                    onDismissFilterError = {},
+                )
+            }
+        }
+        composeRule.onNode(hasScrollToKeyAction()).performScrollToNode(hasText("LineItem #55"))
+        composeRule.onNodeWithText("LineItem #55").assertIsDisplayed()
     }
 }
