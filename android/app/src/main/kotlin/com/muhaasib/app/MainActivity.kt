@@ -2168,54 +2168,17 @@ internal fun MuhaasibRoot(
                             onVerifyPayment = syncQueueVm::verifyPayment,
                             onFlagMismatch = syncQueueVm::flagPaymentMismatch,
                             onPrintOperationCopy = { op ->
-                                runCatching {
-                                    val payload = com.muhaasib.app.core.network.MuhaasibJson.instance
-                                        .decodeFromString<com.muhaasib.app.data.offline.OfflineCheckoutPayload>(op.payloadJson)
-                                    val receiptLines = payload.lines.map { line ->
-                                        val unitPrice = line.unitPrice ?: line.overridePricePerUnit ?: java.math.BigDecimal.ZERO
-                                        com.muhaasib.app.core.printing.PrintableReceiptLine(
-                                            name = line.productName,
-                                            qty = line.qty,
-                                            unitPrice = unitPrice,
-                                            lineTotal = unitPrice.multiply(line.qty),
-                                            isGift = line.isGift,
-                                            unitLabel = line.unit ?: line.unitOfMeasure,
-                                        )
-                                    }
-                                    val receiptPayments = payload.payments.map { p ->
-                                        com.muhaasib.app.core.printing.PrintableReceiptPayment(
-                                            paymentMode = p.paymentMode,
-                                            amount = p.amount,
-                                            paymentReference = p.paymentReference,
-                                            pendingVerification = com.muhaasib.app.data.offline.OutboxRepository.isElectronicPaymentMode(p.paymentMode),
-                                        )
-                                    }
-                                    val dateText = java.time.Instant.ofEpochMilli(op.createdAtEpochMs)
-                                        .atZone(java.time.ZoneId.of("Asia/Kolkata"))
-                                        .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
-                                    val receipt = com.muhaasib.app.core.printing.PrintableReceipt(
-                                        shopName = op.branchId.orEmpty(),
-                                        branchName = op.branchId.orEmpty(),
-                                        invoiceNumber = op.serverReference ?: payload.localInvoiceNumber,
-                                        dateTimeText = dateText,
-                                        customerName = payload.walkInCustomerName ?: "Customer",
-                                        lines = receiptLines,
-                                        invoiceDiscount = payload.invoiceDiscount,
-                                        grandTotal = payload.estimatedGrandTotal,
-                                        amountPaid = payload.totalPaid,
-                                        balanceDue = (payload.estimatedGrandTotal - payload.totalPaid).max(java.math.BigDecimal.ZERO),
-                                        payments = receiptPayments,
-                                        isOfflinePendingSync = op.status != com.muhaasib.app.data.local.OutboxStatuses.SYNCED,
-                                        isProvisionalNumber = payload.isProvisionalNumber,
-                                    )
-                                    val cfg = com.muhaasib.app.core.printing.PrinterPreferences(syncContext).load()
-                                    syncScope.launch {
-                                        com.muhaasib.app.core.printing.OfflineReceiptPdfGenerator.printReceipt(syncContext, cfg, receipt)
-                                            .onSuccess { msg -> snackbarHostState.showSnackbar(msg) }
-                                            .onFailure { err -> snackbarHostState.showSnackbar(err.message ?: "Print failed.") }
-                                    }
-                                }.onFailure { err ->
-                                    syncScope.launch { snackbarHostState.showSnackbar(err.message ?: "Unable to format receipt.") }
+                                syncScope.launch {
+                                    syncQueueVm.buildReceiptCopy(op)
+                                        .onSuccess { receipt ->
+                                            val cfg = com.muhaasib.app.core.printing.PrinterPreferences(syncContext).load()
+                                            com.muhaasib.app.core.printing.OfflineReceiptPdfGenerator.printReceipt(syncContext, cfg, receipt)
+                                                .onSuccess { msg -> snackbarHostState.showSnackbar(msg) }
+                                                .onFailure { err -> snackbarHostState.showSnackbar(err.message ?: "Print failed.") }
+                                        }
+                                        .onFailure { err ->
+                                            snackbarHostState.showSnackbar(err.message ?: "Unable to format receipt.")
+                                        }
                                 }
                             },
                             onDismissError = syncQueueVm::dismissError,

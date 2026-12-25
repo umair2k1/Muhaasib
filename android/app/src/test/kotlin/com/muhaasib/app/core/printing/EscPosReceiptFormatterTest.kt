@@ -73,4 +73,24 @@ class EscPosReceiptFormatterTest {
         assertTrue(text.contains("Rs."))
         assertFalse(text.contains("₹"))
     }
+
+    @Test
+    fun formatPlainText_unicodeModePreservesHindiAndUrdu() {
+        val receipt = PrintableReceipt(
+            shopName = "मुहासिब / محاسب",
+            branchName = "मुख्य शाखा",
+            invoiceNumber = "B01/26-27/000002",
+            dateTimeText = "2026-12-25",
+            customerName = "अहमद",
+            lines = listOf(PrintableReceiptLine("प्रेशर कुकर", BigDecimal.ONE, BigDecimal("500.00"), BigDecimal("500.00"))),
+            grandTotal = BigDecimal("500.00"),
+            amountPaid = BigDecimal("500.00"),
+            balanceDue = BigDecimal.ZERO,
+            payments = listOf(PrintableReceiptPayment("Cash", BigDecimal("500.00"))),
+        )
+        val unicodeText = EscPosReceiptFormatter.formatPlainText(receipt, 36, asciiOnly = false)
+        assertTrue(unicodeText.contains("मुहासिब / محاسب"))
+        assertTrue(unicodeText.contains("प्रेशर कुकर"))
+        assertTrue(unicodeText.contains("अहमद"))
+    }
 }

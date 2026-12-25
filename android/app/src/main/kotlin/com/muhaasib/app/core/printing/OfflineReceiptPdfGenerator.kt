@@ -17,7 +17,7 @@ object OfflineReceiptPdfGenerator {
     private const val LINE_HEIGHT_PT = 13f
 
     fun renderPdfBytes(receipt: PrintableReceipt, charsPerLine: Int = 36): ByteArray {
-        val lines = EscPosReceiptFormatter.formatPlainText(receipt, charsPerLine).lines()
+        val lines = EscPosReceiptFormatter.formatPlainText(receipt, charsPerLine, asciiOnly = false).lines()
         val pageHeightPt = ((lines.size + 4) * LINE_HEIGHT_PT + MARGIN_PT * 2).toInt().coerceAtLeast(220)
         val doc = PdfDocument()
         try {

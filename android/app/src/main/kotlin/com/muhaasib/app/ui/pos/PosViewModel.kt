@@ -949,6 +949,8 @@ class PosViewModel @Inject constructor(
                             cart = emptyList(),
                             invoiceDiscountText = "0",
                             amountPaidText = "",
+                            paymentReferenceText = "",
+                            maskedPayerDetailsText = "",
                             dueDateText = "",
                             receipt = result.value,
                             error = null,

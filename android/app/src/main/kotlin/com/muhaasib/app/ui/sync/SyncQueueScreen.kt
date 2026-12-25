@@ -387,6 +387,9 @@ fun SyncQueueScreen(
         var reason by remember(pv.id) { mutableStateOf("") }
         var evidence by remember(pv.id) { mutableStateOf("") }
         var actualText by remember(pv.id) { mutableStateOf("") }
+        val trimmedActual = actualText.trim()
+        val parsedActual = if (trimmedActual.isEmpty()) null else trimmedActual.toBigDecimalOrNull()
+        val actualInvalid = trimmedActual.isNotEmpty() && (parsedActual == null || parsedActual < BigDecimal.ZERO)
         AlertDialog(
             onDismissRequest = { flagTarget = null },
             title = { Text(stringResource(R.string.sync_flag_dialog_title)) },
@@ -420,6 +423,12 @@ fun SyncQueueScreen(
                         value = actualText,
                         onValueChange = { actualText = it },
                         label = { Text(stringResource(R.string.sync_actual_settled_label)) },
+                        isError = actualInvalid,
+                        supportingText = if (actualInvalid) {
+                            { Text("Enter a valid non-negative amount (e.g. 1400.00) or leave blank.") }
+                        } else {
+                            null
+                        },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -433,11 +442,11 @@ fun SyncQueueScreen(
                             selectedStatus,
                             reason,
                             evidence,
-                            actualText.trim().toBigDecimalOrNull(),
+                            parsedActual,
                         )
                         flagTarget = null
                     },
-                    enabled = reason.isNotBlank() && evidence.isNotBlank(),
+                    enabled = reason.isNotBlank() && evidence.isNotBlank() && !actualInvalid,
                 ) {
                     Text(stringResource(R.string.sync_flag_mismatch_button))
                 }

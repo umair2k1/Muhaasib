@@ -221,7 +221,7 @@ public class InvoiceNumberRange
         if (parts.Length != 3)
             return false;
 
-        if (string.IsNullOrWhiteSpace(parts[0]) || string.IsNullOrWhiteSpace(parts[1]) || parts[2].Length != 6)
+        if (string.IsNullOrWhiteSpace(parts[0]) || string.IsNullOrWhiteSpace(parts[1]) || parts[2].Length < 6)
             return false;
 
         foreach (var ch in parts[2])

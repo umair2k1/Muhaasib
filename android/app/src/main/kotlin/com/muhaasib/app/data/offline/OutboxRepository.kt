@@ -12,6 +12,9 @@ import com.muhaasib.app.core.network.MuhaasibApiProvider
 import com.muhaasib.app.core.network.MuhaasibJson
 import com.muhaasib.app.core.network.NetworkMonitor
 import com.muhaasib.app.core.network.safeApiCall
+import com.muhaasib.app.core.printing.PrintableReceipt
+import com.muhaasib.app.core.printing.PrintableReceiptLine
+import com.muhaasib.app.core.printing.PrintableReceiptPayment
 import com.muhaasib.app.data.local.BranchDao
 import com.muhaasib.app.data.local.CachedInvoiceRangeEntity
 import com.muhaasib.app.data.local.CustomerCacheEntity
@@ -42,6 +45,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -63,6 +67,79 @@ class OutboxRepository @Inject constructor(
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val offlineInvoiceSeq = AtomicInteger(1)
+    private val pendingRangeAllocKeys = ConcurrentHashMap<String, String>()
+
+    fun currentFinancialYearSeriesKey(): String =
+        InvoiceNumberFormatter.seriesKeyFor(InvoiceNumberFormatter.financialYearLabel(clock.nowEpochMs()))
+
+    suspend fun buildReceiptCopy(op: OutboxOperationEntity): Result<PrintableReceipt> = withContext(ioDispatcher) {
+        runCatching {
+            val payload = MuhaasibJson.instance.decodeFromString<OfflineCheckoutPayload>(op.payloadJson)
+            val syncedSale = op.serverEntityId?.takeIf { op.status == OutboxStatuses.SYNCED }?.let { saleDao.getById(it) }
+                ?: saleDao.getById(payload.localSaleId)
+            val branch = branchDao.getActiveBranches().firstOrNull { it.id == payload.branchId }
+            val customerName = syncedSale?.customerName
+                ?.takeIf { it.isNotBlank() }
+                ?: payload.walkInCustomerName?.takeIf { it.isNotBlank() }
+                ?: payload.customerId?.let { customerDao.getById(it)?.name }
+                ?: "Walk-in Customer"
+            val invoiceNumber = syncedSale?.invoiceNumber
+                ?: op.serverReference
+                ?: payload.localInvoiceNumber
+            val isConfirmed = op.status == OutboxStatuses.SYNCED && syncedSale != null
+            val grandTotal = if (isConfirmed) syncedSale.grandTotal else payload.estimatedGrandTotal
+            val amountPaid = if (isConfirmed) syncedSale.amountPaid else payload.totalPaid
+            val balanceDue = if (isConfirmed) {
+                syncedSale.balance
+            } else {
+                (payload.estimatedGrandTotal - payload.totalPaid).max(BigDecimal.ZERO)
+            }
+            val receiptLines = payload.lines.map { line ->
+                val unitPrice = line.unitPrice ?: line.overridePricePerUnit ?: BigDecimal.ZERO
+                PrintableReceiptLine(
+                    name = line.productName,
+                    qty = line.qty,
+                    unitPrice = unitPrice,
+                    lineTotal = unitPrice.multiply(line.qty),
+                    isGift = line.isGift,
+                    unitLabel = line.unit ?: line.unitOfMeasure,
+                )
+            }
+            val receiptPayments = payload.payments.map { p ->
+                PrintableReceiptPayment(
+                    paymentMode = p.paymentMode,
+                    amount = p.amount,
+                    paymentReference = p.paymentReference,
+                    pendingVerification = isElectronicPaymentMode(p.paymentMode),
+                )
+            }
+            val dateText = Instant.ofEpochMilli(op.createdAtEpochMs)
+                .atZone(java.time.ZoneId.of("Asia/Kolkata"))
+                .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+            PrintableReceipt(
+                shopName = branch?.name ?: "Muhaasib",
+                branchName = branch?.name ?: op.branchId.orEmpty(),
+                shopAddress = branch?.address,
+                shopPhone = branch?.phone,
+                invoiceNumber = invoiceNumber,
+                dateTimeText = dateText,
+                customerName = customerName,
+                lines = receiptLines,
+                invoiceDiscount = payload.invoiceDiscount,
+                grandTotal = grandTotal,
+                amountPaid = amountPaid,
+                balanceDue = balanceDue,
+                payments = receiptPayments,
+                isOfflinePendingSync = op.status != OutboxStatuses.SYNCED,
+                isProvisionalNumber = invoiceNumber.startsWith("PROV-"),
+                footerNote = if (isConfirmed && syncedSale.grandTotal.compareTo(payload.estimatedGrandTotal) != 0) {
+                    "Totals updated to confirmed server price"
+                } else {
+                    null
+                },
+            )
+        }
+    }
 
     fun observeAllOperations(): Flow<List<OutboxOperationEntity>> = outboxDao.observeAll()
 
@@ -817,6 +894,12 @@ class OutboxRepository @Inject constructor(
             val active = existingRanges.first { it.seriesKey == seriesKey && it.status == "Active" && it.nextSeq <= it.rangeEnd }
             return@withContext AppResult.Success(active)
         }
+        val attemptScopeKey = "$cleanBranch:$deviceId:$seriesKey"
+        val allocIdempotencyKey = if (forceNew) {
+            UUID.randomUUID().toString()
+        } else {
+            pendingRangeAllocKeys.getOrPut(attemptScopeKey) { UUID.randomUUID().toString() }
+        }
         val res = safeApiCall {
             apiProvider.offlineSyncApi(expectedGeneration).offlineSyncAllocateInvoiceRange(
                 allocateInvoiceNumberRangeBody = AllocateInvoiceNumberRangeBody(
@@ -824,12 +907,15 @@ class OutboxRepository @Inject constructor(
                     financialYearLabel = fyLabel,
                     forceNewBlock = forceNew,
                 ),
-                idempotencyKey = if (forceNew) UUID.randomUUID().toString() else "range-$cleanBranch-$deviceId-$seriesKey",
+                idempotencyKey = allocIdempotencyKey,
             )
         }
         when (res) {
             is AppResult.Failure -> res
             is AppResult.Success -> {
+                if (!forceNew) {
+                    pendingRangeAllocKeys.remove(attemptScopeKey)
+                }
                 val dto = res.value
                 val id = dto.id ?: UUID.randomUUID().toString()
                 val existingLocal = dao.getById(id)

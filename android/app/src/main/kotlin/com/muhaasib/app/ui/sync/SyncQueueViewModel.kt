@@ -58,6 +58,9 @@ class SyncQueueViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val localState = MutableStateFlow(LocalSyncUiState())
+    private val pendingVerificationActionKeys = mutableMapOf<String, String>()
+
+    suspend fun buildReceiptCopy(op: OutboxOperationEntity) = outboxRepository.buildReceiptCopy(op)
 
     private data class LocalSyncUiState(
         val isManualSyncing: Boolean = false,
@@ -84,10 +87,12 @@ class SyncQueueViewModel @Inject constructor(
     ) { session, global, ops, ranges, local ->
         val activeBranchId = session?.activeBranchId
         val activeDeviceId = session?.deviceId
+        val currentSeriesKey = outboxRepository.currentFinancialYearSeriesKey()
         val remaining = ranges
             .filter {
                 (activeBranchId == null || it.branchId == activeBranchId) &&
                     (activeDeviceId == null || it.deviceId == activeDeviceId) &&
+                    it.seriesKey == currentSeriesKey &&
                     it.status == "Active" &&
                     it.nextSeq <= it.rangeEnd
             }
@@ -146,6 +151,7 @@ class SyncQueueViewModel @Inject constructor(
                     it.isActive == true &&
                         (it.accountType == "Bank" || it.accountType == "Upi" || it.accountType == "CardClearing")
                 }
+            val accountsError = (accountsRes as? AppResult.Failure)?.error
             when (pvRes) {
                 is AppResult.Success -> {
                     val summary = pvRes.value
@@ -155,7 +161,8 @@ class SyncQueueViewModel @Inject constructor(
                             paymentVerifications = summary.items.orEmpty(),
                             pendingVerificationCount = summary.pendingCount ?: 0,
                             pendingVerificationTotal = summary.pendingTotal ?: BigDecimal.ZERO,
-                            settlementAccounts = eligibleAccounts.ifEmpty { it.settlementAccounts },
+                            settlementAccounts = if (accountsRes is AppResult.Success) eligibleAccounts else it.settlementAccounts,
+                            lastError = accountsError,
                         )
                     }
                 }
@@ -163,7 +170,8 @@ class SyncQueueViewModel @Inject constructor(
                     localState.update {
                         it.copy(
                             isLoadingVerifications = false,
-                            settlementAccounts = eligibleAccounts.ifEmpty { it.settlementAccounts },
+                            settlementAccounts = if (accountsRes is AppResult.Success) eligibleAccounts else it.settlementAccounts,
+                            lastError = pvRes.error,
                         )
                     }
                 }
@@ -177,6 +185,10 @@ class SyncQueueViewModel @Inject constructor(
         evidence: String,
         paymentReference: String?,
     ) {
+        val normalizedRef = paymentReference?.trim()?.takeIf { it.isNotEmpty() }
+        val normalizedEvidence = evidence.trim()
+        val keyScope = "verify:$verificationId:$settlementAccountId:$normalizedEvidence:${normalizedRef.orEmpty()}"
+        val idempotencyKey = pendingVerificationActionKeys.getOrPut(keyScope) { UUID.randomUUID().toString() }
         viewModelScope.launch {
             localState.update { it.copy(isLoadingVerifications = true, lastError = null) }
             val res = safeApiCall {
@@ -184,15 +196,16 @@ class SyncQueueViewModel @Inject constructor(
                     id = verificationId,
                     verifyPaymentVerificationBody = VerifyPaymentVerificationBody(
                         settlementAccountId = settlementAccountId,
-                        evidence = evidence.trim(),
-                        paymentReference = paymentReference?.trim()?.takeIf { it.isNotEmpty() },
+                        evidence = normalizedEvidence,
+                        paymentReference = normalizedRef,
                     ),
-                    idempotencyKey = UUID.randomUUID().toString(),
+                    idempotencyKey = idempotencyKey,
                 )
             }
             when (res) {
                 is AppResult.Failure -> localState.update { it.copy(isLoadingVerifications = false, lastError = res.error) }
                 is AppResult.Success -> {
+                    pendingVerificationActionKeys.remove(keyScope)
                     localState.update {
                         it.copy(
                             isLoadingVerifications = false,
@@ -212,6 +225,10 @@ class SyncQueueViewModel @Inject constructor(
         evidence: String,
         actualSettledAmount: BigDecimal?,
     ) {
+        val normalizedReason = reason.trim()
+        val normalizedEvidence = evidence.trim()
+        val keyScope = "flag:$verificationId:$exceptionStatus:$normalizedReason:$normalizedEvidence:${actualSettledAmount?.toPlainString().orEmpty()}"
+        val idempotencyKey = pendingVerificationActionKeys.getOrPut(keyScope) { UUID.randomUUID().toString() }
         viewModelScope.launch {
             localState.update { it.copy(isLoadingVerifications = true, lastError = null) }
             val res = safeApiCall {
@@ -219,16 +236,17 @@ class SyncQueueViewModel @Inject constructor(
                     id = verificationId,
                     flagPaymentVerificationExceptionBody = FlagPaymentVerificationExceptionBody(
                         exceptionStatus = exceptionStatus,
-                        reason = reason.trim(),
-                        evidence = evidence.trim(),
+                        reason = normalizedReason,
+                        evidence = normalizedEvidence,
                         actualSettledAmount = actualSettledAmount,
                     ),
-                    idempotencyKey = UUID.randomUUID().toString(),
+                    idempotencyKey = idempotencyKey,
                 )
             }
             when (res) {
                 is AppResult.Failure -> localState.update { it.copy(isLoadingVerifications = false, lastError = res.error) }
                 is AppResult.Success -> {
+                    pendingVerificationActionKeys.remove(keyScope)
                     localState.update {
                         it.copy(
                             isLoadingVerifications = false,

@@ -1816,23 +1816,79 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         }
 
         var importedSaleIdsForPv = saleDtos.Select(s => s.Id).ToHashSet();
-        var importedCustPaymentIdsForPv = custPaymentDtos.Select(cp => cp.Id).ToHashSet();
-        var importedTransferIdsForPv = internalTransferDtos.Select(it => it.Id).ToHashSet();
+        var importedCustPaymentsByIdForPv = custPaymentDtos.ToDictionary(cp => cp.Id);
+        var importedTransfersByIdForPv = internalTransferDtos.ToDictionary(it => it.Id);
         var importedApprovalIdsForPv = approvalDtos.Select(a => a.Id).ToHashSet();
-        if (paymentVerificationEntities.Any(v =>
-                !importedBranchIds.Contains(v.BranchId)
+        var invalidPv = paymentVerificationEntities.Any(v =>
+        {
+            if (!importedBranchIds.Contains(v.BranchId)
                 || !importedSaleIdsForPv.Contains(v.SaleId)
-                || !importedCustPaymentIdsForPv.Contains(v.CustomerPaymentId)
+                || !importedCustPaymentsByIdForPv.TryGetValue(v.CustomerPaymentId, out var linkedPayment)
                 || !financialAccountIds.Contains(v.ClearingAccountId)
                 || (v.SettlementAccountId.HasValue && !financialAccountIds.Contains(v.SettlementAccountId.Value))
-                || (v.SettlementTransferId.HasValue && !importedTransferIdsForPv.Contains(v.SettlementTransferId.Value))
+                || (v.SettlementTransferId.HasValue && !importedTransfersByIdForPv.ContainsKey(v.SettlementTransferId.Value))
                 || (v.ExceptionApprovalRequestId.HasValue && !importedApprovalIdsForPv.Contains(v.ExceptionApprovalRequestId.Value))
                 || !importedUserIds.Contains(v.RecordedByUserId)
                 || (v.VerifiedByUserId.HasValue && !importedUserIds.Contains(v.VerifiedByUserId.Value)))
+            {
+                return true;
+            }
+
+            // Linked CustomerPayment consistency check.
+            if (linkedPayment.SaleId != v.SaleId
+                || linkedPayment.Amount != v.Amount
+                || !string.Equals(linkedPayment.PaymentMode, v.PaymentMode, StringComparison.OrdinalIgnoreCase)
+                || linkedPayment.PaymentAccountId != v.ClearingAccountId)
+            {
+                return true;
+            }
+
+            // Per-status lifecycle invariants.
+            if (v.Status == PaymentVerificationStatus.PendingVerification)
+            {
+                if (v.SettlementAccountId.HasValue || v.SettlementTransferId.HasValue)
+                    return true;
+            }
+            else if (v.Status == PaymentVerificationStatus.Verified)
+            {
+                if (!v.SettlementAccountId.HasValue
+                    || !v.SettlementTransferId.HasValue
+                    || !v.VerifiedByUserId.HasValue
+                    || !v.VerifiedAt.HasValue
+                    || v.VerifiedAmount != v.Amount
+                    || string.IsNullOrWhiteSpace(v.VerificationEvidence))
+                {
+                    return true;
+                }
+
+                var tx = importedTransfersByIdForPv[v.SettlementTransferId.Value];
+                if (tx.FromAccountId != v.ClearingAccountId
+                    || tx.ToAccountId != v.SettlementAccountId.Value
+                    || tx.Amount != v.Amount
+                    || tx.ReversalOfTransferId.HasValue)
+                {
+                    return true;
+                }
+            }
+            else if (v.Status is PaymentVerificationStatus.Mismatch or PaymentVerificationStatus.Reversed)
+            {
+                if (!v.ExceptionApprovalRequestId.HasValue
+                    || !v.VerifiedByUserId.HasValue
+                    || !v.VerifiedAt.HasValue
+                    || string.IsNullOrWhiteSpace(v.MismatchReason)
+                    || string.IsNullOrWhiteSpace(v.VerificationEvidence))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        });
+        if (invalidPv
             || paymentVerificationEntities.GroupBy(v => v.Id).Any(g => g.Count() > 1)
             || paymentVerificationEntities.GroupBy(v => v.CustomerPaymentId).Any(g => g.Count() > 1))
         {
-            return new ImportResultDto(false, new(), "invalid_backup_reference: Payment verifications contain duplicate or invalid references.");
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Payment verifications contain duplicate, inconsistent, or invalid references.");
         }
 
         if (request.Backup.FinancialAccounts is not null)

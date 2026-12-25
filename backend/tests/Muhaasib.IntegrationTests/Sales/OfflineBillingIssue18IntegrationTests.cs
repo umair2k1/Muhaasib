@@ -125,15 +125,23 @@ public class OfflineBillingIssue18IntegrationTests : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
-        await using var conn = new NpgsqlConnection(_fixture.OwnerConnectionString);
-        await conn.OpenAsync();
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = @"
-            SELECT public.delete_tenant_data_for_restore(@t);
-            DELETE FROM audit_log WHERE tenant_id = @t;
-            DELETE FROM tenants WHERE id = @t;";
-        cmd.Parameters.AddWithValue("t", _tenantId);
-        await cmd.ExecuteNonQueryAsync();
+        try
+        {
+            await using var conn = new NpgsqlConnection(_fixture.OwnerConnectionString);
+            await conn.OpenAsync();
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = @"
+                SELECT public.delete_tenant_data_for_restore(@t);
+                DELETE FROM audit_log WHERE tenant_id = @t;
+                DELETE FROM tenants WHERE id = @t;";
+            cmd.Parameters.AddWithValue("t", _tenantId);
+            await cmd.ExecuteNonQueryAsync();
+        }
+        finally
+        {
+            _client.Dispose();
+            await _factory.DisposeAsync();
+        }
     }
 
     private HttpRequestMessage NewRequest(HttpMethod method, string url, string token, string deviceId, object? body = null, bool offlineSync = false)
@@ -253,12 +261,14 @@ public class OfflineBillingIssue18IntegrationTests : IAsyncLifetime
         verified.Status.Should().Be(PaymentVerificationStatus.Verified);
         verified.SettlementTransferId.Should().NotBeNull();
 
-        // Worker flags Card mismatch -> creates owner-visible PaymentVerificationException ApprovalRequest
+        // Worker flags Card mismatch with a 700-char reason -> full reason on verification, bounded 500-char reason on ApprovalRequest
+        var longMismatchReason = "Short settled by Rs. 100 - " + new string('D', 673);
         var flagResp = await _client.SendAsync(NewRequest(HttpMethod.Post, $"/api/payment-verifications/{cardPv.Id}/flag-mismatch", _dev1Token, "dev-1",
-            new FlagPaymentVerificationExceptionBody(PaymentVerificationStatus.Mismatch, "Short settled by Rs. 100", "Terminal batch #7", 1400m)));
+            new FlagPaymentVerificationExceptionBody(PaymentVerificationStatus.Mismatch, longMismatchReason, "Terminal batch #7", 1400m)));
         flagResp.StatusCode.Should().Be(HttpStatusCode.OK);
         var flagged = (await flagResp.Content.ReadFromJsonAsync<PaymentVerificationDto>())!;
         flagged.Status.Should().Be(PaymentVerificationStatus.Mismatch);
+        flagged.MismatchReason.Should().Be(longMismatchReason);
         flagged.ExceptionApprovalRequestId.Should().NotBeNull();
 
         // Confirm clearing ledger & approval exception in PostgreSQL
@@ -268,11 +278,53 @@ public class OfflineBillingIssue18IntegrationTests : IAsyncLifetime
             .FirstAsync(a => a.Id == flagged.ExceptionApprovalRequestId);
         approval.OperationType.Should().Be(ApprovalOperationTypes.PaymentVerificationException);
         approval.Decision.Should().Be(ApprovalDecision.Pending);
+        approval.RequestReason!.Length.Should().Be(500);
 
         var accountsResp = await _client.SendAsync(NewRequest(HttpMethod.Get, "/api/cash/accounts", _ownerToken, "owner-dev"));
         accountsResp.StatusCode.Should().Be(HttpStatusCode.OK);
         var accounts = (await accountsResp.Content.ReadFromJsonAsync<List<FinancialAccountDto>>())!;
         accounts.Single(a => a.Id == _bankAccountId).Balance.Should().Be(1500m);
-        accounts.Single(a => a.AccountType == FinancialAccountType.PendingVerificationClearing).Balance.Should().Be(1500m);
+        var clearingId = accounts.Single(a => a.AccountType == FinancialAccountType.PendingVerificationClearing).Id;
+        accounts.Single(a => a.Id == clearingId).Balance.Should().Be(1500m);
+
+        // Prefixed unmasked PAN must also be rejected
+        var prefixedPanResp = await _client.SendAsync(NewRequest(HttpMethod.Post, "/api/pos/checkout", _dev1Token, "dev-1",
+            new CheckoutCommand(
+                new[] { new CheckoutCartLine(_productId, 1, null, false, null) },
+                null, "PAN Prefix", 0m, InvoiceType.TaxInvoice,
+                new[] { new CheckoutPayment("Card", 1500m, MaskedPayerDetails: "CARD 4111 1111 1111 1111") },
+                null),
+            offlineSync: true));
+        prefixedPanResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+
+        // Non-tax document with ReservedInvoiceNumber must be rejected
+        var nonTaxResp = await _client.SendAsync(NewRequest(HttpMethod.Post, "/api/pos/checkout", _dev1Token, "dev-1",
+            new CheckoutCommand(
+                new[] { new CheckoutCartLine(_productId, 1, null, false, null) },
+                null, "Est Test", 0m, InvoiceType.Estimate,
+                new[] { new CheckoutPayment("Cash", 1500m) },
+                null,
+                ReservedInvoiceNumber: "S1/26-27/000001"),
+            offlineSync: true));
+        nonTaxResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+
+        // Generic internal transfer FROM CLR-PENDING must be rejected
+        var directOutResp = await _client.SendAsync(NewRequest(HttpMethod.Post, "/api/cash/transfers", _ownerToken, "owner-dev",
+            new CreateInternalTransferCommand(clearingId, _bankAccountId, 100m)));
+        directOutResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+
+        // Generic reversal of a verification-linked settlement transfer must be rejected
+        var reverseLinkedResp = await _client.SendAsync(NewRequest(HttpMethod.Post, $"/api/cash/transfers/{verified.SettlementTransferId}/reverse", _ownerToken, "owner-dev",
+            new { Reason = "Should fail" }));
+        reverseLinkedResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // Owner can still verify a flagged Mismatch payment with a 125-char reference (transfer ref bounded to 120)
+        var longRef = new string('R', 125);
+        var settleMismatchResp = await _client.SendAsync(NewRequest(HttpMethod.Post, $"/api/payment-verifications/{cardPv.Id}/verify", _ownerToken, "owner-dev",
+            new VerifyPaymentVerificationBody(_bankAccountId, "Final bank settlement confirmed", longRef)));
+        settleMismatchResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var settledMismatch = (await settleMismatchResp.Content.ReadFromJsonAsync<PaymentVerificationDto>())!;
+        settledMismatch.Status.Should().Be(PaymentVerificationStatus.Verified);
+        settledMismatch.PaymentReference.Should().Be(longRef);
     }
 }

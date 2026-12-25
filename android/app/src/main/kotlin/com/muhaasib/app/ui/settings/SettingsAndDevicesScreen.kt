@@ -557,42 +557,6 @@ fun SettingsAndDevicesScreen(
             }
         }
 
-        if (showBluetoothPicker) {
-            item {
-                AlertDialog(
-                    onDismissRequest = { showBluetoothPicker = false },
-                    title = { Text(stringResource(R.string.settings_printer_pick_bt)) },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (pairedPrinters.isEmpty()) {
-                                Text(stringResource(R.string.settings_printer_bt_none))
-                            } else {
-                                pairedPrinters.forEach { dev ->
-                                    OutlinedButton(
-                                        onClick = {
-                                            draftPrinter = draftPrinter.copy(
-                                                bluetoothAddress = dev.address,
-                                                bluetoothName = dev.name,
-                                            )
-                                            showBluetoothPicker = false
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Text("${dev.name} (${dev.address})")
-                                    }
-                                }
-                            }
-                        }
-                    },
-                    confirmButton = {
-                        TextButton(onClick = { showBluetoothPicker = false }) {
-                            Text(stringResource(R.string.action_close))
-                        }
-                    },
-                )
-            }
-        }
-
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -644,6 +608,40 @@ fun SettingsAndDevicesScreen(
                 Text(stringResource(R.string.sign_out_button))
             }
         }
+    }
+
+    if (showBluetoothPicker) {
+        AlertDialog(
+            onDismissRequest = { showBluetoothPicker = false },
+            title = { Text(stringResource(R.string.settings_printer_pick_bt)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (pairedPrinters.isEmpty()) {
+                        Text(stringResource(R.string.settings_printer_bt_none))
+                    } else {
+                        pairedPrinters.forEach { dev ->
+                            OutlinedButton(
+                                onClick = {
+                                    draftPrinter = draftPrinter.copy(
+                                        bluetoothAddress = dev.address,
+                                        bluetoothName = dev.name,
+                                    )
+                                    showBluetoothPicker = false
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("${dev.name} (${dev.address})")
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBluetoothPicker = false }) {
+                    Text(stringResource(R.string.action_close))
+                }
+            },
+        )
     }
 
     if (showProfileDialog && isOwner) {

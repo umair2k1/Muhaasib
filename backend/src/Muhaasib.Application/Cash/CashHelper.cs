@@ -236,12 +236,22 @@ public static class CashHelper
 
         await EnsureSystemControlAccountsAsync(db, tenantId, actorUserId, now, deviceId, ct);
 
-        return db.ChangeTracker.Entries<FinancialAccount>()
+        var created = db.ChangeTracker.Entries<FinancialAccount>()
             .Select(e => e.Entity)
-            .First(a => a.TenantId == tenantId
+            .FirstOrDefault(a => a.TenantId == tenantId
                 && a.IsSystem
                 && a.BranchId == null
                 && a.AccountType == FinancialAccountType.PendingVerificationClearing);
+        if (created is not null)
+            return created;
+
+        return await db.Set<FinancialAccount>()
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .FirstAsync(a => a.TenantId == tenantId
+                && a.IsSystem
+                && a.BranchId == null
+                && a.AccountType == FinancialAccountType.PendingVerificationClearing, ct);
     }
 
     /// <summary>

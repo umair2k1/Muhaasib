@@ -55,13 +55,20 @@ object EscPosReceiptFormatter {
     private val CMD_BOLD_OFF = byteArrayOf(0x1B, 0x45, 0x00)
     private val CMD_FEED_CUT = byteArrayOf(0x0A, 0x0A, 0x0A, 0x1D, 0x56, 0x42, 0x00)
 
-    fun formatPlainText(receipt: PrintableReceipt, charsPerLine: Int = 32): String {
+    fun formatPlainText(
+        receipt: PrintableReceipt,
+        charsPerLine: Int = 32,
+        asciiOnly: Boolean = true,
+    ): String {
         val width = charsPerLine.coerceAtLeast(24)
         val sep = "-".repeat(width)
         val sb = StringBuilder()
 
+        fun formatText(text: String): String =
+            if (asciiOnly) sanitizeAscii(text) else text.replace('\t', ' ').replace("\r", "").replace("\n", " ")
+
         fun center(text: String) {
-            val clean = sanitizeAscii(text)
+            val clean = formatText(text)
             if (clean.length >= width) {
                 sb.appendLine(clean.take(width))
             } else {
@@ -71,8 +78,8 @@ object EscPosReceiptFormatter {
         }
 
         fun leftRight(left: String, right: String) {
-            val l = sanitizeAscii(left)
-            val r = sanitizeAscii(right)
+            val l = formatText(left)
+            val r = formatText(right)
             if (l.length + r.length + 1 <= width) {
                 sb.appendLine(l + " ".repeat(width - l.length - r.length) + r)
             } else {
@@ -101,7 +108,7 @@ object EscPosReceiptFormatter {
         leftRight("Item", "Amt")
         for (line in receipt.lines) {
             val title = if (line.isGift) "${line.name} (GIFT)" else line.name
-            sb.appendLine(sanitizeAscii(title).take(width))
+            sb.appendLine(formatText(title).take(width))
             val qtyText = line.qty.stripTrailingZeros().toPlainString() +
                 (line.unitLabel?.takeIf { it.isNotBlank() }?.let { " $it" } ?: "")
             val qtyDetail = "$qtyText x ${formatAmount(line.unitPrice)}" +
@@ -125,7 +132,7 @@ object EscPosReceiptFormatter {
                 val tag = if (p.pendingVerification) " [PENDING]" else ""
                 leftRight("${p.paymentMode}$tag", formatAmount(p.amount))
                 p.paymentReference?.takeIf { it.isNotBlank() }?.let {
-                    sb.appendLine(sanitizeAscii("  Ref: $it").take(width))
+                    sb.appendLine(formatText("  Ref: $it").take(width))
                 }
             }
         }

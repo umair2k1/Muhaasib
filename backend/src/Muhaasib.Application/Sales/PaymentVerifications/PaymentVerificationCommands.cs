@@ -68,10 +68,15 @@ public class VerifyPaymentVerificationHandler
             .FirstOrDefaultAsync(v => v.TenantId == _scope.TenantId && v.Id == request.VerificationId, ct)
             ?? throw new DomainValidationException("payment_verification_not_found", "Payment verification record not found.");
 
-        if (verification.Status != PaymentVerificationStatus.PendingVerification)
+        if (verification.Status != PaymentVerificationStatus.PendingVerification
+            && verification.Status != PaymentVerificationStatus.Mismatch)
             throw new DomainValidationException(
                 "payment_verification_not_pending",
-                $"Payment verification is already in status '{verification.Status}'.");
+                $"Payment verification is in status '{verification.Status}' and cannot be verified.");
+        if (verification.SettlementTransferId.HasValue)
+            throw new DomainValidationException(
+                "payment_verification_not_pending",
+                "Payment verification already has a linked settlement transfer.");
 
         var clearingAccount = await _db.Set<FinancialAccount>()
             .AsNoTracking()
@@ -104,7 +109,10 @@ public class VerifyPaymentVerificationHandler
         var idempotencyKey = RequestAttribution.Normalize(request.IdempotencyKey);
 
         var normalizedPaymentRef = PaymentVerification.ValidateAndNormalizeReference(request.PaymentReference);
-        var effectiveTransferRef = normalizedPaymentRef ?? verification.PaymentReference;
+        var rawTransferRef = normalizedPaymentRef ?? verification.PaymentReference;
+        var effectiveTransferRef = rawTransferRef is not null && rawTransferRef.Length > CashLimits.MaxReferenceLength
+            ? rawTransferRef[..CashLimits.MaxReferenceLength]
+            : rawTransferRef;
 
         var transferNumber = CashHelper.GenerateTransferNumber(settlementDate, Guid.NewGuid());
         var transfer = InternalTransfer.Create(
@@ -234,6 +242,10 @@ public class FlagPaymentVerificationExceptionHandler
         var now = _clock.UtcNow;
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext) ?? "server-unknown";
 
+        var approvalReason = request.Reason.Trim();
+        if (approvalReason.Length > 500)
+            approvalReason = approvalReason[..497] + "...";
+
         var approval = ApprovalRequest.Create(
             tenantId: _scope.TenantId,
             branchId: verification.BranchId,
@@ -245,7 +257,7 @@ public class FlagPaymentVerificationExceptionHandler
             requestedAt: now,
             requestedValue: request.ActualSettledAmount ?? 0m,
             baselineValue: verification.Amount,
-            requestReason: request.Reason);
+            requestReason: approvalReason);
 
         verification.FlagException(
             _scope.UserId,

@@ -56,6 +56,17 @@ object BluetoothEscPosPrinter {
         return Result.success(devices)
     }
 
+    private fun hasScanPermission(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.BLUETOOTH_SCAN,
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
     @SuppressLint("MissingPermission")
     suspend fun send(
         context: Context,
@@ -76,7 +87,9 @@ object BluetoothEscPosPrinter {
         }
         runCatching {
             val device: BluetoothDevice = adapter.getRemoteDevice(mac)
-            adapter.cancelDiscovery()
+            if (hasScanPermission(context)) {
+                adapter.cancelDiscovery()
+            }
             device.createRfcommSocketToServiceRecord(SPP_UUID).use { socket ->
                 socket.connect()
                 val out = socket.getOutputStream()

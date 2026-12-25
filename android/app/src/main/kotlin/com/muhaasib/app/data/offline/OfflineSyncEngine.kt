@@ -666,8 +666,19 @@ class OfflineSyncEngine @Inject constructor(
             return DispatchOutcome.SESSION_RETIRED
         }
         return if (response.isSuccessful) {
-            markSynced(op, resolvedSaleId, op.serverReference, now)
-            DispatchOutcome.SYNCED
+            try {
+                markSynced(op, resolvedSaleId, op.serverReference, now)
+                DispatchOutcome.SYNCED
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (ex: Exception) {
+                markTransientRetry(
+                    op = op,
+                    now = now,
+                    code = "local_reconcile_error",
+                    message = ex.message ?: "Local reconciliation failed; will replay idempotently.",
+                )
+            }
         } else {
             handleErrorResponse(op, response.code(), response.errorBody()?.string(), now)
         }

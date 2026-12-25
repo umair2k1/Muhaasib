@@ -103,9 +103,8 @@ public partial class PaymentVerification
         if (trimmed.Length > MaxMaskedDetailsLength)
             throw new DomainValidationException("invalid_masked_payer_details", $"Masked payer details must not exceed {MaxMaskedDetailsLength} characters.");
 
-        // Guard req §20.4 / security rule: reject unmasked 12-19 digit card PANs (allowing spaces/hyphens).
-        var digitsOnly = DigitsStripperRegex().Replace(trimmed, string.Empty);
-        if (UnmaskedPanDigitsRegex().IsMatch(digitsOnly))
+        // Guard req §20.4 / security rule: reject unmasked 12-19 digit card PANs anywhere in the text (allowing spaces/hyphens).
+        if (UnmaskedPanDigitsRegex().IsMatch(trimmed))
             throw new DomainValidationException(
                 "unmasked_card_pan_rejected",
                 "Unmasked card numbers are not permitted. Store only masked payer details or last 4 digits.");
@@ -222,7 +221,17 @@ public partial class PaymentVerification
         DateTimeOffset verifiedAt,
         string? paymentReference = null)
     {
-        EnsurePending();
+        if (Status != PaymentVerificationStatus.PendingVerification
+            && Status != PaymentVerificationStatus.Mismatch)
+        {
+            throw new DomainValidationException(
+                "payment_verification_not_pending",
+                $"Payment verification in status '{Status}' cannot be verified.");
+        }
+        if (SettlementTransferId.HasValue)
+            throw new DomainValidationException(
+                "payment_verification_not_pending",
+                "Payment verification already has a settlement transfer.");
         if (verifierUserId == Guid.Empty) throw new DomainValidationException("invalid_user_id", "Verifier user ID is required.");
         if (settlementAccountId == Guid.Empty) throw new DomainValidationException("invalid_payment_account_id", "Settlement account ID is required.");
         if (settlementTransferId == Guid.Empty) throw new DomainValidationException("invalid_internal_transfer", "Settlement transfer ID is required.");
@@ -250,7 +259,17 @@ public partial class PaymentVerification
         Guid exceptionApprovalRequestId,
         DateTimeOffset reviewedAt)
     {
-        EnsurePending();
+        if (Status != PaymentVerificationStatus.PendingVerification
+            && Status != PaymentVerificationStatus.Mismatch)
+        {
+            throw new DomainValidationException(
+                "payment_verification_not_pending",
+                $"Payment verification in status '{Status}' cannot be verified.");
+        }
+        if (SettlementTransferId.HasValue)
+            throw new DomainValidationException(
+                "payment_verification_not_pending",
+                "Payment verification already has a settlement transfer.");
         if (reviewerUserId == Guid.Empty) throw new DomainValidationException("invalid_user_id", "Reviewer user ID is required.");
         if (exceptionApprovalRequestId == Guid.Empty)
             throw new DomainValidationException("invalid_approval_record", "Exception approval request ID is required.");
@@ -302,9 +321,6 @@ public partial class PaymentVerification
         return trimmed;
     }
 
-    [GeneratedRegex(@"[\s\-]")]
-    private static partial Regex DigitsStripperRegex();
-
-    [GeneratedRegex(@"^\d{12,19}$")]
+    [GeneratedRegex(@"(?<!\d)\d(?:[\s\-]*\d){11,18}(?!\d)")]
     private static partial Regex UnmaskedPanDigitsRegex();
 }

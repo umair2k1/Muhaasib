@@ -121,4 +121,15 @@ public class InvoiceNumberRangeTests
 
         Assert.Equal(devices * blockSize, seen.Count);
     }
+
+    [Fact]
+    public void TryParseFyConsecutive_AcceptsSevenDigitRule46bNumberWithin16Chars()
+    {
+        var ok = InvoiceNumberRange.TryParseFyConsecutive("S1/26-27/1000000", out var branch, out var fy, out var seq);
+
+        Assert.True(ok);
+        Assert.Equal("S1", branch);
+        Assert.Equal("26-27", fy);
+        Assert.Equal(1000000, seq);
+    }
 }

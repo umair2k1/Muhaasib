@@ -709,6 +709,13 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         var fyLabel = InvoiceNumberFormatter.FinancialYearLabel(businessDate);
         string seriesKey;
         string invoiceNumber;
+        if (!string.IsNullOrWhiteSpace(request.ReservedInvoiceNumber) && invoiceType != InvoiceType.TaxInvoice)
+        {
+            throw new DomainValidationException(
+                "invalid_reserved_invoice_number",
+                $"Reserved invoice numbers are only supported for TaxInvoice documents, not '{invoiceType}'.");
+        }
+
         if (invoiceType == InvoiceType.TaxInvoice && !string.IsNullOrWhiteSpace(request.ReservedInvoiceNumber))
         {
             if (!InvoiceNumberRange.TryParseFyConsecutive(

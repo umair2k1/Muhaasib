@@ -135,13 +135,13 @@ public class ListPaymentVerificationsHandler
 
         if (request.FromDate.HasValue)
         {
-            var fromUtc = new DateTimeOffset(request.FromDate.Value.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+            var (fromUtc, _) = Muhaasib.Application.Cash.CashHelper.ResolveBusinessDayUtcBounds(request.FromDate.Value);
             baseQuery = baseQuery.Where(v => v.RecordedAt >= fromUtc);
         }
 
         if (request.ToDate.HasValue)
         {
-            var toExclusiveUtc = new DateTimeOffset(request.ToDate.Value.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+            var (_, toExclusiveUtc) = Muhaasib.Application.Cash.CashHelper.ResolveBusinessDayUtcBounds(request.ToDate.Value);
             baseQuery = baseQuery.Where(v => v.RecordedAt < toExclusiveUtc);
         }
 

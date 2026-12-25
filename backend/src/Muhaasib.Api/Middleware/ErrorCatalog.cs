@@ -470,6 +470,7 @@ public static class ErrorCatalog
         ["verification_evidence_required"] = HttpStatusCode.UnprocessableEntity,
         ["mismatch_reason_required"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_settlement_account"] = HttpStatusCode.UnprocessableEntity,
+        ["transfer_linked_to_payment_verification"] = HttpStatusCode.Conflict,
     };
 
     public static HttpStatusCode StatusFor(string code)

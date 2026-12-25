@@ -112,4 +112,32 @@ public class PaymentVerificationTests
 
         Assert.Equal("invalid_payment_verification_mode", ex.Code);
     }
+
+    [Theory]
+    [InlineData("CARD 4111 1111 1111 1111")]
+    [InlineData("VISA: 4111-1111-1111-1111")]
+    public void ValidateAndNormalizeMaskedDetails_PrefixedUnmaskedPan_Throws(string details)
+    {
+        var ex = Assert.Throws<DomainValidationException>(() =>
+            PaymentVerification.ValidateAndNormalizeMaskedDetails(details));
+
+        Assert.Equal("unmasked_card_pan_rejected", ex.Code);
+    }
+
+    [Fact]
+    public void Verify_AfterMismatchFlag_SucceedsWhenNoSettlementTransferExists()
+    {
+        var pv = PaymentVerification.CreatePending(
+            TenantId, BranchId, PaymentId, SaleId, PaymentMode.Card, 2000m, ClearingId, UserId, Now);
+        pv.FlagException(UserId, PaymentVerificationStatus.Mismatch, new string('x', 700), "Batch #1", 1800m, ApprovalId, Now.AddHours(1));
+
+        var transferId = Guid.NewGuid();
+        var settlementId = Guid.NewGuid();
+        pv.Verify(UserId, settlementId, transferId, "Settled in full on next batch", Now.AddHours(2), new string('R', 125));
+
+        Assert.Equal(PaymentVerificationStatus.Verified, pv.Status);
+        Assert.Equal(transferId, pv.SettlementTransferId);
+        Assert.Equal(2000m, pv.VerifiedAmount);
+        Assert.Equal(125, pv.PaymentReference!.Length);
+    }
 }
