@@ -78,7 +78,10 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         CustomerSavingsAccount? savingsAccount = null;
         if (request.CustomerId.HasValue)
         {
+            // Read without tracking for PricingResolver; if redeeming savings we lock FOR UPDATE
+            // and reload tracked below so xmin/status stay fresh under ReadCommitted.
             savingsAccount = await _db.Set<CustomerSavingsAccount>()
+                .AsNoTracking()
                 .FirstOrDefaultAsync(a => a.TenantId == _scope.TenantId
                     && a.CustomerId == request.CustomerId.Value
                     && a.Status == SavingsAccountStatus.Active, ct);
@@ -97,6 +100,62 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         var taxableBeforeDiscount = chargeableLines.Sum(l => l.LineTaxable);
         var cgstBeforeDiscount = chargeableLines.Sum(l => l.LineCgst);
         var sgstBeforeDiscount = chargeableLines.Sum(l => l.LineSgst);
+
+        var savingsRedemptionAmount = Money.Round2(
+            request.Payments
+                .Where(p => string.Equals(p.PaymentMode?.Trim(), PaymentMode.SavingsRedemption, StringComparison.OrdinalIgnoreCase))
+                .Sum(p => p.Amount));
+
+        // Strict monotonic row-lock order under ReadCommitted (after PricingResolver so locks are
+        // never held during catalog reads): daily_cash_sessions (FOR SHARE) -> customers ->
+        // customer_savings_accounts -> approval_requests (sorted) -> branch_inventory (sorted) ->
+        // inventory_cost_pools -> inventory_imeis (sorted) -> invoice_sequences.
+        if (isTaxInvoice && request.CustomerId.HasValue)
+        {
+            // Serializes credit-limit balance checks, offline duplicate detection, and total_purchases updates.
+            await _db.ExecuteRawSqlAsync(
+                "SELECT 1 FROM public.customers WHERE tenant_id = {0} AND id = {1} FOR UPDATE",
+                new object[] { _scope.TenantId, request.CustomerId.Value },
+                ct);
+        }
+
+        if (isTaxInvoice && savingsRedemptionAmount > 0m && savingsAccount is not null)
+        {
+            // Serializes savings balance checks/redemptions and reloads fresh xmin/status after lock.
+            await _db.ExecuteRawSqlAsync(
+                "SELECT 1 FROM public.customer_savings_accounts WHERE tenant_id = {0} AND id = {1} FOR UPDATE",
+                new object[] { _scope.TenantId, savingsAccount.Id },
+                ct);
+            savingsAccount = await _db.Set<CustomerSavingsAccount>()
+                .FirstOrDefaultAsync(a => a.TenantId == _scope.TenantId
+                    && a.Id == savingsAccount.Id
+                    && a.Status == SavingsAccountStatus.Active, ct)
+                ?? throw new DomainValidationException(
+                    "savings_account_not_found",
+                    "Customer does not have an active savings-scheme account.");
+        }
+
+        var approvalIdsToLock = new[]
+        {
+            request.SavingsStackOverrideApprovalRequestId,
+            request.BelowMspApprovalRequestId,
+            request.ExcessDiscountApprovalRequestId,
+            request.CreditLimitApprovalRequestId
+        }
+        .Where(id => id.HasValue && id.Value != Guid.Empty)
+        .Select(id => id!.Value)
+        .Distinct()
+        .OrderBy(id => id)
+        .ToArray();
+
+        foreach (var approvalId in approvalIdsToLock)
+        {
+            // Prevents concurrent single-use approval reuse under ReadCommitted without schema changes.
+            await _db.ExecuteRawSqlAsync(
+                "SELECT 1 FROM public.approval_requests WHERE tenant_id = {0} AND id = {1} FOR UPDATE",
+                new object[] { _scope.TenantId, approvalId },
+                ct);
+        }
 
         // Step 2a: Savings-scheme 5% discount benefit & non-stackable enforcement (req §8.3)
         var hasSpecialPriceLine = chargeableLines.Any(l => l.IsSavingsSpecialPriceApplied);
@@ -236,10 +295,6 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
             savingsBenefitDiscountAmount: savingsBenefitDiscountAmount);
 
         // Step 2c: Validate SavingsRedemption payments against active liability balance (req §8.2, invariant 6)
-        var savingsRedemptionAmount = Money.Round2(
-            request.Payments
-                .Where(p => string.Equals(p.PaymentMode?.Trim(), PaymentMode.SavingsRedemption, StringComparison.OrdinalIgnoreCase))
-                .Sum(p => p.Amount));
         if (savingsRedemptionAmount > 0m)
         {
             if (!isTaxInvoice)
@@ -431,7 +486,12 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         var pendingDiscrepancyDrafts = new List<(SaleItem Item, ResolvedCartLine Line, StockDeductionResult Deduction)>();
         if (isTaxInvoice)
         {
-            foreach (var (item, line) in itemsWithLines)
+            // Lock branch_inventory rows (and update shared inventory_cost_pools) in sorted SKU order
+            // so multi-line carts never deadlock across concurrent devices or shops.
+            var discrepanciesByItemId = new Dictionary<Guid, StockDeductionResult>();
+            foreach (var (item, line) in itemsWithLines
+                .OrderBy(x => x.Line.ProductId)
+                .ThenBy(x => x.Line.ProductVariantId ?? Guid.Empty))
             {
                 // Decrement stock for sold items, clamping at 0 and recording a pending discrepancy if short (req §5.7, §17.6)
                 var deduction = await _stockService.DeductStockOrClampAsync(
@@ -441,15 +501,29 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
 
                 if (deduction.ShortageQty > 0)
                 {
+                    discrepanciesByItemId[item.Id] = deduction;
+                }
+            }
+
+            foreach (var (item, line) in itemsWithLines)
+            {
+                if (discrepanciesByItemId.TryGetValue(item.Id, out var deduction))
+                {
                     pendingDiscrepancyDrafts.Add((item, line, deduction));
                 }
+            }
 
+            // Lock and sell IMEIs in sorted row ID order after all branch_inventory locks are held.
+            foreach (var (item, unit) in itemsWithLines
+                .SelectMany(x => (x.Line.SerialUnits ?? Array.Empty<ResolvedSerialUnit>()).Select(u => (x.Item, Unit: u)))
+                .OrderBy(x => x.Unit.ImeiRowId))
+            {
+                await _stockService.SellImeiAsync(unit.ImeiRowId, sale.Id, item.Id, ct);
+            }
+
+            foreach (var (item, line) in itemsWithLines)
+            {
                 var serialUnits = line.SerialUnits ?? Array.Empty<ResolvedSerialUnit>();
-                foreach (var unit in serialUnits)
-                {
-                    await _stockService.SellImeiAsync(unit.ImeiRowId, sale.Id, item.Id, ct);
-                }
-
                 if (line.IsSerialized || line.WarrantyMonths is > 0)
                 {
                     for (var unitIdx = 0; unitIdx < line.Qty; unitIdx++)
