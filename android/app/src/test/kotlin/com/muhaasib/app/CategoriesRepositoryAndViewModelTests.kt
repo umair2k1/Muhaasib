@@ -292,7 +292,10 @@ class CategoriesRepositoryAndViewModelTests {
                 CategoryAttributeDraft(name = "Burners", dataType = CategoryAttributeDataTypes.ENUM, allowedValues = emptyList()),
             ),
         )
-        assertEquals("validation_error", vm.uiState.value.actionError?.code)
+        val enumErr = withTimeout(5_000) { vm.uiState.first { it.actionError?.code == "validation_error" } }
+        assertEquals("validation_error", enumErr.actionError?.code)
+        vm.dismissActionError()
+        withTimeout(5_000) { vm.uiState.first { it.actionError == null } }
 
         // Duplicate derived keys fail validation
         vm.saveCategory(
@@ -305,7 +308,8 @@ class CategoriesRepositoryAndViewModelTests {
                 CategoryAttributeDraft(name = "Body Material!", dataType = CategoryAttributeDataTypes.TEXT),
             ),
         )
-        assertEquals("validation_error", vm.uiState.value.actionError?.code)
+        val dupErr = withTimeout(5_000) { vm.uiState.first { it.actionError?.code == "validation_error" } }
+        assertEquals("validation_error", dupErr.actionError?.code)
 
         // Valid category create succeeds and preserves comma-containing enum option as a single token
         vm.saveCategory(
