@@ -11,8 +11,8 @@ python3 tools/check_android_parity.py
 ## Snapshot Summary
 
 * **Total backend controllers:** 37 (290 HTTP endpoints across `api/*`)
-* **User-facing controllers wired on Android:** 21 / 33 (`63.6%`) — 21 generated, 0 hand-written user-facing wrappers, 12 missing
-* **Unwired user-facing endpoints:** 83
+* **User-facing controllers wired on Android:** 22 / 33 (`66.7%`) — 22 generated, 0 hand-written user-facing wrappers, 11 missing
+* **Unwired user-facing endpoints:** 76
 * **System / internal controllers:** 4 (`Manifest`, `OfflineSync`, `Platform`, `Realtime`) — no standalone screen required
 * **OpenAPI contract:** `frontend/src/app/core/api/openapi.json` → Kotlin Retrofit client (`com.muhaasib.app.api.generated.apis.*`)
 
@@ -47,7 +47,7 @@ python3 tools/check_android_parity.py
 | `WarrantiesController` | `api/warranties` | daily-shop | wave-b | `generated` (`WarrantiesScreen` — wired in `#88`) |
 | `WasooliController` | `api/wasooli` | daily-shop | wave-c | `generated` (`WasooliScreen` — wired in `#89`) |
 | `SavingsController` | `api/savings` | daily-shop | wave-c | `generated` (`SavingsScreen` — wired in `#90`) |
-| `EmployeeAdvancesController` | `api/employee-advances` | daily-shop | wave-c | `missing` |
+| `EmployeeAdvancesController` | `api/employee-advances` | daily-shop | wave-c | `generated` (`EmployeeAdvancesScreen` — wired in `#91`) |
 | `ReportsController` | `api/reports` | daily-shop | wave-d | `missing` |
 | `ExportsController` | `api/exports` | owner-setup | wave-d | `missing` |
 | `OpeningBalancesController` | `api/opening-balances` | owner-setup | wave-d | `missing` *(backend in progress `#15`)* |

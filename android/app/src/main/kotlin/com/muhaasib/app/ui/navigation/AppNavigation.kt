@@ -37,6 +37,7 @@ object AppRoutes {
     const val WARRANTIES = "warranties"
     const val WASOOLI = "wasooli"
     const val SAVINGS = "savings"
+    const val EMPLOYEE_ADVANCES = "employee_advances"
     const val SETTINGS = "settings"
     const val SYNC_QUEUE = "sync_queue"
 }
@@ -216,7 +217,7 @@ object ModuleCatalog {
             titleRes = R.string.module_advances_title,
             subtitleRes = R.string.module_advances_subtitle,
             icon = Icons.Default.Payments,
-            waveBadgeRes = R.string.module_badge_wave_c,
+            route = AppRoutes.EMPLOYEE_ADVANCES,
             ownerOnly = true,
         ),
 

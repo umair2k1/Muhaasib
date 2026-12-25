@@ -31,6 +31,12 @@ class DeviceIdentityProvider @Inject constructor(
 data class SessionGenerationTag(val generation: Long)
 
 /**
+ * Pins the exact `X-Branch-Id` header value (including explicit omission when [branchId] is null)
+ * so idempotent retries never drift when the session's active branch changes.
+ */
+data class ExplicitBranchHeaderTag(val branchId: String?)
+
+/**
  * Attaches required correlation, device, client-platform, operation-id, branch, and bearer headers.
  */
 @Singleton
@@ -81,7 +87,15 @@ class MuhaasibHeadersInterceptor @Inject constructor(
             }
         }
 
-        if (!path.startsWith("/api/auth/") && session?.activeBranchId != null && matchesPinnedOrigin && original.header("X-Branch-Id").isNullOrBlank()) {
+        val explicitBranchTag = original.tag(ExplicitBranchHeaderTag::class.java)
+        if (explicitBranchTag != null) {
+            val pinned = explicitBranchTag.branchId?.trim()?.takeIf { it.isNotEmpty() }
+            if (pinned != null) {
+                builder.header("X-Branch-Id", pinned)
+            } else {
+                builder.removeHeader("X-Branch-Id")
+            }
+        } else if (!path.startsWith("/api/auth/") && session?.activeBranchId != null && matchesPinnedOrigin && original.header("X-Branch-Id").isNullOrBlank()) {
             builder.header("X-Branch-Id", session.activeBranchId)
         }
 
