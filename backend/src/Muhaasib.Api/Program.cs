@@ -102,6 +102,7 @@ builder.Services.AddScoped<Muhaasib.Application.FinanceOps.ILiabilityBalanceServ
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<Muhaasib.Application.Abstractions.IBusinessClock, Muhaasib.Infrastructure.Time.BusinessClock>();
 builder.Services.AddSingleton<Muhaasib.Infrastructure.Printing.InvoicePdfRenderer>();
+builder.Services.AddSingleton<Muhaasib.Infrastructure.Printing.GstDocumentPdfRenderer>();
 builder.Services.AddSingleton<Muhaasib.Infrastructure.Printing.SupplierReturnPdfRenderer>();
 builder.Services.AddSingleton<Muhaasib.Infrastructure.Printing.ReportPdfRenderer>();
 builder.Services.AddSingleton<Muhaasib.Application.Catalog.Barcodes.IBarcodeLabelPdfRenderer, Muhaasib.Infrastructure.Printing.BarcodeLabelPdfRenderer>();

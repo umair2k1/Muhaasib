@@ -208,7 +208,9 @@ public record BackupSaleDto(
     DateOnly? DueDate = null,
     decimal SavingsBenefitDiscountAmount = 0m,
     decimal SavingsBenefitPercent = 0m,
-    Guid? SavingsStackOverrideApprovalRequestId = null
+    Guid? SavingsStackOverrideApprovalRequestId = null,
+    decimal TotalIgst = 0m,
+    string? PlaceOfSupplyStateCode = null
 );
 
 public record BackupSaleItemDto(
@@ -232,7 +234,9 @@ public record BackupSaleItemDto(
     decimal DiscountAmount = 0m,
     decimal DiscountPercent = 0m,
     bool IsSavingsSpecialPriceApplied = false,
-    decimal? SavingsSpecialPriceSnapshot = null
+    decimal? SavingsSpecialPriceSnapshot = null,
+    decimal Igst = 0m,
+    decimal GstRateSnapshot = 0m
 );
 
 public record BackupWarrantyRegistrationDto(
@@ -386,7 +390,8 @@ public record BackupSupplierDto(
     string? Address,
     string? BrandOrCategory,
     string? Notes,
-    DateTimeOffset CreatedAt
+    DateTimeOffset CreatedAt,
+    string? Gstin = null
 );
 
 public record BackupSupplierTransactionDto(

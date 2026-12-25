@@ -317,7 +317,7 @@ public class GetCompleteBusinessLedgerHandler : IRequestHandler<GetCompleteBusin
         if (Wants(BusinessLedgerClassification.SalesRevenue))
         {
             var sales = await _db.Set<Sale>().AsNoTracking()
-                .Where(s => s.InvoiceType == InvoiceType.TaxInvoice
+                .Where(s => InvoiceType.CompletedSaleTypes.Contains(s.InvoiceType)
                          && s.SaleDate >= startUtc
                          && s.SaleDate < endUtc
                          && allowedBranches.Contains(s.BranchId))
@@ -416,7 +416,7 @@ public class GetCompleteBusinessLedgerHandler : IRequestHandler<GetCompleteBusin
                 : await _db.Set<Sale>().AsNoTracking()
                     .Where(s => candidateWalkInIds.Contains(s.Id)
                              && s.CustomerId == null
-                             && s.InvoiceType == InvoiceType.TaxInvoice
+                             && InvoiceType.CompletedSaleTypes.Contains(s.InvoiceType)
                              && allowedBranches.Contains(s.BranchId))
                     .ToDictionaryAsync(
                         s => s.Id,
@@ -492,7 +492,7 @@ public class GetCompleteBusinessLedgerHandler : IRequestHandler<GetCompleteBusin
                                       join s in _db.Set<Sale>().AsNoTracking() on cp.SaleId equals s.Id
                                       where cp.PaymentDate >= request.From
                                          && cp.PaymentDate < endExclusiveDate
-                                         && s.InvoiceType == InvoiceType.TaxInvoice
+                                         && InvoiceType.CompletedSaleTypes.Contains(s.InvoiceType)
                                          && allowedBranches.Contains(s.BranchId)
                                       select new
                                       {

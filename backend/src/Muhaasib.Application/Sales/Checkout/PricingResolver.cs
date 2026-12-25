@@ -25,7 +25,9 @@ public class PricingResolver
         Guid branchId,
         CheckoutCartLine line,
         CancellationToken ct,
-        bool isSavingsSchemeCustomer = false)
+        bool isSavingsSchemeCustomer = false,
+        bool isInterState = false,
+        bool forceExempt = false)
     {
         var product = await _db.Set<Product>().FirstOrDefaultAsync(p => p.Id == line.ProductId, ct)
             ?? throw new DomainValidationException("product_not_found", $"Product {line.ProductId} not found.");
@@ -201,7 +203,19 @@ public class PricingResolver
             costBasis = pooledCost > 0m ? pooledCost : null;
         }
 
-        var tax = line.IsGift ? LineTax.Zero : TaxEngine.StandardGst(netLineTotal, product.GstRate);
+        if (forceExempt && !line.IsGift && product.IsTaxable && product.GstRate > 0m)
+        {
+            throw new DomainValidationException(
+                "bill_of_supply_requires_exempt_items",
+                $"Taxable product '{product.Name}' ({product.GstRate:0.##}% GST) cannot be billed on a Bill of Supply. Issue a GST Tax Invoice instead.");
+        }
+
+        var isLineTaxable = !line.IsGift && product.IsTaxable && !forceExempt && product.GstRate > 0m;
+        var tax = line.IsGift
+            ? LineTax.Zero
+            : isLineTaxable
+                ? TaxEngine.StandardGst(netLineTotal, product.GstRate, isInterState)
+                : TaxEngine.Exempt(netLineTotal);
         var effectiveImeiDisplay = serialUnits.Count > 0
             ? string.Join(", ", serialUnits.Select(u => u.SerialNumber))
             : line.Imei;
@@ -214,7 +228,7 @@ public class PricingResolver
             pricePerUnit,
             costBasis,
             product.HsnCode,
-            product.GstRate,
+            isLineTaxable ? product.GstRate : 0m,
             line.IsGift,
             effectiveImeiDisplay,
             imeiRowId,
@@ -235,6 +249,8 @@ public class PricingResolver
             NetLineTotal: netLineTotal,
             IsSavingsSpecialPriceApplied: isSavingsSpecialPriceApplied,
             SavingsSpecialPriceSnapshot: isSavingsSpecialPriceApplied ? savingsSpecialPrice : null,
-            OverridePricePerUnit: line.OverridePricePerUnit);
+            OverridePricePerUnit: line.OverridePricePerUnit,
+            LineIgst: tax.Igst,
+            IsTaxable: isLineTaxable);
     }
 }

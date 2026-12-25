@@ -30,6 +30,10 @@ public static class ErrorCatalog
         ["invalid_permission_code"] = HttpStatusCode.BadRequest,
         // 404 - not found
         ["sale_not_found"] = HttpStatusCode.NotFound,
+        ["credit_note_not_found"] = HttpStatusCode.NotFound,
+        ["debit_note_not_found"] = HttpStatusCode.NotFound,
+        ["delivery_challan_not_found"] = HttpStatusCode.NotFound,
+        ["payment_receipt_not_found"] = HttpStatusCode.NotFound,
         ["device_not_found"] = HttpStatusCode.NotFound,
         ["encryption_key_not_found"] = HttpStatusCode.NotFound,
         ["category_not_found"] = HttpStatusCode.NotFound,
@@ -421,6 +425,19 @@ public static class ErrorCatalog
         ["invalid_backup_record"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_backup_alert"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_backup_delivery"] = HttpStatusCode.UnprocessableEntity,
+        // GST documents, IGST, credit/debit notes, challans, receipts (#7)
+        ["invalid_state_code"] = HttpStatusCode.UnprocessableEntity,
+        ["bill_of_supply_requires_exempt_items"] = HttpStatusCode.UnprocessableEntity,
+        ["cash_memo_requires_full_payment"] = HttpStatusCode.UnprocessableEntity,
+        ["credit_note_requires_completed_sale"] = HttpStatusCode.UnprocessableEntity,
+        ["no_bill_return_approval_required"] = HttpStatusCode.UnprocessableEntity,
+        ["no_bill_return_approval_already_used"] = HttpStatusCode.Conflict,
+        ["no_bill_return_evidence_required"] = HttpStatusCode.UnprocessableEntity,
+        ["no_bill_return_cannot_link_sale"] = HttpStatusCode.UnprocessableEntity,
+        ["challan_not_issued"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_delivery_challan_type"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_receipt_source"] = HttpStatusCode.UnprocessableEntity,
+        ["invoice_number_exceeds_rule46b"] = HttpStatusCode.UnprocessableEntity,
     };
 
     public static HttpStatusCode StatusFor(string code)

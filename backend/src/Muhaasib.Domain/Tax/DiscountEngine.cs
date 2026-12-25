@@ -33,9 +33,10 @@ public static class DiscountEngine
         var taxable = Money.Round2(before.Taxable * factor);
         var cgst = Money.Round2(before.Cgst * factor);
         var sgst = Money.Round2(before.Sgst * factor);
+        var igst = Money.Round2(before.Igst * factor);
         if (reconcileRemainder)
         {
-            var remainder = Money.Round2(grand - (taxable + cgst + sgst));
+            var remainder = Money.Round2(grand - (taxable + cgst + sgst + igst));
             if (remainder > 0m)
             {
                 taxable = Money.Round2(taxable + remainder);
@@ -53,8 +54,12 @@ public static class DiscountEngine
 
                 var fromSgst = Math.Min(sgst, toAbsorb);
                 sgst = Money.Round2(sgst - fromSgst);
+                toAbsorb = Money.Round2(toAbsorb - fromSgst);
+
+                var fromIgst = Math.Min(igst, toAbsorb);
+                igst = Money.Round2(igst - fromIgst);
             }
         }
-        return new LineTax(taxable, cgst, sgst);
+        return new LineTax(taxable, cgst, sgst, igst);
     }
 }

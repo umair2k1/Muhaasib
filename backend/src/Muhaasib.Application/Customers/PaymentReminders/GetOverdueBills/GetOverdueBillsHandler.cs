@@ -39,7 +39,7 @@ public class GetOverdueBillsHandler : IRequestHandler<GetOverdueBillsQuery, Over
             .AsNoTracking()
             .Where(s => s.TenantId == _scope.TenantId
                 && s.Status == SaleStatus.Active
-                && s.InvoiceType == InvoiceType.TaxInvoice
+                && InvoiceType.CompletedSaleTypes.Contains(s.InvoiceType)
                 && s.CustomerId != null
                 && (s.GrandTotal - s.AmountPaid - s.ExchangeCreditApplied) > 0m);
 

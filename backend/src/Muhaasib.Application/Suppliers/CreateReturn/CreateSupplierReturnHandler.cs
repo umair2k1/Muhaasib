@@ -3,10 +3,14 @@ using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Inventory;
 using Muhaasib.Application.Platform;
+using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Common;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Inventory;
+using Muhaasib.Domain.Purchasing;
+using Muhaasib.Domain.Sales;
 using Muhaasib.Domain.Suppliers;
+using Muhaasib.Domain.Tax;
 using Muhaasib.Domain.Tenancy;
 
 namespace Muhaasib.Application.Suppliers.CreateReturn;
@@ -20,6 +24,7 @@ public class CreateSupplierReturnHandler : IRequestHandler<CreateSupplierReturnC
     private readonly ISupplierLedgerService _supplierLedger;
     private readonly IInvoiceSequenceAllocator _sequenceAllocator;
     private readonly IAuditWriter _audit;
+    private readonly IBusinessClock? _clock;
     private readonly IClientRequestContext? _clientContext;
     private readonly IOperationContext? _operationContext;
 
@@ -31,6 +36,7 @@ public class CreateSupplierReturnHandler : IRequestHandler<CreateSupplierReturnC
         ISupplierLedgerService supplierLedger,
         IInvoiceSequenceAllocator sequenceAllocator,
         IAuditWriter audit,
+        IBusinessClock? clock = null,
         IClientRequestContext? clientContext = null,
         IOperationContext? operationContext = null)
     {
@@ -41,6 +47,7 @@ public class CreateSupplierReturnHandler : IRequestHandler<CreateSupplierReturnC
         _supplierLedger = supplierLedger;
         _sequenceAllocator = sequenceAllocator;
         _audit = audit;
+        _clock = clock;
         _clientContext = clientContext;
         _operationContext = operationContext;
     }
@@ -57,17 +64,33 @@ public class CreateSupplierReturnHandler : IRequestHandler<CreateSupplierReturnC
         var supplier = await _db.Set<Supplier>().FirstOrDefaultAsync(s => s.Id == request.SupplierId, ct)
             ?? throw new DomainValidationException("supplier_not_found", "Supplier not found.");
 
+        string? supplierInvoiceNumber = null;
+        if (request.PurchaseId.HasValue)
+        {
+            var purchase = await _db.Set<Purchase>().AsNoTracking()
+                .FirstOrDefaultAsync(p => p.Id == request.PurchaseId.Value && p.TenantId == _scope.TenantId, ct)
+                ?? throw new DomainValidationException("purchase_not_found", $"Purchase '{request.PurchaseId.Value}' not found.");
+            supplierInvoiceNumber = purchase.SupplierInvoiceNo;
+        }
+
+        var supplierGstin = string.IsNullOrWhiteSpace(request.SupplierGstin)
+            ? supplier.Gstin
+            : request.SupplierGstin.Trim().ToUpperInvariant();
+        var (placeOfSupply, isInterState) = GstSupplyContext.Resolve(
+            branch.Gstin, supplierGstin, request.PlaceOfSupplyStateCode);
+
         var seq = await _sequenceAllocator.AllocateNextAsync(_scope.TenantId, branchId,
             $"RETURN-{request.ReturnDate:yyyyMMdd}", ct);
         var returnNumber = SupplierReturnNumberFormatter.Format(branch.Code, request.ReturnDate, seq);
 
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
         var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext);
+        var now = _clock?.UtcNow ?? TimeProvider.System.GetUtcNow();
 
         var supplierReturn = SupplierReturn.Create(_scope.TenantId, branchId, returnNumber,
             request.ReturnDate, request.SupplierId, supplier.Phone, supplier.Address,
             request.SettlementType, request.Reason, request.Notes, _scope.UserId,
-            deviceId: deviceId, operationId: operationId);
+            createdAt: now, deviceId: deviceId, operationId: operationId);
 
         // Preliminary flush so supplierReturn.Id is persisted and available as refId for stock service
         await _db.Set<SupplierReturn>().AddAsync(supplierReturn, ct);
@@ -75,11 +98,16 @@ public class CreateSupplierReturnHandler : IRequestHandler<CreateSupplierReturnC
 
         decimal totalAmount = 0m;
         int totalQty = 0;
+        var debitLines = new List<(SupplierReturnItem Item, string? Hsn, decimal GstRate, LineTax Tax)>();
 
         foreach (var line in request.Lines)
         {
+            Product? product = null;
             if (line.ProductId is not null)
             {
+                product = await _db.Set<Product>().AsNoTracking()
+                    .FirstOrDefaultAsync(p => p.Id == line.ProductId.Value && p.TenantId == _scope.TenantId, ct);
+
                 await _stockService.ReserveAndDecrementStockAsync(branchId, line.ProductId.Value, line.Qty,
                     MovementType.SupplierReturn, "SupplierReturn", supplierReturn.Id.ToString(), ct);
             }
@@ -89,6 +117,13 @@ public class CreateSupplierReturnHandler : IRequestHandler<CreateSupplierReturnC
                 line.ItemName, line.Qty, line.PurchasePrice, line.ReturnRate, lineTotal, line.ImeiNumbers);
             supplierReturn.AddItem(item);
             await _db.Set<SupplierReturnItem>().AddAsync(item, ct);
+
+            var hsn = string.IsNullOrWhiteSpace(line.HsnCode) ? product?.HsnCode : line.HsnCode.Trim();
+            var gstRate = line.GstRate ?? (product is not null && product.IsTaxable ? product.GstRate : 0m);
+            var tax = gstRate > 0m
+                ? TaxEngine.StandardGst(lineTotal, gstRate, isInterState)
+                : TaxEngine.Exempt(lineTotal);
+            debitLines.Add((item, hsn, gstRate, tax));
 
             totalAmount += lineTotal;
             totalQty += line.Qty;
@@ -107,6 +142,74 @@ public class CreateSupplierReturnHandler : IRequestHandler<CreateSupplierReturnC
 
         supplierReturn.SetTotals(totalQty, totalAmount);
 
+        DebitNote? debitNote = null;
+        if (totalAmount > 0m && totalQty > 0)
+        {
+            var fyLabel = InvoiceNumberFormatter.FinancialYearLabel(request.ReturnDate);
+            var dnSeriesKey = InvoiceNumberFormatter.SeriesKeyFor(DocumentSeriesCodes.DebitNote, fyLabel);
+            var dnSeq = await _sequenceAllocator.AllocateNextAsync(_scope.TenantId, branchId, dnSeriesKey, ct);
+            var debitNoteNumber = InvoiceNumberFormatter.FormatDocumentNumber(
+                branch.Code, DocumentSeriesCodes.DebitNote, fyLabel, dnSeq);
+
+            var totalTaxable = Money.Round2(debitLines.Sum(l => l.Tax.Taxable));
+            var totalCgst = Money.Round2(debitLines.Sum(l => l.Tax.Cgst));
+            var totalSgst = Money.Round2(debitLines.Sum(l => l.Tax.Sgst));
+            var totalIgst = Money.Round2(debitLines.Sum(l => l.Tax.Igst));
+
+            debitNote = DebitNote.Create(
+                _scope.TenantId,
+                branchId,
+                debitNoteNumber,
+                request.ReturnDate,
+                supplierReturn.Id,
+                request.PurchaseId,
+                supplierInvoiceNumber,
+                supplier.Id,
+                supplier.Name,
+                supplierGstin,
+                supplier.Phone,
+                supplier.Address,
+                placeOfSupply,
+                isInterState,
+                request.SettlementType,
+                request.Reason,
+                request.Notes,
+                totalQty,
+                totalTaxable,
+                totalCgst,
+                totalSgst,
+                totalIgst,
+                totalAmount,
+                _scope.UserId,
+                now,
+                deviceId,
+                operationId);
+
+            await _db.Set<DebitNote>().AddAsync(debitNote, ct);
+
+            foreach (var entry in debitLines)
+            {
+                var dnItem = DebitNoteItem.Create(
+                    _scope.TenantId,
+                    debitNote.Id,
+                    entry.Item.Id,
+                    entry.Item.ProductId,
+                    entry.Item.ItemName,
+                    entry.Hsn,
+                    entry.GstRate,
+                    entry.Item.Qty,
+                    entry.Item.ReturnRate,
+                    entry.Tax.Taxable,
+                    entry.Tax.Cgst,
+                    entry.Tax.Sgst,
+                    entry.Tax.Igst,
+                    entry.Item.LineTotal,
+                    entry.Item.ImeiNumbers);
+                debitNote.AddItem(dnItem);
+                await _db.Set<DebitNoteItem>().AddAsync(dnItem, ct);
+            }
+        }
+
         // Ledger posting by settlement type (Plan §10.4):
         switch (request.SettlementType)
         {
@@ -114,14 +217,8 @@ public class CreateSupplierReturnHandler : IRequestHandler<CreateSupplierReturnC
                 await _supplierLedger.RecordReturnCreditAsync(request.SupplierId, totalAmount, branchId, request.ReturnDate, supplierReturn.Id.ToString(), ct);
                 break;
             case SettlementType.CashRefund:
-                // Cash refund doesn't reduce payable — it's an immediate cash transaction outside the ledger's
-                // payable tracking; still worth an audit trail but NOT a ledger entry, since no payable existed
-                // to reduce for a pure cash-in-hand refund scenario. Documented design decision.
                 break;
             case SettlementType.PendingCredit:
-                // Recorded but not yet applied — still worth a ledger credit marking the credit as
-                // available, using the SAME ReturnCredit entry type; a later manual application
-                // against a future bill is a separate transaction (Payment/Bill), not modeled specially here.
                 await _supplierLedger.RecordReturnCreditAsync(request.SupplierId, totalAmount, branchId, request.ReturnDate, supplierReturn.Id.ToString(), ct);
                 break;
             default:
@@ -129,10 +226,10 @@ public class CreateSupplierReturnHandler : IRequestHandler<CreateSupplierReturnC
         }
 
         await _audit.WriteAsync(branchId, "supplier_return.created", "SupplierReturn", supplierReturn.Id.ToString(),
-            new { returnNumber, totalAmount, request.SettlementType }, ct);
+            new { returnNumber, totalAmount, request.SettlementType, debitNoteId = debitNote?.Id, debitNoteNumber = debitNote?.DebitNoteNumber }, ct);
 
         await _db.SaveChangesAsync(ct);
 
-        return new CreateSupplierReturnResult(supplierReturn.Id, returnNumber, totalAmount);
+        return new CreateSupplierReturnResult(supplierReturn.Id, returnNumber, totalAmount, debitNote?.Id, debitNote?.DebitNoteNumber);
     }
 }

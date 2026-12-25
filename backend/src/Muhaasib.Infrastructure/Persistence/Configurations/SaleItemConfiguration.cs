@@ -98,6 +98,18 @@ public class SaleItemConfiguration : IEntityTypeConfiguration<SaleItem>
             .HasPrecision(18, 2)
             .IsRequired();
 
+        builder.Property(i => i.Igst)
+            .HasColumnName("igst")
+            .HasPrecision(18, 2)
+            .HasDefaultValue(0m)
+            .IsRequired();
+
+        builder.Property(i => i.GstRateSnapshot)
+            .HasColumnName("gst_rate_snapshot")
+            .HasPrecision(5, 2)
+            .HasDefaultValue(0m)
+            .IsRequired();
+
         builder.Property(i => i.Imei)
             .HasColumnName("imei");
 

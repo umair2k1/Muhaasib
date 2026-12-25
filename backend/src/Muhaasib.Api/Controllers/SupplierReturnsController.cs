@@ -128,4 +128,85 @@ public class SupplierReturnsController : ControllerBase
             ShopPhone: branding.Phone
         );
     }
+
+    // ── GST Debit Notes (§6.3, §9.3) ──────────────────────────────────────────
+
+    [HttpGet("debit-notes")]
+    [ProducesResponseType(typeof(PagedResult<Muhaasib.Application.Suppliers.DebitNotes.DebitNoteSummaryDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<PagedResult<Muhaasib.Application.Suppliers.DebitNotes.DebitNoteSummaryDto>>> GetDebitNotes(
+        [FromQuery] Guid? branchId = null,
+        [FromQuery] Guid? supplierId = null,
+        [FromQuery] Guid? supplierReturnId = null,
+        [FromQuery] DateOnly? fromDate = null,
+        [FromQuery] DateOnly? toDate = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken ct = default)
+        => Ok(await _mediator.Send(new Muhaasib.Application.Suppliers.DebitNotes.GetDebitNotesQuery(
+            branchId, supplierId, supplierReturnId, fromDate, toDate, page, pageSize), ct));
+
+    [HttpGet("debit-notes/{id:guid}")]
+    [ProducesResponseType(typeof(Muhaasib.Application.Suppliers.DebitNotes.DebitNoteDetailDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<Muhaasib.Application.Suppliers.DebitNotes.DebitNoteDetailDto>> GetDebitNoteById(
+        Guid id,
+        CancellationToken ct)
+        => Ok(await _mediator.Send(new Muhaasib.Application.Suppliers.DebitNotes.GetDebitNoteByIdQuery(id), ct));
+
+    [HttpGet("debit-notes/{id:guid}/pdf")]
+    public async Task<IActionResult> GetDebitNotePdf(
+        Guid id,
+        [FromServices] GstDocumentPdfRenderer renderer,
+        [FromServices] IAppDbContext db,
+        [FromServices] IObjectStorageService storage,
+        [FromServices] IAccessScope scope,
+        [FromServices] Microsoft.Extensions.Options.IOptions<ObjectStorageOptions> storageOptions,
+        CancellationToken ct)
+    {
+        var dn = await _mediator.Send(new Muhaasib.Application.Suppliers.DebitNotes.GetDebitNoteByIdQuery(id), ct);
+        var bytes = await RenderDebitNotePdfAsync(dn, renderer, db, storage, scope.TenantId, storageOptions.Value.MediaBucket, ct);
+        return File(bytes, "application/pdf", $"{dn.DebitNoteNumber}.pdf");
+    }
+
+    [HttpPost("debit-notes/{id:guid}/archive")]
+    [ProducesResponseType(typeof(Muhaasib.Application.Documents.DocumentAttachmentDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<Muhaasib.Application.Documents.DocumentAttachmentDto>> ArchiveDebitNotePdf(
+        Guid id,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        [FromServices] GstDocumentPdfRenderer renderer,
+        [FromServices] IAppDbContext db,
+        [FromServices] IObjectStorageService storage,
+        [FromServices] IAccessScope scope,
+        [FromServices] Microsoft.Extensions.Options.IOptions<ObjectStorageOptions> storageOptions,
+        CancellationToken ct)
+    {
+        var dn = await _mediator.Send(new Muhaasib.Application.Suppliers.DebitNotes.GetDebitNoteByIdQuery(id), ct);
+        var bytes = await RenderDebitNotePdfAsync(dn, renderer, db, storage, scope.TenantId, storageOptions.Value.MediaBucket, ct);
+        var sha256 = Muhaasib.Domain.Documents.DocumentFileValidator.ComputeSha256Hex(bytes);
+        var result = await _mediator.Send(
+            new Muhaasib.Application.Documents.ArchiveGeneratedDocument.ArchiveGeneratedDocumentCommand(
+                Muhaasib.Domain.Documents.DocumentOwnerType.DebitNote, id, bytes, sha256, $"{dn.DebitNoteNumber}.pdf", "application/pdf")
+            { IdempotencyKey = idempotencyKey }, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
+        return Ok(result);
+    }
+
+    private static async Task<byte[]> RenderDebitNotePdfAsync(
+        Muhaasib.Application.Suppliers.DebitNotes.DebitNoteDetailDto dn,
+        GstDocumentPdfRenderer renderer,
+        IAppDbContext db,
+        IObjectStorageService storage,
+        Guid tenantId,
+        string? mediaBucket,
+        CancellationToken ct)
+    {
+        var branding = await ShopBrandingHelper.ResolveAsync(dn.BranchId, db, ct, storage, tenantId, mediaBucket);
+        return renderer.RenderDebitNote(new DebitNotePdfDto(
+            branding.ShopName, branding.Address, branding.Phone, branding.Email, branding.Gstin, branding.LogoBytes,
+            dn.DebitNoteNumber, dn.DebitNoteDate, dn.SupplierInvoiceNumber, dn.SupplierName, dn.SupplierGstin,
+            dn.SupplierPhone, dn.SupplierAddress, dn.PlaceOfSupplyStateCode, dn.IsInterState, dn.SettlementType,
+            dn.Reason, dn.TotalTaxable, dn.TotalCgst, dn.TotalSgst, dn.TotalIgst, dn.GrandTotal,
+            dn.Items.Select(i => new DebitNotePdfLineDto(
+                i.ItemName, i.HsnSnapshot, i.GstRate, i.Qty, i.ReturnRate, i.Taxable, i.Cgst, i.Sgst, i.Igst, i.LineTotal, i.ImeiNumbers)).ToList()));
+    }
 }

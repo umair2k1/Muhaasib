@@ -15,8 +15,12 @@ public sealed class ArchiveGeneratedDocumentValidator : AbstractValidator<Archiv
             .Must(t => DocumentOwnerType.TryNormalize(t, out var canonical)
                        && canonical is DocumentOwnerType.SaleInvoice
                            or DocumentOwnerType.SupplierReturn
+                           or DocumentOwnerType.CreditNote
+                           or DocumentOwnerType.DebitNote
+                           or DocumentOwnerType.DeliveryChallan
+                           or DocumentOwnerType.PaymentReceipt
                            or DocumentOwnerType.Report)
-            .WithMessage("Owner type must be SALE_INVOICE, SUPPLIER_RETURN, or REPORT.");
+            .WithMessage("Owner type must be SALE_INVOICE, SUPPLIER_RETURN, CREDIT_NOTE, DEBIT_NOTE, DELIVERY_CHALLAN, PAYMENT_RECEIPT, or REPORT.");
 
         RuleFor(x => x.DeclaredContentType)
             .NotEmpty()

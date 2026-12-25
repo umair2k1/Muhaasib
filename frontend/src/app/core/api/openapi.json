@@ -4964,6 +4964,73 @@
         }
       }
     },
+    "/api/exports/gst-summary": {
+      "get": {
+        "tags": [
+          "Exports"
+        ],
+        "operationId": "Exports_ExportGstSummary",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "branchIds",
+            "in": "query",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "nullable": true,
+              "items": {
+                "type": "string",
+                "format": "guid"
+              }
+            },
+            "x-position": 3
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 4
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/imports/supplier-invoice": {
       "post": {
         "tags": [
@@ -7690,6 +7757,113 @@
         }
       }
     },
+    "/api/pos/quotation": {
+      "post": {
+        "tags": [
+          "Pos"
+        ],
+        "operationId": "Pos_CreateQuotation",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEstimateBody"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutResult"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/pos/quotation/{id}/convert": {
+      "post": {
+        "tags": [
+          "Pos"
+        ],
+        "operationId": "Pos_ConvertQuotation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 3
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConvertEstimateBody"
+              }
+            }
+          },
+          "x-position": 2
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConvertEstimateResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/pos/estimate/{id}/convert": {
       "post": {
         "tags": [
@@ -10193,6 +10367,121 @@
         }
       }
     },
+    "/api/reports/gst-summary": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "operationId": "Reports_GetGstSummary",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "branchIds",
+            "in": "query",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "nullable": true,
+              "items": {
+                "type": "string",
+                "format": "guid"
+              }
+            },
+            "x-position": 3
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GstSummaryReportDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reports/gst-summary.pdf": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "operationId": "Reports_GetGstSummaryPdf",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "branchIds",
+            "in": "query",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "nullable": true,
+              "items": {
+                "type": "string",
+                "format": "guid"
+              }
+            },
+            "x-position": 3
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/roles": {
       "get": {
         "tags": [
@@ -10951,6 +11240,789 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SaleDueDateResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sales/credit-notes": {
+      "get": {
+        "tags": [
+          "Sales"
+        ],
+        "operationId": "Sales_GetCreditNotes",
+        "parameters": [
+          {
+            "name": "branchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "originalSaleId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "customerId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 3
+          },
+          {
+            "name": "noBillOnly",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "nullable": true
+            },
+            "x-position": 4
+          },
+          {
+            "name": "fromDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 5
+          },
+          {
+            "name": "toDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 6
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            },
+            "x-position": 7
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50
+            },
+            "x-position": 8
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfCreditNoteSummaryDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Sales"
+        ],
+        "operationId": "Sales_CreateCreditNote",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCreditNoteCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditNoteDetailDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sales/credit-notes/{id}": {
+      "get": {
+        "tags": [
+          "Sales"
+        ],
+        "operationId": "Sales_GetCreditNoteById",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditNoteDetailDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sales/credit-notes/{id}/pdf": {
+      "get": {
+        "tags": [
+          "Sales"
+        ],
+        "operationId": "Sales_GetCreditNotePdf",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sales/credit-notes/{id}/archive": {
+      "post": {
+        "tags": [
+          "Sales"
+        ],
+        "operationId": "Sales_ArchiveCreditNotePdf",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentAttachmentDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sales/delivery-challans": {
+      "get": {
+        "tags": [
+          "Sales"
+        ],
+        "operationId": "Sales_GetDeliveryChallans",
+        "parameters": [
+          {
+            "name": "branchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "challanType",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 3
+          },
+          {
+            "name": "fromDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 4
+          },
+          {
+            "name": "toDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 5
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            },
+            "x-position": 6
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50
+            },
+            "x-position": 7
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfDeliveryChallanSummaryDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Sales"
+        ],
+        "operationId": "Sales_CreateDeliveryChallan",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDeliveryChallanCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryChallanDetailDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sales/delivery-challans/{id}": {
+      "get": {
+        "tags": [
+          "Sales"
+        ],
+        "operationId": "Sales_GetDeliveryChallanById",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryChallanDetailDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sales/delivery-challans/{id}/cancel": {
+      "post": {
+        "tags": [
+          "Sales"
+        ],
+        "operationId": "Sales_CancelDeliveryChallan",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 3
+          }
+        ],
+        "requestBody": {
+          "x-name": "body",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelDeliveryChallanBody"
+              }
+            }
+          },
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryChallanDetailDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sales/delivery-challans/{id}/pdf": {
+      "get": {
+        "tags": [
+          "Sales"
+        ],
+        "operationId": "Sales_GetDeliveryChallanPdf",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sales/delivery-challans/{id}/archive": {
+      "post": {
+        "tags": [
+          "Sales"
+        ],
+        "operationId": "Sales_ArchiveDeliveryChallanPdf",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentAttachmentDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sales/payment-receipts": {
+      "get": {
+        "tags": [
+          "Sales"
+        ],
+        "operationId": "Sales_GetPaymentReceipts",
+        "parameters": [
+          {
+            "name": "branchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "customerId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "saleId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 3
+          },
+          {
+            "name": "fromDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 4
+          },
+          {
+            "name": "toDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 5
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            },
+            "x-position": 6
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50
+            },
+            "x-position": 7
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfPaymentReceiptDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Sales"
+        ],
+        "operationId": "Sales_IssuePaymentReceipt",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "command",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssuePaymentReceiptCommand"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentReceiptDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sales/payment-receipts/{id}": {
+      "get": {
+        "tags": [
+          "Sales"
+        ],
+        "operationId": "Sales_GetPaymentReceiptById",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentReceiptDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sales/payment-receipts/{id}/pdf": {
+      "get": {
+        "tags": [
+          "Sales"
+        ],
+        "operationId": "Sales_GetPaymentReceiptPdf",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sales/payment-receipts/{id}/archive": {
+      "post": {
+        "tags": [
+          "Sales"
+        ],
+        "operationId": "Sales_ArchivePaymentReceiptPdf",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentAttachmentDto"
                 }
               }
             }
@@ -11934,6 +13006,205 @@
           "SupplierReturns"
         ],
         "operationId": "SupplierReturns_ArchiveReturnNotePdf",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 2
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentAttachmentDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/supplier-returns/debit-notes": {
+      "get": {
+        "tags": [
+          "SupplierReturns"
+        ],
+        "operationId": "SupplierReturns_GetDebitNotes",
+        "parameters": [
+          {
+            "name": "branchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "supplierId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "supplierReturnId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 3
+          },
+          {
+            "name": "fromDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 4
+          },
+          {
+            "name": "toDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "nullable": true
+            },
+            "x-position": 5
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            },
+            "x-position": 6
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50
+            },
+            "x-position": 7
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfDebitNoteSummaryDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/supplier-returns/debit-notes/{id}": {
+      "get": {
+        "tags": [
+          "SupplierReturns"
+        ],
+        "operationId": "SupplierReturns_GetDebitNoteById",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DebitNoteDetailDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/supplier-returns/debit-notes/{id}/pdf": {
+      "get": {
+        "tags": [
+          "SupplierReturns"
+        ],
+        "operationId": "SupplierReturns_GetDebitNotePdf",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/supplier-returns/debit-notes/{id}/archive": {
+      "post": {
+        "tags": [
+          "SupplierReturns"
+        ],
+        "operationId": "SupplierReturns_ArchiveDebitNotePdf",
         "parameters": [
           {
             "name": "id",
@@ -20847,6 +22118,10 @@
             "format": "guid",
             "nullable": true
           },
+          "placeOfSupplyStateCode": {
+            "type": "string",
+            "nullable": true
+          },
           "requiredPermission": {
             "type": "string"
           },
@@ -20973,6 +22248,10 @@
           "excessDiscountApprovalRequestId": {
             "type": "string",
             "format": "guid",
+            "nullable": true
+          },
+          "placeOfSupplyStateCode": {
+            "type": "string",
             "nullable": true
           }
         }
@@ -24032,6 +25311,169 @@
           }
         }
       },
+      "GstSummaryReportDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "isDraftPendingCaReview": {
+            "type": "boolean"
+          },
+          "complianceNotice": {
+            "type": "string"
+          },
+          "outwardTaxableSupplies": {
+            "$ref": "#/components/schemas/GstTaxTotalsDto"
+          },
+          "exemptBillOfSupplyTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "creditNotes": {
+            "$ref": "#/components/schemas/GstTaxTotalsDto"
+          },
+          "netOutwardTax": {
+            "$ref": "#/components/schemas/GstTaxTotalsDto"
+          },
+          "debitNotes": {
+            "$ref": "#/components/schemas/GstTaxTotalsDto"
+          },
+          "byBranch": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BranchGstSummaryDto"
+            }
+          },
+          "hsnSummary": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GstHsnSummaryRowDto"
+            }
+          }
+        }
+      },
+      "GstTaxTotalsDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "taxableValue": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "cgst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "sgst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "igst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalGst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "grossTotal": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
+      "BranchGstSummaryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchName": {
+            "type": "string"
+          },
+          "gstin": {
+            "type": "string"
+          },
+          "salesInvoiceCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "billOfSupplyCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "creditNoteCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "debitNoteCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "outwardTaxableSupplies": {
+            "$ref": "#/components/schemas/GstTaxTotalsDto"
+          },
+          "exemptBillOfSupplyTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "creditNotes": {
+            "$ref": "#/components/schemas/GstTaxTotalsDto"
+          },
+          "netOutwardTax": {
+            "$ref": "#/components/schemas/GstTaxTotalsDto"
+          },
+          "debitNotes": {
+            "$ref": "#/components/schemas/GstTaxTotalsDto"
+          }
+        }
+      },
+      "GstHsnSummaryRowDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "hsn": {
+            "type": "string"
+          },
+          "gstRate": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "qty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "taxableValue": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "cgst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "sgst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "igst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalValue": {
+            "type": "number",
+            "format": "decimal"
+          }
+        }
+      },
       "CreateRoleCommand": {
         "type": "object",
         "additionalProperties": false,
@@ -24180,6 +25622,14 @@
           "savingsBenefitPercent": {
             "type": "number",
             "format": "decimal"
+          },
+          "totalIgst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "placeOfSupplyStateCode": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -24254,6 +25704,14 @@
             "type": "number",
             "format": "decimal",
             "nullable": true
+          },
+          "igst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "gstRateSnapshot": {
+            "type": "number",
+            "format": "decimal"
           }
         }
       },
@@ -24703,6 +26161,882 @@
             "type": "string",
             "format": "date",
             "nullable": true
+          }
+        }
+      },
+      "PagedResultOfCreditNoteSummaryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreditNoteSummaryDto"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CreditNoteSummaryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "creditNoteNumber": {
+            "type": "string"
+          },
+          "creditNoteDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "originalSaleId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "originalInvoiceNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "saleExchangeId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "customerId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "customerName": {
+            "type": "string"
+          },
+          "isInterState": {
+            "type": "boolean"
+          },
+          "isNoBillReturn": {
+            "type": "boolean"
+          },
+          "noBillApprovalRequestId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "totalTaxable": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalCgst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalSgst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalIgst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "grandTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CreditNoteDetailDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "creditNoteNumber": {
+            "type": "string"
+          },
+          "creditNoteDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "originalSaleId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "originalInvoiceNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "saleExchangeId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "customerId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "customerName": {
+            "type": "string"
+          },
+          "customerGstin": {
+            "type": "string",
+            "nullable": true
+          },
+          "placeOfSupplyStateCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "isInterState": {
+            "type": "boolean"
+          },
+          "isNoBillReturn": {
+            "type": "boolean"
+          },
+          "noBillApprovalRequestId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "evidenceNotes": {
+            "type": "string",
+            "nullable": true
+          },
+          "reason": {
+            "type": "string"
+          },
+          "totalTaxable": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalCgst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalSgst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalIgst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "grandTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "guid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deviceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "operationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreditNoteItemDto"
+            }
+          }
+        }
+      },
+      "CreditNoteItemDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "originalSaleItemId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "productId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "productVariantId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "itemName": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "hsnSnapshot": {
+            "type": "string",
+            "nullable": true
+          },
+          "gstRate": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "qty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unitPrice": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "taxable": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "cgst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "sgst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "igst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "lineTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "isDamaged": {
+            "type": "boolean"
+          },
+          "imei": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "CreateCreditNoteCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "originalSaleId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "saleItemIds": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "string",
+              "format": "guid"
+            }
+          },
+          "damagedSaleItemIds": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "string",
+              "format": "guid"
+            }
+          },
+          "refundAmount": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "returnBranchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "reason": {
+            "type": "string"
+          },
+          "isNoBillReturn": {
+            "type": "boolean"
+          },
+          "noBillApprovalRequestId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "evidenceNotes": {
+            "type": "string",
+            "nullable": true
+          },
+          "customerId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "customerName": {
+            "type": "string",
+            "nullable": true
+          },
+          "customerGstin": {
+            "type": "string",
+            "nullable": true
+          },
+          "placeOfSupplyStateCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "noBillLines": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "$ref": "#/components/schemas/NoBillReturnLineInput"
+            }
+          },
+          "requiredPermission": {
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "idempotencyScope": {
+            "type": "string"
+          },
+          "idempotencyRequired": {
+            "type": "boolean"
+          }
+        }
+      },
+      "NoBillReturnLineInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "productVariantId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "itemName": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "nullable": true
+          },
+          "hsnCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "gstRate": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "qty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unitPrice": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "isDamaged": {
+            "type": "boolean"
+          },
+          "imei": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "PagedResultOfDeliveryChallanSummaryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeliveryChallanSummaryDto"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "DeliveryChallanSummaryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "challanNumber": {
+            "type": "string"
+          },
+          "challanDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "challanType": {
+            "type": "string"
+          },
+          "customerId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "recipientName": {
+            "type": "string"
+          },
+          "totalQty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "declaredValue": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "status": {
+            "type": "string"
+          },
+          "convertedSaleId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DeliveryChallanDetailDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "challanNumber": {
+            "type": "string"
+          },
+          "challanDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "challanType": {
+            "type": "string"
+          },
+          "customerId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "recipientName": {
+            "type": "string"
+          },
+          "recipientGstin": {
+            "type": "string",
+            "nullable": true
+          },
+          "recipientAddress": {
+            "type": "string",
+            "nullable": true
+          },
+          "placeOfSupplyStateCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "vehicleNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "transporterName": {
+            "type": "string",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "totalQty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "declaredValue": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "status": {
+            "type": "string"
+          },
+          "convertedSaleId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "guid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deviceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "operationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeliveryChallanItemDto"
+            }
+          }
+        }
+      },
+      "DeliveryChallanItemDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "productId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "productVariantId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "itemName": {
+            "type": "string"
+          },
+          "hsnSnapshot": {
+            "type": "string",
+            "nullable": true
+          },
+          "qty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unitValue": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "lineTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "imei": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "CreateDeliveryChallanCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "challanType": {
+            "type": "string"
+          },
+          "customerId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "recipientName": {
+            "type": "string",
+            "nullable": true
+          },
+          "recipientGstin": {
+            "type": "string",
+            "nullable": true
+          },
+          "recipientAddress": {
+            "type": "string",
+            "nullable": true
+          },
+          "placeOfSupplyStateCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "vehicleNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "transporterName": {
+            "type": "string",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeliveryChallanLineInput"
+            }
+          },
+          "requiredPermission": {
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "idempotencyScope": {
+            "type": "string"
+          },
+          "idempotencyRequired": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DeliveryChallanLineInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "productId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "productVariantId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "itemName": {
+            "type": "string"
+          },
+          "hsnCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "qty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unitValue": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "imei": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "CancelDeliveryChallanBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "PagedResultOfPaymentReceiptDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentReceiptDto"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PaymentReceiptDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "receiptNumber": {
+            "type": "string"
+          },
+          "receiptDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "customerPaymentId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "customerAccountPaymentId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "saleId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "invoiceNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "customerId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "customerName": {
+            "type": "string"
+          },
+          "paymentMode": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "guid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deviceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "operationId": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "IssuePaymentReceiptCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "customerPaymentId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "customerAccountPaymentId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "requiredPermission": {
+            "type": "string"
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "idempotencyScope": {
+            "type": "string"
+          },
+          "idempotencyRequired": {
+            "type": "boolean"
           }
         }
       },
@@ -25580,6 +27914,19 @@
             "type": "string",
             "nullable": true
           },
+          "purchaseId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "supplierGstin": {
+            "type": "string",
+            "nullable": true
+          },
+          "placeOfSupplyStateCode": {
+            "type": "string",
+            "nullable": true
+          },
           "requiredPermission": {
             "type": "string"
           },
@@ -25625,6 +27972,300 @@
             "items": {
               "type": "string"
             }
+          },
+          "hsnCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "gstRate": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          }
+        }
+      },
+      "PagedResultOfDebitNoteSummaryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DebitNoteSummaryDto"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "DebitNoteSummaryDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "debitNoteNumber": {
+            "type": "string"
+          },
+          "debitNoteDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "supplierReturnId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "purchaseId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "supplierInvoiceNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "supplierId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "supplierName": {
+            "type": "string"
+          },
+          "isInterState": {
+            "type": "boolean"
+          },
+          "settlementType": {
+            "type": "string"
+          },
+          "totalQty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalTaxable": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalCgst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalSgst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalIgst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "grandTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DebitNoteDetailDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "debitNoteNumber": {
+            "type": "string"
+          },
+          "debitNoteDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "supplierReturnId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "purchaseId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "supplierInvoiceNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "supplierId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "supplierName": {
+            "type": "string"
+          },
+          "supplierGstin": {
+            "type": "string",
+            "nullable": true
+          },
+          "supplierPhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "supplierAddress": {
+            "type": "string",
+            "nullable": true
+          },
+          "placeOfSupplyStateCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "isInterState": {
+            "type": "boolean"
+          },
+          "settlementType": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "totalQty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalTaxable": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalCgst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalSgst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "totalIgst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "grandTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "guid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deviceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "operationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DebitNoteItemDto"
+            }
+          }
+        }
+      },
+      "DebitNoteItemDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "supplierReturnItemId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "productId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "itemName": {
+            "type": "string"
+          },
+          "hsnSnapshot": {
+            "type": "string",
+            "nullable": true
+          },
+          "gstRate": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "qty": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "returnRate": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "taxable": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "cgst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "sgst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "igst": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "lineTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "imeiNumbers": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -25648,6 +28289,10 @@
             "nullable": true
           },
           "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "gstin": {
             "type": "string",
             "nullable": true
           },

@@ -122,6 +122,8 @@ public class CreditPurchaseAndLedgerIntegrationTests : IAsyncLifetime
             "DELETE FROM users WHERE id = @uId; " +
             "DELETE FROM role_permissions WHERE role_id = @rId; " +
             "DELETE FROM roles WHERE id = @rId; " +
+            "DELETE FROM debit_note_items WHERE tenant_id = @tId; " +
+            "DELETE FROM debit_notes WHERE tenant_id = @tId; " +
             "DELETE FROM supplier_return_items WHERE tenant_id = @tId; " +
             "DELETE FROM supplier_returns WHERE tenant_id = @tId; " +
             "DELETE FROM supplier_ledger_entries WHERE tenant_id = @tId; " +

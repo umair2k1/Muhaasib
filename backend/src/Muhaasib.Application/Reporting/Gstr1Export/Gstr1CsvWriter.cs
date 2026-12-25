@@ -8,7 +8,7 @@ public static class Gstr1CsvWriter
     public static string ToCsv(Gstr1ExportDto export)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("Gstin,InvoiceNumber,Date,CustomerName,CustomerGstin,Hsn,Category,TaxableValue,Cgst,Sgst,TotalValue");
+        sb.AppendLine("Gstin,InvoiceNumber,Date,CustomerName,CustomerGstin,Hsn,Category,TaxableValue,Cgst,Sgst,Igst,TotalValue,DocumentType,PlaceOfSupply,SupplyType,Status");
 
         foreach (var group in export.ByGstin)
         {
@@ -25,7 +25,12 @@ public static class Gstr1CsvWriter
                     FormatDecimal(row.TaxableValue),
                     FormatDecimal(row.Cgst),
                     FormatDecimal(row.Sgst),
-                    FormatDecimal(row.TotalValue)));
+                    FormatDecimal(row.Igst),
+                    FormatDecimal(row.TotalValue),
+                    Escape(row.DocumentType),
+                    Escape(row.PlaceOfSupplyStateCode ?? ""),
+                    Escape(row.SupplyType),
+                    export.IsDraftPendingCaReview ? "DRAFT_PENDING_CA_REVIEW" : "FINAL"));
             }
 
             // TOTAL row per GSTIN group
@@ -40,7 +45,12 @@ public static class Gstr1CsvWriter
                 FormatDecimal(group.TotalTaxable),
                 FormatDecimal(group.TotalCgst),
                 FormatDecimal(group.TotalSgst),
-                FormatDecimal(group.GrandTotal)));
+                FormatDecimal(group.TotalIgst),
+                FormatDecimal(group.GrandTotal),
+                "",
+                "",
+                "",
+                export.IsDraftPendingCaReview ? "DRAFT_PENDING_CA_REVIEW" : "FINAL"));
         }
 
         return sb.ToString();

@@ -2,6 +2,17 @@ using Muhaasib.Domain.Exceptions;
 
 namespace Muhaasib.Domain.Sales;
 
+public static class DocumentSeriesCodes
+{
+    public const string BillOfSupply = "BS";
+    public const string CashMemo = "CM";
+    public const string Quotation = "QT";
+    public const string DeliveryChallan = "DC";
+    public const string PaymentReceipt = "PR";
+    public const string CreditNote = "CN";
+    public const string DebitNote = "DN";
+}
+
 public static class InvoiceNumberFormatter
 {
     public static string FormatFyConsecutive(string branchCode, string financialYearLabel, int sequence)
@@ -28,6 +39,38 @@ public static class InvoiceNumberFormatter
             throw new DomainValidationException("invoice_sequence_invalid", "Sequence must be a positive integer.");
         return $"{branchCode}/E/{financialYearLabel}/{sequence:D6}";
     }
+
+    /// <summary>
+    /// Formats a per-branch, financial-year consecutive GST document number within the 16-character limit
+    /// (CGST Rules 46(b), 49(b), 53(1A), and 55). E.g. FormatDocumentNumber("B01", "CN", "26-27", 42) -> "B01/CN2627/00042" (16 chars).
+    /// </summary>
+    public static string FormatDocumentNumber(string branchCode, string docCode, string financialYearLabel, int sequence)
+    {
+        if (string.IsNullOrWhiteSpace(branchCode))
+            throw new ArgumentException("Branch code is required.", nameof(branchCode));
+        if (string.IsNullOrWhiteSpace(docCode))
+            throw new ArgumentException("Document code is required.", nameof(docCode));
+        if (string.IsNullOrWhiteSpace(financialYearLabel))
+            throw new ArgumentException("Financial year label is required.", nameof(financialYearLabel));
+        if (sequence <= 0)
+            throw new DomainValidationException("invoice_sequence_invalid", "Sequence must be a positive integer.");
+
+        var cleanBranch = branchCode.Trim().ToUpperInvariant();
+        var cleanCode = docCode.Trim().ToUpperInvariant();
+        var compactFy = financialYearLabel.Replace("-", string.Empty, StringComparison.Ordinal).Trim();
+        var formatted = $"{cleanBranch}/{cleanCode}{compactFy}/{sequence:D5}";
+        if (formatted.Length > 16)
+        {
+            throw new DomainValidationException(
+                "invoice_number_exceeds_rule46b",
+                $"Document number '{formatted}' exceeds the 16-character limit mandated by CGST Rule 46(b).");
+        }
+
+        return formatted;
+    }
+
+    public static string SeriesKeyFor(string docCode, string financialYearLabel)
+        => $"{docCode.Trim().ToUpperInvariant()}-FY{financialYearLabel}";
 
     public static string FormatDailyTimestamp(string branchCode, DateTimeOffset businessDateTime, int dailySequence)
     {

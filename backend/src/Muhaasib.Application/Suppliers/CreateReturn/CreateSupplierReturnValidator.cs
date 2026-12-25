@@ -20,6 +20,11 @@ public class CreateSupplierReturnValidator : AbstractValidator<CreateSupplierRet
         RuleFor(x => x.Lines)
             .NotEmpty().WithMessage("At least one return line is required.");
 
+        RuleFor(x => x.PlaceOfSupplyStateCode)
+            .Matches(@"^(0[1-9]|[12][0-9]|3[0-8]|97|99)$")
+            .When(x => !string.IsNullOrWhiteSpace(x.PlaceOfSupplyStateCode))
+            .WithMessage("PlaceOfSupplyStateCode must be a valid 2-digit Indian GST state code (01-38, 97, or 99).");
+
         RuleForEach(x => x.Lines).ChildRules(line =>
         {
             line.RuleFor(l => l.ItemName)
@@ -33,6 +38,11 @@ public class CreateSupplierReturnValidator : AbstractValidator<CreateSupplierRet
 
             line.RuleFor(l => l.PurchasePrice)
                 .GreaterThanOrEqualTo(0).WithMessage("Purchase price cannot be negative.");
+
+            line.RuleFor(l => l.GstRate)
+                .GreaterThanOrEqualTo(0)
+                .When(l => l.GstRate.HasValue)
+                .WithMessage("GST rate cannot be negative.");
         });
     }
 }

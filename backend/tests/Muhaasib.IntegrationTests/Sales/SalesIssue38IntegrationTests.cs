@@ -94,6 +94,8 @@ public class SalesIssue38IntegrationTests : IAsyncLifetime
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = @"
+            DELETE FROM credit_note_items WHERE tenant_id = @t;
+            DELETE FROM credit_notes WHERE tenant_id = @t;
             DELETE FROM sale_exchange_items WHERE tenant_id = @t;
             DELETE FROM sale_exchanges WHERE tenant_id = @t;
             DELETE FROM pending_stock_discrepancies WHERE tenant_id = @t;

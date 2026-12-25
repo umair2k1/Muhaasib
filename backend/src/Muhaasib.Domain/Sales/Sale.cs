@@ -18,6 +18,8 @@ public class Sale
     public decimal TotalTaxable { get; private set; }
     public decimal TotalCgst { get; private set; }
     public decimal TotalSgst { get; private set; }
+    public decimal TotalIgst { get; private set; }
+    public string? PlaceOfSupplyStateCode { get; private set; }
     public decimal GrandTotal { get; private set; }
     public decimal Discount { get; private set; }
     public decimal AmountPaid { get; private set; }
@@ -69,7 +71,9 @@ public class Sale
         Guid createdBy,
         DateTimeOffset? createdAt = null,
         string? deviceId = null,
-        string? operationId = null)
+        string? operationId = null,
+        decimal totalIgst = 0m,
+        string? placeOfSupplyStateCode = null)
     {
         if (amountPaid > grandTotal)
         {
@@ -95,6 +99,8 @@ public class Sale
             TotalTaxable = totalTaxable,
             TotalCgst = totalCgst,
             TotalSgst = totalSgst,
+            TotalIgst = totalIgst,
+            PlaceOfSupplyStateCode = placeOfSupplyStateCode,
             GrandTotal = grandTotal,
             Discount = discount,
             AmountPaid = amountPaid,
@@ -122,7 +128,9 @@ public class Sale
         DateOnly? dueDate = null,
         decimal savingsBenefitDiscountAmount = 0m,
         decimal savingsBenefitPercent = 0m,
-        Guid? savingsStackOverrideApprovalRequestId = null)
+        Guid? savingsStackOverrideApprovalRequestId = null,
+        decimal totalIgst = 0m,
+        string? placeOfSupplyStateCode = null)
     {
         return new Sale
         {
@@ -138,6 +146,8 @@ public class Sale
             TotalTaxable = totalTaxable,
             TotalCgst = totalCgst,
             TotalSgst = totalSgst,
+            TotalIgst = totalIgst,
+            PlaceOfSupplyStateCode = placeOfSupplyStateCode,
             GrandTotal = grandTotal,
             Discount = discount,
             AmountPaid = amountPaid,
@@ -199,11 +209,12 @@ public class Sale
             return;
         }
 
-        if (InvoiceType != Muhaasib.Domain.Sales.InvoiceType.TaxInvoice)
+        if (InvoiceType != Muhaasib.Domain.Sales.InvoiceType.TaxInvoice
+            && InvoiceType != Muhaasib.Domain.Sales.InvoiceType.BillOfSupply)
         {
             throw new DomainValidationException(
                 "due_date_requires_tax_invoice",
-                "Due dates can only be set on tax invoices.");
+                "Due dates can only be set on tax invoices or bills of supply.");
         }
 
         if (Status != SaleStatus.Active)
@@ -251,12 +262,74 @@ public class Sale
         Guid createdBy,
         DateTimeOffset? createdAt = null,
         string? deviceId = null,
-        string? operationId = null)
+        string? operationId = null,
+        decimal totalIgst = 0m,
+        string? placeOfSupplyStateCode = null)
     {
         return CreateInternal(
             tenantId, branchId, invoiceNumber, Sales.InvoiceType.TaxInvoice, saleDate,
             customerId, customerName, customerGstin, totalTaxable, totalCgst, totalSgst,
-            grandTotal, discount, amountPaid, paymentMode, giftDetailsJson, description, createdBy, createdAt, deviceId, operationId);
+            grandTotal, discount, amountPaid, paymentMode, giftDetailsJson, description, createdBy, createdAt, deviceId, operationId,
+            totalIgst, placeOfSupplyStateCode);
+    }
+
+    public static Sale CreateBillOfSupply(
+        Guid tenantId,
+        Guid branchId,
+        string invoiceNumber,
+        DateTimeOffset saleDate,
+        Guid? customerId,
+        string? customerName,
+        string? customerGstin,
+        decimal totalTaxable,
+        decimal grandTotal,
+        decimal discount,
+        decimal amountPaid,
+        string? paymentMode,
+        string? giftDetailsJson,
+        string? description,
+        Guid createdBy,
+        DateTimeOffset? createdAt = null,
+        string? deviceId = null,
+        string? operationId = null,
+        string? placeOfSupplyStateCode = null)
+    {
+        return CreateInternal(
+            tenantId, branchId, invoiceNumber, Sales.InvoiceType.BillOfSupply, saleDate,
+            customerId, customerName, customerGstin, totalTaxable, 0m, 0m,
+            grandTotal, discount, amountPaid, paymentMode, giftDetailsJson, description, createdBy, createdAt, deviceId, operationId,
+            0m, placeOfSupplyStateCode);
+    }
+
+    public static Sale CreateCashMemo(
+        Guid tenantId,
+        Guid branchId,
+        string invoiceNumber,
+        DateTimeOffset saleDate,
+        Guid? customerId,
+        string? customerName,
+        string? customerGstin,
+        decimal totalTaxable,
+        decimal totalCgst,
+        decimal totalSgst,
+        decimal grandTotal,
+        decimal discount,
+        decimal amountPaid,
+        string? paymentMode,
+        string? giftDetailsJson,
+        string? description,
+        Guid createdBy,
+        DateTimeOffset? createdAt = null,
+        string? deviceId = null,
+        string? operationId = null,
+        decimal totalIgst = 0m,
+        string? placeOfSupplyStateCode = null)
+    {
+        return CreateInternal(
+            tenantId, branchId, invoiceNumber, Sales.InvoiceType.CashMemo, saleDate,
+            customerId, customerName, customerGstin, totalTaxable, totalCgst, totalSgst,
+            grandTotal, discount, amountPaid, paymentMode, giftDetailsJson, description, createdBy, createdAt, deviceId, operationId,
+            totalIgst, placeOfSupplyStateCode);
     }
 
     public static Sale CreateEstimate(
@@ -279,12 +352,46 @@ public class Sale
         Guid createdBy,
         DateTimeOffset? createdAt = null,
         string? deviceId = null,
-        string? operationId = null)
+        string? operationId = null,
+        decimal totalIgst = 0m,
+        string? placeOfSupplyStateCode = null)
     {
         return CreateInternal(
             tenantId, branchId, invoiceNumber, Sales.InvoiceType.Estimate, saleDate,
             customerId, customerName, customerGstin, totalTaxable, totalCgst, totalSgst,
-            grandTotal, discount, amountPaid, paymentMode, giftDetailsJson, description, createdBy, createdAt, deviceId, operationId);
+            grandTotal, discount, amountPaid, paymentMode, giftDetailsJson, description, createdBy, createdAt, deviceId, operationId,
+            totalIgst, placeOfSupplyStateCode);
+    }
+
+    public static Sale CreateQuotation(
+        Guid tenantId,
+        Guid branchId,
+        string invoiceNumber,
+        DateTimeOffset saleDate,
+        Guid? customerId,
+        string? customerName,
+        string? customerGstin,
+        decimal totalTaxable,
+        decimal totalCgst,
+        decimal totalSgst,
+        decimal grandTotal,
+        decimal discount,
+        decimal amountPaid,
+        string? paymentMode,
+        string? giftDetailsJson,
+        string? description,
+        Guid createdBy,
+        DateTimeOffset? createdAt = null,
+        string? deviceId = null,
+        string? operationId = null,
+        decimal totalIgst = 0m,
+        string? placeOfSupplyStateCode = null)
+    {
+        return CreateInternal(
+            tenantId, branchId, invoiceNumber, Sales.InvoiceType.Quotation, saleDate,
+            customerId, customerName, customerGstin, totalTaxable, totalCgst, totalSgst,
+            grandTotal, discount, amountPaid, paymentMode, giftDetailsJson, description, createdBy, createdAt, deviceId, operationId,
+            totalIgst, placeOfSupplyStateCode);
     }
 
     public void AddItem(SaleItem item)
@@ -356,12 +463,12 @@ public class Sale
 
     public void MarkConvertedToTaxInvoice(Guid taxInvoiceId)
     {
-        if (InvoiceType != Muhaasib.Domain.Sales.InvoiceType.Estimate)
+        if (!Muhaasib.Domain.Sales.InvoiceType.IsQuote(InvoiceType))
             throw new Muhaasib.Domain.Exceptions.DomainValidationException("not_an_estimate",
-                "Only an Estimate can be marked as converted.");
+                "Only an Estimate or Quotation can be marked as converted.");
         if (LinkedTaxInvoiceId is not null)
             throw new Muhaasib.Domain.Exceptions.DomainValidationException("estimate_already_converted",
-                "This estimate has already been converted to a tax invoice.");
+                "This estimate or quotation has already been converted to an invoice.");
         LinkedTaxInvoiceId = taxInvoiceId;
     }
 

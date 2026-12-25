@@ -307,7 +307,7 @@ public static class DayEndCashCalculator
             .AsNoTracking()
             .Where(s => s.TenantId == tenantId
                 && s.BranchId == branch.Id
-                && s.InvoiceType == InvoiceType.TaxInvoice
+                && InvoiceType.CompletedSaleTypes.Contains(s.InvoiceType)
                 && s.SaleDate >= startUtc
                 && s.SaleDate < endUtc)
             .Select(s => new { s.Id, s.Status, s.GrandTotal, s.ExchangeCreditApplied })

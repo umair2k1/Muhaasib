@@ -155,9 +155,13 @@ public class PdfEndpointsTests : IAsyncLifetime
         await conn.OpenAsync();
 
         await using var cmd = new NpgsqlCommand(
+            "DELETE FROM debit_note_items WHERE tenant_id = @tId; " +
+            "DELETE FROM debit_notes WHERE tenant_id = @tId; " +
             "DELETE FROM supplier_return_items WHERE tenant_id = @tId; " +
             "DELETE FROM supplier_returns WHERE tenant_id = @tId; " +
             "DELETE FROM suppliers WHERE tenant_id = @tId; " +
+            "DELETE FROM credit_note_items WHERE tenant_id = @tId; " +
+            "DELETE FROM credit_notes WHERE tenant_id = @tId; " +
             "DELETE FROM sale_items WHERE tenant_id = @tId; " +
             "DELETE FROM sales WHERE tenant_id = @tId; " +
             "DELETE FROM products WHERE tenant_id = @tId; " +

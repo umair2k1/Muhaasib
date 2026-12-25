@@ -7,4 +7,5 @@ public record SupplierDto(
     string? Address,
     string? BrandOrCategory,
     string? Notes,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    string? Gstin = null);

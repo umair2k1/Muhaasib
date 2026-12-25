@@ -231,7 +231,7 @@ public static class CustomerPaymentAllocationHelper
             .Where(s => s.TenantId == scope.TenantId
                 && s.CustomerId == customerId
                 && s.Status == SaleStatus.Active
-                && s.InvoiceType == InvoiceType.TaxInvoice
+                && InvoiceType.CompletedSaleTypes.Contains(s.InvoiceType)
                 && (s.GrandTotal - s.AmountPaid - s.ExchangeCreditApplied) > 0m);
 
         if (branchId.HasValue)
@@ -318,7 +318,7 @@ public static class CustomerPaymentAllocationHelper
                 throw new DomainValidationException("sale_not_active", $"Sale '{sale.InvoiceNumber}' is not active and cannot receive payment allocations.");
             }
 
-            if (sale.InvoiceType != InvoiceType.TaxInvoice)
+            if (!InvoiceType.IsCompletedSale(sale.InvoiceType))
             {
                 throw new DomainValidationException("allocation_requires_tax_invoice", $"Only active tax invoices can receive payment allocations ('{sale.InvoiceNumber}').");
             }

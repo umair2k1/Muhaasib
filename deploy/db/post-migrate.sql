@@ -8,7 +8,7 @@ BEGIN
       'customer_account_payments','customer_payment_allocations','customer_payment_allocation_reversals','payment_reminders','liability_payments',
       'wasooli_collections','wasooli_worker_cash_ledger_entries','employee_advance_ledger_entries',
       'customer_savings_ledger_entries','financial_account_ledger_entries','internal_transfers','daily_cash_session_events',
-      'opening_balance_journal_entries'] LOOP
+      'opening_balance_journal_entries','credit_notes','credit_note_items','debit_notes','debit_note_items','payment_receipts'] LOOP
     IF to_regclass('public.' || t) IS NOT NULL THEN
       EXECUTE format('REVOKE UPDATE, DELETE, TRUNCATE ON public.%I FROM storeos_app', t);
     END IF;
@@ -61,6 +61,11 @@ BEGIN
     DELETE FROM public.customer_payment_allocations WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_account_payments WHERE tenant_id = p_tenant_id;
     DELETE FROM public.payment_reminders WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.payment_receipts WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.delivery_challan_items WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.delivery_challans WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.credit_note_items WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.credit_notes WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_payments WHERE tenant_id = p_tenant_id;
     DELETE FROM public.sale_exchange_items WHERE tenant_id = p_tenant_id;
     DELETE FROM public.sale_exchanges WHERE tenant_id = p_tenant_id;
@@ -79,6 +84,8 @@ BEGIN
     DELETE FROM public.inventory_imeis WHERE tenant_id = p_tenant_id;
     DELETE FROM public.sales WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customers WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.debit_note_items WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.debit_notes WHERE tenant_id = p_tenant_id;
     DELETE FROM public.supplier_return_items WHERE tenant_id = p_tenant_id;
     DELETE FROM public.supplier_returns WHERE tenant_id = p_tenant_id;
     DELETE FROM public.supplier_ledger_entries WHERE tenant_id = p_tenant_id;

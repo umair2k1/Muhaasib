@@ -188,7 +188,7 @@ public class VoidSaleHandler : IRequestHandler<VoidSaleCommand>
 
                     // Compensate the savings-funded payment credit in customer_ledger_entries so restoring
                     // savings liability never accidentally reduces the customer's existing udhaar balance.
-                    if (sale.CustomerId is not null && sale.InvoiceType == InvoiceType.TaxInvoice)
+                    if (sale.CustomerId is not null && InvoiceType.IsCompletedSale(sale.InvoiceType))
                     {
                         var compensatingDebit = Muhaasib.Domain.Customers.CustomerLedgerEntry.CreateDebit(
                             sale.TenantId,
@@ -221,7 +221,7 @@ public class VoidSaleHandler : IRequestHandler<VoidSaleCommand>
         }
 
         if (sale.CustomerId is not null &&
-            sale.InvoiceType == InvoiceType.TaxInvoice &&
+            InvoiceType.IsCompletedSale(sale.InvoiceType) &&
             sale.GrandTotal > 0m)
         {
             await _ledgerService.RecordVoidReversalAsync(

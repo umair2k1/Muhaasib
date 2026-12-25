@@ -63,8 +63,7 @@ public class GetDashboardHandler : IRequestHandler<GetDashboardQuery, DashboardD
         var (todayStartUtc, todayEndUtc) = _clock.GetUtcDayWindow(localToday);
 
         var todaySalesQuery = _db.Set<Sale>().AsNoTracking()
-            .Where(s => s.InvoiceType == InvoiceType.TaxInvoice
-                     && s.InvoiceType != InvoiceType.Estimate
+            .Where(s => InvoiceType.CompletedSaleTypes.Contains(s.InvoiceType)
                      && s.Status == SaleStatus.Active
                      && s.Status != SaleStatus.Voided
                      && s.Status != SaleStatus.Refunded
@@ -91,8 +90,7 @@ public class GetDashboardHandler : IRequestHandler<GetDashboardQuery, DashboardD
 
         var monthlyLinesQuery = from s in _db.Set<Sale>().AsNoTracking()
                                 join si in _db.Set<SaleItem>().AsNoTracking() on s.Id equals si.SaleId
-                                where s.InvoiceType == InvoiceType.TaxInvoice
-                                   && s.InvoiceType != InvoiceType.Estimate
+                                where InvoiceType.CompletedSaleTypes.Contains(s.InvoiceType)
                                    && s.Status == SaleStatus.Active
                                    && s.Status != SaleStatus.Voided
                                    && s.Status != SaleStatus.Refunded
@@ -102,7 +100,7 @@ public class GetDashboardHandler : IRequestHandler<GetDashboardQuery, DashboardD
                                 select new
                                 {
                                     s.BranchId,
-                                    LineRevenue = si.Taxable + si.Cgst + si.Sgst,
+                                    LineRevenue = si.Taxable + si.Cgst + si.Sgst + si.Igst,
                                     LineCogs = si.Qty * (si.PurchasePriceSnapshot ?? 0m)
                                 };
 
@@ -162,8 +160,7 @@ public class GetDashboardHandler : IRequestHandler<GetDashboardQuery, DashboardD
         // 5. Top-Selling Items (Current month, top 5, is_gift = false, Active TaxInvoices only)
         var topSellingQuery = from s in _db.Set<Sale>().AsNoTracking()
                               join si in _db.Set<SaleItem>().AsNoTracking() on s.Id equals si.SaleId
-                              where s.InvoiceType == InvoiceType.TaxInvoice
-                                 && s.InvoiceType != InvoiceType.Estimate
+                              where InvoiceType.CompletedSaleTypes.Contains(s.InvoiceType)
                                  && s.Status == SaleStatus.Active
                                  && s.Status != SaleStatus.Voided
                                  && s.Status != SaleStatus.Refunded
@@ -198,8 +195,7 @@ public class GetDashboardHandler : IRequestHandler<GetDashboardQuery, DashboardD
         var chartEndUtc = new DateTimeOffset(chartEndLocal, tz.GetUtcOffset(chartEndLocal)).ToUniversalTime();
 
         var sevenDaySalesQuery = _db.Set<Sale>().AsNoTracking()
-            .Where(s => s.InvoiceType == InvoiceType.TaxInvoice
-                     && s.InvoiceType != InvoiceType.Estimate
+            .Where(s => InvoiceType.CompletedSaleTypes.Contains(s.InvoiceType)
                      && s.Status == SaleStatus.Active
                      && s.Status != SaleStatus.Voided
                      && s.Status != SaleStatus.Refunded

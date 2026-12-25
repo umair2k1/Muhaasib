@@ -40,7 +40,8 @@ public class GetSuppliersHandler : IRequestHandler<GetSuppliersQuery, PagedResul
                 s.Address,
                 s.BrandOrCategory,
                 s.Notes,
-                s.CreatedAt))
+                s.CreatedAt,
+                s.Gstin))
             .ToListAsync(ct);
 
         return new PagedResult<SupplierDto>(items, totalCount, page, pageSize);

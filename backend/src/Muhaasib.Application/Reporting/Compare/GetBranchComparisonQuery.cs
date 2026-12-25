@@ -67,8 +67,7 @@ public class GetBranchComparisonHandler : IRequestHandler<GetBranchComparisonQue
 
         // 2. Query Active TaxInvoices on Date for accessible branches
         var salesQuery = _db.Set<Sale>().AsNoTracking()
-            .Where(s => s.InvoiceType == InvoiceType.TaxInvoice
-                     && s.InvoiceType != InvoiceType.Estimate
+            .Where(s => InvoiceType.CompletedSaleTypes.Contains(s.InvoiceType)
                      && s.Status == SaleStatus.Active
                      && s.Status != SaleStatus.Voided
                      && s.Status != SaleStatus.Refunded

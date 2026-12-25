@@ -118,7 +118,7 @@ public class GetDiscountsAndReturnsReportHandler
         var sales = branchIds.Count == 0
             ? new List<SaleDiscountRow>()
             : await _db.Set<Sale>().AsNoTracking()
-                .Where(s => s.InvoiceType == InvoiceType.TaxInvoice
+                .Where(s => InvoiceType.CompletedSaleTypes.Contains(s.InvoiceType)
                          && s.Status == SaleStatus.Active
                          && s.SaleDate >= startUtc
                          && s.SaleDate < endUtc

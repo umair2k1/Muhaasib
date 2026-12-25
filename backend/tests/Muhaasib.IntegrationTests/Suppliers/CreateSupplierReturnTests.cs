@@ -147,6 +147,8 @@ public class CreateSupplierReturnTests : IAsyncLifetime
             "DELETE FROM branch_inventory WHERE tenant_id = @tId; " +
             "DELETE FROM supplier_ledger_entries WHERE tenant_id = @tId; " +
             "DELETE FROM supplier_transactions WHERE tenant_id = @tId; " +
+            "DELETE FROM debit_note_items WHERE tenant_id = @tId; " +
+            "DELETE FROM debit_notes WHERE tenant_id = @tId; " +
             "DELETE FROM supplier_return_items WHERE tenant_id = @tId; " +
             "DELETE FROM supplier_returns WHERE tenant_id = @tId; " +
             "DELETE FROM invoice_sequences WHERE tenant_id = @tId; " +

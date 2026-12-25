@@ -1325,6 +1325,113 @@ public class ReportPdfRenderer
         return document.GeneratePdf();
     }
 
+    public byte[] RenderGstSummary(Muhaasib.Application.Reporting.GstSummary.GstSummaryReportDto dto, ShopBranding? branding = null)
+        => RenderSimpleReportPdf(
+            branding,
+            "GST TAX SUMMARY (DRAFT)",
+            $"{dto.From:dd-MMM-yyyy} to {dto.To:dd-MMM-yyyy}",
+            "Muhaasib GST Summary — Draft pending CA/GST practitioner review before statutory filing (O-02).",
+            landscape: true,
+            col =>
+            {
+                col.Item().Border(1).BorderColor("#f59e0b").Background("#fffbeb").Padding(5)
+                    .Text(dto.ComplianceNotice).FontSize(7.5f).Bold().FontColor("#92400e");
+
+                col.Item().PaddingTop(8).Table(t =>
+                {
+                    t.ColumnsDefinition(c =>
+                    {
+                        c.RelativeColumn(2.2f);
+                        c.RelativeColumn(1.8f);
+                        c.ConstantColumn(58);
+                        c.ConstantColumn(50);
+                        c.ConstantColumn(50);
+                        c.ConstantColumn(50);
+                        c.ConstantColumn(60);
+                    });
+                    t.Header(h =>
+                    {
+                        h.Cell().Element(PdfHeaderCell).Text("Branch").Bold();
+                        h.Cell().Element(PdfHeaderCell).Text("GSTIN").Bold();
+                        h.Cell().Element(PdfHeaderCell).AlignRight().Text("Taxable").Bold();
+                        h.Cell().Element(PdfHeaderCell).AlignRight().Text("CGST").Bold();
+                        h.Cell().Element(PdfHeaderCell).AlignRight().Text("SGST").Bold();
+                        h.Cell().Element(PdfHeaderCell).AlignRight().Text("IGST").Bold();
+                        h.Cell().Element(PdfHeaderCell).AlignRight().Text("Net Total").Bold();
+                    });
+                    foreach (var b in dto.ByBranch)
+                    {
+                        t.Cell().Element(PdfRowCell).Text(b.BranchName).Bold();
+                        t.Cell().Element(PdfRowCell).Text(b.Gstin);
+                        t.Cell().Element(PdfRowCell).AlignRight().Text($"₹{b.NetOutwardTax.TaxableValue:N2}");
+                        t.Cell().Element(PdfRowCell).AlignRight().Text($"₹{b.NetOutwardTax.Cgst:N2}");
+                        t.Cell().Element(PdfRowCell).AlignRight().Text($"₹{b.NetOutwardTax.Sgst:N2}");
+                        t.Cell().Element(PdfRowCell).AlignRight().Text($"₹{b.NetOutwardTax.Igst:N2}");
+                        t.Cell().Element(PdfRowCell).AlignRight().Text($"₹{b.NetOutwardTax.GrossTotal:N2}").Bold();
+                    }
+                    t.Cell().Element(PdfHeaderCell).Text("NET OUTWARD TOTAL").Bold();
+                    t.Cell().Element(PdfHeaderCell).Text("");
+                    t.Cell().Element(PdfHeaderCell).AlignRight().Text($"₹{dto.NetOutwardTax.TaxableValue:N2}").Bold();
+                    t.Cell().Element(PdfHeaderCell).AlignRight().Text($"₹{dto.NetOutwardTax.Cgst:N2}").Bold();
+                    t.Cell().Element(PdfHeaderCell).AlignRight().Text($"₹{dto.NetOutwardTax.Sgst:N2}").Bold();
+                    t.Cell().Element(PdfHeaderCell).AlignRight().Text($"₹{dto.NetOutwardTax.Igst:N2}").Bold();
+                    t.Cell().Element(PdfHeaderCell).AlignRight().Text($"₹{dto.NetOutwardTax.GrossTotal:N2}").Bold();
+                });
+
+                col.Item().PaddingTop(8).Row(r =>
+                {
+                    r.RelativeItem().Border(1).BorderColor("#cbd5e1").Background("#f8fafc").Padding(5).Column(bx =>
+                    {
+                        bx.Item().Text("BREAKDOWN").FontSize(7.5f).Bold().FontColor("#475569");
+                        AddKv(bx, "Outward Taxable Gross:", $"₹{dto.OutwardTaxableSupplies.GrossTotal:N2}");
+                        AddKv(bx, "Exempt Bill of Supply:", $"₹{dto.ExemptBillOfSupplyTotal:N2}");
+                        AddKv(bx, "Credit Notes (Sales Returns):", $"-₹{dto.CreditNotes.GrossTotal:N2}");
+                        AddKv(bx, "Debit Notes (Purchase Returns):", $"₹{dto.DebitNotes.GrossTotal:N2}");
+                    });
+                });
+
+                if (dto.HsnSummary.Count > 0)
+                {
+                    col.Item().PaddingTop(10).Text("HSN SUMMARY (NET OF CREDIT NOTES)").FontSize(8.5f).Bold();
+                    col.Item().PaddingTop(2).Table(t =>
+                    {
+                        t.ColumnsDefinition(c =>
+                        {
+                            c.RelativeColumn(1.5f);
+                            c.ConstantColumn(45);
+                            c.ConstantColumn(38);
+                            c.ConstantColumn(60);
+                            c.ConstantColumn(50);
+                            c.ConstantColumn(50);
+                            c.ConstantColumn(50);
+                            c.ConstantColumn(62);
+                        });
+                        t.Header(h =>
+                        {
+                            h.Cell().Element(PdfHeaderCell).Text("HSN").Bold();
+                            h.Cell().Element(PdfHeaderCell).AlignRight().Text("Rate %").Bold();
+                            h.Cell().Element(PdfHeaderCell).AlignCenter().Text("Qty").Bold();
+                            h.Cell().Element(PdfHeaderCell).AlignRight().Text("Taxable").Bold();
+                            h.Cell().Element(PdfHeaderCell).AlignRight().Text("CGST").Bold();
+                            h.Cell().Element(PdfHeaderCell).AlignRight().Text("SGST").Bold();
+                            h.Cell().Element(PdfHeaderCell).AlignRight().Text("IGST").Bold();
+                            h.Cell().Element(PdfHeaderCell).AlignRight().Text("Total").Bold();
+                        });
+                        foreach (var row in dto.HsnSummary)
+                        {
+                            t.Cell().Element(PdfRowCell).Text(row.Hsn);
+                            t.Cell().Element(PdfRowCell).AlignRight().Text($"{row.GstRate:0.##}%");
+                            t.Cell().Element(PdfRowCell).AlignCenter().Text(row.Qty.ToString());
+                            t.Cell().Element(PdfRowCell).AlignRight().Text($"₹{row.TaxableValue:N2}");
+                            t.Cell().Element(PdfRowCell).AlignRight().Text($"₹{row.Cgst:N2}");
+                            t.Cell().Element(PdfRowCell).AlignRight().Text($"₹{row.Sgst:N2}");
+                            t.Cell().Element(PdfRowCell).AlignRight().Text($"₹{row.Igst:N2}");
+                            t.Cell().Element(PdfRowCell).AlignRight().Text($"₹{row.TotalValue:N2}").Bold();
+                        }
+                    });
+                }
+            });
+
     private static IContainer PdfHeaderCell(IContainer c)
         => c.Background("#f1f5f9").BorderBottom(1).BorderColor("#64748b").Padding(3);
 

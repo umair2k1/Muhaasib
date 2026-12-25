@@ -200,7 +200,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 s.GiftDetailsJson, s.Description, s.Irn, s.IrnAckNo, s.IrnQrData, s.CreatedBy,
                 s.CreatedAt, s.ConvertedFromEstimateId, s.LinkedTaxInvoiceId, s.DeviceId, s.OperationId,
                 s.CreditLimitApprovalRequestId, s.DueDate,
-                s.SavingsBenefitDiscountAmount, s.SavingsBenefitPercent, s.SavingsStackOverrideApprovalRequestId
+                s.SavingsBenefitDiscountAmount, s.SavingsBenefitPercent, s.SavingsStackOverrideApprovalRequestId,
+                s.TotalIgst, s.PlaceOfSupplyStateCode
             ))
             .ToArrayAsync(ct);
 
@@ -212,7 +213,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 si.Qty, si.PricePerUnit, si.PurchasePriceSnapshot, si.HsnSnapshot,
                 si.IsGift, si.Taxable, si.Cgst, si.Sgst, si.Imei, si.SerialStatus,
                 si.ListPricePerUnit, si.DiscountAmount, si.DiscountPercent,
-                si.IsSavingsSpecialPriceApplied, si.SavingsSpecialPriceSnapshot
+                si.IsSavingsSpecialPriceApplied, si.SavingsSpecialPriceSnapshot,
+                si.Igst, si.GstRateSnapshot
             ))
             .ToArrayAsync(ct);
 
@@ -302,7 +304,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .Where(s => s.TenantId == tenantId)
             .AsNoTracking()
             .Select(s => new BackupSupplierDto(
-                s.Id, s.TenantId, s.Name, s.Phone, s.Address, s.BrandOrCategory, s.Notes, s.CreatedAt
+                s.Id, s.TenantId, s.Name, s.Phone, s.Address, s.BrandOrCategory, s.Notes, s.CreatedAt, s.Gstin
             ))
             .ToArrayAsync(ct);
 

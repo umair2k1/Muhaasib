@@ -362,6 +362,38 @@ public class ReportsController : ControllerBase
         return File(bytes, "application/pdf", $"profit-and-loss-{startDate:yyyyMMdd}-{endDate:yyyyMMdd}.pdf");
     }
 
+    [HttpGet("gst-summary")]
+    [ProducesResponseType(typeof(Muhaasib.Application.Reporting.GstSummary.GstSummaryReportDto), StatusCodes.Status200OK)]
+    public async Task<ActionResult<Muhaasib.Application.Reporting.GstSummary.GstSummaryReportDto>> GetGstSummary(
+        [FromQuery] DateOnly? from = null,
+        [FromQuery] DateOnly? to = null,
+        [FromQuery] Guid[]? branchIds = null,
+        CancellationToken ct = default)
+    {
+        var (startDate, endDate) = ResolveDefaultPeriod(from, to);
+        return Ok(await _mediator.Send(
+            new Muhaasib.Application.Reporting.GstSummary.GetGstSummaryReportQuery(startDate, endDate, branchIds), ct));
+    }
+
+    [HttpGet("gst-summary.pdf")]
+    public async Task<IActionResult> GetGstSummaryPdf(
+        [FromQuery] DateOnly? from,
+        [FromQuery] DateOnly? to,
+        [FromQuery] Guid[]? branchIds,
+        [FromServices] Muhaasib.Infrastructure.Printing.ReportPdfRenderer renderer,
+        [FromServices] IAppDbContext db,
+        [FromServices] IObjectStorageService storage,
+        [FromServices] IAccessScope scope,
+        CancellationToken ct = default)
+    {
+        var (startDate, endDate) = ResolveDefaultPeriod(from, to);
+        var result = await _mediator.Send(
+            new Muhaasib.Application.Reporting.GstSummary.GetGstSummaryReportQuery(startDate, endDate, branchIds), ct);
+        var branding = await ResolveBrandingAsync(branchIds, db, storage, scope, ct);
+        var bytes = renderer.RenderGstSummary(result, branding);
+        return File(bytes, "application/pdf", $"gst-summary-{startDate:yyyyMMdd}-{endDate:yyyyMMdd}.pdf");
+    }
+
     private (DateOnly StartDate, DateOnly EndDate) ResolveDefaultPeriod(DateOnly? from, DateOnly? to)
     {
         var today = _clock.BusinessDate;

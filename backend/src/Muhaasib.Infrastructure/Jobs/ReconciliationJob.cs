@@ -192,7 +192,7 @@ public class ReconciliationJob
             .ToListAsync(ct);
 
         var salesUnpaidSums = await db.Sales.IgnoreQueryFilters()
-            .Where(s => s.TenantId == tenantId && s.CustomerId != null && s.Status == SaleStatus.Active && s.InvoiceType == InvoiceType.TaxInvoice)
+            .Where(s => s.TenantId == tenantId && s.CustomerId != null && s.Status == SaleStatus.Active && InvoiceType.CompletedSaleTypes.Contains(s.InvoiceType))
             .GroupBy(s => s.CustomerId!.Value)
             .Select(g => new { CustomerId = g.Key, UnpaidSales = g.Sum(s => s.GrandTotal - s.AmountPaid - s.ExchangeCreditApplied) })
             .ToDictionaryAsync(x => x.CustomerId, x => x.UnpaidSales, ct);

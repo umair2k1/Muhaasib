@@ -72,9 +72,31 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
 
         await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, branchId, businessDate, ct);
 
-        // Step 1b: Resolve active customer savings-scheme membership (req §8)
-        var isTaxInvoice = string.IsNullOrWhiteSpace(request.InvoiceType)
-            || request.InvoiceType.Equals(InvoiceType.TaxInvoice, StringComparison.OrdinalIgnoreCase);
+        // Step 1b: Resolve document type, branch GSTIN / place of supply, and active customer savings-scheme membership (req §6.3, §8)
+        var invoiceType = InvoiceType.Normalize(request.InvoiceType);
+        var isCompletedSale = InvoiceType.IsCompletedSale(invoiceType);
+        var isBillOfSupply = invoiceType == InvoiceType.BillOfSupply;
+        var isCashMemo = invoiceType == InvoiceType.CashMemo;
+        var isTaxInvoice = invoiceType == InvoiceType.TaxInvoice;
+
+        var branch = await LocationTypeResolver.EnsurePosCheckoutAllowedAsync(_db, _scope.TenantId, branchId, ct);
+
+        string? customerGstinForSupply = null;
+        string? customerNameForSupply = request.WalkInCustomerName ?? "Walk-in Customer";
+        if (request.CustomerId.HasValue)
+        {
+            var customerLookup = await _db.Set<Customer>().AsNoTracking()
+                .FirstOrDefaultAsync(c => c.Id == request.CustomerId.Value, ct)
+                ?? throw new DomainValidationException("customer_not_found", $"Customer '{request.CustomerId.Value}' not found.");
+            customerNameForSupply = customerLookup.Name;
+            customerGstinForSupply = customerLookup.Gstin;
+        }
+
+        var (placeOfSupplyStateCode, isInterState) = GstSupplyContext.Resolve(
+            branch.Gstin,
+            customerGstinForSupply,
+            request.PlaceOfSupplyStateCode);
+
         CustomerSavingsAccount? savingsAccount = null;
         if (request.CustomerId.HasValue)
         {
@@ -92,7 +114,10 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         foreach (var line in request.Lines)
         {
             resolvedLines.Add(await _pricingResolver.ResolveAsync(
-                branchId, line, ct, isSavingsSchemeCustomer: savingsAccount is not null));
+                branchId, line, ct,
+                isSavingsSchemeCustomer: savingsAccount is not null,
+                isInterState: isInterState,
+                forceExempt: isBillOfSupply));
         }
 
         var chargeableLines = resolvedLines.Where(l => !l.IsGift).ToList();
@@ -100,6 +125,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         var taxableBeforeDiscount = chargeableLines.Sum(l => l.LineTaxable);
         var cgstBeforeDiscount = chargeableLines.Sum(l => l.LineCgst);
         var sgstBeforeDiscount = chargeableLines.Sum(l => l.LineSgst);
+        var igstBeforeDiscount = chargeableLines.Sum(l => l.LineIgst);
 
         var savingsRedemptionAmount = Money.Round2(
             request.Payments
@@ -110,7 +136,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         // never held during catalog reads): daily_cash_sessions (FOR SHARE) -> customers ->
         // customer_savings_accounts -> approval_requests (sorted) -> branch_inventory (sorted) ->
         // inventory_cost_pools -> inventory_imeis (sorted) -> invoice_sequences.
-        if (isTaxInvoice && request.CustomerId.HasValue)
+        if (isCompletedSale && request.CustomerId.HasValue)
         {
             // Serializes credit-limit balance checks, offline duplicate detection, and total_purchases updates.
             await _db.ExecuteRawSqlAsync(
@@ -119,7 +145,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
                 ct);
         }
 
-        if (isTaxInvoice && savingsRedemptionAmount > 0m && savingsAccount is not null)
+        if (isCompletedSale && savingsRedemptionAmount > 0m && savingsAccount is not null)
         {
             // Serializes savings balance checks/redemptions and reloads fresh xmin/status after lock.
             await _db.ExecuteRawSqlAsync(
@@ -276,15 +302,17 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         // Discount application (regular invoice discount + savings-scheme benefit)
         var combinedBillDiscount = Money.Round2(request.InvoiceDiscount + savingsBenefitDiscountAmount);
         decimal totalTaxable = taxableBeforeDiscount;
-        decimal totalCgst = cgstBeforeDiscount;
-        decimal totalSgst = sgstBeforeDiscount;
+        decimal totalCgst = isBillOfSupply ? 0m : cgstBeforeDiscount;
+        decimal totalSgst = isBillOfSupply ? 0m : sgstBeforeDiscount;
+        decimal totalIgst = isBillOfSupply ? 0m : igstBeforeDiscount;
         if (combinedBillDiscount > 0)
         {
-            var beforeAgg = new LineTax(taxableBeforeDiscount, cgstBeforeDiscount, sgstBeforeDiscount);
+            var beforeAgg = new LineTax(taxableBeforeDiscount, totalCgst, totalSgst, totalIgst);
             var afterAgg = DiscountEngine.ApplyProportionalDiscount(beforeAgg, subtotal, combinedBillDiscount, reconcileRemainder: true);
             totalTaxable = afterAgg.Taxable;
-            totalCgst = afterAgg.Cgst;
-            totalSgst = afterAgg.Sgst;
+            totalCgst = isBillOfSupply ? 0m : afterAgg.Cgst;
+            totalSgst = isBillOfSupply ? 0m : afterAgg.Sgst;
+            totalIgst = isBillOfSupply ? 0m : afterAgg.Igst;
         }
         var grandTotal = Money.Round2(Math.Max(0m, subtotal - combinedBillDiscount));
 
@@ -297,11 +325,11 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         // Step 2c: Validate SavingsRedemption payments against active liability balance (req §8.2, invariant 6)
         if (savingsRedemptionAmount > 0m)
         {
-            if (!isTaxInvoice)
+            if (!isCompletedSale)
             {
                 throw new DomainValidationException(
                     "savings_redemption_requires_tax_invoice",
-                    "Savings redemption is only allowed on TaxInvoice sales, not estimates.");
+                    "Savings redemption is only allowed on completed sales, not estimates or quotations.");
             }
             if (!request.CustomerId.HasValue)
             {
@@ -332,26 +360,30 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         {
             throw new DomainValidationException("payment_exceeds_balance", "Payment amount cannot exceed grand total of 0.");
         }
+        if (isCashMemo && requestedPaid < grandTotal)
+        {
+            throw new DomainValidationException(
+                "cash_memo_requires_full_payment",
+                $"Retail cash memo must be paid in full ({grandTotal:F2}). Received {requestedPaid:F2}.");
+        }
+        if (isCashMemo && request.DueDate.HasValue)
+        {
+            throw new DomainValidationException(
+                "due_date_requires_tax_invoice",
+                "Due dates can only be set on tax invoices or bills of supply.");
+        }
+
         var newCreditAmount = Math.Max(0, grandTotal - requestedPaid);
         var creditLimitCheck = CreditLimitCheckResult.None;
-        if (customerId is not null && isTaxInvoice)
+        if (customerId is not null && isCompletedSale && !isCashMemo)
         {
             creditLimitCheck = await _creditLimitChecker.CheckAsync(
                 customerId.Value, newCreditAmount, request.CreditLimitApprovalRequestId, ct);
         }
 
-        var branch = await LocationTypeResolver.EnsurePosCheckoutAllowedAsync(_db, _scope.TenantId, branchId, ct);
-
         // Step 1: Create the sale header
-        var customerName = request.WalkInCustomerName ?? "Walk-in Customer";
-        string? customerGstin = null;
-        if (customerId is not null)
-        {
-            var customerEntity = await _db.Set<Customer>().AsNoTracking().FirstOrDefaultAsync(c => c.Id == customerId.Value, ct)
-                ?? throw new DomainValidationException("customer_not_found", $"Customer '{customerId.Value}' not found.");
-            customerName = customerEntity.Name;
-            customerGstin = customerEntity.Gstin;
-        }
+        var customerName = customerNameForSupply;
+        string? customerGstin = customerGstinForSupply;
 
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
         var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext) ?? request.IdempotencyKey;
@@ -361,7 +393,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         // Nothing is auto-merged or deleted; an approved OfflineDuplicateSale override allows the sync.
         string? offlineDuplicateOverrideApprovalId = null;
         if (_clientContext?.IsOfflineSync == true
-            && isTaxInvoice
+            && isCompletedSale
             && customerId is not null
             && !string.IsNullOrWhiteSpace(deviceId))
         {
@@ -379,7 +411,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
                     where s.TenantId == _scope.TenantId
                         && s.BranchId == branchId
                         && s.CustomerId == customerId
-                        && s.InvoiceType == InvoiceType.TaxInvoice
+                        && InvoiceType.CompletedSaleTypes.Contains(s.InvoiceType)
                         && s.Status != SaleStatus.Voided
                         && s.DeviceId != null
                         && s.DeviceId != deviceId
@@ -424,15 +456,34 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         }
 
         var placeholderInvoice = Guid.NewGuid().ToString("N");
-        var sale = isTaxInvoice
-            ? Sale.CreateTaxInvoice(
+        var sale = invoiceType switch
+        {
+            InvoiceType.TaxInvoice => Sale.CreateTaxInvoice(
                 _scope.TenantId, branchId, placeholderInvoice, saleDate, customerId, customerName, customerGstin,
                 totalTaxable, totalCgst, totalSgst, grandTotal, combinedBillDiscount, 0m,
-                null, null, request.Description, _scope.UserId, saleDate, deviceId, operationId)
-            : Sale.CreateEstimate(
+                null, null, request.Description, _scope.UserId, saleDate, deviceId, operationId,
+                totalIgst, placeOfSupplyStateCode),
+            InvoiceType.BillOfSupply => Sale.CreateBillOfSupply(
+                _scope.TenantId, branchId, placeholderInvoice, saleDate, customerId, customerName, customerGstin,
+                totalTaxable, grandTotal, combinedBillDiscount, 0m,
+                null, null, request.Description, _scope.UserId, saleDate, deviceId, operationId,
+                placeOfSupplyStateCode),
+            InvoiceType.CashMemo => Sale.CreateCashMemo(
                 _scope.TenantId, branchId, placeholderInvoice, saleDate, customerId, customerName, customerGstin,
                 totalTaxable, totalCgst, totalSgst, grandTotal, combinedBillDiscount, 0m,
-                null, null, request.Description, _scope.UserId, saleDate, deviceId, operationId);
+                null, null, request.Description, _scope.UserId, saleDate, deviceId, operationId,
+                totalIgst, placeOfSupplyStateCode),
+            InvoiceType.Quotation => Sale.CreateQuotation(
+                _scope.TenantId, branchId, placeholderInvoice, saleDate, customerId, customerName, customerGstin,
+                totalTaxable, totalCgst, totalSgst, grandTotal, combinedBillDiscount, 0m,
+                null, null, request.Description, _scope.UserId, saleDate, deviceId, operationId,
+                totalIgst, placeOfSupplyStateCode),
+            _ => Sale.CreateEstimate(
+                _scope.TenantId, branchId, placeholderInvoice, saleDate, customerId, customerName, customerGstin,
+                totalTaxable, totalCgst, totalSgst, grandTotal, combinedBillDiscount, 0m,
+                null, null, request.Description, _scope.UserId, saleDate, deviceId, operationId,
+                totalIgst, placeOfSupplyStateCode)
+        };
 
         if (savingsBenefitDiscountAmount > 0m || savingsStackOverrideApprovalId.HasValue)
         {
@@ -456,7 +507,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         foreach (var line in resolvedLines)
         {
             var serialCount = line.SerialUnits?.Count ?? 0;
-            var serialStatus = !isTaxInvoice
+            var serialStatus = !isCompletedSale
                 ? SerialRegistrationStatus.NotRequired
                 : serialCount >= line.Qty
                     ? SerialRegistrationStatus.Registered
@@ -475,16 +526,18 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
                 discountAmount: line.DiscountAmount,
                 discountPercent: line.DiscountPercent,
                 isSavingsSpecialPriceApplied: line.IsSavingsSpecialPriceApplied,
-                savingsSpecialPriceSnapshot: line.SavingsSpecialPriceSnapshot);
+                savingsSpecialPriceSnapshot: line.SavingsSpecialPriceSnapshot,
+                igst: isBillOfSupply ? 0m : line.LineIgst,
+                gstRateSnapshot: line.IsTaxable ? line.GstRate : 0m);
 
             sale.AddItem(item);
             await _db.Set<SaleItem>().AddAsync(item, ct);
             itemsWithLines.Add((item, line));
         }
 
-        // Step 5: Stock, IMEI & Warranty registration (skipped entirely for Estimate per P-517)
+        // Step 5: Stock, IMEI & Warranty registration (skipped entirely for Estimate/Quotation per P-517)
         var pendingDiscrepancyDrafts = new List<(SaleItem Item, ResolvedCartLine Line, StockDeductionResult Deduction)>();
-        if (isTaxInvoice)
+        if (isCompletedSale)
         {
             // Lock branch_inventory rows (and update shared inventory_cost_pools) in sorted SKU order
             // so multi-line carts never deadlock across concurrent devices or shops.
@@ -584,7 +637,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
             sale.SetDueDate(request.DueDate.Value);
         }
 
-        if (customerId is not null && isTaxInvoice)
+        if (customerId is not null && isCompletedSale)
         {
             if (grandTotal > 0m)
             {
@@ -603,16 +656,35 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         }
 
         // Step 9: Reserve invoice sequence immediately before commit
-        // DECISIONS D-07: Estimate uses separate series_key ("EST-FYxx-xx") so tax invoice consecutive series is never burned/gapped
+        // DECISIONS D-07 / O-01: Every document type uses its own FY-consecutive series so tax invoice numbering is never gapped.
         var fyLabel = InvoiceNumberFormatter.FinancialYearLabel(businessDate);
-        var seriesKey = isTaxInvoice
-            ? $"FY{fyLabel}"
-            : $"EST-FY{fyLabel}";
-        var seq = await _sequenceAllocator.AllocateNextAsync(_scope.TenantId, branchId, seriesKey, ct);
-        var invoiceNumber = isTaxInvoice
-            ? InvoiceNumberFormatter.FormatFyConsecutive(branch.Code, fyLabel, seq)
-            : InvoiceNumberFormatter.FormatEstimate(branch.Code, fyLabel, seq);
+        var (seriesKey, invoiceNumber) = invoiceType switch
+        {
+            InvoiceType.TaxInvoice => (
+                $"FY{fyLabel}",
+                await AllocateFormattedAsync(branch.Code, fyLabel, seq => InvoiceNumberFormatter.FormatFyConsecutive(branch.Code, fyLabel, seq), $"FY{fyLabel}")),
+            InvoiceType.Estimate => (
+                $"EST-FY{fyLabel}",
+                await AllocateFormattedAsync(branch.Code, fyLabel, seq => InvoiceNumberFormatter.FormatEstimate(branch.Code, fyLabel, seq), $"EST-FY{fyLabel}")),
+            InvoiceType.BillOfSupply => (
+                InvoiceNumberFormatter.SeriesKeyFor(DocumentSeriesCodes.BillOfSupply, fyLabel),
+                await AllocateFormattedAsync(branch.Code, fyLabel, seq => InvoiceNumberFormatter.FormatDocumentNumber(branch.Code, DocumentSeriesCodes.BillOfSupply, fyLabel, seq), InvoiceNumberFormatter.SeriesKeyFor(DocumentSeriesCodes.BillOfSupply, fyLabel))),
+            InvoiceType.CashMemo => (
+                InvoiceNumberFormatter.SeriesKeyFor(DocumentSeriesCodes.CashMemo, fyLabel),
+                await AllocateFormattedAsync(branch.Code, fyLabel, seq => InvoiceNumberFormatter.FormatDocumentNumber(branch.Code, DocumentSeriesCodes.CashMemo, fyLabel, seq), InvoiceNumberFormatter.SeriesKeyFor(DocumentSeriesCodes.CashMemo, fyLabel))),
+            InvoiceType.Quotation => (
+                InvoiceNumberFormatter.SeriesKeyFor(DocumentSeriesCodes.Quotation, fyLabel),
+                await AllocateFormattedAsync(branch.Code, fyLabel, seq => InvoiceNumberFormatter.FormatDocumentNumber(branch.Code, DocumentSeriesCodes.Quotation, fyLabel, seq), InvoiceNumberFormatter.SeriesKeyFor(DocumentSeriesCodes.Quotation, fyLabel))),
+            _ => throw new DomainValidationException("invalid_invoice_type", $"Unsupported document type '{invoiceType}'.")
+        };
+        _ = seriesKey;
         typeof(Sale).GetProperty(nameof(Sale.InvoiceNumber))!.SetValue(sale, invoiceNumber);
+
+        async Task<string> AllocateFormattedAsync(string branchCode, string fy, Func<int, string> format, string key)
+        {
+            var allocated = await _sequenceAllocator.AllocateNextAsync(_scope.TenantId, branchId, key, ct);
+            return format(allocated);
+        }
 
         // Step 9b: Create linked savings redemption ledger debit atomically (req §8.2, invariant 6)
         if (savingsRedemptionAmount > 0m && savingsAccount is not null)
@@ -716,7 +788,10 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
                 invoiceNumber,
                 grandTotal,
                 totalPaid,
-                InvoiceType = isTaxInvoice ? InvoiceType.TaxInvoice : InvoiceType.Estimate,
+                InvoiceType = invoiceType,
+                placeOfSupplyStateCode,
+                isInterState,
+                totalIgst,
                 offlineDuplicateOverrideApprovalId,
                 creditLimitBreachMode = creditLimitCheck.EffectiveMode,
                 creditLimitApprovalRequestId = creditLimitCheck.ApprovalRequestId,

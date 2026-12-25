@@ -2056,6 +2056,10 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 DocumentOwnerType.Expense => !snapshotIds.Expenses.Contains(d.OwnerId),
                 DocumentOwnerType.SaleInvoice => !snapshotIds.Sales.Contains(d.OwnerId),
                 DocumentOwnerType.SupplierReturn => !snapshotIds.SupplierReturns.Contains(d.OwnerId),
+                DocumentOwnerType.CreditNote => false,
+                DocumentOwnerType.DebitNote => false,
+                DocumentOwnerType.DeliveryChallan => false,
+                DocumentOwnerType.PaymentReceipt => false,
                 DocumentOwnerType.Report => false,
                 _ => true
             }))
@@ -2469,7 +2473,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         if (supplierDtos.Count > 0)
         {
             var supplierEntities = supplierDtos.Select(s => Supplier.Rehydrate(
-                s.Id, s.TenantId, s.Name, s.Phone, s.Address, s.BrandOrCategory, s.Notes, s.CreatedAt
+                s.Id, s.TenantId, s.Name, s.Phone, s.Address, s.BrandOrCategory, s.Notes, s.CreatedAt, s.Gstin
             )).ToList();
             await _db.Set<Supplier>().AddRangeAsync(supplierEntities, ct);
             counts["suppliers"] = supplierEntities.Count;
@@ -2633,7 +2637,9 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                     dueDate: s.DueDate,
                     savingsBenefitDiscountAmount: s.SavingsBenefitDiscountAmount,
                     savingsBenefitPercent: s.SavingsBenefitPercent,
-                    savingsStackOverrideApprovalRequestId: s.SavingsStackOverrideApprovalRequestId);
+                    savingsStackOverrideApprovalRequestId: s.SavingsStackOverrideApprovalRequestId,
+                    totalIgst: s.TotalIgst,
+                    placeOfSupplyStateCode: s.PlaceOfSupplyStateCode);
                 if (s.CreditLimitApprovalRequestId.HasValue)
                 {
                     entity.AttachCreditLimitApproval(s.CreditLimitApprovalRequestId.Value);
@@ -2665,7 +2671,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 si.Qty, si.PricePerUnit, si.PurchasePriceSnapshot, si.HsnSnapshot,
                 si.IsGift, si.Taxable, si.Cgst, si.Sgst, si.Imei, serialStatus: si.SerialStatus,
                 listPricePerUnit: si.ListPricePerUnit, discountAmount: si.DiscountAmount, discountPercent: si.DiscountPercent,
-                isSavingsSpecialPriceApplied: si.IsSavingsSpecialPriceApplied, savingsSpecialPriceSnapshot: si.SavingsSpecialPriceSnapshot
+                isSavingsSpecialPriceApplied: si.IsSavingsSpecialPriceApplied, savingsSpecialPriceSnapshot: si.SavingsSpecialPriceSnapshot,
+                igst: si.Igst, gstRateSnapshot: si.GstRateSnapshot
             )).ToList();
             await _db.Set<SaleItem>().AddRangeAsync(saleItemEntities, ct);
             counts["sale_items"] = saleItemEntities.Count;

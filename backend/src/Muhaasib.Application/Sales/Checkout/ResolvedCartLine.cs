@@ -31,4 +31,6 @@ public record ResolvedCartLine(
     decimal NetLineTotal = 0m,
     bool IsSavingsSpecialPriceApplied = false,
     decimal? SavingsSpecialPriceSnapshot = null,
-    decimal? OverridePricePerUnit = null);
+    decimal? OverridePricePerUnit = null,
+    decimal LineIgst = 0m,
+    bool IsTaxable = true);

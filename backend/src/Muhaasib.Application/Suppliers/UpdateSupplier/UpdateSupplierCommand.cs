@@ -9,7 +9,8 @@ public record UpdateSupplierCommand(
     string? Phone = null,
     string? Address = null,
     string? BrandOrCategory = null,
-    string? Notes = null) : IRequest, IRequiresPermission
+    string? Notes = null,
+    string? Gstin = null) : IRequest, IRequiresPermission
 {
     public string RequiredPermission => "purchases:manage";
 }

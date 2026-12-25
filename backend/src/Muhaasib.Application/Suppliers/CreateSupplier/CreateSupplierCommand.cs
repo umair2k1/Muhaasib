@@ -8,7 +8,8 @@ public record CreateSupplierCommand(
     string? Phone = null,
     string? Address = null,
     string? BrandOrCategory = null,
-    string? Notes = null) : IRequest<Guid>, IRequiresPermission
+    string? Notes = null,
+    string? Gstin = null) : IRequest<Guid>, IRequiresPermission
 {
     public string RequiredPermission => "purchases:manage";
 }

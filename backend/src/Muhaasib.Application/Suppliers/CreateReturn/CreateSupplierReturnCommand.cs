@@ -9,7 +9,9 @@ public record ReturnLineInput(
     int Qty,
     decimal PurchasePrice,
     decimal ReturnRate,
-    string[]? ImeiNumbers = null);
+    string[]? ImeiNumbers = null,
+    string? HsnCode = null,
+    decimal? GstRate = null);
 
 public record CreateSupplierReturnCommand(
     Guid SupplierId,
@@ -17,7 +19,10 @@ public record CreateSupplierReturnCommand(
     IReadOnlyList<ReturnLineInput> Lines,
     string SettlementType,
     string? Reason = null,
-    string? Notes = null)
+    string? Notes = null,
+    Guid? PurchaseId = null,
+    string? SupplierGstin = null,
+    string? PlaceOfSupplyStateCode = null)
     : IRequest<CreateSupplierReturnResult>, IRequiresPermission, IIdempotentRequest
 {
     public string RequiredPermission => "purchases:manage";
@@ -26,4 +31,9 @@ public record CreateSupplierReturnCommand(
     public bool IdempotencyRequired => false;
 }
 
-public record CreateSupplierReturnResult(Guid ReturnId, string ReturnNumber, decimal TotalAmount);
+public record CreateSupplierReturnResult(
+    Guid ReturnId,
+    string ReturnNumber,
+    decimal TotalAmount,
+    Guid? DebitNoteId = null,
+    string? DebitNoteNumber = null);

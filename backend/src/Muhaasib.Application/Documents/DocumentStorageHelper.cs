@@ -63,8 +63,12 @@ internal static class DocumentStorageHelper
             DocumentOwnerType.Purchase => scope.HasPermission(PermissionCatalog.PurchasesManage),
             DocumentOwnerType.Expense => scope.HasPermission(PermissionCatalog.ExpensesManage),
             DocumentOwnerType.SupplierReturn => scope.HasPermission(PermissionCatalog.PurchasesManage),
-            DocumentOwnerType.SaleInvoice => !isWrite
+            DocumentOwnerType.DebitNote => scope.HasPermission(PermissionCatalog.PurchasesManage),
+            DocumentOwnerType.SaleInvoice or DocumentOwnerType.DeliveryChallan or DocumentOwnerType.PaymentReceipt => !isWrite
                 || scope.HasPermission(PermissionCatalog.PosCheckout)
+                || scope.HasPermission(PermissionCatalog.SalesReadAnyBranch),
+            DocumentOwnerType.CreditNote => !isWrite
+                || scope.HasPermission(PermissionCatalog.SalesRefund)
                 || scope.HasPermission(PermissionCatalog.SalesReadAnyBranch),
             DocumentOwnerType.Report => !isWrite && scope.HasPermission(PermissionCatalog.ReportsProfitView),
             _ => false
@@ -123,6 +127,46 @@ internal static class DocumentStorageHelper
                     ?? throw new DomainException("attachment_owner_not_found", $"Supplier return '{ownerId}' was not found.");
                 EnsureBranchAccess(scope, ret.BranchId);
                 return ret.BranchId;
+            }
+            case DocumentOwnerType.CreditNote:
+            {
+                var cn = await db.Set<CreditNote>().AsNoTracking()
+                    .Where(x => x.Id == ownerId && x.TenantId == scope.TenantId)
+                    .Select(x => new { x.BranchId })
+                    .FirstOrDefaultAsync(ct)
+                    ?? throw new DomainException("attachment_owner_not_found", $"Credit note '{ownerId}' was not found.");
+                EnsureBranchAccess(scope, cn.BranchId);
+                return cn.BranchId;
+            }
+            case DocumentOwnerType.DebitNote:
+            {
+                var dn = await db.Set<DebitNote>().AsNoTracking()
+                    .Where(x => x.Id == ownerId && x.TenantId == scope.TenantId)
+                    .Select(x => new { x.BranchId })
+                    .FirstOrDefaultAsync(ct)
+                    ?? throw new DomainException("attachment_owner_not_found", $"Debit note '{ownerId}' was not found.");
+                EnsureBranchAccess(scope, dn.BranchId);
+                return dn.BranchId;
+            }
+            case DocumentOwnerType.DeliveryChallan:
+            {
+                var dc = await db.Set<DeliveryChallan>().AsNoTracking()
+                    .Where(x => x.Id == ownerId && x.TenantId == scope.TenantId)
+                    .Select(x => new { x.BranchId })
+                    .FirstOrDefaultAsync(ct)
+                    ?? throw new DomainException("attachment_owner_not_found", $"Delivery challan '{ownerId}' was not found.");
+                EnsureBranchAccess(scope, dc.BranchId);
+                return dc.BranchId;
+            }
+            case DocumentOwnerType.PaymentReceipt:
+            {
+                var pr = await db.Set<PaymentReceipt>().AsNoTracking()
+                    .Where(x => x.Id == ownerId && x.TenantId == scope.TenantId)
+                    .Select(x => new { x.BranchId })
+                    .FirstOrDefaultAsync(ct)
+                    ?? throw new DomainException("attachment_owner_not_found", $"Payment receipt '{ownerId}' was not found.");
+                EnsureBranchAccess(scope, pr.BranchId);
+                return pr.BranchId;
             }
             case DocumentOwnerType.Report:
             {

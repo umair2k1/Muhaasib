@@ -81,6 +81,11 @@ public static class QueryFilters
         ApplyFilter<SaleItem>(modelBuilder, scopeAccess, (item, s) => item.TenantId == s.TenantId);
         ApplyFilter<SaleExchange>(modelBuilder, scopeAccess, (ex, s) => ex.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(ex.BranchId)));
         ApplyFilter<SaleExchangeItem>(modelBuilder, scopeAccess, (exi, s) => exi.TenantId == s.TenantId);
+        ApplyFilter<CreditNote>(modelBuilder, scopeAccess, (cn, s) => cn.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(cn.BranchId)));
+        ApplyFilter<CreditNoteItem>(modelBuilder, scopeAccess, (cni, s) => cni.TenantId == s.TenantId);
+        ApplyFilter<DeliveryChallan>(modelBuilder, scopeAccess, (dc, s) => dc.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(dc.BranchId)));
+        ApplyFilter<DeliveryChallanItem>(modelBuilder, scopeAccess, (dci, s) => dci.TenantId == s.TenantId);
+        ApplyFilter<PaymentReceipt>(modelBuilder, scopeAccess, (pr, s) => pr.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(pr.BranchId)));
         ApplyFilter<WarrantyRegistration>(modelBuilder, scopeAccess, (wr, s) => wr.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(wr.BranchId)));
         ApplyFilter<Customer>(modelBuilder, scopeAccess, (c, s) => c.TenantId == s.TenantId);
         ApplyFilter<CustomerLedgerEntry>(modelBuilder, scopeAccess, (cle, s) => cle.TenantId == s.TenantId && (cle.BranchId == null || s.AllBranches || s.BranchIds.Contains(cle.BranchId.Value)));
@@ -93,6 +98,8 @@ public static class QueryFilters
         ApplyFilter<SupplierLedgerEntry>(modelBuilder, scopeAccess, (sle, s) => sle.TenantId == s.TenantId && (sle.BranchId == null || s.AllBranches || s.BranchIds.Contains(sle.BranchId.Value)));
         ApplyFilter<SupplierReturn>(modelBuilder, scopeAccess, (sr, s) => sr.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(sr.BranchId)));
         ApplyFilter<SupplierReturnItem>(modelBuilder, scopeAccess, (sri, s) => sri.TenantId == s.TenantId);
+        ApplyFilter<DebitNote>(modelBuilder, scopeAccess, (dn, s) => dn.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(dn.BranchId)));
+        ApplyFilter<DebitNoteItem>(modelBuilder, scopeAccess, (dni, s) => dni.TenantId == s.TenantId);
         ApplyFilter<Muhaasib.Domain.FinanceOps.ExpenseCategory>(modelBuilder, scopeAccess, (ec, s) => ec.TenantId == s.TenantId);
         ApplyFilter<Muhaasib.Domain.FinanceOps.Expense>(modelBuilder, scopeAccess, (e, s) => e.TenantId == s.TenantId && (e.BranchId == null || s.AllBranches || s.BranchIds.Contains(e.BranchId.Value)));
         ApplyFilter<Muhaasib.Domain.FinanceOps.EmployeeAdvance>(modelBuilder, scopeAccess, (ea, s) => ea.TenantId == s.TenantId);
