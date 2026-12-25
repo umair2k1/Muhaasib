@@ -10,17 +10,21 @@ import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.Receipt
+import androidx.compose.material.icons.filled.RequestQuote
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.muhaasib.app.R
 import com.muhaasib.app.core.security.StoredSession
@@ -41,6 +45,11 @@ object AppRoutes {
     const val EMPLOYEE_ADVANCES = "employee_advances"
     const val REPORTS = "reports"
     const val OPENING_BALANCES = "opening_balances"
+    const val ADMIN_ACCESS = "admin_access"
+    const val DIAGNOSTICS = "diagnostics"
+    const val DOCUMENTS = "documents"
+    const val LIABILITIES = "liabilities"
+    const val KEY_MANAGEMENT = "key_management"
     const val SETTINGS = "settings"
     const val SYNC_QUEUE = "sync_queue"
 }
@@ -82,6 +91,10 @@ enum class ModuleId {
     EMPLOYEE_ADVANCES,
     REPORTS,
     OPENING_BALANCES,
+    ADMIN_ACCESS,
+    LIABILITIES,
+    DOCUMENTS,
+    KEY_MANAGEMENT,
     SETUP_ADMIN,
     DIAGNOSTICS,
     ACCOUNT_SETTINGS,
@@ -245,6 +258,42 @@ object ModuleCatalog {
             ownerOnly = true,
         ),
         ModuleItem(
+            id = ModuleId.ADMIN_ACCESS,
+            group = ModuleGroup.REPORTS_AND_ADMIN,
+            titleRes = R.string.module_admin_access_title,
+            subtitleRes = R.string.module_admin_access_subtitle,
+            icon = Icons.Default.ManageAccounts,
+            route = AppRoutes.ADMIN_ACCESS,
+            ownerOnly = true,
+        ),
+        ModuleItem(
+            id = ModuleId.LIABILITIES,
+            group = ModuleGroup.REPORTS_AND_ADMIN,
+            titleRes = R.string.module_liabilities_title,
+            subtitleRes = R.string.module_liabilities_subtitle,
+            icon = Icons.Default.RequestQuote,
+            route = AppRoutes.LIABILITIES,
+            ownerOnly = true,
+        ),
+        ModuleItem(
+            id = ModuleId.DOCUMENTS,
+            group = ModuleGroup.REPORTS_AND_ADMIN,
+            titleRes = R.string.module_documents_title,
+            subtitleRes = R.string.module_documents_subtitle,
+            icon = Icons.Default.Description,
+            route = AppRoutes.DOCUMENTS,
+            ownerOnly = true,
+        ),
+        ModuleItem(
+            id = ModuleId.KEY_MANAGEMENT,
+            group = ModuleGroup.REPORTS_AND_ADMIN,
+            titleRes = R.string.module_key_management_title,
+            subtitleRes = R.string.module_key_management_subtitle,
+            icon = Icons.Default.VpnKey,
+            route = AppRoutes.KEY_MANAGEMENT,
+            ownerOnly = true,
+        ),
+        ModuleItem(
             id = ModuleId.SETUP_ADMIN,
             group = ModuleGroup.REPORTS_AND_ADMIN,
             titleRes = R.string.module_setup_admin_title,
@@ -259,7 +308,7 @@ object ModuleCatalog {
             titleRes = R.string.module_diagnostics_title,
             subtitleRes = R.string.module_diagnostics_subtitle,
             icon = Icons.Default.BugReport,
-            waveBadgeRes = R.string.module_badge_wave_d,
+            route = AppRoutes.DIAGNOSTICS,
             ownerOnly = true,
         ),
 

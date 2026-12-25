@@ -96,6 +96,26 @@ import com.muhaasib.app.ui.reports.ReportsEvent
 import com.muhaasib.app.ui.reports.ReportsScreen
 import com.muhaasib.app.ui.reports.ReportsUiState
 import com.muhaasib.app.ui.reports.ReportsViewModel
+import com.muhaasib.app.ui.adminaccess.AdminAccessEvent
+import com.muhaasib.app.ui.adminaccess.AdminAccessScreen
+import com.muhaasib.app.ui.adminaccess.AdminAccessUiState
+import com.muhaasib.app.ui.adminaccess.AdminAccessViewModel
+import com.muhaasib.app.ui.diagnostics.DiagnosticsEvent
+import com.muhaasib.app.ui.diagnostics.DiagnosticsScreen
+import com.muhaasib.app.ui.diagnostics.DiagnosticsUiState
+import com.muhaasib.app.ui.diagnostics.DiagnosticsViewModel
+import com.muhaasib.app.ui.documents.DocumentsEvent
+import com.muhaasib.app.ui.documents.DocumentsScreen
+import com.muhaasib.app.ui.documents.DocumentsUiState
+import com.muhaasib.app.ui.documents.DocumentsViewModel
+import com.muhaasib.app.ui.keymanagement.KeyManagementEvent
+import com.muhaasib.app.ui.keymanagement.KeyManagementScreen
+import com.muhaasib.app.ui.keymanagement.KeyManagementUiState
+import com.muhaasib.app.ui.keymanagement.KeyManagementViewModel
+import com.muhaasib.app.ui.liabilities.LiabilitiesEvent
+import com.muhaasib.app.ui.liabilities.LiabilitiesScreen
+import com.muhaasib.app.ui.liabilities.LiabilitiesUiState
+import com.muhaasib.app.ui.liabilities.LiabilitiesViewModel
 import com.muhaasib.app.ui.openingbalances.OpeningBalanceFileHelper
 import com.muhaasib.app.ui.openingbalances.OpeningBalancesEvent
 import com.muhaasib.app.ui.openingbalances.OpeningBalancesScreen
@@ -184,6 +204,11 @@ internal data class RootScreenBindings(
     val employeeAdvancesViewModel: (@Composable (ViewModelStoreOwner) -> EmployeeAdvancesViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val reportsViewModel: (@Composable (ViewModelStoreOwner) -> ReportsViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val openingBalancesViewModel: (@Composable (ViewModelStoreOwner) -> OpeningBalancesViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
+    val adminAccessViewModel: (@Composable (ViewModelStoreOwner) -> AdminAccessViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
+    val diagnosticsViewModel: (@Composable (ViewModelStoreOwner) -> DiagnosticsViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
+    val documentsViewModel: (@Composable (ViewModelStoreOwner) -> DocumentsViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
+    val keyManagementViewModel: (@Composable (ViewModelStoreOwner) -> KeyManagementViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
+    val liabilitiesViewModel: (@Composable (ViewModelStoreOwner) -> LiabilitiesViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val approvalsViewModel: (@Composable (ViewModelStoreOwner) -> ApprovalsViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val syncQueueViewModel: (@Composable (ViewModelStoreOwner) -> SyncQueueViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
 )
@@ -365,6 +390,11 @@ internal fun MuhaasibRoot(
         currentRoute == AppRoutes.SAVINGS ||
         currentRoute == AppRoutes.EMPLOYEE_ADVANCES ||
         currentRoute == AppRoutes.REPORTS ||
+        currentRoute == AppRoutes.ADMIN_ACCESS ||
+        currentRoute == AppRoutes.DIAGNOSTICS ||
+        currentRoute == AppRoutes.DOCUMENTS ||
+        currentRoute == AppRoutes.LIABILITIES ||
+        currentRoute == AppRoutes.KEY_MANAGEMENT ||
         currentRoute == AppRoutes.APPROVALS
     val activeScreenContext = when (currentRoute) {
         AppRoutes.POS -> "POS"
@@ -384,6 +414,11 @@ internal fun MuhaasibRoot(
         AppRoutes.SAVINGS -> "Customer Savings"
         AppRoutes.EMPLOYEE_ADVANCES -> "Employee Advances"
         AppRoutes.REPORTS -> "Reports & Exports"
+        AppRoutes.ADMIN_ACCESS -> "Staff, Roles & Locations"
+        AppRoutes.DIAGNOSTICS -> "Diagnostics"
+        AppRoutes.DOCUMENTS -> "Document Archive"
+        AppRoutes.LIABILITIES -> "Liabilities"
+        AppRoutes.KEY_MANAGEMENT -> "Key Management"
         AppRoutes.SETTINGS -> "Settings & Devices"
         AppRoutes.SYNC_QUEUE -> "Sync Queue"
         else -> currentRoute
@@ -447,6 +482,11 @@ internal fun MuhaasibRoot(
                             AppRoutes.SAVINGS -> stringResource(R.string.savings_screen_title)
                             AppRoutes.EMPLOYEE_ADVANCES -> stringResource(R.string.advances_screen_title)
                             AppRoutes.REPORTS -> stringResource(R.string.reports_screen_title)
+                            AppRoutes.ADMIN_ACCESS -> stringResource(R.string.module_admin_access_title)
+                            AppRoutes.DIAGNOSTICS -> stringResource(R.string.module_diagnostics_title)
+                            AppRoutes.DOCUMENTS -> stringResource(R.string.module_documents_title)
+                            AppRoutes.LIABILITIES -> stringResource(R.string.module_liabilities_title)
+                            AppRoutes.KEY_MANAGEMENT -> stringResource(R.string.module_key_management_title)
                             AppRoutes.SETTINGS -> stringResource(R.string.module_account_title)
                             AppRoutes.SYNC_QUEUE -> stringResource(R.string.sync_queue_title)
                             else -> if (active != null) {
@@ -527,6 +567,11 @@ internal fun MuhaasibRoot(
                                 currentRoute == AppRoutes.EMPLOYEE_ADVANCES ||
                                 currentRoute == AppRoutes.REPORTS ||
                                 currentRoute == AppRoutes.OPENING_BALANCES ||
+                                currentRoute == AppRoutes.ADMIN_ACCESS ||
+                                currentRoute == AppRoutes.DIAGNOSTICS ||
+                                currentRoute == AppRoutes.DOCUMENTS ||
+                                currentRoute == AppRoutes.LIABILITIES ||
+                                currentRoute == AppRoutes.KEY_MANAGEMENT ||
                                 currentRoute == AppRoutes.APPROVALS
                         else -> currentRoute == destination.route
                     }
@@ -720,7 +765,19 @@ internal fun MuhaasibRoot(
                         session = session,
                         moduleBadges = badges,
                         onOpenRoute = { route ->
-                            if ((route == AppRoutes.APPROVALS || route == AppRoutes.EMPLOYEE_ADVANCES) && !session.isOwner) return@MoreModulesScreen
+                            if (
+                                (route == AppRoutes.APPROVALS ||
+                                    route == AppRoutes.EMPLOYEE_ADVANCES ||
+                                    route == AppRoutes.OPENING_BALANCES ||
+                                    route == AppRoutes.ADMIN_ACCESS ||
+                                    route == AppRoutes.DIAGNOSTICS ||
+                                    route == AppRoutes.DOCUMENTS ||
+                                    route == AppRoutes.LIABILITIES ||
+                                    route == AppRoutes.KEY_MANAGEMENT) &&
+                                !session.isOwner
+                            ) {
+                                return@MoreModulesScreen
+                            }
                             if (route == AppRoutes.REPORTS && !session.isOwner && BackendPermissions.REPORTS_PROFIT_VIEW !in session.permissions) return@MoreModulesScreen
                             navController.navigate(route) {
                                 launchSingleTop = true
@@ -1710,6 +1767,305 @@ internal fun MuhaasibRoot(
                             onDismissJournalError = {},
                             onDismissSuppliersError = {},
                             onDismissSupplierImportError = {},
+                            onDismissActionError = {},
+                        )
+                    }
+                }
+                composable(AppRoutes.ADMIN_ACCESS) {
+                    val vm = if (session.isOwner) bindings.adminAccessViewModel?.invoke(sessionStoreOwner) else null
+                    val latestContext by rememberUpdatedState(LocalContext.current)
+                    if (vm != null) {
+                        val adminState by vm.uiState.collectAsStateWithLifecycle()
+                        LaunchedEffect(vm) {
+                            vm.events.collect { event ->
+                                val msgRes = when (event) {
+                                    AdminAccessEvent.UserCreated -> R.string.admin_toast_user_created
+                                    AdminAccessEvent.RoleAssigned -> R.string.admin_toast_role_assigned
+                                    AdminAccessEvent.BranchAssigned -> R.string.admin_toast_branch_assigned
+                                    AdminAccessEvent.UserDeactivated -> R.string.admin_toast_user_deactivated
+                                    AdminAccessEvent.PasswordReset -> R.string.admin_toast_password_reset
+                                    AdminAccessEvent.DiscountLimitUpdated -> R.string.admin_toast_discount_updated
+                                    AdminAccessEvent.RoleCreated -> R.string.admin_toast_role_created
+                                    AdminAccessEvent.RoleUpdated -> R.string.admin_toast_role_updated
+                                    AdminAccessEvent.LocationTypeCreated -> R.string.admin_toast_lt_created
+                                    AdminAccessEvent.LocationTypeUpdated -> R.string.admin_toast_lt_updated
+                                }
+                                snackbarHostState.showSnackbar(latestContext.getString(msgRes))
+                            }
+                        }
+                        LaunchedEffect(vm, realtimeRefreshSignals) {
+                            realtimeRefreshSignals?.collect { scopes ->
+                                if ("all" in scopes || "branches" in scopes) {
+                                    vm.refreshAll()
+                                }
+                            }
+                        }
+                        AdminAccessScreen(
+                            state = adminState,
+                            onSelectTab = vm::selectTab,
+                            onRefresh = vm::refreshActiveTab,
+                            onIncludeInactiveChange = vm::setIncludeInactiveLocationTypes,
+                            onCreateUser = vm::createUser,
+                            onAssignRole = vm::assignRole,
+                            onAssignBranch = vm::assignBranch,
+                            onDeactivateUser = vm::deactivateUser,
+                            onResetPassword = vm::resetUserPassword,
+                            onSetDiscountLimit = vm::setDiscountLimit,
+                            onCreateRole = vm::createRole,
+                            onUpdateRole = vm::updateRole,
+                            onCreateLocationType = vm::createLocationType,
+                            onUpdateLocationType = vm::updateLocationType,
+                            onDismissUsersError = vm::dismissUsersError,
+                            onDismissRolesError = vm::dismissRolesError,
+                            onDismissLocationTypesError = vm::dismissLocationTypesError,
+                            onDismissActionError = vm::dismissActionError,
+                        )
+                    } else {
+                        AdminAccessScreen(
+                            state = AdminAccessUiState(isOwner = false),
+                            onSelectTab = {},
+                            onRefresh = {},
+                            onIncludeInactiveChange = {},
+                            onCreateUser = { _, _, _, _, _, _ -> },
+                            onAssignRole = { _, _, _, _ -> },
+                            onAssignBranch = { _, _, _, _ -> },
+                            onDeactivateUser = { _, _ -> },
+                            onResetPassword = { _, _, _ -> },
+                            onSetDiscountLimit = { _, _, _, _ -> },
+                            onCreateRole = { _, _, _ -> },
+                            onUpdateRole = { _, _, _, _ -> },
+                            onCreateLocationType = { _, _, _, _, _ -> },
+                            onUpdateLocationType = { _, _, _, _, _, _ -> },
+                            onDismissUsersError = {},
+                            onDismissRolesError = {},
+                            onDismissLocationTypesError = {},
+                            onDismissActionError = {},
+                        )
+                    }
+                }
+                composable(AppRoutes.DIAGNOSTICS) {
+                    val vm = if (session.isOwner) bindings.diagnosticsViewModel?.invoke(sessionStoreOwner) else null
+                    val latestContext by rememberUpdatedState(LocalContext.current)
+                    if (vm != null) {
+                        val diagState by vm.uiState.collectAsStateWithLifecycle()
+                        LaunchedEffect(vm) {
+                            vm.events.collect { event ->
+                                when (event) {
+                                    is DiagnosticsEvent.ShareBundle -> {
+                                        val shareRes = ExportShareHelper.shareExport(latestContext, event.payload)
+                                        if (shareRes is com.muhaasib.app.core.network.AppResult.Failure) {
+                                            vm.reportActionError(shareRes.error)
+                                        }
+                                    }
+                                    is DiagnosticsEvent.ReportUploaded -> {
+                                        snackbarHostState.showSnackbar(
+                                            latestContext.getString(R.string.diag_toast_report_uploaded, event.correlationId),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        DiagnosticsScreen(
+                            state = diagState,
+                            onSourceChange = vm::setSource,
+                            onSeverityChange = vm::setSeverity,
+                            onModuleChange = vm::setModuleFilter,
+                            onCorrelationIdChange = vm::setCorrelationIdFilter,
+                            onOperationIdChange = vm::setOperationIdFilter,
+                            onDeviceIdChange = vm::setDeviceIdFilter,
+                            onSearchQueryChange = vm::setSearchQuery,
+                            onFromDateChange = vm::setFromDate,
+                            onToDateChange = vm::setToDate,
+                            onSearch = vm::searchLogs,
+                            onClearFilters = vm::clearFilters,
+                            onExportBundle = vm::exportBundle,
+                            onSelectEntry = vm::selectEntry,
+                            onUploadClientReport = vm::uploadClientErrorReport,
+                            onDismissListError = vm::dismissListError,
+                            onDismissActionError = vm::dismissActionError,
+                        )
+                    } else {
+                        DiagnosticsScreen(
+                            state = DiagnosticsUiState(isOwner = false),
+                            onSourceChange = {},
+                            onSeverityChange = {},
+                            onModuleChange = {},
+                            onCorrelationIdChange = {},
+                            onOperationIdChange = {},
+                            onDeviceIdChange = {},
+                            onSearchQueryChange = {},
+                            onFromDateChange = {},
+                            onToDateChange = {},
+                            onSearch = {},
+                            onClearFilters = {},
+                            onExportBundle = {},
+                            onSelectEntry = {},
+                            onUploadClientReport = { _, _, _, _, _, _, _, _, _ -> },
+                            onDismissListError = {},
+                            onDismissActionError = {},
+                        )
+                    }
+                }
+                composable(AppRoutes.DOCUMENTS) {
+                    val vm = if (session.isOwner) bindings.documentsViewModel?.invoke(sessionStoreOwner) else null
+                    val latestContext by rememberUpdatedState(LocalContext.current)
+                    if (vm != null) {
+                        val docsState by vm.uiState.collectAsStateWithLifecycle()
+                        LaunchedEffect(vm) {
+                            vm.events.collect { event ->
+                                when (event) {
+                                    is DocumentsEvent.ShareDocument -> {
+                                        val shareRes = ExportShareHelper.shareExport(latestContext, event.payload)
+                                        if (shareRes is com.muhaasib.app.core.network.AppResult.Failure) {
+                                            vm.reportActionError(shareRes.error)
+                                        }
+                                    }
+                                    DocumentsEvent.DocumentRemoved ->
+                                        snackbarHostState.showSnackbar(latestContext.getString(R.string.docs_toast_removed))
+                                    is DocumentsEvent.DocumentReplaced ->
+                                        snackbarHostState.showSnackbar(latestContext.getString(R.string.docs_toast_replaced))
+                                }
+                            }
+                        }
+                        DocumentsScreen(
+                            state = docsState,
+                            onLookupIdChange = vm::setLookupIdInput,
+                            onLookup = vm::lookupDocument,
+                            onDownload = vm::downloadActiveDocument,
+                            onRemove = vm::removeDocument,
+                            onReplace = vm::replaceDocument,
+                            onIncludeRemovedChange = vm::setIncludeRemovedInVerification,
+                            onVerifyIntegrity = vm::verifyArchiveIntegrity,
+                            onReportActionError = vm::reportActionError,
+                            onDismissLookupError = vm::dismissLookupError,
+                            onDismissVerificationError = vm::dismissVerificationError,
+                            onDismissActionError = vm::dismissActionError,
+                        )
+                    } else {
+                        DocumentsScreen(
+                            state = DocumentsUiState(isOwner = false),
+                            onLookupIdChange = {},
+                            onLookup = {},
+                            onDownload = {},
+                            onRemove = { _, _, _ -> },
+                            onReplace = { _, _, _, _ -> },
+                            onIncludeRemovedChange = {},
+                            onVerifyIntegrity = {},
+                            onReportActionError = {},
+                            onDismissLookupError = {},
+                            onDismissVerificationError = {},
+                            onDismissActionError = {},
+                        )
+                    }
+                }
+                composable(AppRoutes.LIABILITIES) {
+                    val vm = if (session.isOwner) bindings.liabilitiesViewModel?.invoke(sessionStoreOwner) else null
+                    val latestContext by rememberUpdatedState(LocalContext.current)
+                    if (vm != null) {
+                        val liabState by vm.uiState.collectAsStateWithLifecycle()
+                        LaunchedEffect(vm) {
+                            vm.events.collect { event ->
+                                val msgRes = when (event) {
+                                    LiabilitiesEvent.LiabilityCreated -> R.string.liab_toast_created
+                                    LiabilitiesEvent.LiabilityUpdated -> R.string.liab_toast_updated
+                                    LiabilitiesEvent.RepaymentRecorded -> R.string.liab_toast_repayment_recorded
+                                }
+                                snackbarHostState.showSnackbar(latestContext.getString(msgRes))
+                            }
+                        }
+                        LaunchedEffect(vm) {
+                            vm.refresh()
+                        }
+                        LaunchedEffect(vm, shellState.activeBranch?.id) {
+                            vm.onActiveBranchChanged(shellState.activeBranch?.id)
+                        }
+                        LaunchedEffect(vm, realtimeRefreshSignals) {
+                            realtimeRefreshSignals?.collect { scopes ->
+                                if ("all" in scopes || "cash" in scopes) {
+                                    vm.refresh()
+                                }
+                            }
+                        }
+                        LiabilitiesScreen(
+                            state = liabState,
+                            onRefresh = vm::refresh,
+                            onLoadPage = vm::loadLiabilities,
+                            onOpenDetail = vm::openDetail,
+                            onCloseDetail = vm::closeDetail,
+                            onCreateLiability = vm::createLiability,
+                            onUpdateLiability = vm::updateLiability,
+                            onRecordRepayment = { id, title, amt, mode, date, notes, acctId, branchId, onSuccess ->
+                                vm.recordRepayment(
+                                    liabilityId = id,
+                                    liabilityTitle = title,
+                                    amount = amt,
+                                    paymentMode = mode,
+                                    paymentDate = date,
+                                    notes = notes,
+                                    paymentAccountId = acctId,
+                                    expectedBranchId = branchId,
+                                    onSuccess = onSuccess,
+                                )
+                            },
+                            onRetryPendingRepayment = vm::retryPendingRepayment,
+                            onDismissPendingRepayment = vm::dismissPendingRepayment,
+                            onDismissListError = vm::dismissListError,
+                            onDismissActionError = vm::dismissActionError,
+                        )
+                    } else {
+                        LiabilitiesScreen(
+                            state = LiabilitiesUiState(isOwner = false),
+                            onRefresh = {},
+                            onLoadPage = {},
+                            onOpenDetail = {},
+                            onCloseDetail = {},
+                            onCreateLiability = { _, _, _, _, _, _, _ -> },
+                            onUpdateLiability = { _, _, _, _, _, _, _ -> },
+                            onRecordRepayment = { _, _, _, _, _, _, _, _, _ -> },
+                            onDismissListError = {},
+                            onDismissActionError = {},
+                        )
+                    }
+                }
+                composable(AppRoutes.KEY_MANAGEMENT) {
+                    val vm = if (session.isOwner) bindings.keyManagementViewModel?.invoke(sessionStoreOwner) else null
+                    val latestContext by rememberUpdatedState(LocalContext.current)
+                    if (vm != null) {
+                        val keyState by vm.uiState.collectAsStateWithLifecycle()
+                        LaunchedEffect(vm) {
+                            vm.events.collect { event ->
+                                val message = when (event) {
+                                    is KeyManagementEvent.KeyRotated ->
+                                        latestContext.getString(R.string.keys_toast_rotated, event.newVersion)
+                                    is KeyManagementEvent.RecoveryConfigured ->
+                                        latestContext.getString(R.string.keys_toast_recovery_configured, event.keyVersion)
+                                    is KeyManagementEvent.KeyRevoked ->
+                                        latestContext.getString(R.string.keys_toast_revoked, event.revokedVersion)
+                                }
+                                snackbarHostState.showSnackbar(message)
+                            }
+                        }
+                        KeyManagementScreen(
+                            state = keyState,
+                            onRefresh = vm::refreshKeys,
+                            onRotateKey = vm::rotateKey,
+                            onConfigureRecovery = vm::configureRecovery,
+                            onVerifyRecovery = vm::verifyRecovery,
+                            onRevokeKey = vm::revokeKey,
+                            onDismissVerification = vm::dismissVerification,
+                            onDismissListError = vm::dismissListError,
+                            onDismissActionError = vm::dismissActionError,
+                        )
+                    } else {
+                        KeyManagementScreen(
+                            state = KeyManagementUiState(isOwner = false),
+                            onRefresh = {},
+                            onRotateKey = { _, _, _ -> },
+                            onConfigureRecovery = { _, _ -> },
+                            onVerifyRecovery = { _, _, _ -> },
+                            onRevokeKey = { _, _, _, _ -> },
+                            onDismissVerification = {},
+                            onDismissListError = {},
                             onDismissActionError = {},
                         )
                     }

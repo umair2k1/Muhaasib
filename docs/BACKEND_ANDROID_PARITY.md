@@ -11,8 +11,8 @@ python3 tools/check_android_parity.py
 ## Snapshot Summary
 
 * **Total backend controllers:** 37 (290 HTTP endpoints across `api/*`)
-* **User-facing controllers wired on Android:** 26 / 33 (`78.8%`) — 26 generated, 0 hand-written user-facing wrappers, 7 missing
-* **Unwired user-facing endpoints:** 31
+* **User-facing controllers wired on Android:** 33 / 33 (`100.0%`) — 33 generated, 0 hand-written user-facing wrappers, 0 missing
+* **Unwired user-facing endpoints:** 0
 * **System / internal controllers:** 4 (`Manifest`, `OfflineSync`, `Platform`, `Realtime`) — no standalone screen required
 * **OpenAPI contract:** `frontend/src/app/core/api/openapi.json` → Kotlin Retrofit client (`com.muhaasib.app.api.generated.apis.*`)
 
@@ -52,13 +52,13 @@ python3 tools/check_android_parity.py
 | `ExportsController` | `api/exports` | owner-setup | wave-d | `generated` (`ReportsScreen` Exports tab — wired in `#92`) |
 | `OpeningBalancesController` | `api/opening-balances` | owner-setup | wave-d | `generated` (`OpeningBalancesScreen` — wired in `#93`) |
 | `ImportsController` | `api/imports` | owner-setup | wave-d | `generated` (`OpeningBalancesScreen` Invoice Import tab — wired in `#93`) |
-| `UsersController` | `api/users` | owner-setup | wave-d | `missing` |
-| `RolesController` | `api/roles` | owner-setup | wave-d | `missing` |
-| `LocationTypesController` | `api/location-types` | owner-setup | wave-d | `missing` |
-| `DiagnosticsController` | `api/diagnostics` | owner-setup | wave-d | `missing` *(paired with `#33`)* |
-| `DocumentsController` | `api/documents` | owner-setup | wave-d | `missing` |
-| `KeyManagementController` | `api/security/keys` | owner-setup | wave-d | `missing` |
-| `LiabilitiesController` | `api/liabilities` | owner-setup | wave-d | `missing` |
+| `UsersController` | `api/users` | owner-setup | wave-d | `generated` (`AdminAccessScreen` — wired in `#94`) |
+| `RolesController` | `api/roles` | owner-setup | wave-d | `generated` (`AdminAccessScreen` — wired in `#94`) |
+| `LocationTypesController` | `api/location-types` | owner-setup | wave-d | `generated` (`AdminAccessScreen` — wired in `#94`) |
+| `DiagnosticsController` | `api/diagnostics` | owner-setup | wave-d | `generated` (`DiagnosticsScreen` — wired in `#94`, paired with `#33`) |
+| `DocumentsController` | `api/documents` | owner-setup | wave-d | `generated` (`DocumentsScreen` — wired in `#94`) |
+| `KeyManagementController` | `api/security/keys` | owner-setup | wave-d | `generated` (`KeyManagementScreen` — wired in `#94`) |
+| `LiabilitiesController` | `api/liabilities` | owner-setup | wave-d | `generated` (`LiabilitiesScreen` — wired in `#94`) |
 
 ## Keeping Backend & Android in Sync Going Forward
 

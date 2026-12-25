@@ -8,12 +8,17 @@ import com.muhaasib.app.api.generated.apis.CashApi
 import com.muhaasib.app.api.generated.apis.CategoriesApi
 import com.muhaasib.app.api.generated.apis.CustomersApi
 import com.muhaasib.app.api.generated.apis.DevicesApi
+import com.muhaasib.app.api.generated.apis.DiagnosticsApi
+import com.muhaasib.app.api.generated.apis.DocumentsApi
 import com.muhaasib.app.api.generated.apis.EmployeeAdvancesApi
 import com.muhaasib.app.api.generated.apis.ExpenseCategoriesApi
 import com.muhaasib.app.api.generated.apis.ExpensesApi
 import com.muhaasib.app.api.generated.apis.ExportsApi
 import com.muhaasib.app.api.generated.apis.ImportsApi
 import com.muhaasib.app.api.generated.apis.InventoryApi
+import com.muhaasib.app.api.generated.apis.KeyManagementApi
+import com.muhaasib.app.api.generated.apis.LiabilitiesApi
+import com.muhaasib.app.api.generated.apis.LocationTypesApi
 import com.muhaasib.app.api.generated.apis.ManifestApi
 import com.muhaasib.app.api.generated.apis.OfflineSyncApi
 import com.muhaasib.app.api.generated.apis.OpeningBalancesApi
@@ -21,12 +26,14 @@ import com.muhaasib.app.api.generated.apis.PosApi
 import com.muhaasib.app.api.generated.apis.ProductsApi
 import com.muhaasib.app.api.generated.apis.PurchasesApi
 import com.muhaasib.app.api.generated.apis.ReportsApi
+import com.muhaasib.app.api.generated.apis.RolesApi
 import com.muhaasib.app.api.generated.apis.SalesApi
 import com.muhaasib.app.api.generated.apis.SavingsApi
 import com.muhaasib.app.api.generated.apis.SettingsApi
 import com.muhaasib.app.api.generated.apis.SupplierReturnsApi
 import com.muhaasib.app.api.generated.apis.SuppliersApi
 import com.muhaasib.app.api.generated.apis.TransfersApi
+import com.muhaasib.app.api.generated.apis.UsersApi
 import com.muhaasib.app.api.generated.apis.WarrantiesApi
 import com.muhaasib.app.api.generated.apis.WasooliApi
 import com.muhaasib.app.api.generated.models.CheckoutCommand
@@ -377,6 +384,65 @@ class MuhaasibApiProvider @Inject constructor(
             branchId = branchId,
             pinBranchHeader = pinBranchHeader,
         ).create(ImportsApi::class.java)
+    fun usersApi(
+        expectedGeneration: Long? = null,
+        branchId: String? = null,
+    ): UsersApi =
+        retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(UsersApi::class.java)
+    fun rolesApi(
+        expectedGeneration: Long? = null,
+        branchId: String? = null,
+    ): RolesApi =
+        retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(RolesApi::class.java)
+    fun locationTypesApi(
+        expectedGeneration: Long? = null,
+        branchId: String? = null,
+    ): LocationTypesApi =
+        retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(LocationTypesApi::class.java)
+    fun diagnosticsApi(
+        expectedGeneration: Long? = null,
+        branchId: String? = null,
+        pinBranchHeader: Boolean = false,
+        maxResponseBytes: Long? = null,
+    ): DiagnosticsApi =
+        retrofitFor(
+            expectedGeneration = expectedGeneration,
+            branchId = branchId,
+            pinBranchHeader = pinBranchHeader,
+            maxResponseBytes = maxResponseBytes,
+        ).create(DiagnosticsApi::class.java)
+    fun documentsApi(
+        expectedGeneration: Long? = null,
+        branchId: String? = null,
+        pinBranchHeader: Boolean = false,
+        maxResponseBytes: Long? = null,
+    ): DocumentsApi =
+        retrofitFor(
+            expectedGeneration = expectedGeneration,
+            branchId = branchId,
+            pinBranchHeader = pinBranchHeader,
+            maxResponseBytes = maxResponseBytes,
+        ).create(DocumentsApi::class.java)
+    fun keyManagementApi(
+        expectedGeneration: Long? = null,
+        branchId: String? = null,
+        pinBranchHeader: Boolean = false,
+    ): KeyManagementApi =
+        retrofitFor(
+            expectedGeneration = expectedGeneration,
+            branchId = branchId,
+            pinBranchHeader = pinBranchHeader,
+        ).create(KeyManagementApi::class.java)
+    fun liabilitiesApi(
+        expectedGeneration: Long? = null,
+        branchId: String? = null,
+        pinBranchHeader: Boolean = false,
+    ): LiabilitiesApi =
+        retrofitFor(
+            expectedGeneration = expectedGeneration,
+            branchId = branchId,
+            pinBranchHeader = pinBranchHeader,
+        ).create(LiabilitiesApi::class.java)
     fun offlineSyncWriteApi(expectedGeneration: Long? = null): OfflineSyncWriteApi =
         retrofitFor(expectedGeneration = expectedGeneration).create(OfflineSyncWriteApi::class.java)
 }

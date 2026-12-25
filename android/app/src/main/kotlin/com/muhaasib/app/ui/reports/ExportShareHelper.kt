@@ -40,6 +40,10 @@ object ExportShareHelper {
         val fallbackExt = when (payload.mimeType.substringBefore(';').trim().lowercase()) {
             ReportExportFormats.MIME_PDF -> "pdf"
             ReportExportFormats.MIME_XLSX -> "xlsx"
+            "application/json" -> "json"
+            "image/jpeg" -> "jpg"
+            "image/png" -> "png"
+            "image/webp" -> "webp"
             else -> "csv"
         }
         val safeName = ExportFileSanitizer.sanitizeFileName(payload.fileName, "report-export.$fallbackExt")
