@@ -18,25 +18,15 @@ public class InvoiceSequenceAllocator : IInvoiceSequenceAllocator
 
         await using var cmd = connection.CreateCommand();
         cmd.Transaction = transaction;
+        // Reuse the ambient transaction so rolled-back checkouts do not burn gaps in the
+        // CGST Rule 46(b) consecutive series (P-501). Under ReadCommitted, concurrent callers
+        // for the same (tenant_id, branch_id, series_key) serialize cleanly on the single
+        // sequence row lock without full-table sales scans or SSI 40001 aborts.
         cmd.CommandText = @"
-            WITH max_sales AS (
-                SELECT COALESCE(
-                    MAX(
-                        NULLIF(
-                            regexp_replace(invoice_number, '^.*\/', ''),
-                            ''
-                        )::int
-                    ),
-                    0
-                ) AS max_num
-                FROM sales
-                WHERE tenant_id = @t AND branch_id = @b
-                  AND ((@s LIKE 'EST-%' AND invoice_type = 'Estimate') OR (@s NOT LIKE 'EST-%' AND invoice_type = 'TaxInvoice'))
-            )
             INSERT INTO invoice_sequences (tenant_id, branch_id, series_key, last_seq)
-            SELECT @t, @b, @s, (SELECT max_num FROM max_sales) + 1
+            VALUES (@t, @b, @s, 1)
             ON CONFLICT (tenant_id, branch_id, series_key)
-            DO UPDATE SET last_seq = GREATEST(invoice_sequences.last_seq, (SELECT max_num FROM max_sales)) + 1
+            DO UPDATE SET last_seq = invoice_sequences.last_seq + 1
             RETURNING last_seq;";
         AddParam(cmd, "t", tenantId);
         AddParam(cmd, "b", branchId);

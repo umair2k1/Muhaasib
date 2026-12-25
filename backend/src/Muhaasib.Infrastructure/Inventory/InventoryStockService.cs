@@ -495,6 +495,7 @@ public class InventoryStockService : IInventoryStockService
     public async Task<InventoryImeiSnapshot> LoadImeiForSaleAsync(Guid branchId, string imei, CancellationToken ct)
     {
         var row = await _db.Set<InventoryImei>()
+            .AsNoTracking()
             .Where(i => i.TenantId == _scope.TenantId && i.BranchId == branchId && i.Imei == imei)
             .OrderByDescending(i => i.CreatedAt)
             .FirstOrDefaultAsync(ct);
@@ -507,19 +508,32 @@ public class InventoryStockService : IInventoryStockService
 
     public async Task SellImeiAsync(Guid imeiRowId, Guid saleId, Guid saleItemId, CancellationToken ct)
     {
+        var preTracked = _db.ChangeTracker.Entries<InventoryImei>()
+            .FirstOrDefault(e => e.Entity.Id == imeiRowId && e.State != EntityState.Deleted);
         var row = await _db.Set<InventoryImei>().FromSqlInterpolated($@"
             SELECT * FROM inventory_imeis WHERE id = {imeiRowId} AND tenant_id = {_scope.TenantId} FOR UPDATE")
             .FirstOrDefaultAsync(ct);
         if (row is null) throw new DomainValidationException("imei_not_found", "IMEI record not found.");
+        if (preTracked is not null)
+        {
+            // Refresh from the locked row so EF Core identity resolution never serves a stale pre-lock Status.
+            await _db.Entry(row).ReloadAsync(ct);
+        }
         row.MarkSold(saleId, saleItemId);
     }
 
     public async Task RestoreImeiToStockAsync(Guid imeiRowId, CancellationToken ct)
     {
+        var preTracked = _db.ChangeTracker.Entries<InventoryImei>()
+            .FirstOrDefault(e => e.Entity.Id == imeiRowId && e.State != EntityState.Deleted);
         var row = await _db.Set<InventoryImei>().FromSqlInterpolated($@"
             SELECT * FROM inventory_imeis WHERE id = {imeiRowId} AND tenant_id = {_scope.TenantId} FOR UPDATE")
             .FirstOrDefaultAsync(ct);
         if (row is null) throw new DomainValidationException("imei_not_found", "IMEI record not found.");
+        if (preTracked is not null)
+        {
+            await _db.Entry(row).ReloadAsync(ct);
+        }
         row.RestoreToStock();
     }
 

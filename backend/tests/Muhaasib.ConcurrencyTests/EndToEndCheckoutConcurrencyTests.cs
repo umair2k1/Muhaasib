@@ -11,10 +11,14 @@ using Muhaasib.Application.Inventory;
 using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.Platform;
 using Muhaasib.Application.Sales.Checkout;
+using Muhaasib.Domain.Approvals;
 using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.Exceptions;
+using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Sales;
+using Muhaasib.Domain.Savings;
 using Muhaasib.Domain.Tenancy;
 using Muhaasib.Infrastructure.Customers;
 using Muhaasib.Infrastructure.Inventory;
@@ -63,17 +67,22 @@ public class EndToEndCheckoutConcurrencyTests : IAsyncLifetime
         await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = @"
+            DELETE FROM customer_savings_ledger_entries WHERE tenant_id = @t;
+            DELETE FROM customer_savings_accounts WHERE tenant_id = @t;
             DELETE FROM customer_payments WHERE tenant_id = @t;
             DELETE FROM customer_ledger_entries WHERE tenant_id = @t;
             DELETE FROM pending_stock_discrepancies WHERE tenant_id = @t;
             DELETE FROM sale_items WHERE tenant_id = @t;
             DELETE FROM sales WHERE tenant_id = @t;
+            DELETE FROM approval_requests WHERE tenant_id = @t;
+            DELETE FROM customers WHERE tenant_id = @t;
             DELETE FROM idempotency_keys WHERE tenant_id = @t;
             DELETE FROM inventory_movements WHERE tenant_id = @t;
             DELETE FROM inventory_imeis WHERE tenant_id = @t;
             DELETE FROM branch_inventory WHERE tenant_id = @t;
             DELETE FROM products WHERE tenant_id = @t;
             DELETE FROM invoice_sequences WHERE tenant_id = @t;
+            DELETE FROM users WHERE tenant_id = @t;
             DELETE FROM branches WHERE tenant_id = @t;
             DELETE FROM tenants WHERE id = @t;";
         cmd.Parameters.AddWithValue("t", _tenantId);
@@ -202,19 +211,12 @@ public class EndToEndCheckoutConcurrencyTests : IAsyncLifetime
 
             await Task.WhenAll(tasks);
 
-            // Under 5-way SERIALIZABLE contention on the same row, bounded SerializationRetryBehavior may
-            // surface retryable serialization_conflict on a minority of racers; none may fail with
-            // insufficient_stock or create negative stock.
-            foreach (var ex in failureBag)
-            {
-                ex.Should().BeOfType<DomainException>();
-                ((DomainException)ex).Code.Should().Be("serialization_conflict");
-            }
+            // Under ReadCommitted + FOR UPDATE on branch_inventory and invoice_sequences, all 5
+            // checkouts must succeed without serialization_conflict or negative stock.
+            failureBag.Should().BeEmpty($"Iteration {iteration}: ReadCommitted checkout contention must not fail");
+            successBag.Should().HaveCount(5, $"Iteration {iteration}: all 5 checkouts must succeed");
 
-            successBag.Should().NotBeEmpty($"Iteration {iteration}: at least one checkout must succeed");
-            successBag.Count.Should().Be(5 - failureBag.Count);
-
-            var expectedDiscrepancies = successBag.Count - 1;
+            const int expectedDiscrepancies = 4;
             successBag.Count(r => !r.HasStockDiscrepancies).Should().Be(1, $"Iteration {iteration}: exactly 1 checkout consumes the last unit");
             successBag.Count(r => r.HasStockDiscrepancies).Should().Be(expectedDiscrepancies, $"Iteration {iteration}: every other succeeding checkout creates a pending discrepancy");
 
@@ -358,28 +360,23 @@ public class EndToEndCheckoutConcurrencyTests : IAsyncLifetime
                 )
                 { IdempotencyKey = Guid.NewGuid().ToString() };
 
-                CheckoutResult? res = null;
-                for (var attempt = 1; attempt <= 10; attempt++)
-                {
-                    try
-                    {
-                        res = await mediator.Send(cmd);
-                        break;
-                    }
-                    catch (DomainException dex) when (dex.Code == "serialization_conflict")
-                    {
-                        await Task.Delay(25 * attempt);
-                    }
-                }
+                var res = await mediator.Send(cmd);
                 res.Should().NotBeNull();
-                resultsBag.Add(res!);
+                resultsBag.Add(res);
             });
 
             await Task.WhenAll(tasks);
 
-            resultsBag.Should().HaveCount(20, $"Iteration {iteration}: all 20 checkouts must succeed");
+            resultsBag.Should().HaveCount(20, $"Iteration {iteration}: all 20 checkouts must succeed without client retries");
             var invoiceNumbers = resultsBag.Select(r => r.InvoiceNumber).ToList();
             invoiceNumbers.Distinct().Should().HaveCount(20, $"Iteration {iteration}: all 20 invoice numbers must be unique");
+
+            var parsedSeqs = invoiceNumbers
+                .Select(n => int.Parse(n[(n.LastIndexOf('/') + 1)..]))
+                .OrderBy(x => x)
+                .ToList();
+            parsedSeqs.Should().Equal(Enumerable.Range(parsedSeqs[0], 20),
+                $"Iteration {iteration}: invoice numbers must form an exact consecutive gapless run");
 
             await using (var dbVerify = new MuhaasibDbContext(options, new NullAccessScope()))
             {
@@ -390,6 +387,217 @@ public class EndToEndCheckoutConcurrencyTests : IAsyncLifetime
                     .CountAsync();
                 distinctDbInvoices.Should().Be(20);
             }
+        }
+    }
+
+    [Fact]
+    public async Task Scenario4_SameCustomerCreditLimitAndTotalPurchases_NoWriteSkewOrLostUpdate()
+    {
+        var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+
+        var product = Product.Create(_tenantId, "Credit Test Item", "Cookware", 600m, 300m, 18m, "73239390");
+        var creditCustomer = Customer.Create(_tenantId, "Credit Limit Buyer", "9999900001", null, creditLimitBreachMode: CreditLimitBreachMode.HardBlock);
+        creditCustomer.SetCreditLimit(1000m);
+        var paidCustomer = Customer.Create(_tenantId, "Paid Total Buyer", "9999900002", null);
+
+        await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
+        {
+            db.Products.Add(product);
+            var inv = BranchInventory.Create(_tenantId, _branchId, product.Id);
+            inv.IncreaseStock(20, 300m);
+            db.BranchInventories.Add(inv);
+            db.Customers.AddRange(creditCustomer, paidCustomer);
+            await db.SaveChangesAsync();
+        }
+
+        // Part A: 4 concurrent credit checkouts of 600 against limit 1000 (HARD_BLOCK)
+        var creditSuccesses = new ConcurrentBag<CheckoutResult>();
+        var creditFailures = new ConcurrentBag<Exception>();
+        var creditTasks = Enumerable.Range(1, 4).Select(async _ =>
+        {
+            var sp = BuildServiceProvider(Guid.NewGuid());
+            using var serviceScope = sp.CreateScope();
+            var mediator = serviceScope.ServiceProvider.GetRequiredService<IMediator>();
+            var cmd = new CheckoutCommand(
+                Lines: new List<CheckoutCartLine> { new(product.Id, 1, null, false, null) },
+                CustomerId: creditCustomer.Id,
+                WalkInCustomerName: null,
+                InvoiceDiscount: 0m,
+                InvoiceType: InvoiceType.TaxInvoice,
+                Payments: Array.Empty<CheckoutPayment>(),
+                Description: "Concurrent credit limit race")
+            { IdempotencyKey = Guid.NewGuid().ToString() };
+
+            try { creditSuccesses.Add(await mediator.Send(cmd)); }
+            catch (Exception ex) { creditFailures.Add(ex); }
+        });
+        await Task.WhenAll(creditTasks);
+
+        creditSuccesses.Should().HaveCount(1, "customer row FOR UPDATE must serialize concurrent credit checks");
+        creditFailures.Should().HaveCount(3);
+        creditFailures.Should().OnlyContain(ex =>
+            ex is DomainValidationException && ((DomainValidationException)ex).Code == "credit_limit_hard_blocked");
+
+        // Part B: 5 concurrent fully-paid checkouts of 600 for the same customer must not lose TotalPurchases updates
+        var paidTasks = Enumerable.Range(1, 5).Select(async _ =>
+        {
+            var sp = BuildServiceProvider(Guid.NewGuid());
+            using var serviceScope = sp.CreateScope();
+            var mediator = serviceScope.ServiceProvider.GetRequiredService<IMediator>();
+            var cmd = new CheckoutCommand(
+                Lines: new List<CheckoutCartLine> { new(product.Id, 1, null, false, null) },
+                CustomerId: paidCustomer.Id,
+                WalkInCustomerName: null,
+                InvoiceDiscount: 0m,
+                InvoiceType: InvoiceType.TaxInvoice,
+                Payments: new List<CheckoutPayment> { new(PaymentMode.Cash, 600m) },
+                Description: "Concurrent TotalPurchases update")
+            { IdempotencyKey = Guid.NewGuid().ToString() };
+
+            var res = await mediator.Send(cmd);
+            res.GrandTotal.Should().Be(600m);
+        });
+        await Task.WhenAll(paidTasks);
+
+        await using (var dbVerify = new MuhaasibDbContext(options, new NullAccessScope()))
+        {
+            var creditCustDb = await dbVerify.Customers.IgnoreQueryFilters().FirstAsync(c => c.Id == creditCustomer.Id);
+            creditCustDb.TotalPurchases.Should().Be(600m);
+
+            var paidCustDb = await dbVerify.Customers.IgnoreQueryFilters().FirstAsync(c => c.Id == paidCustomer.Id);
+            paidCustDb.TotalPurchases.Should().Be(3000m);
+        }
+    }
+
+    [Fact]
+    public async Task Scenario5_SingleUseExcessDiscountApproval_CannotBeReusedConcurrently()
+    {
+        var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+
+        var now = DateTimeOffset.UtcNow;
+        var worker = User.Create(_tenantId, $"worker-{Guid.NewGuid():N}@test.local", "hash", "Worker");
+        var owner = User.Create(_tenantId, $"owner-{Guid.NewGuid():N}@test.local", "hash", "Owner");
+        var product = Product.Create(_tenantId, "Discount Approval Item", "Cookware", 1000m, 500m, 18m, "73239390");
+        var approval = ApprovalRequest.Create(
+            _tenantId,
+            _branchId,
+            ApprovalOperationTypes.ExcessDiscount,
+            "Sale",
+            null,
+            worker.Id,
+            "dev-worker",
+            now,
+            requestedValue: 200m,
+            requestReason: "Single-use concurrency test");
+        approval.Approve(owner.Id, "dev-owner", now.AddSeconds(1), "ok");
+
+        await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
+        {
+            db.Users.AddRange(worker, owner);
+            db.Products.Add(product);
+            var inv = BranchInventory.Create(_tenantId, _branchId, product.Id);
+            inv.IncreaseStock(20, 500m);
+            db.BranchInventories.Add(inv);
+            db.ApprovalRequests.Add(approval);
+            await db.SaveChangesAsync();
+        }
+
+        var successes = new ConcurrentBag<CheckoutResult>();
+        var failures = new ConcurrentBag<Exception>();
+        var tasks = Enumerable.Range(1, 4).Select(async _ =>
+        {
+            var sp = BuildServiceProvider(worker.Id);
+            using var serviceScope = sp.CreateScope();
+            var mediator = serviceScope.ServiceProvider.GetRequiredService<IMediator>();
+            var cmd = new CheckoutCommand(
+                Lines: new List<CheckoutCartLine> { new(product.Id, 1, null, false, null) },
+                CustomerId: null,
+                WalkInCustomerName: "Discount Racer",
+                InvoiceDiscount: 200m,
+                InvoiceType: InvoiceType.TaxInvoice,
+                Payments: new List<CheckoutPayment> { new(PaymentMode.Cash, 800m) },
+                Description: "Approval reuse race",
+                ExcessDiscountApprovalRequestId: approval.Id)
+            { IdempotencyKey = Guid.NewGuid().ToString() };
+
+            try { successes.Add(await mediator.Send(cmd)); }
+            catch (Exception ex) { failures.Add(ex); }
+        });
+        await Task.WhenAll(tasks);
+
+        successes.Should().HaveCount(1, "approval_requests FOR UPDATE must prevent concurrent single-use approval reuse");
+        failures.Should().HaveCount(3);
+        failures.Should().OnlyContain(ex =>
+            ex is DomainValidationException && ((DomainValidationException)ex).Code == "excess_discount_approval_required");
+    }
+
+    [Fact]
+    public async Task Scenario6_ConcurrentSavingsRedemption_CannotOverdraft()
+    {
+        var options = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+
+        var now = DateTimeOffset.UtcNow;
+        var businessDate = DateOnly.FromDateTime(now.UtcDateTime);
+        var recorder = User.Create(_tenantId, $"sav-{Guid.NewGuid():N}@test.local", "hash", "Recorder");
+        var product = Product.Create(_tenantId, "Savings Redeem Item", "Cookware", 800m, 400m, 18m, "73239390");
+        var customer = Customer.Create(_tenantId, "Savings Customer", "9999900003", null);
+        var account = CustomerSavingsAccount.Create(_tenantId, customer.Id, recorder.Id, "dev-1", now);
+        var deposit = CustomerSavingsLedgerEntry.CreateDeposit(
+            _tenantId, account.Id, customer.Id, _branchId, 1000m, businessDate,
+            PaymentMode.Cash, null, "DEP-1", "Initial deposit", recorder.Id, "dev-1", Guid.NewGuid().ToString(), now);
+
+        await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
+        {
+            db.Users.Add(recorder);
+            db.Products.Add(product);
+            var inv = BranchInventory.Create(_tenantId, _branchId, product.Id);
+            inv.IncreaseStock(20, 400m);
+            db.BranchInventories.Add(inv);
+            db.Customers.Add(customer);
+            db.Set<CustomerSavingsAccount>().Add(account);
+            db.Set<CustomerSavingsLedgerEntry>().Add(deposit);
+            await db.SaveChangesAsync();
+        }
+
+        var successes = new ConcurrentBag<CheckoutResult>();
+        var failures = new ConcurrentBag<Exception>();
+        var tasks = Enumerable.Range(1, 4).Select(async _ =>
+        {
+            var sp = BuildServiceProvider(recorder.Id);
+            using var serviceScope = sp.CreateScope();
+            var mediator = serviceScope.ServiceProvider.GetRequiredService<IMediator>();
+            var cmd = new CheckoutCommand(
+                Lines: new List<CheckoutCartLine> { new(product.Id, 1, null, false, null) },
+                CustomerId: customer.Id,
+                WalkInCustomerName: null,
+                InvoiceDiscount: 0m,
+                InvoiceType: InvoiceType.TaxInvoice,
+                Payments: new List<CheckoutPayment> { new(PaymentMode.SavingsRedemption, 800m) },
+                Description: "Savings redemption race")
+            { IdempotencyKey = Guid.NewGuid().ToString() };
+
+            try { successes.Add(await mediator.Send(cmd)); }
+            catch (Exception ex) { failures.Add(ex); }
+        });
+        await Task.WhenAll(tasks);
+
+        successes.Should().HaveCount(1, "customer_savings_accounts FOR UPDATE must prevent concurrent overdraft");
+        failures.Should().HaveCount(3);
+        failures.Should().OnlyContain(ex =>
+            ex is DomainValidationException && ((DomainValidationException)ex).Code == "insufficient_savings_balance");
+
+        await using (var dbVerify = new MuhaasibDbContext(options, new NullAccessScope()))
+        {
+            var balance = await dbVerify.Set<CustomerSavingsLedgerEntry>().IgnoreQueryFilters()
+                .Where(e => e.TenantId == _tenantId && e.SavingsAccountId == account.Id)
+                .SumAsync(e => e.Credit - e.Debit);
+            balance.Should().Be(200m);
         }
     }
 }

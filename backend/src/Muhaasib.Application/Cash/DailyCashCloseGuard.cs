@@ -38,6 +38,13 @@ public static class DailyCashCloseGuard
             return;
         }
 
+        // Take a shared row lock (non-blocking across concurrent postings) so a concurrent day-end
+        // closing UPDATE cannot commit between this open-day check and our transaction's commit.
+        await db.ExecuteRawSqlAsync(
+            "SELECT 1 FROM public.daily_cash_sessions WHERE tenant_id = {0} AND branch_id = {1} AND business_date = {2} FOR SHARE",
+            new object[] { tenantId, branchId, businessDate },
+            ct);
+
         var isClosed = await db.Set<DailyCashSession>()
             .IgnoreQueryFilters()
             .AsNoTracking()

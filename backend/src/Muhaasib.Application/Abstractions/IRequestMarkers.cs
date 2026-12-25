@@ -21,6 +21,6 @@ public interface IRepeatableReadRequest { }
 public interface IReadCommittedWriteRequest { }
 
 /// <summary>
-/// Command that needs SERIALIZABLE isolation (checkout, estimate conversion).
+/// Command that needs SERIALIZABLE isolation (e.g., estimate conversion, exchanges, cash close).
 /// </summary>
 public interface ISerializableRequest { }
