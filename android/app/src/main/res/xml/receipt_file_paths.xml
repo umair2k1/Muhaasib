@@ -3,4 +3,7 @@
     <cache-path
         name="receipts"
         path="receipts/" />
+    <cache-path
+        name="exports"
+        path="exports/" />
 </paths>

@@ -38,6 +38,7 @@ object AppRoutes {
     const val WASOOLI = "wasooli"
     const val SAVINGS = "savings"
     const val EMPLOYEE_ADVANCES = "employee_advances"
+    const val REPORTS = "reports"
     const val SETTINGS = "settings"
     const val SYNC_QUEUE = "sync_queue"
 }
@@ -228,7 +229,7 @@ object ModuleCatalog {
             titleRes = R.string.module_reports_title,
             subtitleRes = R.string.module_reports_subtitle,
             icon = Icons.Default.BarChart,
-            waveBadgeRes = R.string.module_badge_wave_d,
+            route = AppRoutes.REPORTS,
             requiredAnyPermissions = setOf(BackendPermissions.REPORTS_PROFIT_VIEW),
         ),
         ModuleItem(

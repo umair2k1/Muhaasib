@@ -11,12 +11,14 @@ import com.muhaasib.app.api.generated.apis.DevicesApi
 import com.muhaasib.app.api.generated.apis.EmployeeAdvancesApi
 import com.muhaasib.app.api.generated.apis.ExpenseCategoriesApi
 import com.muhaasib.app.api.generated.apis.ExpensesApi
+import com.muhaasib.app.api.generated.apis.ExportsApi
 import com.muhaasib.app.api.generated.apis.InventoryApi
 import com.muhaasib.app.api.generated.apis.ManifestApi
 import com.muhaasib.app.api.generated.apis.OfflineSyncApi
 import com.muhaasib.app.api.generated.apis.PosApi
 import com.muhaasib.app.api.generated.apis.ProductsApi
 import com.muhaasib.app.api.generated.apis.PurchasesApi
+import com.muhaasib.app.api.generated.apis.ReportsApi
 import com.muhaasib.app.api.generated.apis.SalesApi
 import com.muhaasib.app.api.generated.apis.SavingsApi
 import com.muhaasib.app.api.generated.apis.SettingsApi
@@ -35,10 +37,17 @@ import com.muhaasib.app.core.security.SessionVault
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Interceptor
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.ResponseBody
+import okio.Buffer
+import okio.BufferedSource
+import okio.ForwardingSource
+import okio.buffer
 import retrofit2.Converter
 import retrofit2.Response
 import retrofit2.Retrofit
@@ -48,12 +57,66 @@ import retrofit2.http.Body
 import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Path
+import java.io.IOException
 import java.lang.reflect.Type
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
 private val JSON_MEDIA_TYPE = "application/json".toMediaType()
+
+data class MaxResponseBytesTag(val maxBytes: Long)
+
+class ExportTooLargeException(val maxBytes: Long) : IOException(
+    "Export file exceeds the maximum allowed download size of $maxBytes bytes.",
+)
+
+/**
+ * Enforces a hard response-size ceiling below Retrofit's buffering converter so oversized
+ * non-`@Streaming` downloads abort immediately instead of buffering unbounded bytes into memory.
+ */
+private object MaxResponseBytesInterceptor : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): okhttp3.Response {
+        val request = chain.request()
+        val maxBytes = request.tag(MaxResponseBytesTag::class.java)?.maxBytes
+            ?: return chain.proceed(request)
+        val response = chain.proceed(request)
+        if (!response.isSuccessful) return response
+        val body = response.body ?: return response
+        val declaredLength = body.contentLength()
+        if (declaredLength > maxBytes) {
+            response.close()
+            throw ExportTooLargeException(maxBytes)
+        }
+        return response.newBuilder()
+            .body(SizeLimitedResponseBody(body, maxBytes))
+            .build()
+    }
+}
+
+private class SizeLimitedResponseBody(
+    private val delegate: ResponseBody,
+    private val maxBytes: Long,
+) : ResponseBody() {
+    private val limitedSource: BufferedSource = object : ForwardingSource(delegate.source()) {
+        private var bytesReadTotal = 0L
+        override fun read(sink: Buffer, byteCount: Long): Long {
+            val read = super.read(sink, byteCount)
+            if (read > 0L) {
+                bytesReadTotal += read
+                if (bytesReadTotal > maxBytes) {
+                    throw ExportTooLargeException(maxBytes)
+                }
+            }
+            return read
+        }
+    }.buffer()
+
+    override fun contentType(): MediaType? = delegate.contentType()
+    override fun contentLength(): Long = delegate.contentLength()
+    override fun source(): BufferedSource = limitedSource
+    override fun close() = delegate.close()
+}
 
 /**
  * Serializes [JsonElement] values passed to OpenAPI-generated dynamic `Any` `@Body` parameters
@@ -141,6 +204,7 @@ class MuhaasibApiProvider @Inject constructor(
 ) {
     val okHttpClient: OkHttpClient = OkHttpClient.Builder()
         .addInterceptor(headersInterceptor)
+        .addInterceptor(MaxResponseBytesInterceptor)
         .authenticator(tokenAuthenticator)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -188,16 +252,21 @@ class MuhaasibApiProvider @Inject constructor(
         expectedGeneration: Long? = null,
         branchId: String? = null,
         pinBranchHeader: Boolean = false,
+        maxResponseBytes: Long? = null,
     ): Retrofit {
         val base = retrofit()
         val pinnedBranch = branchId?.trim()?.takeIf { it.isNotEmpty() }
-        if (expectedGeneration == null && pinnedBranch == null && !pinBranchHeader) return base
+        if (expectedGeneration == null && pinnedBranch == null && !pinBranchHeader && maxResponseBytes == null) return base
         return base.newBuilder()
             .callFactory { request ->
                 var builder = request.newBuilder()
                 var modified = false
                 if (expectedGeneration != null && request.tag(SessionGenerationTag::class.java) == null) {
                     builder = builder.tag(SessionGenerationTag::class.java, SessionGenerationTag(expectedGeneration))
+                    modified = true
+                }
+                if (maxResponseBytes != null && request.tag(MaxResponseBytesTag::class.java) == null) {
+                    builder = builder.tag(MaxResponseBytesTag::class.java, MaxResponseBytesTag(maxResponseBytes))
                     modified = true
                 }
                 if (pinBranchHeader) {
@@ -262,6 +331,30 @@ class MuhaasibApiProvider @Inject constructor(
         ).create(EmployeeAdvancesApi::class.java)
     fun expenseCategoriesApi(expectedGeneration: Long? = null): ExpenseCategoriesApi =
         retrofitFor(expectedGeneration = expectedGeneration).create(ExpenseCategoriesApi::class.java)
+    fun reportsApi(
+        expectedGeneration: Long? = null,
+        branchId: String? = null,
+        pinBranchHeader: Boolean = false,
+        maxResponseBytes: Long? = null,
+    ): ReportsApi =
+        retrofitFor(
+            expectedGeneration = expectedGeneration,
+            branchId = branchId,
+            pinBranchHeader = pinBranchHeader,
+            maxResponseBytes = maxResponseBytes,
+        ).create(ReportsApi::class.java)
+    fun exportsApi(
+        expectedGeneration: Long? = null,
+        branchId: String? = null,
+        pinBranchHeader: Boolean = false,
+        maxResponseBytes: Long? = null,
+    ): ExportsApi =
+        retrofitFor(
+            expectedGeneration = expectedGeneration,
+            branchId = branchId,
+            pinBranchHeader = pinBranchHeader,
+            maxResponseBytes = maxResponseBytes,
+        ).create(ExportsApi::class.java)
     fun offlineSyncWriteApi(expectedGeneration: Long? = null): OfflineSyncWriteApi =
         retrofitFor(expectedGeneration = expectedGeneration).create(OfflineSyncWriteApi::class.java)
 }
