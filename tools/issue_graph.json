@@ -522,6 +522,33 @@
       "blocked_by_human": [],
       "later_phase": false,
       "profiles": ["android"]
+    },
+    "64": {
+      "phase": 1,
+      "order": 12,
+      "slug": "android-copy-error-details",
+      "depends_on": [16],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["android"]
+    },
+    "105": {
+      "phase": 7,
+      "order": 57,
+      "slug": "pos-checkout-serialization-conflict",
+      "depends_on": [34],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend"]
+    },
+    "121": {
+      "phase": 7,
+      "order": 58,
+      "slug": "weight-decimal-uom",
+      "depends_on": [4, 20, 25, 38, 86],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["backend", "android"]
     }
   }
 }
