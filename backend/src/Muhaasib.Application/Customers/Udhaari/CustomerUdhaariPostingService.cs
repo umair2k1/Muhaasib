@@ -103,8 +103,19 @@ internal static class CustomerUdhaariPostingService
     {
         if (string.IsNullOrWhiteSpace(input.Name))
             throw new DomainValidationException("customer_name_required", "Customer name is required.");
-        if (input.CreditLimit.HasValue && input.CreditLimit.Value < 0m)
-            throw new DomainValidationException("invalid_credit_limit", "Credit limit cannot be negative.");
+        if (Customer.ContainsInvalidCharacters(input.Name))
+            throw new DomainValidationException("invalid_customer_name", "Customer name contains invalid characters.");
+        if (input.Phone is not null && Customer.ContainsInvalidCharacters(input.Phone))
+            throw new DomainValidationException("invalid_customer_phone", "Customer phone contains invalid characters.");
+        if (input.Gstin is not null && Customer.ContainsInvalidCharacters(input.Gstin))
+            throw new DomainValidationException("invalid_customer_gstin", "Customer GSTIN contains invalid characters.");
+        if (input.CreditLimit.HasValue)
+        {
+            if (input.CreditLimit.Value < 0m)
+                throw new DomainValidationException("invalid_credit_limit", "Credit limit cannot be negative.");
+            if (input.CreditLimit.Value > CustomerUdhaari.MaxAmount || decimal.Round(input.CreditLimit.Value, 2) != input.CreditLimit.Value)
+                throw new DomainValidationException("invalid_credit_limit", $"Credit limit must be between 0.00 and {CustomerUdhaari.MaxAmount:F2} with at most 2 decimal places.");
+        }
 
         // Reuse Customer domain normalization so invalid address/labels/breach-mode fail before approval creation.
         _ = Customer.NormalizeAddress(input.Address);
@@ -232,6 +243,13 @@ internal static class CustomerUdhaariPostingService
             }
         }
 
+        var access = await UserAccessLoader.LoadAsync(db, scope.UserId, scope.TenantId, ct);
+        var hasLiveRoles = access.AllBranches || access.Permissions.Count > 0;
+        var isOwner = hasLiveRoles ? access.IsOwner : scope.IsOwner;
+        var canManageSettings = isOwner || (hasLiveRoles
+            ? access.Permissions.Contains(PermissionCatalog.SettingsManage)
+            : scope.HasPermission(PermissionCatalog.SettingsManage));
+
         Customer? existingCustomer = null;
         decimal existingBalance = 0m;
         decimal? creditLimit = null;
@@ -250,16 +268,20 @@ internal static class CustomerUdhaariPostingService
         else
         {
             ValidateNewCustomerInput(request.NewCustomer!);
+            var setsCreditPolicy = request.NewCustomer!.CreditLimit.HasValue
+                || !string.IsNullOrWhiteSpace(request.NewCustomer.CreditLimitBreachMode);
+            if (setsCreditPolicy && !canManageSettings)
+            {
+                throw new DomainException(
+                    "forbidden",
+                    $"Missing required permission '{PermissionCatalog.SettingsManage}' to set customer credit limit or breach mode.");
+            }
             await EnsureNoUnconfirmedDuplicatePhoneAsync(
-                db, scope.TenantId, request.NewCustomer!.Phone, request.ConfirmDuplicatePhone, ct);
+                db, scope.TenantId, request.NewCustomer.Phone, request.ConfirmDuplicatePhone, ct);
             creditLimit = request.NewCustomer.CreditLimit;
             customerBreachOverride = CreditLimitBreachMode.NormalizeOptional(request.NewCustomer.CreditLimitBreachMode);
             customerDisplayName = request.NewCustomer.Name.Trim();
         }
-
-        var access = await UserAccessLoader.LoadAsync(db, scope.UserId, scope.TenantId, ct);
-        var hasLiveRoles = access.AllBranches || access.Permissions.Count > 0;
-        var isOwner = hasLiveRoles ? access.IsOwner : scope.IsOwner;
 
         var projectedBalance = Money.Round2(existingBalance + amount);
         var creditLimitBreached = creditLimit.HasValue && projectedBalance > creditLimit.Value;
@@ -556,6 +578,20 @@ internal static class CustomerUdhaariPostingService
             await EnsureNoUnconfirmedDuplicatePhoneAsync(
                 db, approval.TenantId, payload.NewCustomer.Phone, payload.ConfirmDuplicatePhone, ct);
             customer = CreateCustomerEntity(approval.TenantId, payload.NewCustomer, decidedAt);
+
+            // Re-check HARD_BLOCK in case an owner switched the global breach mode while pending.
+            if (customer.CreditLimit.HasValue && payload.Amount > customer.CreditLimit.Value)
+            {
+                var globalDefault = await CreditLimitPolicySupport.LoadDefaultModeAsync(db, approval.TenantId, ct);
+                var mode = CreditLimitBreachMode.ResolveEffective(customer.CreditLimitBreachMode, globalDefault);
+                if (mode == CreditLimitBreachMode.HardBlock)
+                {
+                    throw new DomainValidationException(
+                        "credit_limit_hard_blocked",
+                        $"Cannot execute approval: effective credit-limit policy is now HARD_BLOCK and amount {payload.Amount:F2} exceeds limit {customer.CreditLimit.Value:F2}.");
+                }
+            }
+
             await db.Set<Customer>().AddAsync(customer, ct);
             createdNewCustomer = true;
         }

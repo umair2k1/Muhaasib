@@ -95,6 +95,8 @@ fun CustomersScreen(
     onAllocatePaymentFifo: (customerId: String, paymentId: String) -> Unit = { _, _ -> },
     onAllocateAllPaymentsFifo: (customerId: String) -> Unit = {},
     onCloseAllocatePayment: () -> Unit = {},
+    onLoadMoreUdhaari: (customerId: String) -> Unit = {},
+    onLoadMoreAccountPayments: (customerId: String) -> Unit = {},
     onDismissPaymentError: () -> Unit = {},
     onDismissListRefreshError: () -> Unit = {},
     onDismissCreateError: () -> Unit = {},
@@ -616,7 +618,7 @@ fun CustomersScreen(
                             )
                         }
                     } else {
-                        items(account.udhaari.take(15), key = { "u_${it.id ?: it.udhaariNumber.orEmpty()}" }) { ud ->
+                        items(account.udhaari, key = { "u_${it.id ?: it.udhaariNumber.orEmpty()}" }) { ud ->
                             val isReversed = ud.isReversed == true
                             val typeBadge = stringResource(
                                 if (ud.udhaariType == CustomerUdhaariTypes.CASH_GIVEN) R.string.udhaari_type_cash_given
@@ -683,13 +685,42 @@ fun CustomersScreen(
                                 }
                             }
                         }
+                        val remainingUdhaari = account.udhaariTotalCount - account.udhaari.size
+                        if (remainingUdhaari > 0) {
+                            item {
+                                TextButton(
+                                    onClick = { onLoadMoreUdhaari(customerId) },
+                                    enabled = !account.isLoadingMoreUdhaari,
+                                ) {
+                                    Text(stringResource(R.string.udhaari_load_more, remainingUdhaari))
+                                }
+                            }
+                        }
                     }
                     val paymentsOverview = account.accountPaymentsOverview
-                    if (paymentsOverview != null) {
+                    if (paymentsOverview == null && account.accountPaymentsError != null) {
+                        item {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            Text(
+                                text = stringResource(R.string.customer_section_load_error, account.accountPaymentsError.message),
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            TextButton(
+                                onClick = { onOpenCustomer(customerId) },
+                                enabled = !state.isSubmittingPayment && !state.isLoadingAccount,
+                            ) {
+                                Text(stringResource(R.string.action_retry))
+                            }
+                        }
+                    } else if (paymentsOverview != null) {
                         val unallocatedTotal = paymentsOverview.totalUnallocated ?: BigDecimal.ZERO
-                        val paymentItems = paymentsOverview.payments?.items.orEmpty()
+                        val allPaymentItems = paymentsOverview.payments?.items.orEmpty()
+                        val totalPaymentCount = paymentsOverview.payments?.totalCount ?: allPaymentItems.size
+                        val paymentItems = allPaymentItems
                             .filter { (it.unallocatedAmount ?: BigDecimal.ZERO) > BigDecimal.ZERO }
-                        if (unallocatedTotal > BigDecimal.ZERO && paymentItems.isNotEmpty()) {
+                        val remainingPayments = totalPaymentCount - allPaymentItems.size
+                        if (unallocatedTotal > BigDecimal.ZERO && (paymentItems.isNotEmpty() || remainingPayments > 0)) {
                             item {
                                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                                 Row(
@@ -709,7 +740,7 @@ fun CustomersScreen(
                                     }
                                 }
                             }
-                            items(paymentItems.take(5), key = { "ap_${it.id}" }) { pay ->
+                            items(paymentItems, key = { "ap_${it.id}" }) { pay ->
                                 val pid = pay.id ?: return@items
                                 val unalloc = pay.unallocatedAmount ?: BigDecimal.ZERO
                                 Row(
@@ -728,6 +759,16 @@ fun CustomersScreen(
                                         TextButton(onClick = { onOpenAllocatePayment(pid, unalloc) }) {
                                             Text(stringResource(R.string.udhaari_allocate_manual))
                                         }
+                                    }
+                                }
+                            }
+                            if (remainingPayments > 0) {
+                                item {
+                                    TextButton(
+                                        onClick = { onLoadMoreAccountPayments(customerId) },
+                                        enabled = !account.isLoadingMorePayments,
+                                    ) {
+                                        Text(stringResource(R.string.udhaari_load_more, remainingPayments))
                                     }
                                 }
                             }

@@ -1808,7 +1808,7 @@
     <string name="udhaari_type_unitemized">Unitemized Credit</string>
     <string name="udhaari_type_cash_given">Cash Given</string>
     <string name="udhaari_type_unitemized_hint">Balance due without stock deduction, cash movement, or GST invoice.</string>
-    <string name="udhaari_type_cash_given_hint">Debits the selected account and reduces expected cash in daily close.</string>
+    <string name="udhaari_type_cash_given_hint">Debits the selected account. Expected daily-close cash decreases only for Cash payments.</string>
     <string name="udhaari_amount_label">Amount (₹)</string>
     <string name="udhaari_entry_date_label">Entry Date (YYYY-MM-DD)</string>
     <string name="udhaari_due_date_label">Due Date (optional, YYYY-MM-DD)</string>
@@ -1843,4 +1843,7 @@
     <string name="udhaari_overdue_badge_udhaari">Udhaari</string>
     <string name="udhaari_payment_mode_bank">Bank</string>
     <string name="udhaari_payment_mode_cheque">Cheque</string>
+    <string name="udhaari_retry_locked_hint">Previous request outcome is unknown. Retry the exact saved request to avoid duplicates.</string>
+    <string name="udhaari_allocate_invalid_amount">Enter valid positive amounts (up to 2 decimals) or leave rows blank.</string>
+    <string name="udhaari_load_more">Load more (%1$d remaining)</string>
 </resources>

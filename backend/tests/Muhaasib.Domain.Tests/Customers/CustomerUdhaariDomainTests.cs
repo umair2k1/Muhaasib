@@ -224,4 +224,45 @@ public class CustomerUdhaariDomainTests
         ApprovalThreshold.NormalizeOperationType("ManualUdhaariThreshold")
             .Should().Be(ApprovalOperationTypes.ManualUdhaariThreshold);
     }
+
+    [Theory]
+    [InlineData("00919876543210", "9876543210")]
+    [InlineData("0091-98765-43210", "9876543210")]
+    [InlineData("+91 98765-43210", "9876543210")]
+    [InlineData("09876543210", "9876543210")]
+    public void PhoneNormalizer_Canonicalizes0091AndIndianPrefixes(string raw, string expected)
+    {
+        CustomerPhoneNormalizer.Normalize(raw).Should().Be(expected);
+    }
+
+    [Fact]
+    public void Rehydrate_RejectsInvalidControlCharactersInUdhaariNumber()
+    {
+        var act = () => CustomerUdhaari.Rehydrate(
+            Guid.NewGuid(), TenantId, BranchId, CustomerId, "UDH\0BAD",
+            CustomerUdhaariType.UnitemizedCredit, 100m, Today, null,
+            "Test note", null, null, null, null, false, UserId, Now);
+        act.Should().Throw<DomainValidationException>()
+            .Which.Code.Should().Be("invalid_udhaari_number");
+    }
+
+    [Fact]
+    public void FifoPlanner_UsesSaleTimeOrderingInstantForSameDayInvoices()
+    {
+        var earlierSale = Guid.NewGuid();
+        var laterSale = Guid.NewGuid();
+        var payment = new OpenPaymentForAllocation(Guid.NewGuid(), BranchId, Today, Now, 500m);
+
+        var targets = new[]
+        {
+            // Recorded earlier, but sold later on the same local day
+            new OpenInvoiceForAllocation(laterSale, BranchId, Now.AddHours(4), Now.AddMinutes(5), 500m),
+            // Recorded later (e.g., backdated/restored), but sold earlier on the same local day
+            new OpenInvoiceForAllocation(earlierSale, BranchId, Now.AddHours(1), Now.AddMinutes(30), 500m),
+        };
+
+        var planned = CustomerPaymentFifoPlanner.PlanSinglePayment(payment, targets);
+        planned.Should().ContainSingle();
+        planned[0].SaleId.Should().Be(earlierSale);
+    }
 }

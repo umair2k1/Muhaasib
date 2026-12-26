@@ -72,25 +72,23 @@ object CustomerUdhaariStatuses {
 
 fun parseDuplicatePhoneMatches(error: ApiError): List<DuplicatePhoneMatch> {
     if (error.code != "duplicate_customer_phone") return emptyList()
-    val raw = error.rawBody ?: return emptyList()
-    val root = runCatching { MuhaasibJson.instance.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return emptyList()
-    val matchesArray = root["matches"] as? JsonArray ?: return emptyList()
-    return matchesArray.mapNotNull { elem ->
-        val obj = elem as? JsonObject ?: return@mapNotNull null
-        val id = (obj["customerId"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-        val name = (obj["name"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-        val phone = (obj["phone"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() && it != "null" }
-        val address = (obj["address"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() && it != "null" }
-        val balance = (obj["outstandingBalance"] as? JsonPrimitive)?.contentOrNull?.toBigDecimalOrNull() ?: BigDecimal.ZERO
+    return error.duplicatePhoneMatches.map { m ->
         DuplicatePhoneMatch(
-            customerId = id,
-            name = name,
-            phone = phone,
-            address = address,
-            outstandingBalance = balance,
+            customerId = m.customerId,
+            name = m.name,
+            phone = m.phone,
+            address = m.address,
+            outstandingBalance = m.outstandingBalance.toBigDecimalOrNull() ?: BigDecimal.ZERO,
         )
     }
 }
+
+data class PagedCustomerUdhaari(
+    val items: List<CustomerUdhaariDto>,
+    val totalCount: Int,
+    val page: Int,
+    val pageSize: Int,
+)
 
 data class CustomerCreateResult(
     val created: CreatedIdResponse,
@@ -302,13 +300,13 @@ class CustomerRepository @Inject constructor(
             safeApiCall { apiProvider.customersApi().customersGetCustomerBalanceSummary(id = customerId) }
         }
 
-    suspend fun getCustomerUdhaariList(
+    suspend fun getCustomerUdhaariPage(
         customerId: String,
         branchId: String? = null,
         includeReversed: Boolean = true,
         page: Int = 1,
         pageSize: Int = 50,
-    ): AppResult<List<CustomerUdhaariDto>> = withContext(ioDispatcher) {
+    ): AppResult<PagedCustomerUdhaari> = withContext(ioDispatcher) {
         when (
             val res = safeApiCall {
                 apiProvider.customersApi().customersGetCustomerUdhaariList(
@@ -321,9 +319,31 @@ class CustomerRepository @Inject constructor(
             }
         ) {
             is AppResult.Failure -> res
-            is AppResult.Success -> AppResult.Success(res.value.items.orEmpty())
+            is AppResult.Success -> {
+                val items = res.value.items.orEmpty()
+                AppResult.Success(
+                    PagedCustomerUdhaari(
+                        items = items,
+                        totalCount = res.value.totalCount ?: items.size,
+                        page = res.value.page ?: page,
+                        pageSize = res.value.pageSize ?: pageSize,
+                    ),
+                )
+            }
         }
     }
+
+    suspend fun getCustomerUdhaariList(
+        customerId: String,
+        branchId: String? = null,
+        includeReversed: Boolean = true,
+        page: Int = 1,
+        pageSize: Int = 50,
+    ): AppResult<List<CustomerUdhaariDto>> =
+        when (val res = getCustomerUdhaariPage(customerId, branchId, includeReversed, page, pageSize)) {
+            is AppResult.Failure -> res
+            is AppResult.Success -> AppResult.Success(res.value.items)
+        }
 
     suspend fun getCustomerUdhaariById(udhaariId: String): AppResult<CustomerUdhaariDto> =
         withContext(ioDispatcher) {
@@ -360,14 +380,16 @@ class CustomerRepository @Inject constructor(
         customerId: String,
         branchId: String? = null,
         unallocatedOnly: Boolean = false,
+        page: Int = 1,
+        pageSize: Int = 50,
     ): AppResult<CustomerPaymentsOverviewDto> = withContext(ioDispatcher) {
         safeApiCall {
             apiProvider.customersApi().customersGetCustomerAccountPayments(
                 id = customerId,
                 branchId = branchId,
                 unallocatedOnly = unallocatedOnly,
-                page = 1,
-                pageSize = 50,
+                page = page,
+                pageSize = pageSize,
             )
         }
     }

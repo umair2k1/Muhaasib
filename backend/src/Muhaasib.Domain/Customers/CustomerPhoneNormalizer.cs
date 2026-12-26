@@ -16,6 +16,9 @@ public static class CustomerPhoneNormalizer
         if (digits.Length == 0)
             return null;
 
+        if (digits.Length == 14 && digits.StartsWith("0091", StringComparison.Ordinal))
+            return digits[4..];
+
         if (digits.Length == 12 && digits.StartsWith("91", StringComparison.Ordinal))
             return digits[2..];
 

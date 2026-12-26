@@ -179,8 +179,10 @@ public class CustomerUdhaariConcurrencyTests : IAsyncLifetime
         revReq.Content = JsonContent.Create(new { reason = "Concurrent reversal" });
 
         var raceResults = await Task.WhenAll(_client.SendAsync(allocReq), _client.SendAsync(revReq));
-        var allocOk = raceResults[0].IsSuccessStatusCode;
-        var revOk = raceResults[1].IsSuccessStatusCode;
-        (allocOk && revOk).Should().BeFalse("allocation and reversal of the same udhaari must never both commit");
+        var succeeded = raceResults.Where(r => r.IsSuccessStatusCode).ToList();
+        var failed = raceResults.Where(r => !r.IsSuccessStatusCode).ToList();
+        succeeded.Should().HaveCount(1, "exactly one of allocation or reversal must succeed in the race");
+        failed.Should().HaveCount(1);
+        failed[0].StatusCode.Should().BeOneOf(HttpStatusCode.Conflict, HttpStatusCode.UnprocessableEntity);
     }
 }

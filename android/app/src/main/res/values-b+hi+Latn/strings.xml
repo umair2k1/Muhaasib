@@ -1808,7 +1808,7 @@
     <string name="udhaari_type_unitemized">Unitemized Credit</string>
     <string name="udhaari_type_cash_given">Cash Diya Gaya</string>
     <string name="udhaari_type_unitemized_hint">Stock, cash ya GST invoice ke bina balance due record hota hai.</string>
-    <string name="udhaari_type_cash_given_hint">Chune hue account se paise katte hain aur daily close cash kam hota hai.</string>
+    <string name="udhaari_type_cash_given_hint">Chune hue account se paise katte hain. Daily close cash sirf Cash payment par kam hota hai.</string>
     <string name="udhaari_amount_label">Amount (₹)</string>
     <string name="udhaari_entry_date_label">Entry Date (YYYY-MM-DD)</string>
     <string name="udhaari_due_date_label">Due Date (optional, YYYY-MM-DD)</string>
@@ -1843,4 +1843,7 @@
     <string name="udhaari_overdue_badge_udhaari">Udhaari</string>
     <string name="udhaari_payment_mode_bank">Bank</string>
     <string name="udhaari_payment_mode_cheque">Cheque</string>
+    <string name="udhaari_retry_locked_hint">Pichhli request ka status clear nahi hai. Duplicate se bachne ke liye wahi saved request retry karein.</string>
+    <string name="udhaari_allocate_invalid_amount">Sahi positive amount (max 2 decimals) dalein ya row khaali chhodein.</string>
+    <string name="udhaari_load_more">Aur load karein (%1$d baaki)</string>
 </resources>

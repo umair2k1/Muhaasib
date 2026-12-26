@@ -668,4 +668,181 @@ public class CustomerUdhaariIntegrationTests : IAsyncLifetime
             return Task.CompletedTask;
         }
     }
+
+    private sealed class BranchRestrictedScope : IAccessScope
+    {
+        public BranchRestrictedScope(Guid tenantId, Guid allowedBranchId)
+        {
+            TenantId = tenantId;
+            BranchIds = new HashSet<Guid> { allowedBranchId };
+        }
+        public Guid TenantId { get; }
+        public bool HasTenantContext => true;
+        public Guid UserId { get; } = Guid.NewGuid();
+        public IReadOnlySet<Guid> BranchIds { get; }
+        public bool AllBranches => false;
+        public IReadOnlySet<string> Permissions { get; } = new HashSet<string> { PermissionCatalog.CustomersUdhaariManage };
+        public int TokenVersion => 1;
+        public bool IsAuthenticated => true;
+        public bool HasBranchAccess(Guid branchId) => BranchIds.Contains(branchId);
+        public bool HasPermission(string permissionCode) => Permissions.Contains(permissionCode);
+        public void UseAnonymousTenant(Guid tenantId) { }
+        public void UseSystemContext(Guid tenantId) { }
+    }
+
+    private sealed class FixedClock : IBusinessClock
+    {
+        public FixedClock(DateOnly date)
+        {
+            BusinessDate = date;
+            BusinessTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
+            UtcNow = TimeProvider.System.GetUtcNow();
+            LocalNow = TimeZoneInfo.ConvertTime(UtcNow, BusinessTimeZone);
+        }
+        public DateTimeOffset UtcNow { get; }
+        public DateTimeOffset LocalNow { get; }
+        public DateOnly BusinessDate { get; }
+        public TimeZoneInfo BusinessTimeZone { get; }
+        public (DateTimeOffset StartUtc, DateTimeOffset EndUtc) GetUtcDayWindow(DateOnly businessDate)
+        {
+            var startLocal = businessDate.ToDateTime(TimeOnly.MinValue);
+            var startUtc = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(startLocal, BusinessTimeZone), TimeSpan.Zero);
+            return (startUtc, startUtc.AddDays(1));
+        }
+    }
+
+    [Fact]
+    public async Task SecurityAndValidation_CreditPolicyGate_NulChars_NewCustomerHardBlock_AndBranchIsolation()
+    {
+        var today = TodayIst();
+
+        // 1. Worker WITHOUT settings:manage cannot set creditLimit or creditLimitBreachMode on new customer
+        var policyReq = Authed(HttpMethod.Post, "/api/customers/udhaari", _workerToken, WorkerDeviceId, _branchAId, Guid.NewGuid().ToString());
+        policyReq.Content = JsonContent.Create(new
+        {
+            newCustomer = new { name = "Policy Bypass", phone = "9811122233", creditLimit = 5000m, creditLimitBreachMode = "WARN_ONLY" },
+            branchId = _branchAId,
+            udhaariType = "UnitemizedCredit",
+            amount = 200m,
+            notes = "Attempt override"
+        });
+        (await _client.SendAsync(policyReq)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // 2. NUL char in new customer name returns 422 (not 500)
+        var nulReq = Authed(HttpMethod.Post, "/api/customers/udhaari", _ownerToken, OwnerDeviceId, _branchAId, Guid.NewGuid().ToString());
+        nulReq.Content = JsonContent.Create(new
+        {
+            newCustomer = new { name = "Bad\0Name", phone = "9811122244" },
+            branchId = _branchAId,
+            udhaariType = "UnitemizedCredit",
+            amount = 100m,
+            notes = "NUL check"
+        });
+        (await _client.SendAsync(nulReq)).StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+
+        // 3. Out-of-range credit limit (> numeric(18,2)) returns 422 (not 500)
+        var overflowReq = Authed(HttpMethod.Post, "/api/customers/udhaari", _ownerToken, OwnerDeviceId, _branchAId, Guid.NewGuid().ToString());
+        overflowReq.Content = JsonContent.Create(new
+        {
+            newCustomer = new { name = "Overflow Limit", phone = "9811122255", creditLimit = 10_000_000_000_000_000m },
+            branchId = _branchAId,
+            udhaariType = "UnitemizedCredit",
+            amount = 100m,
+            notes = "Overflow check"
+        });
+        (await _client.SendAsync(overflowReq)).StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+
+        // 4. Verify explicit branch predicate in GetOverdueBillsHandler & LoadOpenUdhaariForFifoAsync
+        // when caller has a branch-restricted IAccessScope (AllBranches = false, BranchA only) even though
+        // EF Core IgnoreQueryFilters() appears in reversal subqueries/joins.
+        var custBReq = Authed(HttpMethod.Post, "/api/customers", _ownerToken, OwnerDeviceId, _branchBId, Guid.NewGuid().ToString());
+        custBReq.Content = JsonContent.Create(new { name = "Branch B Only", phone = "9811122266" });
+        var custBId = (await (await _client.SendAsync(custBReq)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        var udBReq = Authed(HttpMethod.Post, "/api/customers/udhaari", _ownerToken, OwnerDeviceId, _branchBId, Guid.NewGuid().ToString());
+        udBReq.Content = JsonContent.Create(new
+        {
+            customerId = custBId,
+            branchId = _branchBId,
+            udhaariType = "UnitemizedCredit",
+            amount = 750m,
+            entryDate = today.ToString("yyyy-MM-dd"),
+            dueDate = today.AddDays(5).ToString("yyyy-MM-dd"),
+            notes = "Branch B secret debt"
+        });
+        var udB = (await (await _client.SendAsync(udBReq)).Content.ReadFromJsonAsync<CreateCustomerUdhaariResult>(WebJson))!.Udhaari!;
+
+        var branchAScope = new BranchRestrictedScope(_tenantId, _branchAId);
+        await using (var scopedDb = CreateOwnerDb())
+        {
+            var ovHandler = new GetOverdueBillsHandler(scopedDb, branchAScope, new FixedClock(today));
+            var ovA = await ovHandler.Handle(
+                new GetOverdueBillsQuery(BranchId: null, IncludeUpcoming: true, IncludeWithoutDueDate: true),
+                CancellationToken.None);
+            ovA.Items.Should().NotContain(i => i.CustomerUdhaariId == udB.Id);
+
+            var fifoUdhaari = await CustomerPaymentAllocationHelper.LoadOpenUdhaariForFifoAsync(
+                scopedDb, branchAScope, custBId, branchId: null, CancellationToken.None);
+            fifoUdhaari.Should().BeEmpty();
+        }
+
+        // 5. New-customer approval re-checks HARD_BLOCK if owner changes global default while pending
+        var threshReq = Authed(HttpMethod.Put, "/api/approvals/thresholds", _ownerToken, OwnerDeviceId, _branchAId, Guid.NewGuid().ToString());
+        threshReq.Content = JsonContent.Create(new { operationType = "ManualUdhaariThreshold", thresholdAmount = 500m });
+        (await _client.SendAsync(threshReq)).EnsureSuccessStatusCode();
+
+        // Owner sets tenant policy to WARN_ONLY first, then submits a new customer via approval payload,
+        // wait: owner bypasses threshold, so grant worker settings:manage? Instead, test directly via ExecuteApprovedAsync
+        // by creating a pending ApprovalRequest whose NewCustomer has CreditLimit=100, Amount=200, then flipping global mode to HARD_BLOCK.
+        var pendingApproval = ApprovalRequest.Create(
+            tenantId: _tenantId,
+            branchId: _branchAId,
+            operationType: ApprovalOperationTypes.ManualUdhaariThreshold,
+            entityType: "CustomerUdhaari",
+            entityId: "NEW_CUSTOMER",
+            requesterUserId: _workerId,
+            requesterDeviceId: WorkerDeviceId,
+            requestedAt: TimeProvider.System.GetUtcNow(),
+            requestedValue: 200m,
+            baselineValue: 100m,
+            requestReason: "New customer pending test",
+            metadataJson: JsonSerializer.Serialize(new
+            {
+                customerName = "Pending HardBlock",
+                newCustomer = new { name = "Pending HardBlock", phone = "9811122299", creditLimit = 100m },
+                confirmDuplicatePhone = false,
+                branchId = _branchAId,
+                branchName = "Shop Alpha",
+                udhaariType = "UnitemizedCredit",
+                amount = 200m,
+                entryDate = today.ToString("yyyy-MM-dd"),
+                notes = "Pending before HARD_BLOCK flip",
+                creditLimitBreached = true,
+                creditLimit = 100m,
+                existingBalance = 0m,
+                projectedBalance = 200m,
+                thresholdExceeded = true,
+                effectiveThreshold = 100m
+            }, WebJson));
+        await using (var db = CreateOwnerDb())
+        {
+            db.ApprovalRequests.Add(pendingApproval);
+            await db.SaveChangesAsync();
+        }
+
+        var policyHardReq = Authed(HttpMethod.Put, "/api/settings/credit-limit-policy", _ownerToken, OwnerDeviceId, _branchAId);
+        policyHardReq.Content = JsonContent.Create(new { defaultBreachMode = "HARD_BLOCK" });
+        (await _client.SendAsync(policyHardReq)).EnsureSuccessStatusCode();
+
+        var apprHardReq = Authed(HttpMethod.Post, $"/api/approvals/{pendingApproval.Id}/approve", _ownerToken, OwnerDeviceId, _branchAId);
+        apprHardReq.Content = JsonContent.Create(new { comment = "Should block" });
+        var apprHardResp = await _client.SendAsync(apprHardReq);
+        apprHardResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await apprHardResp.Content.ReadAsStringAsync()).Should().Contain("credit_limit_hard_blocked");
+
+        await using (var db = CreateOwnerDb())
+        {
+            (await db.Customers.IgnoreQueryFilters().AnyAsync(c => c.TenantId == _tenantId && c.Phone == "9811122299")).Should().BeFalse();
+        }
+    }
 }

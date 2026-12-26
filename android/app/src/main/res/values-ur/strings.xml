@@ -1808,7 +1808,7 @@
     <string name="udhaari_type_unitemized">بغیر آئٹم ادھار</string>
     <string name="udhaari_type_cash_given">نقد دیا گیا</string>
     <string name="udhaari_type_unitemized_hint">اسٹاک، نقد یا \u2066GST\u2069 انوائس کے بغیر بقایا رقم درج ہوتی ہے۔</string>
-    <string name="udhaari_type_cash_given_hint">منتخب اکاؤنٹ سے رقم کٹتی ہے اور روزانہ کلوز میں متوقع نقد کم ہوتا ہے۔</string>
+    <string name="udhaari_type_cash_given_hint">منتخب اکاؤنٹ سے رقم کٹتی ہے۔ روزانہ کلوز میں متوقع نقد صرف نقد ادائیگی پر کم ہوتا ہے۔</string>
     <string name="udhaari_amount_label">رقم (₹)</string>
     <string name="udhaari_entry_date_label">اندراج کی تاریخ (\u2066YYYY-MM-DD\u2069)</string>
     <string name="udhaari_due_date_label">واجب الادا تاریخ (اختیاری، \u2066YYYY-MM-DD\u2069)</string>
@@ -1843,4 +1843,7 @@
     <string name="udhaari_overdue_badge_udhaari">ادھار</string>
     <string name="udhaari_payment_mode_bank">بینک</string>
     <string name="udhaari_payment_mode_cheque">چیک</string>
+    <string name="udhaari_retry_locked_hint">پچھلی درخواست کا نتیجہ واضح نہیں ہے۔ ڈپلیکیٹ سے بچنے کے لیے یہی محفوظ درخواست دوبارہ کوشش کریں۔</string>
+    <string name="udhaari_allocate_invalid_amount">درست مثبت رقم (زیادہ سے زیادہ 2 اعشاریہ) درج کریں یا قطار خالی چھوڑ دیں۔</string>
+    <string name="udhaari_load_more">مزید لوڈ کریں (⁦%1$d⁩ باقی)</string>
 </resources>

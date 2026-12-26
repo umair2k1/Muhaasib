@@ -180,8 +180,10 @@ public class CustomerUdhaari
             throw new DomainValidationException("invalid_udhaari_date", "Entry date is required.");
         if (dueDate.HasValue && dueDate.Value < entryDate)
             throw new DomainValidationException("invalid_udhaari_due_date", "Due date cannot be earlier than the entry date.");
-        if (string.IsNullOrWhiteSpace(udhaariNumber) || udhaariNumber.Trim().Length > MaxUdhaariNumberLength)
-            throw new DomainValidationException("invalid_udhaari_number", $"Udhaari number must be between 1 and {MaxUdhaariNumberLength} characters.");
+        if (string.IsNullOrWhiteSpace(udhaariNumber)
+            || udhaariNumber.Trim().Length > MaxUdhaariNumberLength
+            || Customer.ContainsInvalidCharacters(udhaariNumber.Trim()))
+            throw new DomainValidationException("invalid_udhaari_number", $"Udhaari number must be between 1 and {MaxUdhaariNumberLength} valid characters.");
         if (approvalRequestId == Guid.Empty)
             throw new DomainValidationException("invalid_approval_record", "Approval request ID cannot be empty.");
 

@@ -15,6 +15,14 @@ sealed interface AppResult<out T> {
     data class Failure(val error: ApiError) : AppResult<Nothing>
 }
 
+data class RawDuplicatePhoneMatch(
+    val customerId: String,
+    val name: String,
+    val phone: String?,
+    val address: String?,
+    val outstandingBalance: String,
+)
+
 data class ApiError(
     val code: String,
     val message: String,
@@ -30,6 +38,7 @@ data class ApiError(
     val exceptionSummary: String? = null,
     val occurredAtUtc: String? = null,
     val rawBody: String? = null,
+    val duplicatePhoneMatches: List<RawDuplicatePhoneMatch> = emptyList(),
 ) {
     fun isDefinitivePreCommitRejection(): Boolean =
         !isNetworkError
@@ -87,6 +96,13 @@ object ApiProblemParser {
         val traceId = parsed.stringOrNull("traceId") ?: traceIdHeader
         val deviceId = parsed.stringOrNull("deviceId")
         val enrollmentStatus = parsed.stringOrNull("enrollmentStatus")
+        // Parse structured duplicate-phone matches from the unredacted JSON before diagnostic
+        // redaction so valid UUIDs containing 16-digit card-like segments are never corrupted.
+        val duplicateMatches = if (code == "duplicate_customer_phone") {
+            extractDuplicatePhoneMatches(parsed)
+        } else {
+            emptyList()
+        }
 
         return ApiError(
             code = code,
@@ -101,7 +117,27 @@ object ApiProblemParser {
             requestPath = requestPath,
             occurredAtUtc = occurredAt,
             rawBody = LogSanitizer.redact(rawBody),
+            duplicatePhoneMatches = duplicateMatches,
         )
+    }
+
+    private fun extractDuplicatePhoneMatches(root: JsonObject): List<RawDuplicatePhoneMatch> {
+        val arr = root["matches"] as? JsonArray ?: return emptyList()
+        return arr.mapNotNull { elem ->
+            val obj = elem as? JsonObject ?: return@mapNotNull null
+            val id = obj.stringOrNull("customerId")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val name = obj.stringOrNull("name").orEmpty()
+            val phone = obj.stringOrNull("phone")?.takeIf { it.isNotBlank() && it != "null" }
+            val address = obj.stringOrNull("address")?.takeIf { it.isNotBlank() && it != "null" }
+            val balance = obj.stringOrNull("outstandingBalance") ?: "0"
+            RawDuplicatePhoneMatch(
+                customerId = id,
+                name = name,
+                phone = phone,
+                address = address,
+                outstandingBalance = balance,
+            )
+        }
     }
 
     fun fromException(throwable: Throwable): ApiError {

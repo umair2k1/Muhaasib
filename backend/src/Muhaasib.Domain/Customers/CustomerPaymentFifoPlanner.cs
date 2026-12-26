@@ -17,7 +17,8 @@ public sealed record OpenReceivableForAllocation(
     Guid BranchId,
     DateOnly TargetDate,
     DateTimeOffset CreatedAt,
-    decimal RemainingBalance);
+    decimal RemainingBalance,
+    DateTimeOffset? OrderingInstant = null);
 
 public sealed record OpenPaymentForAllocation(
     Guid PaymentId,
@@ -59,7 +60,8 @@ public static class CustomerPaymentFifoPlanner
             BranchId: i.BranchId,
             TargetDate: DateOnly.FromDateTime(i.SaleDate.UtcDateTime),
             CreatedAt: i.CreatedAt,
-            RemainingBalance: i.RemainingBalance));
+            RemainingBalance: i.RemainingBalance,
+            OrderingInstant: i.SaleDate));
         return PlanMultiplePaymentsForReceivables(candidatePayments, targets);
     }
 
@@ -85,7 +87,7 @@ public static class CustomerPaymentFifoPlanner
         var targets = candidateTargets
             .Where(t => t.RemainingBalance > 0m)
             .OrderBy(t => t.TargetDate)
-            .ThenBy(t => t.CreatedAt)
+            .ThenBy(t => t.OrderingInstant ?? t.CreatedAt)
             .ThenBy(t => t.TargetId)
             .Select(t => (Target: t, Remaining: t.RemainingBalance))
             .ToList();

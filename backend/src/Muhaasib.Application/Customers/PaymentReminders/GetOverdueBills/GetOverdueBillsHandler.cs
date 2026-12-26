@@ -61,6 +61,11 @@ public class GetOverdueBillsHandler : IRequestHandler<GetOverdueBillsQuery, Over
             salesQuery = salesQuery.Where(s => s.BranchId == request.BranchId.Value);
             udhaariQuery = udhaariQuery.Where(u => u.BranchId == request.BranchId.Value);
         }
+        else if (!_scope.AllBranches)
+        {
+            salesQuery = salesQuery.Where(s => _scope.BranchIds.Contains(s.BranchId));
+            udhaariQuery = udhaariQuery.Where(u => _scope.BranchIds.Contains(u.BranchId));
+        }
 
         if (request.MinDaysOverdue.HasValue)
         {
@@ -104,60 +109,175 @@ public class GetOverdueBillsHandler : IRequestHandler<GetOverdueBillsQuery, Over
                         || (c.Phone != null && c.Phone.ToLower().Contains(term)))));
         }
 
-        var saleRows = await (
+        // Compute net udhaari balance in SQL so fully-paid entries are excluded before loading keys.
+        var udhaariWithDue = udhaariQuery
+            .Select(u => new
+            {
+                u.Id,
+                u.BranchId,
+                u.CustomerId,
+                u.CreatedAt,
+                u.DueDate,
+                AmountDue = u.Amount
+                    - (_db.Set<CustomerPaymentAllocation>().IgnoreQueryFilters()
+                        .Where(a => a.TenantId == _scope.TenantId && a.CustomerUdhaariId == u.Id)
+                        .Sum(a => (decimal?)a.Amount) ?? 0m)
+                    + (_db.Set<CustomerPaymentAllocationReversal>().IgnoreQueryFilters()
+                        .Where(r => r.TenantId == _scope.TenantId && r.CustomerUdhaariId == u.Id)
+                        .Sum(r => (decimal?)r.Amount) ?? 0m)
+            })
+            .Where(u => u.AmountDue > 0m);
+
+        // Load only lightweight sorting/aggregate keys across matching receivables; materialize
+        // full detail columns solely for the requested page (max 100 rows).
+        var saleKeys = await (
             from s in salesQuery
             join c in _db.Set<Customer>().IgnoreQueryFilters().AsNoTracking() on s.CustomerId equals (Guid?)c.Id
-            join b in _db.Set<Branch>().IgnoreQueryFilters().AsNoTracking() on s.BranchId equals b.Id
-            where c.TenantId == _scope.TenantId && b.TenantId == _scope.TenantId
-            select new ReceivableRow(
+            where c.TenantId == _scope.TenantId
+            select new ReceivableKey(
                 s.Id,
-                null,
-                null,
-                "Invoice",
-                s.InvoiceNumber,
-                s.BranchId,
-                b.Name,
+                false,
                 c.Id,
                 c.Name,
-                c.Phone,
                 s.SaleDate,
                 s.DueDate,
-                s.GrandTotal,
-                s.AmountPaid,
-                s.ExchangeCreditApplied,
                 s.GrandTotal - s.AmountPaid - s.ExchangeCreditApplied))
             .ToListAsync(ct);
 
-        var rawUdhaariRows = await (
-            from u in udhaariQuery
+        var udhaariKeys = await (
+            from u in udhaariWithDue
             join c in _db.Set<Customer>().IgnoreQueryFilters().AsNoTracking() on u.CustomerId equals c.Id
-            join b in _db.Set<Branch>().IgnoreQueryFilters().AsNoTracking() on u.BranchId equals b.Id
-            where c.TenantId == _scope.TenantId && b.TenantId == _scope.TenantId
-            select new
-            {
+            where c.TenantId == _scope.TenantId
+            select new ReceivableKey(
                 u.Id,
-                u.UdhaariType,
-                u.UdhaariNumber,
-                u.BranchId,
-                BranchName = b.Name,
-                CustomerId = c.Id,
-                CustomerName = c.Name,
-                CustomerPhone = c.Phone,
+                true,
+                c.Id,
+                c.Name,
                 u.CreatedAt,
                 u.DueDate,
-                u.Amount
-            })
+                u.AmountDue))
             .ToListAsync(ct);
 
-        var udhaariAllocated = await CustomerUdhaariPostingService.GetAllocatedTotalsByUdhaariIdsAsync(
-            _db, _scope.TenantId, rawUdhaariRows.Select(u => u.Id).ToList(), ct);
+        var combined = saleKeys.Concat(udhaariKeys).ToList();
 
-        var udhaariRows = rawUdhaariRows
-            .Select(u =>
+        var totalCount = combined.Count;
+        var totalAmountDue = combined.Sum(x => x.AmountDue);
+        var overdueKeys = combined.Where(x => x.DueDate.HasValue && x.DueDate.Value < today).ToList();
+        var totalOverdueAmount = overdueKeys.Sum(x => x.AmountDue);
+        var overdueCustomerCount = overdueKeys.Select(x => x.CustomerId).Distinct().Count();
+
+        var sortBy = request.SortBy?.Trim().ToLowerInvariant() ?? "daysoverdue";
+        var isAsc = string.Equals(request.SortDirection, "asc", StringComparison.OrdinalIgnoreCase);
+
+        IOrderedEnumerable<ReceivableKey> ordered = (sortBy, isAsc) switch
+        {
+            ("daysoverdue", true) => combined
+                .OrderBy(x => x.DueDate == null ? 0 : 1)
+                .ThenByDescending(x => x.DueDate)
+                .ThenBy(x => x.EventDate)
+                .ThenBy(x => x.Id),
+            ("daysoverdue", false) => combined
+                .OrderBy(x => x.DueDate == null ? 1 : 0)
+                .ThenBy(x => x.DueDate)
+                .ThenBy(x => x.EventDate)
+                .ThenBy(x => x.Id),
+            ("duedate", true) => combined
+                .OrderBy(x => x.DueDate == null ? 1 : 0)
+                .ThenBy(x => x.DueDate)
+                .ThenBy(x => x.Id),
+            ("duedate", false) => combined
+                .OrderByDescending(x => x.DueDate)
+                .ThenBy(x => x.Id),
+            ("amountdue", true) => combined
+                .OrderBy(x => x.AmountDue)
+                .ThenBy(x => x.Id),
+            ("amountdue", false) => combined
+                .OrderByDescending(x => x.AmountDue)
+                .ThenBy(x => x.Id),
+            ("customername", true) => combined
+                .OrderBy(x => x.CustomerName, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(x => x.DueDate)
+                .ThenBy(x => x.Id),
+            ("customername", false) => combined
+                .OrderByDescending(x => x.CustomerName, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(x => x.DueDate)
+                .ThenBy(x => x.Id),
+            _ => combined
+                .OrderBy(x => x.DueDate == null ? 1 : 0)
+                .ThenBy(x => x.DueDate)
+                .ThenBy(x => x.EventDate)
+                .ThenBy(x => x.Id)
+        };
+
+        var pageKeys = ordered
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToList();
+
+        var pageSaleIds = pageKeys.Where(k => !k.IsUdhaari).Select(k => k.Id).ToList();
+        var pageUdhaariIds = pageKeys.Where(k => k.IsUdhaari).Select(k => k.Id).ToList();
+
+        var saleDetails = pageSaleIds.Count == 0
+            ? new Dictionary<Guid, ReceivableRow>()
+            : (await (
+                from s in _db.Set<Sale>().IgnoreQueryFilters().AsNoTracking()
+                join c in _db.Set<Customer>().IgnoreQueryFilters().AsNoTracking() on s.CustomerId equals (Guid?)c.Id
+                join b in _db.Set<Branch>().IgnoreQueryFilters().AsNoTracking() on s.BranchId equals b.Id
+                where s.TenantId == _scope.TenantId && c.TenantId == _scope.TenantId && b.TenantId == _scope.TenantId
+                    && pageSaleIds.Contains(s.Id)
+                select new ReceivableRow(
+                    s.Id,
+                    null,
+                    null,
+                    "Invoice",
+                    s.InvoiceNumber,
+                    s.BranchId,
+                    b.Name,
+                    c.Id,
+                    c.Name,
+                    c.Phone,
+                    s.SaleDate,
+                    s.DueDate,
+                    s.GrandTotal,
+                    s.AmountPaid,
+                    s.ExchangeCreditApplied,
+                    s.GrandTotal - s.AmountPaid - s.ExchangeCreditApplied))
+                .ToListAsync(ct))
+                .ToDictionary(r => r.SaleId!.Value);
+
+        var udhaariDetails = new Dictionary<Guid, ReceivableRow>();
+        if (pageUdhaariIds.Count > 0)
+        {
+            var udhaariRowsList = await (
+                from u in _db.Set<CustomerUdhaari>().IgnoreQueryFilters().AsNoTracking()
+                join c in _db.Set<Customer>().IgnoreQueryFilters().AsNoTracking() on u.CustomerId equals c.Id
+                join b in _db.Set<Branch>().IgnoreQueryFilters().AsNoTracking() on u.BranchId equals b.Id
+                where u.TenantId == _scope.TenantId && c.TenantId == _scope.TenantId && b.TenantId == _scope.TenantId
+                    && pageUdhaariIds.Contains(u.Id)
+                select new
+                {
+                    u.Id,
+                    u.UdhaariType,
+                    u.UdhaariNumber,
+                    u.BranchId,
+                    BranchName = b.Name,
+                    CustomerId = c.Id,
+                    CustomerName = c.Name,
+                    CustomerPhone = c.Phone,
+                    u.CreatedAt,
+                    u.DueDate,
+                    u.Amount
+                })
+                .ToListAsync(ct);
+
+            var udhaariAllocated = await CustomerUdhaariPostingService.GetAllocatedTotalsByUdhaariIdsAsync(
+                _db, _scope.TenantId, pageUdhaariIds, ct);
+
+            foreach (var u in udhaariRowsList)
             {
                 var paid = udhaariAllocated.GetValueOrDefault(u.Id, 0m);
                 var due = Math.Max(0m, u.Amount - paid);
-                return new ReceivableRow(
+                udhaariDetails[u.Id] = new ReceivableRow(
                     SaleId: null,
                     UdhaariId: u.Id,
                     UdhaariType: u.UdhaariType,
@@ -174,66 +294,13 @@ public class GetOverdueBillsHandler : IRequestHandler<GetOverdueBillsQuery, Over
                     AmountPaid: paid,
                     ExchangeCreditApplied: 0m,
                     AmountDue: due);
-            })
-            .Where(r => r.AmountDue > 0m)
-            .ToList();
+            }
+        }
 
-        var combined = saleRows.Concat(udhaariRows).ToList();
-
-        var totalCount = combined.Count;
-        var totalAmountDue = combined.Sum(x => x.AmountDue);
-        var overdueRows = combined.Where(x => x.DueDate.HasValue && x.DueDate.Value < today).ToList();
-        var totalOverdueAmount = overdueRows.Sum(x => x.AmountDue);
-        var overdueCustomerCount = overdueRows.Select(x => x.CustomerId).Distinct().Count();
-
-        var sortBy = request.SortBy?.Trim().ToLowerInvariant() ?? "daysoverdue";
-        var isAsc = string.Equals(request.SortDirection, "asc", StringComparison.OrdinalIgnoreCase);
-
-        Guid SortId(ReceivableRow x) => x.SaleId ?? x.UdhaariId ?? Guid.Empty;
-
-        IOrderedEnumerable<ReceivableRow> ordered = (sortBy, isAsc) switch
-        {
-            ("daysoverdue", true) => combined
-                .OrderBy(x => x.DueDate == null ? 0 : 1)
-                .ThenByDescending(x => x.DueDate)
-                .ThenBy(x => x.EventDate)
-                .ThenBy(SortId),
-            ("daysoverdue", false) => combined
-                .OrderBy(x => x.DueDate == null ? 1 : 0)
-                .ThenBy(x => x.DueDate)
-                .ThenBy(x => x.EventDate)
-                .ThenBy(SortId),
-            ("duedate", true) => combined
-                .OrderBy(x => x.DueDate == null ? 1 : 0)
-                .ThenBy(x => x.DueDate)
-                .ThenBy(SortId),
-            ("duedate", false) => combined
-                .OrderByDescending(x => x.DueDate)
-                .ThenBy(SortId),
-            ("amountdue", true) => combined
-                .OrderBy(x => x.AmountDue)
-                .ThenBy(SortId),
-            ("amountdue", false) => combined
-                .OrderByDescending(x => x.AmountDue)
-                .ThenBy(SortId),
-            ("customername", true) => combined
-                .OrderBy(x => x.CustomerName, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(x => x.DueDate)
-                .ThenBy(SortId),
-            ("customername", false) => combined
-                .OrderByDescending(x => x.CustomerName, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(x => x.DueDate)
-                .ThenBy(SortId),
-            _ => combined
-                .OrderBy(x => x.DueDate == null ? 1 : 0)
-                .ThenBy(x => x.DueDate)
-                .ThenBy(x => x.EventDate)
-                .ThenBy(SortId)
-        };
-
-        var rows = ordered
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
+        var rows = pageKeys
+            .Select(k => k.IsUdhaari ? udhaariDetails.GetValueOrDefault(k.Id) : saleDetails.GetValueOrDefault(k.Id))
+            .Where(r => r is not null)
+            .Select(r => r!)
             .ToList();
 
         var saleIds = rows.Where(r => r.SaleId.HasValue).Select(r => (Guid?)r.SaleId!.Value).ToList();
@@ -336,6 +403,15 @@ public class GetOverdueBillsHandler : IRequestHandler<GetOverdueBillsQuery, Over
             OverdueCustomerCount: overdueCustomerCount,
             BusinessDate: today);
     }
+
+    private sealed record ReceivableKey(
+        Guid Id,
+        bool IsUdhaari,
+        Guid CustomerId,
+        string CustomerName,
+        DateTimeOffset EventDate,
+        DateOnly? DueDate,
+        decimal AmountDue);
 
     private sealed record ReceivableRow(
         Guid? SaleId,

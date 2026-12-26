@@ -311,6 +311,10 @@ public static class CustomerPaymentAllocationHelper
             EnsureBranchAccessible(scope, branchId.Value, "You do not have access to the specified branch.");
             query = query.Where(u => u.BranchId == branchId.Value);
         }
+        else if (!scope.AllBranches)
+        {
+            query = query.Where(u => scope.BranchIds.Contains(u.BranchId));
+        }
 
         var items = await query
             .OrderBy(u => u.EntryDate)
@@ -359,13 +363,13 @@ public static class CustomerPaymentAllocationHelper
         {
             var localDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(s.SaleDate, tz).DateTime);
             targets.Add(new OpenReceivableForAllocation(
-                s.Id, IsUdhaari: false, s.BranchId, localDate, s.CreatedAt, ComputeRemainingSaleBalance(s)));
+                s.Id, IsUdhaari: false, s.BranchId, localDate, s.CreatedAt, ComputeRemainingSaleBalance(s), OrderingInstant: s.SaleDate));
         }
 
         foreach (var (u, remaining) in openUdhaari)
         {
             targets.Add(new OpenReceivableForAllocation(
-                u.Id, IsUdhaari: true, u.BranchId, u.EntryDate, u.CreatedAt, remaining));
+                u.Id, IsUdhaari: true, u.BranchId, u.EntryDate, u.CreatedAt, remaining, OrderingInstant: u.CreatedAt));
         }
 
         return targets;

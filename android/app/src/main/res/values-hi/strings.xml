@@ -1808,7 +1808,7 @@
     <string name="udhaari_type_unitemized">बिना आइटम उधारी</string>
     <string name="udhaari_type_cash_given">नकद दिया गया</string>
     <string name="udhaari_type_unitemized_hint">स्टॉक, नकद या GST बिल के बिना बकाया राशि दर्ज होती है।</string>
-    <string name="udhaari_type_cash_given_hint">चयनित खाते से राशि घटती है और दैनिक क्लोज़ में अपेक्षित नकद कम होता है।</string>
+    <string name="udhaari_type_cash_given_hint">चयनित खाते से राशि घटती है। दैनिक क्लोज़ में अपेक्षित नकद केवल नकद भुगतान पर कम होता है।</string>
     <string name="udhaari_amount_label">राशि (₹)</string>
     <string name="udhaari_entry_date_label">प्रविष्टि तिथि (YYYY-MM-DD)</string>
     <string name="udhaari_due_date_label">देय तिथि (वैकल्पिक, YYYY-MM-DD)</string>
@@ -1843,4 +1843,7 @@
     <string name="udhaari_overdue_badge_udhaari">उधारी</string>
     <string name="udhaari_payment_mode_bank">बैंक</string>
     <string name="udhaari_payment_mode_cheque">चेक</string>
+    <string name="udhaari_retry_locked_hint">पिछले अनुरोध की स्थिति अज्ञात है। डुप्लिकेट से बचने के लिए वही सहेजा गया अनुरोध फिर से आज़माएँ।</string>
+    <string name="udhaari_allocate_invalid_amount">सही धनात्मक राशि (अधिकतम 2 दशमलव) दर्ज करें या पंक्ति खाली छोड़ दें।</string>
+    <string name="udhaari_load_more">और लोड करें (%1$d शेष)</string>
 </resources>

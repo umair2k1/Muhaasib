@@ -46,6 +46,7 @@ import com.muhaasib.app.data.repository.CashAccountTypes
 import com.muhaasib.app.data.repository.CustomerUdhaariTypes
 import com.muhaasib.app.data.repository.DuplicatePhoneMatch
 import com.muhaasib.app.ui.components.Formatters
+import com.muhaasib.app.ui.components.parsePositivePaymentAmount
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.ZoneId
@@ -75,6 +76,7 @@ data class UdhaariFormState(
     val pendingApprovalMessage: String? = null,
     val creditLimitWarningMessage: String? = null,
     val idempotencyKey: UUID = UUID.randomUUID(),
+    val isLockedForRetry: Boolean = false,
     val error: ApiError? = null,
 )
 
@@ -83,6 +85,8 @@ data class ReverseUdhaariDialogState(
     val reason: String = "",
     val isSubmitting: Boolean = false,
     val idempotencyKey: UUID = UUID.randomUUID(),
+    val isLockedForRetry: Boolean = false,
+    val lockedReason: String? = null,
     val error: ApiError? = null,
 )
 
@@ -91,6 +95,8 @@ data class AllocatePaymentDialogState(
     val remainingUnallocated: BigDecimal,
     val isSubmitting: Boolean = false,
     val idempotencyKey: UUID = UUID.randomUUID(),
+    val isLockedForRetry: Boolean = false,
+    val lockedAllocations: List<PaymentAllocationLineInput>? = null,
     val error: ApiError? = null,
 )
 
@@ -127,6 +133,7 @@ fun AddUdhaariDialog(
     onSubmit: (confirmDuplicate: Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val inputsEnabled = !state.isSubmitting && !state.isLockedForRetry
     val today = remember { LocalDate.now(ZoneId.of("Asia/Kolkata")) }
     val matchingAccounts = remember(accounts, state.paymentMode, activeBranchId) {
         filterAccountsForUdhaariMode(accounts, state.paymentMode, activeBranchId)
@@ -190,6 +197,20 @@ fun AddUdhaariDialog(
                     }
                 }
 
+                if (state.isLockedForRetry) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.udhaari_retry_locked_hint),
+                            modifier = Modifier.padding(10.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+
                 if (state.error != null) {
                     Text(
                         text = state.error.message,
@@ -246,7 +267,7 @@ fun AddUdhaariDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = !state.isNewCustomer,
-                        enabled = !state.isSubmitting,
+                        enabled = inputsEnabled,
                         onClick = {
                             onUpdate(state.copy(isNewCustomer = false, duplicateMatches = emptyList(), confirmDuplicatePhone = false, error = null))
                         },
@@ -254,7 +275,7 @@ fun AddUdhaariDialog(
                     )
                     FilterChip(
                         selected = state.isNewCustomer,
-                        enabled = !state.isSubmitting,
+                        enabled = inputsEnabled,
                         onClick = {
                             onUpdate(state.copy(isNewCustomer = true, duplicateMatches = emptyList(), confirmDuplicatePhone = false, error = null))
                         },
@@ -273,7 +294,7 @@ fun AddUdhaariDialog(
                     OutlinedTextField(
                         value = state.customerSearch,
                         onValueChange = { onUpdate(state.copy(customerSearch = it)) },
-                        enabled = !state.isSubmitting,
+                        enabled = inputsEnabled,
                         label = { Text(stringResource(R.string.udhaari_customer_search_hint)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -287,7 +308,7 @@ fun AddUdhaariDialog(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable(enabled = !state.isSubmitting) {
+                                .clickable(enabled = inputsEnabled) {
                                     onUpdate(
                                         state.copy(
                                             selectedCustomerId = cust.id,
@@ -312,7 +333,7 @@ fun AddUdhaariDialog(
                     OutlinedTextField(
                         value = state.newName,
                         onValueChange = { onUpdate(state.copy(newName = it, error = null)) },
-                        enabled = !state.isSubmitting,
+                        enabled = inputsEnabled,
                         label = { Text(stringResource(R.string.udhaari_customer_label)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -322,7 +343,7 @@ fun AddUdhaariDialog(
                         onValueChange = {
                             onUpdate(state.copy(newPhone = it, duplicateMatches = emptyList(), confirmDuplicatePhone = false, error = null))
                         },
-                        enabled = !state.isSubmitting,
+                        enabled = inputsEnabled,
                         label = { Text(stringResource(R.string.udhaari_phone_label)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         singleLine = true,
@@ -331,7 +352,7 @@ fun AddUdhaariDialog(
                     OutlinedTextField(
                         value = state.newAddress,
                         onValueChange = { onUpdate(state.copy(newAddress = it)) },
-                        enabled = !state.isSubmitting,
+                        enabled = inputsEnabled,
                         label = { Text(stringResource(R.string.udhaari_address_label)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -339,7 +360,7 @@ fun AddUdhaariDialog(
                     OutlinedTextField(
                         value = state.newLabelsText,
                         onValueChange = { onUpdate(state.copy(newLabelsText = it)) },
-                        enabled = !state.isSubmitting,
+                        enabled = inputsEnabled,
                         label = { Text(stringResource(R.string.udhaari_labels_label)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -347,7 +368,7 @@ fun AddUdhaariDialog(
                     OutlinedTextField(
                         value = state.newGstin,
                         onValueChange = { onUpdate(state.copy(newGstin = it)) },
-                        enabled = !state.isSubmitting,
+                        enabled = inputsEnabled,
                         label = { Text(stringResource(R.string.udhaari_gstin_label)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -359,7 +380,7 @@ fun AddUdhaariDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = state.udhaariType == CustomerUdhaariTypes.UNITEMIZED_CREDIT,
-                        enabled = !state.isSubmitting,
+                        enabled = inputsEnabled,
                         onClick = {
                             onUpdate(
                                 state.copy(
@@ -373,7 +394,7 @@ fun AddUdhaariDialog(
                     )
                     FilterChip(
                         selected = state.udhaariType == CustomerUdhaariTypes.CASH_GIVEN,
-                        enabled = !state.isSubmitting,
+                        enabled = inputsEnabled,
                         onClick = {
                             val defaultAcct = filterAccountsForUdhaariMode(accounts, state.paymentMode, activeBranchId).firstOrNull()?.id
                             onUpdate(
@@ -402,7 +423,7 @@ fun AddUdhaariDialog(
                 OutlinedTextField(
                     value = state.amountText,
                     onValueChange = { onUpdate(state.copy(amountText = it, error = null)) },
-                    enabled = !state.isSubmitting,
+                    enabled = inputsEnabled,
                     label = { Text(stringResource(R.string.udhaari_amount_label)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
@@ -420,7 +441,7 @@ fun AddUdhaariDialog(
                         ).forEach { (modeValue, label) ->
                             FilterChip(
                                 selected = state.paymentMode == modeValue,
-                                enabled = !state.isSubmitting,
+                                enabled = inputsEnabled,
                                 onClick = {
                                     val firstAcct = filterAccountsForUdhaariMode(accounts, modeValue, activeBranchId).firstOrNull()?.id
                                     onUpdate(state.copy(paymentMode = modeValue, paymentAccountId = firstAcct, error = null))
@@ -441,7 +462,7 @@ fun AddUdhaariDialog(
                             matchingAccounts.forEach { acct ->
                                 FilterChip(
                                     selected = state.paymentAccountId == acct.id,
-                                    enabled = !state.isSubmitting,
+                                    enabled = inputsEnabled,
                                     onClick = { onUpdate(state.copy(paymentAccountId = acct.id, error = null)) },
                                     label = { Text(acct.name.orEmpty()) },
                                 )
@@ -453,7 +474,7 @@ fun AddUdhaariDialog(
                 OutlinedTextField(
                     value = state.entryDate,
                     onValueChange = { onUpdate(state.copy(entryDate = it, error = null)) },
-                    enabled = !state.isSubmitting,
+                    enabled = inputsEnabled,
                     label = { Text(stringResource(R.string.udhaari_entry_date_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -464,7 +485,7 @@ fun AddUdhaariDialog(
                             val target = today.plusDays(days).toString()
                             FilterChip(
                                 selected = state.dueDate.trim() == target,
-                                enabled = !state.isSubmitting,
+                                enabled = inputsEnabled,
                                 onClick = { onUpdate(state.copy(dueDate = target)) },
                                 label = { Text(stringResource(labelRes)) },
                             )
@@ -473,7 +494,7 @@ fun AddUdhaariDialog(
                 OutlinedTextField(
                     value = state.dueDate,
                     onValueChange = { onUpdate(state.copy(dueDate = it, error = null)) },
-                    enabled = !state.isSubmitting,
+                    enabled = inputsEnabled,
                     label = { Text(stringResource(R.string.udhaari_due_date_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -481,7 +502,7 @@ fun AddUdhaariDialog(
                 OutlinedTextField(
                     value = state.notes,
                     onValueChange = { onUpdate(state.copy(notes = it, error = null)) },
-                    enabled = !state.isSubmitting,
+                    enabled = inputsEnabled,
                     label = { Text(stringResource(R.string.udhaari_notes_label)) },
                     minLines = 2,
                     maxLines = 4,
@@ -490,7 +511,7 @@ fun AddUdhaariDialog(
                 OutlinedTextField(
                     value = state.reference,
                     onValueChange = { onUpdate(state.copy(reference = it)) },
-                    enabled = !state.isSubmitting,
+                    enabled = inputsEnabled,
                     label = { Text(stringResource(R.string.udhaari_reference_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -505,7 +526,9 @@ fun AddUdhaariDialog(
                 ) {
                     Text(
                         stringResource(
-                            if (state.isSubmitting) R.string.action_saving else R.string.udhaari_submit_button,
+                            if (state.isSubmitting) R.string.action_saving
+                        else if (state.isLockedForRetry) R.string.action_retry
+                        else R.string.udhaari_submit_button,
                         ),
                     )
                 }
@@ -551,6 +574,13 @@ fun ReverseUdhaariDialog(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
+                if (state.isLockedForRetry) {
+                    Text(
+                        text = stringResource(R.string.udhaari_retry_locked_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                }
                 if (state.error != null) {
                     Text(
                         text = state.error.message,
@@ -561,7 +591,7 @@ fun ReverseUdhaariDialog(
                 OutlinedTextField(
                     value = state.reason,
                     onValueChange = onReasonChanged,
-                    enabled = !state.isSubmitting,
+                    enabled = !state.isSubmitting && !state.isLockedForRetry,
                     label = { Text(stringResource(R.string.udhaari_reverse_reason_label)) },
                     minLines = 2,
                     maxLines = 4,
@@ -572,11 +602,13 @@ fun ReverseUdhaariDialog(
         confirmButton = {
             Button(
                 onClick = onConfirm,
-                enabled = isOnline && !state.isSubmitting && state.reason.isNotBlank(),
+                enabled = isOnline && !state.isSubmitting && (state.isLockedForRetry || state.reason.isNotBlank()),
             ) {
                 Text(
                     stringResource(
-                        if (state.isSubmitting) R.string.action_saving else R.string.udhaari_reverse_confirm,
+                        if (state.isSubmitting) R.string.action_saving
+                        else if (state.isLockedForRetry) R.string.action_retry
+                        else R.string.udhaari_reverse_confirm,
                     ),
                 )
             }
@@ -589,6 +621,21 @@ fun ReverseUdhaariDialog(
     )
 }
 
+internal fun parseManualAllocationLines(entries: Map<String, String>): Pair<List<PaymentAllocationLineInput>?, Boolean> {
+    val result = mutableListOf<PaymentAllocationLineInput>()
+    for ((key, raw) in entries) {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) continue
+        val amt = parsePositivePaymentAmount(trimmed) ?: return null to true
+        result += if (key.startsWith("S:")) {
+            PaymentAllocationLineInput(saleId = key.removePrefix("S:"), amount = amt)
+        } else {
+            PaymentAllocationLineInput(customerUdhaariId = key.removePrefix("U:"), amount = amt)
+        }
+    }
+    return result to false
+}
+
 @Composable
 fun AllocatePaymentDialog(
     state: AllocatePaymentDialogState,
@@ -598,6 +645,8 @@ fun AllocatePaymentDialog(
     onDismiss: () -> Unit,
 ) {
     val amounts = remember(state.paymentId) { mutableStateMapOf<String, String>() }
+    var invalidAmountError by remember(state.paymentId) { mutableStateOf(false) }
+    val inputsEnabled = !state.isSubmitting && !state.isLockedForRetry
     AlertDialog(
         onDismissRequest = { if (!state.isSubmitting) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -615,6 +664,20 @@ fun AllocatePaymentDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (state.isLockedForRetry) {
+                    Text(
+                        text = stringResource(R.string.udhaari_retry_locked_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                }
+                if (invalidAmountError) {
+                    Text(
+                        text = stringResource(R.string.udhaari_allocate_invalid_amount),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
                 if (state.error != null) {
                     Text(
                         text = state.error.message,
@@ -641,8 +704,11 @@ fun AllocatePaymentDialog(
                         }
                         OutlinedTextField(
                             value = amounts[key].orEmpty(),
-                            onValueChange = { amounts[key] = it },
-                            enabled = !state.isSubmitting,
+                            onValueChange = {
+                                amounts[key] = it
+                                invalidAmountError = false
+                            },
+                            enabled = inputsEnabled,
                             placeholder = { Text(due.toPlainString()) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
@@ -670,8 +736,11 @@ fun AllocatePaymentDialog(
                         }
                         OutlinedTextField(
                             value = amounts[key].orEmpty(),
-                            onValueChange = { amounts[key] = it },
-                            enabled = !state.isSubmitting,
+                            onValueChange = {
+                                amounts[key] = it
+                                invalidAmountError = false
+                            },
+                            enabled = inputsEnabled,
                             placeholder = { Text(due.toPlainString()) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
@@ -684,20 +753,27 @@ fun AllocatePaymentDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val lines = amounts.entries.mapNotNull { (key, text) ->
-                        val amt = text.trim().toBigDecimalOrNull() ?: return@mapNotNull null
-                        if (amt <= BigDecimal.ZERO) return@mapNotNull null
-                        if (key.startsWith("S:")) {
-                            PaymentAllocationLineInput(saleId = key.removePrefix("S:"), amount = amt)
-                        } else {
-                            PaymentAllocationLineInput(customerUdhaariId = key.removePrefix("U:"), amount = amt)
-                        }
+                    if (state.isLockedForRetry) {
+                        onSubmit(state.lockedAllocations.orEmpty())
+                        return@Button
                     }
+                    val (lines, hasInvalid) = parseManualAllocationLines(amounts)
+                    if (hasInvalid || lines == null) {
+                        invalidAmountError = true
+                        return@Button
+                    }
+                    invalidAmountError = false
                     onSubmit(lines)
                 },
                 enabled = !state.isSubmitting,
             ) {
-                Text(stringResource(if (state.isSubmitting) R.string.action_saving else R.string.action_save))
+                Text(
+                    stringResource(
+                        if (state.isSubmitting) R.string.action_saving
+                        else if (state.isLockedForRetry) R.string.action_retry
+                        else R.string.action_save,
+                    ),
+                )
             }
         },
         dismissButton = {

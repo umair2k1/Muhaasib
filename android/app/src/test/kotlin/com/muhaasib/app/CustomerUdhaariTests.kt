@@ -7,6 +7,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.muhaasib.app.core.network.ApiError
+import com.muhaasib.app.core.network.ApiProblemParser
 import com.muhaasib.app.core.network.ClockProvider
 import com.muhaasib.app.core.network.DeviceIdentityProvider
 import com.muhaasib.app.core.network.MuhaasibApiProvider
@@ -35,8 +36,10 @@ import com.muhaasib.app.ui.approvals.parseManualUdhaariTerms
 import com.muhaasib.app.ui.customers.CustomersViewModel
 import com.muhaasib.app.ui.customers.UdhaariFormState
 import com.muhaasib.app.ui.customers.filterAccountsForUdhaariMode
+import com.muhaasib.app.ui.customers.parseManualAllocationLines
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -45,6 +48,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -175,24 +179,103 @@ class CustomerUdhaariTests {
 
     @After
     fun tearDown() {
-        vm.viewModelScope.cancel()
-        db.close()
-        server.shutdown()
-        Dispatchers.resetMain()
+        try {
+            val job = vm.viewModelScope.coroutineContext[Job]
+            job?.cancel()
+            runBlocking {
+                withTimeoutOrNull(2_000) {
+                    job?.join()
+                }
+            }
+            if (::db.isInitialized) {
+                db.close()
+            }
+            if (::server.isInitialized) {
+                server.shutdown()
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 
     @Test
-    fun parseDuplicatePhoneMatches_extractsMatchesFrom409ProblemDetails() {
-        val err = ApiError(
-            code = "duplicate_customer_phone",
-            message = "Duplicate phone",
-            httpStatus = 409,
-            rawBody = """{"code":"duplicate_customer_phone","title":"Match","matches":[{"customerId":"$custId","name":"Asha","phone":"9876543210","address":"Bazaar","outstandingBalance":1500.50}]}""",
+    fun parseDuplicatePhoneMatches_preservesCardLikeUuidBeforeRedaction() {
+        val cardLikeUuid = "a2bc9def-abcd-4abc-8123-123456789012"
+        val err = ApiProblemParser.parseHttpError(
+            statusCode = 409,
+            rawBody = """{"code":"duplicate_customer_phone","title":"Match","matches":[{"customerId":"$cardLikeUuid","name":"Asha","phone":"9876543210","address":"Bazaar","outstandingBalance":1500.50}]}""",
         )
+        assertTrue(err.rawBody.orEmpty().contains("[REDACTED_CARD]"))
         val matches = parseDuplicatePhoneMatches(err)
         assertEquals(1, matches.size)
+        assertEquals(cardLikeUuid, matches[0].customerId)
         assertEquals("Asha", matches[0].name)
         assertEquals(BigDecimal("1500.50"), matches[0].outstandingBalance)
+    }
+
+    @Test
+    fun parseManualAllocationLines_rejectsInvalidNonBlankAmountInsteadOfDropping() {
+        val (validLines, validErr) = parseManualAllocationLines(mapOf("S:s1" to "100", "U:u1" to "  "))
+        assertFalse(validErr)
+        assertEquals(1, validLines!!.size)
+        assertEquals(BigDecimal("100.00"), validLines[0].amount)
+
+        val (invalidLines, invalidErr) = parseManualAllocationLines(mapOf("S:s1" to "100", "U:u1" to "1,000"))
+        assertTrue(invalidErr)
+        assertEquals(null, invalidLines)
+    }
+
+    @Test
+    fun submitUdhaari_retainsLockedAttemptAndIdempotencyKeyAcrossDismissAndReopen() {
+        val observedKeys = mutableListOf<String?>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path?.substringBefore('?')) {
+                "/api/customers/udhaari" -> {
+                    observedKeys += request.getHeader("Idempotency-Key")
+                    if (observedKeys.size == 1) {
+                        MockResponse().setResponseCode(500).setBody("""{"code":"internal_error","title":"Temp error"}""")
+                    } else {
+                        MockResponse().setResponseCode(202).setBody(
+                            """{"status":"PENDING_APPROVAL","approvalRequestId":"11111111-2222-3333-4444-555555555555","message":"Queued."}""",
+                        )
+                    }
+                }
+                "/api/cash/accounts" -> MockResponse().setResponseCode(200).setBody("[]")
+                else -> MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+            }
+        }
+
+        vm.openAddUdhaariDialog(customerId = custId, customerName = "Asha")
+        val initialForm = runBlocking {
+            withTimeout(5_000) { vm.uiState.first { it.udhaariForm != null }.udhaariForm!! }
+        }
+        vm.updateUdhaariForm(initialForm.copy(amountText = "500", notes = "Original loan"))
+        vm.submitUdhaari()
+
+        val locked = runBlocking {
+            withTimeout(5_000) { vm.uiState.first { it.udhaariForm?.isLockedForRetry == true }.udhaariForm!! }
+        }
+        val originalKey = locked.idempotencyKey
+
+        // Dismissing and reopening retains the exact unresolved attempt and key.
+        vm.closeAddUdhaariDialog()
+        vm.openAddUdhaariDialog(customerId = "other-id", customerName = "Other")
+        val reopened = runBlocking {
+            withTimeout(5_000) { vm.uiState.first { it.udhaariForm != null }.udhaariForm!! }
+        }
+        assertTrue(reopened.isLockedForRetry)
+        assertEquals(originalKey, reopened.idempotencyKey)
+        assertEquals("Original loan", reopened.notes)
+
+        // Attempted edit while locked is ignored.
+        vm.updateUdhaariForm(reopened.copy(notes = "Tampered loan"))
+        vm.submitUdhaari()
+        val msg = runBlocking {
+            withTimeout(5_000) { vm.uiState.first { it.udhaariForm?.pendingApprovalMessage != null }.udhaariForm?.pendingApprovalMessage }
+        }
+        assertEquals("Queued.", msg)
+        assertEquals(2, observedKeys.size)
+        assertEquals(observedKeys[0], observedKeys[1])
     }
 
     @Test
