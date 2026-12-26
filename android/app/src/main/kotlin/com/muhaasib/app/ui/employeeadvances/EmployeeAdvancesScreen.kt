@@ -31,6 +31,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
@@ -72,6 +74,8 @@ import com.muhaasib.app.data.repository.ExpenseDto
 import com.muhaasib.app.data.repository.ExpensePaymentModes
 import com.muhaasib.app.ui.components.ApiErrorBanner
 import com.muhaasib.app.ui.components.Formatters
+import com.muhaasib.app.ui.components.RootFabSpec
+import com.muhaasib.app.ui.components.ScreenFabContainer
 import java.math.BigDecimal
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -139,21 +143,17 @@ fun EmployeeAdvancesScreen(
         return
     }
 
-    Scaffold(
+    val fabCreateAdvanceLabel = stringResource(R.string.advances_create_button)
+    ScreenFabContainer(
         modifier = modifier.fillMaxSize(),
-        floatingActionButton = {
-            FloatingActionButton(onClick = onOpenCreateDialog) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = stringResource(R.string.advances_create_button),
-                )
-            }
-        },
-    ) { padding ->
+        fabSpec = RootFabSpec(
+            icon = Icons.Default.Add,
+            contentDescription = fabCreateAdvanceLabel,
+            onClick = onOpenCreateDialog,
+        ),
+    ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
+            modifier = Modifier.fillMaxSize(),
         ) {
             ReceivableAccountingBanner(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1993,7 +1993,7 @@ private fun EmployeePickerDropdown(
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && enabled) },
             modifier = Modifier
                 .fillMaxWidth()
-                .menuAnchor(),
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
         )
         ExposedDropdownMenu(
             expanded = expanded && enabled,
@@ -2049,7 +2049,7 @@ private fun BranchPickerDropdown(
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && enabled) },
             modifier = Modifier
                 .fillMaxWidth()
-                .menuAnchor(),
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
         )
         ExposedDropdownMenu(
             expanded = expanded && enabled,
@@ -2105,7 +2105,7 @@ private fun PaymentAccountPickerDropdown(
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && enabled) },
             modifier = Modifier
                 .fillMaxWidth()
-                .menuAnchor(),
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
         )
         ExposedDropdownMenu(
             expanded = expanded && enabled,
@@ -2162,7 +2162,7 @@ private fun ExpensePickerDropdown(
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && enabled) },
             modifier = Modifier
                 .fillMaxWidth()
-                .menuAnchor(),
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
         )
         ExposedDropdownMenu(
             expanded = expanded && enabled,

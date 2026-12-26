@@ -561,8 +561,8 @@ class SavingsRepositoryAndViewModelTests {
         }
         composeRule.onNodeWithText("5% Benefit Discount • Non-stackable").assertIsDisplayed()
         composeRule.onNodeWithText("Amina").assertIsDisplayed()
-        composeRule.onNodeWithText("Savings Balance (Liability)").assertIsDisplayed()
-        composeRule.onNodeWithText("Udhaar Balance (Separate)").assertIsDisplayed()
+        composeRule.onNodeWithText("Customer Savings").assertIsDisplayed()
+        composeRule.onNodeWithText("Udhaar Due").assertIsDisplayed()
         composeRule.onNodeWithText("Copy details").assertIsDisplayed()
     }
 

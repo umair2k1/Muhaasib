@@ -30,6 +30,8 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
@@ -62,6 +64,8 @@ import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.data.repository.TransferDirections
 import com.muhaasib.app.data.repository.TransferStatuses
 import com.muhaasib.app.ui.components.ApiErrorBanner
+import com.muhaasib.app.ui.components.RootFabSpec
+import com.muhaasib.app.ui.components.ScreenFabContainer
 import com.muhaasib.app.ui.components.BarcodeScannerDialog
 import com.muhaasib.app.ui.components.Formatters
 import com.muhaasib.app.ui.components.HardwareScannerBroadcastEffect
@@ -172,28 +176,25 @@ fun TransfersScreen(
         )
     }
 
-    Scaffold(
+    val transfersFabSpec = if (state.canManageInventory && state.activeBranch != null) {
+        RootFabSpec(
+            icon = Icons.Default.Add,
+            contentDescription = stringResource(R.string.transfers_new),
+            onClick = {
+                onSyncProducts()
+                onOpenCreateDialog()
+            },
+        )
+    } else {
+        null
+    }
+    ScreenFabContainer(
         modifier = modifier.fillMaxSize(),
-        floatingActionButton = {
-            if (state.canManageInventory && state.activeBranch != null) {
-                FloatingActionButton(
-                    onClick = {
-                        onSyncProducts()
-                        onOpenCreateDialog()
-                    },
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = stringResource(R.string.transfers_new),
-                    )
-                }
-            }
-        },
-    ) { innerPadding ->
+        fabSpec = transfersFabSpec,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -831,7 +832,7 @@ private fun CreateTransferDialog(
                             label = { Text(stringResource(R.string.transfers_dest_branch_label)) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = destExpanded) },
                             modifier = Modifier
-                                .menuAnchor()
+                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                                 .fillMaxWidth(),
                         )
                         ExposedDropdownMenu(

@@ -2177,7 +2177,12 @@ class ViewModelsEndToEndTests {
             bothFailVerifyVm.viewModelScope.cancel()
         }
         paymentCoordinator.clearAll()
+        assertOverlappingSyncAndCreateSafety(prevDispatcher)
+        runSection5SessionExpiryAndPosBranchGuard(prevDispatcher)
+        runSection6PosDiscountAndMoneyBounds(prevDispatcher)
+    }
 
+    private suspend fun assertOverlappingSyncAndCreateSafety(prevDispatcher: Dispatcher) = kotlinx.coroutines.coroutineScope {
         // Overlapping manual sync + payment follow-up clears isSyncing in BOTH CustomersViewModel and SalesViewModel,
         // and rejected createCustomer keeps createError distinct from overlapping create/list refreshes.
         val slowCustListEntered = CompletableDeferred<Unit>()
@@ -2406,7 +2411,9 @@ class ViewModelsEndToEndTests {
             releaseFollowUpSalesGet.complete(Unit)
         }
         server.dispatcher = prevDispatcher
+    }
 
+    private suspend fun runSection5SessionExpiryAndPosBranchGuard(prevDispatcher: Dispatcher) = kotlinx.coroutines.coroutineScope {
         // 5. SessionViewModel ignores stale retired-session expiry events after replacement user signs in,
         // and PosViewModel hides active branch & blocks checkout when branch reconciliation fails.
         sessionVault.clearSession()
@@ -2487,6 +2494,9 @@ class ViewModelsEndToEndTests {
             effectsJob.cancel()
             sessionVm.viewModelScope.cancel()
         }
+    }
+
+    private suspend fun runSection6PosDiscountAndMoneyBounds(prevDispatcher: Dispatcher) {
         // Restore shop-1 session & inventory dispatcher for section 6 POS check
         sessionVault.saveNewSession(
             StoredSession("tok-shop1", "t1.r", "2026-12-16T12:00:00Z", "u-1", "Owner", "t-1", true, listOf("shop-1"), listOf("pos:checkout"), true, "dev", "shop-1"),

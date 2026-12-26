@@ -119,7 +119,7 @@ fun ApprovalsScreen(
 
     var opMenuExpanded by remember { mutableStateOf(false) }
     val activeLocale = LocalConfiguration.current.locales.let { locales ->
-        if (locales.isEmpty) Locale.getDefault() else locales.get(0)
+        if (locales.isEmpty) Locale.ENGLISH else locales.get(0)
     }
     val timestampFormatter = remember(activeLocale) {
         DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm", activeLocale)
@@ -134,29 +134,23 @@ fun ApprovalsScreen(
         // Header summary card
         Card(
             modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.approvals_screen_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        if (state.pendingCount > 0) {
-                            Badge {
-                                Text(state.pendingCount.toString())
-                            }
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (state.pendingCount > 0) {
+                        Badge {
+                            Text(state.pendingCount.toString())
                         }
                     }
                     Text(
@@ -165,7 +159,7 @@ fun ApprovalsScreen(
                         } else {
                             stringResource(R.string.approvals_pending_summary, state.pendingCount)
                         },
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = if (state.pendingCountStale) {
                             MaterialTheme.colorScheme.error
                         } else {

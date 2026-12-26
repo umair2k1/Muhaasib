@@ -94,7 +94,7 @@
     <string name="action_retry_sync">सिंक फिर करें</string>
     <string name="customers_list_refresh_warning">ग्राहक सूची पुरानी हो सकती है: %1$s</string>
     <string name="payment_reconcile_button">सर्वर पर जाँचें</string>
-    <string name="payment_retry_locked_note">अपुष्ट कुंजी सुरक्षित रखने के लिए राशि और भुगतान तरीका लॉक है।</string>
+    <string name="payment_retry_locked_note">पिछले भुगतान की पुष्टि के दौरान राशि और तरीका लॉक हैं।</string>
     <string name="payment_expired_hint">यह लंबित प्रयास सर्वर समय सीमा से पुराना हो गया है। पुष्टि या रिलीज़ के लिए सर्वर पर जाँचें।</string>
     <string name="payment_in_flight_hint">इस बिल के लिए एक भुगतान प्रयास अभी जारी है।</string>
 
@@ -107,7 +107,7 @@
     <!-- Inventory -->
     <string name="inventory_search_hint">उत्पाद या HSN खोजें…</string>
     <string name="inventory_all_categories">सभी</string>
-    <string name="inventory_provisional_warning">कैश्ड स्टॉक सूची (ताज़ा मुख्य स्टॉक के लिए ऑनलाइन रिफ्रेश करें)।</string>
+    <string name="inventory_provisional_warning">सेव की गई स्टॉक सूची दिख रही है। ताज़ा स्टॉक के लिए ऑनलाइन रिफ़्रेश करें।</string>
     <string name="inventory_qty_price">मात्रा: %1$s • मूल्य: %2$s • GST: %3$s%%</string>
     <string name="inventory_add_product">उत्पाद जोड़ें</string>
     <string name="inventory_edit_product">उत्पाद बदलें</string>
@@ -137,7 +137,7 @@
 
     <!-- Settings & Admin Devices -->
     <string name="settings_account_section">लॉग-इन खाता</string>
-    <string name="settings_switch_location">स्थान बदलें (X-Branch-Id)</string>
+    <string name="settings_switch_location">दुकान / स्थान बदलें</string>
     <string name="settings_business_profile_section">व्यापार / दुकान प्रोफ़ाइल</string>
     <string name="settings_business_profile_empty">अभी दुकान प्रोफ़ाइल सेट नहीं है। नाम, GSTIN और बिल विवरण जोड़ने के लिए प्रोफ़ाइल बदलें पर टैप करें।</string>
     <string name="settings_edit_profile">प्रोफ़ाइल बदलें</string>
@@ -157,9 +157,9 @@
     <string name="settings_field_branch_name">स्थान का नाम *</string>
     <string name="settings_field_location_type">स्थान का प्रकार</string>
     <string name="settings_field_branch_active">सक्रिय</string>
-    <string name="settings_security_section">स्थानीय एन्क्रिप्शन (Keystore और SQLCipher)</string>
+    <string name="settings_security_section">डिवाइस सुरक्षा</string>
     <string name="settings_key_protection">हार्डवेयर सुरक्षा: %1$s</string>
-    <string name="settings_dek_status">SQLCipher DEK सुरक्षित: %1$s • बैकअप DEK: %2$s</string>
+    <string name="settings_dek_status">डिवाइस डेटा सुरक्षा: %1$s • बैकअप सुरक्षा: %2$s</string>
     <string name="settings_devices_section">डिवाइस प्रबंधन</string>
     <string name="settings_devices_retention_caveat">नोट (§18.2): डिवाइस रद्द करने से भविष्य की API और सिंक पहुँच तुरंत रुक जाती है, लेकिन पहले से कॉपी किए गए डेटा को हटाना सुनिश्चित नहीं किया जा सकता।</string>
     <string name="settings_devices_load">डिवाइस लोड करें</string>
@@ -268,14 +268,14 @@
     <string name="sync_queue_title">सिंक कतार</string>
     <string name="sync_queue_summary">लंबित: %1$d • ध्यान चाहिए: %2$d • राशि: %3$s</string>
     <string name="sync_now_button">अभी सिंक करें</string>
-    <string name="sync_verification_note">नोट: अपलोड पूरा होना (SYNCED) और यूपीआई/कार्ड भुगतान सत्यापन (PENDING_VERIFICATION) अलग-अलग हैं।</string>
+    <string name="sync_verification_note">बिल अपलोड होने से UPI या कार्ड भुगतान की पुष्टि नहीं होती। भुगतान सेटल होने पर पुष्टि करें।</string>
     <string name="sync_dismiss_button">हटाएँ</string>
     <string name="sync_queue_empty">कोई ऑफ़लाइन कार्य कतार में नहीं है।</string>
     <string name="sync_op_amount_ref">राशि: %1$s • संदर्भ: %2$s</string>
     <string name="sync_op_created_shop">समय: %1$s • दुकान: %2$s</string>
     <string name="sync_op_tenant_scope">व्यवसाय</string>
     <string name="sync_op_user_device">उपयोगकर्ता: %1$s • डिवाइस: %2$s</string>
-    <string name="sync_op_payment_verification">भुगतान सत्यापन: PENDING_VERIFICATION (%1$s)</string>
+    <string name="sync_op_payment_verification">भुगतान जाँच बाकी (%1$s)</string>
     <string name="sync_op_electronic_fallback">इलेक्ट्रॉनिक</string>
     <string name="sync_op_last_attempt">आख़िरी प्रयास: %1$s • पुन:प्रयास: %2$d</string>
     <string name="sync_op_reason">कारण (%1$s): %2$s</string>
@@ -287,7 +287,7 @@
     <string name="pos_save_offline_sale">ऑफ़लाइन बिक्री सेव करें (%1$s)</string>
     <string name="pos_offline_receipt_title">ऑफ़लाइन सेव हुई (सिंक लंबित)</string>
     <string name="pos_offline_receipt_invoice">ऑफ़लाइन बिल: %1$s</string>
-    <string name="pos_offline_payment_pending_note">इलेक्ट्रॉनिक भुगतान (यूपीआई/कार्ड) ऑनलाइन मिलान होने तक PENDING_VERIFICATION चिह्नित रहेगा।</string>
+    <string name="pos_offline_payment_pending_note">ऑफ़लाइन सेव हुए UPI/कार्ड भुगतान ऑनलाइन पुष्टि होने तक जाँच के लिए लंबित रहते हैं।</string>
     <string name="pos_queue_limit_title">ऑफ़लाइन कतार सीमा पूरी</string>
     <string name="pos_queue_limit_stats">लंबित संख्या: %1$d • लंबित राशि: %2$s</string>
     <string name="pos_queue_limit_hint">यदि यह बिक्री पहले ही हो चुकी है, तो आप इसे मालिक समीक्षा के साथ सेव कर सकते हैं।</string>
@@ -361,7 +361,7 @@
     <string name="cash_section_transferable">ट्रांसफ़र योग्य खाते</string>
     <string name="cash_section_specialized">नियंत्रण और कार्यकर्ता खाते</string>
     <string name="cash_badge_system">सिस्टम</string>
-    <string name="cash_pending_clearing_note">असत्यापित UPI/कार्ड प्राप्तियाँ मिलान होने तक PENDING_VERIFICATION में रहती हैं।</string>
+    <string name="cash_pending_clearing_note">अपुष्ट UPI/कार्ड रसीदें मिलान होने तक जाँच के लिए लंबित रहती हैं।</string>
     <string name="cash_view_ledger">बहीखाता</string>
     <string name="cash_activate">सक्रिय करें</string>
     <string name="cash_deactivate">निष्क्रिय करें</string>
@@ -706,7 +706,7 @@
     <string name="transfers_empty">आपके फ़िल्टर से कोई स्टॉक ट्रांसफ़र मेल नहीं खाता।</string>
     <string name="transfers_permission_denied">स्टॉक ट्रांसफ़र प्रबंधित करने के लिए inventory:manage अनुमति आवश्यक है।</string>
     <string name="transfers_no_active_branch">ट्रांसफ़र बनाने या कार्रवाई करने के लिए सक्रिय दुकान या गोदाम चुनें।</string>
-    <string name="transfers_cost_note">पूल्ड यूनिट लागत सुरक्षित रहती है — कोई P&amp;L प्रभाव नहीं।</string>
+    <string name="transfers_cost_note">आपके स्थानों के बीच लागत मूल्य पर स्टॉक स्थानांतरित करता है।</string>
     <string name="transfers_route_label">%1$s → %2$s</string>
     <string name="transfers_qty_summary">मात्रा: %1$s • ट्रांज़िट में: %2$s</string>
     <string name="transfers_qty_breakdown">भेजा गया: %1$s • प्राप्त: %2$s • क्षतिग्रस्त: %3$s • कम: %4$s • शेष: %5$s</string>
@@ -799,7 +799,7 @@
     <string name="warranties_scan_serial">सीरियल बारकोड स्कैन करें</string>
     <string name="warranties_field_activate_immediately">वारंटी तुरंत सक्रिय करें</string>
     <string name="warranties_field_months_override">वारंटी महीने बदलें (वैकल्पिक)</string>
-    <string name="warranties_retry_locked_hint">अनुरोध उसी कुंजी से सुरक्षित है। पुनः प्रयास करें या बदलने के लिए हटाएं।</string>
+    <string name="warranties_retry_locked_hint">पिछला अनुरोध सेव है। दोबारा भेजने के लिए फिर प्रयास करें, या बदलाव के लिए उसे हटाएँ।</string>
     <string name="warranties_discard_retry">हटाएं</string>
     <string name="warranties_toast_serial_attached">सीरियल नंबर जुड़ गया।</string>
     <string name="warranties_toast_serial_attached_activated">सीरियल जुड़ा और वारंटी सक्रिय हुई।</string>
@@ -953,8 +953,8 @@
     <string name="savings_filter_all">सभी</string>
     <string name="savings_search_hint">ग्राहक का नाम या फ़ोन खोजें</string>
     <string name="savings_no_accounts">कोई बचत खाता नहीं मिला।</string>
-    <string name="savings_balance_label">बचत शेष (देयता)</string>
-    <string name="savings_udhaar_separate_label">उधार शेष (अलग)</string>
+    <string name="savings_balance_label">ग्राहक बचत</string>
+    <string name="savings_udhaar_separate_label">उधार बाकी</string>
     <string name="savings_gift_filter_chip">ग्राहक: %1$s (साफ़ करें)</string>
     <string name="savings_no_gifts">अभी तक कोई बचत उपहार दर्ज नहीं हुआ।</string>
     <string name="savings_gift_stock_deducted">स्टॉक घटाया गया</string>
@@ -1202,7 +1202,7 @@
     <string name="reports_payment_card">कार्ड (डेबिट/क्रेडिट)</string>
     <string name="reports_payment_other">अन्य</string>
     <string name="reports_collected_total">कुल प्राप्त</string>
-    <string name="reports_savings_liability_note_label">बचत जमा (देयता)</string>
+    <string name="reports_savings_liability_note_label">ग्राहक बचत जमा राशि</string>
     <string name="reports_separation_banner">बिक्री राजस्व, ग्राहक भुगतान, बचत जमा, कर्मचारी अग्रिम और आंतरिक ट्रांसफर अलग-अलग रखे जाते हैं और कभी मिलाए नहीं जाते।</string>
     <string name="reports_seven_day_trend">7 दिन की बिक्री प्रवृत्ति</string>
     <string name="reports_branch_comparison">दुकान-वार तुलना</string>
@@ -1644,7 +1644,7 @@
     <string name="admin_toast_lt_updated">स्थान प्रकार अपडेट हुआ।</string>
 
     <!-- Diagnostics -->
-    <string name="diag_search_label">संदेश, त्रुटि कोड, एंडपॉइंट या कार्य खोजें</string>
+    <string name="diag_search_label">संदेश, कोड या कार्य खोजें</string>
     <string name="diag_severity_all">सभी स्तर</string>
     <string name="diag_more_filters">अधिक फ़िल्टर</string>
     <string name="diag_hide_filters">फ़िल्टर छुपाएँ</string>
@@ -1667,7 +1667,7 @@
 
     <!-- Documents Archive -->
     <string name="docs_lookup_title">दस्तावेज़ खोजें</string>
-    <string name="docs_attachment_id_label">दस्तावेज़ UUID</string>
+    <string name="docs_attachment_id_label">अटैचमेंट आईडी</string>
     <string name="docs_action_lookup">दस्तावेज़ लोड करें</string>
     <string name="docs_recent_title">हाल ही में देखे गए</string>
     <string name="docs_integrity_title">संग्रह अखंडता जाँच</string>
@@ -1846,4 +1846,24 @@
     <string name="udhaari_retry_locked_hint">पिछले अनुरोध की स्थिति अज्ञात है। डुप्लिकेट से बचने के लिए वही सहेजा गया अनुरोध फिर से आज़माएँ।</string>
     <string name="udhaari_allocate_invalid_amount">सही धनात्मक राशि (अधिकतम 2 दशमलव) दर्ज करें या पंक्ति खाली छोड़ दें।</string>
     <string name="udhaari_load_more">और लोड करें (%1$d शेष)</string>
+
+    <!-- Issue #126 Phase A/B: Design System, Appearance & Friendly Errors -->
+    <string name="error_friendly_schema_mismatch">ऐप अपडेट ज़रूरी है — सर्वर का डेटा फ़ॉर्मैट बदल गया है। रिफ़्रेश करें या नया ऐप संस्करण इंस्टॉल करें।</string>
+    <string name="error_friendly_network">अभी सर्वर से कनेक्ट नहीं हो पा रहा। इंटरनेट जाँचें और दोबारा कोशिश करें।</string>
+    <string name="error_technical_details_show">तकनीकी विवरण</string>
+    <string name="error_technical_details_hide">विवरण छुपाएँ</string>
+    <string name="error_code_label">कोड: %1$s</string>
+    <string name="error_http_status_label">HTTP %1$d</string>
+    <string name="sync_compact_label">सिंक स्थिति</string>
+    <string name="settings_appearance_section">दिखावट</string>
+    <string name="settings_theme_mode_label">थीम</string>
+    <string name="settings_theme_system">सिस्टम</string>
+    <string name="settings_theme_light">लाइट</string>
+    <string name="settings_theme_dark">डार्क</string>
+    <string name="settings_dynamic_color_label">वॉलपेपर रंग इस्तेमाल करें</string>
+    <string name="settings_dynamic_color_subtitle">पूरे ऐप में Android 12+ के Material You रंग उपयोग करें।</string>
+    <string name="date_today">आज</string>
+    <string name="date_yesterday">कल</string>
+    <string name="settings_appearance_save_failed">दिखावट सेटिंग सेव नहीं हो सकी। कृपया दोबारा कोशिश करें।</string>
+    <string name="sync_compact_a11y_format">%1$s: %2$s</string>
 </resources>

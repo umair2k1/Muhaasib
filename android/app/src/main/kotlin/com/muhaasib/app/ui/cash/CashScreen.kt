@@ -137,28 +137,22 @@ fun CashScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Header row
+        // Branch summary & refresh row (title lives in the single root TopAppBar)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 12.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            state.activeBranch?.let { branch ->
                 Text(
-                    text = stringResource(R.string.cash_screen_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    text = "${branch.name} (${branch.code})",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
                 )
-                state.activeBranch?.let { branch ->
-                    Text(
-                        text = "${branch.name} (${branch.code})",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            } ?: Spacer(modifier = Modifier.weight(1f))
             IconButton(onClick = onRefresh, enabled = !state.isLoading) {
                 Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.action_refresh))
             }

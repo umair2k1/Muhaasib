@@ -585,7 +585,9 @@ class ApprovalsRepositoryAndViewModelTests {
             )
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Approvals Inbox").assertIsDisplayed()
+        // Title lives in the single root TopAppBar; screen header shows pending badge & summary only.
+        composeRule.onNodeWithText("Approvals Inbox").assertDoesNotExist()
+        composeRule.onNodeWithText("3").assertIsDisplayed()
         composeRule.onNodeWithText("3 pending request(s)").assertIsDisplayed()
         composeRule.onNodeWithText("Copy details").assertIsDisplayed()
         composeRule.onNodeWithText("Excess Discount").assertIsDisplayed()

@@ -36,6 +36,8 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
@@ -84,6 +86,8 @@ import com.muhaasib.app.data.repository.SavingsLedgerEntryTypes
 import com.muhaasib.app.data.repository.SavingsLimits
 import com.muhaasib.app.data.repository.SavingsPaymentModes
 import com.muhaasib.app.ui.components.ApiErrorBanner
+import com.muhaasib.app.ui.components.RootFabSpec
+import com.muhaasib.app.ui.components.ScreenFabContainer
 import com.muhaasib.app.ui.components.Formatters
 import java.math.BigDecimal
 
@@ -168,24 +172,25 @@ fun SavingsScreen(
     onDismissActionError: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Scaffold(
+    val savingsFabSpec = when (state.selectedTab) {
+        SavingsTab.ACCOUNTS -> RootFabSpec(
+            icon = Icons.Default.Add,
+            contentDescription = stringResource(R.string.savings_enroll_button),
+            onClick = { onOpenEnrollDialog("") },
+        )
+        SavingsTab.GIFTS -> RootFabSpec(
+            icon = Icons.Default.CardGiftcard,
+            contentDescription = stringResource(R.string.savings_record_gift_button),
+            onClick = { onOpenGiftDialog("", "") },
+        )
+        else -> null
+    }
+    ScreenFabContainer(
         modifier = modifier.fillMaxSize(),
-        floatingActionButton = {
-            when (state.selectedTab) {
-                SavingsTab.ACCOUNTS -> FloatingActionButton(onClick = { onOpenEnrollDialog("") }) {
-                    Icon(Icons.Default.Add, contentDescription = stringResource(R.string.savings_enroll_button))
-                }
-                SavingsTab.GIFTS -> FloatingActionButton(onClick = { onOpenGiftDialog("", "") }) {
-                    Icon(Icons.Default.CardGiftcard, contentDescription = stringResource(R.string.savings_record_gift_button))
-                }
-                else -> Unit
-            }
-        },
-    ) { padding ->
+        fabSpec = savingsFabSpec,
+    ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
+            modifier = Modifier.fillMaxSize(),
         ) {
             SavingsPolicyBanner(
                 policy = state.policy,
@@ -2231,7 +2236,7 @@ private fun SimpleDropdownPicker(
             enabled = enabled,
             label = { Text(label) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && enabled) },
-            modifier = Modifier.menuAnchor().fillMaxWidth(),
+            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
         )
         ExposedDropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
             options.forEach { option ->
@@ -2268,7 +2273,7 @@ private fun CustomerDropdownPicker(
             enabled = enabled,
             label = { Text(label) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && enabled) },
-            modifier = Modifier.menuAnchor().fillMaxWidth(),
+            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
         )
         ExposedDropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
             customers.forEach { customer ->
@@ -2307,7 +2312,7 @@ private fun BranchDropdownPicker(
             enabled = enabled,
             label = { Text(stringResource(R.string.savings_branch_label)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && enabled) },
-            modifier = Modifier.menuAnchor().fillMaxWidth(),
+            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
         )
         ExposedDropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
             branches.forEach { b ->
@@ -2348,7 +2353,7 @@ private fun PaymentAccountDropdownPicker(
             enabled = enabled,
             label = { Text(stringResource(R.string.savings_payment_account_label)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && enabled) },
-            modifier = Modifier.menuAnchor().fillMaxWidth(),
+            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
         )
         ExposedDropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(
@@ -2390,7 +2395,7 @@ private fun ProductDropdownPicker(
             enabled = enabled,
             label = { Text(stringResource(R.string.savings_product_optional_label)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && enabled) },
-            modifier = Modifier.menuAnchor().fillMaxWidth(),
+            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
         )
         ExposedDropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(
@@ -2432,7 +2437,7 @@ private fun VariantDropdownPicker(
             enabled = enabled,
             label = { Text(stringResource(R.string.savings_variant_optional_label)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && enabled) },
-            modifier = Modifier.menuAnchor().fillMaxWidth(),
+            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
         )
         ExposedDropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(

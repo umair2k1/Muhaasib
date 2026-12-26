@@ -45,6 +45,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
@@ -92,6 +94,8 @@ import com.muhaasib.app.data.repository.SupplierReturnSummary
 import com.muhaasib.app.data.repository.SupplierTransactionDto
 import com.muhaasib.app.data.repository.SupplierTransactionTypes
 import com.muhaasib.app.ui.components.ApiErrorBanner
+import com.muhaasib.app.ui.components.RootFabSpec
+import com.muhaasib.app.ui.components.ScreenFabContainer
 import com.muhaasib.app.ui.components.Formatters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -309,6 +313,7 @@ fun SuppliersAndPurchasesScreen(
         }
     }
 
+    val cameraPermissionDeniedMessage = stringResource(R.string.expenses_camera_permission_denied)
     val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val target = pendingAttachmentTarget
         if (granted && target != null) {
@@ -316,7 +321,7 @@ fun SuppliersAndPurchasesScreen(
         } else {
             pendingAttachmentTarget = null
             onReportAttachmentError(
-                ApiError("camera_permission_denied", context.getString(R.string.expenses_camera_permission_denied)),
+                ApiError("camera_permission_denied", cameraPermissionDeniedMessage),
             )
         }
     }
@@ -335,32 +340,26 @@ fun SuppliersAndPurchasesScreen(
         filePickerLauncher.launch("*/*")
     }
 
-    Scaffold(
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    when (state.activeTab) {
-                        SuppliersTab.SUPPLIERS -> onOpenCreateSupplier()
-                        SuppliersTab.PURCHASES -> onOpenNewPurchaseInvoice()
-                        SuppliersTab.RETURNS -> onOpenCreateReturn()
-                    }
-                },
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = when (state.activeTab) {
-                        SuppliersTab.SUPPLIERS -> stringResource(R.string.suppliers_add_supplier)
-                        SuppliersTab.PURCHASES -> stringResource(R.string.suppliers_new_purchase)
-                        SuppliersTab.RETURNS -> stringResource(R.string.suppliers_new_return)
-                    },
-                )
-            }
-        },
-    ) { padding ->
+    val suppliersFabLabel = when (state.activeTab) {
+        SuppliersTab.SUPPLIERS -> stringResource(R.string.suppliers_add_supplier)
+        SuppliersTab.PURCHASES -> stringResource(R.string.suppliers_new_purchase)
+        SuppliersTab.RETURNS -> stringResource(R.string.suppliers_new_return)
+    }
+    ScreenFabContainer(
+        fabSpec = RootFabSpec(
+            icon = Icons.Default.Add,
+            contentDescription = suppliersFabLabel,
+            onClick = {
+                when (state.activeTab) {
+                    SuppliersTab.SUPPLIERS -> onOpenCreateSupplier()
+                    SuppliersTab.PURCHASES -> onOpenNewPurchaseInvoice()
+                    SuppliersTab.RETURNS -> onOpenCreateReturn()
+                }
+            },
+        ),
+    ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
+            modifier = Modifier.fillMaxSize(),
         ) {
             if (state.actionError != null) {
                 ApiErrorBanner(
@@ -887,7 +886,7 @@ private fun ReturnsTabContent(
                     readOnly = true,
                     label = { Text(stringResource(R.string.suppliers_supplier_label)) },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                    modifier = Modifier.menuAnchor().fillMaxWidth(),
+                    modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                 )
                 ExposedDropdownMenu(
                     expanded = expanded,
@@ -1421,7 +1420,7 @@ private fun NewPurchaseDialog(
                             enabled = inputsEnabled,
                             label = { Text(stringResource(R.string.suppliers_product_label)) },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = productExpanded) },
-                            modifier = Modifier.menuAnchor().fillMaxWidth(),
+                            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                         )
                         ExposedDropdownMenu(
                             expanded = productExpanded && inputsEnabled,
@@ -1463,7 +1462,7 @@ private fun NewPurchaseDialog(
                         enabled = inputsEnabled,
                         label = { Text(stringResource(R.string.suppliers_supplier_label)) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = supplierExpanded) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                     )
                     ExposedDropdownMenu(
                         expanded = supplierExpanded && inputsEnabled,
@@ -1902,7 +1901,7 @@ private fun CreateSupplierReturnDialog(
                         enabled = inputsEnabled,
                         label = { Text(stringResource(R.string.suppliers_supplier_label)) },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = supplierExpanded) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                     )
                     ExposedDropdownMenu(
                         expanded = supplierExpanded && inputsEnabled,
@@ -2033,7 +2032,7 @@ private fun ReturnLineEditor(
                         readOnly = true,
                         enabled = enabled,
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = productExpanded) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                     )
                     ExposedDropdownMenu(
                         expanded = productExpanded && enabled,
@@ -2129,7 +2128,7 @@ private fun PaymentAccountDropdown(
             enabled = enabled,
             label = { Text(stringResource(R.string.suppliers_payment_account_label)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier.menuAnchor().fillMaxWidth(),
+            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
         )
         ExposedDropdownMenu(
             expanded = expanded && enabled,
@@ -2178,7 +2177,7 @@ private fun ApprovalDropdown(
             enabled = enabled,
             label = { Text(stringResource(R.string.suppliers_approval_select_label)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier.menuAnchor().fillMaxWidth(),
+            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
         )
         ExposedDropdownMenu(
             expanded = expanded && enabled,

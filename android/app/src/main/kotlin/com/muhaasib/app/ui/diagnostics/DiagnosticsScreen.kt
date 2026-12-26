@@ -321,6 +321,7 @@ fun DiagnosticsScreen(
     }
 
     state.selectedEntry?.let { entry ->
+        val copiedToastText = stringResource(R.string.error_copied)
         AlertDialog(
             onDismissRequest = { onSelectEntry(null) },
             title = { Text(stringResource(R.string.diag_entry_detail_title)) },
@@ -355,7 +356,7 @@ fun DiagnosticsScreen(
                     onClick = {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         clipboard?.setPrimaryClip(ClipData.newPlainText("Muhaasib Diagnostic Log", formatEntryCopy(entry)))
-                        Toast.makeText(context, context.getString(R.string.error_copied), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, copiedToastText, Toast.LENGTH_SHORT).show()
                     },
                 ) {
                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))

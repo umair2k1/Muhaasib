@@ -48,6 +48,8 @@ import com.muhaasib.app.data.repository.CustomerUdhaariTypes
 import com.muhaasib.app.data.repository.DuplicatePhoneMatch
 import com.muhaasib.app.ui.components.ApiErrorBanner
 import com.muhaasib.app.ui.components.Formatters
+import com.muhaasib.app.ui.components.RootFabSpec
+import com.muhaasib.app.ui.components.ScreenFabContainer
 import com.muhaasib.app.ui.components.SyncFreshnessBar
 import com.muhaasib.app.ui.components.dialogDefaultsFor
 import com.muhaasib.app.ui.pos.NewCustomerDialog
@@ -119,20 +121,18 @@ fun CustomersScreen(
         }
     }
 
-    Scaffold(
+    val fabAddCustomerLabel = stringResource(R.string.customers_add_button)
+    ScreenFabContainer(
         modifier = modifier.fillMaxSize(),
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = { showCreateDialog = true },
-            ) {
-                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.customers_add_button))
-            }
-        },
-    ) { padding ->
+        fabSpec = RootFabSpec(
+            icon = Icons.Default.Add,
+            contentDescription = fabAddCustomerLabel,
+            onClick = { showCreateDialog = true },
+        ),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -920,6 +920,7 @@ fun CustomersScreen(
 
     val composer = state.reminderComposer
     if (composer != null) {
+        val reminderAppUnavailableCopied = stringResource(R.string.reminder_app_unavailable_copied)
         PaymentReminderDialog(
             state = composer,
             onChannelChanged = { onUpdateReminderComposer(it, null, null) },
@@ -942,7 +943,7 @@ fun CustomersScreen(
                     if (!opened) {
                         android.widget.Toast.makeText(
                             context,
-                            context.getString(R.string.reminder_app_unavailable_copied),
+                            reminderAppUnavailableCopied,
                             android.widget.Toast.LENGTH_SHORT,
                         ).show()
                         return@PaymentReminderDialog
