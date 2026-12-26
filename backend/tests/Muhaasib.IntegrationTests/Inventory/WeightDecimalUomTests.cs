@@ -127,6 +127,7 @@ public class WeightDecimalUomTests : IAsyncLifetime
             DELETE FROM public.inventory_cost_pools WHERE tenant_id = @tid;
             DELETE FROM public.inventory_movements WHERE tenant_id = @tid;
             DELETE FROM public.purchases WHERE tenant_id = @tid;
+            DELETE FROM public.purchase_invoices WHERE tenant_id = @tid;
             DELETE FROM public.customer_payments WHERE tenant_id = @tid;
             DELETE FROM public.sale_items WHERE tenant_id = @tid;
             DELETE FROM public.sales WHERE tenant_id = @tid;

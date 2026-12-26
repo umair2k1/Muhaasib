@@ -53,6 +53,7 @@ public class MuhaasibDbContext : DbContext, Muhaasib.Application.Abstractions.IA
     public DbSet<InventoryCostHistory> InventoryCostHistories => Set<InventoryCostHistory>();
     public DbSet<InventoryImei> InventoryImeis => Set<InventoryImei>();
     public DbSet<InventoryMovement> InventoryMovements => Set<InventoryMovement>();
+    public DbSet<PurchaseInvoice> PurchaseInvoices => Set<PurchaseInvoice>();
     public DbSet<Purchase> Purchases => Set<Purchase>();
     public DbSet<Supplier> Suppliers => Set<Supplier>();
     public DbSet<ImportBatch> ImportBatches => Set<ImportBatch>();
@@ -63,6 +64,8 @@ public class MuhaasibDbContext : DbContext, Muhaasib.Application.Abstractions.IA
     public DbSet<StockCountLine> StockCountLines => Set<StockCountLine>();
     public DbSet<PendingStockDiscrepancy> PendingStockDiscrepancies => Set<PendingStockDiscrepancy>();
     public DbSet<Muhaasib.Domain.Sales.InvoiceSequence> InvoiceSequences => Set<Muhaasib.Domain.Sales.InvoiceSequence>();
+    public DbSet<Muhaasib.Domain.Sales.InvoiceNumberRange> InvoiceNumberRanges => Set<Muhaasib.Domain.Sales.InvoiceNumberRange>();
+    public DbSet<Muhaasib.Domain.Sales.PaymentVerification> PaymentVerifications => Set<Muhaasib.Domain.Sales.PaymentVerification>();
     public DbSet<Muhaasib.Domain.Sales.Sale> Sales => Set<Muhaasib.Domain.Sales.Sale>();
     public DbSet<Muhaasib.Domain.Sales.SaleItem> SaleItems => Set<Muhaasib.Domain.Sales.SaleItem>();
     public DbSet<Muhaasib.Domain.Sales.SaleExchange> SaleExchanges => Set<Muhaasib.Domain.Sales.SaleExchange>();
@@ -74,6 +77,8 @@ public class MuhaasibDbContext : DbContext, Muhaasib.Application.Abstractions.IA
     public DbSet<Muhaasib.Domain.Sales.PaymentReceipt> PaymentReceipts => Set<Muhaasib.Domain.Sales.PaymentReceipt>();
     public DbSet<Muhaasib.Domain.Sales.WarrantyRegistration> WarrantyRegistrations => Set<Muhaasib.Domain.Sales.WarrantyRegistration>();
     public DbSet<Muhaasib.Domain.Customers.Customer> Customers => Set<Muhaasib.Domain.Customers.Customer>();
+    public DbSet<Muhaasib.Domain.Customers.CustomerUdhaari> CustomerUdhaari => Set<Muhaasib.Domain.Customers.CustomerUdhaari>();
+    public DbSet<Muhaasib.Domain.Customers.CustomerUdhaariReversal> CustomerUdhaariReversals => Set<Muhaasib.Domain.Customers.CustomerUdhaariReversal>();
     public DbSet<Muhaasib.Domain.Customers.CustomerLedgerEntry> CustomerLedgerEntries => Set<Muhaasib.Domain.Customers.CustomerLedgerEntry>();
     public DbSet<Muhaasib.Domain.Customers.CustomerAccountPayment> CustomerAccountPayments => Set<Muhaasib.Domain.Customers.CustomerAccountPayment>();
     public DbSet<Muhaasib.Domain.Customers.CustomerPaymentAllocation> CustomerPaymentAllocations => Set<Muhaasib.Domain.Customers.CustomerPaymentAllocation>();

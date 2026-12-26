@@ -8,5 +8,6 @@ public record GetCustomerPaymentRemindersQuery(
     Guid CustomerId,
     Guid? SaleId = null,
     int Page = 1,
-    int PageSize = 50
+    int PageSize = 50,
+    Guid? CustomerUdhaariId = null
 ) : IRequest<PagedResult<PaymentReminderDto>>, IReadOnlyRequest;

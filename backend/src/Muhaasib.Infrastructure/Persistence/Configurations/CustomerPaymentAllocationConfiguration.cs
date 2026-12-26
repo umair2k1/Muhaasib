@@ -10,7 +10,12 @@ public class CustomerPaymentAllocationConfiguration : IEntityTypeConfiguration<C
 {
     public void Configure(EntityTypeBuilder<CustomerPaymentAllocation> builder)
     {
-        builder.ToTable("customer_payment_allocations");
+        builder.ToTable("customer_payment_allocations", t =>
+        {
+            t.HasCheckConstraint(
+                "ck_custpayalloc_single_target",
+                "(sale_id IS NOT NULL) <> (customer_udhaari_id IS NOT NULL)");
+        });
 
         builder.HasKey(a => a.Id);
 
@@ -30,8 +35,10 @@ public class CustomerPaymentAllocationConfiguration : IEntityTypeConfiguration<C
             .IsRequired();
 
         builder.Property(a => a.SaleId)
-            .HasColumnName("sale_id")
-            .IsRequired();
+            .HasColumnName("sale_id");
+
+        builder.Property(a => a.CustomerUdhaariId)
+            .HasColumnName("customer_udhaari_id");
 
         builder.Property(a => a.SourceBranchId)
             .HasColumnName("source_branch_id")
@@ -88,7 +95,12 @@ public class CustomerPaymentAllocationConfiguration : IEntityTypeConfiguration<C
             .HasDatabaseName("ix_custpayalloc_payment");
 
         builder.HasIndex(a => new { a.TenantId, a.SaleId })
+            .HasFilter("sale_id IS NOT NULL")
             .HasDatabaseName("ix_custpayalloc_sale");
+
+        builder.HasIndex(a => new { a.TenantId, a.CustomerUdhaariId })
+            .HasFilter("customer_udhaari_id IS NOT NULL")
+            .HasDatabaseName("ix_custpayalloc_udhaari");
 
         builder.HasIndex(a => new { a.TenantId, a.CustomerId, a.CreatedAt })
             .HasDatabaseName("ix_custpayalloc_customer");
@@ -109,6 +121,11 @@ public class CustomerPaymentAllocationConfiguration : IEntityTypeConfiguration<C
         builder.HasOne<Sale>()
             .WithMany()
             .HasForeignKey(a => a.SaleId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<CustomerUdhaari>()
+            .WithMany()
+            .HasForeignKey(a => a.CustomerUdhaariId)
             .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasOne<Branch>()

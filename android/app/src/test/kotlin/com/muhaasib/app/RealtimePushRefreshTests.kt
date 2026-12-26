@@ -112,9 +112,19 @@ class RealtimePushRefreshTests {
         val customerRepo = CustomerRepository(apiProvider, db.customerDao(), db.syncMetadataDao(), clock, cacheCoordinator, ioDispatcher)
         val salesRepo = PosAndSalesRepository(apiProvider, db.saleDao(), db.syncMetadataDao(), clock, cacheCoordinator, ioDispatcher)
         val outboxRepo = OutboxRepository(
-            db, db.outboxDao(), db.provisionalInventoryDao(), db.queueLimitCacheDao(),
-            db.customerDao(), db.saleDao(), db.branchDao(), apiProvider, deviceProvider,
-            networkMonitor, clock, ioDispatcher,
+            db = db,
+            outboxDao = db.outboxDao(),
+            provisionalInventoryDao = db.provisionalInventoryDao(),
+            queueLimitCacheDao = db.queueLimitCacheDao(),
+            customerDao = db.customerDao(),
+            saleDao = db.saleDao(),
+            branchDao = db.branchDao(),
+            invoiceRangeDao = db.invoiceRangeDao(),
+            apiProvider = apiProvider,
+            deviceIdentityProvider = deviceProvider,
+            networkMonitor = networkMonitor,
+            clock = clock,
+            ioDispatcher = ioDispatcher,
         )
         val syncEngine = OfflineSyncEngine(
             db, db.outboxDao(), db.provisionalInventoryDao(), db.customerDao(), db.saleDao(),

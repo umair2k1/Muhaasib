@@ -204,6 +204,57 @@ public static class CashHelper
     }
 
     /// <summary>
+    /// Ensures the tenant's system <see cref="FinancialAccountType.PendingVerificationClearing"/>
+    /// account (<c>CLR-PENDING</c>) exists and returns it for offline UPI/card routing.
+    /// </summary>
+    public static async Task<FinancialAccount> EnsurePendingVerificationClearingAccountAsync(
+        IAppDbContext db,
+        Guid tenantId,
+        Guid actorUserId,
+        DateTimeOffset now,
+        string? deviceId,
+        CancellationToken ct)
+    {
+        var tracked = db.ChangeTracker.Entries<FinancialAccount>()
+            .Select(e => e.Entity)
+            .FirstOrDefault(a => a.TenantId == tenantId
+                && a.IsSystem
+                && a.BranchId == null
+                && a.AccountType == FinancialAccountType.PendingVerificationClearing);
+        if (tracked is not null)
+            return tracked;
+
+        var existing = await db.Set<FinancialAccount>()
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .FirstOrDefaultAsync(a => a.TenantId == tenantId
+                && a.IsSystem
+                && a.BranchId == null
+                && a.AccountType == FinancialAccountType.PendingVerificationClearing, ct);
+        if (existing is not null)
+            return existing;
+
+        await EnsureSystemControlAccountsAsync(db, tenantId, actorUserId, now, deviceId, ct);
+
+        var created = db.ChangeTracker.Entries<FinancialAccount>()
+            .Select(e => e.Entity)
+            .FirstOrDefault(a => a.TenantId == tenantId
+                && a.IsSystem
+                && a.BranchId == null
+                && a.AccountType == FinancialAccountType.PendingVerificationClearing);
+        if (created is not null)
+            return created;
+
+        return await db.Set<FinancialAccount>()
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .FirstAsync(a => a.TenantId == tenantId
+                && a.IsSystem
+                && a.BranchId == null
+                && a.AccountType == FinancialAccountType.PendingVerificationClearing, ct);
+    }
+
+    /// <summary>
     /// Ensures the tenant's built-in clearing and control accounts exist (idempotent).
     /// Uses fallback code suffixes if a legacy account already occupies the canonical code.
     /// </summary>

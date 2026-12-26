@@ -20,7 +20,9 @@ public record CheckoutCartLine(
 public record CheckoutPayment(
     string PaymentMode,
     decimal Amount,
-    Guid? PaymentAccountId = null);
+    Guid? PaymentAccountId = null,
+    string? PaymentReference = null,
+    string? MaskedPayerDetails = null);
 
 public record CheckoutCommand(
     IReadOnlyList<CheckoutCartLine> Lines,
@@ -36,7 +38,8 @@ public record CheckoutCommand(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? DueDate = null,
     bool ApplySavingsDiscount = false,
     Guid? SavingsStackOverrideApprovalRequestId = null,
-    string? PlaceOfSupplyStateCode = null
+    string? PlaceOfSupplyStateCode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReservedInvoiceNumber = null
 ) : IRequest<CheckoutResult>, IRequiresPermission, IReadCommittedWriteRequest, IIdempotentRequest
 {
     public string RequiredPermission => "pos:checkout";
@@ -68,4 +71,5 @@ public record CheckoutResult(
     DateOnly? DueDate = null,
     decimal SavingsBenefitDiscountAmount = 0m,
     decimal SavingsBenefitPercent = 0m,
-    decimal SavingsRedemptionAmount = 0m);
+    decimal SavingsRedemptionAmount = 0m,
+    int PendingVerificationPaymentCount = 0);

@@ -82,14 +82,22 @@ public class GetCustomerAccountPaymentsHandler
                 .Where(r => r.TenantId == _scope.TenantId && allocationIds.Contains(r.CustomerPaymentAllocationId))
                 .ToDictionaryAsync(r => r.CustomerPaymentAllocationId, ct);
 
-        var saleIds = allocations.Select(a => a.SaleId).Distinct().ToList();
-        // Respect caller's branch scope when exposing linked target invoice numbers.
+        var saleIds = allocations.Where(a => a.SaleId.HasValue).Select(a => a.SaleId!.Value).Distinct().ToList();
+        var udhaariIds = allocations.Where(a => a.CustomerUdhaariId.HasValue).Select(a => a.CustomerUdhaariId!.Value).Distinct().ToList();
+        // Respect caller's branch scope when exposing linked target invoice / udhaari numbers.
         var invoiceNumbers = saleIds.Count == 0
             ? new Dictionary<Guid, string>()
             : await _db.Set<Sale>()
                 .AsNoTracking()
                 .Where(s => s.TenantId == _scope.TenantId && saleIds.Contains(s.Id))
                 .ToDictionaryAsync(s => s.Id, s => s.InvoiceNumber, ct);
+
+        var udhaariNumbers = udhaariIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await _db.Set<CustomerUdhaari>()
+                .AsNoTracking()
+                .Where(u => u.TenantId == _scope.TenantId && udhaariIds.Contains(u.Id))
+                .ToDictionaryAsync(u => u.Id, u => u.UdhaariNumber, ct);
 
         var allocsByPayment = allocations
             .GroupBy(a => a.CustomerAccountPaymentId)
@@ -98,13 +106,14 @@ public class GetCustomerAccountPaymentsHandler
                 g => (IReadOnlyList<CustomerPaymentAllocationDto>)g.Select(a =>
                 {
                     var reversal = reversalsByAllocationId.GetValueOrDefault(a.Id);
-                    var canSeeTargetSale = _scope.AllBranches || _scope.BranchIds.Contains(a.TargetBranchId);
+                    var canSeeTarget = _scope.AllBranches || _scope.BranchIds.Contains(a.TargetBranchId);
+                    var isUdhaari = a.CustomerUdhaariId.HasValue;
                     return new CustomerPaymentAllocationDto(
                         a.Id,
                         a.AllocationBatchId,
                         a.CustomerAccountPaymentId,
                         a.SaleId,
-                        canSeeTargetSale ? invoiceNumbers.GetValueOrDefault(a.SaleId, string.Empty) : string.Empty,
+                        !isUdhaari && canSeeTarget && a.SaleId.HasValue ? invoiceNumbers.GetValueOrDefault(a.SaleId.Value, string.Empty) : string.Empty,
                         a.SourceBranchId,
                         branchNames.GetValueOrDefault(a.SourceBranchId, string.Empty),
                         a.TargetBranchId,
@@ -118,7 +127,10 @@ public class GetCustomerAccountPaymentsHandler
                         a.SourceBranchId != a.TargetBranchId,
                         reversal is not null,
                         reversal?.CreatedAt,
-                        reversal?.Reason);
+                        reversal?.Reason,
+                        CustomerUdhaariId: a.CustomerUdhaariId,
+                        UdhaariNumber: isUdhaari && canSeeTarget && a.CustomerUdhaariId.HasValue ? udhaariNumbers.GetValueOrDefault(a.CustomerUdhaariId.Value, string.Empty) : null,
+                        TargetType: isUdhaari ? "Udhaari" : "Sale");
                 }).ToList());
 
         var mappedAll = payments.Select(p =>

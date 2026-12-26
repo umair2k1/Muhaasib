@@ -5,7 +5,8 @@ namespace Muhaasib.Application.Customers.PaymentReminders.GetPaymentReminderDraf
 
 public record GetPaymentReminderDraftQuery(
     Guid CustomerId,
-    Guid? SaleId = null
+    Guid? SaleId = null,
+    Guid? CustomerUdhaariId = null
 ) : IRequest<PaymentReminderDraftDto>, IRepeatableReadRequest;
 
 public record PaymentReminderDraftDto(
@@ -20,4 +21,6 @@ public record PaymentReminderDraftDto(
     int DaysOverdue,
     string Message,
     string WhatsAppUrl,
-    string SmsUrl);
+    string SmsUrl,
+    Guid? CustomerUdhaariId = null,
+    string? UdhaariNumber = null);

@@ -41,12 +41,14 @@ public static class BusinessLedgerClassification
     public const string WorkerCash = "WORKER_CASH";
     public const string OpeningBalance = "OPENING_BALANCE";
     public const string AccountAdjustment = "ACCOUNT_ADJUSTMENT";
+    public const string ManualUdhaari = "MANUAL_UDHAARI";
 
     public static readonly IReadOnlyList<string> Ordered = new[]
     {
         SalesRevenue,
         SalesReversal,
         CustomerPayment,
+        ManualUdhaari,
         SavingsDeposit,
         SavingsMovement,
         LoanAdvance,
@@ -95,6 +97,7 @@ public static class BusinessLedgerClassification
         WorkerCash => "Wasooli Worker Cash",
         OpeningBalance => "Opening Balance Migration",
         AccountAdjustment => "Account Adjustment",
+        ManualUdhaari => "Standalone Customer Udhaari (Non-Revenue)",
         _ => classification
     };
 }
@@ -181,7 +184,10 @@ public record BusinessLedgerReconciliationDto(
     decimal ExpensesTotal,
     decimal PurchasesTotal,
     decimal SupplierPaymentsTotal,
-    decimal SupplierReturnsTotal);
+    decimal SupplierReturnsTotal,
+    decimal ManualUdhaariUnitemizedTotal = 0m,
+    decimal ManualUdhaariCashGivenTotal = 0m,
+    decimal ManualUdhaariReversalsTotal = 0m);
 
 public record CompleteBusinessLedgerDto(
     DateOnly From,
@@ -279,6 +285,9 @@ public class GetCompleteBusinessLedgerHandler : IRequestHandler<GetCompleteBusin
         decimal employeeAdvancesDisbursed = 0m;
         decimal employeeAdvancesRepaid = 0m;
         decimal liabilityPaymentsTotal = 0m;
+        decimal manualUdhaariUnitemizedTotal = 0m;
+        decimal manualUdhaariCashGivenTotal = 0m;
+        decimal manualUdhaariReversalsTotal = 0m;
 
         string? BranchName(Guid? branchId)
             => branchId.HasValue && branchMap.TryGetValue(branchId.Value, out var name) ? name : null;
@@ -797,7 +806,7 @@ public class GetCompleteBusinessLedgerHandler : IRequestHandler<GetCompleteBusin
         // 8. Inventory Purchases (landed cost).
         if (Wants(BusinessLedgerClassification.Purchase))
         {
-            var purchases = await _db.Set<Purchase>().AsNoTracking()
+            var purchases = await _db.Set<PurchaseInvoice>().AsNoTracking()
                 .Where(p => p.PurchaseDate >= request.From
                          && p.PurchaseDate < endExclusiveDate
                          && allowedBranches.Contains(p.BranchId))
@@ -941,6 +950,84 @@ public class GetCompleteBusinessLedgerHandler : IRequestHandler<GetCompleteBusin
             }
         }
 
+        // 12b. Standalone Customer Udhaari & Reversals (explicitly separate from Sales Revenue and Opening Balances).
+        if (Wants(BusinessLedgerClassification.ManualUdhaari))
+        {
+            var udhaariRows = await _db.Set<CustomerUdhaari>().AsNoTracking()
+                .Where(u => u.EntryDate >= request.From
+                         && u.EntryDate < endExclusiveDate
+                         && allowedBranches.Contains(u.BranchId))
+                .Select(u => new
+                {
+                    u.Id,
+                    u.BranchId,
+                    u.UdhaariNumber,
+                    u.UdhaariType,
+                    u.Amount,
+                    u.EntryDate,
+                    u.PaymentMode,
+                    u.Notes,
+                    u.CreatedAt
+                })
+                .ToListAsync(ct);
+
+            foreach (var u in udhaariRows)
+            {
+                if (u.UdhaariType == CustomerUdhaariType.CashGiven)
+                    manualUdhaariCashGivenTotal += u.Amount;
+                else
+                    manualUdhaariUnitemizedTotal += u.Amount;
+
+                AddEntry(
+                    u.EntryDate, u.CreatedAt,
+                    BusinessLedgerClassification.ManualUdhaari,
+                    $"ManualUdhaari.{u.UdhaariType}",
+                    "Customers",
+                    u.UdhaariNumber,
+                    u.BranchId,
+                    u.Notes,
+                    debit: u.Amount,
+                    credit: 0m,
+                    paymentMode: u.PaymentMode);
+            }
+
+            var reversalRows = await (
+                from r in _db.Set<CustomerUdhaariReversal>().AsNoTracking()
+                join u in _db.Set<CustomerUdhaari>().AsNoTracking() on r.CustomerUdhaariId equals u.Id
+                where r.ReversalDate >= request.From
+                   && r.ReversalDate < endExclusiveDate
+                   && allowedBranches.Contains(r.BranchId)
+                select new
+                {
+                    r.Id,
+                    r.BranchId,
+                    u.UdhaariNumber,
+                    u.UdhaariType,
+                    u.PaymentMode,
+                    r.Amount,
+                    r.ReversalDate,
+                    r.Reason,
+                    r.ReversedAt
+                })
+                .ToListAsync(ct);
+
+            foreach (var r in reversalRows)
+            {
+                manualUdhaariReversalsTotal += r.Amount;
+                AddEntry(
+                    r.ReversalDate, r.ReversedAt,
+                    BusinessLedgerClassification.ManualUdhaari,
+                    $"ManualUdhaariReversal.{r.UdhaariType}",
+                    "Customers",
+                    r.UdhaariNumber,
+                    r.BranchId,
+                    $"Reversal: {r.Reason}",
+                    debit: 0m,
+                    credit: r.Amount,
+                    paymentMode: r.PaymentMode);
+            }
+        }
+
         // 12. Opening Balance Migration Journal (authoritative balanced double-entry pairs).
         if (Wants(BusinessLedgerClassification.OpeningBalance))
         {
@@ -1071,7 +1158,10 @@ public class GetCompleteBusinessLedgerHandler : IRequestHandler<GetCompleteBusin
             ExpensesTotal: expensesTotal,
             PurchasesTotal: purchasesTotal,
             SupplierPaymentsTotal: supplierPaymentsTotal,
-            SupplierReturnsTotal: supplierReturnsTotal);
+            SupplierReturnsTotal: supplierReturnsTotal,
+            ManualUdhaariUnitemizedTotal: manualUdhaariUnitemizedTotal,
+            ManualUdhaariCashGivenTotal: manualUdhaariCashGivenTotal,
+            ManualUdhaariReversalsTotal: manualUdhaariReversalsTotal);
 
         return new CompleteBusinessLedgerDto(
             From: request.From,

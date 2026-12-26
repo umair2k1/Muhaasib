@@ -49,7 +49,7 @@ public class AllocateCustomerPaymentHandler
         var alreadyAllocated = allocatedMap.GetValueOrDefault(payment.Id, 0m);
         var remainingUnallocated = Math.Max(0m, payment.Amount - alreadyAllocated);
 
-        var (planned, salesById) = await CustomerPaymentAllocationHelper.ValidateAndBuildManualPlanAsync(
+        var (planned, salesById, udhaariById) = await CustomerPaymentAllocationHelper.ValidateAndBuildManualPlanAsync(
             _db, _scope, request.CustomerId, payment, remainingUnallocated, request.Allocations, ct);
 
         var batchId = Guid.NewGuid();
@@ -69,7 +69,8 @@ public class AllocateCustomerPaymentHandler
             planned,
             request.Notes,
             request.IdempotencyKey,
-            ct);
+            ct,
+            udhaariById);
 
         await _db.SaveChangesAsync(ct);
 

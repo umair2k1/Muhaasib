@@ -121,8 +121,8 @@ public class ReconciliationJob
             .ToDictionaryAsync(x => x.SaleId, x => x.TotalPaid, ct);
 
         var allocationSums = await db.CustomerPaymentAllocations.IgnoreQueryFilters()
-            .Where(a => a.TenantId == tenantId)
-            .GroupBy(a => a.SaleId)
+            .Where(a => a.TenantId == tenantId && a.SaleId != null)
+            .GroupBy(a => a.SaleId!.Value)
             .Select(g => new { SaleId = g.Key, TotalAllocated = g.Sum(a => a.Amount) })
             .ToDictionaryAsync(x => x.SaleId, x => x.TotalAllocated, ct);
 
@@ -185,7 +185,8 @@ public class ReconciliationJob
 
     public async Task ReconcileCustomerCreditAsync(Guid tenantId, MuhaasibDbContext db, IAuditWriter audit, CancellationToken ct)
     {
-        // Sweep 4: SUM(sales unpaid on active tax invoices) - SUM(unallocated customer_account_payments)
+        // Sweep 4: SUM(sales unpaid on active tax invoices) + SUM(unpaid non-reversed udhaari)
+        //          - SUM(unallocated customer_account_payments)
         //          == SUM(customer_ledger_entries.debit - customer_ledger_entries.credit) per customer
         var customers = await db.Customers.IgnoreQueryFilters()
             .Where(c => c.TenantId == tenantId)
@@ -196,6 +197,28 @@ public class ReconciliationJob
             .GroupBy(s => s.CustomerId!.Value)
             .Select(g => new { CustomerId = g.Key, UnpaidSales = g.Sum(s => s.GrandTotal - s.AmountPaid - s.ExchangeCreditApplied) })
             .ToDictionaryAsync(x => x.CustomerId, x => x.UnpaidSales, ct);
+
+        var reversedUdhaariIds = db.CustomerUdhaariReversals.IgnoreQueryFilters()
+            .Where(r => r.TenantId == tenantId)
+            .Select(r => r.CustomerUdhaariId);
+
+        var openUdhaariGross = await db.CustomerUdhaari.IgnoreQueryFilters()
+            .Where(u => u.TenantId == tenantId && !reversedUdhaariIds.Contains(u.Id))
+            .GroupBy(u => u.CustomerId)
+            .Select(g => new { CustomerId = g.Key, Total = g.Sum(u => u.Amount) })
+            .ToDictionaryAsync(x => x.CustomerId, x => x.Total, ct);
+
+        var udhaariAllocationSums = await db.CustomerPaymentAllocations.IgnoreQueryFilters()
+            .Where(a => a.TenantId == tenantId && a.CustomerUdhaariId != null)
+            .GroupBy(a => a.CustomerId)
+            .Select(g => new { CustomerId = g.Key, Total = g.Sum(a => a.Amount) })
+            .ToDictionaryAsync(x => x.CustomerId, x => x.Total, ct);
+
+        var udhaariAllocationReversalSums = await db.CustomerPaymentAllocationReversals.IgnoreQueryFilters()
+            .Where(r => r.TenantId == tenantId && r.CustomerUdhaariId != null)
+            .GroupBy(r => r.CustomerId)
+            .Select(g => new { CustomerId = g.Key, Total = g.Sum(r => r.Amount) })
+            .ToDictionaryAsync(x => x.CustomerId, x => x.Total, ct);
 
         var accountPaymentSums = await db.CustomerAccountPayments.IgnoreQueryFilters()
             .Where(p => p.TenantId == tenantId)
@@ -224,10 +247,13 @@ public class ReconciliationJob
         foreach (var customer in customers)
         {
             var unpaidSales = salesUnpaidSums.GetValueOrDefault(customer.Id, 0m);
+            var unpaidUdhaari = openUdhaariGross.GetValueOrDefault(customer.Id, 0m)
+                - udhaariAllocationSums.GetValueOrDefault(customer.Id, 0m)
+                + udhaariAllocationReversalSums.GetValueOrDefault(customer.Id, 0m);
             var unallocated = accountPaymentSums.GetValueOrDefault(customer.Id, 0m)
                 - allocationSums.GetValueOrDefault(customer.Id, 0m)
                 + allocationReversalSums.GetValueOrDefault(customer.Id, 0m);
-            var expectedCredit = unpaidSales - unallocated;
+            var expectedCredit = unpaidSales + unpaidUdhaari - unallocated;
             var actualLedgerCredit = ledgerSums.GetValueOrDefault(customer.Id, 0m);
 
             if (expectedCredit != actualLedgerCredit)
@@ -256,10 +282,10 @@ public class ReconciliationJob
             .Where(s => s.TenantId == tenantId)
             .ToListAsync(ct);
 
-        var purchasesSums = await db.Purchases.IgnoreQueryFilters()
-            .Where(p => p.TenantId == tenantId && p.SupplierId != null)
-            .GroupBy(p => p.SupplierId!.Value)
-            .Select(g => new { SupplierId = g.Key, TotalPurchases = g.Sum(p => p.Qty * p.PurchaseRate) })
+        var purchasesSums = await db.PurchaseInvoices.IgnoreQueryFilters()
+            .Where(pi => pi.TenantId == tenantId && pi.SupplierId != null)
+            .GroupBy(pi => pi.SupplierId!.Value)
+            .Select(g => new { SupplierId = g.Key, TotalPurchases = g.Sum(pi => pi.TotalAmount) })
             .ToDictionaryAsync(x => x.SupplierId, x => x.TotalPurchases, ct);
 
         var paymentSums = await db.SupplierTransactions.IgnoreQueryFilters()

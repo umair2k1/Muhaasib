@@ -2,13 +2,19 @@ package com.muhaasib.app.data.repository
 
 import com.muhaasib.app.api.generated.models.ApprovalRequestDto
 import com.muhaasib.app.api.generated.models.CreateApprovalBody
+import com.muhaasib.app.api.generated.models.CreatePurchaseInvoiceCommand
 import com.muhaasib.app.api.generated.models.CreateSupplierCommand
 import com.muhaasib.app.api.generated.models.CreateSupplierReturnCommand
 import com.muhaasib.app.api.generated.models.DocumentAttachmentDto
 import com.muhaasib.app.api.generated.models.FinancialAccountDto
 import com.muhaasib.app.api.generated.models.PagedResultOfApprovalRequestDto
 import com.muhaasib.app.api.generated.models.PurchaseDto
+import com.muhaasib.app.api.generated.models.PurchaseInvoiceDto
+import com.muhaasib.app.api.generated.models.PurchaseInvoiceLineDto
+import com.muhaasib.app.api.generated.models.PurchaseInvoiceLineInput
+import com.muhaasib.app.api.generated.models.PurchaseInvoiceSummaryDto
 import com.muhaasib.app.api.generated.models.ReclassifyPurchaseDocumentBody
+import com.muhaasib.app.api.generated.models.ReclassifyPurchaseInvoiceBody
 import com.muhaasib.app.api.generated.models.RecordSupplierTransactionBody
 import com.muhaasib.app.api.generated.models.ReturnLineInput
 import com.muhaasib.app.api.generated.models.StockInCommand
@@ -256,6 +262,137 @@ data class PurchasePagedResultDto(
 )
 
 @Serializable
+data class PurchaseInvoiceSummaryItemDto(
+    val id: String,
+    val branchId: String? = null,
+    val supplierId: String? = null,
+    val supplierName: String? = null,
+    val supplierInvoiceNo: String? = null,
+    val financialYear: String = "",
+    val purchaseDate: String = "",
+    val documentClassification: String = PurchaseDocumentClassifications.UNBILLED,
+    val lineCount: Int = 0,
+    @Contextual val subtotal: BigDecimal = BigDecimal.ZERO,
+    @Contextual val lineDiscountTotal: BigDecimal = BigDecimal.ZERO,
+    @Contextual val totalTax: BigDecimal = BigDecimal.ZERO,
+    @Contextual val creditableTaxTotal: BigDecimal = BigDecimal.ZERO,
+    @Contextual val nonCreditableTaxTotal: BigDecimal = BigDecimal.ZERO,
+    @Contextual val totalLandedCost: BigDecimal = BigDecimal.ZERO,
+    @Contextual val totalAmount: BigDecimal = BigDecimal.ZERO,
+    @Contextual val printedBillTotal: BigDecimal? = null,
+    @Contextual val roundOffVariance: BigDecimal? = null,
+    @Contextual val amountPaid: BigDecimal = BigDecimal.ZERO,
+    @Contextual val outstandingAmount: BigDecimal = BigDecimal.ZERO,
+    val paymentMode: String = SupplierPaymentModes.CREDIT,
+    val paymentAccountId: String? = null,
+    val supplierPaymentApprovalRequestId: String? = null,
+    val duplicateOverrideByUserId: String? = null,
+    val duplicateOverrideReason: String? = null,
+    @Contextual val createdAt: OffsetDateTime? = null,
+    val rowVersion: Long? = null,
+) {
+    fun toExpectedRowVersionIntOrNull(): Int? =
+        rowVersion?.takeIf { it in 0L..Int.MAX_VALUE.toLong() }?.toInt()
+}
+
+@Serializable
+data class PurchaseInvoiceSummaryPagedResultDto(
+    val items: List<PurchaseInvoiceSummaryItemDto> = emptyList(),
+    val totalCount: Int = 0,
+    val page: Int = 1,
+    val pageSize: Int = 50,
+)
+
+@Serializable
+data class PurchaseInvoiceLineDetailDto(
+    val id: String,
+    val purchaseInvoiceId: String = "",
+    val lineNumber: Int = 1,
+    val productId: String = "",
+    val productName: String? = null,
+    val productVariantId: String? = null,
+    val variantName: String? = null,
+    @Contextual val qty: BigDecimal = BigDecimal.ZERO,
+    @Contextual val purchaseRate: BigDecimal = BigDecimal.ZERO,
+    @Contextual val lineDiscount: BigDecimal = BigDecimal.ZERO,
+    @Contextual val lineSubtotal: BigDecimal = BigDecimal.ZERO,
+    val hsnCode: String? = null,
+    @Contextual val gstRate: BigDecimal = BigDecimal.ZERO,
+    val isTaxCreditable: Boolean = true,
+    @Contextual val cgst: BigDecimal = BigDecimal.ZERO,
+    @Contextual val sgst: BigDecimal = BigDecimal.ZERO,
+    @Contextual val igst: BigDecimal = BigDecimal.ZERO,
+    @Contextual val creditableTax: BigDecimal = BigDecimal.ZERO,
+    @Contextual val lineNonCreditableTax: BigDecimal = BigDecimal.ZERO,
+    @Contextual val allocatedFreight: BigDecimal = BigDecimal.ZERO,
+    @Contextual val allocatedPurchaseDiscount: BigDecimal = BigDecimal.ZERO,
+    @Contextual val allocatedNonCreditableTax: BigDecimal = BigDecimal.ZERO,
+    @Contextual val allocatedOtherAdjustments: BigDecimal = BigDecimal.ZERO,
+    @Contextual val nonCreditableTax: BigDecimal = BigDecimal.ZERO,
+    @Contextual val totalLandedCost: BigDecimal = BigDecimal.ZERO,
+    @Contextual val recognizedUnitCost: BigDecimal = BigDecimal.ZERO,
+    @Contextual val totalAmount: BigDecimal = BigDecimal.ZERO,
+    @Contextual val newStockQty: BigDecimal = BigDecimal.ZERO,
+    @Contextual val pooledAverageCost: BigDecimal = BigDecimal.ZERO,
+    val createdImeiIds: List<String>? = null,
+)
+
+@Serializable
+data class PurchaseInvoiceDetailDto(
+    val id: String,
+    val branchId: String? = null,
+    val supplierId: String? = null,
+    val supplierName: String? = null,
+    val supplierPhone: String? = null,
+    val supplierAddress: String? = null,
+    val supplierGstin: String? = null,
+    val sellerName: String? = null,
+    val sellerPhone: String? = null,
+    val sellerAddress: String? = null,
+    val supplierInvoiceNo: String? = null,
+    val financialYear: String = "",
+    val purchaseDate: String = "",
+    val documentClassification: String = PurchaseDocumentClassifications.UNBILLED,
+    val placeOfSupplyStateCode: String? = null,
+    val isInterState: Boolean = false,
+    @Contextual val subtotal: BigDecimal = BigDecimal.ZERO,
+    @Contextual val lineDiscountTotal: BigDecimal = BigDecimal.ZERO,
+    @Contextual val freight: BigDecimal = BigDecimal.ZERO,
+    @Contextual val purchaseDiscount: BigDecimal = BigDecimal.ZERO,
+    @Contextual val nonCreditableTax: BigDecimal = BigDecimal.ZERO,
+    @Contextual val otherAdjustments: BigDecimal = BigDecimal.ZERO,
+    @Contextual val creditableTaxTotal: BigDecimal = BigDecimal.ZERO,
+    @Contextual val lineNonCreditableTaxTotal: BigDecimal = BigDecimal.ZERO,
+    @Contextual val nonCreditableTaxTotal: BigDecimal = BigDecimal.ZERO,
+    @Contextual val totalTax: BigDecimal = BigDecimal.ZERO,
+    @Contextual val totalCgst: BigDecimal = BigDecimal.ZERO,
+    @Contextual val totalSgst: BigDecimal = BigDecimal.ZERO,
+    @Contextual val totalIgst: BigDecimal = BigDecimal.ZERO,
+    @Contextual val totalLandedCost: BigDecimal = BigDecimal.ZERO,
+    @Contextual val totalAmount: BigDecimal = BigDecimal.ZERO,
+    @Contextual val printedBillTotal: BigDecimal? = null,
+    @Contextual val roundOffVariance: BigDecimal? = null,
+    @Contextual val amountPaid: BigDecimal = BigDecimal.ZERO,
+    @Contextual val outstandingAmount: BigDecimal = BigDecimal.ZERO,
+    val paymentMode: String = SupplierPaymentModes.CREDIT,
+    val paymentAccountId: String? = null,
+    val supplierPaymentApprovalRequestId: String? = null,
+    val reclassifiedByUserId: String? = null,
+    @Contextual val reclassifiedAt: OffsetDateTime? = null,
+    val reclassificationReason: String? = null,
+    val duplicateOverrideByUserId: String? = null,
+    @Contextual val duplicateOverrideAt: OffsetDateTime? = null,
+    val duplicateOverrideReason: String? = null,
+    val createdBy: String? = null,
+    @Contextual val createdAt: OffsetDateTime? = null,
+    val rowVersion: Long? = null,
+    val lines: List<PurchaseInvoiceLineDetailDto> = emptyList(),
+) {
+    fun toExpectedRowVersionIntOrNull(): Int? =
+        rowVersion?.takeIf { it in 0L..Int.MAX_VALUE.toLong() }?.toInt()
+}
+
+@Serializable
 data class SupplierReturnSummaryItemDto(
     val id: String,
     val branchId: String? = null,
@@ -479,7 +616,187 @@ class SuppliersAndPurchasesRepository @Inject constructor(
         extractRequiredId(result, "Server did not return the recorded transaction ID.")
     }
 
-    // ─── Purchases ────────────────────────────────────────────────────────────
+    // ─── Product / Variant / Barcode lookup helpers ───────────────────────────
+
+    suspend fun listAllProductBarcodes(
+        @Suppress("UNUSED_PARAMETER") expectedGeneration: Long? = null,
+    ): AppResult<List<com.muhaasib.app.api.generated.models.ProductBarcodeDto>> = withContext(ioDispatcher) {
+        safeApiCall {
+            apiProvider.productsApi().productsListAllBarcodes()
+        }
+    }
+
+    suspend fun listProductVariants(
+        productId: String,
+        @Suppress("UNUSED_PARAMETER") expectedGeneration: Long? = null,
+    ): AppResult<List<com.muhaasib.app.api.generated.models.ProductVariantDto>> = withContext(ioDispatcher) {
+        safeApiCall {
+            apiProvider.productsApi().productsListVariants(id = productId, isActive = true)
+        }
+    }
+
+    // ─── Purchase Invoices (multi-line header + lines) ────────────────────────
+
+    suspend fun listPurchaseInvoices(
+        supplierId: String? = null,
+        branchId: String? = null,
+        fromDate: String? = null,
+        toDate: String? = null,
+        documentClassification: String? = null,
+        page: Int = 1,
+        pageSize: Int = DEFAULT_PAGE_SIZE,
+        expectedGeneration: Long? = null,
+    ): AppResult<PurchaseInvoiceSummaryPagedResultDto> = withContext(ioDispatcher) {
+        val normalizedClass = documentClassification?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
+        val apiCall = if (normalizedClass == PurchaseDocumentClassifications.UNBILLED) {
+            safeApiCall {
+                apiProvider.purchasesApi(expectedGeneration = expectedGeneration, branchId = branchId)
+                    .purchasesListUnbilledInvoices(
+                        supplierId = supplierId?.trim()?.takeIf { it.isNotEmpty() },
+                        branchId = branchId?.trim()?.takeIf { it.isNotEmpty() },
+                        fromDate = fromDate?.trim()?.takeIf { it.isNotEmpty() },
+                        toDate = toDate?.trim()?.takeIf { it.isNotEmpty() },
+                        page = page.coerceAtLeast(1),
+                        pageSize = pageSize.coerceIn(1, 100),
+                    )
+            }
+        } else {
+            safeApiCall {
+                apiProvider.purchasesApi(expectedGeneration = expectedGeneration, branchId = branchId)
+                    .purchasesListInvoices(
+                        supplierId = supplierId?.trim()?.takeIf { it.isNotEmpty() },
+                        branchId = branchId?.trim()?.takeIf { it.isNotEmpty() },
+                        fromDate = fromDate?.trim()?.takeIf { it.isNotEmpty() },
+                        toDate = toDate?.trim()?.takeIf { it.isNotEmpty() },
+                        documentClassification = normalizedClass,
+                        page = page.coerceAtLeast(1),
+                        pageSize = pageSize.coerceIn(1, 100),
+                    )
+            }
+        }
+        when (apiCall) {
+            is AppResult.Failure -> apiCall
+            is AppResult.Success -> AppResult.Success(
+                PurchaseInvoiceSummaryPagedResultDto(
+                    items = apiCall.value.items.orEmpty().mapNotNull { it.toSummaryItemOrNull() },
+                    totalCount = apiCall.value.totalCount ?: 0,
+                    page = apiCall.value.page ?: page,
+                    pageSize = apiCall.value.pageSize ?: pageSize,
+                ),
+            )
+        }
+    }
+
+    suspend fun getPurchaseInvoiceById(
+        invoiceId: String,
+        expectedGeneration: Long? = null,
+    ): AppResult<PurchaseInvoiceDetailDto> = withContext(ioDispatcher) {
+        when (
+            val res = safeApiCall {
+                apiProvider.purchasesApi(expectedGeneration = expectedGeneration)
+                    .purchasesGetInvoiceById(id = invoiceId)
+            }
+        ) {
+            is AppResult.Failure -> res
+            is AppResult.Success -> res.value.toDetailDtoOrNull()?.let { AppResult.Success(it) }
+                ?: AppResult.Failure(ApiError("invalid_response", "Server returned an invalid purchase invoice."))
+        }
+    }
+
+    suspend fun createPurchaseInvoice(
+        branchId: String,
+        command: CreatePurchaseInvoiceCommand,
+        idempotencyKey: String = UUID.randomUUID().toString(),
+        expectedGeneration: Long? = null,
+    ): AppResult<PurchaseInvoiceDetailDto> = withContext(ioDispatcher) {
+        when (
+            val res = safeApiCall {
+                apiProvider.purchasesApi(expectedGeneration = expectedGeneration, branchId = branchId)
+                    .purchasesCreateInvoice(
+                        createPurchaseInvoiceCommand = command.copy(idempotencyKey = idempotencyKey),
+                        idempotencyKey = idempotencyKey,
+                    )
+            }
+        ) {
+            is AppResult.Failure -> res
+            is AppResult.Success -> res.value.toDetailDtoOrNull()?.let { AppResult.Success(it) }
+                ?: AppResult.Failure(ApiError("invalid_response", "Server did not return the created purchase invoice."))
+        }
+    }
+
+    suspend fun reclassifyPurchaseInvoice(
+        invoiceId: String,
+        supplierInvoiceNo: String,
+        reason: String,
+        expectedRowVersion: Int? = null,
+        duplicateOverrideReason: String? = null,
+        branchId: String? = null,
+        idempotencyKey: String = UUID.randomUUID().toString(),
+        expectedGeneration: Long? = null,
+    ): AppResult<PurchaseInvoiceDetailDto> = withContext(ioDispatcher) {
+        when (
+            val res = safeApiCall {
+                apiProvider.purchasesApi(expectedGeneration = expectedGeneration, branchId = branchId)
+                    .purchasesReclassifyInvoice(
+                        id = invoiceId,
+                        idempotencyKey = idempotencyKey,
+                        reclassifyPurchaseInvoiceBody = ReclassifyPurchaseInvoiceBody(
+                            supplierInvoiceNo = supplierInvoiceNo.trim(),
+                            reason = reason.trim(),
+                            expectedRowVersion = expectedRowVersion,
+                            duplicateOverrideReason = duplicateOverrideReason?.trim()?.takeIf { it.isNotEmpty() },
+                        ),
+                    )
+            }
+        ) {
+            is AppResult.Failure -> res
+            is AppResult.Success -> res.value.toDetailDtoOrNull()?.let { AppResult.Success(it) }
+                ?: AppResult.Failure(ApiError("invalid_response", "Server returned an invalid reclassified purchase invoice."))
+        }
+    }
+
+    suspend fun listPurchaseInvoiceAttachments(
+        invoiceId: String,
+        includeRemoved: Boolean = false,
+        expectedGeneration: Long? = null,
+    ): AppResult<List<DocumentAttachmentDto>> = withContext(ioDispatcher) {
+        safeApiCall {
+            apiProvider.purchasesApi(expectedGeneration = expectedGeneration)
+                .purchasesListInvoiceAttachments(id = invoiceId, includeRemoved = includeRemoved)
+        }
+    }
+
+    suspend fun uploadPurchaseInvoiceAttachment(
+        invoiceId: String,
+        fileName: String,
+        contentType: String,
+        bytes: ByteArray,
+        branchId: String? = null,
+        idempotencyKey: String = UUID.randomUUID().toString(),
+        expectedGeneration: Long? = null,
+    ): AppResult<DocumentAttachmentDto> = withContext(ioDispatcher) {
+        val canonicalType = contentType.trim().lowercase()
+        val validationError = ExpenseAttachmentValidator.validate(bytes, canonicalType)
+        if (validationError != null) {
+            return@withContext AppResult.Failure(validationError)
+        }
+        val safeName = ExpenseAttachmentValidator.sanitizeFileName(fileName, canonicalType)
+        val part = MultipartBody.Part.createFormData(
+            name = "file",
+            filename = safeName,
+            body = bytes.toRequestBody(canonicalType.toMediaType()),
+        )
+        safeApiCall {
+            apiProvider.purchasesApi(expectedGeneration = expectedGeneration, branchId = branchId)
+                .purchasesUploadInvoiceAttachment(
+                    id = invoiceId,
+                    idempotencyKey = idempotencyKey,
+                    file = part,
+                )
+        }
+    }
+
+    // ─── Purchases (legacy single-line wrappers) ──────────────────────────────
 
     suspend fun listPurchases(
         productId: String? = null,
@@ -863,6 +1180,129 @@ class SuppliersAndPurchasesRepository @Inject constructor(
     companion object {
         const val DEFAULT_PAGE_SIZE = 30
     }
+}
+
+private fun PurchaseInvoiceSummaryDto.toSummaryItemOrNull(): PurchaseInvoiceSummaryItemDto? {
+    val invoiceId = id?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return PurchaseInvoiceSummaryItemDto(
+        id = invoiceId,
+        branchId = branchId,
+        supplierId = supplierId,
+        supplierName = supplierName,
+        supplierInvoiceNo = supplierInvoiceNo,
+        financialYear = financialYear.orEmpty(),
+        purchaseDate = purchaseDate.orEmpty(),
+        documentClassification = documentClassification ?: PurchaseDocumentClassifications.UNBILLED,
+        lineCount = lineCount ?: 0,
+        subtotal = subtotal ?: BigDecimal.ZERO,
+        lineDiscountTotal = lineDiscountTotal ?: BigDecimal.ZERO,
+        totalTax = totalTax ?: BigDecimal.ZERO,
+        creditableTaxTotal = creditableTaxTotal ?: BigDecimal.ZERO,
+        nonCreditableTaxTotal = nonCreditableTaxTotal ?: BigDecimal.ZERO,
+        totalLandedCost = totalLandedCost ?: BigDecimal.ZERO,
+        totalAmount = totalAmount ?: BigDecimal.ZERO,
+        printedBillTotal = printedBillTotal,
+        roundOffVariance = roundOffVariance,
+        amountPaid = amountPaid ?: BigDecimal.ZERO,
+        outstandingAmount = outstandingAmount ?: BigDecimal.ZERO,
+        paymentMode = paymentMode ?: SupplierPaymentModes.CREDIT,
+        paymentAccountId = paymentAccountId,
+        supplierPaymentApprovalRequestId = supplierPaymentApprovalRequestId,
+        duplicateOverrideByUserId = duplicateOverrideByUserId,
+        duplicateOverrideReason = duplicateOverrideReason,
+        createdAt = createdAt,
+        rowVersion = rowVersion?.toLong(),
+    )
+}
+
+private fun PurchaseInvoiceLineDto.toLineDetailOrNull(): PurchaseInvoiceLineDetailDto? {
+    val lineId = id?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return PurchaseInvoiceLineDetailDto(
+        id = lineId,
+        purchaseInvoiceId = purchaseInvoiceId.orEmpty(),
+        lineNumber = lineNumber ?: 1,
+        productId = productId.orEmpty(),
+        productName = productName,
+        productVariantId = productVariantId,
+        variantName = variantName,
+        qty = qty ?: BigDecimal.ZERO,
+        purchaseRate = purchaseRate ?: BigDecimal.ZERO,
+        lineDiscount = lineDiscount ?: BigDecimal.ZERO,
+        lineSubtotal = lineSubtotal ?: BigDecimal.ZERO,
+        hsnCode = hsnCode,
+        gstRate = gstRate ?: BigDecimal.ZERO,
+        isTaxCreditable = isTaxCreditable ?: true,
+        cgst = cgst ?: BigDecimal.ZERO,
+        sgst = sgst ?: BigDecimal.ZERO,
+        igst = igst ?: BigDecimal.ZERO,
+        creditableTax = creditableTax ?: BigDecimal.ZERO,
+        lineNonCreditableTax = lineNonCreditableTax ?: BigDecimal.ZERO,
+        allocatedFreight = allocatedFreight ?: BigDecimal.ZERO,
+        allocatedPurchaseDiscount = allocatedPurchaseDiscount ?: BigDecimal.ZERO,
+        allocatedNonCreditableTax = allocatedNonCreditableTax ?: BigDecimal.ZERO,
+        allocatedOtherAdjustments = allocatedOtherAdjustments ?: BigDecimal.ZERO,
+        nonCreditableTax = nonCreditableTax ?: BigDecimal.ZERO,
+        totalLandedCost = totalLandedCost ?: BigDecimal.ZERO,
+        recognizedUnitCost = recognizedUnitCost ?: BigDecimal.ZERO,
+        totalAmount = totalAmount ?: BigDecimal.ZERO,
+        newStockQty = newStockQty ?: BigDecimal.ZERO,
+        pooledAverageCost = pooledAverageCost ?: BigDecimal.ZERO,
+        createdImeiIds = createdImeiIds,
+    )
+}
+
+private fun PurchaseInvoiceDto.toDetailDtoOrNull(): PurchaseInvoiceDetailDto? {
+    val invoiceId = id?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return PurchaseInvoiceDetailDto(
+        id = invoiceId,
+        branchId = branchId,
+        supplierId = supplierId,
+        supplierName = supplierName,
+        supplierPhone = supplierPhone,
+        supplierAddress = supplierAddress,
+        supplierGstin = supplierGstin,
+        sellerName = sellerName,
+        sellerPhone = sellerPhone,
+        sellerAddress = sellerAddress,
+        supplierInvoiceNo = supplierInvoiceNo,
+        financialYear = financialYear.orEmpty(),
+        purchaseDate = purchaseDate.orEmpty(),
+        documentClassification = documentClassification ?: PurchaseDocumentClassifications.UNBILLED,
+        placeOfSupplyStateCode = placeOfSupplyStateCode,
+        isInterState = isInterState ?: false,
+        subtotal = subtotal ?: BigDecimal.ZERO,
+        lineDiscountTotal = lineDiscountTotal ?: BigDecimal.ZERO,
+        freight = freight ?: BigDecimal.ZERO,
+        purchaseDiscount = purchaseDiscount ?: BigDecimal.ZERO,
+        nonCreditableTax = nonCreditableTax ?: BigDecimal.ZERO,
+        otherAdjustments = otherAdjustments ?: BigDecimal.ZERO,
+        creditableTaxTotal = creditableTaxTotal ?: BigDecimal.ZERO,
+        lineNonCreditableTaxTotal = lineNonCreditableTaxTotal ?: BigDecimal.ZERO,
+        nonCreditableTaxTotal = nonCreditableTaxTotal ?: BigDecimal.ZERO,
+        totalTax = totalTax ?: BigDecimal.ZERO,
+        totalCgst = totalCgst ?: BigDecimal.ZERO,
+        totalSgst = totalSgst ?: BigDecimal.ZERO,
+        totalIgst = totalIgst ?: BigDecimal.ZERO,
+        totalLandedCost = totalLandedCost ?: BigDecimal.ZERO,
+        totalAmount = totalAmount ?: BigDecimal.ZERO,
+        printedBillTotal = printedBillTotal,
+        roundOffVariance = roundOffVariance,
+        amountPaid = amountPaid ?: BigDecimal.ZERO,
+        outstandingAmount = outstandingAmount ?: BigDecimal.ZERO,
+        paymentMode = paymentMode ?: SupplierPaymentModes.CREDIT,
+        paymentAccountId = paymentAccountId,
+        supplierPaymentApprovalRequestId = supplierPaymentApprovalRequestId,
+        reclassifiedByUserId = reclassifiedByUserId,
+        reclassifiedAt = reclassifiedAt,
+        reclassificationReason = reclassificationReason,
+        duplicateOverrideByUserId = duplicateOverrideByUserId,
+        duplicateOverrideAt = duplicateOverrideAt,
+        duplicateOverrideReason = duplicateOverrideReason,
+        createdBy = createdBy,
+        createdAt = createdAt,
+        rowVersion = rowVersion?.toLong(),
+        lines = lines.orEmpty().mapNotNull { it.toLineDetailOrNull() },
+    )
 }
 
 private fun PurchaseDto.toPurchaseItemDtoOrNull(): PurchaseItemDto? {

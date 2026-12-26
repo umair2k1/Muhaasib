@@ -622,6 +622,8 @@ internal fun MuhaasibRoot(
                 composable(AppRoutes.POS) {
                     val vm = bindings.posViewModel(sessionStoreOwner)
                     val posState by vm.uiState.collectAsStateWithLifecycle()
+                    val posContext = LocalContext.current
+                    val posScope = rememberCoroutineScope()
                     PosScreen(
                         state = posState,
                         onSearchQueryChanged = vm::onSearchQueryChanged,
@@ -636,7 +638,23 @@ internal fun MuhaasibRoot(
                         onDiscountChanged = vm::onDiscountChanged,
                         onPaymentModeSelected = vm::onPaymentModeSelected,
                         onAmountPaidChanged = vm::onAmountPaidChanged,
+                        onPaymentReferenceChanged = vm::onPaymentReferenceChanged,
+                        onMaskedPayerDetailsChanged = vm::onMaskedPayerDetailsChanged,
                         onDueDateChanged = vm::onDueDateChanged,
+                        onPrintOfflineReceipt = { printable ->
+                            val printerCfg = com.muhaasib.app.core.printing.PrinterPreferences(posContext).load()
+                            posScope.launch {
+                                com.muhaasib.app.core.printing.OfflineReceiptPdfGenerator.printReceipt(
+                                    posContext,
+                                    printerCfg,
+                                    printable,
+                                ).onSuccess { msg ->
+                                    snackbarHostState.showSnackbar(msg)
+                                }.onFailure { err ->
+                                    snackbarHostState.showSnackbar(err.message ?: "Local print failed.")
+                                }
+                            }
+                        },
                         onSubmitCheckout = vm::submitOnlineCheckout,
                         onDismissReceipt = vm::dismissReceipt,
                         onDismissError = vm::dismissError,
@@ -709,8 +727,8 @@ internal fun MuhaasibRoot(
                                 onSetOverdueFilters = vm::setOverdueFilters,
                                 onRefreshOverdue = vm::loadOverdueBills,
                                 onLoadMoreOverdue = vm::loadMoreOverdueBills,
-                                onOpenReminderComposer = { cId, cName, cPhone, sId, inv, prefilled ->
-                                    vm.openReminderComposer(cId, cName, cPhone, sId, inv, prefilled)
+                                onOpenReminderComposer = { cId, cName, cPhone, sId, inv, prefilled, udhaariId ->
+                                    vm.openReminderComposer(cId, cName, cPhone, sId, inv, prefilled, customerUdhaariId = udhaariId)
                                 },
                                 onOpenCustomerSavings = { cId, cName ->
                                     pendingSavingsCustomer = cId to cName
@@ -722,6 +740,23 @@ internal fun MuhaasibRoot(
                                 onSendReminder = vm::logSentReminder,
                                 onCloseReminderComposer = vm::closeReminderComposer,
                                 onUpdateSaleDueDate = vm::updateSaleDueDate,
+                                onOpenAddUdhaari = vm::openAddUdhaariDialog,
+                                onUpdateUdhaariForm = vm::updateUdhaariForm,
+                                onUseExistingCustomerForUdhaari = vm::useExistingCustomerForUdhaari,
+                                onSubmitUdhaari = vm::submitUdhaari,
+                                onCloseAddUdhaari = vm::closeAddUdhaariDialog,
+                                onOpenReverseUdhaari = vm::openReverseUdhaariDialog,
+                                onUpdateReverseUdhaariReason = vm::updateReverseUdhaariReason,
+                                onConfirmReverseUdhaari = vm::confirmReverseUdhaari,
+                                onCloseReverseUdhaari = vm::closeReverseUdhaariDialog,
+                                onOpenAllocatePayment = vm::openAllocatePaymentDialog,
+                                onSubmitManualAllocation = vm::submitManualAllocation,
+                                onAllocatePaymentFifo = vm::allocatePaymentFifo,
+                                onAllocateAllPaymentsFifo = vm::allocateAllPaymentsFifo,
+                                onCloseAllocatePayment = vm::closeAllocatePaymentDialog,
+                                onLoadMoreUdhaari = vm::loadMoreUdhaari,
+                                onLoadMoreAccountPayments = vm::loadMoreAccountPayments,
+                                onLoadMoreSales = vm::loadMoreSales,
                                 onDismissPaymentError = vm::dismissPaymentDialogError,
                                 onDismissListRefreshError = vm::dismissListRefreshError,
                                 onDismissCreateError = vm::dismissCreateError,
@@ -1019,6 +1054,28 @@ internal fun MuhaasibRoot(
                             onDismissPurchaseDetailError = vm::dismissPurchaseDetailError,
                             onDismissReturnsError = vm::dismissReturnsError,
                             onDismissActionError = vm::dismissActionError,
+                            onLoadMorePurchaseInvoices = vm::loadMorePurchaseInvoices,
+                            onOpenNewPurchaseInvoice = vm::openNewPurchaseInvoiceDialog,
+                            onUpdatePurchaseInvoiceDraft = vm::updatePurchaseInvoiceDraft,
+                            onAddPurchaseInvoiceLine = vm::addPurchaseInvoiceLine,
+                            onRemovePurchaseInvoiceLine = vm::removePurchaseInvoiceLine,
+                            onUpdatePurchaseInvoiceLine = vm::updatePurchaseInvoiceLine,
+                            onSelectProductForInvoiceLine = vm::selectProductForInvoiceLine,
+                            onSearchPickerProducts = vm::searchProductsForPicker,
+                            onSetPurchaseInvoiceDraftAttachment = vm::setPurchaseInvoiceDraftAttachment,
+                            onDismissPurchaseInvoiceDialog = vm::dismissPurchaseInvoiceDialog,
+                            onDiscardPurchaseInvoiceRetry = vm::discardPurchaseInvoiceRetryAttempt,
+                            onSubmitPurchaseInvoice = vm::submitPurchaseInvoice,
+                            onRequestPurchaseInvoiceApproval = vm::requestApprovalForPurchaseInvoiceDraft,
+                            onOpenPurchaseInvoiceDetail = vm::openPurchaseInvoiceDetail,
+                            onClosePurchaseInvoiceDetail = vm::closePurchaseInvoiceDetail,
+                            onUploadDetailInvoiceAttachment = vm::uploadDetailInvoiceAttachment,
+                            onRetryDetailInvoiceAttachment = vm::retryDetailInvoiceAttachment,
+                            onOpenReclassifyInvoiceDialog = vm::openReclassifyInvoiceDialog,
+                            onUpdateReclassifyInvoiceDraft = vm::updateReclassifyInvoiceDraft,
+                            onDismissReclassifyInvoiceDialog = vm::dismissReclassifyInvoiceDialog,
+                            onDiscardReclassifyInvoiceRetry = vm::discardReclassifyInvoiceRetryAttempt,
+                            onSubmitReclassifyInvoice = vm::submitReclassifyInvoice,
                         )
                     }
                 }
@@ -2102,6 +2159,7 @@ internal fun MuhaasibRoot(
                         onRevokeDevice = vm::revokeDevice,
                         onSignOut = sessionViewModel::signOut,
                         onDismissError = vm::dismissError,
+                        onSavePrinterConfig = vm::savePrinterConfig,
                         activeLocale = activeLocale,
                         localeSaveError = shellState.localeSaveError,
                         onSelectLocale = { locale -> onSelectLocaleForOwner(locale, session.userId) },
@@ -2115,11 +2173,31 @@ internal fun MuhaasibRoot(
                 }
                 composable(AppRoutes.SYNC_QUEUE) {
                     if (syncQueueVm != null && syncQueueState != null) {
+                        val syncContext = LocalContext.current
+                        val syncScope = rememberCoroutineScope()
                         SyncQueueScreen(
                             state = syncQueueState,
                             onSyncNow = syncQueueVm::syncNow,
                             onRetryOperation = syncQueueVm::retryOperation,
                             onRequestOwnerReview = syncQueueVm::requestOwnerReview,
+                            onReserveInvoiceRange = syncQueueVm::reserveInvoiceRange,
+                            onRefreshVerifications = syncQueueVm::refreshPaymentVerifications,
+                            onVerifyPayment = syncQueueVm::verifyPayment,
+                            onFlagMismatch = syncQueueVm::flagPaymentMismatch,
+                            onPrintOperationCopy = { op ->
+                                syncScope.launch {
+                                    syncQueueVm.buildReceiptCopy(op)
+                                        .onSuccess { receipt ->
+                                            val cfg = com.muhaasib.app.core.printing.PrinterPreferences(syncContext).load()
+                                            com.muhaasib.app.core.printing.OfflineReceiptPdfGenerator.printReceipt(syncContext, cfg, receipt)
+                                                .onSuccess { msg -> snackbarHostState.showSnackbar(msg) }
+                                                .onFailure { err -> snackbarHostState.showSnackbar(err.message ?: "Print failed.") }
+                                        }
+                                        .onFailure { err ->
+                                            snackbarHostState.showSnackbar(err.message ?: "Unable to format receipt.")
+                                        }
+                                }
+                            },
                             onDismissError = syncQueueVm::dismissError,
                             onDismissStatusMessage = syncQueueVm::dismissStatusMessage,
                         )

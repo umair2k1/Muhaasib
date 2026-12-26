@@ -83,13 +83,15 @@ public class AllocateAllCustomerPaymentsFifoHandler
 
         var openInvoices = await CustomerPaymentAllocationHelper.LoadOpenInvoicesForFifoAsync(
             _db, _scope, request.CustomerId, request.TargetBranchId, ct);
+        var openUdhaari = await CustomerPaymentAllocationHelper.LoadOpenUdhaariForFifoAsync(
+            _db, _scope, request.CustomerId, request.TargetBranchId, ct);
+        var receivables = await CustomerPaymentAllocationHelper.BuildFifoReceivablesAsync(
+            _db, _scope, openInvoices, openUdhaari, ct);
 
-        var planned = CustomerPaymentFifoPlanner.PlanMultiplePayments(
+        var planned = CustomerPaymentFifoPlanner.PlanMultiplePaymentsForReceivables(
             openPayments.Select(x => new OpenPaymentForAllocation(
                 x.Entity.Id, x.Entity.BranchId, x.Entity.PaymentDate, x.Entity.CreatedAt, x.Remaining)),
-            openInvoices.Select(s => new OpenInvoiceForAllocation(
-                s.Id, s.BranchId, s.SaleDate, s.CreatedAt,
-                CustomerPaymentAllocationHelper.ComputeRemainingSaleBalance(s))));
+            receivables);
 
         if (planned.Count == 0)
         {
@@ -114,7 +116,8 @@ public class AllocateAllCustomerPaymentsFifoHandler
             planned,
             request.Notes,
             request.IdempotencyKey,
-            ct);
+            ct,
+            openUdhaari.ToDictionary(x => x.Udhaari.Id, x => x.Udhaari));
 
         await _db.SaveChangesAsync(ct);
 

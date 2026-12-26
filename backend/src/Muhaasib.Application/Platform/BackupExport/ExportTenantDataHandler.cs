@@ -160,6 +160,27 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             ))
             .ToArrayAsync(ct);
 
+        var purchaseInvoices = await _db.Set<PurchaseInvoice>().IgnoreQueryFilters()
+            .Where(pi => pi.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(pi => new BackupPurchaseInvoiceDto(
+                pi.Id, pi.TenantId, pi.BranchId, pi.SupplierId,
+                pi.SupplierName, pi.SupplierPhone, pi.SupplierAddress, pi.SupplierGstin,
+                pi.SellerName, pi.SellerPhone, pi.SellerAddress,
+                pi.SupplierInvoiceNo, pi.NormalizedSupplierInvoiceNo, pi.FinancialYear,
+                pi.PurchaseDate, pi.DocumentClassification, pi.PlaceOfSupplyStateCode, pi.IsInterState, pi.ImportBatchId,
+                pi.Subtotal, pi.LineDiscountTotal, pi.Freight, pi.PurchaseDiscount, pi.NonCreditableTax, pi.OtherAdjustments,
+                pi.CreditableTaxTotal, pi.LineNonCreditableTaxTotal, pi.NonCreditableTaxTotal, pi.TotalTax,
+                pi.TotalCgst, pi.TotalSgst, pi.TotalIgst, pi.TotalLandedCost, pi.TotalAmount,
+                pi.PrintedBillTotal, pi.RoundOffVariance,
+                pi.AmountPaid, pi.OutstandingAmount, pi.PaymentMode, pi.PaymentAccountId,
+                pi.SupplierPaymentApprovalRequestId,
+                pi.ReclassifiedByUserId, pi.ReclassifiedAt, pi.ReclassificationReason,
+                pi.DuplicateOverrideByUserId, pi.DuplicateOverrideAt, pi.DuplicateOverrideReason,
+                pi.CreatedBy, pi.CreatedAt, pi.DeviceId, pi.OperationId
+            ))
+            .ToArrayAsync(ct);
+
         var purchases = await _db.Set<Purchase>().IgnoreQueryFilters()
             .Where(p => p.TenantId == tenantId)
             .AsNoTracking()
@@ -169,7 +190,12 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 p.SellerAddress, p.SupplierInvoiceNo, p.ImportBatchId, p.PurchaseDate, p.CreatedBy, p.CreatedAt,
                 p.DeviceId, p.OperationId, p.TotalAmount, p.AmountPaid, p.OutstandingAmount, p.PaymentMode, p.PaymentAccountId,
                 p.DocumentClassification, p.ReclassifiedByUserId, p.ReclassifiedAt, p.ReclassificationReason,
-                p.SupplierPaymentApprovalRequestId
+                p.SupplierPaymentApprovalRequestId,
+                p.PurchaseInvoiceId, p.LineNumber, p.ProductVariantId,
+                p.LineDiscount, p.LineSubtotal, p.HsnCode, p.GstRate, p.IsTaxCreditable,
+                p.Cgst, p.Sgst, p.Igst, p.CreditableTax, p.LineNonCreditableTax, p.AllocatedNonCreditableTax,
+                p.Freight, p.PurchaseDiscount, p.NonCreditableTax, p.OtherAdjustments,
+                p.TotalLandedCost, p.RecognizedUnitCost
             ))
             .ToArrayAsync(ct);
 
@@ -260,7 +286,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 cpa.Id, cpa.TenantId, cpa.CustomerId, cpa.CustomerAccountPaymentId, cpa.SaleId,
                 cpa.SourceBranchId, cpa.TargetBranchId, cpa.AllocationBatchId, cpa.Amount,
                 cpa.AllocationType, cpa.AllocationDate, cpa.AllocatedBy, cpa.Notes, cpa.CreatedAt,
-                cpa.DeviceId, cpa.OperationId, cpa.IdempotencyKey
+                cpa.DeviceId, cpa.OperationId, cpa.IdempotencyKey, cpa.CustomerUdhaariId
             ))
             .ToArrayAsync(ct);
 
@@ -270,7 +296,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .Select(r => new BackupCustomerPaymentAllocationReversalDto(
                 r.Id, r.TenantId, r.CustomerId, r.CustomerPaymentAllocationId, r.CustomerAccountPaymentId,
                 r.SaleId, r.SourceBranchId, r.TargetBranchId, r.Amount, r.ReversalDate, r.Reason,
-                r.ReversedBy, r.CreatedAt
+                r.ReversedBy, r.CreatedAt, r.CustomerUdhaariId
             ))
             .ToArrayAsync(ct);
 
@@ -280,7 +306,28 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .Select(r => new BackupPaymentReminderDto(
                 r.Id, r.TenantId, r.CustomerId, r.BranchId, r.SaleId, r.Channel,
                 r.AmountDueSnapshot, r.DueDateSnapshot, r.Notes, r.SentByUserId,
-                r.SentDate, r.SentAt, r.DeviceId, r.OperationId, r.IdempotencyKey
+                r.SentDate, r.SentAt, r.DeviceId, r.OperationId, r.IdempotencyKey, r.CustomerUdhaariId
+            ))
+            .ToArrayAsync(ct);
+
+        var customerUdhaari = await _db.Set<CustomerUdhaari>().IgnoreQueryFilters()
+            .Where(u => u.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(u => new BackupCustomerUdhaariDto(
+                u.Id, u.TenantId, u.BranchId, u.CustomerId, u.UdhaariNumber, u.UdhaariType,
+                u.Amount, u.EntryDate, u.DueDate, u.Notes, u.Reference, u.PaymentMode,
+                u.PaymentAccountId, u.ApprovalRequestId, u.CreditLimitApprovalOverride,
+                u.CreatedBy, u.CreatedAt, u.DeviceId, u.OperationId, u.IdempotencyKey
+            ))
+            .ToArrayAsync(ct);
+
+        var customerUdhaariReversals = await _db.Set<CustomerUdhaariReversal>().IgnoreQueryFilters()
+            .Where(r => r.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(r => new BackupCustomerUdhaariReversalDto(
+                r.Id, r.TenantId, r.BranchId, r.CustomerId, r.CustomerUdhaariId,
+                r.Amount, r.ReversalDate, r.Reason, r.PaymentAccountId,
+                r.ReversedBy, r.ReversedAt, r.DeviceId, r.OperationId, r.IdempotencyKey
             ))
             .ToArrayAsync(ct);
 
@@ -298,7 +345,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .AsNoTracking()
             .Select(cle => new BackupCustomerLedgerEntryDto(
                 cle.Id, cle.TenantId, cle.CustomerId, cle.SaleId, cle.EntryType,
-                cle.Debit, cle.Credit, cle.BranchId, cle.EntryDate, cle.RefId, cle.CreatedAt
+                cle.Debit, cle.Credit, cle.BranchId, cle.EntryDate, cle.RefId, cle.CreatedAt,
+                cle.CustomerUdhaariId
             ))
             .ToArrayAsync(ct);
 
@@ -863,6 +911,30 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 pr.CreatedBy, pr.CreatedAt, pr.DeviceId, pr.OperationId))
             .ToArrayAsync(ct);
 
+        var invoiceNumberRanges = await _db.Set<InvoiceNumberRange>().IgnoreQueryFilters()
+            .Where(r => r.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(r => r.AllocatedAt)
+            .ThenBy(r => r.Id)
+            .Select(r => new BackupInvoiceNumberRangeDto(
+                r.Id, r.TenantId, r.BranchId, r.DeviceId, r.SeriesKey, r.BranchCode,
+                r.FinancialYearLabel, r.RangeStart, r.RangeEnd, r.NextSeq, r.Status,
+                r.AllocatedByUserId, r.AllocatedAt, r.UpdatedAt))
+            .ToArrayAsync(ct);
+
+        var paymentVerifications = await _db.Set<PaymentVerification>().IgnoreQueryFilters()
+            .Where(v => v.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(v => v.RecordedAt)
+            .ThenBy(v => v.Id)
+            .Select(v => new BackupPaymentVerificationDto(
+                v.Id, v.TenantId, v.BranchId, v.CustomerPaymentId, v.SaleId, v.PaymentMode,
+                v.Amount, v.ClearingAccountId, v.SettlementAccountId, v.PaymentReference,
+                v.MaskedPayerDetails, v.Status, v.DeviceId, v.OperationId, v.RecordedByUserId,
+                v.RecordedAt, v.VerificationEvidence, v.VerifiedAmount, v.MismatchReason,
+                v.VerifiedByUserId, v.VerifiedAt, v.SettlementTransferId, v.ExceptionApprovalRequestId))
+            .ToArrayAsync(ct);
+
         var exportedAt = _clock.UtcNow;
         var dto = new TenantBackupDto(
             "2.0",
@@ -943,7 +1015,12 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             debitNoteItems.Cast<object>().ToArray(),
             deliveryChallans.Cast<object>().ToArray(),
             deliveryChallanItems.Cast<object>().ToArray(),
-            paymentReceipts.Cast<object>().ToArray()
+            paymentReceipts.Cast<object>().ToArray(),
+            purchaseInvoices.Cast<object>().ToArray(),
+            invoiceNumberRanges.Cast<object>().ToArray(),
+            paymentVerifications.Cast<object>().ToArray(),
+            customerUdhaari.Cast<object>().ToArray(),
+            customerUdhaariReversals.Cast<object>().ToArray()
         );
 
         if (request.UploadPlaintextToStorage)

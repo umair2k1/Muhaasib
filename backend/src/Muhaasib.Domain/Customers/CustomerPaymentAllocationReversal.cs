@@ -17,7 +17,8 @@ public class CustomerPaymentAllocationReversal
     public Guid CustomerId { get; private set; }
     public Guid CustomerPaymentAllocationId { get; private set; }
     public Guid CustomerAccountPaymentId { get; private set; }
-    public Guid SaleId { get; private set; }
+    public Guid? SaleId { get; private set; }
+    public Guid? CustomerUdhaariId { get; private set; }
     public Guid SourceBranchId { get; private set; }
     public Guid TargetBranchId { get; private set; }
     public decimal Amount { get; private set; }
@@ -48,6 +49,7 @@ public class CustomerPaymentAllocationReversal
             CustomerPaymentAllocationId = allocation.Id,
             CustomerAccountPaymentId = allocation.CustomerAccountPaymentId,
             SaleId = allocation.SaleId,
+            CustomerUdhaariId = allocation.CustomerUdhaariId,
             SourceBranchId = allocation.SourceBranchId,
             TargetBranchId = allocation.TargetBranchId,
             Amount = allocation.Amount,
@@ -64,14 +66,15 @@ public class CustomerPaymentAllocationReversal
         Guid customerId,
         Guid customerPaymentAllocationId,
         Guid customerAccountPaymentId,
-        Guid saleId,
+        Guid? saleId,
         Guid sourceBranchId,
         Guid targetBranchId,
         decimal amount,
         DateOnly reversalDate,
         string reason,
         Guid? reversedBy,
-        DateTimeOffset createdAt)
+        DateTimeOffset createdAt,
+        Guid? customerUdhaariId = null)
     {
         if (customerId == Guid.Empty)
             throw new DomainValidationException("invalid_customer_id", "Customer ID is required.");
@@ -80,7 +83,11 @@ public class CustomerPaymentAllocationReversal
         if (customerAccountPaymentId == Guid.Empty)
             throw new DomainValidationException("payment_not_found", "Account payment ID is required.");
         if (saleId == Guid.Empty)
-            throw new DomainValidationException("sale_not_found", "Sale ID is required.");
+            throw new DomainValidationException("sale_not_found", "Sale ID cannot be empty.");
+        if (customerUdhaariId == Guid.Empty)
+            throw new DomainValidationException("udhaari_not_found", "Udhaari ID cannot be empty.");
+        if (saleId.HasValue == customerUdhaariId.HasValue)
+            throw new DomainValidationException("invalid_allocation_target", "Each allocation reversal must target either a Sale or a CustomerUdhaari, not both or neither.");
         if (sourceBranchId == Guid.Empty || targetBranchId == Guid.Empty)
             throw new DomainValidationException("branch_context_required", "Source and target branch IDs are required.");
         if (amount <= 0 || amount > CustomerAccountPayment.MaxAmount)
@@ -98,6 +105,7 @@ public class CustomerPaymentAllocationReversal
             CustomerPaymentAllocationId = customerPaymentAllocationId,
             CustomerAccountPaymentId = customerAccountPaymentId,
             SaleId = saleId,
+            CustomerUdhaariId = customerUdhaariId,
             SourceBranchId = sourceBranchId,
             TargetBranchId = targetBranchId,
             Amount = amount,

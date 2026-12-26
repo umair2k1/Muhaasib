@@ -133,7 +133,9 @@ public record CashMovementSummaryDto(
     decimal InternalTransfersIn,
     decimal InternalTransfersOut,
     decimal ExpectedClosingCash,
-    decimal CashLiabilityRepaymentsOut = 0m);
+    decimal CashLiabilityRepaymentsOut = 0m,
+    decimal CashUdhaariGivenOut = 0m,
+    decimal CashUdhaariReversalsIn = 0m);
 
 public record CollectionMethodTotalsDto(
     decimal Cash,

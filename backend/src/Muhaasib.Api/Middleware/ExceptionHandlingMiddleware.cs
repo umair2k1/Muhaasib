@@ -53,7 +53,7 @@ public class ExceptionHandlingMiddleware
                 context.Response.Headers["Retry-After"] = "1";
             }
             await WriteProblemAsync(context, correlation.CorrelationId,
-                status, dex.Code, dex.Message, null);
+                status, dex.Code, dex.Message, null, dex.Extensions);
         }
         catch (DbUpdateException dbEx) when (
             dbEx.InnerException is PostgresException pgEx
@@ -86,7 +86,8 @@ public class ExceptionHandlingMiddleware
     }
 
     private static async Task WriteProblemAsync(HttpContext context, string correlationId,
-        HttpStatusCode status, string code, string title, Dictionary<string, string[]>? errors)
+        HttpStatusCode status, string code, string title, Dictionary<string, string[]>? errors,
+        IReadOnlyDictionary<string, object?>? extensions = null)
     {
         context.Response.ContentType = "application/problem+json";
         context.Response.StatusCode = (int)status;
@@ -99,6 +100,13 @@ public class ExceptionHandlingMiddleware
         problem.Extensions["correlationId"] = correlationId;
         problem.Extensions["code"] = code;
         if (errors != null) problem.Extensions["errors"] = errors;
+        if (extensions != null)
+        {
+            foreach (var (key, value) in extensions)
+            {
+                problem.Extensions[key] = value;
+            }
+        }
         await context.Response.WriteAsJsonAsync(problem, (System.Text.Json.JsonSerializerOptions?)null, "application/problem+json");
     }
 }

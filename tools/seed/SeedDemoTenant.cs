@@ -49,6 +49,7 @@ public static class SeedDemoTenant
             // Wipe existing tenant: delete imeis & purchases first to satisfy fk_purchases_supplier, then delete_tenant_data_for_restore
             await db.ExecuteRawSqlAsync("DELETE FROM public.inventory_imeis WHERE tenant_id = {0}", new object[] { existing.Id }, ct);
             await db.ExecuteRawSqlAsync("DELETE FROM public.purchases WHERE tenant_id = {0}", new object[] { existing.Id }, ct);
+            await db.ExecuteRawSqlAsync("DELETE FROM public.purchase_invoices WHERE tenant_id = {0}", new object[] { existing.Id }, ct);
             await db.ExecuteRawSqlAsync("DELETE FROM public.invoice_sequences WHERE tenant_id = {0}", new object[] { existing.Id }, ct);
             await db.ExecuteRawSqlAsync("SELECT public.delete_tenant_data_for_restore({0})", new object[] { existing.Id }, ct);
             await db.ExecuteRawSqlAsync("DELETE FROM public.tenants WHERE id = {0}", new object[] { existing.Id }, ct);
@@ -230,7 +231,7 @@ public static class SeedDemoTenant
         };
         var branchInventories = new List<BranchInventory>();
         var totalImeis = new List<InventoryImei>();
-        var totalPurchases = new List<Purchase>();
+        var totalPurchaseInvoices = new List<PurchaseInvoice>();
 
         for (int bIdx = 0; bIdx < branchList.Length; bIdx++)
         {
@@ -279,11 +280,30 @@ public static class SeedDemoTenant
                     var purchaseQty = Math.Max(stockQty, 3);
                     var purchaseDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-15));
 
-                    var purchase = Purchase.Create(
-                        tenantId, branchId, prod.Id, purchaseQty, prod.PurchasePrice,
-                        supplierId, supplierName, "9820011111", "Mumbai", purchaseDate, ownerUserId,
-                        $"INV-SUP-{branchCode}-{pIdx:D2}");
-                    totalPurchases.Add(purchase);
+                    var invoice = PurchaseInvoice.Create(
+                        tenantId: tenantId,
+                        branchId: branchId,
+                        purchaseDate: purchaseDate,
+                        createdBy: ownerUserId,
+                        lineSpecs: new[]
+                        {
+                            new PurchaseInvoiceLineSpec(
+                                ProductId: prod.Id,
+                                ProductVariantId: null,
+                                Qty: purchaseQty,
+                                PurchaseRate: prod.PurchasePrice,
+                                HsnCode: prod.HsnCode,
+                                GstRate: 0m,
+                                IsTaxCreditable: true)
+                        },
+                        supplierId: supplierId,
+                        supplierName: supplierName,
+                        supplierPhone: "9820011111",
+                        supplierAddress: "Mumbai",
+                        supplierInvoiceNo: $"INV-SUP-{branchCode}-{pIdx:D2}",
+                        mirrorSingleLinePaymentTerms: true);
+                    var purchase = invoice.Lines[0];
+                    totalPurchaseInvoices.Add(invoice);
 
                     // Create at least 3 InStock IMEIs
                     for (int k = 1; k <= purchaseQty; k++)
@@ -299,7 +319,7 @@ public static class SeedDemoTenant
         }
 
         await db.BranchInventories.AddRangeAsync(branchInventories, ct);
-        await db.Purchases.AddRangeAsync(totalPurchases, ct);
+        await db.PurchaseInvoices.AddRangeAsync(totalPurchaseInvoices, ct);
         await db.InventoryImeis.AddRangeAsync(totalImeis, ct);
         await db.SaveChangesAsync(ct);
 

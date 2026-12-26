@@ -19,4 +19,8 @@ public record CustomerLedgerEntryDto(
     DateOnly EntryDate,
     string? RefId,
     Guid? SaleId = null,
-    DateTimeOffset? CreatedAt = null);
+    DateTimeOffset? CreatedAt = null,
+    Guid? CustomerUdhaariId = null,
+    string? UdhaariType = null,
+    string? UdhaariNumber = null,
+    bool IsUdhaariReversed = false);

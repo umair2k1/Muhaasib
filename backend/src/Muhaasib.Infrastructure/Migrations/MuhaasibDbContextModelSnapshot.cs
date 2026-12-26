@@ -205,7 +205,7 @@ namespace Muhaasib.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("ck_approval_thresholds_amount", "threshold_amount >= 0");
 
-                            t.HasCheckConstraint("ck_approval_thresholds_operation_type", "operation_type IN ('ExpenseThreshold', 'SupplierPaymentThreshold')");
+                            t.HasCheckConstraint("ck_approval_thresholds_operation_type", "operation_type IN ('ExpenseThreshold', 'SupplierPaymentThreshold', 'ManualUdhaariThreshold')");
                         });
                 });
 
@@ -1518,6 +1518,10 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("customer_id");
 
+                    b.Property<Guid?>("CustomerUdhaariId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_udhaari_id");
+
                     b.Property<decimal>("Debit")
                         .ValueGeneratedOnAdd()
                         .HasPrecision(18, 2)
@@ -1552,10 +1556,16 @@ namespace Muhaasib.Infrastructure.Migrations
 
                     b.HasIndex("CustomerId");
 
+                    b.HasIndex("CustomerUdhaariId");
+
                     b.HasIndex("SaleId");
 
                     b.HasIndex("TenantId", "CustomerId")
                         .HasDatabaseName("ix_custledger_customer");
+
+                    b.HasIndex("TenantId", "CustomerUdhaariId")
+                        .HasDatabaseName("ix_custledger_udhaari")
+                        .HasFilter("customer_udhaari_id IS NOT NULL");
 
                     b.ToTable("customer_ledger_entries", "public");
                 });
@@ -1604,6 +1614,10 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("customer_id");
 
+                    b.Property<Guid?>("CustomerUdhaariId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_udhaari_id");
+
                     b.Property<string>("DeviceId")
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)")
@@ -1624,7 +1638,7 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("character varying(128)")
                         .HasColumnName("operation_id");
 
-                    b.Property<Guid>("SaleId")
+                    b.Property<Guid?>("SaleId")
                         .HasColumnType("uuid")
                         .HasColumnName("sale_id");
 
@@ -1646,6 +1660,8 @@ namespace Muhaasib.Infrastructure.Migrations
 
                     b.HasIndex("CustomerId");
 
+                    b.HasIndex("CustomerUdhaariId");
+
                     b.HasIndex("SaleId");
 
                     b.HasIndex("SourceBranchId");
@@ -1658,13 +1674,21 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.HasIndex("TenantId", "CustomerAccountPaymentId")
                         .HasDatabaseName("ix_custpayalloc_payment");
 
+                    b.HasIndex("TenantId", "CustomerUdhaariId")
+                        .HasDatabaseName("ix_custpayalloc_udhaari")
+                        .HasFilter("customer_udhaari_id IS NOT NULL");
+
                     b.HasIndex("TenantId", "SaleId")
-                        .HasDatabaseName("ix_custpayalloc_sale");
+                        .HasDatabaseName("ix_custpayalloc_sale")
+                        .HasFilter("sale_id IS NOT NULL");
 
                     b.HasIndex("TenantId", "CustomerId", "CreatedAt")
                         .HasDatabaseName("ix_custpayalloc_customer");
 
-                    b.ToTable("customer_payment_allocations", "public");
+                    b.ToTable("customer_payment_allocations", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_custpayalloc_single_target", "(sale_id IS NOT NULL) <> (customer_udhaari_id IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("Muhaasib.Domain.Customers.CustomerPaymentAllocationReversal", b =>
@@ -1697,6 +1721,10 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("customer_payment_allocation_id");
 
+                    b.Property<Guid?>("CustomerUdhaariId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_udhaari_id");
+
                     b.Property<string>("Reason")
                         .IsRequired()
                         .HasMaxLength(500)
@@ -1711,7 +1739,7 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("reversed_by");
 
-                    b.Property<Guid>("SaleId")
+                    b.Property<Guid?>("SaleId")
                         .HasColumnType("uuid")
                         .HasColumnName("sale_id");
 
@@ -1735,6 +1763,8 @@ namespace Muhaasib.Infrastructure.Migrations
 
                     b.HasIndex("CustomerPaymentAllocationId");
 
+                    b.HasIndex("CustomerUdhaariId");
+
                     b.HasIndex("SaleId");
 
                     b.HasIndex("SourceBranchId");
@@ -1751,10 +1781,258 @@ namespace Muhaasib.Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("ux_custpayallocrev_allocation");
 
-                    b.HasIndex("TenantId", "SaleId")
-                        .HasDatabaseName("ix_custpayallocrev_sale");
+                    b.HasIndex("TenantId", "CustomerUdhaariId")
+                        .HasDatabaseName("ix_custpayallocrev_udhaari")
+                        .HasFilter("customer_udhaari_id IS NOT NULL");
 
-                    b.ToTable("customer_payment_allocation_reversals", "public");
+                    b.HasIndex("TenantId", "SaleId")
+                        .HasDatabaseName("ix_custpayallocrev_sale")
+                        .HasFilter("sale_id IS NOT NULL");
+
+                    b.ToTable("customer_payment_allocation_reversals", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_custpayallocrev_single_target", "(sale_id IS NOT NULL) <> (customer_udhaari_id IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Customers.CustomerUdhaari", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<Guid?>("ApprovalRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approval_request_id");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<bool>("CreditLimitApprovalOverride")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("credit_limit_approval_override");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("device_id");
+
+                    b.Property<DateOnly?>("DueDate")
+                        .HasColumnType("date")
+                        .HasColumnName("due_date");
+
+                    b.Property<DateOnly>("EntryDate")
+                        .HasColumnType("date")
+                        .HasColumnName("entry_date");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<string>("Notes")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation_id");
+
+                    b.Property<Guid?>("PaymentAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_account_id");
+
+                    b.Property<string>("PaymentMode")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("payment_mode");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("reference");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("UdhaariNumber")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("udhaari_number");
+
+                    b.Property<string>("UdhaariType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("udhaari_type");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApprovalRequestId");
+
+                    b.HasIndex("BranchId");
+
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("PaymentAccountId");
+
+                    b.HasIndex("TenantId", "ApprovalRequestId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_customer_udhaari_approval_req")
+                        .HasFilter("approval_request_id IS NOT NULL");
+
+                    b.HasIndex("TenantId", "OperationId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_customer_udhaari_operation_id")
+                        .HasFilter("operation_id IS NOT NULL");
+
+                    b.HasIndex("TenantId", "UdhaariNumber")
+                        .IsUnique()
+                        .HasDatabaseName("ux_customer_udhaari_number");
+
+                    b.HasIndex("TenantId", "BranchId", "EntryDate")
+                        .HasDatabaseName("ix_customer_udhaari_branch_date");
+
+                    b.HasIndex("TenantId", "CustomerId", "EntryDate")
+                        .HasDatabaseName("ix_customer_udhaari_customer");
+
+                    b.ToTable("customer_udhaari", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_customer_udhaari_amount", "amount > 0");
+
+                            t.HasCheckConstraint("ck_customer_udhaari_due_date", "due_date IS NULL OR due_date >= entry_date");
+
+                            t.HasCheckConstraint("ck_customer_udhaari_payment_account_consistency", "(udhaari_type = 'CashGiven' AND payment_account_id IS NOT NULL AND payment_mode IS NOT NULL) OR (udhaari_type = 'UnitemizedCredit' AND payment_account_id IS NULL AND payment_mode IS NULL)");
+
+                            t.HasCheckConstraint("ck_customer_udhaari_type", "udhaari_type IN ('UnitemizedCredit', 'CashGiven')");
+                        });
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Customers.CustomerUdhaariReversal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<Guid>("CustomerUdhaariId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_udhaari_id");
+
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("device_id");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation_id");
+
+                    b.Property<Guid?>("PaymentAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_account_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateOnly>("ReversalDate")
+                        .HasColumnType("date")
+                        .HasColumnName("reversal_date");
+
+                    b.Property<DateTimeOffset>("ReversedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reversed_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("ReversedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reversed_by");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("CustomerUdhaariId");
+
+                    b.HasIndex("PaymentAccountId");
+
+                    b.HasIndex("ReversedBy");
+
+                    b.HasIndex("TenantId", "CustomerUdhaariId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_customer_udhaari_rev_original");
+
+                    b.HasIndex("TenantId", "OperationId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_customer_udhaari_rev_operation_id")
+                        .HasFilter("operation_id IS NOT NULL");
+
+                    b.HasIndex("TenantId", "BranchId", "ReversalDate")
+                        .HasDatabaseName("ix_customer_udhaari_rev_branch_date");
+
+                    b.ToTable("customer_udhaari_reversals", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_customer_udhaari_reversals_amount", "amount > 0");
+                        });
                 });
 
             modelBuilder.Entity("Muhaasib.Domain.Customers.PaymentReminder", b =>
@@ -1782,6 +2060,10 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.Property<Guid>("CustomerId")
                         .HasColumnType("uuid")
                         .HasColumnName("customer_id");
+
+                    b.Property<Guid?>("CustomerUdhaariId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_udhaari_id");
 
                     b.Property<string>("DeviceId")
                         .HasMaxLength(128)
@@ -1835,12 +2117,18 @@ namespace Muhaasib.Infrastructure.Migrations
 
                     b.HasIndex("CustomerId");
 
+                    b.HasIndex("CustomerUdhaariId");
+
                     b.HasIndex("SaleId");
 
                     b.HasIndex("SentByUserId");
 
                     b.HasIndex("TenantId", "CustomerId", "SentAt")
                         .HasDatabaseName("ix_payrem_tenant_customer_sent_at");
+
+                    b.HasIndex("TenantId", "CustomerUdhaariId", "SentAt")
+                        .HasDatabaseName("ix_payrem_tenant_udhaari_sent_at")
+                        .HasFilter("customer_udhaari_id IS NOT NULL");
 
                     b.HasIndex("TenantId", "SaleId", "SentAt")
                         .HasDatabaseName("ix_payrem_tenant_sale_sent_at")
@@ -1856,6 +2144,8 @@ namespace Muhaasib.Infrastructure.Migrations
                             t.HasCheckConstraint("ck_payment_reminders_amount_due", "amount_due_snapshot >= 0");
 
                             t.HasCheckConstraint("ck_payment_reminders_channel", "channel IN ('WHATSAPP', 'SMS')");
+
+                            t.HasCheckConstraint("ck_payment_reminders_single_target", "NOT (sale_id IS NOT NULL AND customer_udhaari_id IS NOT NULL)");
                         });
                 });
 
@@ -5199,6 +5489,13 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<decimal>("AllocatedNonCreditableTax")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("allocated_non_creditable_tax");
+
                     b.Property<decimal>("AmountPaid")
                         .ValueGeneratedOnAdd()
                         .HasPrecision(18, 2)
@@ -5210,6 +5507,13 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("branch_id");
 
+                    b.Property<decimal>("Cgst")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("cgst");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -5219,6 +5523,13 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.Property<Guid>("CreatedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
+
+                    b.Property<decimal>("CreditableTax")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("creditable_tax");
 
                     b.Property<string>("DeviceId")
                         .HasMaxLength(128)
@@ -5240,9 +5551,61 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasDefaultValue(0m)
                         .HasColumnName("freight");
 
+                    b.Property<decimal>("GstRate")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("gst_rate");
+
+                    b.Property<string>("HsnCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("hsn_code");
+
+                    b.Property<decimal>("Igst")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("igst");
+
                     b.Property<Guid?>("ImportBatchId")
                         .HasColumnType("uuid")
                         .HasColumnName("import_batch_id");
+
+                    b.Property<bool>("IsTaxCreditable")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_tax_creditable");
+
+                    b.Property<decimal>("LineDiscount")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("line_discount");
+
+                    b.Property<decimal>("LineNonCreditableTax")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("line_non_creditable_tax");
+
+                    b.Property<int>("LineNumber")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("line_number");
+
+                    b.Property<decimal>("LineSubtotal")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("line_subtotal");
 
                     b.Property<decimal>("NonCreditableTax")
                         .ValueGeneratedOnAdd()
@@ -5301,6 +5664,10 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasDefaultValue(0m)
                         .HasColumnName("purchase_discount");
 
+                    b.Property<Guid>("PurchaseInvoiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("purchase_invoice_id");
+
                     b.Property<decimal>("PurchaseRate")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
@@ -5348,6 +5715,13 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.Property<string>("SellerPhone")
                         .HasColumnType("text")
                         .HasColumnName("seller_phone");
+
+                    b.Property<decimal>("Sgst")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("sgst");
 
                     b.Property<string>("SupplierAddress")
                         .HasColumnType("text")
@@ -5399,6 +5773,8 @@ namespace Muhaasib.Infrastructure.Migrations
 
                     b.HasIndex("ProductVariantId");
 
+                    b.HasIndex("PurchaseInvoiceId");
+
                     b.HasIndex("ReclassifiedByUserId");
 
                     b.HasIndex("SupplierPaymentApprovalRequestId")
@@ -5415,15 +5791,355 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.HasIndex("TenantId", "DocumentClassification", "PurchaseDate")
                         .HasDatabaseName("ix_purchases_tenant_doc_class_date");
 
+                    b.HasIndex("TenantId", "PurchaseInvoiceId", "LineNumber")
+                        .HasDatabaseName("ix_purchases_tenant_invoice_line");
+
                     b.ToTable("purchases", "public", t =>
                         {
                             t.HasCheckConstraint("ck_purchases_document_classification", "document_classification IN ('INVOICED', 'UNBILLED')");
+
+                            t.HasCheckConstraint("ck_purchases_line_amounts", "line_discount >= 0 AND line_subtotal >= 0 AND gst_rate >= 0 AND gst_rate <= 100 AND cgst >= 0 AND sgst >= 0 AND igst >= 0 AND creditable_tax >= 0 AND line_non_creditable_tax >= 0 AND allocated_non_creditable_tax >= 0");
+
+                            t.HasCheckConstraint("ck_purchases_line_number", "line_number >= 1");
 
                             t.HasCheckConstraint("ck_purchases_payment_amounts", "total_amount >= 0 AND amount_paid >= 0 AND outstanding_amount >= 0 AND amount_paid <= total_amount AND outstanding_amount = total_amount - amount_paid");
 
                             t.HasCheckConstraint("ck_purchases_payment_mode", "payment_mode IN ('Cash', 'UPI', 'BankTransfer', 'Cheque', 'Credit')");
 
                             t.HasCheckConstraint("ck_purchases_payment_mode_consistency", "(amount_paid = 0 AND payment_mode = 'Credit') OR (amount_paid > 0 AND payment_mode <> 'Credit')");
+                        });
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Purchasing.PurchaseInvoice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("AmountPaid")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("amount_paid");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<decimal>("CreditableTaxTotal")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("creditable_tax_total");
+
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("device_id");
+
+                    b.Property<string>("DocumentClassification")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("UNBILLED")
+                        .HasColumnName("document_classification");
+
+                    b.Property<DateTimeOffset?>("DuplicateOverrideAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("duplicate_override_at");
+
+                    b.Property<Guid?>("DuplicateOverrideByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("duplicate_override_by_user_id");
+
+                    b.Property<string>("DuplicateOverrideReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("duplicate_override_reason");
+
+                    b.Property<string>("FinancialYear")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("financial_year");
+
+                    b.Property<decimal>("Freight")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("freight");
+
+                    b.Property<Guid?>("ImportBatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("import_batch_id");
+
+                    b.Property<bool>("IsInterState")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_inter_state");
+
+                    b.Property<decimal>("LineDiscountTotal")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("line_discount_total");
+
+                    b.Property<decimal>("LineNonCreditableTaxTotal")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("line_non_creditable_tax_total");
+
+                    b.Property<decimal>("NonCreditableTax")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("non_creditable_tax");
+
+                    b.Property<decimal>("NonCreditableTaxTotal")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("non_creditable_tax_total");
+
+                    b.Property<string>("NormalizedSupplierInvoiceNo")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("normalized_supplier_invoice_no");
+
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation_id");
+
+                    b.Property<decimal>("OtherAdjustments")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("other_adjustments");
+
+                    b.Property<decimal>("OutstandingAmount")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("outstanding_amount");
+
+                    b.Property<Guid?>("PaymentAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_account_id");
+
+                    b.Property<string>("PaymentMode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("Credit")
+                        .HasColumnName("payment_mode");
+
+                    b.Property<string>("PlaceOfSupplyStateCode")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("place_of_supply_state_code");
+
+                    b.Property<decimal?>("PrintedBillTotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("printed_bill_total");
+
+                    b.Property<DateOnly>("PurchaseDate")
+                        .HasColumnType("date")
+                        .HasColumnName("purchase_date");
+
+                    b.Property<decimal>("PurchaseDiscount")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("purchase_discount");
+
+                    b.Property<string>("ReclassificationReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reclassification_reason");
+
+                    b.Property<DateTimeOffset?>("ReclassifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reclassified_at");
+
+                    b.Property<Guid?>("ReclassifiedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reclassified_by_user_id");
+
+                    b.Property<decimal?>("RoundOffVariance")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("round_off_variance");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<string>("SellerAddress")
+                        .HasColumnType("text")
+                        .HasColumnName("seller_address");
+
+                    b.Property<string>("SellerName")
+                        .HasColumnType("text")
+                        .HasColumnName("seller_name");
+
+                    b.Property<string>("SellerPhone")
+                        .HasColumnType("text")
+                        .HasColumnName("seller_phone");
+
+                    b.Property<decimal>("Subtotal")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("subtotal");
+
+                    b.Property<string>("SupplierAddress")
+                        .HasColumnType("text")
+                        .HasColumnName("supplier_address");
+
+                    b.Property<string>("SupplierGstin")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("supplier_gstin");
+
+                    b.Property<Guid?>("SupplierId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("supplier_id");
+
+                    b.Property<string>("SupplierInvoiceNo")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("supplier_invoice_no");
+
+                    b.Property<string>("SupplierName")
+                        .HasColumnType("text")
+                        .HasColumnName("supplier_name");
+
+                    b.Property<Guid?>("SupplierPaymentApprovalRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("supplier_payment_approval_request_id");
+
+                    b.Property<string>("SupplierPhone")
+                        .HasColumnType("text")
+                        .HasColumnName("supplier_phone");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal>("TotalAmount")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("total_amount");
+
+                    b.Property<decimal>("TotalCgst")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("total_cgst");
+
+                    b.Property<decimal>("TotalIgst")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("total_igst");
+
+                    b.Property<decimal>("TotalLandedCost")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("total_landed_cost");
+
+                    b.Property<decimal>("TotalSgst")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("total_sgst");
+
+                    b.Property<decimal>("TotalTax")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("total_tax");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
+
+                    b.HasIndex("DuplicateOverrideByUserId");
+
+                    b.HasIndex("ReclassifiedByUserId");
+
+                    b.HasIndex("SupplierId");
+
+                    b.HasIndex("SupplierPaymentApprovalRequestId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_purchase_invoices_supplier_payment_approval_request_id")
+                        .HasFilter("supplier_payment_approval_request_id IS NOT NULL");
+
+                    b.HasIndex("TenantId", "BranchId", "PurchaseDate")
+                        .HasDatabaseName("ix_purchase_invoices_tenant_branch_date");
+
+                    b.HasIndex("TenantId", "DocumentClassification", "PurchaseDate")
+                        .HasDatabaseName("ix_purchase_invoices_tenant_doc_class_date");
+
+                    b.HasIndex("TenantId", "SupplierId", "PurchaseDate")
+                        .HasDatabaseName("ix_purchase_invoices_tenant_supplier_date");
+
+                    b.HasIndex("TenantId", "SupplierId", "NormalizedSupplierInvoiceNo", "FinancialYear")
+                        .IsUnique()
+                        .HasDatabaseName("ux_purchase_invoices_supplier_invoice_fy")
+                        .HasFilter("supplier_id IS NOT NULL AND document_classification = 'INVOICED' AND normalized_supplier_invoice_no IS NOT NULL AND duplicate_override_by_user_id IS NULL AND import_batch_id IS NULL");
+
+                    b.ToTable("purchase_invoices", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_purchase_invoices_amounts", "subtotal >= 0 AND line_discount_total >= 0 AND freight >= 0 AND purchase_discount >= 0 AND non_creditable_tax >= 0 AND creditable_tax_total >= 0 AND line_non_creditable_tax_total >= 0 AND non_creditable_tax_total >= 0 AND total_tax >= 0 AND total_cgst >= 0 AND total_sgst >= 0 AND total_igst >= 0 AND total_landed_cost >= 0 AND total_amount >= 0 AND (printed_bill_total IS NULL OR printed_bill_total >= 0) AND amount_paid >= 0 AND outstanding_amount >= 0 AND amount_paid <= total_amount AND outstanding_amount = total_amount - amount_paid");
+
+                            t.HasCheckConstraint("ck_purchase_invoices_document_classification", "document_classification IN ('INVOICED', 'UNBILLED')");
+
+                            t.HasCheckConstraint("ck_purchase_invoices_duplicate_override", "(duplicate_override_by_user_id IS NULL AND duplicate_override_at IS NULL AND duplicate_override_reason IS NULL) OR (duplicate_override_by_user_id IS NOT NULL AND duplicate_override_at IS NOT NULL AND char_length(btrim(COALESCE(duplicate_override_reason, ''))) > 0)");
+
+                            t.HasCheckConstraint("ck_purchase_invoices_invoiced_requires_no", "document_classification <> 'INVOICED' OR char_length(btrim(COALESCE(supplier_invoice_no, ''))) > 0");
+
+                            t.HasCheckConstraint("ck_purchase_invoices_payment_mode", "payment_mode IN ('Cash', 'UPI', 'BankTransfer', 'Cheque', 'Credit')");
+
+                            t.HasCheckConstraint("ck_purchase_invoices_payment_mode_consistency", "(amount_paid = 0 AND payment_mode = 'Credit') OR (amount_paid > 0 AND payment_mode <> 'Credit')");
                         });
                 });
 
@@ -5985,6 +6701,100 @@ namespace Muhaasib.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Muhaasib.Domain.Sales.InvoiceNumberRange", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("AllocatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("allocated_at");
+
+                    b.Property<Guid>("AllocatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("allocated_by_user_id");
+
+                    b.Property<string>("BranchCode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("branch_code");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<string>("DeviceId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("device_id");
+
+                    b.Property<string>("FinancialYearLabel")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("financial_year_label");
+
+                    b.Property<int>("NextSeq")
+                        .HasColumnType("integer")
+                        .HasColumnName("next_seq");
+
+                    b.Property<int>("RangeEnd")
+                        .HasColumnType("integer")
+                        .HasColumnName("range_end");
+
+                    b.Property<int>("RangeStart")
+                        .HasColumnType("integer")
+                        .HasColumnName("range_start");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<string>("SeriesKey")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("series_key");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
+
+                    b.HasIndex("TenantId", "BranchId", "SeriesKey", "RangeStart")
+                        .IsUnique()
+                        .HasDatabaseName("ux_invoice_ranges_series_start");
+
+                    b.HasIndex("TenantId", "BranchId", "DeviceId", "SeriesKey", "Status")
+                        .HasDatabaseName("ix_invoice_ranges_device_status");
+
+                    b.ToTable("invoice_number_ranges", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_invoice_ranges_bounds", "range_start >= 1 AND range_end >= range_start AND next_seq >= range_start AND next_seq <= range_end + 1");
+
+                            t.HasCheckConstraint("ck_invoice_ranges_status", "status IN ('Active', 'Exhausted', 'Revoked')");
+                        });
+                });
+
             modelBuilder.Entity("Muhaasib.Domain.Sales.InvoiceSequence", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -6134,6 +6944,153 @@ namespace Muhaasib.Infrastructure.Migrations
                             t.HasCheckConstraint("ck_payment_receipts_amount", "amount > 0");
 
                             t.HasCheckConstraint("ck_payment_receipts_source", "(customer_payment_id IS NOT NULL AND customer_account_payment_id IS NULL) OR (customer_payment_id IS NULL AND customer_account_payment_id IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Sales.PaymentVerification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<Guid>("ClearingAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clearing_account_id");
+
+                    b.Property<Guid>("CustomerPaymentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_payment_id");
+
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("device_id");
+
+                    b.Property<Guid?>("ExceptionApprovalRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("exception_approval_request_id");
+
+                    b.Property<string>("MaskedPayerDetails")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("masked_payer_details");
+
+                    b.Property<string>("MismatchReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("mismatch_reason");
+
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation_id");
+
+                    b.Property<string>("PaymentMode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("payment_mode");
+
+                    b.Property<string>("PaymentReference")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("payment_reference");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<Guid>("RecordedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recorded_by_user_id");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<Guid>("SaleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sale_id");
+
+                    b.Property<Guid?>("SettlementAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("settlement_account_id");
+
+                    b.Property<Guid?>("SettlementTransferId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("settlement_transfer_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("VerificationEvidence")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("verification_evidence");
+
+                    b.Property<decimal?>("VerifiedAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("verified_amount");
+
+                    b.Property<DateTimeOffset?>("VerifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("verified_at");
+
+                    b.Property<Guid?>("VerifiedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("verified_by_user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
+
+                    b.HasIndex("ClearingAccountId");
+
+                    b.HasIndex("CustomerPaymentId");
+
+                    b.HasIndex("SaleId");
+
+                    b.HasIndex("SettlementAccountId");
+
+                    b.HasIndex("SettlementTransferId");
+
+                    b.HasIndex("TenantId", "CustomerPaymentId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_payment_verifications_payment");
+
+                    b.HasIndex("TenantId", "BranchId", "Status")
+                        .HasDatabaseName("ix_payment_verifications_branch_status");
+
+                    b.HasIndex("TenantId", "Status", "RecordedAt")
+                        .HasDatabaseName("ix_payment_verifications_status");
+
+                    b.ToTable("payment_verifications", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_payment_verifications_amount", "amount > 0");
+
+                            t.HasCheckConstraint("ck_payment_verifications_status", "status IN ('PendingVerification', 'Verified', 'Mismatch', 'Reversed')");
+
+                            t.HasCheckConstraint("ck_payment_verifications_verified_amount", "verified_amount IS NULL OR (verified_amount >= 0 AND verified_amount <= amount)");
                         });
                 });
 
@@ -8977,6 +9934,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Muhaasib.Domain.Customers.CustomerUdhaari", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerUdhaariId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Muhaasib.Domain.Sales.Sale", null)
                         .WithMany()
                         .HasForeignKey("SaleId")
@@ -8997,11 +9959,15 @@ namespace Muhaasib.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Muhaasib.Domain.Customers.CustomerUdhaari", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerUdhaariId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Muhaasib.Domain.Sales.Sale", null)
                         .WithMany()
                         .HasForeignKey("SaleId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
                         .WithMany()
@@ -9036,11 +10002,15 @@ namespace Muhaasib.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Muhaasib.Domain.Customers.CustomerUdhaari", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerUdhaariId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Muhaasib.Domain.Sales.Sale", null)
                         .WithMany()
                         .HasForeignKey("SaleId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
                         .WithMany()
@@ -9051,6 +10021,81 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
                         .WithMany()
                         .HasForeignKey("TargetBranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Customers.CustomerUdhaari", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Approvals.ApprovalRequest", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovalRequestId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Customers.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Cash.FinancialAccount", null)
+                        .WithMany()
+                        .HasForeignKey("PaymentAccountId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Customers.CustomerUdhaariReversal", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Customers.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Customers.CustomerUdhaari", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerUdhaariId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Cash.FinancialAccount", null)
+                        .WithMany()
+                        .HasForeignKey("PaymentAccountId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("ReversedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
@@ -9067,6 +10112,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasForeignKey("CustomerId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Customers.CustomerUdhaari", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerUdhaariId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Muhaasib.Domain.Sales.Sale", null)
                         .WithMany()
@@ -9700,9 +10750,44 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasForeignKey("ProductVariantId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("Muhaasib.Domain.Purchasing.PurchaseInvoice", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("PurchaseInvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("Muhaasib.Domain.Identity.User", null)
                         .WithMany()
                         .HasForeignKey("ReclassifiedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Approvals.ApprovalRequest", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierPaymentApprovalRequestId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Purchasing.PurchaseInvoice", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("DuplicateOverrideByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("ReclassifiedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Suppliers.Supplier", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Muhaasib.Domain.Approvals.ApprovalRequest", null)
@@ -9796,6 +10881,15 @@ namespace Muhaasib.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("Muhaasib.Domain.Sales.InvoiceNumberRange", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Muhaasib.Domain.Sales.InvoiceSequence", b =>
                 {
                     b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
@@ -9831,6 +10925,43 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.HasOne("Muhaasib.Domain.Sales.Sale", null)
                         .WithMany()
                         .HasForeignKey("SaleId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Sales.PaymentVerification", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Cash.FinancialAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ClearingAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Sales.CustomerPayment", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerPaymentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Sales.Sale", null)
+                        .WithMany()
+                        .HasForeignKey("SaleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Cash.FinancialAccount", null)
+                        .WithMany()
+                        .HasForeignKey("SettlementAccountId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Cash.InternalTransfer", null)
+                        .WithMany()
+                        .HasForeignKey("SettlementTransferId")
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
@@ -10391,6 +11522,11 @@ namespace Muhaasib.Infrastructure.Migrations
                 });
 
             modelBuilder.Entity("Muhaasib.Domain.Inventory.StockCountSession", b =>
+                {
+                    b.Navigation("Lines");
+                });
+
+            modelBuilder.Entity("Muhaasib.Domain.Purchasing.PurchaseInvoice", b =>
                 {
                     b.Navigation("Lines");
                 });

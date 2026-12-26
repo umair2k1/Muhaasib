@@ -119,10 +119,21 @@ object OutboxOperationTypes {
     const val SALE_CHECKOUT = "SaleCheckout"
     const val CUSTOMER_CREATE = "CustomerCreate"
     const val SALE_PAYMENT = "SalePayment"
+    const val PURCHASE_CREATE = "PurchaseCreate"
+    const val EXPENSE_CREATE = "ExpenseCreate"
+    const val WASOOLI_COLLECTION = "WasooliCollection"
+    const val SALE_RETURN = "SaleReturn"
+    const val SALE_EXCHANGE = "SaleExchange"
+    const val SUPPLIER_PAYMENT = "SupplierPayment"
+    const val TRANSFER_DISPATCH = "TransferDispatch"
+    const val TRANSFER_RECEIPT = "TransferReceipt"
 }
 
 object PaymentVerificationStatuses {
     const val PENDING_VERIFICATION = "PENDING_VERIFICATION"
+    const val VERIFIED = "VERIFIED"
+    const val MISMATCH = "MISMATCH"
+    const val REVERSED = "REVERSED"
     const val NOT_REQUIRED = "NOT_REQUIRED"
 }
 
@@ -221,5 +232,26 @@ data class BarcodeCacheEntity(
     val allowDecimalQty: Boolean = false,
     val secondaryUnitOfMeasure: String? = null,
     val secondaryToBaseFactor: BigDecimal? = null,
+)
+
+@Entity(
+    tableName = "cached_invoice_ranges",
+    indices = [
+        Index(value = ["branchId", "deviceId", "seriesKey", "status"], name = "index_cached_invoice_ranges_lookup"),
+    ],
+)
+data class CachedInvoiceRangeEntity(
+    @PrimaryKey val id: String,
+    val branchId: String,
+    val deviceId: String,
+    val seriesKey: String,
+    val branchCode: String,
+    val financialYearLabel: String,
+    val rangeStart: Int,
+    val rangeEnd: Int,
+    val nextSeq: Int,
+    val status: String,
+    val allocatedAtEpochMs: Long,
+    val syncedAtEpochMs: Long,
 )
 

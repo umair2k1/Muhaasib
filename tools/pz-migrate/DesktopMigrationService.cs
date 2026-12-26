@@ -339,14 +339,31 @@ public static class DesktopMigrationService
                 }
                 else
                 {
-                    var purchase = Purchase.Create(
-                        tenantId, branchId, productId, dp.Qty, dp.PurchaseRate,
-                        supplierId, dp.SupplierName, dp.SupplierPhone, dp.SupplierAddress,
-                        pDate, Guid.Empty, dp.SupplierInvoiceNo, null,
-                        dp.SellerName, dp.SellerPhone, dp.SellerAddress);
+                    var invoice = PurchaseInvoice.Create(
+                        tenantId: tenantId,
+                        branchId: branchId,
+                        purchaseDate: pDate,
+                        createdBy: Guid.Empty,
+                        lineSpecs: new[]
+                        {
+                            new PurchaseInvoiceLineSpec(
+                                ProductId: productId,
+                                ProductVariantId: null,
+                                Qty: dp.Qty,
+                                PurchaseRate: dp.PurchaseRate)
+                        },
+                        supplierId: supplierId,
+                        supplierName: dp.SupplierName,
+                        supplierPhone: dp.SupplierPhone,
+                        supplierAddress: dp.SupplierAddress,
+                        sellerName: dp.SellerName,
+                        sellerPhone: dp.SellerPhone,
+                        sellerAddress: dp.SellerAddress,
+                        supplierInvoiceNo: dp.SupplierInvoiceNo,
+                        mirrorSingleLinePaymentTerms: true);
 
-                    await db.Purchases.AddAsync(purchase, ct);
-                    purchaseMap[dp.Id] = purchase.Id;
+                    await db.PurchaseInvoices.AddAsync(invoice, ct);
+                    purchaseMap[dp.Id] = invoice.Lines[0].Id;
                     insertedPurchases++;
                 }
             }

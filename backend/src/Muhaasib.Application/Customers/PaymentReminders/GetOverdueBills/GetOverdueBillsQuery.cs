@@ -16,7 +16,7 @@ public record GetOverdueBillsQuery(
 ) : IRequest<OverdueBillsReportDto>, IRepeatableReadRequest;
 
 public record OverdueBillDto(
-    Guid SaleId,
+    Guid? SaleId,
     string InvoiceNumber,
     Guid BranchId,
     string BranchName,
@@ -36,7 +36,10 @@ public record OverdueBillDto(
     int ReminderCount,
     string SuggestedMessage,
     string WhatsAppUrl,
-    string SmsUrl);
+    string SmsUrl,
+    Guid? CustomerUdhaariId = null,
+    string? UdhaariType = null,
+    string ItemType = "Invoice");
 
 public record OverdueBillsReportDto(
     IReadOnlyList<OverdueBillDto> Items,

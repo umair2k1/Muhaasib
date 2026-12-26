@@ -153,7 +153,7 @@ public class RecordCustomerAccountPaymentHandler
 
         if (request.Allocations is { Count: > 0 })
         {
-            var (planned, salesById) = await CustomerPaymentAllocationHelper.ValidateAndBuildManualPlanAsync(
+            var (planned, salesById, udhaariById) = await CustomerPaymentAllocationHelper.ValidateAndBuildManualPlanAsync(
                 _db,
                 _scope,
                 request.CustomerId,
@@ -179,18 +179,21 @@ public class RecordCustomerAccountPaymentHandler
                 planned,
                 request.Notes,
                 idempotencyKey,
-                ct);
+                ct,
+                udhaariById);
         }
         else if (request.AutoAllocateFifo)
         {
             var openInvoices = await CustomerPaymentAllocationHelper.LoadOpenInvoicesForFifoAsync(
                 _db, _scope, request.CustomerId, request.FifoBranchId, ct);
+            var openUdhaari = await CustomerPaymentAllocationHelper.LoadOpenUdhaariForFifoAsync(
+                _db, _scope, request.CustomerId, request.FifoBranchId, ct);
+            var receivables = await CustomerPaymentAllocationHelper.BuildFifoReceivablesAsync(
+                _db, _scope, openInvoices, openUdhaari, ct);
 
-            var planned = CustomerPaymentFifoPlanner.PlanSinglePayment(
+            var planned = CustomerPaymentFifoPlanner.PlanSinglePaymentForReceivables(
                 new OpenPaymentForAllocation(payment.Id, payment.BranchId, payment.PaymentDate, payment.CreatedAt, payment.Amount),
-                openInvoices.Select(s => new OpenInvoiceForAllocation(
-                    s.Id, s.BranchId, s.SaleDate, s.CreatedAt,
-                    CustomerPaymentAllocationHelper.ComputeRemainingSaleBalance(s))));
+                receivables);
 
             if (planned.Count > 0)
             {
@@ -211,7 +214,8 @@ public class RecordCustomerAccountPaymentHandler
                     planned,
                     request.Notes,
                     idempotencyKey,
-                    ct);
+                    ct,
+                    openUdhaari.ToDictionary(x => x.Udhaari.Id, x => x.Udhaari));
             }
         }
 

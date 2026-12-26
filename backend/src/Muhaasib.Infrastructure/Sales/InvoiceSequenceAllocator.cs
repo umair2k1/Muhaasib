@@ -12,6 +12,20 @@ public class InvoiceSequenceAllocator : IInvoiceSequenceAllocator
 
     public async Task<int> AllocateNextAsync(Guid tenantId, Guid branchId, string seriesKey, CancellationToken ct)
     {
+        var block = await AllocateBlockAsync(tenantId, branchId, seriesKey, 1, ct);
+        return block.RangeEnd;
+    }
+
+    public async Task<InvoiceSequenceBlock> AllocateBlockAsync(
+        Guid tenantId,
+        Guid branchId,
+        string seriesKey,
+        int blockSize,
+        CancellationToken ct)
+    {
+        if (blockSize <= 0)
+            throw new ArgumentOutOfRangeException(nameof(blockSize), "Block size must be positive.");
+
         var connection = _db.Database.GetDbConnection();
         if (connection.State != System.Data.ConnectionState.Open) await connection.OpenAsync(ct);
         var transaction = _db.Database.CurrentTransaction?.GetDbTransaction();
@@ -24,15 +38,17 @@ public class InvoiceSequenceAllocator : IInvoiceSequenceAllocator
         // sequence row lock without full-table sales scans or SSI 40001 aborts.
         cmd.CommandText = @"
             INSERT INTO invoice_sequences (tenant_id, branch_id, series_key, last_seq)
-            VALUES (@t, @b, @s, 1)
+            VALUES (@t, @b, @s, @size)
             ON CONFLICT (tenant_id, branch_id, series_key)
-            DO UPDATE SET last_seq = invoice_sequences.last_seq + 1
+            DO UPDATE SET last_seq = invoice_sequences.last_seq + @size
             RETURNING last_seq;";
         AddParam(cmd, "t", tenantId);
         AddParam(cmd, "b", branchId);
         AddParam(cmd, "s", seriesKey);
+        AddParam(cmd, "size", blockSize);
         var result = await cmd.ExecuteScalarAsync(ct);
-        return (int)result!;
+        var rangeEnd = (int)result!;
+        return new InvoiceSequenceBlock(rangeEnd - blockSize + 1, rangeEnd);
     }
 
     private static void AddParam(System.Data.Common.DbCommand cmd, string name, object value)

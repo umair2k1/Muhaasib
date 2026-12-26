@@ -113,6 +113,60 @@ public record BackupBranchInventoryDto(
     Guid? ProductVariantId = null
 );
 
+public record BackupPurchaseInvoiceDto(
+    Guid Id,
+    Guid TenantId,
+    Guid BranchId,
+    Guid? SupplierId,
+    string? SupplierName,
+    string? SupplierPhone,
+    string? SupplierAddress,
+    string? SupplierGstin,
+    string? SellerName,
+    string? SellerPhone,
+    string? SellerAddress,
+    string? SupplierInvoiceNo,
+    string? NormalizedSupplierInvoiceNo,
+    string FinancialYear,
+    DateOnly PurchaseDate,
+    string DocumentClassification,
+    string? PlaceOfSupplyStateCode,
+    bool IsInterState,
+    Guid? ImportBatchId,
+    decimal Subtotal,
+    decimal LineDiscountTotal,
+    decimal Freight,
+    decimal PurchaseDiscount,
+    decimal NonCreditableTax,
+    decimal OtherAdjustments,
+    decimal CreditableTaxTotal,
+    decimal LineNonCreditableTaxTotal,
+    decimal NonCreditableTaxTotal,
+    decimal TotalTax,
+    decimal TotalCgst,
+    decimal TotalSgst,
+    decimal TotalIgst,
+    decimal TotalLandedCost,
+    decimal TotalAmount,
+    decimal? PrintedBillTotal,
+    decimal? RoundOffVariance,
+    decimal AmountPaid,
+    decimal OutstandingAmount,
+    string PaymentMode,
+    Guid? PaymentAccountId,
+    Guid? SupplierPaymentApprovalRequestId,
+    Guid? ReclassifiedByUserId,
+    DateTimeOffset? ReclassifiedAt,
+    string? ReclassificationReason,
+    Guid? DuplicateOverrideByUserId,
+    DateTimeOffset? DuplicateOverrideAt,
+    string? DuplicateOverrideReason,
+    Guid CreatedBy,
+    DateTimeOffset CreatedAt,
+    string? DeviceId = null,
+    string? OperationId = null
+);
+
 public record BackupPurchaseDto(
     Guid Id,
     Guid TenantId,
@@ -143,7 +197,27 @@ public record BackupPurchaseDto(
     Guid? ReclassifiedByUserId = null,
     DateTimeOffset? ReclassifiedAt = null,
     string? ReclassificationReason = null,
-    Guid? SupplierPaymentApprovalRequestId = null
+    Guid? SupplierPaymentApprovalRequestId = null,
+    Guid? PurchaseInvoiceId = null,
+    int LineNumber = 1,
+    Guid? ProductVariantId = null,
+    decimal LineDiscount = 0m,
+    decimal? LineSubtotal = null,
+    string? HsnCode = null,
+    decimal GstRate = 0m,
+    bool IsTaxCreditable = true,
+    decimal Cgst = 0m,
+    decimal Sgst = 0m,
+    decimal Igst = 0m,
+    decimal CreditableTax = 0m,
+    decimal LineNonCreditableTax = 0m,
+    decimal? AllocatedNonCreditableTax = null,
+    decimal Freight = 0m,
+    decimal PurchaseDiscount = 0m,
+    decimal NonCreditableTax = 0m,
+    decimal OtherAdjustments = 0m,
+    decimal? TotalLandedCost = null,
+    decimal? RecognizedUnitCost = null
 );
 
 public record BackupInventoryImeiDto(
@@ -312,7 +386,7 @@ public record BackupCustomerPaymentAllocationDto(
     Guid TenantId,
     Guid CustomerId,
     Guid CustomerAccountPaymentId,
-    Guid SaleId,
+    Guid? SaleId,
     Guid SourceBranchId,
     Guid TargetBranchId,
     Guid AllocationBatchId,
@@ -324,7 +398,8 @@ public record BackupCustomerPaymentAllocationDto(
     DateTimeOffset CreatedAt,
     string? DeviceId = null,
     string? OperationId = null,
-    string? IdempotencyKey = null
+    string? IdempotencyKey = null,
+    Guid? CustomerUdhaariId = null
 );
 
 public record BackupCustomerPaymentAllocationReversalDto(
@@ -333,14 +408,15 @@ public record BackupCustomerPaymentAllocationReversalDto(
     Guid CustomerId,
     Guid CustomerPaymentAllocationId,
     Guid CustomerAccountPaymentId,
-    Guid SaleId,
+    Guid? SaleId,
     Guid SourceBranchId,
     Guid TargetBranchId,
     decimal Amount,
     DateOnly ReversalDate,
     string Reason,
     Guid? ReversedBy,
-    DateTimeOffset CreatedAt
+    DateTimeOffset CreatedAt,
+    Guid? CustomerUdhaariId = null
 );
 
 public record BackupPaymentReminderDto(
@@ -356,6 +432,47 @@ public record BackupPaymentReminderDto(
     Guid SentByUserId,
     DateOnly SentDate,
     DateTimeOffset SentAt,
+    string? DeviceId = null,
+    string? OperationId = null,
+    string? IdempotencyKey = null,
+    Guid? CustomerUdhaariId = null
+);
+
+public record BackupCustomerUdhaariDto(
+    Guid Id,
+    Guid TenantId,
+    Guid BranchId,
+    Guid CustomerId,
+    string UdhaariNumber,
+    string UdhaariType,
+    decimal Amount,
+    DateOnly EntryDate,
+    DateOnly? DueDate,
+    string Notes,
+    string? Reference,
+    string? PaymentMode,
+    Guid? PaymentAccountId,
+    Guid? ApprovalRequestId,
+    bool CreditLimitApprovalOverride,
+    Guid CreatedBy,
+    DateTimeOffset CreatedAt,
+    string? DeviceId = null,
+    string? OperationId = null,
+    string? IdempotencyKey = null
+);
+
+public record BackupCustomerUdhaariReversalDto(
+    Guid Id,
+    Guid TenantId,
+    Guid BranchId,
+    Guid CustomerId,
+    Guid CustomerUdhaariId,
+    decimal Amount,
+    DateOnly ReversalDate,
+    string Reason,
+    Guid? PaymentAccountId,
+    Guid ReversedBy,
+    DateTimeOffset ReversedAt,
     string? DeviceId = null,
     string? OperationId = null,
     string? IdempotencyKey = null
@@ -386,7 +503,8 @@ public record BackupCustomerLedgerEntryDto(
     Guid? BranchId,
     DateOnly EntryDate,
     string? RefId,
-    DateTimeOffset CreatedAt
+    DateTimeOffset CreatedAt,
+    Guid? CustomerUdhaariId = null
 );
 
 public record BackupSupplierDto(
@@ -1408,4 +1526,47 @@ public record BackupPaymentReceiptDto(
     DateTimeOffset CreatedAt,
     string? DeviceId = null,
     string? OperationId = null
+);
+
+public record BackupInvoiceNumberRangeDto(
+    Guid Id,
+    Guid TenantId,
+    Guid BranchId,
+    string DeviceId,
+    string SeriesKey,
+    string BranchCode,
+    string FinancialYearLabel,
+    int RangeStart,
+    int RangeEnd,
+    int NextSeq,
+    string Status,
+    Guid AllocatedByUserId,
+    DateTimeOffset AllocatedAt,
+    DateTimeOffset UpdatedAt
+);
+
+public record BackupPaymentVerificationDto(
+    Guid Id,
+    Guid TenantId,
+    Guid BranchId,
+    Guid CustomerPaymentId,
+    Guid SaleId,
+    string PaymentMode,
+    decimal Amount,
+    Guid ClearingAccountId,
+    Guid? SettlementAccountId,
+    string? PaymentReference,
+    string? MaskedPayerDetails,
+    string Status,
+    string? DeviceId,
+    string? OperationId,
+    Guid RecordedByUserId,
+    DateTimeOffset RecordedAt,
+    string? VerificationEvidence,
+    decimal? VerifiedAmount,
+    string? MismatchReason,
+    Guid? VerifiedByUserId,
+    DateTimeOffset? VerifiedAt,
+    Guid? SettlementTransferId,
+    Guid? ExceptionApprovalRequestId
 );

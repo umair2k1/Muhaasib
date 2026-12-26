@@ -2,12 +2,13 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Approvals;
 using Muhaasib.Application.Platform;
 using Muhaasib.Application.Purchasing.GetPurchases;
+using Muhaasib.Application.Purchasing.ReclassifyPurchaseInvoice;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Purchasing;
-using Muhaasib.Domain.Tenancy;
 
 namespace Muhaasib.Application.Purchasing.ReclassifyDocument;
 
@@ -35,9 +36,9 @@ public class ReclassifyPurchaseDocumentValidator : AbstractValidator<ReclassifyP
             .NotEmpty()
             .WithErrorCode("supplier_invoice_no_required")
             .WithMessage("Supplier invoice number is required to reclassify a purchase to INVOICED.")
-            .Must(s => s is null || !s.Contains('\0'))
+            .Must(s => s is null || (!s.Contains('\0') && s.Trim().Length <= 100))
             .WithErrorCode("invalid_supplier_invoice_no")
-            .WithMessage("Supplier invoice number cannot contain NUL characters.");
+            .WithMessage("Supplier invoice number cannot contain NUL characters or exceed 100 characters.");
 
         RuleFor(x => x.Reason)
             .NotEmpty()
@@ -76,72 +77,90 @@ public class ReclassifyPurchaseDocumentHandler : IRequestHandler<ReclassifyPurch
         var purchase = await _db.Set<Purchase>()
             .FirstOrDefaultAsync(p => p.TenantId == _scope.TenantId && p.Id == request.PurchaseId, ct);
 
-        if (purchase is null)
-            throw new DomainException("purchase_not_found", $"Purchase '{request.PurchaseId}' was not found.");
-
-        if (!_scope.HasBranchAccess(purchase.BranchId))
-            throw new DomainException("forbidden", "You do not have access to this purchase's location.");
-
-        // Enforce live purchases:manage specifically for purchase.BranchId so X-Branch-Id cannot escalate
-        // permission from another branch (CWE-863).
-        var assignedRoles = await (
-            from a in _db.Set<UserRoleAssignment>().IgnoreQueryFilters()
-            join r in _db.Set<Role>().IgnoreQueryFilters() on a.RoleId equals r.Id
-            join b in _db.Set<Branch>().IgnoreQueryFilters() on a.BranchId equals b.Id into branchGroup
-            from b in branchGroup.DefaultIfEmpty()
-            where a.UserId == _scope.UserId && r.TenantId == _scope.TenantId
-            select new { r.Id, r.IsOwner, BranchId = (Guid?)b.Id }
-        ).Distinct().ToListAsync(ct);
-
-        var isLiveOwner = assignedRoles.Any(r => r.IsOwner && r.BranchId == null);
-        if (!isLiveOwner)
+        PurchaseInvoice? invoice;
+        if (purchase is not null)
         {
-            var eligibleRoleIds = assignedRoles
-                .Where(r => r.BranchId == null || r.BranchId == purchase.BranchId)
-                .Select(r => r.Id)
-                .Distinct()
-                .ToList();
-            var hasPermissionForBranch = eligibleRoleIds.Count > 0 && await _db.Set<RolePermission>().IgnoreQueryFilters()
-                .AnyAsync(rp => eligibleRoleIds.Contains(rp.RoleId)
-                    && rp.PermissionCode == PermissionCatalog.PurchasesManage, ct);
-            if (!hasPermissionForBranch)
-            {
-                throw new DomainException(
-                    "forbidden",
-                    $"Missing required permission '{PermissionCatalog.PurchasesManage}' for this purchase's location.");
-            }
+            invoice = await _db.Set<PurchaseInvoice>()
+                .Include(pi => pi.Lines)
+                .FirstOrDefaultAsync(pi => pi.TenantId == _scope.TenantId && pi.Id == purchase.PurchaseInvoiceId, ct);
+        }
+        else
+        {
+            invoice = await _db.Set<PurchaseInvoice>()
+                .Include(pi => pi.Lines)
+                .FirstOrDefaultAsync(pi => pi.TenantId == _scope.TenantId && pi.Id == request.PurchaseId, ct);
+            purchase = invoice?.Lines.OrderBy(l => l.LineNumber).FirstOrDefault();
         }
 
-        if (request.ExpectedRowVersion.HasValue && purchase.RowVersion != request.ExpectedRowVersion.Value)
+        if (purchase is null || invoice is null)
+            throw new DomainException("purchase_not_found", $"Purchase '{request.PurchaseId}' was not found.");
+
+        if (invoice.Lines.Count > 1)
+        {
+            throw new DomainValidationException(
+                "multi_line_invoice_reclassify_required",
+                "Multi-line purchase invoices must be reclassified at the invoice header level (POST /api/purchases/invoices/{id}/reclassify-document).");
+        }
+
+        await ReclassifyPurchaseInvoiceHandler.EnsureLiveBranchPermissionAsync(_db, _scope, invoice.BranchId, ct);
+
+        if (request.ExpectedRowVersion.HasValue && invoice.RowVersion != request.ExpectedRowVersion.Value)
         {
             throw new DomainValidationException(
                 "purchase_stale_state",
                 "This purchase was modified since you opened it. Please reload and try again.");
         }
 
-        var previousClassification = purchase.DocumentClassification;
-        var previousInvoiceNo = purchase.SupplierInvoiceNo;
+        if (string.Equals(invoice.DocumentClassification, PurchaseDocumentClassification.Invoiced, StringComparison.Ordinal))
+        {
+            throw new DomainValidationException(
+                "purchase_already_invoiced",
+                "This purchase is already classified as INVOICED.");
+        }
 
-        purchase.ReclassifyToInvoiced(
-            request.SupplierInvoiceNo,
-            _scope.UserId,
-            _clock.UtcNow,
-            request.Reason);
+        var trimmedInvoiceNo = PurchaseInvoiceAllocator.TrimSupplierInvoiceNo(request.SupplierInvoiceNo)
+            ?? throw new DomainValidationException(
+                "supplier_invoice_no_required",
+                "Supplier invoice number is required to reclassify a purchase to INVOICED.");
+        var normalizedInvoiceNo = PurchaseInvoiceAllocator.NormalizeSupplierInvoiceNo(trimmedInvoiceNo)!;
+        var now = _clock.UtcNow;
+
+        if (invoice.SupplierId.HasValue)
+        {
+            await PurchaseInvoicePostingService.ResolveDuplicateHandlingAsync(
+                _db,
+                _scope,
+                invoice.SupplierId.Value,
+                trimmedInvoiceNo,
+                normalizedInvoiceNo,
+                invoice.FinancialYear,
+                overrideReasonInput: null,
+                invoice.ImportBatchId,
+                excludeInvoiceId: invoice.Id,
+                now,
+                ct);
+        }
+
+        var previousClassification = invoice.DocumentClassification;
+        var previousInvoiceNo = invoice.SupplierInvoiceNo;
+
+        invoice.ReclassifyToInvoiced(trimmedInvoiceNo, _scope.UserId, now, request.Reason);
 
         await _audit.WriteAsync(
-            branchId: purchase.BranchId,
+            branchId: invoice.BranchId,
             action: "purchase.document_reclassified",
             entityType: "Purchase",
             entityId: purchase.Id.ToString(),
             changes: new
             {
+                PurchaseInvoiceId = invoice.Id,
                 PreviousClassification = previousClassification,
-                NewClassification = purchase.DocumentClassification,
+                NewClassification = invoice.DocumentClassification,
                 PreviousSupplierInvoiceNo = previousInvoiceNo,
-                NewSupplierInvoiceNo = purchase.SupplierInvoiceNo,
+                NewSupplierInvoiceNo = invoice.SupplierInvoiceNo,
                 ReclassifiedByUserId = _scope.UserId,
-                purchase.ReclassifiedAt,
-                Reason = purchase.ReclassificationReason
+                invoice.ReclassifiedAt,
+                Reason = invoice.ReclassificationReason
             },
             ct: ct);
 
@@ -154,6 +173,12 @@ public class ReclassifyPurchaseDocumentHandler : IRequestHandler<ReclassifyPurch
             throw new DomainValidationException(
                 "purchase_stale_state",
                 "This purchase was modified concurrently. Please reload and try again.");
+        }
+        catch (DbUpdateException ex) when (ApprovalThresholdHelper.IsUniqueViolationFor(ex, "ux_purchase_invoices_supplier_invoice_fy"))
+        {
+            throw new DomainException(
+                "duplicate_supplier_invoice",
+                $"Supplier invoice '{trimmedInvoiceNo}' already exists for this supplier in financial year {invoice.FinancialYear}.");
         }
 
         return new PurchaseDto(
@@ -190,6 +215,6 @@ public class ReclassifyPurchaseDocumentHandler : IRequestHandler<ReclassifyPurch
             purchase.ReclassifiedAt,
             purchase.ReclassificationReason,
             purchase.SupplierPaymentApprovalRequestId,
-            purchase.RowVersion);
+            invoice.RowVersion);
     }
 }

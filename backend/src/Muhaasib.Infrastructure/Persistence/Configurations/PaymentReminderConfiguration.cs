@@ -15,6 +15,7 @@ public class PaymentReminderConfiguration : IEntityTypeConfiguration<PaymentRemi
         {
             t.HasCheckConstraint("ck_payment_reminders_channel", "channel IN ('WHATSAPP', 'SMS')");
             t.HasCheckConstraint("ck_payment_reminders_amount_due", "amount_due_snapshot >= 0");
+            t.HasCheckConstraint("ck_payment_reminders_single_target", "NOT (sale_id IS NOT NULL AND customer_udhaari_id IS NOT NULL)");
         });
 
         builder.HasKey(r => r.Id);
@@ -35,6 +36,9 @@ public class PaymentReminderConfiguration : IEntityTypeConfiguration<PaymentRemi
 
         builder.Property(r => r.SaleId)
             .HasColumnName("sale_id");
+
+        builder.Property(r => r.CustomerUdhaariId)
+            .HasColumnName("customer_udhaari_id");
 
         builder.Property(r => r.Channel)
             .HasColumnName("channel")
@@ -93,6 +97,11 @@ public class PaymentReminderConfiguration : IEntityTypeConfiguration<PaymentRemi
             .HasForeignKey(r => r.SaleId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        builder.HasOne<CustomerUdhaari>()
+            .WithMany()
+            .HasForeignKey(r => r.CustomerUdhaariId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         builder.HasOne<User>()
             .WithMany()
             .HasForeignKey(r => r.SentByUserId)
@@ -104,6 +113,10 @@ public class PaymentReminderConfiguration : IEntityTypeConfiguration<PaymentRemi
         builder.HasIndex(r => new { r.TenantId, r.SaleId, r.SentAt })
             .HasFilter("sale_id IS NOT NULL")
             .HasDatabaseName("ix_payrem_tenant_sale_sent_at");
+
+        builder.HasIndex(r => new { r.TenantId, r.CustomerUdhaariId, r.SentAt })
+            .HasFilter("customer_udhaari_id IS NOT NULL")
+            .HasDatabaseName("ix_payrem_tenant_udhaari_sent_at");
 
         builder.HasIndex(r => new { r.TenantId, r.CustomerId, r.SentByUserId, r.IdempotencyKey })
             .IsUnique()

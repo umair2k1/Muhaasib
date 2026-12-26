@@ -6,6 +6,7 @@ BEGIN
   FOREACH t IN ARRAY ARRAY['audit_log','client_diagnostic_reports','diagnostic_log_entries','customer_ledger_entries','supplier_ledger_entries',
       'inventory_movements','inventory_transfer_receipts','inventory_transfer_discrepancies','customer_payments',
       'customer_account_payments','customer_payment_allocations','customer_payment_allocation_reversals','payment_reminders','liability_payments',
+      'customer_udhaari','customer_udhaari_reversals',
       'wasooli_collections','wasooli_worker_cash_ledger_entries','employee_advance_ledger_entries',
       'customer_savings_ledger_entries','financial_account_ledger_entries','internal_transfers','daily_cash_session_events',
       'opening_balance_journal_entries','credit_notes','credit_note_items','debit_notes','debit_note_items','payment_receipts'] LOOP
@@ -15,6 +16,9 @@ BEGIN
   END LOOP;
   IF to_regclass('public.document_attachments') IS NOT NULL THEN
     REVOKE DELETE, TRUNCATE ON public.document_attachments FROM storeos_app;
+  END IF;
+  IF to_regclass('public.purchase_invoices') IS NOT NULL THEN
+    REVOKE DELETE, TRUNCATE ON public.purchase_invoices FROM storeos_app;
   END IF;
   IF to_regclass('public.delivery_challans') IS NOT NULL THEN
     REVOKE DELETE, TRUNCATE ON public.delivery_challans FROM storeos_app;
@@ -53,9 +57,9 @@ BEGIN
     DELETE FROM public.opening_balance_sessions WHERE tenant_id = p_tenant_id;
     DELETE FROM public.daily_cash_session_events WHERE tenant_id = p_tenant_id;
     DELETE FROM public.daily_cash_sessions WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.payment_verifications WHERE tenant_id = p_tenant_id;
     DELETE FROM public.financial_account_ledger_entries WHERE tenant_id = p_tenant_id;
     DELETE FROM public.internal_transfers WHERE tenant_id = p_tenant_id;
-    DELETE FROM public.financial_accounts WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_savings_gifts WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_savings_ledger_entries WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_savings_accounts WHERE tenant_id = p_tenant_id;
@@ -79,6 +83,9 @@ BEGIN
     DELETE FROM public.warranty_registrations WHERE tenant_id = p_tenant_id;
     DELETE FROM public.sale_items WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_ledger_entries WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.customer_udhaari_reversals WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.customer_udhaari WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.financial_accounts WHERE tenant_id = p_tenant_id;
     DELETE FROM public.inventory_cost_history WHERE tenant_id = p_tenant_id;
     DELETE FROM public.inventory_cost_pools WHERE tenant_id = p_tenant_id;
     DELETE FROM public.inventory_movements WHERE tenant_id = p_tenant_id;
@@ -97,6 +104,7 @@ BEGIN
     DELETE FROM public.supplier_ledger_entries WHERE tenant_id = p_tenant_id;
     DELETE FROM public.supplier_transactions WHERE tenant_id = p_tenant_id;
     DELETE FROM public.purchases WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.purchase_invoices WHERE tenant_id = p_tenant_id;
     DELETE FROM public.import_batches WHERE tenant_id = p_tenant_id;
     DELETE FROM public.suppliers WHERE tenant_id = p_tenant_id;
     DELETE FROM public.liability_payments WHERE tenant_id = p_tenant_id;
@@ -111,6 +119,7 @@ BEGIN
     DELETE FROM public.approval_requests WHERE tenant_id = p_tenant_id;
     DELETE FROM public.tenant_encryption_keys WHERE tenant_id = p_tenant_id;
     DELETE FROM public.devices WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.invoice_number_ranges WHERE tenant_id = p_tenant_id;
     DELETE FROM public.invoice_sequences WHERE tenant_id = p_tenant_id;
     DELETE FROM public.refresh_tokens WHERE user_id IN (SELECT id FROM public.users WHERE tenant_id = p_tenant_id);
     DELETE FROM public.user_role_assignments WHERE user_id IN (SELECT id FROM public.users WHERE tenant_id = p_tenant_id);

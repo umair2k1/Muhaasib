@@ -260,9 +260,11 @@ public class PriorityReportsTests : IAsyncLifetime
         // Purchase & Supplier Payment (Branch A)
         var supplier = Supplier.Create(_tenantId, "TTK Prestige", "9900000001", null, "Cookers", null, ToUtc(_day1, 8, 0));
         db.Suppliers.Add(supplier);
-        db.Purchases.Add(Purchase.Create(
-            _tenantId, _branchAId, cooker.Id, 2, 2000m, supplier.Id, supplier.Name, supplier.Phone, null, _day1, _ownerUserId,
-            "SUP-INV-1", createdAt: ToUtc(_day1, 9, 0)));
+        db.PurchaseInvoices.Add(PurchaseInvoice.Create(
+            _tenantId, _branchAId, _day1, _ownerUserId,
+            new[] { new PurchaseInvoiceLineSpec(cooker.Id, null, 2, 2000m) },
+            supplierId: supplier.Id, supplierName: supplier.Name, supplierPhone: supplier.Phone,
+            supplierInvoiceNo: "SUP-INV-1", createdAt: ToUtc(_day1, 9, 0), mirrorSingleLinePaymentTerms: true));
         db.SupplierTransactions.Add(SupplierTransaction.Create(
             _tenantId, supplier.Id, _branchAId, SupplierTransactionType.Payment, 1500m, SupplierPaymentMode.Cash, "SUP-PAY-1", _day2, "Part payment", _ownerUserId, ToUtc(_day2, 16, 0)));
 
@@ -348,6 +350,7 @@ public class PriorityReportsTests : IAsyncLifetime
             "DELETE FROM expenses WHERE tenant_id = @tId; " +
             "DELETE FROM supplier_transactions WHERE tenant_id = @tId; " +
             "DELETE FROM purchases WHERE tenant_id = @tId; " +
+            "DELETE FROM purchase_invoices WHERE tenant_id = @tId; " +
             "DELETE FROM suppliers WHERE tenant_id = @tId; " +
             "DELETE FROM customer_payment_allocations WHERE tenant_id = @tId; " +
             "DELETE FROM customer_account_payments WHERE tenant_id = @tId; " +

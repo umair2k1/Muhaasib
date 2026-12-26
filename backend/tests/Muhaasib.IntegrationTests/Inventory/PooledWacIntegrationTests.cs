@@ -129,6 +129,7 @@ public class PooledWacIntegrationTests : IAsyncLifetime
             "DELETE FROM inventory_movements WHERE tenant_id = @tId; " +
             "DELETE FROM branch_inventory WHERE tenant_id = @tId; " +
             "DELETE FROM purchases WHERE tenant_id = @tId; " +
+            "DELETE FROM purchase_invoices WHERE tenant_id = @tId; " +
             "DELETE FROM product_variants WHERE tenant_id = @tId; " +
             "DELETE FROM products WHERE tenant_id = @tId; " +
             "DELETE FROM user_role_assignments WHERE user_id = @uId; " +

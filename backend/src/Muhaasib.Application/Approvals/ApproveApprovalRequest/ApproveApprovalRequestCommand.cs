@@ -7,4 +7,4 @@ public record ApproveApprovalRequestCommand(
     Guid Id,
     string? Comment = null,
     bool IsOffline = false,
-    uint? ExpectedRowVersion = null) : IRequest<ApprovalRequestDto>, IRequiresOwner, IOnlineOnlyOperation;
+    uint? ExpectedRowVersion = null) : IRequest<ApprovalRequestDto>, IRequiresOwner, IOnlineOnlyOperation, ISerializableRequest;
