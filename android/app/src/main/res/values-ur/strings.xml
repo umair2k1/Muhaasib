@@ -161,7 +161,7 @@
     <string name="settings_key_protection">ہارڈویئر تحفظ: %1$s</string>
     <string name="settings_dek_status">ڈیوائس ڈیٹا تحفظ: %1$s • بیک اپ تحفظ: %2$s</string>
     <string name="settings_devices_section">ڈیوائس انتظام</string>
-    <string name="settings_devices_retention_caveat">ڈیوائس منسوخ کرنے سے آئندہ رسائی اور سنک فوراً بند ہو جاتے ہیں، لیکن پہلے سے محفوظ ڈیٹا مٹانے کی ضمانت نہیں دی جا سکتی۔</string>
+    <string name="settings_devices_retention_caveat">ڈیوائس منسوخ کرنے سے آئندہ سرور رسائی اور سنک فوراً بند ہو جاتے ہیں، لیکن پہلے سے محفوظ ڈیٹا مٹانے کی ضمانت نہیں دی جا سکتی۔</string>
     <string name="settings_devices_load">ڈیوائس لوڈ کریں</string>
     <string name="device_approve">منظور کریں</string>
     <string name="device_reject">مسترد کریں</string>

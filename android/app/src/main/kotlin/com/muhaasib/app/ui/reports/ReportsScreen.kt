@@ -43,6 +43,16 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -77,9 +87,68 @@ import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
 import com.muhaasib.app.ui.theme.withTabularNumerals
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.time.Clock
+import java.time.LocalDate
 import java.time.Month
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.TextStyle
 import java.util.Locale
+
+internal val REPORTS_BUSINESS_ZONE: ZoneId = ZoneId.of("Asia/Kolkata")
+
+internal fun formatReportDateLabel(
+    dateText: String,
+    locale: Locale,
+    today: LocalDate,
+    todayLabel: String,
+    yesterdayLabel: String,
+): String {
+    val parsed = runCatching { LocalDate.parse(dateText.trim()) }.getOrNull() ?: return dateText
+    return MuhaasibDateFormatters.friendlyDate(
+        isoDate = parsed.toString(),
+        locale = locale,
+        zoneId = REPORTS_BUSINESS_ZONE,
+        today = today,
+        todayLabel = todayLabel,
+        yesterdayLabel = yesterdayLabel,
+    )
+}
+
+@Composable
+private fun rememberBusinessToday(
+    todayOverride: LocalDate? = null,
+    zoneId: ZoneId = REPORTS_BUSINESS_ZONE,
+): LocalDate {
+    if (todayOverride != null) return todayOverride
+    val clock = remember(zoneId) { Clock.system(zoneId) }
+    var today by remember(clock) { mutableStateOf(LocalDate.now(clock)) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner, clock) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                today = LocalDate.now(clock)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(today, clock) {
+        val now = ZonedDateTime.now(clock)
+        val nextMidnightMs = now.toLocalDate()
+            .plusDays(1)
+            .atStartOfDay(zoneId)
+            .toInstant()
+            .toEpochMilli()
+        val waitMs = (nextMidnightMs - now.toInstant().toEpochMilli()).coerceAtLeast(1_000L)
+        delay(waitMs)
+        today = LocalDate.now(clock)
+    }
+
+    return today
+}
 
 @Composable
 fun ReportsScreen(
@@ -123,7 +192,9 @@ fun ReportsScreen(
     onDismissExportError: () -> Unit,
     onDismissFilterError: () -> Unit,
     modifier: Modifier = Modifier,
+    todayOverride: LocalDate? = null,
 ) {
+    val businessToday = rememberBusinessToday(todayOverride = todayOverride)
     Column(modifier = modifier.fillMaxSize()) {
         if (!state.canViewReports) {
             Box(
@@ -208,6 +279,7 @@ fun ReportsScreen(
         when (state.selectedTab) {
             ReportsTab.OVERVIEW -> OverviewTabContent(
                 state = state,
+                businessToday = businessToday,
                 onStepSelectedDate = onStepSelectedDate,
                 onRefresh = onRefresh,
                 onExportDailyPdf = { onExport(ExportReportKind.DAILY_SALES_PDF, ReportExportFormats.PDF, false) },
@@ -278,6 +350,7 @@ fun ReportsScreen(
 @Composable
 private fun OverviewTabContent(
     state: ReportsUiState,
+    businessToday: LocalDate,
     onStepSelectedDate: (Long) -> Unit,
     onRefresh: () -> Unit,
     onExportDailyPdf: () -> Unit,
@@ -312,6 +385,7 @@ private fun OverviewTabContent(
                 onNext = { onStepSelectedDate(1) },
                 prevContentDescription = stringResource(R.string.reports_cd_prev_date),
                 nextContentDescription = stringResource(R.string.reports_cd_next_date),
+                today = businessToday,
             )
         }
 
@@ -411,7 +485,7 @@ private fun OverviewTabContent(
 
         if (dash != null && dash.sevenDayRevenue.isNotEmpty()) {
             item(key = "overview-chart") {
-                SevenDayRevenueCard(points = dash.sevenDayRevenue)
+                SevenDayRevenueCard(points = dash.sevenDayRevenue, today = businessToday)
             }
         }
 
@@ -2160,7 +2234,10 @@ private fun MetricCard(
 }
 
 @Composable
-private fun SevenDayRevenueCard(points: List<DashboardDailyRevenuePointDto>) {
+private fun SevenDayRevenueCard(
+    points: List<DashboardDailyRevenuePointDto>,
+    today: LocalDate,
+) {
     val activeLocale = rememberActiveLocale()
     val todayLabel = stringResource(R.string.date_today)
     val yesterdayLabel = stringResource(R.string.date_yesterday)
@@ -2185,9 +2262,10 @@ private fun SevenDayRevenueCard(points: List<DashboardDailyRevenuePointDto>) {
             ) {
                 points.forEach { pt ->
                     val fraction = pt.revenue.divide(maxVal, 4, RoundingMode.HALF_UP).toFloat().coerceIn(0f, 1f)
-                    val dateLabel = MuhaasibDateFormatters.friendlyDate(
-                        isoDate = pt.date,
+                    val dateLabel = formatReportDateLabel(
+                        dateText = pt.date,
                         locale = activeLocale,
+                        today = today,
                         todayLabel = todayLabel,
                         yesterdayLabel = yesterdayLabel,
                     )
@@ -2275,11 +2353,13 @@ private fun DateStepperRow(
     onNext: () -> Unit,
     prevContentDescription: String,
     nextContentDescription: String,
+    today: LocalDate = LocalDate.now(REPORTS_BUSINESS_ZONE),
 ) {
     val activeLocale = rememberActiveLocale()
-    val displayDate = MuhaasibDateFormatters.friendlyDate(
-        isoDate = dateText,
+    val displayDate = formatReportDateLabel(
+        dateText = dateText,
         locale = activeLocale,
+        today = today,
         todayLabel = stringResource(R.string.date_today),
         yesterdayLabel = stringResource(R.string.date_yesterday),
     )

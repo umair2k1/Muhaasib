@@ -71,22 +71,132 @@ class PhaseEQualityGateTests {
             ?: error("Could not locate $relativePath from ${File(".").absolutePath}")
     }
 
+    private fun findBalancedDelimiter(text: String, start: Int, openCh: Char, closeCh: Char): Int {
+        var depth = 0
+        var i = start
+        val n = text.length
+        var inLineComment = false
+        var inBlockComment = false
+        var inString = false
+        var inRawString = false
+
+        while (i < n) {
+            val ch = text[i]
+            val next = if (i + 1 < n) text[i + 1] else '\u0000'
+            when {
+                inLineComment -> if (ch == '\n') inLineComment = false
+                inBlockComment -> if (ch == '*' && next == '/') {
+                    inBlockComment = false
+                    i++
+                }
+                inRawString -> if (ch == '"' && next == '"' && i + 2 < n && text[i + 2] == '"') {
+                    inRawString = false
+                    i += 2
+                }
+                inString -> {
+                    if (ch == '\\') {
+                        i++
+                    } else if (ch == '"') {
+                        inString = false
+                    }
+                }
+                ch == '/' && next == '/' -> {
+                    inLineComment = true
+                    i++
+                }
+                ch == '/' && next == '*' -> {
+                    inBlockComment = true
+                    i++
+                }
+                ch == '"' && next == '"' && i + 2 < n && text[i + 2] == '"' -> {
+                    inRawString = true
+                    i += 2
+                }
+                ch == '"' -> inString = true
+                ch == openCh -> depth++
+                ch == closeCh -> {
+                    depth--
+                    if (depth == 0) return i
+                }
+            }
+            i++
+        }
+        return -1
+    }
+
+    private fun findMissingIconButtonContentDescriptions(source: String): List<Int> {
+        val nullCdRegex = Regex("""contentDescription\s*=\s*null\b""")
+        val lines = mutableListOf<Int>()
+        var pos = 0
+        while (pos < source.length) {
+            val idx = source.indexOf("IconButton", startIndex = pos)
+            if (idx == -1) break
+            val before = if (idx > 0) source[idx - 1] else ' '
+            val afterIdx = idx + "IconButton".length
+            val after = if (afterIdx < source.length) source[afterIdx] else ' '
+            if (before.isLetterOrDigit() || before == '_' || after.isLetterOrDigit() || after == '_') {
+                pos = afterIdx
+                continue
+            }
+            var p = afterIdx
+            while (p < source.length && source[p].isWhitespace()) p++
+            if (p < source.length && source[p] == '(') {
+                val endParen = findBalancedDelimiter(source, p, '(', ')')
+                if (endParen == -1) {
+                    pos = afterIdx
+                    continue
+                }
+                p = endParen + 1
+                while (p < source.length && source[p].isWhitespace()) p++
+            }
+            if (p < source.length && source[p] == '{') {
+                val endBrace = findBalancedDelimiter(source, p, '{', '}')
+                if (endBrace != -1) {
+                    val body = source.substring(p, endBrace + 1)
+                    if (nullCdRegex.containsMatchIn(body)) {
+                        lines.add(source.substring(0, idx).count { it == '\n' } + 1)
+                    }
+                    pos = endBrace + 1
+                    continue
+                }
+            }
+            pos = afterIdx
+        }
+        return lines
+    }
+
+    @Test
+    fun accessibility_iconButtonScannerHandlesNestedCallsAndLongBodies() {
+        val padding = "/* ${"a".repeat(700)} */"
+        val sample = """
+            IconButton(
+                onClick = { onPrintLabel(bcId, bcText) },
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(Icons.Default.Print, contentDescription = null)
+            }
+            IconButton(onClick = { expand() }) {
+                $padding
+                Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+            }
+            IconButton(onClick = { ok() }, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Default.Close, contentDescription = "Close")
+            }
+        """.trimIndent()
+        assertEquals(listOf(1, 7), findMissingIconButtonContentDescriptions(sample))
+    }
+
     @Test
     fun accessibility_noIconButtonUsesNullContentDescription() {
         val uiDir = resolveProjectDir("app/src/main/kotlin/com/muhaasib/app/ui")
-        val iconButtonRegex = Regex("""IconButton\s*\([^)]*\)\s*\{([^}]{0,500})\}""", RegexOption.DOT_MATCHES_ALL)
         val violations = mutableListOf<String>()
 
         uiDir.walkTopDown()
             .filter { it.isFile && it.extension == "kt" }
             .sortedBy { it.path }
             .forEach { file ->
-                val text = file.readText()
-                iconButtonRegex.findAll(text).forEach { match ->
-                    if (match.groupValues[1].contains("contentDescription = null")) {
-                        val line = text.substring(0, match.range.first).count { it == '\n' } + 1
-                        violations.add("${file.name}:$line")
-                    }
+                findMissingIconButtonContentDescriptions(file.readText()).forEach { line ->
+                    violations.add("${file.name}:$line")
                 }
             }
 

@@ -161,7 +161,7 @@
     <string name="settings_key_protection">हार्डवेयर सुरक्षा: %1$s</string>
     <string name="settings_dek_status">डिवाइस डेटा सुरक्षा: %1$s • बैकअप सुरक्षा: %2$s</string>
     <string name="settings_devices_section">डिवाइस प्रबंधन</string>
-    <string name="settings_devices_retention_caveat">डिवाइस रद्द करने से भविष्य की पहुँच और सिंक तुरंत रुक जाते हैं, लेकिन उस डिवाइस पर पहले से सहेजा गया डेटा हटाना सुनिश्चित नहीं किया जा सकता।</string>
+    <string name="settings_devices_retention_caveat">डिवाइस रद्द करने से भविष्य की सर्वर पहुँच और सिंक तुरंत रुक जाते हैं, लेकिन उस डिवाइस पर पहले से सहेजा गया डेटा हटाना सुनिश्चित नहीं किया जा सकता।</string>
     <string name="settings_devices_load">डिवाइस लोड करें</string>
     <string name="device_approve">मंज़ूर करें</string>
     <string name="device_reject">अस्वीकार करें</string>

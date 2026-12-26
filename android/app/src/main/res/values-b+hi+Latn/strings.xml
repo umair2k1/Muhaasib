@@ -161,7 +161,7 @@
     <string name="settings_key_protection">Hardware Protection: %1$s</string>
     <string name="settings_dek_status">Device data suraksha: %1$s • Backup suraksha: %2$s</string>
     <string name="settings_devices_section">Device Management</string>
-    <string name="settings_devices_retention_caveat">Device revoke karne se aage ka access aur sync turant band ho jata hai, par pehle se save hua data delete hone ki guarantee nahi hoti.</string>
+    <string name="settings_devices_retention_caveat">Device revoke karne se aage ka server access aur sync turant band ho jata hai, par pehle se save hua data delete hone ki guarantee nahi hoti.</string>
     <string name="settings_devices_load">Devices Load Karein</string>
     <string name="device_approve">Approve Karein</string>
     <string name="device_reject">Reject Karein</string>

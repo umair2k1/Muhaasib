@@ -161,7 +161,7 @@
     <string name="settings_key_protection">Hardware Protection: %1$s</string>
     <string name="settings_dek_status">Device data protection: %1$s • Backup protection: %2$s</string>
     <string name="settings_devices_section">Device Management</string>
-    <string name="settings_devices_retention_caveat">Revoking a device immediately blocks future access and sync, but cannot delete data already saved on that device.</string>
+    <string name="settings_devices_retention_caveat">Revoking a device immediately blocks future server access and sync, but cannot delete data already saved on that device.</string>
     <string name="settings_devices_load">Load Devices</string>
     <string name="device_approve">Approve</string>
     <string name="device_reject">Reject</string>
