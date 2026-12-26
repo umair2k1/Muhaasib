@@ -570,6 +570,7 @@
     <string name="suppliers_tab_returns">रिटर्न</string>
     <string name="suppliers_search_hint">सप्लायर खोजें</string>
     <string name="suppliers_empty_list">कोई सप्लायर नहीं मिला। जोड़ने के लिए + दबाएँ।</string>
+    <string name="suppliers_empty_subtitle">कोई दूसरा खोज शब्द आज़माएँ या नया सप्लायर जोड़ने के लिए + दबाएँ।</string>
     <string name="suppliers_empty_purchases">इस फ़िल्टर के लिए कोई खरीद नहीं मिली।</string>
     <string name="suppliers_empty_ledger">अभी कोई लेज़र प्रविष्टि नहीं है।</string>
     <string name="suppliers_empty_returns">इस सप्लायर के लिए कोई रिटर्न नहीं मिला।</string>
@@ -1956,4 +1957,10 @@
     <string name="kpi_scope_branch_loaded">सक्रिय दुकान · लोड</string>
     <string name="kpi_unavailable">उपलब्ध नहीं</string>
     <string name="kpi_stale">पुराना हो सकता है</string>
+    <string name="action_filter">फ़िल्टर</string>
+    <string name="approvals_empty_subtitle">इस फ़िल्टर से मेल खाने वाले सभी अनुरोध जाँचे जा चुके हैं।</string>
+    <string name="warranties_empty_subtitle">रिफ़्रेश करने के लिए नीचे खींचें या अपनी खोज और फ़िल्टर बदलें।</string>
+    <string name="cash_total_transferable">कुल शेष</string>
+    <string name="cash_accounts_empty_cta_subtitle">दैनिक शेष ट्रैक करने के लिए डिफ़ॉल्ट नकद, बैंक और UPI खाते सेट करें।</string>
+    <string name="expenses_empty_subtitle">खर्च दर्ज करने के लिए + दबाएँ या अपने फ़िल्टर बदलें।</string>
 </resources>

@@ -1,49 +1,47 @@
 package com.muhaasib.app.ui.approvals
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,20 +49,29 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import com.muhaasib.app.R
 import com.muhaasib.app.api.generated.models.ApprovalRequestDto
 import com.muhaasib.app.core.network.MuhaasibJson
 import com.muhaasib.app.data.repository.ApprovalDecisions
 import com.muhaasib.app.data.repository.ApprovalOperationTypes
 import com.muhaasib.app.ui.components.ApiErrorBanner
+import com.muhaasib.app.ui.components.EmptyState
 import com.muhaasib.app.ui.components.Formatters
+import com.muhaasib.app.ui.components.InitialsAvatar
+import com.muhaasib.app.ui.components.MuhaasibDateFormatters
+import com.muhaasib.app.ui.components.MuhaasibLoadingIndicator
+import com.muhaasib.app.ui.components.SkeletonListPlaceholder
+import com.muhaasib.app.ui.components.StatusPill
+import com.muhaasib.app.ui.components.StatusTone
+import com.muhaasib.app.ui.components.rememberActiveLocale
+import com.muhaasib.app.ui.theme.MuhaasibMotion
+import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
+import com.muhaasib.app.ui.theme.withTabularNumerals
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -95,6 +102,7 @@ internal data class ManualUdhaariApprovalTerms(
     val thresholdExceeded: Boolean,
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ApprovalsScreen(
     state: ApprovalsUiState,
@@ -117,65 +125,92 @@ fun ApprovalsScreen(
         return
     }
 
-    var opMenuExpanded by remember { mutableStateOf(false) }
-    val activeLocale = LocalConfiguration.current.locales.let { locales ->
-        if (locales.isEmpty) Locale.ENGLISH else locales.get(0)
-    }
-    val timestampFormatter = remember(activeLocale) {
-        DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm", activeLocale)
-    }
+    var showFilterSheet by remember { mutableStateOf(false) }
+    val activeLocale = rememberActiveLocale()
+    val todayLabel = stringResource(R.string.date_today)
+    val yesterdayLabel = stringResource(R.string.date_yesterday)
+    val activeFilterCount = (if (state.branchScoped && state.activeBranch != null) 1 else 0) +
+        (if (state.selectedOperationType != null) 1 else 0)
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Header summary card
-        Card(
+        // Compact expressive status bar (no duplicate screen title)
+        Surface(
             modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            shape = MuhaasibShapeTokens.HeroCard,
+            color = if (state.pendingCountStale) {
+                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            },
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
+                if (state.pendingCount > 0) {
+                    Badge(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ) {
+                        Text(
+                            text = state.pendingCount.toString(),
+                            style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                        )
+                    }
+                }
+                Text(
+                    text = if (state.pendingCountStale) {
+                        stringResource(R.string.approvals_pending_stale_summary, state.pendingCount)
+                    } else {
+                        stringResource(R.string.approvals_pending_summary, state.pendingCount)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = if (state.pendingCountStale) {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
                     modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                IconButton(
+                    onClick = { showFilterSheet = true },
+                    modifier = Modifier.size(48.dp),
                 ) {
-                    if (state.pendingCount > 0) {
-                        Badge {
-                            Text(state.pendingCount.toString())
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.FilterList,
+                            contentDescription = stringResource(R.string.action_filter),
+                            tint = if (activeFilterCount > 0) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                        if (activeFilterCount > 0) {
+                            Badge(modifier = Modifier.align(Alignment.TopEnd)) {
+                                Text(activeFilterCount.toString())
+                            }
                         }
                     }
-                    Text(
-                        text = if (state.pendingCountStale) {
-                            stringResource(R.string.approvals_pending_stale_summary, state.pendingCount)
-                        } else {
-                            stringResource(R.string.approvals_pending_summary, state.pendingCount)
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (state.pendingCountStale) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
                 }
                 IconButton(
                     onClick = onRefresh,
                     enabled = !state.isLoading,
+                    modifier = Modifier.size(48.dp),
                 ) {
                     if (state.isLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                        )
+                        MuhaasibLoadingIndicator(size = 20.dp)
                     } else {
                         Icon(
                             imageVector = Icons.Default.Refresh,
@@ -186,85 +221,48 @@ fun ApprovalsScreen(
             }
         }
 
-        // Decision filter chips
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        // Scrollable decision pills (prevents clipping in English/Hindi/Urdu)
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(end = 4.dp),
         ) {
-            ApprovalFilterTab.entries.forEach { tab ->
-                val label = when (tab) {
-                    ApprovalFilterTab.PENDING -> stringResource(R.string.approvals_filter_pending)
-                    ApprovalFilterTab.APPROVED -> stringResource(R.string.approvals_filter_approved)
-                    ApprovalFilterTab.REJECTED -> stringResource(R.string.approvals_filter_rejected)
-                    ApprovalFilterTab.CANCELLED -> stringResource(R.string.approvals_filter_cancelled)
-                    ApprovalFilterTab.ALL -> stringResource(R.string.approvals_filter_all)
-                }
+            items(ApprovalFilterTab.entries) { tab ->
+                val label = approvalFilterLabel(tab)
                 FilterChip(
                     selected = state.selectedFilter == tab,
                     onClick = { onSelectFilter(tab) },
-                    label = { Text(label) },
+                    shape = MuhaasibShapeTokens.Pill,
+                    label = {
+                        Text(
+                            text = label,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    },
                 )
             }
         }
 
-        // Scope & Operation Type filter row
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (state.activeBranch != null) {
-                FilterChip(
-                    selected = state.branchScoped,
-                    onClick = { onSetBranchScoped(!state.branchScoped) },
-                    label = {
-                        Text(
-                            text = if (state.branchScoped) {
-                                stringResource(R.string.approvals_branch_filter_active, state.activeBranch.code)
-                            } else {
-                                stringResource(R.string.approvals_branch_filter_all)
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+        // Active secondary filter summary pills
+        if (activeFilterCount > 0) {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (state.branchScoped && state.activeBranch != null) {
+                    item(key = "branch-chip") {
+                        StatusPill(
+                            text = stringResource(R.string.approvals_branch_filter_active, state.activeBranch.code),
+                            tone = StatusTone.INFO,
                         )
-                    },
-                )
-            }
-
-            Box {
-                val activeOpLabel = state.selectedOperationType?.let { localizedOperationType(it) }
-                    ?: stringResource(R.string.approvals_op_filter_all)
-                FilterChip(
-                    selected = state.selectedOperationType != null,
-                    onClick = { opMenuExpanded = true },
-                    label = {
-                        Text(
-                            text = activeOpLabel,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                )
-                DropdownMenu(
-                    expanded = opMenuExpanded,
-                    onDismissRequest = { opMenuExpanded = false },
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.approvals_op_filter_all)) },
-                        onClick = {
-                            opMenuExpanded = false
-                            onSelectOperationType(null)
-                        },
-                    )
-                    ApprovalOperationTypes.filterable.forEach { opType ->
-                        DropdownMenuItem(
-                            text = { Text(localizedOperationType(opType)) },
-                            onClick = {
-                                opMenuExpanded = false
-                                onSelectOperationType(opType)
-                            },
+                    }
+                }
+                state.selectedOperationType?.let { opType ->
+                    item(key = "op-chip") {
+                        StatusPill(
+                            text = localizedOperationType(opType),
+                            tone = StatusTone.PRIMARY,
                         )
                     }
                 }
@@ -289,68 +287,81 @@ fun ApprovalsScreen(
             )
         }
 
-        if (state.isLoading && state.items.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator()
-            }
-        } else if (state.items.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = stringResource(R.string.approvals_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(
-                    items = state.items,
-                    key = { it.id ?: "${it.operationType}-${it.requestedAt}-${it.requesterUserId}" },
-                ) { item ->
-                    val isBusy = item.id != null && item.id in state.decidingIds
-                    ApprovalRequestCard(
-                        item = item,
-                        timestampFormatter = timestampFormatter,
-                        isBusy = isBusy,
-                        onOpenDetail = { onOpenDetail(item) },
-                        onApprove = { onApprove(item, null) },
-                        onReject = { onReject(item, null) },
-                    )
-                }
+        PullToRefreshBox(
+            isRefreshing = state.isLoading && state.items.isNotEmpty(),
+            onRefresh = onRefresh,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) {
+            AnimatedContent(
+                targetState = Triple(
+                    state.isLoading && state.items.isEmpty(),
+                    state.items.isEmpty(),
+                    state.selectedFilter,
+                ),
+                transitionSpec = {
+                    fadeIn(MuhaasibMotion.calmEffects()) togetherWith fadeOut(MuhaasibMotion.calmEffects())
+                },
+                label = "approvals_body",
+            ) { (isInitialLoading, isEmpty, _) ->
+                when {
+                    isInitialLoading -> SkeletonListPlaceholder(rowCount = 5)
+                    isEmpty -> Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        EmptyState(
+                            illustrationRes = R.drawable.ic_empty_inbox,
+                            title = stringResource(R.string.approvals_empty),
+                            message = stringResource(R.string.approvals_empty_subtitle),
+                            actionLabel = stringResource(R.string.action_refresh),
+                            onAction = onRefresh,
+                        )
+                    }
+                    else -> LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                    ) {
+                        items(
+                            items = state.items,
+                            key = { it.id ?: "${it.operationType}-${it.requestedAt}-${it.requesterUserId}" },
+                        ) { item ->
+                            val isBusy = item.id != null && item.id in state.decidingIds
+                            ApprovalRequestCard(
+                                item = item,
+                                locale = activeLocale,
+                                todayLabel = todayLabel,
+                                yesterdayLabel = yesterdayLabel,
+                                isBusy = isBusy,
+                                onOpenDetail = { onOpenDetail(item) },
+                                onApprove = { onApprove(item, null) },
+                                onReject = { onReject(item, null) },
+                            )
+                        }
 
-                if (state.hasMore) {
-                    item(key = "load-more") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            OutlinedButton(
-                                onClick = onLoadMore,
-                                enabled = !state.isLoadingMore,
-                            ) {
-                                if (state.isLoadingMore) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        strokeWidth = 2.dp,
-                                    )
-                                    Spacer(Modifier.width(8.dp))
+                        if (state.hasMore) {
+                            item(key = "load-more") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    OutlinedButton(
+                                        onClick = onLoadMore,
+                                        enabled = !state.isLoadingMore,
+                                        shape = MuhaasibShapeTokens.Pill,
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    ) {
+                                        if (state.isLoadingMore) {
+                                            MuhaasibLoadingIndicator(size = 16.dp)
+                                            Spacer(Modifier.width(8.dp))
+                                        }
+                                        Text(stringResource(R.string.approvals_load_more))
+                                    }
                                 }
-                                Text(stringResource(R.string.approvals_load_more))
                             }
                         }
                     }
@@ -359,12 +370,25 @@ fun ApprovalsScreen(
         }
     }
 
+    if (showFilterSheet) {
+        ApprovalsFilterSheet(
+            activeBranchCode = state.activeBranch?.code,
+            branchScoped = state.branchScoped,
+            selectedOperationType = state.selectedOperationType,
+            onSetBranchScoped = onSetBranchScoped,
+            onSelectOperationType = onSelectOperationType,
+            onDismiss = { showFilterSheet = false },
+        )
+    }
+
     val detail = state.selectedDetail
     if (detail != null) {
         val isBusy = detail.id != null && detail.id in state.decidingIds
-        ApprovalDetailDialog(
+        ApprovalDetailSheet(
             item = detail,
-            timestampFormatter = timestampFormatter,
+            locale = activeLocale,
+            todayLabel = todayLabel,
+            yesterdayLabel = yesterdayLabel,
             isLoadingDetail = state.isLoadingDetail,
             detailReloadRequired = state.detailReloadRequired,
             isBusy = isBusy,
@@ -386,30 +410,29 @@ private fun OwnerOnlyBlockedState(modifier: Modifier = Modifier) {
             .padding(24.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        Surface(
+            shape = MuhaasibShapeTokens.HeroCard,
+            color = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
         ) {
             Column(
-                modifier = Modifier.padding(20.dp),
+                modifier = Modifier.padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Icon(
                     imageVector = Icons.Default.Lock,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.size(32.dp),
+                    modifier = Modifier.size(36.dp),
                 )
                 Text(
                     text = stringResource(R.string.approvals_owner_only_title),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
                 )
                 Text(
                     text = stringResource(R.string.approvals_owner_only_message),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
                 )
             }
         }
@@ -420,7 +443,9 @@ private fun OwnerOnlyBlockedState(modifier: Modifier = Modifier) {
 @Composable
 private fun ApprovalRequestCard(
     item: ApprovalRequestDto,
-    timestampFormatter: DateTimeFormatter,
+    locale: Locale,
+    todayLabel: String,
+    yesterdayLabel: String,
     isBusy: Boolean,
     onOpenDetail: () -> Unit,
     onApprove: () -> Unit,
@@ -437,39 +462,46 @@ private fun ApprovalRequestCard(
     val udhaariTerms = remember(item.operationType, item.entityType, item.metadataJson) {
         if (isStandaloneUdhaari) parseManualUdhaariTerms(item.metadataJson) else null
     }
-    Card(
+    val requesterText = item.requesterDisplayName?.takeIf { it.isNotBlank() }
+        ?: item.requesterUserId.orEmpty().take(8)
+    val branchText = formatBranchLabel(item)
+
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier
             .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
             .clickable(onClick = onOpenDetail),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                InitialsAvatar(name = requesterText, size = 40.dp)
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = localizedOperationType(item.operationType),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    val branchText = formatBranchLabel(item)
-                    val requesterText = item.requesterDisplayName?.takeIf { it.isNotBlank() }
-                        ?: item.requesterUserId.orEmpty().take(8)
                     Text(
                         text = if (branchText != null) "$requesterText • $branchText" else requesterText,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(Modifier.width(8.dp))
                 DecisionBadge(decision = item.decision)
             }
 
@@ -525,21 +557,21 @@ private fun ApprovalRequestCard(
                         if (priceTerms.sellPrice != null) {
                             Text(
                                 text = stringResource(R.string.approvals_tier_sell, Formatters.currency(priceTerms.sellPrice)),
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
                         if (priceTerms.wholesalePrice != null) {
                             Text(
                                 text = stringResource(R.string.approvals_tier_wholesale, Formatters.currency(priceTerms.wholesalePrice)),
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
                         if (priceTerms.minimumSellingPrice != null) {
                             Text(
                                 text = stringResource(R.string.approvals_tier_msp, Formatters.currency(priceTerms.minimumSellingPrice)),
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
@@ -551,7 +583,7 @@ private fun ApprovalRequestCard(
                             R.string.approvals_baseline_value,
                             Formatters.currency(item.baselineValue),
                         ),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -566,7 +598,7 @@ private fun ApprovalRequestCard(
                                 R.string.approvals_requested_value,
                                 Formatters.currency(item.requestedValue),
                             ),
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
@@ -576,7 +608,7 @@ private fun ApprovalRequestCard(
                                 R.string.approvals_baseline_value,
                                 Formatters.currency(item.baselineValue),
                             ),
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -593,11 +625,18 @@ private fun ApprovalRequestCard(
                 )
             }
 
-            val requestedAtFormatted = formatApprovalTimestamp(item.requestedAt, timestampFormatter)
-            if (requestedAtFormatted != null) {
+            val requestedAtFormatted = item.requestedAt?.let {
+                MuhaasibDateFormatters.friendlyDateTime(
+                    isoTimestamp = it.toString(),
+                    locale = locale,
+                    todayLabel = todayLabel,
+                    yesterdayLabel = yesterdayLabel,
+                )
+            }
+            if (!requestedAtFormatted.isNullOrBlank()) {
                 Text(
                     text = requestedAtFormatted,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -613,24 +652,26 @@ private fun ApprovalRequestCard(
             }
 
             if (isPending) {
-                HorizontalDivider(modifier = Modifier.padding(top = 2.dp))
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.padding(top = 2.dp),
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (isBusy) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                        )
+                        MuhaasibLoadingIndicator(size = 20.dp)
                     }
                     OutlinedButton(
                         onClick = onReject,
                         enabled = !isBusy,
+                        shape = MuhaasibShapeTokens.Pill,
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = MaterialTheme.colorScheme.error,
                         ),
+                        modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
@@ -638,20 +679,24 @@ private fun ApprovalRequestCard(
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.approvals_action_reject))
+                        Text(stringResource(R.string.approvals_action_reject), maxLines = 1, softWrap = false)
                     }
                     if (isPriceSuggestion) {
                         // Force explicit review of target variant & all tier prices before approving.
                         Button(
                             onClick = onOpenDetail,
                             enabled = !isBusy,
+                            shape = MuhaasibShapeTokens.Pill,
+                            modifier = Modifier.heightIn(min = 48.dp),
                         ) {
-                            Text(stringResource(R.string.approvals_action_review))
+                            Text(stringResource(R.string.approvals_action_review), maxLines = 1, softWrap = false)
                         }
                     } else {
                         Button(
                             onClick = onApprove,
                             enabled = !isBusy,
+                            shape = MuhaasibShapeTokens.Pill,
+                            modifier = Modifier.heightIn(min = 48.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Check,
@@ -659,7 +704,7 @@ private fun ApprovalRequestCard(
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(Modifier.width(4.dp))
-                            Text(stringResource(R.string.approvals_action_approve))
+                            Text(stringResource(R.string.approvals_action_approve), maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -669,394 +714,28 @@ private fun ApprovalRequestCard(
 }
 
 @Composable
-private fun ApprovalDetailDialog(
-    item: ApprovalRequestDto,
-    timestampFormatter: DateTimeFormatter,
-    isLoadingDetail: Boolean,
-    detailReloadRequired: Boolean,
-    isBusy: Boolean,
-    actionError: com.muhaasib.app.core.network.ApiError?,
-    onDismissActionError: () -> Unit,
-    onRetryDetailReload: () -> Unit,
-    onApprove: (String?) -> Unit,
-    onReject: (String?) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val isPending = item.decision == ApprovalDecisions.PENDING
-    val actionsBlocked = isBusy || isLoadingDetail || detailReloadRequired
-    var note by remember(item.id) { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = { if (!isBusy) onDismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        modifier = Modifier
-            .padding(horizontal = 20.dp)
-            .widthIn(max = 480.dp)
-            .fillMaxWidth(),
-        title = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = localizedOperationType(item.operationType),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                DecisionBadge(decision = item.decision)
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (isLoadingDetail) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Text(
-                            text = stringResource(R.string.approvals_loading_detail),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-
-                if (actionError != null) {
-                    ApiErrorBanner(
-                        error = actionError,
-                        actionLabel = if (detailReloadRequired && !isLoadingDetail) {
-                            stringResource(R.string.action_retry)
-                        } else {
-                            null
-                        },
-                        onAction = if (detailReloadRequired && !isLoadingDetail) onRetryDetailReload else null,
-                        onDismiss = onDismissActionError,
-                        screenContext = "Approval Detail",
-                    )
-                } else if (detailReloadRequired && !isLoadingDetail) {
-                    OutlinedButton(onClick = onRetryDetailReload) {
-                        Text(stringResource(R.string.action_retry))
-                    }
-                }
-
-                DetailRow(
-                    label = stringResource(R.string.approvals_label_requester),
-                    value = item.requesterDisplayName?.takeIf { it.isNotBlank() }
-                        ?: item.requesterUserId.orEmpty(),
-                )
-                if (!item.requesterDeviceId.isNullOrBlank()) {
-                    DetailRow(
-                        label = stringResource(R.string.approvals_label_device),
-                        value = item.requesterDeviceId,
-                    )
-                }
-                val branchLabel = formatBranchLabel(item)
-                if (branchLabel != null) {
-                    DetailRow(
-                        label = stringResource(R.string.approvals_label_branch),
-                        value = branchLabel,
-                    )
-                }
-                val requestedAtText = formatApprovalTimestamp(item.requestedAt, timestampFormatter)
-                if (requestedAtText != null) {
-                    DetailRow(
-                        label = stringResource(R.string.approvals_label_requested_at),
-                        value = requestedAtText,
-                    )
-                }
-                if (!item.entityType.isNullOrBlank()) {
-                    val entityValue = listOfNotNull(item.entityType, item.entityId?.takeIf { it.isNotBlank() })
-                        .joinToString(" • ")
-                    DetailRow(
-                        label = stringResource(R.string.approvals_label_entity),
-                        value = entityValue,
-                    )
-                }
-                if (item.requestedValue != null) {
-                    DetailRow(
-                        label = stringResource(R.string.approvals_label_amount),
-                        value = Formatters.currency(item.requestedValue),
-                    )
-                }
-                if (item.baselineValue != null) {
-                    DetailRow(
-                        label = stringResource(R.string.approvals_label_baseline),
-                        value = Formatters.currency(item.baselineValue),
-                    )
-                }
-                if (!item.requestReason.isNullOrBlank()) {
-                    DetailRow(
-                        label = stringResource(R.string.approvals_label_reason),
-                        value = item.requestReason,
-                    )
-                }
-
-                if (item.operationType == ApprovalOperationTypes.PRICE_SUGGESTION) {
-                    val terms = remember(item.metadataJson) { parsePriceSuggestionTerms(item.metadataJson) }
-                    if (terms != null) {
-                        if (terms.sellPrice != null) {
-                            DetailRow(
-                                label = stringResource(R.string.approvals_tier_label_sell),
-                                value = Formatters.currency(terms.sellPrice),
-                            )
-                        }
-                        if (terms.wholesalePrice != null) {
-                            DetailRow(
-                                label = stringResource(R.string.approvals_tier_label_wholesale),
-                                value = Formatters.currency(terms.wholesalePrice),
-                            )
-                        }
-                        if (terms.minimumSellingPrice != null) {
-                            DetailRow(
-                                label = stringResource(R.string.approvals_tier_label_msp),
-                                value = Formatters.currency(terms.minimumSellingPrice),
-                            )
-                        }
-                    }
-                }
-                val isUdhaariApproval = item.operationType == ApprovalOperationTypes.MANUAL_UDHAARI_THRESHOLD ||
-                    (item.operationType == ApprovalOperationTypes.CREDIT_LIMIT_BREACH &&
-                        item.entityType.equals("CustomerUdhaari", ignoreCase = true))
-                if (isUdhaariApproval) {
-                    val uTerms = remember(item.metadataJson) { parseManualUdhaariTerms(item.metadataJson) }
-                    if (uTerms != null) {
-                        val typeLabel = if (uTerms.udhaariType == "CashGiven") {
-                            stringResource(R.string.udhaari_type_cash_given)
-                        } else {
-                            stringResource(R.string.udhaari_type_unitemized)
-                        }
-                        DetailRow(
-                            label = stringResource(R.string.udhaari_customer_label),
-                            value = buildString {
-                                append(uTerms.customerName.orEmpty().ifBlank { "-" })
-                                if (uTerms.isNewCustomer) {
-                                    append(" (")
-                                    append(stringResource(R.string.udhaari_new_customer_badge))
-                                    append(")")
-                                }
-                            },
-                        )
-                        if (!uTerms.newCustomerPhone.isNullOrBlank()) {
-                            DetailRow(
-                                label = stringResource(R.string.udhaari_phone_label),
-                                value = uTerms.newCustomerPhone,
-                            )
-                        }
-                        DetailRow(
-                            label = stringResource(R.string.udhaari_type_label),
-                            value = typeLabel,
-                        )
-                        if (uTerms.amount != null) {
-                            DetailRow(
-                                label = stringResource(R.string.udhaari_amount_label),
-                                value = Formatters.currency(uTerms.amount),
-                            )
-                        }
-                        if (!uTerms.entryDate.isNullOrBlank()) {
-                            DetailRow(
-                                label = stringResource(R.string.udhaari_entry_date_label),
-                                value = uTerms.entryDate,
-                            )
-                        }
-                        if (!uTerms.dueDate.isNullOrBlank()) {
-                            DetailRow(
-                                label = stringResource(R.string.udhaari_due_date_label),
-                                value = uTerms.dueDate,
-                            )
-                        }
-                        if (!uTerms.paymentAccountName.isNullOrBlank()) {
-                            DetailRow(
-                                label = stringResource(R.string.udhaari_account_label),
-                                value = "${uTerms.paymentMode.orEmpty()} • ${uTerms.paymentAccountName}",
-                            )
-                        }
-                        if (!uTerms.notes.isNullOrBlank()) {
-                            DetailRow(
-                                label = stringResource(R.string.udhaari_notes_label),
-                                value = uTerms.notes,
-                            )
-                        }
-                    }
-                }
-                val metadataEntries = remember(item.metadataJson) { parseMetadataEntries(item.metadataJson) }
-                if (metadataEntries.isNotEmpty()) {
-                    HorizontalDivider()
-                    Text(
-                        text = stringResource(R.string.approvals_label_metadata),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            metadataEntries.forEach { (key, value) ->
-                                Text(
-                                    text = "$key: $value",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontFamily = FontFamily.Monospace,
-                                )
-                            }
-                        }
-                    }
-                } else if (!item.metadataJson.isNullOrBlank()) {
-                    HorizontalDivider()
-                    Text(
-                        text = stringResource(R.string.approvals_label_metadata),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = item.metadataJson,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(10.dp),
-                        )
-                    }
-                }
-
-                if (!isPending) {
-                    HorizontalDivider()
-                    if (!item.approverDisplayName.isNullOrBlank() || !item.approverUserId.isNullOrBlank()) {
-                        DetailRow(
-                            label = stringResource(R.string.approvals_label_decided_by),
-                            value = item.approverDisplayName?.takeIf { it.isNotBlank() }
-                                ?: item.approverUserId.orEmpty(),
-                        )
-                    }
-                    val decidedAtText = formatApprovalTimestamp(item.decidedAt, timestampFormatter)
-                    if (decidedAtText != null) {
-                        DetailRow(
-                            label = stringResource(R.string.approvals_label_decided_at),
-                            value = decidedAtText,
-                        )
-                    }
-                    if (!item.decisionComment.isNullOrBlank()) {
-                        DetailRow(
-                            label = stringResource(R.string.approvals_label_owner_note),
-                            value = item.decisionComment,
-                        )
-                    }
-                } else {
-                    HorizontalDivider()
-                    OutlinedTextField(
-                        value = note,
-                        onValueChange = { note = it },
-                        label = { Text(stringResource(R.string.approvals_note_field_label)) },
-                        placeholder = { Text(stringResource(R.string.approvals_note_field_hint)) },
-                        enabled = !actionsBlocked,
-                        maxLines = 3,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !isBusy) {
-                Text(stringResource(R.string.action_close))
-            }
-        },
-        confirmButton = {
-            if (isPending) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OutlinedButton(
-                        onClick = { onReject(note) },
-                        enabled = !actionsBlocked,
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error,
-                        ),
-                    ) {
-                        Text(stringResource(R.string.approvals_action_reject))
-                    }
-                    Button(
-                        onClick = { onApprove(note) },
-                        enabled = !actionsBlocked,
-                    ) {
-                        Text(stringResource(R.string.approvals_action_approve))
-                    }
-                }
-            } else {
-                Spacer(Modifier.height(0.dp))
-            }
-        },
-    )
+internal fun DecisionBadge(decision: String?) {
+    val (tone, label) = when (decision) {
+        ApprovalDecisions.PENDING -> StatusTone.WARNING to stringResource(R.string.approvals_filter_pending)
+        ApprovalDecisions.APPROVED -> StatusTone.SUCCESS to stringResource(R.string.approvals_filter_approved)
+        ApprovalDecisions.REJECTED -> StatusTone.ERROR to stringResource(R.string.approvals_filter_rejected)
+        ApprovalDecisions.CANCELLED -> StatusTone.NEUTRAL to stringResource(R.string.approvals_filter_cancelled)
+        else -> StatusTone.NEUTRAL to decision.orEmpty()
+    }
+    StatusPill(text = label, tone = tone, showDot = decision == ApprovalDecisions.PENDING)
 }
 
 @Composable
-private fun DetailRow(label: String, value: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-    }
+internal fun approvalFilterLabel(tab: ApprovalFilterTab): String = when (tab) {
+    ApprovalFilterTab.PENDING -> stringResource(R.string.approvals_filter_pending)
+    ApprovalFilterTab.APPROVED -> stringResource(R.string.approvals_filter_approved)
+    ApprovalFilterTab.REJECTED -> stringResource(R.string.approvals_filter_rejected)
+    ApprovalFilterTab.CANCELLED -> stringResource(R.string.approvals_filter_cancelled)
+    ApprovalFilterTab.ALL -> stringResource(R.string.approvals_filter_all)
 }
 
 @Composable
-private fun DecisionBadge(decision: String?) {
-    val (bg, fg, label) = when (decision) {
-        ApprovalDecisions.PENDING -> Triple(
-            MaterialTheme.colorScheme.tertiaryContainer,
-            MaterialTheme.colorScheme.onTertiaryContainer,
-            stringResource(R.string.approvals_filter_pending),
-        )
-        ApprovalDecisions.APPROVED -> Triple(
-            MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.onPrimaryContainer,
-            stringResource(R.string.approvals_filter_approved),
-        )
-        ApprovalDecisions.REJECTED -> Triple(
-            MaterialTheme.colorScheme.errorContainer,
-            MaterialTheme.colorScheme.onErrorContainer,
-            stringResource(R.string.approvals_filter_rejected),
-        )
-        ApprovalDecisions.CANCELLED -> Triple(
-            MaterialTheme.colorScheme.surfaceVariant,
-            MaterialTheme.colorScheme.onSurfaceVariant,
-            stringResource(R.string.approvals_filter_cancelled),
-        )
-        else -> Triple(
-            MaterialTheme.colorScheme.surfaceVariant,
-            MaterialTheme.colorScheme.onSurfaceVariant,
-            decision.orEmpty(),
-        )
-    }
-    Surface(
-        color = bg,
-        contentColor = fg,
-        shape = MaterialTheme.shapes.small,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-        )
-    }
-}
-
-@Composable
-private fun localizedOperationType(operationType: String?): String = when (operationType) {
+internal fun localizedOperationType(operationType: String?): String = when (operationType) {
     ApprovalOperationTypes.EXCESS_DISCOUNT -> stringResource(R.string.approvals_op_excess_discount)
     ApprovalOperationTypes.BELOW_MSP_SALE -> stringResource(R.string.approvals_op_below_msp)
     ApprovalOperationTypes.PRICE_SUGGESTION -> stringResource(R.string.approvals_op_price_suggestion)
@@ -1078,7 +757,7 @@ private fun localizedOperationType(operationType: String?): String = when (opera
     else -> operationType.orEmpty().ifBlank { stringResource(R.string.approvals_op_unknown) }
 }
 
-private fun formatBranchLabel(item: ApprovalRequestDto): String? {
+internal fun formatBranchLabel(item: ApprovalRequestDto): String? {
     val name = item.branchName?.takeIf { it.isNotBlank() }
     val code = item.branchCode?.takeIf { it.isNotBlank() }
     return when {

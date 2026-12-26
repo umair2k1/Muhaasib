@@ -570,6 +570,7 @@
     <string name="suppliers_tab_returns">Returns</string>
     <string name="suppliers_search_hint">Suppliers khojein</string>
     <string name="suppliers_empty_list">Koi supplier nahi mila. + dabakar jodein.</string>
+    <string name="suppliers_empty_subtitle">Doosri khoj try karein ya naya supplier jodne ke liye + dabayein.</string>
     <string name="suppliers_empty_purchases">Is filter ke liye koi purchase nahi mila.</string>
     <string name="suppliers_empty_ledger">Abhi koi ledger entry nahi hai.</string>
     <string name="suppliers_empty_returns">Is supplier ke liye koi return nahi mila.</string>
@@ -1956,4 +1957,10 @@
     <string name="kpi_scope_branch_loaded">Active shop · loaded</string>
     <string name="kpi_unavailable">Available nahi</string>
     <string name="kpi_stale">Purana ho sakta hai</string>
+    <string name="action_filter">Filters</string>
+    <string name="approvals_empty_subtitle">Is filter se milne wali sabhi requests check ho chuki hain.</string>
+    <string name="warranties_empty_subtitle">Refresh karne ke liye neeche kheenchein ya search aur filters badlein.</string>
+    <string name="cash_total_transferable">Total balance</string>
+    <string name="cash_accounts_empty_cta_subtitle">Daily balance track karne ke liye default cash, bank aur UPI accounts set karein.</string>
+    <string name="expenses_empty_subtitle">Kharch darj karne ke liye + dabayein ya apne filters badlein.</string>
 </resources>

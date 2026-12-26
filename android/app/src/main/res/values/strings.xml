@@ -570,6 +570,7 @@
     <string name="suppliers_tab_returns">Returns</string>
     <string name="suppliers_search_hint">Search suppliers</string>
     <string name="suppliers_empty_list">No suppliers found. Tap + to add one.</string>
+    <string name="suppliers_empty_subtitle">Try a different search or tap + to add a supplier.</string>
     <string name="suppliers_empty_purchases">No purchases found for this filter.</string>
     <string name="suppliers_empty_ledger">No ledger entries yet.</string>
     <string name="suppliers_empty_returns">No supplier returns found for this supplier.</string>
@@ -1956,4 +1957,10 @@
     <string name="kpi_scope_branch_loaded">Active shop · loaded</string>
     <string name="kpi_unavailable">Unavailable</string>
     <string name="kpi_stale">May be outdated</string>
+    <string name="action_filter">Filters</string>
+    <string name="approvals_empty_subtitle">Everything matching this filter has been reviewed.</string>
+    <string name="warranties_empty_subtitle">Pull to refresh or adjust your search and filters.</string>
+    <string name="cash_total_transferable">Total balance</string>
+    <string name="cash_accounts_empty_cta_subtitle">Set up default cash, bank, and UPI accounts to start tracking daily balances.</string>
+    <string name="expenses_empty_subtitle">Tap + to record an expense or adjust your filters.</string>
 </resources>

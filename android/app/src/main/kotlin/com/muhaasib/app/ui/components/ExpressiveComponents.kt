@@ -26,7 +26,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CloudDone
@@ -42,12 +44,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -625,7 +630,27 @@ fun CompactSyncIndicator(
 }
 
 /**
+ * Modal bottom sheet state that vetoes [SheetValue.Hidden] transitions while [isBusy] is true,
+ * preventing scrim taps, drags, or back presses from hiding retained drafts, errors, or retry controls.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun rememberGuardedModalSheetState(
+    isBusy: Boolean,
+    skipPartiallyExpanded: Boolean = true,
+): SheetState {
+    val currentIsBusy by rememberUpdatedState(isBusy)
+    return rememberModalBottomSheetState(
+        skipPartiallyExpanded = skipPartiallyExpanded,
+        confirmValueChange = { targetValue ->
+            !(targetValue == SheetValue.Hidden && currentIsBusy)
+        },
+    )
+}
+
+/**
  * Reusable M3 ModalBottomSheet container for filters, quick pickers, and record details.
+ * Pass [scrollable] = true when [content] contains chips or form fields (leave false for LazyColumn content).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -637,6 +662,7 @@ fun FilterSheet(
     onReset: (() -> Unit)? = null,
     applyLabel: String? = null,
     onApply: (() -> Unit)? = null,
+    scrollable: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -670,7 +696,18 @@ fun FilterSheet(
                     }
                 }
             }
-            content()
+            if (scrollable) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    content = content,
+                )
+            } else {
+                content()
+            }
             if (!applyLabel.isNullOrBlank() && onApply != null) {
                 Spacer(Modifier.height(4.dp))
                 Button(
