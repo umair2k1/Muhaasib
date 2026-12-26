@@ -1950,4 +1950,10 @@
     <string name="sync_op_type_transfer_in">ट्रांसफ़र मिला</string>
     <string name="sync_ref_label">संदर्भ: %1$s</string>
     <string name="sync_payer_label">भुगतानकर्ता: %1$s</string>
+    <string name="kpi_scope_filtered">खोज परिणाम</string>
+    <string name="kpi_scope_loaded">लोड की गई सूची</string>
+    <string name="kpi_scope_overdue_report">सर्वर रिपोर्ट</string>
+    <string name="kpi_scope_branch_loaded">सक्रिय दुकान · लोड</string>
+    <string name="kpi_unavailable">उपलब्ध नहीं</string>
+    <string name="kpi_stale">पुराना हो सकता है</string>
 </resources>

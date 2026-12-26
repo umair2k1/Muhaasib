@@ -2,6 +2,7 @@ package com.muhaasib.app.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -10,14 +11,25 @@ import com.muhaasib.app.R
 import com.muhaasib.app.api.generated.models.PosSearchResultDto
 import com.muhaasib.app.core.i18n.AppLocale
 import com.muhaasib.app.core.security.StoredSession
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import com.muhaasib.app.api.generated.models.OverdueBillsReportDto
+import com.muhaasib.app.core.network.ApiError
+import com.muhaasib.app.data.local.ProductCacheEntity
 import com.muhaasib.app.ui.components.CompactSyncRow
 import com.muhaasib.app.ui.components.InitialsAvatar
+import com.muhaasib.app.ui.components.LocalRootFabController
 import com.muhaasib.app.ui.components.MuhaasibDateFormatters
+import com.muhaasib.app.ui.components.RootFabController
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
@@ -577,5 +589,167 @@ class PhaseCCoreDailyFlowsTests {
         }
         composeRule.onNodeWithText("लंबित").assertIsDisplayed()
         composeRule.onNodeWithText("Pending").assertDoesNotExist()
+    }
+
+    @Test
+    fun round2_posCollapsedDockShowsRetainedCustomerAndCredit_andCompactExpandedKeepsCheckoutFooter() {
+        val branch = BranchEntity("b-1", "S1", "Main Shop", null, null, "Shop", true, true, true, 1L)
+        val alice = CustomerCacheEntity(
+            id = "c-alice",
+            name = "Alice Traders",
+            phone = "9876500000",
+            totalPurchases = BigDecimal("1000.00"),
+            currentCreditBalance = BigDecimal("500.00"),
+            lastSyncedAtEpochMs = 1L,
+        )
+        val line = PosCartLine(
+            productId = "p-1",
+            name = "Steel Vessel",
+            unitPrice = BigDecimal("1200.00"),
+            gstRate = BigDecimal("18"),
+            qty = BigDecimal("1"),
+            cachedStockQty = BigDecimal("10"),
+        )
+        composeRule.setContent {
+            MuhaasibTheme {
+                Box(modifier = Modifier.height(460.dp)) {
+                    PosScreen(
+                        state = PosUiState(
+                            activeBranch = branch,
+                            isOnline = true,
+                            cart = listOf(line),
+                            selectedCustomer = alice,
+                            paymentMode = "Credit",
+                        ),
+                        onSearchQueryChanged = {},
+                        onSyncCatalogue = {},
+                        onLiveSearch = {},
+                        onAddCachedItem = {},
+                        onAddLiveItem = {},
+                        onUpdateQty = { _, _ -> },
+                        onSelectCustomer = {},
+                        onCreateQuickCustomer = { _, _ -> },
+                        onDiscountChanged = {},
+                        onPaymentModeSelected = {},
+                        onAmountPaidChanged = {},
+                        onSubmitCheckout = {},
+                        onDismissReceipt = {},
+                        onDismissError = {},
+                    )
+                }
+            }
+        }
+        // Retained customer & Credit mode are visible while collapsed.
+        composeRule.onNodeWithText("Alice Traders").assertIsDisplayed()
+        composeRule.onNodeWithText("Credit").assertIsDisplayed()
+        composeRule.onNodeWithText("Complete Sale", substring = true).assertIsDisplayed()
+
+        // Expanding details at compact 460dp height still reserves room for the checkout footer.
+        composeRule.onNodeWithText("Bill details").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Complete Sale", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun round2_inventoryNarrow320dpStockRow_reservesActionButtonsWithLongDeltaAndZeroDelta() {
+        val product = ProductCacheEntity(
+            id = "p-heavy",
+            name = "Bulk Steel Rod",
+            category = "Hardware",
+            hsnCode = "7214",
+            gstRate = BigDecimal("18"),
+            isTaxable = true,
+            purchasePrice = BigDecimal("50.00"),
+            sellPrice = BigDecimal("70.00"),
+            description = null,
+            isActive = true,
+            lastSyncedAtEpochMs = 1L,
+        )
+        val withDelta = InventoryCacheEntity(
+            productId = "p-heavy",
+            branchId = "b-1",
+            productName = "Bulk Steel Rod",
+            category = "Hardware",
+            stockQty = BigDecimal("12000"),
+            costPrice = BigDecimal("50.00"),
+            effectiveSellPrice = BigDecimal("70.00"),
+            gstRate = BigDecimal("18"),
+            hsnCode = "7214",
+            stockStatus = "InStock",
+            lastSyncedAtEpochMs = 1L,
+            unitOfMeasure = "kg",
+        )
+        val zeroDelta = withDelta.copy(productId = "p-zero", productName = "Steel Wire Coil", stockQty = BigDecimal("40"))
+        val pZero = product.copy(id = "p-zero", name = "Steel Wire Coil")
+        composeRule.setContent {
+            MuhaasibTheme {
+                Box(modifier = Modifier.width(320.dp)) {
+                    InventoryScreen(
+                        state = InventoryUiState(
+                            canManageInventory = true,
+                            canManagePurchases = true,
+                            items = listOf(withDelta, zeroDelta),
+                            products = listOf(product, pZero),
+                            provisionalDeltaByBranchProduct = mapOf(("b-1" to "p-heavy") to BigDecimal("-2500")),
+                            provisionalMovementCount = 1,
+                        ),
+                        onSearchQueryChanged = {},
+                        onCategorySelected = {},
+                        onSync = {},
+                        onDismissError = {},
+                    )
+                }
+            }
+        }
+        assertEquals(2, composeRule.onAllNodesWithText("+ Stock").fetchSemanticsNodes().size)
+        composeRule.onAllNodesWithText("+ Stock")[0].assertIsDisplayed()
+        composeRule.onAllNodesWithText("+ Stock")[1].assertIsDisplayed()
+    }
+
+    @Test
+    fun round2_customersOverdueKpiDistinguishesUnavailableAndStale_andClearsFabWhenInactive() {
+        val fabController = RootFabController()
+        fabController.syncRoute("ledger")
+        val activeState = mutableStateOf(true)
+        var overdueReport: OverdueBillsReportDto? = null
+        val uiState = mutableStateOf(
+            CustomersUiState(
+                showOverdueTab = true,
+                overdueReport = overdueReport,
+                overdueError = ApiError(code = "network_error", message = "Offline"),
+            ),
+        )
+        composeRule.setContent {
+            MuhaasibTheme {
+                CompositionLocalProvider(LocalRootFabController provides fabController) {
+                    CustomersScreen(
+                        state = uiState.value,
+                        isActive = activeState.value,
+                        onSearchQueryChanged = {},
+                        onSyncCustomers = {},
+                        onCreateCustomer = { _, _, _ -> },
+                        onOpenCustomer = {},
+                        onRecordPayment = { _, _, _, _ -> },
+                        onCloseCustomerAccount = {},
+                        onDismissError = {},
+                    )
+                }
+            }
+        }
+        // Unavailable overdue report must show "—", never misleading "₹0.00".
+        composeRule.onNodeWithText("Unavailable").assertIsDisplayed()
+        composeRule.onNodeWithText("₹0.00").assertDoesNotExist()
+        assertEquals(true, fabController.fabSpec != null)
+
+        // Failed refresh over a prior report shows stale scope label.
+        composeRule.runOnIdle {
+            overdueReport = OverdueBillsReportDto(overdueCustomerCount = 2, totalOverdueAmount = BigDecimal("750.00"), items = emptyList())
+            uiState.value = uiState.value.copy(overdueReport = overdueReport)
+            activeState.value = false
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("May be outdated").assertIsDisplayed()
+        composeRule.onNodeWithText("₹750.00").assertIsDisplayed()
+        assertEquals(null, fabController.fabSpec)
     }
 }

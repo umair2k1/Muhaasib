@@ -834,6 +834,7 @@ internal fun MuhaasibRoot(
                             }
                             CustomersScreen(
                                 state = custState,
+                                isActive = selectedLedgerTab == LedgerSubTab.CUSTOMERS,
                                 onSearchQueryChanged = vm::onSearchQueryChanged,
                                 onSyncCustomers = vm::syncCustomers,
                                 onCreateCustomer = vm::createCustomer,

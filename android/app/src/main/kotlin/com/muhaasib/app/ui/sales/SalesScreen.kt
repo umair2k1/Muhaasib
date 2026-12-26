@@ -135,6 +135,16 @@ fun SalesScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                val salesDueScopeNote = when {
+                    state.listRefreshError != null -> stringResource(R.string.kpi_stale)
+                    state.searchQuery.isNotBlank() || state.dueOnly -> stringResource(R.string.kpi_scope_filtered)
+                    else -> stringResource(R.string.kpi_scope_branch_loaded)
+                }
+                val salesDueTone = when {
+                    state.listRefreshError != null -> StatusTone.WARNING
+                    totalDue > BigDecimal.ZERO -> StatusTone.ERROR
+                    else -> StatusTone.SUCCESS
+                }
                 KpiCard(
                     label = stringResource(R.string.sales_kpi_bills),
                     value = state.sales.size.toString(),
@@ -144,7 +154,8 @@ fun SalesScreen(
                 KpiCard(
                     label = stringResource(R.string.sales_kpi_due),
                     value = Formatters.currency(totalDue),
-                    tone = if (totalDue > BigDecimal.ZERO) StatusTone.ERROR else StatusTone.SUCCESS,
+                    supportingText = salesDueScopeNote,
+                    tone = salesDueTone,
                     modifier = Modifier.weight(1.3f),
                 )
             }

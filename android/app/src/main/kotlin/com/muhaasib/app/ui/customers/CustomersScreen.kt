@@ -123,6 +123,7 @@ fun CustomersScreen(
     onDismissListRefreshError: () -> Unit = {},
     onDismissCreateError: () -> Unit = {},
     onDismissError: () -> Unit,
+    isActive: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -153,11 +154,15 @@ fun CustomersScreen(
     val fabAddCustomerLabel = stringResource(R.string.customers_add_button)
     ScreenFabContainer(
         modifier = modifier.fillMaxSize(),
-        fabSpec = RootFabSpec(
-            icon = Icons.Default.Add,
-            contentDescription = fabAddCustomerLabel,
-            onClick = { showCreateDialog = true },
-        ),
+        fabSpec = if (isActive) {
+            RootFabSpec(
+                icon = Icons.Default.Add,
+                contentDescription = fabAddCustomerLabel,
+                onClick = { showCreateDialog = true },
+            )
+        } else {
+            null
+        },
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             Column(
@@ -191,30 +196,61 @@ fun CustomersScreen(
                     )
                 }
 
-                // Hero KPI strip
+                // Hero KPI strip with explicit scope and unavailable/stale differentiation
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    KpiCard(
-                        label = stringResource(R.string.customers_kpi_total),
-                        value = if (state.showOverdueTab) {
-                            (state.overdueReport?.overdueCustomerCount ?: 0).toString()
-                        } else {
-                            state.customers.size.toString()
-                        },
-                        tone = StatusTone.PRIMARY,
-                        modifier = Modifier.weight(1f),
-                    )
-                    val displayDue = if (state.showOverdueTab) {
-                        state.overdueReport?.totalOverdueAmount ?: BigDecimal.ZERO
+                    val overdueReport = state.overdueReport
+                    val countText = if (state.showOverdueTab) {
+                        overdueReport?.overdueCustomerCount?.toString() ?: "—"
                     } else {
-                        totalDue
+                        state.customers.size.toString()
+                    }
+                    val countTone = if (state.showOverdueTab && overdueReport == null) {
+                        StatusTone.NEUTRAL
+                    } else {
+                        StatusTone.PRIMARY
+                    }
+                    val dueValueText = if (state.showOverdueTab) {
+                        overdueReport?.let { Formatters.currency(it.totalOverdueAmount ?: BigDecimal.ZERO) } ?: "—"
+                    } else {
+                        Formatters.currency(totalDue)
+                    }
+                    val dueTone = when {
+                        state.showOverdueTab && overdueReport == null -> StatusTone.NEUTRAL
+                        state.showOverdueTab && state.overdueError != null -> StatusTone.WARNING
+                        !state.showOverdueTab && state.listRefreshError != null -> StatusTone.WARNING
+                        state.showOverdueTab && (overdueReport?.totalOverdueAmount ?: BigDecimal.ZERO) > BigDecimal.ZERO -> StatusTone.ERROR
+                        !state.showOverdueTab && totalDue > BigDecimal.ZERO -> StatusTone.ERROR
+                        else -> StatusTone.SUCCESS
+                    }
+                    val dueScopeNote = when {
+                        state.showOverdueTab && overdueReport == null && state.overdueError != null ->
+                            stringResource(R.string.kpi_unavailable)
+                        state.showOverdueTab && overdueReport == null -> null
+                        state.showOverdueTab && state.overdueError != null ->
+                            stringResource(R.string.kpi_stale)
+                        state.showOverdueTab ->
+                            stringResource(R.string.kpi_scope_overdue_report)
+                        state.listRefreshError != null ->
+                            stringResource(R.string.kpi_stale)
+                        state.searchQuery.isNotBlank() ->
+                            stringResource(R.string.kpi_scope_filtered)
+                        else ->
+                            stringResource(R.string.kpi_scope_loaded)
                     }
                     KpiCard(
+                        label = stringResource(R.string.customers_kpi_total),
+                        value = countText,
+                        tone = countTone,
+                        modifier = Modifier.weight(1f),
+                    )
+                    KpiCard(
                         label = stringResource(R.string.customers_kpi_due),
-                        value = Formatters.currency(displayDue),
-                        tone = if (displayDue > BigDecimal.ZERO) StatusTone.ERROR else StatusTone.SUCCESS,
+                        value = dueValueText,
+                        supportingText = dueScopeNote,
+                        tone = dueTone,
                         modifier = Modifier.weight(1.3f),
                     )
                 }

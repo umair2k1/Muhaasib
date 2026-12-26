@@ -1950,4 +1950,10 @@
     <string name="sync_op_type_transfer_in">Transfer mila</string>
     <string name="sync_ref_label">Ref: %1$s</string>
     <string name="sync_payer_label">Payer: %1$s</string>
+    <string name="kpi_scope_filtered">Search results</string>
+    <string name="kpi_scope_loaded">Loaded list</string>
+    <string name="kpi_scope_overdue_report">Server report</string>
+    <string name="kpi_scope_branch_loaded">Active shop · loaded</string>
+    <string name="kpi_unavailable">Available nahi</string>
+    <string name="kpi_stale">Purana ho sakta hai</string>
 </resources>

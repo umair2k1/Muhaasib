@@ -2,6 +2,8 @@ package com.muhaasib.app.ui.inventory
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -76,7 +78,7 @@ private enum class InventoryViewTab {
     CATEGORIES,
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun InventoryScreen(
     state: InventoryUiState,
@@ -426,12 +428,13 @@ fun InventoryScreen(
                                             }
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                Row(
+                                                FlowRow(
+                                                    modifier = Modifier.weight(1f),
                                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                                 ) {
                                                     StatusPill(
                                                         text = "$qtyLabel · ${stringResource(statusInfo.labelRes)}",

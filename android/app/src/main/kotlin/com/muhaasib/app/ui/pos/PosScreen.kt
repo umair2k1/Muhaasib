@@ -436,6 +436,7 @@ fun PosScreen(
                 } else {
                     // Expandable bill details: customer, lines, discount, paid now, payment mode, due date
                     AnimatedVisibility(
+                        modifier = Modifier.weight(1f, fill = false),
                         visible = billDetailsExpanded,
                         enter = expandVertically(MuhaasibMotion.snappySpatial()) + fadeIn(MuhaasibMotion.calmEffects()),
                         exit = shrinkVertically(MuhaasibMotion.snappySpatial()) + fadeOut(MuhaasibMotion.calmEffects()),
@@ -643,6 +644,49 @@ fun PosScreen(
                                     color = MaterialTheme.colorScheme.tertiary,
                                 )
                             }
+                        }
+                    }
+
+                    // Compact summary keeping retained customer and payment mode visible while collapsed
+                    if (!billDetailsExpanded) {
+                        val activeModeLabel = paymentModes.firstOrNull { it.first == state.paymentMode }?.second
+                            ?: state.paymentMode
+                        val modeTone = when (state.paymentMode) {
+                            "Credit" -> StatusTone.WARNING
+                            "Cash" -> StatusTone.SUCCESS
+                            else -> StatusTone.PRIMARY
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable(
+                                    enabled = !state.isSubmittingCheckout && !state.isCreatingCustomer,
+                                    role = Role.Button,
+                                ) { showCustomerPicker = true }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Person,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = state.selectedCustomer?.name ?: stringResource(R.string.pos_customer_walkin),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            StatusPill(
+                                text = activeModeLabel,
+                                tone = modeTone,
+                                showDot = state.paymentMode == "Credit",
+                            )
                         }
                     }
 

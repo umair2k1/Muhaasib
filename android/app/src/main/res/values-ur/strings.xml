@@ -1950,4 +1950,10 @@
     <string name="sync_op_type_transfer_in">ٹرانسفر موصول ہوا</string>
     <string name="sync_ref_label">حوالہ: %1$s</string>
     <string name="sync_payer_label">ادائیگی کنندہ: %1$s</string>
+    <string name="kpi_scope_filtered">تلاش کے نتائج</string>
+    <string name="kpi_scope_loaded">لوڈ شدہ فہرست</string>
+    <string name="kpi_scope_overdue_report">سرور رپورٹ</string>
+    <string name="kpi_scope_branch_loaded">فعال دکان · لوڈ</string>
+    <string name="kpi_unavailable">دستیاب نہیں</string>
+    <string name="kpi_stale">پرانا ہو سکتا ہے</string>
 </resources>
