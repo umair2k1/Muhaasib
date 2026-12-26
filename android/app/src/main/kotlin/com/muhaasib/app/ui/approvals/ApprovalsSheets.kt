@@ -22,7 +22,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +43,7 @@ import com.muhaasib.app.ui.components.FilterSheet
 import com.muhaasib.app.ui.components.Formatters
 import com.muhaasib.app.ui.components.MuhaasibDateFormatters
 import com.muhaasib.app.ui.components.MuhaasibLoadingIndicator
+import com.muhaasib.app.ui.components.rememberGuardedModalSheetState
 import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
 import com.muhaasib.app.ui.theme.withTabularNumerals
 import java.util.Locale
@@ -68,6 +68,7 @@ internal fun ApprovalsFilterSheet(
         },
         applyLabel = stringResource(R.string.action_close),
         onApply = onDismiss,
+        scrollable = true,
     ) {
         if (activeBranchCode != null) {
             Text(
@@ -97,9 +98,7 @@ internal fun ApprovalsFilterSheet(
             color = MaterialTheme.colorScheme.primary,
         )
         FlowRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -141,7 +140,7 @@ internal fun ApprovalDetailSheet(
     val isPending = item.decision == ApprovalDecisions.PENDING
     val actionsBlocked = isBusy || isLoadingDetail || detailReloadRequired
     var note by remember(item.id) { mutableStateOf("") }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = isBusy)
 
     ModalBottomSheet(
         onDismissRequest = { if (!isBusy) onDismiss() },

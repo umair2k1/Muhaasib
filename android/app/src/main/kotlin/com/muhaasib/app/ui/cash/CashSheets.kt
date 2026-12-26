@@ -47,6 +47,7 @@ import com.muhaasib.app.data.local.BranchEntity
 import com.muhaasib.app.data.repository.CashAccountTypes
 import com.muhaasib.app.data.repository.CashSessionStatuses
 import com.muhaasib.app.ui.components.ApiErrorBanner
+import com.muhaasib.app.ui.components.rememberGuardedModalSheetState
 import com.muhaasib.app.ui.components.CurrencyText
 import com.muhaasib.app.ui.components.Formatters
 import com.muhaasib.app.ui.components.MuhaasibDateFormatters
@@ -88,10 +89,10 @@ internal fun CreateFinancialAccountSheet(
     var bankName by remember { mutableStateOf("") }
     var last4 by remember { mutableStateOf("") }
     var upiVpa by remember { mutableStateOf("") }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -260,10 +261,10 @@ internal fun EditFinancialAccountSheet(
     var bankName by remember(account.id) { mutableStateOf(account.bankName.orEmpty()) }
     var last4 by remember(account.id) { mutableStateOf(account.accountNumberLast4.orEmpty()) }
     var upiVpa by remember(account.id) { mutableStateOf(account.upiVpa.orEmpty()) }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -529,10 +530,10 @@ internal fun CreateTransferSheet(
     var transferDate by remember { mutableStateOf("") }
     var reference by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -677,9 +678,9 @@ internal fun ConfirmTransferSheet(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -696,52 +697,60 @@ internal fun ConfirmTransferSheet(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
             )
-            actionError?.let {
-                ApiErrorBanner(
-                    error = it,
-                    onDismiss = onDismissError,
-                    screenContext = "Cash / Confirm Transfer",
-                )
-            }
-            Surface(
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.fillMaxWidth(),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text("${stringResource(R.string.cash_field_from_account)}: ${draft.fromAccount.name}")
-                    Text("${stringResource(R.string.cash_field_to_account)}: ${draft.toAccount.name}")
-                    CurrencyText(
-                        amount = draft.amount,
-                        style = MaterialTheme.typography.headlineSmall,
+                actionError?.let {
+                    ApiErrorBanner(
+                        error = it,
+                        onDismiss = onDismissError,
+                        screenContext = "Cash / Confirm Transfer",
                     )
-                    draft.transferDate?.let {
-                        Text(
-                            MuhaasibDateFormatters.friendlyDate(it, locale = locale, todayLabel = todayLabel, yesterdayLabel = yesterdayLabel),
-                            style = MaterialTheme.typography.bodySmall,
+                }
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text("${stringResource(R.string.cash_field_from_account)}: ${draft.fromAccount.name}")
+                        Text("${stringResource(R.string.cash_field_to_account)}: ${draft.toAccount.name}")
+                        CurrencyText(
+                            amount = draft.amount,
+                            style = MaterialTheme.typography.headlineSmall,
                         )
-                    }
-                    draft.reference?.let {
-                        Text(stringResource(R.string.sync_ref_label, it), style = MaterialTheme.typography.bodySmall)
-                    }
-                    draft.notes?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        draft.transferDate?.let {
+                            Text(
+                                MuhaasibDateFormatters.friendlyDate(it, locale = locale, todayLabel = todayLabel, yesterdayLabel = yesterdayLabel),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        draft.reference?.let {
+                            Text(stringResource(R.string.sync_ref_label, it), style = MaterialTheme.typography.bodySmall)
+                        }
+                        draft.notes?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
+                Text(
+                    text = stringResource(R.string.cash_transfers_note),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            Text(
-                text = stringResource(R.string.cash_transfers_note),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             ) {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_back)) }
+                TextButton(onClick = onDismiss, enabled = !isSubmitting) { Text(stringResource(R.string.action_back)) }
                 Button(
                     onClick = onConfirm,
                     enabled = !isSubmitting,
@@ -772,10 +781,10 @@ internal fun TransferDetailSheet(
     var reversalReason by remember(transfer.id) { mutableStateOf("") }
     var reversalDate by remember(transfer.id) { mutableStateOf("") }
     val canReverse = isOwner && transfer.isReversal != true && transfer.reversedByTransferId.isNullOrBlank()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -871,10 +880,10 @@ internal fun OpenDailyCashSessionSheet(
     var openingCash by remember { mutableStateOf("") }
     var businessDate by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -891,45 +900,53 @@ internal fun OpenDailyCashSessionSheet(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
             )
-            actionError?.let {
-                ApiErrorBanner(
-                    error = it,
-                    onDismiss = onDismissError,
-                    screenContext = "Cash / Open Day",
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                actionError?.let {
+                    ApiErrorBanner(
+                        error = it,
+                        onDismiss = onDismissError,
+                        screenContext = "Cash / Open Day",
+                    )
+                }
+                if (branchLabel.isNotBlank()) {
+                    Text(branchLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                OutlinedTextField(
+                    value = openingCash,
+                    onValueChange = { openingCash = it },
+                    label = { Text(stringResource(R.string.cash_label_opening)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = businessDate,
+                    onValueChange = { businessDate = it },
+                    label = { Text(stringResource(R.string.cash_field_date_optional)) },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text(stringResource(R.string.cash_field_notes)) },
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
-            if (branchLabel.isNotBlank()) {
-                Text(branchLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            OutlinedTextField(
-                value = openingCash,
-                onValueChange = { openingCash = it },
-                label = { Text(stringResource(R.string.cash_label_opening)) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = businessDate,
-                onValueChange = { businessDate = it },
-                label = { Text(stringResource(R.string.cash_field_date_optional)) },
-                singleLine = true,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = notes,
-                onValueChange = { notes = it },
-                label = { Text(stringResource(R.string.cash_field_notes)) },
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
-            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             ) {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+                TextButton(onClick = onDismiss, enabled = !isSubmitting) { Text(stringResource(R.string.action_cancel)) }
                 Button(
                     onClick = { onSubmit(openingCash, businessDate.ifBlank { null }, notes.ifBlank { null }) },
                     enabled = !isSubmitting,
@@ -979,10 +996,10 @@ internal fun DailyCashSessionDetailSheet(
     } else {
         null
     }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,

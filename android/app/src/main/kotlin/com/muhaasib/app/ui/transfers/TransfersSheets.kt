@@ -38,7 +38,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +58,7 @@ import com.muhaasib.app.ui.components.FilterSheet
 import com.muhaasib.app.ui.components.Formatters
 import com.muhaasib.app.ui.components.MuhaasibDateFormatters
 import com.muhaasib.app.ui.components.MuhaasibLoadingIndicator
+import com.muhaasib.app.ui.components.rememberGuardedModalSheetState
 import com.muhaasib.app.ui.components.StatusPill
 import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
 import com.muhaasib.app.ui.theme.withTabularNumerals
@@ -85,6 +85,7 @@ internal fun TransfersFilterSheet(
         },
         applyLabel = stringResource(R.string.action_close),
         onApply = onDismiss,
+        scrollable = true,
     ) {
         if (allBranchesAccess) {
             Text(
@@ -156,7 +157,7 @@ internal fun TransferDetailSheet(
     onReceivePartial: () -> Unit,
     onCloseDiscrepancy: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
     ModalBottomSheet(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
         sheetState = sheetState,
@@ -473,7 +474,7 @@ internal fun CreateTransferSheet(
     val imeisCount = draft.parsedImeis.size
     val parsedQty = draft.parsedQty ?: 0
     val hasImeiMismatch = imeisCount > 0 && imeisCount != parsedQty
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = state.isSubmitting)
 
     ModalBottomSheet(
         onDismissRequest = { if (!state.isSubmitting) onDismiss() },
@@ -743,7 +744,7 @@ internal fun ReceiveTransferSheet(
     onDismiss: () -> Unit,
     onDismissActionError: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
     ModalBottomSheet(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
         sheetState = sheetState,
@@ -1000,7 +1001,7 @@ internal fun CloseDiscrepancySheet(
     onDismiss: () -> Unit,
     onDismissActionError: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
     ModalBottomSheet(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
         sheetState = sheetState,
@@ -1019,27 +1020,35 @@ internal fun CloseDiscrepancySheet(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
             )
-            if (actionError != null) {
-                ApiErrorBanner(
-                    error = actionError,
-                    onDismiss = onDismissActionError,
-                    screenContext = "Close Transfer Discrepancy",
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (actionError != null) {
+                    ApiErrorBanner(
+                        error = actionError,
+                        onDismiss = onDismissActionError,
+                        screenContext = "Close Transfer Discrepancy",
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.transfers_close_discrepancy_warning, draft.remainingInTransitQty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                OutlinedTextField(
+                    value = draft.reason,
+                    onValueChange = onReasonChanged,
+                    label = { Text(stringResource(R.string.transfers_discrepancy_reason_label)) },
+                    enabled = !draft.isLockedForRetry,
+                    minLines = 2,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
-            Text(
-                text = stringResource(R.string.transfers_close_discrepancy_warning, draft.remainingInTransitQty),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-            OutlinedTextField(
-                value = draft.reason,
-                onValueChange = onReasonChanged,
-                label = { Text(stringResource(R.string.transfers_discrepancy_reason_label)) },
-                enabled = !draft.isLockedForRetry,
-                minLines = 2,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
-            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),

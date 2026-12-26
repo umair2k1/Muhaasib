@@ -672,7 +672,7 @@ private fun SuppliersTabContent(
                     EmptyState(
                         illustrationRes = R.drawable.ic_empty_search,
                         title = stringResource(R.string.suppliers_empty_list),
-                        message = stringResource(R.string.suppliers_returns_hint),
+                        message = stringResource(R.string.suppliers_empty_subtitle),
                     )
                 }
                 else -> LazyColumn(

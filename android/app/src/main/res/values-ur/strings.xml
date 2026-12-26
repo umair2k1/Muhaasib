@@ -570,6 +570,7 @@
     <string name="suppliers_tab_returns">ریٹرن</string>
     <string name="suppliers_search_hint">سپلائر تلاش کریں</string>
     <string name="suppliers_empty_list">کوئی سپلائر نہیں ملا۔ شامل کرنے کے لیے + دبائیں۔</string>
+    <string name="suppliers_empty_subtitle">کوئی اور لفظ تلاش کریں یا نیا سپلائر شامل کرنے کے لیے + دبائیں۔</string>
     <string name="suppliers_empty_purchases">اس فلٹر کے لیے کوئی خریداری نہیں ملی۔</string>
     <string name="suppliers_empty_ledger">ابھی کوئی لیجر اندراج نہیں ہے۔</string>
     <string name="suppliers_empty_returns">اس سپلائر کے لیے کوئی ریٹرن نہیں ملا۔</string>

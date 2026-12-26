@@ -95,6 +95,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.time.LocalDate
 import java.util.Locale
 
 @Composable
@@ -763,19 +764,39 @@ private fun MonthlyTotalSummaryCard(
     } else {
         stringResource(R.string.expenses_monthly_total_label)
     }
-    val breakdown = remember(state.expenses) {
-        val grouped = state.expenses
-            .groupBy { it.category.ifBlank { "Other" } }
-            .mapValues { (_, items) -> items.fold(BigDecimal.ZERO) { acc, e -> acc.add(e.amount) } }
-            .entries
-            .filter { it.value > BigDecimal.ZERO }
-            .sortedByDescending { it.value }
-        val grand = grouped.fold(BigDecimal.ZERO) { acc, e -> acc.add(e.value) }
-        if (grand <= BigDecimal.ZERO) emptyList()
-        else grouped.take(4).map { (name, amt) ->
-            name to amt.divide(grand, 4, RoundingMode.HALF_UP).toFloat()
+    val breakdownResult = remember(state.expenses, state.selectedCategoryFilter, total) {
+        if (state.selectedCategoryFilter != null) {
+            null
+        } else {
+            val filtered = if (total != null && total.month in 1..12) {
+                state.expenses.filter { e ->
+                    runCatching { LocalDate.parse(e.expenseDate.take(10)) }
+                        .getOrNull()
+                        ?.let { it.year == total.year && it.monthValue == total.month }
+                        ?: false
+                }
+            } else {
+                state.expenses
+            }
+            val grouped = filtered
+                .groupBy { it.category.ifBlank { "Other" } }
+                .mapValues { (_, items) -> items.fold(BigDecimal.ZERO) { acc, e -> acc.add(e.amount) } }
+                .entries
+                .filter { it.value > BigDecimal.ZERO }
+                .sortedByDescending { it.value }
+            val grand = grouped.fold(BigDecimal.ZERO) { acc, e -> acc.add(e.value) }
+            if (grand <= BigDecimal.ZERO) null
+            else Triple(
+                grouped.take(4).map { (name, amt) ->
+                    name to amt.divide(grand, 4, RoundingMode.HALF_UP).toFloat()
+                },
+                grand,
+                total == null || state.hasMore || grand.compareTo(total.totalAmount) != 0,
+            )
         }
     }
+    val breakdown = breakdownResult?.first.orEmpty()
+    val breakdownIsPartial = breakdownResult?.third == true
     val cs = MaterialTheme.colorScheme
     val sem = MuhaasibThemeTokens.semanticColors
     val segmentColors = listOf(cs.primary, cs.secondary, sem.warning, sem.info)
@@ -838,6 +859,13 @@ private fun MonthlyTotalSummaryCard(
 
             if (breakdown.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (breakdownIsPartial) {
+                        Text(
+                            text = stringResource(R.string.kpi_scope_loaded),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.onPrimaryContainer.copy(alpha = 0.78f),
+                        )
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

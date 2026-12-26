@@ -35,6 +35,7 @@ import com.muhaasib.app.ui.components.ApiErrorBanner
 import com.muhaasib.app.ui.components.Formatters
 import com.muhaasib.app.ui.components.MuhaasibDateFormatters
 import com.muhaasib.app.ui.components.MuhaasibLoadingIndicator
+import com.muhaasib.app.ui.components.rememberGuardedModalSheetState
 import com.muhaasib.app.ui.components.StatusPill
 import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
 import com.muhaasib.app.ui.theme.withTabularNumerals
@@ -229,9 +230,9 @@ internal fun CreateAssignmentSheet(
     onDiscardRetry: () -> Unit,
     onSubmit: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = state.isSubmitting)
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!state.isSubmitting) onDismiss() },
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -362,9 +363,9 @@ internal fun EditAssignmentSheet(
     onSave: () -> Unit,
     onSaveAndComplete: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -381,33 +382,41 @@ internal fun EditAssignmentSheet(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
             )
-            if (draft.lastError != null) {
-                ApiErrorBanner(error = draft.lastError, screenContext = "Wasooli / Edit Assignment")
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (draft.lastError != null) {
+                    ApiErrorBanner(error = draft.lastError, screenContext = "Wasooli / Edit Assignment")
+                }
+                OutlinedTextField(
+                    value = draft.targetAmountText,
+                    onValueChange = { v -> onUpdate { it.copy(targetAmountText = v) } },
+                    label = { Text(stringResource(R.string.wasooli_field_target_amount)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = draft.dueDateText,
+                    onValueChange = { v -> onUpdate { it.copy(dueDateText = v) } },
+                    label = { Text(stringResource(R.string.wasooli_field_due_date)) },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = draft.notes,
+                    onValueChange = { v -> onUpdate { it.copy(notes = v) } },
+                    label = { Text(stringResource(R.string.wasooli_field_notes)) },
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
-            OutlinedTextField(
-                value = draft.targetAmountText,
-                onValueChange = { v -> onUpdate { it.copy(targetAmountText = v) } },
-                label = { Text(stringResource(R.string.wasooli_field_target_amount)) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = draft.dueDateText,
-                onValueChange = { v -> onUpdate { it.copy(dueDateText = v) } },
-                label = { Text(stringResource(R.string.wasooli_field_due_date)) },
-                singleLine = true,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = draft.notes,
-                onValueChange = { v -> onUpdate { it.copy(notes = v) } },
-                label = { Text(stringResource(R.string.wasooli_field_notes)) },
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
-            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
@@ -415,7 +424,7 @@ internal fun EditAssignmentSheet(
                 TextButton(onClick = onSaveAndComplete, enabled = !isSubmitting) {
                     Text(stringResource(R.string.wasooli_action_complete))
                 }
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+                TextButton(onClick = onDismiss, enabled = !isSubmitting) { Text(stringResource(R.string.action_cancel)) }
                 Button(
                     onClick = onSave,
                     enabled = !isSubmitting,
@@ -438,9 +447,9 @@ internal fun CancelAssignmentSheet(
     onDismiss: () -> Unit,
     onSubmit: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -457,21 +466,29 @@ internal fun CancelAssignmentSheet(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
             )
-            if (draft.lastError != null) {
-                ApiErrorBanner(error = draft.lastError, screenContext = "Wasooli / Cancel Assignment")
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (draft.lastError != null) {
+                    ApiErrorBanner(error = draft.lastError, screenContext = "Wasooli / Cancel Assignment")
+                }
+                OutlinedTextField(
+                    value = draft.reason,
+                    onValueChange = onUpdateReason,
+                    label = { Text(stringResource(R.string.wasooli_field_reason_optional)) },
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
-            OutlinedTextField(
-                value = draft.reason,
-                onValueChange = onUpdateReason,
-                label = { Text(stringResource(R.string.wasooli_field_reason_optional)) },
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
-            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             ) {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
+                TextButton(onClick = onDismiss, enabled = !isSubmitting) { Text(stringResource(R.string.action_close)) }
                 Button(
                     onClick = onSubmit,
                     enabled = !isSubmitting,
@@ -496,9 +513,9 @@ internal fun RecordCollectionSheet(
     onDiscardRetry: () -> Unit,
     onSubmit: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = state.isSubmitting)
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!state.isSubmitting) onDismiss() },
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -629,9 +646,9 @@ internal fun DirectOwnerCollectionSheet(
     onSubmit: () -> Unit,
 ) {
     val isCash = draft.paymentMode.equals(WasooliPaymentModes.CASH, ignoreCase = true)
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = state.isSubmitting)
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!state.isSubmitting) onDismiss() },
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -792,9 +809,9 @@ internal fun SubmitDepositSheet(
     onDiscardRetry: () -> Unit,
     onSubmit: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = state.isSubmitting)
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!state.isSubmitting) onDismiss() },
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -914,9 +931,9 @@ internal fun VerifyDepositSheet(
     } else {
         null
     }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -933,53 +950,61 @@ internal fun VerifyDepositSheet(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
             )
-            if (draft.lastError != null) {
-                ApiErrorBanner(error = draft.lastError, screenContext = "Wasooli / Verify Deposit")
-            }
-            if (draft.isLockedForRetry) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (draft.lastError != null) {
+                    ApiErrorBanner(error = draft.lastError, screenContext = "Wasooli / Verify Deposit")
+                }
+                if (draft.isLockedForRetry) {
+                    Text(
+                        stringResource(R.string.wasooli_retry_locked_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 Text(
-                    stringResource(R.string.wasooli_retry_locked_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
+                    "${stringResource(R.string.wasooli_declared_label)}: ${Formatters.currency(draft.declaredAmount)}",
+                    style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                )
+                OutlinedTextField(
+                    value = draft.verifiedAmountText,
+                    onValueChange = { v -> onUpdate { it.copy(verifiedAmountText = v) } },
+                    enabled = !draft.isLockedForRetry,
+                    label = { Text(stringResource(R.string.wasooli_field_verified_amount)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (shortfall != null && shortfall > BigDecimal.ZERO) {
+                    Text(
+                        text = stringResource(R.string.wasooli_shortfall_preview, Formatters.currency(shortfall)),
+                        style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                OutlinedTextField(
+                    value = draft.notes,
+                    onValueChange = { v -> onUpdate { it.copy(notes = v) } },
+                    enabled = !draft.isLockedForRetry,
+                    label = { Text(stringResource(R.string.wasooli_field_notes)) },
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
-            Text(
-                "${stringResource(R.string.wasooli_declared_label)}: ${Formatters.currency(draft.declaredAmount)}",
-                style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
-            )
-            OutlinedTextField(
-                value = draft.verifiedAmountText,
-                onValueChange = { v -> onUpdate { it.copy(verifiedAmountText = v) } },
-                enabled = !draft.isLockedForRetry,
-                label = { Text(stringResource(R.string.wasooli_field_verified_amount)) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (shortfall != null && shortfall > BigDecimal.ZERO) {
-                Text(
-                    text = stringResource(R.string.wasooli_shortfall_preview, Formatters.currency(shortfall)),
-                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            OutlinedTextField(
-                value = draft.notes,
-                onValueChange = { v -> onUpdate { it.copy(notes = v) } },
-                enabled = !draft.isLockedForRetry,
-                label = { Text(stringResource(R.string.wasooli_field_notes)) },
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
-            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             ) {
                 if (draft.isLockedForRetry) {
-                    TextButton(onClick = onDiscardRetry) { Text(stringResource(R.string.wasooli_action_discard)) }
+                    TextButton(onClick = onDiscardRetry, enabled = !isSubmitting) { Text(stringResource(R.string.wasooli_action_discard)) }
                 }
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+                TextButton(onClick = onDismiss, enabled = !isSubmitting) { Text(stringResource(R.string.action_cancel)) }
                 Button(
                     onClick = onSubmit,
                     enabled = !isSubmitting,
@@ -1006,9 +1031,9 @@ internal fun RejectDepositSheet(
     onDiscardRetry: () -> Unit,
     onSubmit: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1025,36 +1050,44 @@ internal fun RejectDepositSheet(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
             )
-            if (draft.lastError != null) {
-                ApiErrorBanner(error = draft.lastError, screenContext = "Wasooli / Reject Deposit")
-            }
-            if (draft.isLockedForRetry) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (draft.lastError != null) {
+                    ApiErrorBanner(error = draft.lastError, screenContext = "Wasooli / Reject Deposit")
+                }
+                if (draft.isLockedForRetry) {
+                    Text(
+                        stringResource(R.string.wasooli_retry_locked_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 Text(
-                    stringResource(R.string.wasooli_retry_locked_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
+                    "${stringResource(R.string.wasooli_declared_label)}: ${Formatters.currency(draft.declaredAmount)}",
+                    style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                )
+                OutlinedTextField(
+                    value = draft.reason,
+                    onValueChange = onUpdateReason,
+                    enabled = !draft.isLockedForRetry,
+                    label = { Text(stringResource(R.string.wasooli_field_reason_required)) },
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
-            Text(
-                "${stringResource(R.string.wasooli_declared_label)}: ${Formatters.currency(draft.declaredAmount)}",
-                style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
-            )
-            OutlinedTextField(
-                value = draft.reason,
-                onValueChange = onUpdateReason,
-                enabled = !draft.isLockedForRetry,
-                label = { Text(stringResource(R.string.wasooli_field_reason_required)) },
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
-            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             ) {
                 if (draft.isLockedForRetry) {
-                    TextButton(onClick = onDiscardRetry) { Text(stringResource(R.string.wasooli_action_discard)) }
+                    TextButton(onClick = onDiscardRetry, enabled = !isSubmitting) { Text(stringResource(R.string.wasooli_action_discard)) }
                 }
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+                TextButton(onClick = onDismiss, enabled = !isSubmitting) { Text(stringResource(R.string.action_cancel)) }
                 Button(
                     onClick = onSubmit,
                     enabled = !isSubmitting,

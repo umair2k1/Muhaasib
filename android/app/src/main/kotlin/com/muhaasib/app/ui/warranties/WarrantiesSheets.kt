@@ -53,6 +53,7 @@ import com.muhaasib.app.ui.components.BarcodeScannerDialog
 import com.muhaasib.app.ui.components.FilterSheet
 import com.muhaasib.app.ui.components.MuhaasibDateFormatters
 import com.muhaasib.app.ui.components.MuhaasibLoadingIndicator
+import com.muhaasib.app.ui.components.rememberGuardedModalSheetState
 import com.muhaasib.app.ui.components.StatusPill
 import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
 import com.muhaasib.app.ui.theme.withTabularNumerals
@@ -83,6 +84,7 @@ internal fun WarrantiesFilterSheet(
         },
         applyLabel = stringResource(R.string.action_close),
         onApply = onDismiss,
+        scrollable = true,
     ) {
         if (canViewAllBranches) {
             Text(
@@ -379,7 +381,7 @@ internal fun AttachSerialSheet(
     onDismiss: () -> Unit,
 ) {
     var showScanner by remember { mutableStateOf(false) }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
 
     ModalBottomSheet(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
@@ -521,7 +523,7 @@ internal fun ActivateWarrantySheet(
     onSubmit: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
 
     ModalBottomSheet(
         onDismissRequest = { if (!isSubmitting) onDismiss() },

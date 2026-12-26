@@ -67,6 +67,7 @@ import com.muhaasib.app.ui.components.CurrencyText
 import com.muhaasib.app.ui.components.FilterSheet
 import com.muhaasib.app.ui.components.MuhaasibDateFormatters
 import com.muhaasib.app.ui.components.MuhaasibLoadingIndicator
+import com.muhaasib.app.ui.components.rememberGuardedModalSheetState
 import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -96,6 +97,7 @@ internal fun ExpensesFilterSheet(
         },
         applyLabel = stringResource(R.string.action_close),
         onApply = onDismiss,
+        scrollable = true,
     ) {
         Text(
             text = stringResource(R.string.expenses_branch_all),
@@ -184,7 +186,7 @@ internal fun QuickExpenseSheet(
     var accountExpanded by remember { mutableStateOf(false) }
     val pendingRetryOnly = !draft.createdExpenseIdPendingAttachment.isNullOrBlank()
     val fieldsEditable = !isSubmitting && !pendingRetryOnly && !draft.isOutcomeUnresolved
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
 
     ModalBottomSheet(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
@@ -577,7 +579,7 @@ internal fun ExpenseDetailSheet(
 ) {
     val accountName = paymentAccounts.firstOrNull { it.id == expense.paymentAccountId }
         ?.let { "${it.name} (${it.code})" }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = isUploading)
 
     ModalBottomSheet(
         onDismissRequest = { if (!isUploading) onClose() },
@@ -737,7 +739,7 @@ internal fun CategoryEditSheet(
     onDismiss: () -> Unit,
     onSubmit: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
     ModalBottomSheet(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
         sheetState = sheetState,

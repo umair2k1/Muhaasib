@@ -570,6 +570,7 @@
     <string name="suppliers_tab_returns">रिटर्न</string>
     <string name="suppliers_search_hint">सप्लायर खोजें</string>
     <string name="suppliers_empty_list">कोई सप्लायर नहीं मिला। जोड़ने के लिए + दबाएँ।</string>
+    <string name="suppliers_empty_subtitle">कोई दूसरा खोज शब्द आज़माएँ या नया सप्लायर जोड़ने के लिए + दबाएँ।</string>
     <string name="suppliers_empty_purchases">इस फ़िल्टर के लिए कोई खरीद नहीं मिली।</string>
     <string name="suppliers_empty_ledger">अभी कोई लेज़र प्रविष्टि नहीं है।</string>
     <string name="suppliers_empty_returns">इस सप्लायर के लिए कोई रिटर्न नहीं मिला।</string>

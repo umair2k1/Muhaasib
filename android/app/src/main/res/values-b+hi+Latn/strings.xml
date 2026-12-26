@@ -570,6 +570,7 @@
     <string name="suppliers_tab_returns">Returns</string>
     <string name="suppliers_search_hint">Suppliers khojein</string>
     <string name="suppliers_empty_list">Koi supplier nahi mila. + dabakar jodein.</string>
+    <string name="suppliers_empty_subtitle">Doosri khoj try karein ya naya supplier jodne ke liye + dabayein.</string>
     <string name="suppliers_empty_purchases">Is filter ke liye koi purchase nahi mila.</string>
     <string name="suppliers_empty_ledger">Abhi koi ledger entry nahi hai.</string>
     <string name="suppliers_empty_returns">Is supplier ke liye koi return nahi mila.</string>

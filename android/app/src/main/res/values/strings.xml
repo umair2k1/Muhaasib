@@ -570,6 +570,7 @@
     <string name="suppliers_tab_returns">Returns</string>
     <string name="suppliers_search_hint">Search suppliers</string>
     <string name="suppliers_empty_list">No suppliers found. Tap + to add one.</string>
+    <string name="suppliers_empty_subtitle">Try a different search or tap + to add a supplier.</string>
     <string name="suppliers_empty_purchases">No purchases found for this filter.</string>
     <string name="suppliers_empty_ledger">No ledger entries yet.</string>
     <string name="suppliers_empty_returns">No supplier returns found for this supplier.</string>

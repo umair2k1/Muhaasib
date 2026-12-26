@@ -71,6 +71,7 @@ import com.muhaasib.app.ui.components.CurrencyText
 import com.muhaasib.app.ui.components.Formatters
 import com.muhaasib.app.ui.components.MuhaasibDateFormatters
 import com.muhaasib.app.ui.components.MuhaasibLoadingIndicator
+import com.muhaasib.app.ui.components.rememberGuardedModalSheetState
 import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
 import com.muhaasib.app.ui.theme.withTabularNumerals
 import java.math.BigDecimal
@@ -85,7 +86,7 @@ internal fun SupplierFormSheet(
     onSubmit: () -> Unit,
 ) {
     val inputsEnabled = !draft.isSubmitting
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = draft.isSubmitting)
     ModalBottomSheet(
         onDismissRequest = { if (!draft.isSubmitting) onDismiss() },
         sheetState = sheetState,
@@ -371,7 +372,7 @@ internal fun RecordSupplierTransactionSheet(
     val compatibleAccounts = remember(paymentAccounts, draft.paymentMode, branchId) {
         paymentAccounts.filter { SupplierPaymentModes.isAccountCompatible(it, draft.paymentMode, branchId) }
     }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = busy)
 
     ModalBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -553,7 +554,7 @@ internal fun NewPurchaseSheet(
     val compatibleAccounts = remember(paymentAccounts, draft.paymentMode, branchId) {
         paymentAccounts.filter { SupplierPaymentModes.isAccountCompatible(it, draft.paymentMode, branchId) }
     }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = busy)
 
     ModalBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -970,9 +971,9 @@ internal fun PurchaseDetailSheet(
     onDismissError: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = isUploading)
     ModalBottomSheet(
-        onDismissRequest = onClose,
+        onDismissRequest = { if (!isUploading) onClose() },
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1082,7 +1083,7 @@ internal fun ReclassifyPurchaseSheet(
     onSubmit: () -> Unit,
 ) {
     val inputsEnabled = !draft.isSubmitting && !draft.hasUnresolvedAttempt
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = draft.isSubmitting)
     ModalBottomSheet(
         onDismissRequest = { if (!draft.isSubmitting) onDismiss() },
         sheetState = sheetState,
@@ -1101,26 +1102,34 @@ internal fun ReclassifyPurchaseSheet(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
             )
-            if (draft.error != null) {
-                ApiErrorBanner(error = draft.error, screenContext = "Reclassify Purchase")
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (draft.error != null) {
+                    ApiErrorBanner(error = draft.error, screenContext = "Reclassify Purchase")
+                }
+                OutlinedTextField(
+                    value = draft.supplierInvoiceNo,
+                    onValueChange = { v -> onUpdate { it.copy(supplierInvoiceNo = v) } },
+                    label = { Text(stringResource(R.string.suppliers_invoice_no_label)) },
+                    singleLine = true,
+                    enabled = inputsEnabled,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = draft.reason,
+                    onValueChange = { v -> onUpdate { it.copy(reason = v) } },
+                    label = { Text(stringResource(R.string.suppliers_reason_label)) },
+                    enabled = inputsEnabled,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
-            OutlinedTextField(
-                value = draft.supplierInvoiceNo,
-                onValueChange = { v -> onUpdate { it.copy(supplierInvoiceNo = v) } },
-                label = { Text(stringResource(R.string.suppliers_invoice_no_label)) },
-                singleLine = true,
-                enabled = inputsEnabled,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = draft.reason,
-                onValueChange = { v -> onUpdate { it.copy(reason = v) } },
-                label = { Text(stringResource(R.string.suppliers_reason_label)) },
-                enabled = inputsEnabled,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
-            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
@@ -1164,7 +1173,7 @@ internal fun CreateSupplierReturnSheet(
     val inputsEnabled = !draft.isSubmitting && !draft.hasUnresolvedAttempt
     val selectedSupplierName = suppliers.find { it.id == draft.supplierId }?.name
         ?: stringResource(R.string.suppliers_select_supplier)
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberGuardedModalSheetState(isBusy = draft.isSubmitting)
 
     ModalBottomSheet(
         onDismissRequest = { if (!draft.isSubmitting) onDismiss() },
