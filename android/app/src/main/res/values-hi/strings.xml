@@ -161,7 +161,7 @@
     <string name="settings_key_protection">हार्डवेयर सुरक्षा: %1$s</string>
     <string name="settings_dek_status">डिवाइस डेटा सुरक्षा: %1$s • बैकअप सुरक्षा: %2$s</string>
     <string name="settings_devices_section">डिवाइस प्रबंधन</string>
-    <string name="settings_devices_retention_caveat">नोट (§18.2): डिवाइस रद्द करने से भविष्य की API और सिंक पहुँच तुरंत रुक जाती है, लेकिन पहले से कॉपी किए गए डेटा को हटाना सुनिश्चित नहीं किया जा सकता।</string>
+    <string name="settings_devices_retention_caveat">डिवाइस रद्द करने से भविष्य की पहुँच और सिंक तुरंत रुक जाते हैं, लेकिन उस डिवाइस पर पहले से सहेजा गया डेटा हटाना सुनिश्चित नहीं किया जा सकता।</string>
     <string name="settings_devices_load">डिवाइस लोड करें</string>
     <string name="device_approve">मंज़ूर करें</string>
     <string name="device_reject">अस्वीकार करें</string>
@@ -572,6 +572,7 @@
     <string name="suppliers_empty_list">कोई सप्लायर नहीं मिला। जोड़ने के लिए + दबाएँ।</string>
     <string name="suppliers_empty_subtitle">कोई दूसरा खोज शब्द आज़माएँ या नया सप्लायर जोड़ने के लिए + दबाएँ।</string>
     <string name="suppliers_empty_purchases_subtitle">ब्रांच या वर्गीकरण फ़िल्टर बदलकर देखें, या नया ख़रीद बिल दर्ज करने के लिए + दबाएँ।</string>
+    <string name="action_show_options_format">%1$s विकल्प दिखाएँ</string>
     <string name="suppliers_empty_purchases">इस फ़िल्टर के लिए कोई खरीद नहीं मिली।</string>
     <string name="suppliers_empty_ledger">अभी कोई लेज़र प्रविष्टि नहीं है।</string>
     <string name="suppliers_empty_returns">इस सप्लायर के लिए कोई रिटर्न नहीं मिला।</string>

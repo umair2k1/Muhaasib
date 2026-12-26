@@ -184,12 +184,13 @@ class PhaseDAdminAndSettingsTests {
 
     @Test
     fun reportsOverview_deduplicatesSingleBranchConsolidatedRow() {
+        val todayIso = LocalDate.now().toString()
         val yesterdayIso = LocalDate.now().minusDays(1).toString()
         val singleBranchState = ReportsUiState(
             isOwner = true,
             activeBranchId = "b1",
             selectedTab = ReportsTab.OVERVIEW,
-            selectedDate = "2026-12-26",
+            selectedDate = todayIso,
             dashboard = DashboardReportDto(
                 todayRevenue = BigDecimal("0.00"),
                 todayInvoiceCount = 0,
@@ -249,6 +250,7 @@ class PhaseDAdminAndSettingsTests {
         }
 
         composeRule.waitForIdle()
+        composeRule.onNodeWithText("Today").assertIsDisplayed()
         composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Jafar Nagar Branch (0)"))
         composeRule.onNodeWithText("Jafar Nagar Branch (0)").assertIsDisplayed()
         assertEquals(0, composeRule.onAllNodesWithText("Jafar Nagar Branch").fetchSemanticsNodes().size)

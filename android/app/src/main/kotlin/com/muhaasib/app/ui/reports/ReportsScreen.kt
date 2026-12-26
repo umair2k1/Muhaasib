@@ -2276,6 +2276,13 @@ private fun DateStepperRow(
     prevContentDescription: String,
     nextContentDescription: String,
 ) {
+    val activeLocale = rememberActiveLocale()
+    val displayDate = MuhaasibDateFormatters.friendlyDate(
+        isoDate = dateText,
+        locale = activeLocale,
+        todayLabel = stringResource(R.string.date_today),
+        yesterdayLabel = stringResource(R.string.date_yesterday),
+    )
     Card(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
@@ -2285,7 +2292,7 @@ private fun DateStepperRow(
             IconButton(onClick = onPrev) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = prevContentDescription)
             }
-            Text(dateText, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(displayDate, style = MaterialTheme.typography.titleSmall.withTabularNumerals(), fontWeight = FontWeight.SemiBold)
             IconButton(onClick = onNext) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = nextContentDescription)
             }
