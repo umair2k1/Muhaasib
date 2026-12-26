@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -25,6 +26,7 @@ import com.muhaasib.app.data.repository.ExpenseDto
 import com.muhaasib.app.data.repository.MonthlyExpenseTotalDto
 import com.muhaasib.app.ui.approvals.ApprovalsFilterSheet
 import com.muhaasib.app.ui.cash.ConfirmTransferSheet
+import com.muhaasib.app.ui.cash.OpenDailyCashSessionSheet
 import com.muhaasib.app.ui.cash.TransferConfirmationDraft
 import com.muhaasib.app.ui.components.rememberGuardedModalSheetState
 import com.muhaasib.app.ui.expenses.ExpensesScreen
@@ -37,6 +39,8 @@ import com.muhaasib.app.ui.theme.MuhaasibTheme
 import com.muhaasib.app.ui.theme.ThemeMode
 import com.muhaasib.app.ui.transfers.CloseDiscrepancyDraft
 import com.muhaasib.app.ui.transfers.CloseDiscrepancySheet
+import com.muhaasib.app.ui.wasooli.VerifyDepositDraft
+import com.muhaasib.app.ui.wasooli.VerifyDepositSheet
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
@@ -280,6 +284,115 @@ class PhaseDOperationsSheetFixesTests {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Loaded list").assertIsDisplayed()
         composeRule.onNodeWithText("Maintenance 100%").assertIsDisplayed()
+
+        // Changing totalCount (hasMore) while expenses and monthlyTotal remain equal must update the scope label.
+        composeRule.runOnIdle {
+            state.value = state.value.copy(
+                monthlyTotal = MonthlyExpenseTotalDto(year = 2026, month = 12, totalAmount = BigDecimal("500.00")),
+                totalCount = 1,
+            )
+        }
+        composeRule.waitForIdle()
+        assertEquals(0, composeRule.onAllNodesWithText("Loaded list").fetchSemanticsNodes().size)
+
+        composeRule.runOnIdle {
+            state.value = state.value.copy(totalCount = 2)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Loaded list").assertIsDisplayed()
+
+        composeRule.runOnIdle {
+            state.value = state.value.copy(totalCount = 1)
+        }
+        composeRule.waitForIdle()
+        assertEquals(0, composeRule.onAllNodesWithText("Loaded list").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h240dp")
+    fun closeDiscrepancySheet_keepsRecoveryAndRetryControlsReachableAtImeHeight() {
+        val longReason = (1..60).joinToString("\n") { "Damaged box $it" }
+        composeRule.setContent {
+            MuhaasibTheme(themeMode = ThemeMode.LIGHT) {
+                CloseDiscrepancySheet(
+                    draft = CloseDiscrepancyDraft(
+                        transferId = "tr-1",
+                        branchId = "br-1",
+                        remainingInTransitQty = BigDecimal("3"),
+                        reason = longReason,
+                        isLockedForRetry = true,
+                    ),
+                    isSubmitting = false,
+                    actionError = null,
+                    onReasonChanged = {},
+                    onSubmit = {},
+                    onDiscardRetry = {},
+                    onDismiss = {},
+                    onDismissActionError = {},
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Discard Retry").assertIsDisplayed()
+        composeRule.onNodeWithText("Cancel").assertIsDisplayed()
+        composeRule.onNodeWithText("Retry Pending Request").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h240dp")
+    fun verifyDepositSheet_keepsRecoveryAndRetryControlsReachableAtImeHeight() {
+        val longNotes = (1..60).joinToString("\n") { "Deposit note $it" }
+        composeRule.setContent {
+            MuhaasibTheme(themeMode = ThemeMode.LIGHT) {
+                VerifyDepositSheet(
+                    draft = VerifyDepositDraft(
+                        depositId = "dep-1",
+                        workerDisplayName = "Amina",
+                        branchId = "br-1",
+                        declaredAmount = BigDecimal("1000.00"),
+                        rowVersion = 1,
+                        verifiedAmountText = "900.00",
+                        notes = longNotes,
+                        isLockedForRetry = true,
+                    ),
+                    isSubmitting = false,
+                    onUpdate = {},
+                    onDismiss = {},
+                    onDiscardRetry = {},
+                    onSubmit = {},
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Discard").assertIsDisplayed()
+        composeRule.onNodeWithText("Cancel").assertIsDisplayed()
+        composeRule.onNodeWithText("Retry").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h240dp")
+    fun openDailyCashSessionSheet_keepsSubmitAndCancelReachableWithFocusedMultilineInput() {
+        val longNotes = (1..40).joinToString("\n") { "Opening note $it" }
+        composeRule.setContent {
+            MuhaasibTheme(themeMode = ThemeMode.LIGHT) {
+                OpenDailyCashSessionSheet(
+                    branchLabel = "Main Shop",
+                    isSubmitting = false,
+                    actionError = null,
+                    onDismissError = {},
+                    onDismiss = {},
+                    onSubmit = { _, _, _ -> },
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Notes").performClick().performTextInput(longNotes)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Cancel").assertIsDisplayed()
+        composeRule.onNode(hasText("Open Day") and hasClickAction()).assertIsDisplayed()
     }
 
     @Test

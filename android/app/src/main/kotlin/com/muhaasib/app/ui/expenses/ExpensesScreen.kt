@@ -764,7 +764,7 @@ private fun MonthlyTotalSummaryCard(
     } else {
         stringResource(R.string.expenses_monthly_total_label)
     }
-    val breakdownResult = remember(state.expenses, state.selectedCategoryFilter, total) {
+    val breakdownResult = remember(state.expenses, state.selectedCategoryFilter, state.hasMore, total) {
         if (state.selectedCategoryFilter != null) {
             null
         } else {
