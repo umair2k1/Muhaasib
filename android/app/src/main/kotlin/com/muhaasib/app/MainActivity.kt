@@ -918,6 +918,7 @@ internal fun MuhaasibRoot(
                     MoreModulesScreen(
                         session = session,
                         moduleBadges = badges,
+                        activeBranchName = shellState.activeBranch?.name,
                         onOpenRoute = { route ->
                             if (
                                 (route == AppRoutes.APPROVALS ||

@@ -433,6 +433,8 @@ class MainActivitySessionIsolationTests {
                 ),
             )
             firstStoreOwnerVm!!.onDiscountChanged("25")
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Bill details").performClick()
             composeRule.waitUntil(5_000) {
                 firstStoreOwnerVm!!.uiState.value.invoiceDiscountText == "25" &&
                     isNodeDisplayed("25")
@@ -456,6 +458,9 @@ class MainActivitySessionIsolationTests {
             vmAfterRotation = renderedPosVm!!
             assertSame("Session ViewModel must survive Activity configuration change", firstStoreOwnerVm, vmAfterRotation)
             assertTrue(vmAfterRotation.viewModelScope.isActive)
+            // Plain ComponentActivity in ActivityScenario invokes setContent post-onCreate, so the
+            // collapsible sticky dock starts collapsed; expand it to confirm retained discount renders.
+            composeRule.onNodeWithText("Bill details").performClick()
             composeRule.waitUntil(5_000) {
                 vmAfterRotation!!.uiState.value.invoiceDiscountText == "25" &&
                     isNodeDisplayed("25")
@@ -758,7 +763,7 @@ class MainActivitySessionIsolationTests {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Phone Model 1").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Complete Sale", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Complete Sale", substring = true).assertIsDisplayed()
     }
 
     private fun isNodeDisplayed(text: String): Boolean = try {
