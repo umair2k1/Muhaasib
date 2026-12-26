@@ -1,25 +1,43 @@
 package com.muhaasib.app.ui.sync
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,7 +46,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.muhaasib.app.R
 import com.muhaasib.app.api.generated.models.PaymentVerificationDto
@@ -38,9 +59,23 @@ import com.muhaasib.app.data.local.OutboxStatuses
 import com.muhaasib.app.data.local.PaymentVerificationStatuses
 import com.muhaasib.app.data.offline.GlobalSyncBadgeState
 import com.muhaasib.app.data.offline.GlobalSyncStatus
+import com.muhaasib.app.data.offline.OutboxRepository
 import com.muhaasib.app.ui.components.ApiErrorBanner
+import com.muhaasib.app.ui.components.CurrencyText
+import com.muhaasib.app.ui.components.EmptyState
 import com.muhaasib.app.ui.components.Formatters
-import com.muhaasib.app.ui.components.StatusChip
+import com.muhaasib.app.ui.components.MuhaasibDateFormatters
+import com.muhaasib.app.ui.components.MuhaasibLoadingIndicator
+import com.muhaasib.app.ui.components.StatusPill
+import com.muhaasib.app.ui.components.StatusTone
+import com.muhaasib.app.ui.components.outboxOperationTypeLabelRes
+import com.muhaasib.app.ui.components.outboxStatusPresentation
+import com.muhaasib.app.ui.components.paymentVerificationPresentation
+import com.muhaasib.app.ui.components.rememberActiveLocale
+import com.muhaasib.app.ui.theme.MuhaasibMotion
+import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
+import com.muhaasib.app.ui.theme.MuhaasibThemeTokens
+import com.muhaasib.app.ui.theme.withTabularNumerals
 import java.math.BigDecimal
 
 @Composable
@@ -63,7 +98,7 @@ fun GlobalSyncStatusBar(
     modifier: Modifier = Modifier,
 ) {
     val label = syncBadgeLabel(status)
-    val semantic = com.muhaasib.app.ui.theme.MuhaasibThemeTokens.semanticColors
+    val semantic = MuhaasibThemeTokens.semanticColors
     val (containerColor, contentColor) = when (status.badgeState) {
         GlobalSyncBadgeState.NEEDS_ATTENTION ->
             MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
@@ -75,14 +110,13 @@ fun GlobalSyncStatusBar(
             MaterialTheme.colorScheme.surfaceContainerLow to MaterialTheme.colorScheme.onSurface
     }
 
-    Card(
+    Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = containerColor,
-            contentColor = contentColor,
-        ),
+        shape = MaterialTheme.shapes.large,
+        color = containerColor,
+        contentColor = contentColor,
     ) {
         Row(
             modifier = Modifier
@@ -92,7 +126,7 @@ fun GlobalSyncStatusBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (status.badgeState == GlobalSyncBadgeState.SYNCING) {
-                com.muhaasib.app.ui.components.MuhaasibLoadingIndicator(size = 18.dp)
+                MuhaasibLoadingIndicator(size = 18.dp)
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
@@ -117,6 +151,7 @@ fun GlobalSyncStatusBar(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SyncQueueScreen(
     state: SyncQueueUiState,
@@ -135,126 +170,201 @@ fun SyncQueueScreen(
     var verifyTarget by remember { mutableStateOf<PaymentVerificationDto?>(null) }
     var flagTarget by remember { mutableStateOf<PaymentVerificationDto?>(null) }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    val statusTone = when (state.globalStatus.badgeState) {
+        GlobalSyncBadgeState.NEEDS_ATTENTION -> StatusTone.ERROR
+        GlobalSyncBadgeState.OFFLINE -> StatusTone.WARNING
+        GlobalSyncBadgeState.SYNCING, GlobalSyncBadgeState.PENDING_SYNC -> StatusTone.PRIMARY
+        GlobalSyncBadgeState.ONLINE, GlobalSyncBadgeState.ALL_SYNCED -> StatusTone.SUCCESS
+    }
+    val attentionTotal = state.globalStatus.needsAttentionCount + state.globalStatus.failedCount
+
+    PullToRefreshBox(
+        isRefreshing = state.isManualSyncing || state.isLoadingVerifications,
+        onRefresh = {
+            onSyncNow()
+            if (state.globalStatus.isOnline) onRefreshVerifications()
+        },
+        modifier = modifier.fillMaxSize(),
     ) {
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.sync_queue_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text(
-                            text = stringResource(
-                                R.string.sync_queue_summary,
-                                state.globalStatus.pendingCount,
-                                state.globalStatus.needsAttentionCount,
-                                Formatters.currency(state.globalStatus.pendingValue),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    Button(onClick = onSyncNow, enabled = !state.isManualSyncing) {
-                        Text(stringResource(if (state.isManualSyncing) R.string.status_syncing else R.string.sync_now_button))
-                    }
-                }
-                Text(
-                    text = stringResource(R.string.sync_verification_note),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                val statusTone = when (state.globalStatus.badgeState) {
-                    GlobalSyncBadgeState.NEEDS_ATTENTION -> com.muhaasib.app.ui.components.StatusTone.ERROR
-                    GlobalSyncBadgeState.OFFLINE -> com.muhaasib.app.ui.components.StatusTone.WARNING
-                    GlobalSyncBadgeState.SYNCING, GlobalSyncBadgeState.PENDING_SYNC -> com.muhaasib.app.ui.components.StatusTone.PRIMARY
-                    GlobalSyncBadgeState.ONLINE, GlobalSyncBadgeState.ALL_SYNCED -> com.muhaasib.app.ui.components.StatusTone.SUCCESS
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    com.muhaasib.app.ui.components.StatusPill(
-                        text = syncBadgeLabel(state.globalStatus),
-                        tone = statusTone,
-                        showDot = true,
-                    )
-                }
-                if (state.globalStatus.pendingVerificationCount > 0) {
-                    Text(
-                        text = stringResource(
-                            R.string.sync_pending_verification_banner,
-                            state.globalStatus.pendingVerificationCount,
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (!state.globalStatus.warningMessage.isNullOrBlank()) {
-                    Text(
-                        text = state.globalStatus.warningMessage,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
-            }
-        }
-
-        if (state.lastError != null) {
-            ApiErrorBanner(error = state.lastError, onDismiss = onDismissError)
-        }
-
-        if (!state.statusMessage.isNullOrBlank()) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(state.statusMessage, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                    TextButton(onClick = onDismissStatusMessage) { Text(stringResource(R.string.sync_dismiss_button)) }
-                }
-            }
-        }
-
         LazyColumn(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            // Expressive Sync Health Hero Card
+            item(key = "sync-hero") {
+                Surface(
+                    shape = MuhaasibShapeTokens.HeroCard,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.sync_queue_title),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                StatusPill(
+                                    text = syncBadgeLabel(state.globalStatus),
+                                    tone = statusTone,
+                                    showDot = true,
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Button(
+                                onClick = onSyncNow,
+                                enabled = !state.isManualSyncing,
+                                shape = MuhaasibShapeTokens.Pill,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                if (state.isManualSyncing) {
+                                    MuhaasibLoadingIndicator(size = 18.dp)
+                                } else {
+                                    Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(
+                                        if (state.isManualSyncing) R.string.status_syncing else R.string.sync_now_button,
+                                    ),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+
+                        // Compact 3-metric tabular row
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            SyncMiniMetric(
+                                label = stringResource(R.string.sync_kpi_waiting),
+                                value = state.globalStatus.pendingCount.toString(),
+                                isAlert = false,
+                                modifier = Modifier.weight(1f),
+                            )
+                            SyncMiniMetric(
+                                label = stringResource(R.string.sync_kpi_attention),
+                                value = attentionTotal.toString(),
+                                isAlert = attentionTotal > 0,
+                                modifier = Modifier.weight(1f),
+                            )
+                            SyncMiniMetric(
+                                label = stringResource(R.string.sync_kpi_value),
+                                value = Formatters.currency(state.globalStatus.pendingValue),
+                                isAlert = false,
+                                modifier = Modifier.weight(1.4f),
+                            )
+                        }
+
+                        Text(
+                            text = stringResource(R.string.sync_verification_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+
+                        if (state.globalStatus.pendingVerificationCount > 0) {
+                            Text(
+                                text = stringResource(
+                                    R.string.sync_pending_verification_banner,
+                                    state.globalStatus.pendingVerificationCount,
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (!state.globalStatus.warningMessage.isNullOrBlank()) {
+                            Text(
+                                text = state.globalStatus.warningMessage,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.error,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (state.lastError != null) {
+                item(key = "sync-error") {
+                    ApiErrorBanner(error = state.lastError, onDismiss = onDismissError, screenContext = "Sync Queue")
+                }
+            }
+
+            if (!state.statusMessage.isNullOrBlank()) {
+                item(key = "sync-status-msg") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = state.statusMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = onDismissStatusMessage) {
+                                Text(stringResource(R.string.sync_dismiss_button))
+                            }
+                        }
+                    }
+                }
+            }
+
             item(key = "invoice-ranges-card") {
-                Card(modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(12.dp),
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.sync_ranges_card_title), fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = stringResource(R.string.sync_ranges_card_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                             Text(
                                 text = stringResource(R.string.sync_ranges_remaining, state.remainingInvoiceNumbers),
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        Spacer(Modifier.width(8.dp))
                         OutlinedButton(
                             onClick = onReserveInvoiceRange,
                             enabled = state.globalStatus.isOnline && !state.isAllocatingRange,
+                            shape = MuhaasibShapeTokens.Pill,
                         ) {
-                            Text(stringResource(R.string.sync_ranges_reserve_button))
+                            Text(stringResource(R.string.sync_ranges_reserve_button), maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -262,19 +372,22 @@ fun SyncQueueScreen(
 
             item(key = "verifications-header") {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = stringResource(R.string.sync_verifications_title, state.pendingVerificationCount) +
                             if (state.pendingVerificationTotal > BigDecimal.ZERO) {
-                                " • ${Formatters.currency(state.pendingVerificationTotal)}"
+                                " · ${Formatters.currency(state.pendingVerificationTotal)}"
                             } else {
                                 ""
                             },
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelLarge.withTabularNumerals(),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f),
                     )
                     TextButton(
                         onClick = onRefreshVerifications,
@@ -288,15 +401,28 @@ fun SyncQueueScreen(
             if (state.paymentVerifications.isEmpty()) {
                 item(key = "verifications-empty") {
                     Text(
-                        text = stringResource(R.string.sync_verifications_empty),
+                        text = stringResource(R.string.sync_verifications_empty_short),
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 4.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 6.dp),
                     )
                 }
             } else {
                 items(state.paymentVerifications, key = { "pv-${it.id.orEmpty()}" }) { pv ->
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val statusInfo = paymentVerificationPresentation(pv.status)
+                    val canVerify = pv.settlementTransferId.isNullOrBlank() &&
+                        (pv.status == "PendingVerification" || pv.status == "Mismatch")
+                    val canFlag = pv.status == "PendingVerification" || pv.status == "Verified"
+
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -304,33 +430,46 @@ fun SyncQueueScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "${pv.invoiceNumber ?: pv.saleId.orEmpty().take(8)} • ${pv.paymentMode.orEmpty()}",
+                                        text = "${pv.invoiceNumber ?: pv.saleId.orEmpty().take(8)} · ${pv.paymentMode.orEmpty()}",
+                                        style = MaterialTheme.typography.titleSmall.withTabularNumerals(),
                                         fontWeight = FontWeight.SemiBold,
                                     )
-                                    Text(
-                                        text = Formatters.currency(pv.amount ?: BigDecimal.ZERO),
-                                        style = MaterialTheme.typography.bodySmall,
+                                    CurrencyText(
+                                        amount = pv.amount ?: BigDecimal.ZERO,
+                                        style = MaterialTheme.typography.bodyMedium,
                                     )
                                 }
-                                StatusChip(text = pv.status.orEmpty())
+                                StatusPill(
+                                    text = stringResource(statusInfo.labelRes),
+                                    tone = statusInfo.tone,
+                                    showDot = true,
+                                )
                             }
                             pv.paymentReference?.takeIf { it.isNotBlank() }?.let {
-                                Text("Ref: $it", style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    text = stringResource(R.string.sync_ref_label, it),
+                                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                             pv.maskedPayerDetails?.takeIf { it.isNotBlank() }?.let {
-                                Text("Payer: $it", style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    text = stringResource(R.string.sync_payer_label, it),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                             pv.mismatchReason?.takeIf { it.isNotBlank() }?.let {
                                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                             }
-                            val canVerify = pv.settlementTransferId.isNullOrBlank() &&
-                                (pv.status == "PendingVerification" || pv.status == "Mismatch")
-                            val canFlag = pv.status == "PendingVerification" ||
-                                pv.status == "Verified"
                             if (canVerify || canFlag) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
                                     if (state.isOwner && canVerify) {
                                         Button(
+                                            shape = MuhaasibShapeTokens.Pill,
                                             onClick = { verifyTarget = pv },
                                             enabled = state.globalStatus.isOnline && !state.isLoadingVerifications,
                                         ) {
@@ -339,6 +478,7 @@ fun SyncQueueScreen(
                                     }
                                     if (canFlag) {
                                         OutlinedButton(
+                                            shape = MuhaasibShapeTokens.Pill,
                                             onClick = { flagTarget = pv },
                                             enabled = state.globalStatus.isOnline && !state.isLoadingVerifications,
                                         ) {
@@ -354,13 +494,11 @@ fun SyncQueueScreen(
 
             if (state.operations.isEmpty()) {
                 item(key = "queue-empty") {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = stringResource(R.string.sync_queue_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(16.dp),
-                        )
-                    }
+                    EmptyState(
+                        illustrationRes = R.drawable.ic_empty_sync_done,
+                        title = stringResource(R.string.sync_empty_title),
+                        message = stringResource(R.string.sync_empty_message),
+                    )
                 }
             } else {
                 items(state.operations, key = { it.operationId }) { op ->
@@ -381,140 +519,71 @@ fun SyncQueueScreen(
     }
 
     verifyTarget?.let { pv ->
-        var evidence by remember(pv.id) { mutableStateOf("") }
-        var ref by remember(pv.id) { mutableStateOf(pv.paymentReference.orEmpty()) }
-        var selectedAccountId by remember(pv.id, state.settlementAccounts) {
-            mutableStateOf(state.settlementAccounts.firstOrNull()?.id.orEmpty())
-        }
-        AlertDialog(
-            onDismissRequest = { verifyTarget = null },
-            title = { Text(stringResource(R.string.sync_verify_dialog_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "${pv.invoiceNumber.orEmpty()} • ${Formatters.currency(pv.amount ?: BigDecimal.ZERO)} (${pv.paymentMode.orEmpty()})",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(stringResource(R.string.sync_settlement_account_label), style = MaterialTheme.typography.labelMedium)
-                    state.settlementAccounts.forEach { acct ->
-                        FilterChip(
-                            selected = selectedAccountId == acct.id,
-                            onClick = { selectedAccountId = acct.id.orEmpty() },
-                            label = { Text("${acct.name.orEmpty()} (${acct.accountType.orEmpty()})") },
-                        )
-                    }
-                    OutlinedTextField(
-                        value = ref,
-                        onValueChange = { ref = it },
-                        label = { Text(stringResource(R.string.pos_payment_ref_label)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = evidence,
-                        onValueChange = { evidence = it },
-                        label = { Text(stringResource(R.string.sync_evidence_label)) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+        VerifyPaymentDialog(
+            pv = pv,
+            settlementAccounts = state.settlementAccounts,
+            onVerify = { acctId, evidence, ref ->
+                onVerifyPayment(pv.id.orEmpty(), acctId, evidence, ref)
+                verifyTarget = null
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onVerifyPayment(pv.id.orEmpty(), selectedAccountId, evidence, ref.ifBlank { null })
-                        verifyTarget = null
-                    },
-                    enabled = selectedAccountId.isNotBlank() && evidence.isNotBlank(),
-                ) {
-                    Text(stringResource(R.string.sync_verify_button))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { verifyTarget = null }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
+            onDismiss = { verifyTarget = null },
         )
     }
 
     flagTarget?.let { pv ->
-        var selectedStatus by remember(pv.id) { mutableStateOf("Mismatch") }
-        var reason by remember(pv.id) { mutableStateOf("") }
-        var evidence by remember(pv.id) { mutableStateOf("") }
-        var actualText by remember(pv.id) { mutableStateOf("") }
-        val trimmedActual = actualText.trim()
-        val parsedActual = if (trimmedActual.isEmpty()) null else trimmedActual.toBigDecimalOrNull()
-        val actualInvalid = trimmedActual.isNotEmpty() && (parsedActual == null || parsedActual < BigDecimal.ZERO)
-        AlertDialog(
-            onDismissRequest = { flagTarget = null },
-            title = { Text(stringResource(R.string.sync_flag_dialog_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = selectedStatus == "Mismatch",
-                            onClick = { selectedStatus = "Mismatch" },
-                            label = { Text(stringResource(R.string.sync_status_mismatch)) },
-                        )
-                        FilterChip(
-                            selected = selectedStatus == "Reversed",
-                            onClick = { selectedStatus = "Reversed" },
-                            label = { Text(stringResource(R.string.sync_status_reversed)) },
-                        )
-                    }
-                    OutlinedTextField(
-                        value = reason,
-                        onValueChange = { reason = it },
-                        label = { Text(stringResource(R.string.sync_mismatch_reason_label)) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = evidence,
-                        onValueChange = { evidence = it },
-                        label = { Text(stringResource(R.string.sync_evidence_label)) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = actualText,
-                        onValueChange = { actualText = it },
-                        label = { Text(stringResource(R.string.sync_actual_settled_label)) },
-                        isError = actualInvalid,
-                        supportingText = if (actualInvalid) {
-                            { Text("Enter a valid non-negative amount (e.g. 1400.00) or leave blank.") }
-                        } else {
-                            null
-                        },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+        FlagPaymentMismatchDialog(
+            onFlag = { status, reason, evidence, actualAmount ->
+                onFlagMismatch(pv.id.orEmpty(), status, reason, evidence, actualAmount)
+                flagTarget = null
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onFlagMismatch(
-                            pv.id.orEmpty(),
-                            selectedStatus,
-                            reason,
-                            evidence,
-                            parsedActual,
-                        )
-                        flagTarget = null
-                    },
-                    enabled = reason.isNotBlank() && evidence.isNotBlank() && !actualInvalid,
-                ) {
-                    Text(stringResource(R.string.sync_flag_mismatch_button))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { flagTarget = null }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
+            onDismiss = { flagTarget = null },
         )
     }
 }
 
+@Composable
+private fun SyncMiniMetric(
+    label: String,
+    value: String,
+    isAlert: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = if (isAlert) {
+            MaterialTheme.colorScheme.errorContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        contentColor = if (isAlert) {
+            MaterialTheme.colorScheme.onErrorContainer
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall.withTabularNumerals(),
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SyncOperationCard(
     op: OutboxOperationEntity,
@@ -523,124 +592,371 @@ private fun SyncOperationCard(
     onRequestOwnerReview: () -> Unit,
     onPrintCopy: (() -> Unit)? = null,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    var detailsExpanded by remember(op.operationId) { mutableStateOf(false) }
+    val locale = rememberActiveLocale()
+    val todayLabel = stringResource(R.string.date_today)
+    val yesterdayLabel = stringResource(R.string.date_yesterday)
+
+    val statusInfo = outboxStatusPresentation(op.status)
+    val typeLabel = outboxOperationTypeLabelRes(op.operationType)
+        ?.let { stringResource(it) }
+        ?: op.operationType
+    val createdFriendly = MuhaasibDateFormatters.friendlyEpochTime(
+        epochMs = op.createdAtEpochMs,
+        locale = locale,
+        todayLabel = todayLabel,
+        yesterdayLabel = yesterdayLabel,
+    ) ?: "-"
+
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "$typeLabel · ${op.title}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!op.summary.isNullOrBlank()) {
+                        Text(
+                            text = op.summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                StatusPill(
+                    text = stringResource(statusInfo.labelRes),
+                    tone = statusInfo.tone,
+                    showDot = true,
+                )
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("${op.operationType}: ${op.title}", fontWeight = FontWeight.SemiBold)
-                    if (!op.summary.isNullOrBlank()) {
-                        Text(op.summary, style = MaterialTheme.typography.bodySmall)
-                    }
+                Text(
+                    text = createdFriendly,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (op.amount != null) {
+                    CurrencyText(
+                        amount = op.amount,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
                 }
-                StatusChip(text = op.status)
             }
 
-            if (op.amount != null) {
-                Text(
-                    text = stringResource(
-                        R.string.sync_op_amount_ref,
-                        Formatters.currency(op.amount),
-                        op.serverReference ?: op.operationId.take(8),
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            Text(
-                text = stringResource(
-                    R.string.sync_op_created_shop,
-                    Formatters.syncTimestamp(op.createdAtEpochMs) ?: "-",
-                    op.branchId ?: stringResource(R.string.sync_op_tenant_scope),
-                ),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Text(
-                text = stringResource(
-                    R.string.sync_op_user_device,
-                    op.userId ?: "-",
-                    op.deviceId ?: "-",
-                ),
-                style = MaterialTheme.typography.bodySmall,
-            )
             if (op.paymentVerificationStatus == PaymentVerificationStatuses.PENDING_VERIFICATION) {
-                Text(
+                StatusPill(
                     text = stringResource(
                         R.string.sync_op_payment_verification,
                         op.paymentMode ?: stringResource(R.string.sync_op_electronic_fallback),
                     ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.tertiary,
-                )
-            }
-            if (op.lastAttemptAtEpochMs != null) {
-                Text(
-                    text = stringResource(
-                        R.string.sync_op_last_attempt,
-                        Formatters.syncTimestamp(op.lastAttemptAtEpochMs) ?: "-",
-                        op.retryCount,
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            if (!op.lastErrorMessage.isNullOrBlank()) {
-                Text(
-                    text = stringResource(
-                        R.string.sync_op_reason,
-                        op.lastErrorCode ?: stringResource(R.string.sync_op_error_fallback),
-                        op.lastErrorMessage,
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            if (!op.approvalRequestId.isNullOrBlank()) {
-                Text(
-                    text = stringResource(
-                        R.string.sync_op_owner_review,
-                        op.approvalRequestId,
-                        op.approvalStatus ?: stringResource(R.string.sync_op_status_pending),
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
+                    tone = StatusTone.WARNING,
+                    showDot = true,
                 )
             }
 
-            if (onPrintCopy != null) {
-                Spacer(modifier = Modifier.height(4.dp))
-                TextButton(onClick = onPrintCopy) {
-                    Text(stringResource(R.string.sync_print_copy_button))
+            if (!op.lastErrorMessage.isNullOrBlank()) {
+                Text(
+                    text = op.lastErrorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+
+            AnimatedVisibility(
+                visible = detailsExpanded,
+                enter = expandVertically(MuhaasibMotion.snappySpatial()) + fadeIn(MuhaasibMotion.calmEffects()),
+                exit = shrinkVertically(MuhaasibMotion.snappySpatial()) + fadeOut(MuhaasibMotion.calmEffects()),
+            ) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.sync_op_amount_ref,
+                                Formatters.currency(op.amount),
+                                op.serverReference ?: op.operationId.take(8),
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.sync_op_created_shop,
+                                createdFriendly,
+                                op.branchId ?: stringResource(R.string.sync_op_tenant_scope),
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.sync_op_user_device,
+                                op.userId ?: "-",
+                                op.deviceId ?: "-",
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                        if (op.lastAttemptAtEpochMs != null) {
+                            Text(
+                                text = stringResource(
+                                    R.string.sync_op_last_attempt,
+                                    Formatters.syncTimestamp(op.lastAttemptAtEpochMs) ?: "-",
+                                    op.retryCount,
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
+                        if (!op.lastErrorCode.isNullOrBlank()) {
+                            Text(
+                                text = stringResource(R.string.error_code_label, op.lastErrorCode),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
+                        if (!op.approvalRequestId.isNullOrBlank()) {
+                            Text(
+                                text = stringResource(
+                                    R.string.sync_op_owner_review,
+                                    op.approvalRequestId,
+                                    op.approvalStatus ?: stringResource(R.string.sync_op_status_pending),
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
+                    }
                 }
             }
 
-            if (op.status == OutboxStatuses.NEEDS_ATTENTION || op.status == OutboxStatuses.FAILED) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onRetry) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (op.status == OutboxStatuses.NEEDS_ATTENTION || op.status == OutboxStatuses.FAILED) {
+                    OutlinedButton(onClick = onRetry, shape = MuhaasibShapeTokens.Pill) {
                         Text(stringResource(R.string.action_retry))
                     }
                     val canRequestReview = op.needsOwnerReview && (
                         op.approvalRequestId.isNullOrBlank() ||
                             (
-                                op.lastErrorCode == com.muhaasib.app.data.offline.OutboxRepository.CONFLICT_DUPLICATE_SALE &&
+                                op.lastErrorCode == OutboxRepository.CONFLICT_DUPLICATE_SALE &&
                                     op.approvalStatus?.contains("Duplicate", ignoreCase = true) != true
                                 ) ||
                             (
-                                op.lastErrorCode == com.muhaasib.app.data.offline.OutboxRepository.CONFLICT_QUEUE_LIMIT_BREACH &&
+                                op.lastErrorCode == OutboxRepository.CONFLICT_QUEUE_LIMIT_BREACH &&
                                     op.approvalStatus?.contains("Queue Limit", ignoreCase = true) != true
                                 )
                         )
                     if (canRequestReview) {
-                        Button(onClick = onRequestOwnerReview, enabled = isOnline) {
+                        Button(
+                            onClick = onRequestOwnerReview,
+                            enabled = isOnline,
+                            shape = MuhaasibShapeTokens.Pill,
+                        ) {
                             Text(stringResource(R.string.sync_op_request_owner_review))
                         }
                     }
                 }
+                if (onPrintCopy != null) {
+                    TextButton(onClick = onPrintCopy) {
+                        Icon(Icons.Default.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.sync_print_copy_button))
+                    }
+                }
+                TextButton(onClick = { detailsExpanded = !detailsExpanded }) {
+                    Icon(
+                        imageVector = if (detailsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(
+                            if (detailsExpanded) R.string.error_technical_details_hide else R.string.error_technical_details_show,
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
             }
         }
     }
+}
+
+@Composable
+private fun VerifyPaymentDialog(
+    pv: PaymentVerificationDto,
+    settlementAccounts: List<com.muhaasib.app.api.generated.models.FinancialAccountDto>,
+    onVerify: (settlementAccountId: String, evidence: String, reference: String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var evidence by remember(pv.id) { mutableStateOf("") }
+    var ref by remember(pv.id) { mutableStateOf(pv.paymentReference.orEmpty()) }
+    var selectedAccountId by remember(pv.id, settlementAccounts) {
+        mutableStateOf(settlementAccounts.firstOrNull()?.id.orEmpty())
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.sync_verify_dialog_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "${pv.invoiceNumber.orEmpty()} · ${Formatters.currency(pv.amount ?: BigDecimal.ZERO)} (${pv.paymentMode.orEmpty()})",
+                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                )
+                Text(stringResource(R.string.sync_settlement_account_label), style = MaterialTheme.typography.labelMedium)
+                settlementAccounts.forEach { acct ->
+                    FilterChip(
+                        selected = selectedAccountId == acct.id,
+                        shape = MuhaasibShapeTokens.Pill,
+                        onClick = { selectedAccountId = acct.id.orEmpty() },
+                        label = { Text("${acct.name.orEmpty()} (${acct.accountType.orEmpty()})") },
+                    )
+                }
+                OutlinedTextField(
+                    value = ref,
+                    onValueChange = { ref = it },
+                    label = { Text(stringResource(R.string.pos_payment_ref_label)) },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = evidence,
+                    onValueChange = { evidence = it },
+                    label = { Text(stringResource(R.string.sync_evidence_label)) },
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                shape = MuhaasibShapeTokens.Pill,
+                onClick = { onVerify(selectedAccountId, evidence, ref.ifBlank { null }) },
+                enabled = selectedAccountId.isNotBlank() && evidence.isNotBlank(),
+            ) {
+                Text(stringResource(R.string.sync_verify_button))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun FlagPaymentMismatchDialog(
+    onFlag: (status: String, reason: String, evidence: String, actualAmount: BigDecimal?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var selectedStatus by remember { mutableStateOf("Mismatch") }
+    var reason by remember { mutableStateOf("") }
+    var evidence by remember { mutableStateOf("") }
+    var actualText by remember { mutableStateOf("") }
+    val trimmedActual = actualText.trim()
+    val parsedActual = if (trimmedActual.isEmpty()) null else trimmedActual.toBigDecimalOrNull()
+    val actualInvalid = trimmedActual.isNotEmpty() && (parsedActual == null || parsedActual < BigDecimal.ZERO)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.sync_flag_dialog_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = selectedStatus == "Mismatch",
+                        shape = MuhaasibShapeTokens.Pill,
+                        onClick = { selectedStatus = "Mismatch" },
+                        label = { Text(stringResource(R.string.sync_status_mismatch)) },
+                    )
+                    FilterChip(
+                        selected = selectedStatus == "Reversed",
+                        shape = MuhaasibShapeTokens.Pill,
+                        onClick = { selectedStatus = "Reversed" },
+                        label = { Text(stringResource(R.string.sync_status_reversed)) },
+                    )
+                }
+                OutlinedTextField(
+                    value = reason,
+                    onValueChange = { reason = it },
+                    label = { Text(stringResource(R.string.sync_mismatch_reason_label)) },
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = evidence,
+                    onValueChange = { evidence = it },
+                    label = { Text(stringResource(R.string.sync_evidence_label)) },
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = actualText,
+                    onValueChange = { actualText = it },
+                    label = { Text(stringResource(R.string.sync_actual_settled_label)) },
+                    textStyle = MaterialTheme.typography.bodyLarge.withTabularNumerals(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    isError = actualInvalid,
+                    supportingText = if (actualInvalid) {
+                        { Text(stringResource(R.string.sync_flag_actual_amount_error)) }
+                    } else {
+                        null
+                    },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                shape = MuhaasibShapeTokens.Pill,
+                onClick = { onFlag(selectedStatus, reason, evidence, parsedActual) },
+                enabled = reason.isNotBlank() && evidence.isNotBlank() && !actualInvalid,
+            ) {
+                Text(stringResource(R.string.sync_flag_mismatch_button))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
 }

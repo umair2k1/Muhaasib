@@ -73,7 +73,6 @@ import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
 import com.muhaasib.app.ui.theme.MuhaasibThemeTokens
 import com.muhaasib.app.ui.theme.withTabularNumerals
 import java.math.BigDecimal
-import kotlin.math.abs
 
 enum class StatusTone {
     PRIMARY,
@@ -717,7 +716,7 @@ fun InitialsAvatar(
         semantic.infoContainer to semantic.onInfoContainer,
         semantic.warningContainer to semantic.onWarningContainer,
     )
-    val (bg, fg) = palette[abs(name.hashCode()) % palette.size]
+    val (bg, fg) = palette[Math.floorMod(name.hashCode(), palette.size)]
 
     Surface(
         shape = CircleShape,

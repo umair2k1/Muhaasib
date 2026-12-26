@@ -834,6 +834,7 @@ internal fun MuhaasibRoot(
                             }
                             CustomersScreen(
                                 state = custState,
+                                isActive = selectedLedgerTab == LedgerSubTab.CUSTOMERS,
                                 onSearchQueryChanged = vm::onSearchQueryChanged,
                                 onSyncCustomers = vm::syncCustomers,
                                 onCreateCustomer = vm::createCustomer,
@@ -918,6 +919,7 @@ internal fun MuhaasibRoot(
                     MoreModulesScreen(
                         session = session,
                         moduleBadges = badges,
+                        activeBranchName = shellState.activeBranch?.name,
                         onOpenRoute = { route ->
                             if (
                                 (route == AppRoutes.APPROVALS ||

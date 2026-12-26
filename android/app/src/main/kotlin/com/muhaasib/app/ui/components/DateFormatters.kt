@@ -18,11 +18,12 @@ object MuhaasibDateFormatters {
     fun friendlyDate(
         isoDate: String?,
         locale: Locale = Locale.getDefault(),
-        today: LocalDate = LocalDate.now(ZoneId.systemDefault()),
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        today: LocalDate = LocalDate.now(zoneId),
         todayLabel: String = "Today",
         yesterdayLabel: String = "Yesterday",
     ): String {
-        val parsed = parseLocalDate(isoDate) ?: return isoDate.orEmpty()
+        val parsed = parseLocalDate(isoDate, zoneId) ?: return isoDate.orEmpty()
         return when (ChronoUnit.DAYS.between(parsed, today)) {
             0L -> todayLabel
             1L -> yesterdayLabel
@@ -37,9 +38,10 @@ object MuhaasibDateFormatters {
         startIso: String?,
         endIso: String?,
         locale: Locale = Locale.getDefault(),
+        zoneId: ZoneId = ZoneId.systemDefault(),
     ): String {
-        val start = parseLocalDate(startIso)
-        val end = parseLocalDate(endIso)
+        val start = parseLocalDate(startIso, zoneId)
+        val end = parseLocalDate(endIso, zoneId)
         if (start == null && end == null) return ""
         if (start == null) return DateTimeFormatter.ofPattern("d MMM yyyy", locale).format(end!!)
         if (end == null) return DateTimeFormatter.ofPattern("d MMM yyyy", locale).format(start)
@@ -113,8 +115,11 @@ object MuhaasibDateFormatters {
         return DateTimeFormatter.ofPattern("MMM yyyy", locale).format(LocalDate.of(year, safeMonth, 1))
     }
 
-    private fun parseLocalDate(raw: String?): LocalDate? {
+    private fun parseLocalDate(raw: String?, zoneId: ZoneId = ZoneId.systemDefault()): LocalDate? {
         val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if ('T' in trimmed || 't' in trimmed) {
+            parseInstant(trimmed)?.atZone(zoneId)?.toLocalDate()?.let { return it }
+        }
         return runCatching { LocalDate.parse(trimmed.take(10)) }.getOrNull()
     }
 

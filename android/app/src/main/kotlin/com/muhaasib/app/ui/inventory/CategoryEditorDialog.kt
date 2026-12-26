@@ -48,7 +48,9 @@ import com.muhaasib.app.api.generated.models.CategoryDto
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.data.repository.CategoryAttributeDataTypes
 import com.muhaasib.app.ui.components.ApiErrorBanner
-import com.muhaasib.app.ui.components.StatusChip
+import com.muhaasib.app.ui.components.StatusPill
+import com.muhaasib.app.ui.components.StatusTone
+import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
 import java.util.UUID
 
 data class CategoryAttributeDraft(
@@ -71,12 +73,16 @@ internal fun ProductCategoryCard(
     onToggleActive: () -> Unit,
 ) {
     val active = category.isActive != false
-    Card(modifier = Modifier.fillMaxWidth()) {
+    androidx.compose.material3.Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -97,10 +103,12 @@ internal fun ProductCategoryCard(
                         )
                     }
                 }
-                StatusChip(
+                StatusPill(
                     text = stringResource(
                         if (active) R.string.categories_status_active else R.string.categories_status_inactive,
                     ),
+                    tone = if (active) StatusTone.SUCCESS else StatusTone.NEUTRAL,
+                    showDot = true,
                 )
             }
             val attrs = category.attributes.orEmpty()
@@ -109,13 +117,15 @@ internal fun ProductCategoryCard(
                     items(attrs, key = { it.id ?: it.key.orEmpty() }) { attr ->
                         val reqSuffix = if (attr.isRequired == true) " *" else ""
                         val unitSuffix = attr.unit?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                        androidx.compose.material3.Surface(
+                            shape = MuhaasibShapeTokens.Pill,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                         ) {
                             Text(
                                 text = "${attr.name.orEmpty()}$reqSuffix$unitSuffix • ${attr.dataType.orEmpty()}",
                                 style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             )
                         }
                     }
