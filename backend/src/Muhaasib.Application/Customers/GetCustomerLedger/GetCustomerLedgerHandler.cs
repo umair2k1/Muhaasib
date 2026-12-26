@@ -48,23 +48,62 @@ public class GetCustomerLedgerHandler : IRequestHandler<GetCustomerLedgerQuery, 
         var query = from e in baseQuery
                     join b in _db.Set<Branch>().AsNoTracking() on e.BranchId equals b.Id into branchJoin
                     from b in branchJoin.DefaultIfEmpty()
+                    join u in _db.Set<CustomerUdhaari>().AsNoTracking() on e.CustomerUdhaariId equals (Guid?)u.Id into udhaariJoin
+                    from u in udhaariJoin.DefaultIfEmpty()
                     orderby e.EntryDate descending, e.Id descending
-                    select new CustomerLedgerEntryDto(
+                    select new
+                    {
                         e.Id,
                         e.EntryType,
                         e.Debit,
                         e.Credit,
                         e.BranchId,
-                        b != null ? b.Name : null,
+                        BranchName = b != null ? b.Name : null,
                         e.EntryDate,
                         e.RefId,
                         e.SaleId,
-                        e.CreatedAt);
+                        e.CreatedAt,
+                        e.CustomerUdhaariId,
+                        UdhaariType = u != null ? u.UdhaariType : null,
+                        UdhaariNumber = u != null ? u.UdhaariNumber : null
+                    };
 
-        var items = await query
+        var rows = await query
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(ct);
+
+        var udhaariIds = rows
+            .Where(r => r.CustomerUdhaariId.HasValue)
+            .Select(r => r.CustomerUdhaariId!.Value)
+            .Distinct()
+            .ToList();
+
+        var reversedSet = udhaariIds.Count == 0
+            ? new HashSet<Guid>()
+            : (await _db.Set<CustomerUdhaariReversal>()
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(r => r.TenantId == _scope.TenantId && udhaariIds.Contains(r.CustomerUdhaariId))
+                .Select(r => r.CustomerUdhaariId)
+                .ToListAsync(ct)).ToHashSet();
+
+        var items = rows.Select(r => new CustomerLedgerEntryDto(
+            r.Id,
+            r.EntryType,
+            r.Debit,
+            r.Credit,
+            r.BranchId,
+            r.BranchName,
+            r.EntryDate,
+            r.RefId,
+            r.SaleId,
+            r.CreatedAt,
+            r.CustomerUdhaariId,
+            r.UdhaariType,
+            r.UdhaariNumber,
+            r.CustomerUdhaariId.HasValue && reversedSet.Contains(r.CustomerUdhaariId.Value)))
+            .ToList();
 
         return new PagedResult<CustomerLedgerEntryDto>(items, totalCount, page, pageSize);
     }

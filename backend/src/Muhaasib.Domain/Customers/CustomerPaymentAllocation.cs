@@ -5,7 +5,8 @@ namespace Muhaasib.Domain.Customers;
 
 /// <summary>
 /// Immutable auditable allocation linking a portion of a <see cref="CustomerAccountPayment"/>
-/// to a specific customer invoice (<see cref="Sales.Sale"/>).
+/// to either a specific customer invoice (<see cref="Sales.Sale"/>) or a standalone udhaari entry
+/// (<see cref="CustomerUdhaari"/>) — never both and never neither.
 /// Cross-shop allocations record both <see cref="SourceBranchId"/> and <see cref="TargetBranchId"/>
 /// so per-shop ledgers remain reconciled via paired transfer entries.
 /// </summary>
@@ -17,7 +18,8 @@ public class CustomerPaymentAllocation
     public Guid TenantId { get; private set; }
     public Guid CustomerId { get; private set; }
     public Guid CustomerAccountPaymentId { get; private set; }
-    public Guid SaleId { get; private set; }
+    public Guid? SaleId { get; private set; }
+    public Guid? CustomerUdhaariId { get; private set; }
     public Guid SourceBranchId { get; private set; }
     public Guid TargetBranchId { get; private set; }
     public Guid AllocationBatchId { get; private set; }
@@ -37,7 +39,7 @@ public class CustomerPaymentAllocation
         Guid tenantId,
         Guid customerId,
         Guid customerAccountPaymentId,
-        Guid saleId,
+        Guid? saleId,
         Guid sourceBranchId,
         Guid targetBranchId,
         Guid allocationBatchId,
@@ -49,9 +51,10 @@ public class CustomerPaymentAllocation
         DateTimeOffset? createdAt = null,
         string? deviceId = null,
         string? operationId = null,
-        string? idempotencyKey = null)
+        string? idempotencyKey = null,
+        Guid? customerUdhaariId = null)
     {
-        ValidateCore(customerId, customerAccountPaymentId, saleId, sourceBranchId, targetBranchId, allocationBatchId, amount);
+        ValidateCore(customerId, customerAccountPaymentId, saleId, customerUdhaariId, sourceBranchId, targetBranchId, allocationBatchId, amount);
         var normalizedType = ValidateAllocationType(allocationType);
         var normalizedNotes = CustomerAccountPayment.NormalizeText(notes, MaxNotesLength, "invalid_allocation_notes", "Allocation notes");
 
@@ -62,6 +65,7 @@ public class CustomerPaymentAllocation
             CustomerId = customerId,
             CustomerAccountPaymentId = customerAccountPaymentId,
             SaleId = saleId,
+            CustomerUdhaariId = customerUdhaariId,
             SourceBranchId = sourceBranchId,
             TargetBranchId = targetBranchId,
             AllocationBatchId = allocationBatchId,
@@ -82,7 +86,7 @@ public class CustomerPaymentAllocation
         Guid tenantId,
         Guid customerId,
         Guid customerAccountPaymentId,
-        Guid saleId,
+        Guid? saleId,
         Guid sourceBranchId,
         Guid targetBranchId,
         Guid allocationBatchId,
@@ -94,9 +98,10 @@ public class CustomerPaymentAllocation
         DateTimeOffset createdAt,
         string? deviceId = null,
         string? operationId = null,
-        string? idempotencyKey = null)
+        string? idempotencyKey = null,
+        Guid? customerUdhaariId = null)
     {
-        ValidateCore(customerId, customerAccountPaymentId, saleId, sourceBranchId, targetBranchId, allocationBatchId, amount);
+        ValidateCore(customerId, customerAccountPaymentId, saleId, customerUdhaariId, sourceBranchId, targetBranchId, allocationBatchId, amount);
         var normalizedType = ValidateAllocationType(allocationType);
         var normalizedNotes = CustomerAccountPayment.NormalizeText(notes, MaxNotesLength, "invalid_allocation_notes", "Allocation notes");
 
@@ -107,6 +112,7 @@ public class CustomerPaymentAllocation
             CustomerId = customerId,
             CustomerAccountPaymentId = customerAccountPaymentId,
             SaleId = saleId,
+            CustomerUdhaariId = customerUdhaariId,
             SourceBranchId = sourceBranchId,
             TargetBranchId = targetBranchId,
             AllocationBatchId = allocationBatchId,
@@ -125,7 +131,8 @@ public class CustomerPaymentAllocation
     private static void ValidateCore(
         Guid customerId,
         Guid customerAccountPaymentId,
-        Guid saleId,
+        Guid? saleId,
+        Guid? customerUdhaariId,
         Guid sourceBranchId,
         Guid targetBranchId,
         Guid allocationBatchId,
@@ -136,7 +143,11 @@ public class CustomerPaymentAllocation
         if (customerAccountPaymentId == Guid.Empty)
             throw new DomainValidationException("payment_not_found", "Account payment ID is required.");
         if (saleId == Guid.Empty)
-            throw new DomainValidationException("sale_not_found", "Sale ID is required.");
+            throw new DomainValidationException("sale_not_found", "Sale ID cannot be empty.");
+        if (customerUdhaariId == Guid.Empty)
+            throw new DomainValidationException("udhaari_not_found", "Udhaari ID cannot be empty.");
+        if (saleId.HasValue == customerUdhaariId.HasValue)
+            throw new DomainValidationException("invalid_allocation_target", "Each allocation must target either a Sale or a CustomerUdhaari, not both or neither.");
         if (sourceBranchId == Guid.Empty || targetBranchId == Guid.Empty)
             throw new DomainValidationException("branch_context_required", "Source and target branch IDs are required.");
         if (allocationBatchId == Guid.Empty)

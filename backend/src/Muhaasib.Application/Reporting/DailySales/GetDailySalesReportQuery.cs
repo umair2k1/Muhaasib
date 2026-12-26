@@ -314,7 +314,7 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
         {
             var allocsForToday = await _db.Set<Muhaasib.Domain.Customers.CustomerPaymentAllocation>()
                 .AsNoTracking()
-                .Where(a => todaySaleIdsSet.Contains(a.SaleId))
+                .Where(a => a.SaleId != null && todaySaleIdsSet.Contains(a.SaleId.Value))
                 .Select(a => new { a.Id, a.Amount })
                 .ToListAsync(ct);
 
@@ -322,7 +322,7 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
             {
                 var reversedAllocIds = await _db.Set<Muhaasib.Domain.Customers.CustomerPaymentAllocationReversal>()
                     .AsNoTracking()
-                    .Where(r => todaySaleIdsSet.Contains(r.SaleId))
+                    .Where(r => r.SaleId != null && todaySaleIdsSet.Contains(r.SaleId.Value))
                     .Select(r => r.CustomerPaymentAllocationId)
                     .ToListAsync(ct);
                 var reversedSet = reversedAllocIds.ToHashSet();

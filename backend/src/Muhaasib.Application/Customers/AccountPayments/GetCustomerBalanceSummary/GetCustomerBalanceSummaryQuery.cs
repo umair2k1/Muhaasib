@@ -13,7 +13,8 @@ public record CustomerBranchBalanceDto(
     decimal NetBalance,
     decimal OutstandingBalance,
     decimal UnpaidBillsBalance,
-    decimal UnallocatedPayments);
+    decimal UnallocatedPayments,
+    decimal UnpaidUdhaariBalance = 0m);
 
 public record CustomerBalanceSummaryDto(
     Guid CustomerId,
@@ -30,4 +31,5 @@ public record CustomerBalanceSummaryDto(
     IReadOnlyList<CustomerBranchBalanceDto> BranchBalances,
     string? CreditLimitBreachMode = null,
     string EffectiveCreditLimitBreachMode = Muhaasib.Domain.Customers.CreditLimitBreachMode.Default,
-    decimal SavingsSettledAmount = 0m);
+    decimal SavingsSettledAmount = 0m,
+    decimal UnpaidUdhaariBalance = 0m);

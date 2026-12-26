@@ -8,6 +8,7 @@ public class CustomerLedgerEntry
     public Guid TenantId { get; private set; }
     public Guid CustomerId { get; private set; }
     public Guid? SaleId { get; private set; }
+    public Guid? CustomerUdhaariId { get; private set; }
     public string EntryType { get; private set; } = default!;
     public decimal Debit { get; private set; }
     public decimal Credit { get; private set; }
@@ -27,7 +28,8 @@ public class CustomerLedgerEntry
         Guid? branchId,
         DateOnly entryDate,
         string? refId,
-        DateTimeOffset? createdAt = null)
+        DateTimeOffset? createdAt = null,
+        Guid? customerUdhaariId = null)
     {
         Validate(entryType, amount);
         return new CustomerLedgerEntry
@@ -35,6 +37,7 @@ public class CustomerLedgerEntry
             TenantId = tenantId,
             CustomerId = customerId,
             SaleId = saleId,
+            CustomerUdhaariId = customerUdhaariId,
             EntryType = entryType,
             Debit = amount,
             Credit = 0m,
@@ -54,7 +57,8 @@ public class CustomerLedgerEntry
         Guid? branchId,
         DateOnly entryDate,
         string? refId,
-        DateTimeOffset? createdAt = null)
+        DateTimeOffset? createdAt = null,
+        Guid? customerUdhaariId = null)
     {
         Validate(entryType, amount);
         return new CustomerLedgerEntry
@@ -62,6 +66,7 @@ public class CustomerLedgerEntry
             TenantId = tenantId,
             CustomerId = customerId,
             SaleId = saleId,
+            CustomerUdhaariId = customerUdhaariId,
             EntryType = entryType,
             Debit = 0m,
             Credit = amount,
@@ -74,7 +79,8 @@ public class CustomerLedgerEntry
 
     public static CustomerLedgerEntry Rehydrate(
         long id, Guid tenantId, Guid customerId, Guid? saleId, string entryType,
-        decimal debit, decimal credit, Guid? branchId, DateOnly entryDate, string? refId, DateTimeOffset createdAt)
+        decimal debit, decimal credit, Guid? branchId, DateOnly entryDate, string? refId, DateTimeOffset createdAt,
+        Guid? customerUdhaariId = null)
     {
         return new CustomerLedgerEntry
         {
@@ -82,6 +88,7 @@ public class CustomerLedgerEntry
             TenantId = tenantId,
             CustomerId = customerId,
             SaleId = saleId,
+            CustomerUdhaariId = customerUdhaariId,
             EntryType = entryType,
             Debit = debit,
             Credit = credit,

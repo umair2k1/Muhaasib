@@ -51,7 +51,8 @@ public record CustomerOutstandingRowDto(
     decimal? CreditLimit,
     decimal? AvailableCredit,
     bool IsOverLimit,
-    bool IsReconciled);
+    bool IsReconciled,
+    decimal UnpaidUdhaariBalance = 0m);
 
 public record CustomerOutstandingReportDto(
     Guid? BranchId,
@@ -62,7 +63,8 @@ public record CustomerOutstandingReportDto(
     decimal TotalUnpaidBillsBalance,
     decimal TotalUnallocatedPayments,
     decimal TotalSavingsSettled,
-    IReadOnlyList<CustomerOutstandingRowDto> Customers);
+    IReadOnlyList<CustomerOutstandingRowDto> Customers,
+    decimal TotalUnpaidUdhaariBalance = 0m);
 
 public class GetCustomerOutstandingReportHandler
     : IRequestHandler<GetCustomerOutstandingReportQuery, CustomerOutstandingReportDto>
@@ -154,6 +156,49 @@ public class GetCustomerOutstandingReportHandler
             })
             .ToDictionaryAsync(x => x.CustomerId, x => x.Unpaid, ct);
 
+        var reversedUdhaariIds = _db.Set<CustomerUdhaariReversal>()
+            .AsNoTracking()
+            .Where(r => customerIds.Contains(r.CustomerId))
+            .Select(r => r.CustomerUdhaariId);
+
+        var udhaariQuery = _db.Set<CustomerUdhaari>()
+            .AsNoTracking()
+            .Where(u => customerIds.Contains(u.CustomerId) && !reversedUdhaariIds.Contains(u.Id));
+        if (allowedBranches is not null)
+        {
+            udhaariQuery = udhaariQuery.Where(u => allowedBranches.Contains(u.BranchId));
+        }
+
+        var openUdhaariRows = await udhaariQuery
+            .Select(u => new { u.Id, u.CustomerId, u.Amount })
+            .ToListAsync(ct);
+
+        var openUdhaariIds = openUdhaariRows.Select(u => u.Id).ToList();
+        var udhaariGrossAlloc = openUdhaariIds.Count == 0
+            ? new Dictionary<Guid, decimal>()
+            : await _db.Set<CustomerPaymentAllocation>()
+                .AsNoTracking()
+                .Where(a => a.CustomerUdhaariId != null && openUdhaariIds.Contains(a.CustomerUdhaariId.Value))
+                .GroupBy(a => a.CustomerUdhaariId!.Value)
+                .Select(g => new { UdhaariId = g.Key, Total = g.Sum(a => a.Amount) })
+                .ToDictionaryAsync(x => x.UdhaariId, x => x.Total, ct);
+
+        var udhaariRevAlloc = openUdhaariIds.Count == 0
+            ? new Dictionary<Guid, decimal>()
+            : await _db.Set<CustomerPaymentAllocationReversal>()
+                .AsNoTracking()
+                .Where(r => r.CustomerUdhaariId != null && openUdhaariIds.Contains(r.CustomerUdhaariId.Value))
+                .GroupBy(r => r.CustomerUdhaariId!.Value)
+                .Select(g => new { UdhaariId = g.Key, Total = g.Sum(r => r.Amount) })
+                .ToDictionaryAsync(x => x.UdhaariId, x => x.Total, ct);
+
+        var unpaidUdhaariByCustomer = openUdhaariRows
+            .GroupBy(u => u.CustomerId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.Sum(u => Math.Max(0m, u.Amount - Math.Max(0m,
+                    udhaariGrossAlloc.GetValueOrDefault(u.Id, 0m) - udhaariRevAlloc.GetValueOrDefault(u.Id, 0m)))));
+
         var paymentsQuery = _db.Set<CustomerAccountPayment>()
             .AsNoTracking()
             .Where(p => customerIds.Contains(p.CustomerId));
@@ -195,18 +240,19 @@ public class GetCustomerOutstandingReportHandler
             var net = debits - credits;
             var outstanding = Math.Max(0m, net);
             var unpaid = unpaidByCustomer.GetValueOrDefault(c.Id);
+            var unpaidUdhaari = unpaidUdhaariByCustomer.GetValueOrDefault(c.Id);
             var unallocated = Math.Max(0m,
                 paymentsByCustomer.GetValueOrDefault(c.Id)
                 - allocsByCustomer.GetValueOrDefault(c.Id)
                 + reversalsByCustomer.GetValueOrDefault(c.Id));
 
-            if (!request.IncludeZeroBalance && outstanding == 0m && unpaid == 0m && unallocated == 0m && net == 0m)
+            if (!request.IncludeZeroBalance && outstanding == 0m && unpaid == 0m && unpaidUdhaari == 0m && unallocated == 0m && net == 0m)
                 continue;
 
             decimal? availableCredit = c.CreditLimit.HasValue ? c.CreditLimit.Value - outstanding : null;
             var isOverLimit = c.CreditLimit.HasValue && outstanding > c.CreditLimit.Value;
             // Branch-filtered views can have cross-branch allocations; reconciliation check is exact for tenant-wide and single-branch views.
-            var isReconciled = (unpaid - unallocated - savingsSettled) == net;
+            var isReconciled = (unpaid + unpaidUdhaari - unallocated - savingsSettled) == net;
 
             rows.Add(new CustomerOutstandingRowDto(
                 CustomerId: c.Id,
@@ -222,7 +268,8 @@ public class GetCustomerOutstandingReportHandler
                 CreditLimit: c.CreditLimit,
                 AvailableCredit: availableCredit,
                 IsOverLimit: isOverLimit,
-                IsReconciled: isReconciled));
+                IsReconciled: isReconciled,
+                UnpaidUdhaariBalance: unpaidUdhaari));
         }
 
         var ordered = rows
@@ -239,6 +286,7 @@ public class GetCustomerOutstandingReportHandler
             TotalUnpaidBillsBalance: ordered.Sum(r => r.UnpaidBillsBalance),
             TotalUnallocatedPayments: ordered.Sum(r => r.UnallocatedPayments),
             TotalSavingsSettled: ordered.Sum(r => r.SavingsSettledAmount),
-            Customers: ordered);
+            Customers: ordered,
+            TotalUnpaidUdhaariBalance: ordered.Sum(r => r.UnpaidUdhaariBalance));
     }
 }

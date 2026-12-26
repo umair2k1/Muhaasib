@@ -80,6 +80,21 @@ internal data class PriceSuggestionTerms(
     val minimumSellingPrice: BigDecimal?,
 )
 
+internal data class ManualUdhaariApprovalTerms(
+    val customerName: String?,
+    val isNewCustomer: Boolean,
+    val newCustomerPhone: String?,
+    val udhaariType: String?,
+    val amount: BigDecimal?,
+    val entryDate: String?,
+    val dueDate: String?,
+    val paymentMode: String?,
+    val paymentAccountName: String?,
+    val notes: String?,
+    val creditLimitBreached: Boolean,
+    val thresholdExceeded: Boolean,
+)
+
 @Composable
 fun ApprovalsScreen(
     state: ApprovalsUiState,
@@ -419,8 +434,14 @@ private fun ApprovalRequestCard(
 ) {
     val isPending = item.decision == ApprovalDecisions.PENDING
     val isPriceSuggestion = item.operationType == ApprovalOperationTypes.PRICE_SUGGESTION
+    val isStandaloneUdhaari = item.operationType == ApprovalOperationTypes.MANUAL_UDHAARI_THRESHOLD ||
+        (item.operationType == ApprovalOperationTypes.CREDIT_LIMIT_BREACH &&
+            item.entityType.equals("CustomerUdhaari", ignoreCase = true))
     val priceTerms = remember(item.operationType, item.metadataJson) {
         if (isPriceSuggestion) parsePriceSuggestionTerms(item.metadataJson) else null
+    }
+    val udhaariTerms = remember(item.operationType, item.entityType, item.metadataJson) {
+        if (isStandaloneUdhaari) parseManualUdhaariTerms(item.metadataJson) else null
     }
     Card(
         modifier = Modifier
@@ -456,6 +477,39 @@ private fun ApprovalRequestCard(
                 }
                 Spacer(Modifier.width(8.dp))
                 DecisionBadge(decision = item.decision)
+            }
+
+            if (udhaariTerms != null) {
+                val typeLabel = if (udhaariTerms.udhaariType == "CashGiven") {
+                    stringResource(R.string.udhaari_type_cash_given)
+                } else {
+                    stringResource(R.string.udhaari_type_unitemized)
+                }
+                val customerLabel = buildString {
+                    append(udhaariTerms.customerName.orEmpty().ifBlank { "-" })
+                    if (udhaariTerms.isNewCustomer) {
+                        append(" (")
+                        append(stringResource(R.string.udhaari_new_customer_badge))
+                        append(")")
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.approvals_udhaari_summary, customerLabel, typeLabel),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!udhaariTerms.paymentAccountName.isNullOrBlank()) {
+                    Text(
+                        text = stringResource(
+                            R.string.approvals_udhaari_account,
+                            udhaariTerms.paymentMode.orEmpty(),
+                            udhaariTerms.paymentAccountName,
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             if (isPriceSuggestion) {
@@ -768,6 +822,70 @@ private fun ApprovalDetailDialog(
                         }
                     }
                 }
+                val isUdhaariApproval = item.operationType == ApprovalOperationTypes.MANUAL_UDHAARI_THRESHOLD ||
+                    (item.operationType == ApprovalOperationTypes.CREDIT_LIMIT_BREACH &&
+                        item.entityType.equals("CustomerUdhaari", ignoreCase = true))
+                if (isUdhaariApproval) {
+                    val uTerms = remember(item.metadataJson) { parseManualUdhaariTerms(item.metadataJson) }
+                    if (uTerms != null) {
+                        val typeLabel = if (uTerms.udhaariType == "CashGiven") {
+                            stringResource(R.string.udhaari_type_cash_given)
+                        } else {
+                            stringResource(R.string.udhaari_type_unitemized)
+                        }
+                        DetailRow(
+                            label = stringResource(R.string.udhaari_customer_label),
+                            value = buildString {
+                                append(uTerms.customerName.orEmpty().ifBlank { "-" })
+                                if (uTerms.isNewCustomer) {
+                                    append(" (")
+                                    append(stringResource(R.string.udhaari_new_customer_badge))
+                                    append(")")
+                                }
+                            },
+                        )
+                        if (!uTerms.newCustomerPhone.isNullOrBlank()) {
+                            DetailRow(
+                                label = stringResource(R.string.udhaari_phone_label),
+                                value = uTerms.newCustomerPhone,
+                            )
+                        }
+                        DetailRow(
+                            label = stringResource(R.string.udhaari_type_label),
+                            value = typeLabel,
+                        )
+                        if (uTerms.amount != null) {
+                            DetailRow(
+                                label = stringResource(R.string.udhaari_amount_label),
+                                value = Formatters.currency(uTerms.amount),
+                            )
+                        }
+                        if (!uTerms.entryDate.isNullOrBlank()) {
+                            DetailRow(
+                                label = stringResource(R.string.udhaari_entry_date_label),
+                                value = uTerms.entryDate,
+                            )
+                        }
+                        if (!uTerms.dueDate.isNullOrBlank()) {
+                            DetailRow(
+                                label = stringResource(R.string.udhaari_due_date_label),
+                                value = uTerms.dueDate,
+                            )
+                        }
+                        if (!uTerms.paymentAccountName.isNullOrBlank()) {
+                            DetailRow(
+                                label = stringResource(R.string.udhaari_account_label),
+                                value = "${uTerms.paymentMode.orEmpty()} • ${uTerms.paymentAccountName}",
+                            )
+                        }
+                        if (!uTerms.notes.isNullOrBlank()) {
+                            DetailRow(
+                                label = stringResource(R.string.udhaari_notes_label),
+                                value = uTerms.notes,
+                            )
+                        }
+                    }
+                }
                 val metadataEntries = remember(item.metadataJson) { parseMetadataEntries(item.metadataJson) }
                 if (metadataEntries.isNotEmpty()) {
                     HorizontalDivider()
@@ -949,6 +1067,7 @@ private fun localizedOperationType(operationType: String?): String = when (opera
     ApprovalOperationTypes.BELOW_MSP_SALE -> stringResource(R.string.approvals_op_below_msp)
     ApprovalOperationTypes.PRICE_SUGGESTION -> stringResource(R.string.approvals_op_price_suggestion)
     ApprovalOperationTypes.CREDIT_LIMIT_BREACH -> stringResource(R.string.approvals_op_credit_limit)
+    ApprovalOperationTypes.MANUAL_UDHAARI_THRESHOLD -> stringResource(R.string.approvals_op_manual_udhaari)
     ApprovalOperationTypes.EXPENSE_THRESHOLD -> stringResource(R.string.approvals_op_expense)
     ApprovalOperationTypes.SUPPLIER_PAYMENT_THRESHOLD -> stringResource(R.string.approvals_op_supplier_payment)
     ApprovalOperationTypes.NO_BILL_RETURN -> stringResource(R.string.approvals_op_no_bill_return)
@@ -1003,6 +1122,38 @@ internal fun parsePriceSuggestionTerms(metadataJson: String?): PriceSuggestionTe
         sellPrice = sell,
         wholesalePrice = wholesale,
         minimumSellingPrice = msp,
+    )
+}
+
+internal fun parseManualUdhaariTerms(metadataJson: String?): ManualUdhaariApprovalTerms? {
+    if (metadataJson.isNullOrBlank()) return null
+    val obj = runCatching {
+        MuhaasibJson.instance.parseToJsonElement(metadataJson) as? JsonObject
+    }.getOrNull() ?: return null
+    val ci = obj.entries.associate { (k, v) -> k.lowercase(Locale.ROOT) to v }
+    fun readStr(key: String): String? {
+        val primitive = ci[key] as? JsonPrimitive ?: return null
+        return primitive.content.takeIf { it.isNotBlank() && it != "null" }
+    }
+    fun readDecimal(key: String): BigDecimal? = readStr(key)?.toBigDecimalOrNull()
+    fun readBool(key: String): Boolean = readStr(key).equals("true", ignoreCase = true)
+    val newCustomerObj = ci["newcustomer"] as? JsonObject
+    val newCustomerCi = newCustomerObj?.entries?.associate { (k, v) -> k.lowercase(Locale.ROOT) to v }
+    val newCustomerPhone = (newCustomerCi?.get("phone") as? JsonPrimitive)
+        ?.content?.takeIf { it.isNotBlank() && it != "null" }
+    return ManualUdhaariApprovalTerms(
+        customerName = readStr("customername"),
+        isNewCustomer = newCustomerObj != null,
+        newCustomerPhone = newCustomerPhone,
+        udhaariType = readStr("udhaaritype"),
+        amount = readDecimal("amount"),
+        entryDate = readStr("entrydate"),
+        dueDate = readStr("duedate"),
+        paymentMode = readStr("paymentmode"),
+        paymentAccountName = readStr("paymentaccountname"),
+        notes = readStr("notes"),
+        creditLimitBreached = readBool("creditlimitbreached"),
+        thresholdExceeded = readBool("thresholdexceeded"),
     )
 }
 

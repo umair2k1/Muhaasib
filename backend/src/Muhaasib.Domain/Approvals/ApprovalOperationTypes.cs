@@ -18,6 +18,7 @@ public static class ApprovalOperationTypes
     public const string ExcessDiscount = "ExcessDiscount";
     public const string PriceSuggestion = "PriceSuggestion";
     public const string CreditLimitBreach = "CreditLimitBreach";
+    public const string ManualUdhaariThreshold = "ManualUdhaariThreshold";
     public const string ExpenseThreshold = "ExpenseThreshold";
     public const string SupplierPaymentThreshold = "SupplierPaymentThreshold";
     public const string CompletedSaleCorrection = "CompletedSaleCorrection";

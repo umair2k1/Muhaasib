@@ -6,9 +6,9 @@ namespace Muhaasib.Domain.Tests.Identity;
 public class PermissionCatalogTests
 {
     [Fact]
-    public void All_Contains_Exactly_19_Permissions()
+    public void All_Contains_Exactly_20_Permissions()
     {
-        PermissionCatalog.All.Should().HaveCount(19);
+        PermissionCatalog.All.Should().HaveCount(20);
     }
 
     [Fact]
@@ -32,6 +32,7 @@ public class PermissionCatalogTests
             "liabilities:manage",
             "wasooli:manage",
             "wasooli:collect",
+            "customers:udhaari:manage",
             "settings:manage",
             "users:manage",
             "branches:manage"
@@ -55,6 +56,7 @@ public class PermissionCatalogTests
         PermissionCatalog.LiabilitiesManage.Should().Be("liabilities:manage");
         PermissionCatalog.WasooliManage.Should().Be("wasooli:manage");
         PermissionCatalog.WasooliCollect.Should().Be("wasooli:collect");
+        PermissionCatalog.CustomersUdhaariManage.Should().Be("customers:udhaari:manage");
         PermissionCatalog.SettingsManage.Should().Be("settings:manage");
         PermissionCatalog.UsersManage.Should().Be("users:manage");
         PermissionCatalog.BranchesManage.Should().Be("branches:manage");
@@ -76,6 +78,7 @@ public class PermissionCatalogTests
     [InlineData("liabilities:manage", true)]
     [InlineData("wasooli:manage", true)]
     [InlineData("wasooli:collect", true)]
+    [InlineData("customers:udhaari:manage", true)]
     [InlineData("repairs:manage", false)]
     [InlineData("settings:manage", true)]
     [InlineData("users:manage", true)]

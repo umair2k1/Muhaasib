@@ -22,6 +22,7 @@ using Muhaasib.Application.Customers.PaymentReminders.GetCustomerPaymentReminder
 using Muhaasib.Application.Customers.PaymentReminders.GetOverdueBills;
 using Muhaasib.Application.Customers.PaymentReminders.GetPaymentReminderDraft;
 using Muhaasib.Application.Customers.PaymentReminders.LogPaymentReminder;
+using Muhaasib.Application.Customers.Udhaari;
 using Muhaasib.Application.Sales.Search;
 
 using Muhaasib.Application.Customers.Anonymize;
@@ -297,9 +298,10 @@ public class CustomersController : ControllerBase
     public async Task<ActionResult<PaymentReminderDraftDto>> GetPaymentReminderDraft(
         Guid id,
         [FromQuery] Guid? saleId = null,
+        [FromQuery] Guid? customerUdhaariId = null,
         CancellationToken ct = default)
     {
-        var result = await _mediator.Send(new GetPaymentReminderDraftQuery(id, saleId), ct);
+        var result = await _mediator.Send(new GetPaymentReminderDraftQuery(id, saleId, customerUdhaariId), ct);
         return Ok(result);
     }
 
@@ -307,12 +309,13 @@ public class CustomersController : ControllerBase
     public async Task<ActionResult<PagedResult<PaymentReminderDto>>> GetCustomerPaymentReminders(
         Guid id,
         [FromQuery] Guid? saleId = null,
+        [FromQuery] Guid? customerUdhaariId = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 50,
         CancellationToken ct = default)
     {
         var result = await _mediator.Send(
-            new GetCustomerPaymentRemindersQuery(id, saleId, page, pageSize),
+            new GetCustomerPaymentRemindersQuery(id, saleId, page, pageSize, customerUdhaariId),
             ct);
         return Ok(result);
     }
@@ -331,7 +334,87 @@ public class CustomersController : ControllerBase
             id,
             request.Channel,
             request.SaleId,
-            request.Notes)
+            request.Notes,
+            request.CustomerUdhaariId)
+        {
+            IdempotencyKey = idempotencyKey
+        };
+
+        var result = await _mediator.Send(command, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
+        return StatusCode(StatusCodes.Status201Created, result);
+    }
+
+    [HttpPost("udhaari")]
+    [RequiredIdempotencyKeyHeader]
+    [ProducesResponseType(typeof(CreateCustomerUdhaariResult), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(CreateCustomerUdhaariResult), StatusCodes.Status202Accepted)]
+    public async Task<ActionResult<CreateCustomerUdhaariResult>> CreateCustomerUdhaari(
+        [FromBody] CreateCustomerUdhaariRequest request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        CancellationToken ct)
+    {
+        var command = new CreateCustomerUdhaariCommand(
+            request.CustomerId,
+            request.NewCustomer,
+            request.BranchId,
+            request.UdhaariType,
+            request.Amount,
+            request.EntryDate,
+            request.DueDate,
+            request.Notes,
+            request.Reference,
+            request.PaymentMode,
+            request.PaymentAccountId,
+            request.ConfirmDuplicatePhone)
+        {
+            IdempotencyKey = idempotencyKey
+        };
+
+        var result = await _mediator.Send(command, ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
+        var statusCode = string.Equals(result.Status, "PENDING_APPROVAL", StringComparison.Ordinal)
+            ? StatusCodes.Status202Accepted
+            : StatusCodes.Status201Created;
+        return StatusCode(statusCode, result);
+    }
+
+    [HttpGet("{id:guid}/udhaari")]
+    public async Task<ActionResult<PagedResult<CustomerUdhaariDto>>> GetCustomerUdhaariList(
+        Guid id,
+        [FromQuery] Guid? branchId = null,
+        [FromQuery] bool includeReversed = true,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 50,
+        CancellationToken ct = default)
+    {
+        var result = await _mediator.Send(
+            new GetCustomerUdhaariListQuery(id, branchId, includeReversed, page, pageSize),
+            ct);
+        return Ok(result);
+    }
+
+    [HttpGet("udhaari/{udhaariId:guid}")]
+    public async Task<ActionResult<CustomerUdhaariDto>> GetCustomerUdhaariById(
+        Guid udhaariId,
+        CancellationToken ct = default)
+    {
+        var result = await _mediator.Send(new GetCustomerUdhaariByIdQuery(udhaariId), ct);
+        return Ok(result);
+    }
+
+    [HttpPost("udhaari/{udhaariId:guid}/reverse")]
+    [RequiredIdempotencyKeyHeader]
+    [ProducesResponseType(typeof(CustomerUdhaariReversalDto), StatusCodes.Status201Created)]
+    public async Task<ActionResult<CustomerUdhaariReversalDto>> ReverseCustomerUdhaari(
+        Guid udhaariId,
+        [FromBody] ReverseCustomerUdhaariRequest request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        CancellationToken ct)
+    {
+        var command = new ReverseCustomerUdhaariCommand(udhaariId, request.Reason)
         {
             IdempotencyKey = idempotencyKey
         };
@@ -342,10 +425,27 @@ public class CustomersController : ControllerBase
     }
 }
 
+public record CreateCustomerUdhaariRequest(
+    string UdhaariType,
+    decimal Amount,
+    string Notes,
+    Guid? CustomerId = null,
+    NewCustomerUdhaariInput? NewCustomer = null,
+    Guid? BranchId = null,
+    DateOnly? EntryDate = null,
+    DateOnly? DueDate = null,
+    string? Reference = null,
+    string? PaymentMode = null,
+    Guid? PaymentAccountId = null,
+    bool ConfirmDuplicatePhone = false);
+
+public record ReverseCustomerUdhaariRequest(string Reason);
+
 public record LogPaymentReminderRequest(
     string Channel,
     Guid? SaleId = null,
-    string? Notes = null);
+    string? Notes = null,
+    Guid? CustomerUdhaariId = null);
 
 /// <summary>
 /// Request body for updating a customer profile.

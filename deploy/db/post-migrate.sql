@@ -6,6 +6,7 @@ BEGIN
   FOREACH t IN ARRAY ARRAY['audit_log','client_diagnostic_reports','diagnostic_log_entries','customer_ledger_entries','supplier_ledger_entries',
       'inventory_movements','inventory_transfer_receipts','inventory_transfer_discrepancies','customer_payments',
       'customer_account_payments','customer_payment_allocations','customer_payment_allocation_reversals','payment_reminders','liability_payments',
+      'customer_udhaari','customer_udhaari_reversals',
       'wasooli_collections','wasooli_worker_cash_ledger_entries','employee_advance_ledger_entries',
       'customer_savings_ledger_entries','financial_account_ledger_entries','internal_transfers','daily_cash_session_events',
       'opening_balance_journal_entries','credit_notes','credit_note_items','debit_notes','debit_note_items','payment_receipts'] LOOP
@@ -59,7 +60,6 @@ BEGIN
     DELETE FROM public.payment_verifications WHERE tenant_id = p_tenant_id;
     DELETE FROM public.financial_account_ledger_entries WHERE tenant_id = p_tenant_id;
     DELETE FROM public.internal_transfers WHERE tenant_id = p_tenant_id;
-    DELETE FROM public.financial_accounts WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_savings_gifts WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_savings_ledger_entries WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_savings_accounts WHERE tenant_id = p_tenant_id;
@@ -83,6 +83,9 @@ BEGIN
     DELETE FROM public.warranty_registrations WHERE tenant_id = p_tenant_id;
     DELETE FROM public.sale_items WHERE tenant_id = p_tenant_id;
     DELETE FROM public.customer_ledger_entries WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.customer_udhaari_reversals WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.customer_udhaari WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.financial_accounts WHERE tenant_id = p_tenant_id;
     DELETE FROM public.inventory_cost_history WHERE tenant_id = p_tenant_id;
     DELETE FROM public.inventory_cost_pools WHERE tenant_id = p_tenant_id;
     DELETE FROM public.inventory_movements WHERE tenant_id = p_tenant_id;

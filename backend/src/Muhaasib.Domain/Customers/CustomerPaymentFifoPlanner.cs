@@ -7,6 +7,18 @@ public sealed record OpenInvoiceForAllocation(
     DateTimeOffset CreatedAt,
     decimal RemainingBalance);
 
+/// <summary>
+/// Unified open receivable target (either a POS <see cref="Sales.Sale"/> invoice or a standalone
+/// <see cref="CustomerUdhaari"/> entry) ordered deterministically for FIFO allocation.
+/// </summary>
+public sealed record OpenReceivableForAllocation(
+    Guid TargetId,
+    bool IsUdhaari,
+    Guid BranchId,
+    DateOnly TargetDate,
+    DateTimeOffset CreatedAt,
+    decimal RemainingBalance);
+
 public sealed record OpenPaymentForAllocation(
     Guid PaymentId,
     Guid BranchId,
@@ -17,13 +29,14 @@ public sealed record OpenPaymentForAllocation(
 public sealed record PlannedPaymentAllocation(
     Guid PaymentId,
     Guid SourceBranchId,
-    Guid SaleId,
+    Guid? SaleId,
     Guid TargetBranchId,
-    decimal Amount);
+    decimal Amount,
+    Guid? CustomerUdhaariId = null);
 
 /// <summary>
-/// Pure deterministic FIFO allocator: oldest unpaid invoices first
-/// (<c>SaleDate ASC, CreatedAt ASC, SaleId ASC</c>) and, when allocating across
+/// Pure deterministic FIFO allocator: oldest unpaid invoices / standalone udhaari entries first
+/// (<c>TargetDate ASC, CreatedAt ASC, TargetId ASC</c>) and, when allocating across
 /// multiple payments, oldest unallocated payments first
 /// (<c>PaymentDate ASC, CreatedAt ASC, PaymentId ASC</c>).
 /// </summary>
@@ -40,6 +53,27 @@ public static class CustomerPaymentFifoPlanner
         IEnumerable<OpenPaymentForAllocation> candidatePayments,
         IEnumerable<OpenInvoiceForAllocation> candidateInvoices)
     {
+        var targets = candidateInvoices.Select(i => new OpenReceivableForAllocation(
+            TargetId: i.SaleId,
+            IsUdhaari: false,
+            BranchId: i.BranchId,
+            TargetDate: DateOnly.FromDateTime(i.SaleDate.UtcDateTime),
+            CreatedAt: i.CreatedAt,
+            RemainingBalance: i.RemainingBalance));
+        return PlanMultiplePaymentsForReceivables(candidatePayments, targets);
+    }
+
+    public static IReadOnlyList<PlannedPaymentAllocation> PlanSinglePaymentForReceivables(
+        OpenPaymentForAllocation payment,
+        IEnumerable<OpenReceivableForAllocation> candidateTargets)
+    {
+        return PlanMultiplePaymentsForReceivables(new[] { payment }, candidateTargets);
+    }
+
+    public static IReadOnlyList<PlannedPaymentAllocation> PlanMultiplePaymentsForReceivables(
+        IEnumerable<OpenPaymentForAllocation> candidatePayments,
+        IEnumerable<OpenReceivableForAllocation> candidateTargets)
+    {
         var payments = candidatePayments
             .Where(p => p.RemainingUnallocated > 0m)
             .OrderBy(p => p.PaymentDate)
@@ -48,45 +82,46 @@ public static class CustomerPaymentFifoPlanner
             .Select(p => (Payment: p, Remaining: p.RemainingUnallocated))
             .ToList();
 
-        var invoices = candidateInvoices
-            .Where(i => i.RemainingBalance > 0m)
-            .OrderBy(i => i.SaleDate)
-            .ThenBy(i => i.CreatedAt)
-            .ThenBy(i => i.SaleId)
-            .Select(i => (Invoice: i, Remaining: i.RemainingBalance))
+        var targets = candidateTargets
+            .Where(t => t.RemainingBalance > 0m)
+            .OrderBy(t => t.TargetDate)
+            .ThenBy(t => t.CreatedAt)
+            .ThenBy(t => t.TargetId)
+            .Select(t => (Target: t, Remaining: t.RemainingBalance))
             .ToList();
 
         var planned = new List<PlannedPaymentAllocation>();
-        var invoiceIndex = 0;
+        var targetIndex = 0;
 
-        for (var pIdx = 0; pIdx < payments.Count && invoiceIndex < invoices.Count; pIdx++)
+        for (var pIdx = 0; pIdx < payments.Count && targetIndex < targets.Count; pIdx++)
         {
             var (payment, paymentRemaining) = payments[pIdx];
 
-            while (paymentRemaining > 0m && invoiceIndex < invoices.Count)
+            while (paymentRemaining > 0m && targetIndex < targets.Count)
             {
-                var (invoice, invoiceRemaining) = invoices[invoiceIndex];
-                if (invoiceRemaining <= 0m)
+                var (target, targetRemaining) = targets[targetIndex];
+                if (targetRemaining <= 0m)
                 {
-                    invoiceIndex++;
+                    targetIndex++;
                     continue;
                 }
 
-                var allocate = Math.Min(paymentRemaining, invoiceRemaining);
+                var allocate = Math.Min(paymentRemaining, targetRemaining);
                 planned.Add(new PlannedPaymentAllocation(
                     payment.PaymentId,
                     payment.BranchId,
-                    invoice.SaleId,
-                    invoice.BranchId,
-                    allocate));
+                    target.IsUdhaari ? null : target.TargetId,
+                    target.BranchId,
+                    allocate,
+                    target.IsUdhaari ? target.TargetId : null));
 
                 paymentRemaining -= allocate;
-                invoiceRemaining -= allocate;
-                invoices[invoiceIndex] = (invoice, invoiceRemaining);
+                targetRemaining -= allocate;
+                targets[targetIndex] = (target, targetRemaining);
 
-                if (invoiceRemaining <= 0m)
+                if (targetRemaining <= 0m)
                 {
-                    invoiceIndex++;
+                    targetIndex++;
                 }
             }
         }

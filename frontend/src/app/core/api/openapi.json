@@ -2598,6 +2598,16 @@
               "nullable": true
             },
             "x-position": 2
+          },
+          {
+            "name": "customerUdhaariId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 3
           }
         ],
         "responses": {
@@ -2642,6 +2652,16 @@
             "x-position": 2
           },
           {
+            "name": "customerUdhaariId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 3
+          },
+          {
             "name": "page",
             "in": "query",
             "schema": {
@@ -2649,7 +2669,7 @@
               "format": "int32",
               "default": 1
             },
-            "x-position": 3
+            "x-position": 4
           },
           {
             "name": "pageSize",
@@ -2659,7 +2679,7 @@
               "format": "int32",
               "default": 50
             },
-            "x-position": 4
+            "x-position": 5
           }
         ],
         "responses": {
@@ -2724,6 +2744,223 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PaymentReminderDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/customers/udhaari": {
+      "post": {
+        "tags": [
+          "Customers"
+        ],
+        "operationId": "Customers_CreateCustomerUdhaari",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": false
+            },
+            "x-position": 2
+          }
+        ],
+        "requestBody": {
+          "x-name": "request",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCustomerUdhaariRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateCustomerUdhaariResult"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateCustomerUdhaariResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/customers/{id}/udhaari": {
+      "get": {
+        "tags": [
+          "Customers"
+        ],
+        "operationId": "Customers_GetCustomerUdhaariList",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "branchId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "guid",
+              "nullable": true
+            },
+            "x-position": 2
+          },
+          {
+            "name": "includeReversed",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": true
+            },
+            "x-position": 3
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            },
+            "x-position": 4
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50
+            },
+            "x-position": 5
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfCustomerUdhaariDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/customers/udhaari/{udhaariId}": {
+      "get": {
+        "tags": [
+          "Customers"
+        ],
+        "operationId": "Customers_GetCustomerUdhaariById",
+        "parameters": [
+          {
+            "name": "udhaariId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerUdhaariDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/customers/udhaari/{udhaariId}/reverse": {
+      "post": {
+        "tags": [
+          "Customers"
+        ],
+        "operationId": "Customers_ReverseCustomerUdhaari",
+        "parameters": [
+          {
+            "name": "udhaariId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "Idempotency-Key",
+            "x-originalName": "idempotencyKey",
+            "in": "header",
+            "required": true,
+            "description": "Required UUID idempotency key for safe retries.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "nullable": false
+            },
+            "x-position": 3
+          }
+        ],
+        "requestBody": {
+          "x-name": "request",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReverseCustomerUdhaariRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerUdhaariReversalDto"
                 }
               }
             }
@@ -17308,6 +17545,14 @@
           "cashLiabilityRepaymentsOut": {
             "type": "number",
             "format": "decimal"
+          },
+          "cashUdhaariGivenOut": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "cashUdhaariReversalsIn": {
+            "type": "number",
+            "format": "decimal"
           }
         }
       },
@@ -17695,7 +17940,8 @@
         "properties": {
           "saleId": {
             "type": "string",
-            "format": "guid"
+            "format": "guid",
+            "nullable": true
           },
           "invoiceNumber": {
             "type": "string"
@@ -17770,6 +18016,18 @@
             "type": "string"
           },
           "smsUrl": {
+            "type": "string"
+          },
+          "customerUdhaariId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "udhaariType": {
+            "type": "string",
+            "nullable": true
+          },
+          "itemType": {
             "type": "string"
           }
         }
@@ -18017,6 +18275,22 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "customerUdhaariId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "udhaariType": {
+            "type": "string",
+            "nullable": true
+          },
+          "udhaariNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "isUdhaariReversed": {
+            "type": "boolean"
           }
         }
       },
@@ -18159,6 +18433,10 @@
           "savingsSettledAmount": {
             "type": "number",
             "format": "decimal"
+          },
+          "unpaidUdhaariBalance": {
+            "type": "number",
+            "format": "decimal"
           }
         }
       },
@@ -18194,6 +18472,10 @@
             "format": "decimal"
           },
           "unallocatedPayments": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "unpaidUdhaariBalance": {
             "type": "number",
             "format": "decimal"
           }
@@ -18328,7 +18610,8 @@
           },
           "saleId": {
             "type": "string",
-            "format": "guid"
+            "format": "guid",
+            "nullable": true
           },
           "invoiceNumber": {
             "type": "string"
@@ -18384,6 +18667,18 @@
           "reversalReason": {
             "type": "string",
             "nullable": true
+          },
+          "customerUdhaariId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "udhaariNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "targetType": {
+            "type": "string"
           }
         }
       },
@@ -18484,11 +18779,17 @@
         "properties": {
           "saleId": {
             "type": "string",
-            "format": "guid"
+            "format": "guid",
+            "nullable": true
           },
           "amount": {
             "type": "number",
             "format": "decimal"
+          },
+          "customerUdhaariId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
           }
         }
       },
@@ -18653,6 +18954,15 @@
           },
           "smsUrl": {
             "type": "string"
+          },
+          "customerUdhaariId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "udhaariNumber": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -18748,6 +19058,15 @@
           "operationId": {
             "type": "string",
             "nullable": true
+          },
+          "customerUdhaariId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "udhaariNumber": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -18766,6 +19085,387 @@
           "notes": {
             "type": "string",
             "nullable": true
+          },
+          "customerUdhaariId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          }
+        }
+      },
+      "CreateCustomerUdhaariResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "udhaari": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CustomerUdhaariDto"
+              }
+            ]
+          },
+          "approvalRequestId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "approvalOperationType": {
+            "type": "string",
+            "nullable": true
+          },
+          "creditLimitWarning": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CreditLimitWarningDto"
+              }
+            ]
+          },
+          "message": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "CustomerUdhaariDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "customerId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "customerName": {
+            "type": "string"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchName": {
+            "type": "string"
+          },
+          "udhaariNumber": {
+            "type": "string"
+          },
+          "udhaariType": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "allocatedAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "outstandingAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "entryDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "dueDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "notes": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string",
+            "nullable": true
+          },
+          "paymentMode": {
+            "type": "string",
+            "nullable": true
+          },
+          "paymentAccountId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "paymentAccountName": {
+            "type": "string",
+            "nullable": true
+          },
+          "approvalRequestId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "creditLimitApprovalOverride": {
+            "type": "boolean"
+          },
+          "isReversed": {
+            "type": "boolean"
+          },
+          "reversal": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CustomerUdhaariReversalDto"
+              }
+            ]
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "guid"
+          },
+          "createdByName": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deviceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "operationId": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "CustomerUdhaariReversalDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "guid"
+          },
+          "customerUdhaariId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "customerId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid"
+          },
+          "branchName": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "reversalDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "paymentAccountId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "paymentAccountName": {
+            "type": "string",
+            "nullable": true
+          },
+          "reversedBy": {
+            "type": "string",
+            "format": "guid"
+          },
+          "reversedByName": {
+            "type": "string"
+          },
+          "reversedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deviceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "operationId": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "CreditLimitWarningDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "breachMode": {
+            "type": "string"
+          },
+          "creditLimit": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "existingBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "newCreditAmount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "projectedBalance": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "deviation": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "alreadyOverLimit": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "CreateCustomerUdhaariRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "udhaariType": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "customerId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "newCustomer": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NewCustomerUdhaariInput"
+              }
+            ]
+          },
+          "branchId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "entryDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "dueDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "reference": {
+            "type": "string",
+            "nullable": true
+          },
+          "paymentMode": {
+            "type": "string",
+            "nullable": true
+          },
+          "paymentAccountId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "confirmDuplicatePhone": {
+            "type": "boolean"
+          }
+        }
+      },
+      "NewCustomerUdhaariInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "gstin": {
+            "type": "string",
+            "nullable": true
+          },
+          "address": {
+            "type": "string",
+            "nullable": true
+          },
+          "labels": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "string"
+            }
+          },
+          "creditLimit": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "creditLimitBreachMode": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "PagedResultOfCustomerUdhaariDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerUdhaariDto"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ReverseCustomerUdhaariRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "type": "string"
           }
         }
       },
@@ -22505,6 +23205,16 @@
             "type": "array",
             "nullable": true,
             "items": {}
+          },
+          "customerUdhaari": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "customerUdhaariReversals": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
           }
         }
       },
@@ -23098,41 +23808,6 @@
           },
           "isOfflineSync": {
             "type": "boolean"
-          }
-        }
-      },
-      "CreditLimitWarningDto": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "breachMode": {
-            "type": "string"
-          },
-          "creditLimit": {
-            "type": "number",
-            "format": "decimal"
-          },
-          "existingBalance": {
-            "type": "number",
-            "format": "decimal"
-          },
-          "newCreditAmount": {
-            "type": "number",
-            "format": "decimal"
-          },
-          "projectedBalance": {
-            "type": "number",
-            "format": "decimal"
-          },
-          "deviation": {
-            "type": "number",
-            "format": "decimal"
-          },
-          "alreadyOverLimit": {
-            "type": "boolean"
-          },
-          "message": {
-            "type": "string"
           }
         }
       },
@@ -26250,6 +26925,18 @@
           "supplierReturnsTotal": {
             "type": "number",
             "format": "decimal"
+          },
+          "manualUdhaariUnitemizedTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "manualUdhaariCashGivenTotal": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "manualUdhaariReversalsTotal": {
+            "type": "number",
+            "format": "decimal"
           }
         }
       },
@@ -26295,6 +26982,10 @@
             "items": {
               "$ref": "#/components/schemas/CustomerOutstandingRowDto"
             }
+          },
+          "totalUnpaidUdhaariBalance": {
+            "type": "number",
+            "format": "decimal"
           }
         }
       },
@@ -26356,6 +27047,10 @@
           },
           "isReconciled": {
             "type": "boolean"
+          },
+          "unpaidUdhaariBalance": {
+            "type": "number",
+            "format": "decimal"
           }
         }
       },
@@ -27198,6 +27893,14 @@
             "format": "decimal"
           },
           "customerPaymentsReceived": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "manualUdhaariUnitemized": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "manualUdhaariCashGiven": {
             "type": "number",
             "format": "decimal"
           }

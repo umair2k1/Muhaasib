@@ -403,7 +403,7 @@ class ViewModelsEndToEndTests {
 
         // CustomersViewModel create + sync
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}"""))
-        val custVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
+        val custVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler, com.muhaasib.app.data.repository.CashRepository(apiProvider)))
         custVm.uiState.awaitState { it.lastSyncedMs != null && !it.isSyncing }
 
         server.enqueue(MockResponse().setResponseCode(201).setBody("""{"id":"c-new"}"""))
@@ -632,7 +632,7 @@ class ViewModelsEndToEndTests {
             }
         }
 
-        val custVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
+        val custVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler, com.muhaasib.app.data.repository.CashRepository(apiProvider)))
         custVm.uiState.awaitState { !it.isSyncing && it.lastSyncedMs != null }
 
         custVm.openCustomerAccount("c1")
@@ -991,7 +991,7 @@ class ViewModelsEndToEndTests {
 
         // 3. Switch branch to shop-2 and open CustomersViewModel -> s-1 is still pending with ("100.00", "UPI")!
         authRepo.selectBranch("shop-2")
-        val custVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
+        val custVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler, com.muhaasib.app.data.repository.CashRepository(apiProvider)))
         custVm.uiState.awaitState { !it.isSyncing && it.lastSyncedMs != null }
         custVm.openCustomerAccount("c1")
         val custOpen = custVm.uiState.awaitState { !it.isLoadingAccount && it.selectedAccount != null }
@@ -1118,7 +1118,7 @@ class ViewModelsEndToEndTests {
             }
         }
 
-        val custVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
+        val custVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler, com.muhaasib.app.data.repository.CashRepository(apiProvider)))
         val custMessages = MutableStateFlow<List<String>>(emptyList())
         val custMsgJob = launch { custVm.messages.collect { msg -> custMessages.update { it + msg } } }
         try {
@@ -1402,7 +1402,7 @@ class ViewModelsEndToEndTests {
 
         // 1. CustomersViewModel keeps requiresBalanceRefresh=true when post-payment refresh fails, then clears on retry
         failPostPaymentDetail = false
-        val custVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
+        val custVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler, com.muhaasib.app.data.repository.CashRepository(apiProvider)))
         custVm.uiState.awaitState { !it.isSyncing && it.lastSyncedMs != null }
         custVm.openCustomerAccount("c1")
         custVm.uiState.awaitState { !it.isLoadingAccount && it.selectedAccount != null }
@@ -1663,7 +1663,7 @@ class ViewModelsEndToEndTests {
         }
 
         // 1. No active branch blocks payment before creating any unscoped request (branch_context_required)
-        val custVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
+        val custVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler, com.muhaasib.app.data.repository.CashRepository(apiProvider)))
         val salesVm = track(SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
         custVm.uiState.awaitState { !it.isSyncing && it.lastSyncedMs != null }
         salesVm.uiState.awaitState { !it.isSyncing && it.activeBranch == null }
@@ -1761,7 +1761,7 @@ class ViewModelsEndToEndTests {
             }
         }
         val ioCustomerRepo = CustomerRepository(apiProvider, failingCustomerDao, db.syncMetadataDao(), clock, cacheCoordinator)
-        val ioCustVm = track(CustomersViewModel(authRepo, ioCustomerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
+        val ioCustVm = track(CustomersViewModel(authRepo, ioCustomerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler, com.muhaasib.app.data.repository.CashRepository(apiProvider)))
         ioCustVm.uiState.awaitState { !it.isSyncing }
         ioCustVm.openCustomerAccount("c1")
         ioCustVm.uiState.awaitState { !it.isLoadingAccount && it.selectedAccount?.detail?.id == "c1" }
@@ -1819,7 +1819,7 @@ class ViewModelsEndToEndTests {
 
         // Launch submission on a disposable ViewModel and cancel mid-flight -> releaseAbandonedInFlight clears inFlight
         // while keeping the uncertain attempt persisted in vault!
-        val cancelableCustVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
+        val cancelableCustVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler, com.muhaasib.app.data.repository.CashRepository(apiProvider)))
         cancelableCustVm.uiState.awaitState { !it.isSyncing }
         cancelableCustVm.recordBillPayment("c1", "s-1", "25", "Cash")
         try {
@@ -1834,14 +1834,14 @@ class ViewModelsEndToEndTests {
 
         // Pre-startup cancellation via already-cancelled scope AND queued-before-dispatch cancellation on BOTH ViewModels
         val postsBeforePreCancel = totalPaymentPosts.get()
-        val preCancelCustVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
+        val preCancelCustVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler, com.muhaasib.app.data.repository.CashRepository(apiProvider)))
         preCancelCustVm.uiState.awaitState { !it.isSyncing }
         preCancelCustVm.viewModelScope.cancel()
         preCancelCustVm.recordBillPayment("c1", "s-1", "25", "Cash")
         assertEquals(false, salesVm.uiState.awaitState { it.pendingPayments["s-1"]?.isInFlight == false }.pendingPayments["s-1"]?.isInFlight)
         assertEquals(postsBeforePreCancel, totalPaymentPosts.get())
 
-        val preCancelReconcileCustVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
+        val preCancelReconcileCustVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler, com.muhaasib.app.data.repository.CashRepository(apiProvider)))
         preCancelReconcileCustVm.uiState.awaitState { !it.isSyncing }
         preCancelReconcileCustVm.viewModelScope.cancel()
         preCancelReconcileCustVm.reconcilePendingPayment("c1", "s-1")
@@ -1866,7 +1866,7 @@ class ViewModelsEndToEndTests {
         val reconcilesBeforeQueued = reconciledCaptures.size
         Dispatchers.setMain(strictPausedDispatcher)
         try {
-            val strictQueuedCustVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
+            val strictQueuedCustVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler, com.muhaasib.app.data.repository.CashRepository(apiProvider)))
             val strictQueuedSalesVm = track(SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
             val cJob = launch { strictQueuedCustVm.uiState.collect {} }
             val sJob = launch { strictQueuedSalesVm.uiState.collect {} }
@@ -2241,7 +2241,7 @@ class ViewModelsEndToEndTests {
         }
         clock.currentEpochMs += 1_000L
         val startupSyncEpoch = clock.nowEpochMs()
-        val overlapCustVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
+        val overlapCustVm = track(CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler, com.muhaasib.app.data.repository.CashRepository(apiProvider)))
         val overlapSalesVm = track(SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler))
         overlapCustVm.uiState.awaitState { it.lastSyncedMs == startupSyncEpoch && !it.isSyncing }
         overlapSalesVm.uiState.awaitState { it.lastSyncedMs == startupSyncEpoch && !it.isSyncing && it.activeBranch?.id == "shop-1" }

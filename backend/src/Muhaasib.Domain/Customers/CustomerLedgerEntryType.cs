@@ -10,6 +10,8 @@ public static class CustomerLedgerEntryType
     public const string OpeningBalance = "OpeningBalance";
     public const string SavingsSettlement = "SavingsSettlement";
     public const string SavingsRedemptionReversal = "SavingsRedemptionReversal";
+    public const string ManualUdhaari = "ManualUdhaari";
+    public const string ManualUdhaariReversal = "ManualUdhaariReversal";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>
     {
@@ -20,6 +22,8 @@ public static class CustomerLedgerEntryType
         Refund,
         OpeningBalance,
         SavingsSettlement,
-        SavingsRedemptionReversal
+        SavingsRedemptionReversal,
+        ManualUdhaari,
+        ManualUdhaariReversal
     };
 }

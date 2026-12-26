@@ -74,7 +74,9 @@ public record ExcludedNonPnlItemsDto(
     decimal EmployeeAdvancesDisbursed,
     decimal EmployeeAdvancesRepaid,
     decimal InternalTransfers,
-    decimal CustomerPaymentsReceived);
+    decimal CustomerPaymentsReceived,
+    decimal ManualUdhaariUnitemized = 0m,
+    decimal ManualUdhaariCashGiven = 0m);
 
 public record BranchProfitAndLossDto(
     Guid BranchId,
@@ -441,6 +443,34 @@ public class GetProfitAndLossReportHandler : IRequestHandler<GetProfitAndLossRep
                           && branchIds.Contains(ap.BranchId))
                 .SumAsync(ap => (decimal?)ap.Amount, ct) ?? 0m;
 
+        decimal excludedUdhaariUnitemized = 0m;
+        decimal excludedUdhaariCashGiven = 0m;
+        if (branchIds.Count > 0)
+        {
+            var udhaariRows = await _db.Set<CustomerUdhaari>().AsNoTracking()
+                .Where(u => u.EntryDate >= request.From
+                         && u.EntryDate < endExclusiveDate
+                         && branchIds.Contains(u.BranchId))
+                .Select(u => new { u.UdhaariType, u.Amount })
+                .ToListAsync(ct);
+
+            var udhaariRevRows = await (
+                from r in _db.Set<CustomerUdhaariReversal>().AsNoTracking()
+                join u in _db.Set<CustomerUdhaari>().AsNoTracking() on r.CustomerUdhaariId equals u.Id
+                where r.ReversalDate >= request.From
+                   && r.ReversalDate < endExclusiveDate
+                   && branchIds.Contains(r.BranchId)
+                select new { u.UdhaariType, r.Amount })
+                .ToListAsync(ct);
+
+            excludedUdhaariUnitemized = Money.Round2(
+                udhaariRows.Where(u => u.UdhaariType == CustomerUdhaariType.UnitemizedCredit).Sum(u => u.Amount)
+                - udhaariRevRows.Where(r => r.UdhaariType == CustomerUdhaariType.UnitemizedCredit).Sum(r => r.Amount));
+            excludedUdhaariCashGiven = Money.Round2(
+                udhaariRows.Where(u => u.UdhaariType == CustomerUdhaariType.CashGiven).Sum(u => u.Amount)
+                - udhaariRevRows.Where(r => r.UdhaariType == CustomerUdhaariType.CashGiven).Sum(r => r.Amount));
+        }
+
         // 7. Compute per-branch and consolidated P&L metrics.
         var saleLinesBySaleId = saleLines.GroupBy(l => l.SaleId).ToDictionary(g => g.Key, g => g.ToList());
         var salesByBranch = sales.GroupBy(s => s.BranchId).ToDictionary(g => g.Key, g => g.ToList());
@@ -522,7 +552,9 @@ public class GetProfitAndLossReportHandler : IRequestHandler<GetProfitAndLossRep
                 EmployeeAdvancesDisbursed: excludedAdvancesDisbursed,
                 EmployeeAdvancesRepaid: excludedAdvancesRepaid,
                 InternalTransfers: excludedTransfers,
-                CustomerPaymentsReceived: invoicePaymentsReceived + accountPaymentsReceived));
+                CustomerPaymentsReceived: invoicePaymentsReceived + accountPaymentsReceived,
+                ManualUdhaariUnitemized: excludedUdhaariUnitemized,
+                ManualUdhaariCashGiven: excludedUdhaariCashGiven));
     }
 
     private sealed record SaleHeaderRow(Guid Id, Guid BranchId, DateTimeOffset SaleDate, decimal GrandTotal, decimal Discount, decimal SavingsBenefitDiscountAmount);

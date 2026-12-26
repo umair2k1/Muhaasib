@@ -39,6 +39,7 @@ object ApprovalOperationTypes {
     const val EXCESS_DISCOUNT = "ExcessDiscount"
     const val PRICE_SUGGESTION = "PriceSuggestion"
     const val CREDIT_LIMIT_BREACH = "CreditLimitBreach"
+    const val MANUAL_UDHAARI_THRESHOLD = "ManualUdhaariThreshold"
     const val EXPENSE_THRESHOLD = "ExpenseThreshold"
     const val SUPPLIER_PAYMENT_THRESHOLD = "SupplierPaymentThreshold"
     const val COMPLETED_SALE_CORRECTION = "CompletedSaleCorrection"
@@ -51,6 +52,7 @@ object ApprovalOperationTypes {
         BELOW_MSP_SALE,
         PRICE_SUGGESTION,
         CREDIT_LIMIT_BREACH,
+        MANUAL_UDHAARI_THRESHOLD,
         EXPENSE_THRESHOLD,
         SUPPLIER_PAYMENT_THRESHOLD,
         NO_BILL_RETURN,

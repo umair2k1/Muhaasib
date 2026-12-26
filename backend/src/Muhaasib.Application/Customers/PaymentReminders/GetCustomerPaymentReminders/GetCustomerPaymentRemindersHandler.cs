@@ -46,6 +46,11 @@ public class GetCustomerPaymentRemindersHandler
             query = query.Where(r => r.SaleId == request.SaleId.Value);
         }
 
+        if (request.CustomerUdhaariId.HasValue)
+        {
+            query = query.Where(r => r.CustomerUdhaariId == request.CustomerUdhaariId.Value);
+        }
+
         var joinedQuery =
             from r in query
             join u in _db.Set<User>().IgnoreQueryFilters().AsNoTracking()
@@ -56,10 +61,14 @@ public class GetCustomerPaymentRemindersHandler
             join s in _db.Set<Sale>().IgnoreQueryFilters().AsNoTracking()
                 on r.SaleId equals (Guid?)s.Id into sJoin
             from sale in sJoin.DefaultIfEmpty()
+            join ud in _db.Set<CustomerUdhaari>().IgnoreQueryFilters().AsNoTracking()
+                on r.CustomerUdhaariId equals (Guid?)ud.Id into udJoin
+            from udhaari in udJoin.DefaultIfEmpty()
             where u.TenantId == _scope.TenantId
                 && (branch == null || branch.TenantId == _scope.TenantId)
                 && (sale == null || (sale.TenantId == _scope.TenantId && (_scope.AllBranches || _scope.BranchIds.Contains(sale.BranchId))))
-            select new { r, u, branch, sale };
+                && (udhaari == null || (udhaari.TenantId == _scope.TenantId && (_scope.AllBranches || _scope.BranchIds.Contains(udhaari.BranchId))))
+            select new { r, u, branch, sale, udhaari };
 
         var totalCount = await joinedQuery.CountAsync(ct);
 
@@ -82,7 +91,9 @@ public class GetCustomerPaymentRemindersHandler
                 x.r.SentDate,
                 x.r.SentAt,
                 x.r.DeviceId,
-                x.r.OperationId))
+                x.r.OperationId,
+                x.r.CustomerUdhaariId,
+                x.udhaari != null ? x.udhaari.UdhaariNumber : null))
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(ct);

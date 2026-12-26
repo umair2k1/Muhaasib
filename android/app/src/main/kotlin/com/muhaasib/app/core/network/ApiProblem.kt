@@ -29,6 +29,7 @@ data class ApiError(
     val requestPath: String? = null,
     val exceptionSummary: String? = null,
     val occurredAtUtc: String? = null,
+    val rawBody: String? = null,
 ) {
     fun isDefinitivePreCommitRejection(): Boolean =
         !isNetworkError
@@ -99,6 +100,7 @@ object ApiProblemParser {
             requestMethod = requestMethod,
             requestPath = requestPath,
             occurredAtUtc = occurredAt,
+            rawBody = LogSanitizer.redact(rawBody),
         )
     }
 
