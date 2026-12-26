@@ -34,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -63,7 +64,13 @@ import com.muhaasib.app.core.i18n.AppLocale
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.theme.ThemePreferenceState
 import com.muhaasib.app.core.theme.ThemePreferences
+import com.muhaasib.app.core.update.AppUpdateManager
+import com.muhaasib.app.core.update.AppUpdateUiState
+import com.muhaasib.app.data.local.OutboxDao
 import com.muhaasib.app.data.offline.GlobalSyncBadgeState
+import com.muhaasib.app.data.offline.OfflineSyncEngine
+import com.muhaasib.app.ui.update.AppUpdateBanner
+import com.muhaasib.app.ui.update.AppUpdateBottomSheet
 import kotlinx.coroutines.launch
 import com.muhaasib.app.ui.components.ApiErrorBanner
 import com.muhaasib.app.ui.components.CompactSyncIndicator
@@ -83,6 +90,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -243,6 +251,15 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var themePreferences: ThemePreferences
 
+    @Inject
+    lateinit var appUpdateManager: AppUpdateManager
+
+    @Inject
+    lateinit var offlineSyncEngine: OfflineSyncEngine
+
+    @Inject
+    lateinit var outboxDao: OutboxDao
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -250,6 +267,9 @@ class MainActivity : ComponentActivity() {
             val prefs = if (::themePreferences.isInitialized) themePreferences else null
             val themeState by (prefs?.state?.collectAsStateWithLifecycle()
                 ?: remember { mutableStateOf(ThemePreferenceState()) })
+            val updater = if (::appUpdateManager.isInitialized) appUpdateManager else null
+            val updateState by (updater?.state?.collectAsStateWithLifecycle()
+                ?: remember { mutableStateOf(AppUpdateUiState(BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME)) })
             val systemDark = isSystemInDarkTheme()
             val resolvedDark = when (themeState.themeMode) {
                 ThemeMode.SYSTEM -> systemDark
@@ -281,6 +301,28 @@ class MainActivity : ComponentActivity() {
                     dynamicColor = themeState.dynamicColor,
                     onSelectThemeMode = { mode -> prefs?.setThemeMode(mode) ?: true },
                     onToggleDynamicColor = { enabled -> prefs?.setDynamicColor(enabled) ?: true },
+                    updateUiState = updateState,
+                    onCheckForUpdates = {
+                        updater?.let { mgr ->
+                            lifecycleScope.launch { mgr.checkForUpdate(force = true) }
+                        }
+                    },
+                    onStartUpdateDownload = { updater?.startDownload() },
+                    onCancelUpdateDownload = { updater?.cancelDownload() },
+                    onInstallUpdate = { isUiWriteActive ->
+                        updater?.let { mgr ->
+                            lifecycleScope.launch {
+                                mgr.installVerifiedUpdate(
+                                    isWriteInFlight = {
+                                        isUiWriteActive ||
+                                            (::offlineSyncEngine.isInitialized && offlineSyncEngine.isSyncInFlight.value) ||
+                                            (::outboxDao.isInitialized && runCatching { outboxDao.countSyncing() > 0 }.getOrDefault(false))
+                                    },
+                                )
+                            }
+                        }
+                    },
+                    onDismissUpdateBanner = { updater?.dismissBannerForCurrentVersion() },
                 )
             }
         }
@@ -290,6 +332,9 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         if (::realtimeSyncCoordinator.isInitialized) {
             realtimeSyncCoordinator.onAppForeground()
+        }
+        if (::appUpdateManager.isInitialized) {
+            lifecycleScope.launch { appUpdateManager.onAppForeground() }
         }
     }
 
@@ -312,7 +357,14 @@ internal fun MuhaasibRoot(
     dynamicColor: Boolean = false,
     onSelectThemeMode: (ThemeMode) -> Boolean = { true },
     onToggleDynamicColor: (Boolean) -> Boolean = { true },
+    updateUiState: AppUpdateUiState = AppUpdateUiState(BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME),
+    onCheckForUpdates: () -> Unit = {},
+    onStartUpdateDownload: () -> Unit = {},
+    onCancelUpdateDownload: () -> Unit = {},
+    onInstallUpdate: (isUiWriteActive: Boolean) -> Unit = {},
+    onDismissUpdateBanner: () -> Unit = {},
 ) {
+    var showUpdateSheet by rememberSaveable { mutableStateOf(false) }
     val shellState by sessionViewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
@@ -390,19 +442,41 @@ internal fun MuhaasibRoot(
         }
         CompositionLocalProvider(LocalErrorDiagnosticContext provides loginDiagnosticContext) {
             Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
-                LoginScreen(
-                    state = loginState,
-                    onServerUrlChanged = loginViewModel::onServerUrlChanged,
-                    onApplyServerUrl = loginViewModel::applyServerUrl,
-                    onEmailChanged = loginViewModel::onEmailChanged,
-                    onPasswordChanged = loginViewModel::onPasswordChanged,
-                    onSignIn = loginViewModel::signIn,
-                    onRequestEnrollment = loginViewModel::requestEnrollment,
-                    activeLocale = activeLocale,
-                    onSelectLocale = { locale -> onSelectLocaleForOwner(locale, null) },
-                    cleanupError = shellState.signedOutCleanupError,
-                    onRetryCleanup = sessionViewModel::retryPendingCleanup,
-                    modifier = Modifier.padding(padding),
+                Column(modifier = Modifier.padding(padding)) {
+                    if (updateUiState.shouldShowBanner) {
+                        AppUpdateBanner(
+                            state = updateUiState,
+                            onOpenSheet = { showUpdateSheet = true },
+                            onDismiss = onDismissUpdateBanner,
+                        )
+                    }
+                    LoginScreen(
+                        state = loginState,
+                        onServerUrlChanged = loginViewModel::onServerUrlChanged,
+                        onApplyServerUrl = loginViewModel::applyServerUrl,
+                        onEmailChanged = loginViewModel::onEmailChanged,
+                        onPasswordChanged = loginViewModel::onPasswordChanged,
+                        onSignIn = loginViewModel::signIn,
+                        onRequestEnrollment = loginViewModel::requestEnrollment,
+                        activeLocale = activeLocale,
+                        onSelectLocale = { locale -> onSelectLocaleForOwner(locale, null) },
+                        cleanupError = shellState.signedOutCleanupError,
+                        onRetryCleanup = sessionViewModel::retryPendingCleanup,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            if (showUpdateSheet && updateUiState.availableManifest != null) {
+                AppUpdateBottomSheet(
+                    state = updateUiState,
+                    onStartDownload = onStartUpdateDownload,
+                    onCancelDownload = onCancelUpdateDownload,
+                    onInstallNow = { onInstallUpdate(false) },
+                    onLater = {
+                        showUpdateSheet = false
+                        onDismissUpdateBanner()
+                    },
+                    onDismiss = { showUpdateSheet = false },
                 )
             }
         }
@@ -410,6 +484,7 @@ internal fun MuhaasibRoot(
     }
 
     var selectedLedgerTab by rememberSaveable(shellState.sessionGeneration) { mutableStateOf(LedgerSubTab.CUSTOMERS) }
+    var isPosCheckoutActive by remember(shellState.sessionGeneration) { mutableStateOf(false) }
     var pendingSavingsCustomer by remember(shellState.sessionGeneration) { mutableStateOf<Pair<String, String?>?>(null) }
     var branchMenuExpanded by remember { mutableStateOf(false) }
     var languageMenuExpanded by remember { mutableStateOf(false) }
@@ -718,6 +793,13 @@ internal fun MuhaasibRoot(
                     },
                 )
             }
+            if (updateUiState.shouldShowBanner && !(currentRoute == AppRoutes.POS && isPosCheckoutActive)) {
+                AppUpdateBanner(
+                    state = updateUiState,
+                    onOpenSheet = { showUpdateSheet = true },
+                    onDismiss = onDismissUpdateBanner,
+                )
+            }
             if (shellState.branchLoadError != null || shellState.branches.isEmpty()) {
                 val branchError = shellState.branchLoadError
                     ?: ApiError(
@@ -740,6 +822,15 @@ internal fun MuhaasibRoot(
                 composable(AppRoutes.POS) {
                     val vm = bindings.posViewModel(sessionStoreOwner)
                     val posState by vm.uiState.collectAsStateWithLifecycle()
+                    val posCheckoutBusy = posState.cart.isNotEmpty() ||
+                        posState.isSubmittingCheckout ||
+                        posState.isCreatingCustomer
+                    LaunchedEffect(posCheckoutBusy) {
+                        isPosCheckoutActive = posCheckoutBusy
+                    }
+                    DisposableEffect(Unit) {
+                        onDispose { isPosCheckoutActive = false }
+                    }
                     val posContext = LocalContext.current
                     val posScope = rememberCoroutineScope()
                     PosScreen(
@@ -2309,6 +2400,10 @@ internal fun MuhaasibRoot(
                         dynamicColor = dynamicColor,
                         onSelectThemeMode = { mode -> persistAppearanceChange { onSelectThemeMode(mode) } },
                         onToggleDynamicColor = { enabled -> persistAppearanceChange { onToggleDynamicColor(enabled) } },
+                        appVersionLabel = appVersionLabel,
+                        updateUiState = updateUiState,
+                        onCheckForUpdates = onCheckForUpdates,
+                        onOpenUpdateSheet = { showUpdateSheet = true },
                     )
                 }
                 composable(AppRoutes.SYNC_QUEUE) {
@@ -2344,6 +2439,21 @@ internal fun MuhaasibRoot(
                     }
                 }
             }
+        }
+        if (showUpdateSheet && updateUiState.availableManifest != null) {
+            AppUpdateBottomSheet(
+                state = updateUiState,
+                onStartDownload = onStartUpdateDownload,
+                onCancelDownload = onCancelUpdateDownload,
+                onInstallNow = {
+                    onInstallUpdate(isPosCheckoutActive || syncQueueState?.isManualSyncing == true)
+                },
+                onLater = {
+                    showUpdateSheet = false
+                    onDismissUpdateBanner()
+                },
+                onDismiss = { showUpdateSheet = false },
+            )
         }
     }
     }

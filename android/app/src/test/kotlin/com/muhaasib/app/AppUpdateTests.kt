@@ -1,0 +1,506 @@
+package com.muhaasib.app
+
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.muhaasib.app.core.network.ClockProvider
+import com.muhaasib.app.core.update.AppUpdateErrorKind
+import com.muhaasib.app.core.update.AppUpdateInstallOutcome
+import com.muhaasib.app.core.update.AppUpdateInstaller
+import com.muhaasib.app.core.update.AppUpdateManager
+import com.muhaasib.app.core.update.AppUpdateManifest
+import com.muhaasib.app.core.update.AppUpdatePhase
+import com.muhaasib.app.core.update.AppUpdatePreferences
+import com.muhaasib.app.core.update.AppUpdateUiState
+import com.muhaasib.app.ui.settings.SettingsAndDevicesScreen
+import com.muhaasib.app.ui.settings.SettingsUiState
+import com.muhaasib.app.ui.theme.MuhaasibTheme
+import com.muhaasib.app.ui.update.AppUpdateBanner
+import com.muhaasib.app.ui.update.AppUpdateBottomSheet
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okio.Buffer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import java.io.File
+import java.security.MessageDigest
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [34], qualifiers = "w411dp-h915dp")
+class AppUpdateTests {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private lateinit var context: Context
+    private lateinit var server: MockWebServer
+    private lateinit var updatesDir: File
+    private lateinit var prefs: AppUpdatePreferences
+    private lateinit var fakeInstaller: FakeInstaller
+    private var isOnline: Boolean = true
+    private lateinit var fakeClock: FakeClock
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        context.getSharedPreferences("muhaasib_app_update_prefs", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        prefs = AppUpdatePreferences(context)
+        fakeInstaller = FakeInstaller()
+        isOnline = true
+        fakeClock = FakeClock(1_700_000_000_000L)
+        updatesDir = File(context.cacheDir, "updates-test-${UUID.randomUUID()}").apply { mkdirs() }
+        server = MockWebServer()
+        server.start()
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+        updatesDir.deleteRecursively()
+    }
+
+    private fun createManager(
+        currentVersionCode: Int = 1001,
+        currentVersionName: String = "0.1.1",
+        allowInsecureHttp: Boolean = true,
+        manifestUrl: String = server.url("/latest.json").toString(),
+        okHttpClient: OkHttpClient = AppUpdateManager.createDefaultHttpClient(),
+    ): AppUpdateManager = AppUpdateManager.createForTesting(
+        preferences = prefs,
+        installer = fakeInstaller,
+        isOnlineProvider = { isOnline },
+        clock = fakeClock,
+        ioDispatcher = Dispatchers.IO,
+        okHttpClient = okHttpClient,
+        updatesDir = updatesDir,
+        manifestUrl = manifestUrl,
+        currentVersionCode = currentVersionCode,
+        currentVersionName = currentVersionName,
+        allowInsecureHttp = allowInsecureHttp,
+    )
+
+    private fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+
+    private fun manifestJson(
+        versionCode: Int,
+        versionName: String = "0.1.$versionCode+abc1234",
+        apkUrl: String = server.url("/muhaasib-android.apk").toString(),
+        sha256: String,
+        sizeBytes: Long,
+        releaseNotes: String = "Bug fixes and improvements",
+        minSupportedVersionCode: Int? = null,
+    ): String = buildString {
+        append('{')
+        append("\"versionCode\":$versionCode,")
+        append("\"versionName\":\"$versionName\",")
+        append("\"commitSha\":\"abc1234\",")
+        append("\"publishedAt\":\"2026-12-27T00:00:00Z\",")
+        append("\"apkUrl\":\"$apkUrl\",")
+        append("\"sha256\":\"$sha256\",")
+        append("\"sizeBytes\":$sizeBytes,")
+        append("\"releaseNotes\":\"$releaseNotes\",")
+        append("\"minSupportedVersionCode\":${minSupportedVersionCode ?: "null"},")
+        append("\"futureUnknownField\":\"ignored\"")
+        append('}')
+    }
+
+    @Test
+    fun manifestValidation_enforcesHttpsChecksumAndBounds() {
+        val validSha = "a".repeat(64)
+        val valid = AppUpdateManifest(
+            versionCode = 1005,
+            versionName = "0.1.5+deadbee",
+            apkUrl = "https://github.com/umair2k1/Muhaasib/releases/download/android-latest/muhaasib-android.apk",
+            sha256 = validSha.uppercase(),
+            sizeBytes = 1024L,
+        )
+        val normalized = AppUpdateManifest.validate(valid, allowInsecureHttp = false).getOrThrow()
+        assertEquals(validSha, normalized.sha256)
+
+        assertTrue(AppUpdateManifest.validate(valid.copy(versionCode = 0)).isFailure)
+        assertTrue(AppUpdateManifest.validate(valid.copy(versionName = "   ")).isFailure)
+        assertTrue(AppUpdateManifest.validate(valid.copy(apkUrl = "http://example.com/a.apk"), allowInsecureHttp = false).isFailure)
+        assertTrue(AppUpdateManifest.validate(valid.copy(apkUrl = "https://user:pass@example.com/a.apk")).isFailure)
+        assertTrue(AppUpdateManifest.validate(valid.copy(sha256 = "not-a-sha")).isFailure)
+        assertTrue(AppUpdateManifest.validate(valid.copy(sizeBytes = 0L)).isFailure)
+        assertTrue(AppUpdateManifest.validate(valid.copy(sizeBytes = AppUpdateManifest.MAX_APK_BYTES + 1L)).isFailure)
+        assertTrue(AppUpdateManifest.validate(valid.copy(minSupportedVersionCode = 0)).isFailure)
+    }
+
+    @Test
+    fun checkForUpdate_comparesVersionCodesAndTracksMinSupported() = runBlocking {
+        val dummyBytes = "fake-apk-payload".toByteArray()
+        val sha = sha256Hex(dummyBytes)
+
+        // Same version -> UP_TO_DATE
+        server.enqueue(MockResponse().setBody(manifestJson(1001, sha256 = sha, sizeBytes = dummyBytes.size.toLong())))
+        val manager = createManager(currentVersionCode = 1001)
+        manager.checkForUpdate(force = true)
+        assertEquals(AppUpdatePhase.UP_TO_DATE, manager.state.value.phase)
+        assertNull(manager.state.value.availableManifest)
+
+        // Newer version with minSupportedVersionCode above current -> AVAILABLE + advisory
+        server.enqueue(
+            MockResponse().setBody(
+                manifestJson(
+                    versionCode = 1010,
+                    sha256 = sha,
+                    sizeBytes = dummyBytes.size.toLong(),
+                    minSupportedVersionCode = 1005,
+                ),
+            ),
+        )
+        manager.checkForUpdate(force = true)
+        assertEquals(AppUpdatePhase.AVAILABLE, manager.state.value.phase)
+        assertEquals(1010, manager.state.value.availableManifest?.versionCode)
+        assertTrue(manager.state.value.isBelowMinSupportedVersion)
+        assertTrue(manager.state.value.shouldShowBanner)
+    }
+
+    @Test
+    fun checkForUpdate_throttlesAutomaticChecksAndRespectsManualForceAndOffline() = runBlocking {
+        val sha = "b".repeat(64)
+        server.enqueue(MockResponse().setBody(manifestJson(1005, sha256 = sha, sizeBytes = 500L)))
+        val manager = createManager(currentVersionCode = 1001)
+
+        // First auto check hits network
+        manager.checkForUpdate(force = false)
+        assertEquals(1, server.requestCount)
+        assertEquals(AppUpdatePhase.AVAILABLE, manager.state.value.phase)
+
+        // Immediate second auto check is throttled
+        fakeClock.now += AppUpdateManager.AUTO_CHECK_INTERVAL_MS - 1_000L
+        manager.checkForUpdate(force = false)
+        assertEquals(1, server.requestCount)
+
+        // Manual check bypasses throttle
+        server.enqueue(MockResponse().setBody(manifestJson(1005, sha256 = sha, sizeBytes = 500L)))
+        manager.checkForUpdate(force = true)
+        assertEquals(2, server.requestCount)
+
+        // Advance past interval -> auto check runs again
+        fakeClock.now += AppUpdateManager.AUTO_CHECK_INTERVAL_MS
+        server.enqueue(MockResponse().setBody(manifestJson(1006, sha256 = sha, sizeBytes = 500L)))
+        manager.checkForUpdate(force = false)
+        assertEquals(3, server.requestCount)
+        assertEquals(1006, manager.state.value.availableManifest?.versionCode)
+
+        // Offline auto check is silent; offline manual check reports OFFLINE
+        isOnline = false
+        fakeClock.now += AppUpdateManager.AUTO_CHECK_INTERVAL_MS
+        manager.checkForUpdate(force = false)
+        assertEquals(3, server.requestCount)
+        assertEquals(AppUpdatePhase.AVAILABLE, manager.state.value.phase)
+
+        manager.checkForUpdate(force = true)
+        assertEquals(AppUpdatePhase.ERROR, manager.state.value.phase)
+        assertEquals(AppUpdateErrorKind.OFFLINE, manager.state.value.errorKind)
+    }
+
+    @Test
+    fun downloadAndVerify_validApkPassesAndCleansOlderArtifacts() = runBlocking {
+        val oldApk = File(updatesDir, "muhaasib-1000.apk").apply { writeText("old") }
+        val stalePart = File(updatesDir, "muhaasib-1002.apk.part").apply { writeText("stale") }
+        val payload = ByteArray(16_384) { (it % 127).toByte() }
+        val sha = sha256Hex(payload)
+
+        server.enqueue(MockResponse().setBody(manifestJson(1005, sha256 = sha, sizeBytes = payload.size.toLong())))
+        server.enqueue(MockResponse().setBody(Buffer().write(payload)))
+
+        val manager = createManager(currentVersionCode = 1001)
+        manager.checkForUpdate(force = true)
+        val manifest = manager.state.value.availableManifest!!
+        assertTrue(manager.downloadAndVerify(manifest))
+
+        assertEquals(AppUpdatePhase.READY_TO_INSTALL, manager.state.value.phase)
+        assertEquals(1f, manager.state.value.downloadFraction, 0.001f)
+        assertTrue(File(updatesDir, "muhaasib-1005.apk").isFile)
+        assertFalse(oldApk.exists())
+        assertFalse(stalePart.exists())
+        assertFalse(File(updatesDir, "muhaasib-1005.apk.part").exists())
+        assertEquals(1005, prefs.pendingApkVersionCode)
+
+        // Active write blocks installation
+        assertEquals(
+            AppUpdateInstallOutcome.BLOCKED_BY_ACTIVE_WRITE,
+            manager.installVerifiedUpdate(isWriteInFlight = { true }),
+        )
+        assertEquals(AppUpdateErrorKind.ACTIVE_WRITE_IN_FLIGHT, manager.state.value.errorKind)
+        assertTrue(fakeInstaller.launchedFiles.isEmpty())
+
+        // Missing install permission opens settings and flags needsInstallPermission
+        fakeInstaller.canInstall = false
+        assertEquals(
+            AppUpdateInstallOutcome.PERMISSION_REQUIRED,
+            manager.installVerifiedUpdate(isWriteInFlight = { false }),
+        )
+        assertTrue(manager.state.value.needsInstallPermission)
+        assertEquals(1, fakeInstaller.settingsOpens)
+
+        // Granting permission clears flag and launches installer
+        fakeInstaller.canInstall = true
+        manager.refreshInstallPermissionState()
+        assertFalse(manager.state.value.needsInstallPermission)
+        assertEquals(
+            AppUpdateInstallOutcome.LAUNCHED,
+            manager.installVerifiedUpdate(isWriteInFlight = { false }),
+        )
+        assertEquals(1, fakeInstaller.launchedFiles.size)
+        assertEquals("muhaasib-1005.apk", fakeInstaller.launchedFiles.single().name)
+    }
+
+    @Test
+    fun downloadAndVerify_tamperedSha256OrSizeMismatchDeletesTempFileAndFails() = runBlocking {
+        val goodPayload = "expected-apk-contents-123456".toByteArray()
+        val tamperedPayload = "tampered-apk-contents-123456".toByteArray()
+        assertEquals(goodPayload.size, tamperedPayload.size)
+
+        // Tampered checksum
+        val manifest = AppUpdateManifest(
+            versionCode = 1007,
+            versionName = "0.1.7",
+            apkUrl = server.url("/tampered.apk").toString(),
+            sha256 = sha256Hex(goodPayload),
+            sizeBytes = goodPayload.size.toLong(),
+        )
+        server.enqueue(MockResponse().setBody(Buffer().write(tamperedPayload)))
+        val manager = createManager(currentVersionCode = 1001)
+        assertFalse(manager.downloadAndVerify(manifest))
+        assertEquals(AppUpdatePhase.ERROR, manager.state.value.phase)
+        assertEquals(AppUpdateErrorKind.CHECKSUM_MISMATCH, manager.state.value.errorKind)
+        assertFalse(File(updatesDir, "muhaasib-1007.apk").exists())
+        assertFalse(File(updatesDir, "muhaasib-1007.apk.part").exists())
+
+        // Truncated / size mismatch
+        server.enqueue(MockResponse().setBody("short"))
+        assertFalse(manager.downloadAndVerify(manifest.copy(versionCode = 1008)))
+        assertEquals(AppUpdatePhase.ERROR, manager.state.value.phase)
+        assertEquals(AppUpdateErrorKind.SIZE_MISMATCH, manager.state.value.errorKind)
+        assertFalse(File(updatesDir, "muhaasib-1008.apk").exists())
+        assertFalse(File(updatesDir, "muhaasib-1008.apk.part").exists())
+    }
+
+    @Test
+    fun checkForUpdate_blocksInsecureHttpWhenProductionGuardActive() = runBlocking {
+        val manager = createManager(
+            currentVersionCode = 1001,
+            allowInsecureHttp = false,
+            manifestUrl = server.url("/latest.json").toString(),
+        )
+        manager.checkForUpdate(force = true)
+        assertEquals(AppUpdatePhase.ERROR, manager.state.value.phase)
+        assertEquals(AppUpdateErrorKind.INVALID_MANIFEST, manager.state.value.errorKind)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun checkForUpdate_blocksHttpsToHttpRedirect() = runBlocking {
+        val redirectClient = AppUpdateManager.createDefaultHttpClient().newBuilder()
+            .addInterceptor { chain ->
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(302)
+                    .message("Found")
+                    .header("Location", "http://evil.example.com/muhaasib-android.apk")
+                    .body("".toResponseBody("text/plain".toMediaType()))
+                    .build()
+            }
+            .build()
+        val manager = createManager(
+            currentVersionCode = 1001,
+            allowInsecureHttp = false,
+            manifestUrl = "https://github.com/umair2k1/Muhaasib/releases/download/android-latest/latest.json",
+            okHttpClient = redirectClient,
+        )
+        manager.checkForUpdate(force = true)
+        assertEquals(AppUpdatePhase.ERROR, manager.state.value.phase)
+        assertEquals(AppUpdateErrorKind.INSECURE_REDIRECT, manager.state.value.errorKind)
+    }
+
+    @Test
+    fun cleanupAndLaterDismiss_clearInstalledApkAndSuppressOnlySameVersion() = runBlocking {
+        val installedApk = File(updatesDir, "muhaasib-1005.apk").apply { writeText("old-update") }
+        val newerApk = File(updatesDir, "muhaasib-1009.apk").apply { writeText("newer") }
+        val strayPart = File(updatesDir, "muhaasib-1009.apk.part").apply { writeText("partial") }
+        prefs.pendingApkVersionCode = 1005
+
+        val manager = createManager(currentVersionCode = 1005)
+        manager.cleanupOldApks()
+        assertFalse(installedApk.exists())
+        assertFalse(strayPart.exists())
+        assertTrue(newerApk.exists())
+        assertEquals(0, prefs.pendingApkVersionCode)
+
+        val sha = "c".repeat(64)
+        server.enqueue(MockResponse().setBody(manifestJson(1006, sha256 = sha, sizeBytes = 100L)))
+        manager.checkForUpdate(force = true)
+        manager.dismissBannerForCurrentVersion()
+        assertFalse(manager.state.value.shouldShowBanner)
+        assertEquals(1006, prefs.dismissedVersionCode)
+
+        // Same version stays dismissed on auto check
+        fakeClock.now += AppUpdateManager.AUTO_CHECK_INTERVAL_MS
+        server.enqueue(MockResponse().setBody(manifestJson(1006, sha256 = sha, sizeBytes = 100L)))
+        manager.checkForUpdate(force = false)
+        assertFalse(manager.state.value.shouldShowBanner)
+
+        // Newer version clears dismissal and shows banner again
+        fakeClock.now += AppUpdateManager.AUTO_CHECK_INTERVAL_MS
+        server.enqueue(MockResponse().setBody(manifestJson(1007, sha256 = sha, sizeBytes = 100L)))
+        manager.checkForUpdate(force = false)
+        assertTrue(manager.state.value.shouldShowBanner)
+        assertEquals(0, prefs.dismissedVersionCode)
+    }
+
+    @Test
+    fun settingsAndUpdateComponents_renderVersionAndActions() {
+        var checkClicks = 0
+        var openSheetClicks = 0
+        val manifest = AppUpdateManifest(
+            versionCode = 1012,
+            versionName = "0.1.12+f00ba12",
+            apkUrl = "https://github.com/umair2k1/Muhaasib/releases/download/android-latest/muhaasib-android.apk",
+            sha256 = "d".repeat(64),
+            sizeBytes = 42L * 1024L * 1024L,
+            releaseNotes = "Stable signing and in-app updates.",
+        )
+        val uiState = AppUpdateUiState(
+            currentVersionCode = 1001,
+            currentVersionName = "0.1.1",
+            phase = AppUpdatePhase.AVAILABLE,
+            availableManifest = manifest,
+        )
+
+        composeRule.setContent {
+            MuhaasibTheme {
+                AppUpdateBanner(
+                    state = uiState,
+                    onOpenSheet = { openSheetClicks++ },
+                    onDismiss = {},
+                )
+            }
+        }
+        composeRule.onNodeWithText("Update available").assertIsDisplayed()
+        composeRule.onNodeWithText("Version 0.1.12+f00ba12 (42.0 MB) is ready to download").assertIsDisplayed()
+        composeRule.onNodeWithText("Update now").performClick()
+        assertEquals(1, openSheetClicks)
+    }
+
+    @Test
+    fun settingsAboutCard_triggersCheckForUpdates() {
+        var checkClicks = 0
+        composeRule.setContent {
+            MuhaasibTheme {
+                SettingsAndDevicesScreen(
+                    state = SettingsUiState(),
+                    onSwitchBranch = {},
+                    onLoadDevices = {},
+                    onApproveDevice = {},
+                    onRejectDevice = {},
+                    onRevokeDevice = {},
+                    onSignOut = {},
+                    onDismissError = {},
+                    appVersionLabel = "0.1.0 (1)",
+                    updateUiState = AppUpdateUiState(
+                        currentVersionCode = 1,
+                        currentVersionName = "0.1.0",
+                        phase = AppUpdatePhase.UP_TO_DATE,
+                    ),
+                    onCheckForUpdates = { checkClicks++ },
+                )
+            }
+        }
+        composeRule.onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasText("Check for updates"))
+        composeRule.onNodeWithText("Check for updates").assertIsDisplayed().performClick()
+        assertEquals(1, checkClicks)
+    }
+
+    @Test
+    fun updateBottomSheet_rendersMetadataMinSupportedBadgeAndActions() {
+        var startClicks = 0
+        var laterClicks = 0
+        val manifest = AppUpdateManifest(
+            versionCode = 1015,
+            versionName = "0.1.15+abc1234",
+            apkUrl = "https://github.com/umair2k1/Muhaasib/releases/download/android-latest/muhaasib-android.apk",
+            sha256 = "e".repeat(64),
+            sizeBytes = 38L * 1024L * 1024L,
+            releaseNotes = "Fixes offline invoice sequence handling.",
+            minSupportedVersionCode = 1010,
+        )
+        composeRule.setContent {
+            MuhaasibTheme {
+                AppUpdateBottomSheet(
+                    state = AppUpdateUiState(
+                        currentVersionCode = 1001,
+                        currentVersionName = "0.1.1",
+                        phase = AppUpdatePhase.AVAILABLE,
+                        availableManifest = manifest,
+                    ),
+                    onStartDownload = { startClicks++ },
+                    onCancelDownload = {},
+                    onInstallNow = {},
+                    onLater = { laterClicks++ },
+                    onDismiss = {},
+                )
+            }
+        }
+        composeRule.onNodeWithText("Muhaasib Update").assertIsDisplayed()
+        composeRule.onNodeWithText("0.1.1 (1001) → 0.1.15+abc1234 (1015)").assertIsDisplayed()
+        composeRule.onNodeWithText("Download size: 38.0 MB").assertIsDisplayed()
+        composeRule.onNodeWithText("Fixes offline invoice sequence handling.").assertIsDisplayed()
+        composeRule.onNodeWithText("Recommended update — below minimum supported version").assertIsDisplayed()
+        composeRule.onNodeWithText("Update now").performClick()
+        assertEquals(1, startClicks)
+        composeRule.onNodeWithText("Later").performClick()
+        assertEquals(1, laterClicks)
+    }
+
+    private class FakeInstaller : AppUpdateInstaller {
+        var canInstall: Boolean = true
+        var settingsOpens: Int = 0
+        val launchedFiles = mutableListOf<File>()
+
+        override fun canRequestPackageInstalls(): Boolean = canInstall
+        override fun openUnknownSourcesSettings(): Boolean {
+            settingsOpens++
+            return true
+        }
+        override fun launchPackageInstaller(apkFile: File): Boolean {
+            launchedFiles.add(apkFile)
+            return true
+        }
+    }
+
+    private class FakeClock(var now: Long) : ClockProvider {
+        override fun nowEpochMs(): Long = now
+    }
+}

@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Store
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -81,6 +82,8 @@ import com.muhaasib.app.core.printing.OfflineReceiptPdfGenerator
 import com.muhaasib.app.core.printing.PairedPrinterDevice
 import com.muhaasib.app.core.printing.PrinterConfig
 import com.muhaasib.app.core.printing.PrinterMode
+import com.muhaasib.app.core.update.AppUpdatePhase
+import com.muhaasib.app.core.update.AppUpdateUiState
 import com.muhaasib.app.ui.components.ApiErrorBanner
 import com.muhaasib.app.ui.components.InitialsAvatar
 import com.muhaasib.app.ui.components.StatusPill
@@ -89,6 +92,7 @@ import com.muhaasib.app.ui.components.localizedLocationTypeLabel
 import com.muhaasib.app.ui.components.rememberGuardedModalSheetState
 import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
 import com.muhaasib.app.ui.theme.ThemeMode
+import com.muhaasib.app.ui.update.localizedUpdateErrorMessage
 import kotlinx.coroutines.launch
 
 private const val DEVICE_FRIENDLY_NAME_MAX_LENGTH = 120
@@ -162,6 +166,10 @@ fun SettingsAndDevicesScreen(
     dynamicColor: Boolean = false,
     onSelectThemeMode: (ThemeMode) -> Unit = {},
     onToggleDynamicColor: (Boolean) -> Unit = {},
+    appVersionLabel: String = "",
+    updateUiState: AppUpdateUiState = AppUpdateUiState(),
+    onCheckForUpdates: () -> Unit = {},
+    onOpenUpdateSheet: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val session = state.session
@@ -815,6 +823,80 @@ fun SettingsAndDevicesScreen(
                 }
                 if (!printerStatusMsg.isNullOrBlank()) {
                     Text(printerStatusMsg.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+
+        item(key = "settings-about-update") {
+            val displayVersion = appVersionLabel.ifBlank {
+                if (updateUiState.currentVersionName.isNotBlank()) {
+                    "${updateUiState.currentVersionName} (${updateUiState.currentVersionCode})"
+                } else {
+                    "—"
+                }
+            }
+            SettingsCardContainer(
+                icon = Icons.Default.SystemUpdate,
+                title = stringResource(R.string.settings_about_section),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_about_version_value, displayVersion),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                )
+                val statusText = when (updateUiState.phase) {
+                    AppUpdatePhase.CHECKING -> stringResource(R.string.update_status_checking)
+                    AppUpdatePhase.UP_TO_DATE -> stringResource(R.string.update_status_up_to_date)
+                    AppUpdatePhase.AVAILABLE -> updateUiState.availableManifest?.let {
+                        stringResource(R.string.update_status_available, it.versionName)
+                    }
+                    AppUpdatePhase.DOWNLOADING -> stringResource(
+                        R.string.update_status_downloading,
+                        (updateUiState.downloadFraction * 100f).toInt(),
+                    )
+                    AppUpdatePhase.READY_TO_INSTALL -> stringResource(R.string.update_ready_short)
+                    AppUpdatePhase.ERROR -> localizedUpdateErrorMessage(updateUiState.errorKind)
+                    AppUpdatePhase.IDLE -> null
+                }
+                if (!statusText.isNullOrBlank()) {
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (updateUiState.phase == AppUpdatePhase.ERROR) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onCheckForUpdates,
+                        enabled = updateUiState.phase != AppUpdatePhase.CHECKING &&
+                            updateUiState.phase != AppUpdatePhase.DOWNLOADING,
+                        shape = MuhaasibShapeTokens.Pill,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.update_check_action))
+                    }
+                    if (updateUiState.availableManifest != null) {
+                        Button(
+                            onClick = onOpenUpdateSheet,
+                            shape = MuhaasibShapeTokens.Pill,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(
+                                text = when (updateUiState.phase) {
+                                    AppUpdatePhase.READY_TO_INSTALL -> stringResource(R.string.update_action_install)
+                                    AppUpdatePhase.DOWNLOADING -> stringResource(R.string.update_action_view)
+                                    else -> stringResource(R.string.update_action_view)
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }

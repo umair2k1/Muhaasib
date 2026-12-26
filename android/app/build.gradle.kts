@@ -13,6 +13,50 @@ plugins {
 val generatedOpenApiDir = layout.buildDirectory.dir("generated/openapi")
 val openApiSpecFile = rootProject.layout.projectDirectory.file("../frontend/src/app/core/api/openapi.json")
 
+fun readBuildProperty(name: String): String? =
+    providers.gradleProperty(name).orNull?.trim()?.takeIf { it.isNotEmpty() }
+        ?: providers.environmentVariable(name).orNull?.trim()?.takeIf { it.isNotEmpty() }
+
+fun String.escapeForBuildConfig(): String =
+    replace("\\", "\\\\").replace("\"", "\\\"")
+
+val configuredVersionCode = readBuildProperty("MUHAASIB_VERSION_CODE")?.let { raw ->
+    val parsed = raw.toIntOrNull()
+        ?: throw GradleException("Invalid MUHAASIB_VERSION_CODE '$raw': expected a positive integer.")
+    if (parsed < 1) {
+        throw GradleException("Invalid MUHAASIB_VERSION_CODE '$raw': must be >= 1.")
+    }
+    parsed
+} ?: 1
+
+val configuredVersionName = readBuildProperty("MUHAASIB_VERSION_NAME") ?: "0.1.0"
+val defaultUpdateManifestUrl = "https://github.com/umair2k1/Muhaasib/releases/download/android-latest/latest.json"
+val configuredUpdateManifestUrl = readBuildProperty("MUHAASIB_UPDATE_MANIFEST_URL") ?: defaultUpdateManifestUrl
+
+val releaseKeystorePath = readBuildProperty("ANDROID_KEYSTORE_PATH")
+val releaseKeystorePassword = readBuildProperty("ANDROID_KEYSTORE_PASSWORD")
+val releaseKeyAlias = readBuildProperty("ANDROID_KEY_ALIAS")
+val releaseKeyPassword = readBuildProperty("ANDROID_KEY_PASSWORD")
+val releaseSigningValues = listOf(
+    "ANDROID_KEYSTORE_PATH" to releaseKeystorePath,
+    "ANDROID_KEYSTORE_PASSWORD" to releaseKeystorePassword,
+    "ANDROID_KEY_ALIAS" to releaseKeyAlias,
+    "ANDROID_KEY_PASSWORD" to releaseKeyPassword,
+)
+val hasCompleteReleaseSigning = releaseSigningValues.all { it.second != null }
+val hasPartialReleaseSigning = releaseSigningValues.any { it.second != null } && !hasCompleteReleaseSigning
+if (hasPartialReleaseSigning) {
+    val missing = releaseSigningValues.filter { it.second == null }.joinToString(", ") { it.first }
+    throw GradleException("Incomplete Android release signing configuration; missing: $missing")
+}
+val releaseKeystoreFile = releaseKeystorePath?.let { path ->
+    file(path).also { f ->
+        if (!f.isFile) {
+            throw GradleException("ANDROID_KEYSTORE_PATH does not point to an existing file: ${f.absolutePath}")
+        }
+    }
+}
+
 android {
     namespace = "com.muhaasib.app"
     compileSdk = 37
@@ -21,19 +65,40 @@ android {
         applicationId = "com.muhaasib.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = configuredVersionCode
+        versionName = configuredVersionName
+        buildConfigField(
+            "String",
+            "UPDATE_MANIFEST_URL",
+            "\"${configuredUpdateManifestUrl.escapeForBuildConfig()}\"",
+        )
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (hasCompleteReleaseSigning && releaseKeystoreFile != null) {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         debug {
+            // Keep local dev installs isolated so they never collide with production signing certificates.
+            applicationIdSuffix = ".dev"
             buildConfigField("String", "DEFAULT_BASE_URL", "\"http://10.0.2.2:5000\"")
             buildConfigField("boolean", "ALLOW_CLEARTEXT_DEV", "true")
         }
         release {
             isMinifyEnabled = false
+            if (hasCompleteReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             buildConfigField("String", "DEFAULT_BASE_URL", "\"https://pos.muhaasib.io\"")
             buildConfigField("boolean", "ALLOW_CLEARTEXT_DEV", "false")
             proguardFiles(

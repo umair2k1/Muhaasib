@@ -523,6 +523,15 @@
       "later_phase": false,
       "profiles": ["android"]
     },
+    "134": {
+      "phase": 7,
+      "order": 59,
+      "slug": "android-signing-auto-updater",
+      "depends_on": [16, 17, 126],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["android"]
+    },
     "64": {
       "phase": 1,
       "order": 12,

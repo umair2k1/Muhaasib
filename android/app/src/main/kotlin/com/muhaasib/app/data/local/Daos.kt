@@ -301,6 +301,9 @@ interface OutboxDao {
 
     @Query("DELETE FROM outbox_operations")
     suspend fun clearAll()
+
+    @Query("SELECT COUNT(*) FROM outbox_operations WHERE status = 'SYNCING'")
+    suspend fun countSyncing(): Int
 }
 
 @Dao

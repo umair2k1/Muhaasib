@@ -38,6 +38,9 @@ import com.muhaasib.app.di.IoDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -76,9 +79,13 @@ class OfflineSyncEngine @Inject constructor(
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val syncMutex = Mutex()
+    private val _isSyncInFlight = MutableStateFlow(false)
+    val isSyncInFlight: StateFlow<Boolean> = _isSyncInFlight.asStateFlow()
 
     suspend fun syncPendingOperations(forceManual: Boolean = false): SyncBatchResult = withContext(ioDispatcher) {
         syncMutex.withLock {
+            _isSyncInFlight.value = true
+            try {
             val now = clock.nowEpochMs()
             // Any operation still marked SYNCING while we hold syncMutex was interrupted by process death.
             outboxDao.recoverInterruptedSyncing(now)
@@ -163,6 +170,9 @@ class OfflineSyncEngine @Inject constructor(
             }
 
             buildBatchResult(attempted, synced, needsAttention, failed, transientRetry)
+            } finally {
+                _isSyncInFlight.value = false
+            }
         }
     }
 

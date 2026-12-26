@@ -8,6 +8,8 @@ import com.muhaasib.app.core.security.DatabaseKeyManager
 import com.muhaasib.app.core.security.EncryptedPrefsKeyValueVault
 import com.muhaasib.app.core.security.KeyValueVault
 import com.muhaasib.app.core.security.KeyWrappingCipher
+import com.muhaasib.app.core.update.AndroidAppUpdateInstaller
+import com.muhaasib.app.core.update.AppUpdateInstaller
 import com.muhaasib.app.data.local.BarcodeCacheDao
 import com.muhaasib.app.data.local.BranchDao
 import com.muhaasib.app.data.local.CustomerDao
@@ -48,6 +50,10 @@ abstract class AppBindingsModule {
     @Binds
     @Singleton
     abstract fun bindKeyValueVault(impl: EncryptedPrefsKeyValueVault): KeyValueVault
+
+    @Binds
+    @Singleton
+    abstract fun bindAppUpdateInstaller(impl: AndroidAppUpdateInstaller): AppUpdateInstaller
 }
 
 @Module
