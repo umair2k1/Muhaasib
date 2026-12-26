@@ -3,11 +3,14 @@ package com.muhaasib.app.ui.sales
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -132,7 +135,9 @@ fun SalesScreen(
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val salesDueScopeNote = when {
@@ -149,14 +154,18 @@ fun SalesScreen(
                     label = stringResource(R.string.sales_kpi_bills),
                     value = state.sales.size.toString(),
                     tone = StatusTone.PRIMARY,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
                 )
                 KpiCard(
                     label = stringResource(R.string.sales_kpi_due),
                     value = Formatters.currency(totalDue),
                     supportingText = salesDueScopeNote,
                     tone = salesDueTone,
-                    modifier = Modifier.weight(1.3f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
                 )
             }
 

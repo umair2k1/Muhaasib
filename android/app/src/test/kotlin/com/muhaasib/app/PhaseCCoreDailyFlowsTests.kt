@@ -6,6 +6,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.layout.LayoutInfo
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.muhaasib.app.R
 import com.muhaasib.app.api.generated.models.PosSearchResultDto
@@ -67,6 +70,7 @@ import com.muhaasib.app.ui.theme.MuhaasibTheme
 import com.muhaasib.app.ui.theme.ThemeMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import kotlin.math.abs
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -373,6 +377,152 @@ class PhaseCCoreDailyFlowsTests {
         }
         composeRule.onNodeWithText("Paid").assertIsDisplayed()
         composeRule.onNodeWithText("Active • Due", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun customersScreen_kpiCardsHaveEqualWidthAndHeight() {
+        val settled = CustomerCacheEntity(
+            id = "c-1",
+            name = "anas j",
+            phone = "0007",
+            totalPurchases = BigDecimal.ZERO,
+            currentCreditBalance = BigDecimal.ZERO,
+            lastSyncedAtEpochMs = 1L,
+        )
+        val dueCustomer = CustomerCacheEntity(
+            id = "c-2",
+            name = "saf",
+            phone = "7709138385",
+            totalPurchases = BigDecimal("17000.00"),
+            currentCreditBalance = BigDecimal("8000.00"),
+            lastSyncedAtEpochMs = 1L,
+        )
+        composeRule.setContent {
+            MuhaasibTheme {
+                CustomersScreen(
+                    state = CustomersUiState(customers = listOf(settled, dueCustomer)),
+                    onSearchQueryChanged = {},
+                    onSyncCustomers = {},
+                    onCreateCustomer = { _, _, _ -> },
+                    onOpenCustomer = {},
+                    onRecordPayment = { _, _, _, _ -> },
+                    onCloseCustomerAccount = {},
+                    onDismissError = {},
+                )
+            }
+        }
+        val (totalCard, dueCard) = findSiblingCards(
+            composeRule.onNodeWithText("2"),
+            composeRule.onNodeWithText("Loaded list"),
+        )
+        assertTrue(
+            "Expected distinct side-by-side KPI cards, got $totalCard and $dueCard",
+            totalCard.coordinates.boundsInRoot().right < dueCard.coordinates.boundsInRoot().left,
+        )
+        assertTrue(
+            "Customers and Total due KPI cards must have equal width (within 1px rounding), got ${totalCard.width} vs ${dueCard.width}",
+            abs(totalCard.width - dueCard.width) <= 1,
+        )
+        assertEquals(
+            "Customers and Total due KPI cards must have equal height",
+            totalCard.height,
+            dueCard.height,
+        )
+        assertTrue("Expected positive card height", totalCard.height > 0)
+    }
+
+    @Test
+    fun salesScreen_kpiCardsHaveEqualWidthAndHeight() {
+        val partialSale = SaleCacheEntity(
+            id = "s-1",
+            branchId = "b-1",
+            invoiceNumber = "B01/26-27/000102",
+            saleDateIso = "2026-12-27",
+            customerName = "saf",
+            grandTotal = BigDecimal("8500.00"),
+            amountPaid = BigDecimal("500.00"),
+            balance = BigDecimal("8000.00"),
+            hasDue = true,
+            status = "Active",
+            invoiceType = "TaxInvoice",
+            paymentMode = "Cash",
+            lastSyncedAtEpochMs = 1L,
+        )
+        val paidSale = SaleCacheEntity(
+            id = "s-2",
+            branchId = "b-1",
+            invoiceNumber = "B01/26-27/000001",
+            saleDateIso = "2026-12-19",
+            customerName = "saf",
+            grandTotal = BigDecimal("8500.00"),
+            amountPaid = BigDecimal("8500.00"),
+            balance = BigDecimal.ZERO,
+            hasDue = false,
+            status = "Active",
+            invoiceType = "TaxInvoice",
+            paymentMode = "Cash",
+            lastSyncedAtEpochMs = 1L,
+        )
+        composeRule.setContent {
+            MuhaasibTheme {
+                SalesScreen(
+                    state = SalesUiState(sales = listOf(partialSale, paidSale)),
+                    onSearchQueryChanged = {},
+                    onDueOnlyChanged = {},
+                    onSyncSales = {},
+                    onOpenSale = {},
+                    onRecordPayment = { _, _, _ -> },
+                    onCloseSaleDetail = {},
+                    onDismissError = {},
+                )
+            }
+        }
+        val (billsCard, dueCard) = findSiblingCards(
+            composeRule.onNodeWithText("2"),
+            composeRule.onNodeWithText("Active shop · loaded"),
+        )
+        assertTrue(
+            "Expected distinct side-by-side KPI cards, got $billsCard and $dueCard",
+            billsCard.coordinates.boundsInRoot().right < dueCard.coordinates.boundsInRoot().left,
+        )
+        assertTrue(
+            "Bills and Total due KPI cards must have equal width (within 1px rounding), got ${billsCard.width} vs ${dueCard.width}",
+            abs(billsCard.width - dueCard.width) <= 1,
+        )
+        assertEquals(
+            "Bills and Total due KPI cards must have equal height",
+            billsCard.height,
+            dueCard.height,
+        )
+        assertTrue("Expected positive card height", billsCard.height > 0)
+    }
+
+    private fun findSiblingCards(
+        first: SemanticsNodeInteraction,
+        second: SemanticsNodeInteraction,
+    ): Pair<LayoutInfo, LayoutInfo> {
+        fun chainFromRoot(node: SemanticsNodeInteraction): List<LayoutInfo> {
+            val chain = mutableListOf<LayoutInfo>()
+            var current: LayoutInfo? = node.fetchSemanticsNode().layoutInfo
+            while (current != null) {
+                chain.add(current)
+                current = current.parentInfo
+            }
+            return chain.asReversed()
+        }
+        val firstChain = chainFromRoot(first)
+        val secondChain = chainFromRoot(second)
+        var divergeIndex = 0
+        while (divergeIndex < firstChain.size &&
+            divergeIndex < secondChain.size &&
+            firstChain[divergeIndex] === secondChain[divergeIndex]
+        ) {
+            divergeIndex++
+        }
+        require(divergeIndex < firstChain.size && divergeIndex < secondChain.size) {
+            "Expected KPI text nodes to live in distinct sibling card containers"
+        }
+        return firstChain[divergeIndex] to secondChain[divergeIndex]
     }
 
     @Test
