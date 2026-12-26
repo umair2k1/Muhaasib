@@ -358,7 +358,13 @@ internal fun ProductEditorDialog(
                         trailingIcon = if (availableCategories.isNotEmpty()) {
                             {
                                 IconButton(onClick = { categoryMenuExpanded = true }) {
-                                    Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                                    Icon(
+                                        Icons.Default.ArrowDropDown,
+                                        contentDescription = stringResource(
+                                            R.string.action_show_options_format,
+                                            stringResource(R.string.inventory_field_category),
+                                        ),
+                                    )
                                 }
                             }
                         } else {
@@ -407,7 +413,13 @@ internal fun ProductEditorDialog(
                                     label = { Text(labelText) },
                                     trailingIcon = {
                                         IconButton(onClick = { enumExpanded = true }) {
-                                            Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                                            Icon(
+                                                Icons.Default.ArrowDropDown,
+                                                contentDescription = stringResource(
+                                                    R.string.action_show_options_format,
+                                                    attr.name.orEmpty(),
+                                                ),
+                                            )
                                         }
                                     },
                                     singleLine = true,
@@ -628,7 +640,13 @@ internal fun StockInDialog(
                         label = { Text(stringResource(R.string.inventory_stock_in_branch)) },
                         trailingIcon = {
                             IconButton(onClick = { branchExpanded = true }) {
-                                Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                                Icon(
+                                    Icons.Default.ArrowDropDown,
+                                    contentDescription = stringResource(
+                                        R.string.action_show_options_format,
+                                        stringResource(R.string.inventory_stock_in_branch),
+                                    ),
+                                )
                             }
                         },
                         shape = MaterialTheme.shapes.medium,
@@ -658,7 +676,13 @@ internal fun StockInDialog(
                         label = { Text(stringResource(R.string.inventory_stock_in_product)) },
                         trailingIcon = {
                             IconButton(onClick = { productExpanded = true }) {
-                                Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                                Icon(
+                                    Icons.Default.ArrowDropDown,
+                                    contentDescription = stringResource(
+                                        R.string.action_show_options_format,
+                                        stringResource(R.string.inventory_stock_in_product),
+                                    ),
+                                )
                             }
                         },
                         shape = MaterialTheme.shapes.medium,

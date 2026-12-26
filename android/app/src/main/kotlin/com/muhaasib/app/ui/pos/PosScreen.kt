@@ -474,7 +474,7 @@ fun PosScreen(
                                     onClick = { showNewCustomerDialog = true },
                                     enabled = !state.isSubmittingCheckout && !state.isCreatingCustomer,
                                     shape = MuhaasibShapeTokens.Pill,
-                                    modifier = Modifier.heightIn(min = 44.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp),
                                 ) {
                                     Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(4.dp))

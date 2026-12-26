@@ -161,7 +161,7 @@
     <string name="settings_key_protection">ہارڈویئر تحفظ: %1$s</string>
     <string name="settings_dek_status">ڈیوائس ڈیٹا تحفظ: %1$s • بیک اپ تحفظ: %2$s</string>
     <string name="settings_devices_section">ڈیوائس انتظام</string>
-    <string name="settings_devices_retention_caveat">نوٹ (§18.2): ڈیوائس منسوخ کرنے سے آئندہ API اور سنک رسائی فوراً بند ہو جاتی ہے، لیکن پہلے سے کاپی شدہ ڈیٹا مٹانے کی ضمانت نہیں دی جا سکتی۔</string>
+    <string name="settings_devices_retention_caveat">ڈیوائس منسوخ کرنے سے آئندہ سرور رسائی اور سنک فوراً بند ہو جاتے ہیں، لیکن پہلے سے محفوظ ڈیٹا مٹانے کی ضمانت نہیں دی جا سکتی۔</string>
     <string name="settings_devices_load">ڈیوائس لوڈ کریں</string>
     <string name="device_approve">منظور کریں</string>
     <string name="device_reject">مسترد کریں</string>
@@ -572,6 +572,7 @@
     <string name="suppliers_empty_list">کوئی سپلائر نہیں ملا۔ شامل کرنے کے لیے + دبائیں۔</string>
     <string name="suppliers_empty_subtitle">کوئی اور لفظ تلاش کریں یا نیا سپلائر شامل کرنے کے لیے + دبائیں۔</string>
     <string name="suppliers_empty_purchases_subtitle">برانچ یا درجہ بندی کے فلٹر بدل کر دیکھیں، یا نیا خریداری بل درج کرنے کے لیے + دبائیں۔</string>
+    <string name="action_show_options_format">%1$s اختیارات دکھائیں</string>
     <string name="suppliers_empty_purchases">اس فلٹر کے لیے کوئی خریداری نہیں ملی۔</string>
     <string name="suppliers_empty_ledger">ابھی کوئی لیجر اندراج نہیں ہے۔</string>
     <string name="suppliers_empty_returns">اس سپلائر کے لیے کوئی ریٹرن نہیں ملا۔</string>

@@ -238,8 +238,18 @@ fun SettingsAndDevicesScreen(
                         )
                         if (session != null) {
                             val roleLabel = if (isOwner) stringResource(R.string.role_owner) else stringResource(R.string.role_worker)
+                            val displayName = session.displayName.trim()
+                            val accountHeading = if (
+                                displayName.isEmpty() ||
+                                displayName.equals(roleLabel, ignoreCase = true) ||
+                                (isOwner && displayName.equals("Owner", ignoreCase = true))
+                            ) {
+                                roleLabel
+                            } else {
+                                "$displayName ($roleLabel)"
+                            }
                             Text(
-                                text = "${session.displayName} ($roleLabel)",
+                                text = accountHeading,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                             )

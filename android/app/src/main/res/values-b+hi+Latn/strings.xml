@@ -13,7 +13,7 @@
     <string name="status_syncing">Sync ho raha hai…</string>
     <string name="active_shop_label">Dukaan: %1$s (%2$s)</string>
     <string name="select_shop_prompt">Dukaan Chunein</string>
-    <string name="role_owner">Owner (Malik)</string>
+    <string name="role_owner">Malik</string>
     <string name="role_worker">Worker (Staff)</string>
     <string name="last_synced_format">Aakhiri sync: %1$s</string>
     <string name="last_synced_never">Abhi sync nahi hua</string>
@@ -161,7 +161,7 @@
     <string name="settings_key_protection">Hardware Protection: %1$s</string>
     <string name="settings_dek_status">Device data suraksha: %1$s • Backup suraksha: %2$s</string>
     <string name="settings_devices_section">Device Management</string>
-    <string name="settings_devices_retention_caveat">Note (§18.2): Device revoke karne se aage ka API aur sync access turant band ho jata hai, par pehle se copy hua local data delete hone ki guarantee nahi hoti.</string>
+    <string name="settings_devices_retention_caveat">Device revoke karne se aage ka server access aur sync turant band ho jata hai, par pehle se save hua data delete hone ki guarantee nahi hoti.</string>
     <string name="settings_devices_load">Devices Load Karein</string>
     <string name="device_approve">Approve Karein</string>
     <string name="device_reject">Reject Karein</string>
@@ -572,6 +572,7 @@
     <string name="suppliers_empty_list">Koi supplier nahi mila. + dabakar jodein.</string>
     <string name="suppliers_empty_subtitle">Doosri khoj try karein ya naya supplier jodne ke liye + dabayein.</string>
     <string name="suppliers_empty_purchases_subtitle">Branch ya classification filter badal kar dekhein, ya naya purchase invoice darj karne ke liye + dabayein.</string>
+    <string name="action_show_options_format">%1$s options dikhayein</string>
     <string name="suppliers_empty_purchases">Is filter ke liye koi purchase nahi mila.</string>
     <string name="suppliers_empty_ledger">Abhi koi ledger entry nahi hai.</string>
     <string name="suppliers_empty_returns">Is supplier ke liye koi return nahi mila.</string>

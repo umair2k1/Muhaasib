@@ -37,6 +37,7 @@ import com.muhaasib.app.ui.openingbalances.OpeningBalancesUiState
 import com.muhaasib.app.ui.reports.ReportsScreen
 import com.muhaasib.app.ui.reports.ReportsTab
 import com.muhaasib.app.ui.reports.ReportsUiState
+import com.muhaasib.app.ui.reports.formatReportDateLabel
 import com.muhaasib.app.ui.settings.SettingsAndDevicesScreen
 import com.muhaasib.app.ui.settings.SettingsUiState
 import com.muhaasib.app.ui.settings.formatDeviceDisplayName
@@ -183,13 +184,25 @@ class PhaseDAdminAndSettingsTests {
     }
 
     @Test
+    fun formatReportDateLabel_preservesInvalidInput_andUsesProvidedBusinessToday() {
+        val fixedToday = LocalDate.of(2026, 12, 27)
+        val locale = java.util.Locale.forLanguageTag("en-IN")
+        assertEquals("2026-12-25x", formatReportDateLabel("2026-12-25x", locale, fixedToday, "Today", "Yesterday"))
+        assertEquals("Today", formatReportDateLabel("2026-12-27", locale, fixedToday, "Today", "Yesterday"))
+        assertEquals("Yesterday", formatReportDateLabel("2026-12-26", locale, fixedToday, "Today", "Yesterday"))
+        assertEquals("December 2026", formatReportDateLabel("December 2026", locale, fixedToday, "Today", "Yesterday"))
+    }
+
+    @Test
     fun reportsOverview_deduplicatesSingleBranchConsolidatedRow() {
-        val yesterdayIso = LocalDate.now().minusDays(1).toString()
+        val fixedToday = LocalDate.of(2026, 12, 27)
+        val todayIso = fixedToday.toString()
+        val yesterdayIso = fixedToday.minusDays(1).toString()
         val singleBranchState = ReportsUiState(
             isOwner = true,
             activeBranchId = "b1",
             selectedTab = ReportsTab.OVERVIEW,
-            selectedDate = "2026-12-26",
+            selectedDate = todayIso,
             dashboard = DashboardReportDto(
                 todayRevenue = BigDecimal("0.00"),
                 todayInvoiceCount = 0,
@@ -244,11 +257,13 @@ class PhaseDAdminAndSettingsTests {
                     onDismissEmployeeAdvancesError = {},
                     onDismissExportError = {},
                     onDismissFilterError = {},
+                    todayOverride = fixedToday,
                 )
             }
         }
 
         composeRule.waitForIdle()
+        composeRule.onNodeWithText("Today").assertIsDisplayed()
         composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Jafar Nagar Branch (0)"))
         composeRule.onNodeWithText("Jafar Nagar Branch (0)").assertIsDisplayed()
         assertEquals(0, composeRule.onAllNodesWithText("Jafar Nagar Branch").fetchSemanticsNodes().size)

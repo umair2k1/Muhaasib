@@ -161,7 +161,7 @@
     <string name="settings_key_protection">Hardware Protection: %1$s</string>
     <string name="settings_dek_status">Device data protection: %1$s • Backup protection: %2$s</string>
     <string name="settings_devices_section">Device Management</string>
-    <string name="settings_devices_retention_caveat">Note (§18.2): Revoking a device blocks future API access and sync immediately, but cannot delete cached data already copied to that device.</string>
+    <string name="settings_devices_retention_caveat">Revoking a device immediately blocks future server access and sync, but cannot delete data already saved on that device.</string>
     <string name="settings_devices_load">Load Devices</string>
     <string name="device_approve">Approve</string>
     <string name="device_reject">Reject</string>
@@ -572,6 +572,7 @@
     <string name="suppliers_empty_list">No suppliers found. Tap + to add one.</string>
     <string name="suppliers_empty_subtitle">Try a different search or tap + to add a supplier.</string>
     <string name="suppliers_empty_purchases_subtitle">Try changing branch or classification filters, or tap + to record a purchase invoice.</string>
+    <string name="action_show_options_format">Show %1$s options</string>
     <string name="suppliers_empty_purchases">No purchases found for this filter.</string>
     <string name="suppliers_empty_ledger">No ledger entries yet.</string>
     <string name="suppliers_empty_returns">No supplier returns found for this supplier.</string>
