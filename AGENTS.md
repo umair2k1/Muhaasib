@@ -49,9 +49,9 @@ If a requirement is ambiguous, check `requirements.md` first. Never invent accou
 - OpenAPI spec export (when API contracts change): `backend/src/Muhaasib.Api/generate-client.sh` (exports `frontend/src/app/core/api/openapi.json`; pass `--with-frontend` only for post-pilot web work to regenerate `generated-client.ts`)
 
 ## 6. Autonomous Issue-Driven Workflow
-- All feature and bugfix work is tracked via GitHub issues (`#1`–`#42`) and ordered by `tools/issue_graph.json`.
+- All feature and bugfix work is tracked via GitHub issues (master tracker `#1`, Android UI parity tracker `#95`) and ordered by `tools/issue_graph.json`.
 - Follow `.agents/skills/muhaasib-issue-driver/SKILL.md` and use `tools/muhaasib_dev.py`:
-  - `python3 tools/muhaasib_dev.py status` / `next` — inspect queue and pick next unblocked issue (`#7` and `#18` remain paused on `O-01`/`O-02` until CA sign-off; `#35` is deferred `later-phase`).
+  - `python3 tools/muhaasib_dev.py status` / `next` — inspect queue and pick next unblocked issue (`#7` and `#18` are merged on 2026-12-25 interim owner decisions pending formal CA sign-off on `O-01`/`O-02` before production/GST filing; `#35` is deferred `later-phase`).
   - `python3 tools/muhaasib_dev.py start <N>` — branch from up-to-date `main` (`feat/issue-<N>-<slug>`) and mark `#N` `in-progress`.
   - If any conflict, ambiguity, or logic gap appears between `#N`, `requirements.md`, and code, **stop and ask the user** (or pause via `python3 tools/muhaasib_dev.py block <N> "<reason>"`) and update issue documentation before coding.
   - `python3 tools/muhaasib_dev.py verify <N>` — run guardrails, migration immutability, Solution build, Domain/Integration/Concurrency/Tooling tests, and decoupled `openapi.json` spec drift check, saving commit-bound proof (Frontend build/Vitest/Playwright E2E/`generated-client.ts` are skipped by default — deferred to post-pilot; pass `--with-frontend` only for post-pilot web work).

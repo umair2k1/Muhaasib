@@ -10,8 +10,8 @@ python3 tools/check_android_parity.py
 
 ## Snapshot Summary
 
-* **Total backend controllers:** 37 (290 HTTP endpoints across `api/*`)
-* **User-facing controllers wired on Android:** 33 / 33 (`100.0%`) — 33 generated, 0 hand-written user-facing wrappers, 0 missing
+* **Total backend controllers:** 38 (332 HTTP endpoints across `api/*`)
+* **User-facing controllers wired on Android:** 34 / 34 (`100.0%`) — 34 generated, 0 hand-written user-facing wrappers, 0 missing
 * **Unwired user-facing endpoints:** 0
 * **System / internal controllers:** 4 (`Manifest`, `OfflineSync`, `Platform`, `Realtime`) — no standalone screen required
 * **OpenAPI contract:** `frontend/src/app/core/api/openapi.json` → Kotlin Retrofit client (`com.muhaasib.app.api.generated.apis.*`)
@@ -27,6 +27,7 @@ python3 tools/check_android_parity.py
 | `CustomersController` | `api/customers` | daily-shop | core | `generated` (`CustomersScreen`) |
 | `DevicesController` | `api/devices` | owner-setup | core | `generated` (`SettingsAndDevicesScreen`) |
 | `InventoryController` | `api/inventory` | daily-shop | core | `generated` (`InventoryScreen`) |
+| `PaymentVerificationsController` | `api/payment-verifications` | daily-shop | core | `generated` (`SyncQueueScreen` — wired in `#18`) |
 | `PosController` | `api/pos` | daily-shop | core | `generated` (`PosScreen`) |
 | `ProductsController` | `api/products` | daily-shop | core | `generated` (`InventoryScreen`) |
 | `SalesController` | `api/sales` | daily-shop | core | `generated` (`SalesScreen`) |
@@ -66,4 +67,4 @@ python3 tools/check_android_parity.py
 2. **Generated client first.** Prefer `com.muhaasib.app.api.generated.apis.*` over hand-written Retrofit interfaces so backend contract changes break the Android build immediately instead of silently drifting.
 3. **Role-aware navigation shell.** Move beyond flat tabs to a permission-gated **More / Modules** hub so owner-only modules stay hidden from workers.
 4. **Error diagnostic parity.** Every new Android screen must use the shared error banner with the copy-error-details button (per `#64`).
-5. **Re-check after every wave.** Run `python3 tools/check_android_parity.py` on every Android parity PR to verify progress from `33.3%` toward `100%` and confirm hand-written user-facing wrappers stay at `0`.
+5. **Re-check after every wave.** Run `python3 tools/check_android_parity.py` on every Android parity/feature PR to confirm parity stays at `100.0%` (`34/34` user-facing controllers) and hand-written user-facing wrappers stay at `0`.
