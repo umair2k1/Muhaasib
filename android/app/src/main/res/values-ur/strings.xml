@@ -1869,7 +1869,7 @@
 
     <!-- Issue #126 Phase C: Core Daily Flows Polish -->
     <plurals name="pos_cart_items">
-        <item quantity="one">موجودہ بل (⁦1⁩ شے)</item>
+        <item quantity="one">موجودہ بل (⁦%1$s⁩ شے)</item>
         <item quantity="other">موجودہ بل (⁦%1$s⁩ اشیاء)</item>
     </plurals>
     <string name="login_show_server">سرور سیٹنگز</string>

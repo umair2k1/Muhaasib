@@ -1869,7 +1869,7 @@
 
     <!-- Issue #126 Phase C: Core Daily Flows Polish -->
     <plurals name="pos_cart_items">
-        <item quantity="one">वर्तमान बिल (1 आइटम)</item>
+        <item quantity="one">वर्तमान बिल (%1$s आइटम)</item>
         <item quantity="other">वर्तमान बिल (%1$s आइटम)</item>
     </plurals>
     <string name="login_show_server">सर्वर सेटिंग्स</string>

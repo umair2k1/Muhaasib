@@ -1869,7 +1869,7 @@
 
     <!-- Issue #126 Phase C: Core Daily Flows Polish -->
     <plurals name="pos_cart_items">
-        <item quantity="one">Current Bill (1 item)</item>
+        <item quantity="one">Current Bill (%1$s item)</item>
         <item quantity="other">Current Bill (%1$s items)</item>
     </plurals>
     <string name="login_show_server">Server settings</string>
