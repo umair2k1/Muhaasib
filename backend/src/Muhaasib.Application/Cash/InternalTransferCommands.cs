@@ -90,6 +90,13 @@ public class CreateInternalTransferHandler : IRequestHandler<CreateInternalTrans
         if (!toAccount.IsActive)
             throw new DomainValidationException("financial_account_inactive", $"Destination account '{toAccount.Name}' is inactive.");
 
+        if (fromAccount.AccountType == FinancialAccountType.PendingVerificationClearing)
+        {
+            throw new DomainValidationException(
+                "invalid_transfer_account_type",
+                "Use Payment Verification to settle verified funds out of PendingVerificationClearing.");
+        }
+
         if (!FinancialAccountType.TransferableTypes.Contains(fromAccount.AccountType)
             || !FinancialAccountType.TransferableTypes.Contains(toAccount.AccountType))
         {
@@ -232,6 +239,15 @@ public class ReverseInternalTransferHandler : IRequestHandler<ReverseInternalTra
             .AsNoTracking()
             .FirstOrDefaultAsync(t => t.TenantId == _scope.TenantId && t.Id == request.TransferId, ct)
             ?? throw new DomainValidationException("internal_transfer_not_found", $"Internal transfer '{request.TransferId}' was not found.");
+
+        var linkedVerification = await _db.Set<Muhaasib.Domain.Sales.PaymentVerification>()
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .AnyAsync(v => v.TenantId == _scope.TenantId && v.SettlementTransferId == original.Id, ct);
+        if (linkedVerification)
+            throw new DomainValidationException(
+                "transfer_linked_to_payment_verification",
+                "Transfers linked to a Payment Verification cannot be reversed through generic cash transfers.");
 
         var alreadyReversed = await _db.Set<InternalTransfer>()
             .IgnoreQueryFilters()

@@ -483,22 +483,67 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
         // Record actual money received on replacement sale (never fake cash for exchange credit)
         if (direction == ExchangeDirection.CustomerPayable && settlementPayments.Count > 0)
         {
+            var isOfflineExchangeSync = _clientContext?.IsOfflineSync == true;
+            var validatedMeta = new List<(string? Reference, string? MaskedDetails)>(settlementPayments.Count);
             foreach (var sp in settlementPayments)
             {
-                await Muhaasib.Application.Cash.CashHelper.ValidateOptionalPaymentAccountAsync(
-                    _db, _scope.TenantId, sp.PaymentAccountId, sp.PaymentMode, branchId, ct);
+                validatedMeta.Add((
+                    PaymentVerification.ValidateAndNormalizeReference(sp.PaymentReference),
+                    PaymentVerification.ValidateAndNormalizeMaskedDetails(sp.MaskedPayerDetails)));
+
+                if (!(isOfflineExchangeSync && PaymentVerification.IsElectronicPaymentMode(sp.PaymentMode)))
+                {
+                    await Muhaasib.Application.Cash.CashHelper.ValidateOptionalPaymentAccountAsync(
+                        _db, _scope.TenantId, sp.PaymentAccountId, sp.PaymentMode, branchId, ct);
+                }
+            }
+
+            Guid? offlineClearingAccountId = null;
+            if (isOfflineExchangeSync && settlementPayments.Any(p => p.Amount > 0m && PaymentVerification.IsElectronicPaymentMode(p.PaymentMode)))
+            {
+                var clearing = await Muhaasib.Application.Cash.CashHelper.EnsurePendingVerificationClearingAccountAsync(
+                    _db, _scope.TenantId, _scope.UserId, now, deviceId, ct);
+                offlineClearingAccountId = clearing.Id;
             }
 
             var (payments, totalPaid) = PaymentComposer.Compose(
-                _scope.TenantId, replacementSale.Id, settlementPayments, businessDate, _scope.UserId, deviceId, operationId);
-            foreach (var payment in payments)
+                _scope.TenantId, replacementSale.Id, settlementPayments, businessDate, _scope.UserId, deviceId, operationId,
+                createdAt: now, offlineClearingAccountId: offlineClearingAccountId);
+            for (var pIdx = 0; pIdx < payments.Count; pIdx++)
             {
+                var payment = payments[pIdx];
+                var (paymentRef, maskedDetails) = validatedMeta[pIdx];
+                var isPendingElectronic = offlineClearingAccountId.HasValue
+                    && PaymentVerification.IsElectronicPaymentMode(payment.PaymentMode);
+
                 await _db.Set<CustomerPayment>().AddAsync(payment, ct);
                 await Muhaasib.Application.Cash.CashHelper.RecordPaymentAccountEntryAsync(
                     _db, _scope.TenantId, payment.PaymentAccountId, branchId,
                     isInflow: true, payment.Amount, businessDate,
-                    "CustomerPayment", payment.Id.ToString(), $"Exchange {replacementSale.InvoiceNumber}",
+                    "CustomerPayment", payment.Id.ToString(),
+                    isPendingElectronic
+                        ? $"Pending verification offline {payment.PaymentMode} exchange"
+                        : $"Exchange {replacementSale.InvoiceNumber}",
                     _scope.UserId, deviceId, operationId, now, ct);
+
+                if (isPendingElectronic)
+                {
+                    var verification = PaymentVerification.CreatePending(
+                        _scope.TenantId,
+                        branchId,
+                        payment.Id,
+                        replacementSale.Id,
+                        payment.PaymentMode,
+                        payment.Amount,
+                        offlineClearingAccountId!.Value,
+                        _scope.UserId,
+                        now,
+                        paymentRef,
+                        maskedDetails,
+                        deviceId,
+                        operationId);
+                    await _db.Set<PaymentVerification>().AddAsync(verification, ct);
+                }
             }
             if (totalPaid > 0m)
             {

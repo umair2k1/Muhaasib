@@ -1753,4 +1753,40 @@
     <string name="liab_retry_pending">محفوظ دوبارہ کوشش</string>
     <string name="liab_dismiss_pending">ختم کریں</string>
     <string name="liab_account_stale_warning">منتخب ادائیگی اکاؤنٹ اب فعال دکان کے لیے درست نہیں ہے۔</string>
+
+    <!-- Offline billing, printing, ranges & payment verification (#18) -->
+    <string name="pos_payment_ref_label">UTR / RRN / منظوری کوڈ (اختیاری)</string>
+    <string name="pos_masked_payer_label">ماسک شدہ ادا کنندہ / کارڈ کے آخری 4 ہندسے (اختیاری)</string>
+    <string name="pos_print_receipt_button">رسید پرنٹ کریں</string>
+    <string name="pos_whatsapp_offline_hint">WhatsApp شیئرنگ کے لیے انٹرنیٹ درکار ہے — آن لائن ہونے پر شیئر کرنے کے لیے بل محفوظ ہے۔</string>
+    <string name="settings_printer_section">رسید پرنٹر (آف لائن لوکل)</string>
+    <string name="settings_printer_mode_pdf">سسٹم PDF</string>
+    <string name="settings_printer_mode_wifi">Wi-Fi LAN</string>
+    <string name="settings_printer_mode_bt">Bluetooth</string>
+    <string name="settings_printer_host_label">پرنٹر IP / ہوسٹ</string>
+    <string name="settings_printer_port_label">پورٹ (ڈیفالٹ 9100)</string>
+    <string name="settings_printer_paper_58">58mm</string>
+    <string name="settings_printer_paper_80">80mm</string>
+    <string name="settings_printer_pick_bt">پیئر شدہ پرنٹر منتخب کریں</string>
+    <string name="settings_printer_save">پرنٹر محفوظ کریں</string>
+    <string name="settings_printer_test">ٹیسٹ پرنٹ</string>
+    <string name="settings_printer_bt_none">کوئی پیئر شدہ Bluetooth پرنٹر نہیں ملا۔ پہلے Android Bluetooth سیٹنگز میں پیئر کریں۔</string>
+    <string name="settings_printer_bt_selected">Bluetooth: %1$s</string>
+    <string name="sync_ranges_card_title">آف لائن انوائس رینجز</string>
+    <string name="sync_ranges_remaining">اس دکان/ڈیوائس کے لیے %1$d پہلے سے مختص نمبر باقی ہیں۔</string>
+    <string name="sync_ranges_reserve_button">رینج ریزرو کریں</string>
+    <string name="sync_verifications_title">الیکٹرانک ادائیگی تصدیق (%1$d زیر التواء)</string>
+    <string name="sync_verifications_empty">کوئی زیر التواء UPI/کارڈ تصدیق نہیں ہے۔</string>
+    <string name="sync_verifications_refresh">ریفریش کریں</string>
+    <string name="sync_verify_button">تصدیق کریں</string>
+    <string name="sync_flag_mismatch_button">فرق درج کریں</string>
+    <string name="sync_verify_dialog_title">ادائیگی کی تصدیق کریں</string>
+    <string name="sync_flag_dialog_title">فرق / ریورسل درج کریں</string>
+    <string name="sync_evidence_label">ثبوت (مرچنٹ ایپ / بیچ / بینک حوالہ)</string>
+    <string name="sync_settlement_account_label">سیٹلمنٹ اکاؤنٹ</string>
+    <string name="sync_mismatch_reason_label">فرق / ریورسل کی وجہ</string>
+    <string name="sync_actual_settled_label">اصل سیٹل شدہ رقم (اختیاری)</string>
+    <string name="sync_status_mismatch">فرق</string>
+    <string name="sync_status_reversed">ریورس شدہ</string>
+    <string name="sync_print_copy_button">کاپی پرنٹ کریں</string>
 </resources>

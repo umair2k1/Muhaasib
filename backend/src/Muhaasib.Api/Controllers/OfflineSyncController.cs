@@ -2,9 +2,12 @@ using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using Muhaasib.Api.Middleware;
 using Muhaasib.Application.OfflineSync;
+using Muhaasib.Application.OfflineSync.AllocateInvoiceNumberRange;
 using Muhaasib.Application.OfflineSync.EvaluateOfflineQueuePolicy;
 using Muhaasib.Application.OfflineSync.GetOfflineQueueLimits;
+using Muhaasib.Application.OfflineSync.ListInvoiceNumberRanges;
 using Muhaasib.Application.OfflineSync.SetOfflineQueueLimits;
+using Muhaasib.Application.Behaviors;
 
 namespace Muhaasib.Api.Controllers;
 
@@ -44,4 +47,34 @@ public class OfflineSyncController : ControllerBase
             body.OfflineSince), ct);
         return Ok(result);
     }
+
+    [HttpPost("invoice-ranges/allocate")]
+    public async Task<ActionResult<InvoiceNumberRangeDto>> AllocateInvoiceRange(
+        [FromBody] AllocateInvoiceNumberRangeBody body,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        [FromServices] IdempotencyReplayFlag replayFlag,
+        CancellationToken ct)
+    {
+        var result = await _mediator.Send(
+            new AllocateInvoiceNumberRangeCommand(
+                body.BranchId,
+                body.BlockSize,
+                body.FinancialYearLabel,
+                body.ForceNewBlock)
+            {
+                IdempotencyKey = idempotencyKey
+            },
+            ct);
+        this.ApplyIdempotentReplayHeader(replayFlag);
+        return Ok(result);
+    }
+
+    [HttpGet("invoice-ranges")]
+    [AllowNullBranchContext]
+    public async Task<ActionResult<IReadOnlyList<InvoiceNumberRangeDto>>> ListInvoiceRanges(
+        [FromQuery] Guid? branchId,
+        [FromQuery] string? deviceId,
+        [FromQuery] string? status,
+        CancellationToken ct)
+        => Ok(await _mediator.Send(new ListInvoiceNumberRangesQuery(branchId, deviceId, status), ct));
 }

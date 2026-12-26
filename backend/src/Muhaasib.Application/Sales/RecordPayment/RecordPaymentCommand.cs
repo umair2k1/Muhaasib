@@ -7,7 +7,9 @@ public record RecordPaymentCommand(
     Guid SaleId,
     decimal Amount,
     string PaymentMode,
-    Guid? PaymentAccountId = null
+    Guid? PaymentAccountId = null,
+    string? PaymentReference = null,
+    string? MaskedPayerDetails = null
 ) : IRequest<RecordPaymentResult>, IRequiresPermission, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => "pos:checkout";
@@ -16,4 +18,9 @@ public record RecordPaymentCommand(
     public bool IdempotencyRequired => true;
 }
 
-public record RecordPaymentResult(Guid PaymentId, decimal NewAmountPaid, decimal NewBalance);
+public record RecordPaymentResult(
+    Guid PaymentId,
+    decimal NewAmountPaid,
+    decimal NewBalance,
+    string PaymentVerificationStatus = "NotRequired",
+    Guid? PaymentVerificationId = null);

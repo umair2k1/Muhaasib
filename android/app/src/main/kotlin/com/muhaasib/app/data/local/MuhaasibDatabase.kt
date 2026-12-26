@@ -24,8 +24,9 @@ import java.util.Arrays
         ProvisionalInventoryMovementEntity::class,
         QueueLimitCacheEntity::class,
         BarcodeCacheEntity::class,
+        CachedInvoiceRangeEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -40,6 +41,7 @@ abstract class MuhaasibDatabase : RoomDatabase() {
     abstract fun provisionalInventoryDao(): ProvisionalInventoryDao
     abstract fun queueLimitCacheDao(): QueueLimitCacheDao
     abstract fun barcodeCacheDao(): BarcodeCacheDao
+    abstract fun invoiceRangeDao(): InvoiceRangeDao
 
     open suspend fun clearAllCachedData() {
         withTransaction {
@@ -53,6 +55,7 @@ abstract class MuhaasibDatabase : RoomDatabase() {
             provisionalInventoryDao().clearAll()
             queueLimitCacheDao().clearAll()
             barcodeCacheDao().deleteAll()
+            invoiceRangeDao().clearAll()
         }
     }
 
@@ -258,6 +261,33 @@ abstract class MuhaasibDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `cached_invoice_ranges` (
+                        `id` TEXT NOT NULL,
+                        `branchId` TEXT NOT NULL,
+                        `deviceId` TEXT NOT NULL,
+                        `seriesKey` TEXT NOT NULL,
+                        `branchCode` TEXT NOT NULL,
+                        `financialYearLabel` TEXT NOT NULL,
+                        `rangeStart` INTEGER NOT NULL,
+                        `rangeEnd` INTEGER NOT NULL,
+                        `nextSeq` INTEGER NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `allocatedAtEpochMs` INTEGER NOT NULL,
+                        `syncedAtEpochMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_cached_invoice_ranges_lookup` ON `cached_invoice_ranges` (`branchId`, `deviceId`, `seriesKey`, `status`)",
+                )
+            }
+        }
+
         fun createEncrypted(
             context: Context,
             databaseKeyManager: DatabaseKeyManager,
@@ -280,7 +310,7 @@ abstract class MuhaasibDatabase : RoomDatabase() {
                 val factory = createSqlCipherFactory(dek)
                 return Room.databaseBuilder(context, MuhaasibDatabase::class.java, dbName)
                     .openHelperFactory(factory)
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
             } finally {
                 Arrays.fill(dek, 0.toByte())

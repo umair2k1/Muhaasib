@@ -622,6 +622,8 @@ internal fun MuhaasibRoot(
                 composable(AppRoutes.POS) {
                     val vm = bindings.posViewModel(sessionStoreOwner)
                     val posState by vm.uiState.collectAsStateWithLifecycle()
+                    val posContext = LocalContext.current
+                    val posScope = rememberCoroutineScope()
                     PosScreen(
                         state = posState,
                         onSearchQueryChanged = vm::onSearchQueryChanged,
@@ -636,7 +638,23 @@ internal fun MuhaasibRoot(
                         onDiscountChanged = vm::onDiscountChanged,
                         onPaymentModeSelected = vm::onPaymentModeSelected,
                         onAmountPaidChanged = vm::onAmountPaidChanged,
+                        onPaymentReferenceChanged = vm::onPaymentReferenceChanged,
+                        onMaskedPayerDetailsChanged = vm::onMaskedPayerDetailsChanged,
                         onDueDateChanged = vm::onDueDateChanged,
+                        onPrintOfflineReceipt = { printable ->
+                            val printerCfg = com.muhaasib.app.core.printing.PrinterPreferences(posContext).load()
+                            posScope.launch {
+                                com.muhaasib.app.core.printing.OfflineReceiptPdfGenerator.printReceipt(
+                                    posContext,
+                                    printerCfg,
+                                    printable,
+                                ).onSuccess { msg ->
+                                    snackbarHostState.showSnackbar(msg)
+                                }.onFailure { err ->
+                                    snackbarHostState.showSnackbar(err.message ?: "Local print failed.")
+                                }
+                            }
+                        },
                         onSubmitCheckout = vm::submitOnlineCheckout,
                         onDismissReceipt = vm::dismissReceipt,
                         onDismissError = vm::dismissError,
@@ -2124,6 +2142,7 @@ internal fun MuhaasibRoot(
                         onRevokeDevice = vm::revokeDevice,
                         onSignOut = sessionViewModel::signOut,
                         onDismissError = vm::dismissError,
+                        onSavePrinterConfig = vm::savePrinterConfig,
                         activeLocale = activeLocale,
                         localeSaveError = shellState.localeSaveError,
                         onSelectLocale = { locale -> onSelectLocaleForOwner(locale, session.userId) },
@@ -2137,11 +2156,31 @@ internal fun MuhaasibRoot(
                 }
                 composable(AppRoutes.SYNC_QUEUE) {
                     if (syncQueueVm != null && syncQueueState != null) {
+                        val syncContext = LocalContext.current
+                        val syncScope = rememberCoroutineScope()
                         SyncQueueScreen(
                             state = syncQueueState,
                             onSyncNow = syncQueueVm::syncNow,
                             onRetryOperation = syncQueueVm::retryOperation,
                             onRequestOwnerReview = syncQueueVm::requestOwnerReview,
+                            onReserveInvoiceRange = syncQueueVm::reserveInvoiceRange,
+                            onRefreshVerifications = syncQueueVm::refreshPaymentVerifications,
+                            onVerifyPayment = syncQueueVm::verifyPayment,
+                            onFlagMismatch = syncQueueVm::flagPaymentMismatch,
+                            onPrintOperationCopy = { op ->
+                                syncScope.launch {
+                                    syncQueueVm.buildReceiptCopy(op)
+                                        .onSuccess { receipt ->
+                                            val cfg = com.muhaasib.app.core.printing.PrinterPreferences(syncContext).load()
+                                            com.muhaasib.app.core.printing.OfflineReceiptPdfGenerator.printReceipt(syncContext, cfg, receipt)
+                                                .onSuccess { msg -> snackbarHostState.showSnackbar(msg) }
+                                                .onFailure { err -> snackbarHostState.showSnackbar(err.message ?: "Print failed.") }
+                                        }
+                                        .onFailure { err ->
+                                            snackbarHostState.showSnackbar(err.message ?: "Unable to format receipt.")
+                                        }
+                                }
+                            },
                             onDismissError = syncQueueVm::dismissError,
                             onDismissStatusMessage = syncQueueVm::dismissStatusMessage,
                         )

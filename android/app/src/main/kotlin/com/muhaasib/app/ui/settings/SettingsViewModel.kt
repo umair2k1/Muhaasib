@@ -7,6 +7,8 @@ import com.muhaasib.app.api.generated.models.DeviceDto
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.core.network.ShopProfilePayload
+import com.muhaasib.app.core.printing.PrinterConfig
+import com.muhaasib.app.core.printing.PrinterPreferences
 import com.muhaasib.app.core.security.DatabaseKeyManager
 import com.muhaasib.app.core.security.LocalEncryptionStatus
 import com.muhaasib.app.core.security.StoredSession
@@ -36,6 +38,7 @@ data class SettingsUiState(
     val settingsActionSuccessSeq: Long = 0L,
     val settingsActionError: ApiError? = null,
     val encryptionStatus: LocalEncryptionStatus? = null,
+    val printerConfig: PrinterConfig = PrinterConfig(),
     val devices: List<DeviceDto> = emptyList(),
     val isLoadingDevices: Boolean = false,
     val error: ApiError? = null,
@@ -47,10 +50,14 @@ class SettingsViewModel @Inject constructor(
     private val deviceRepository: DeviceRepository,
     private val businessSettingsRepository: BusinessSettingsRepository,
     private val databaseKeyManager: DatabaseKeyManager,
+    private val printerPreferences: PrinterPreferences,
 ) : ViewModel() {
 
     private val localState = MutableStateFlow(
-        LocalSettingsState(encryptionStatus = databaseKeyManager.status()),
+        LocalSettingsState(
+            encryptionStatus = databaseKeyManager.status(),
+            printerConfig = printerPreferences.load(),
+        ),
     )
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
@@ -58,6 +65,7 @@ class SettingsViewModel @Inject constructor(
 
     private data class LocalSettingsState(
         val encryptionStatus: LocalEncryptionStatus,
+        val printerConfig: PrinterConfig = PrinterConfig(),
         val devices: List<DeviceDto> = emptyList(),
         val isLoadingDevices: Boolean = false,
         val managedBranches: List<BranchDto> = emptyList(),
@@ -84,6 +92,7 @@ class SettingsViewModel @Inject constructor(
             settingsActionSuccessSeq = local.settingsActionSuccessSeq,
             settingsActionError = local.settingsActionError,
             encryptionStatus = local.encryptionStatus,
+            printerConfig = local.printerConfig,
             devices = local.devices,
             isLoadingDevices = local.isLoadingDevices,
             error = local.error,
@@ -431,6 +440,13 @@ class SettingsViewModel @Inject constructor(
                 is AppResult.Failure -> localState.update { it.copy(error = res.error) }
             }
         }
+    }
+
+    fun savePrinterConfig(config: PrinterConfig) {
+        printerPreferences.save(config)
+        val saved = printerPreferences.load()
+        localState.update { it.copy(printerConfig = saved) }
+        _messages.trySend("Printer settings saved (${saved.mode.name}).")
     }
 
     fun dismissSettingsActionError() {

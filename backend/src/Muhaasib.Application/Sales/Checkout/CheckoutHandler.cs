@@ -612,23 +612,68 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         }
 
         // Step 8: Payments & ledger
+        var isOfflineSync = _clientContext?.IsOfflineSync == true;
+        var validatedPaymentMeta = new List<(string? Reference, string? MaskedDetails)>(request.Payments.Count);
         foreach (var requestedPayment in request.Payments)
         {
-            await Muhaasib.Application.Cash.CashHelper.ValidateOptionalPaymentAccountAsync(
-                _db, _scope.TenantId, requestedPayment.PaymentAccountId, requestedPayment.PaymentMode, branchId, ct);
+            var normalizedRef = PaymentVerification.ValidateAndNormalizeReference(requestedPayment.PaymentReference);
+            var normalizedMasked = PaymentVerification.ValidateAndNormalizeMaskedDetails(requestedPayment.MaskedPayerDetails);
+            validatedPaymentMeta.Add((normalizedRef, normalizedMasked));
+
+            if (!(isOfflineSync && PaymentVerification.IsElectronicPaymentMode(requestedPayment.PaymentMode)))
+            {
+                await Muhaasib.Application.Cash.CashHelper.ValidateOptionalPaymentAccountAsync(
+                    _db, _scope.TenantId, requestedPayment.PaymentAccountId, requestedPayment.PaymentMode, branchId, ct);
+            }
+        }
+
+        Guid? offlineClearingAccountId = null;
+        if (isOfflineSync && request.Payments.Any(p => p.Amount > 0m && PaymentVerification.IsElectronicPaymentMode(p.PaymentMode)))
+        {
+            var clearing = await Muhaasib.Application.Cash.CashHelper.EnsurePendingVerificationClearingAccountAsync(
+                _db, _scope.TenantId, _scope.UserId, saleDate, deviceId, ct);
+            offlineClearingAccountId = clearing.Id;
         }
 
         var (payments, totalPaid) = PaymentComposer.Compose(
-            _scope.TenantId, sale.Id, request.Payments, businessDate, _scope.UserId, deviceId, operationId);
+            _scope.TenantId, sale.Id, request.Payments, businessDate, _scope.UserId, deviceId, operationId,
+            createdAt: saleDate, offlineClearingAccountId: offlineClearingAccountId);
 
-        foreach (var payment in payments)
+        var pendingVerificationCount = 0;
+        for (var pIdx = 0; pIdx < payments.Count; pIdx++)
         {
+            var payment = payments[pIdx];
+            var (paymentRef, maskedDetails) = validatedPaymentMeta[pIdx];
+            var isPendingElectronic = offlineClearingAccountId.HasValue
+                && PaymentVerification.IsElectronicPaymentMode(payment.PaymentMode);
+
             await _db.Set<CustomerPayment>().AddAsync(payment, ct);
             await Muhaasib.Application.Cash.CashHelper.RecordPaymentAccountEntryAsync(
                 _db, _scope.TenantId, payment.PaymentAccountId, branchId,
                 isInflow: true, payment.Amount, businessDate,
-                "CustomerPayment", payment.Id.ToString(), $"Sale {sale.InvoiceNumber}",
+                "CustomerPayment", payment.Id.ToString(),
+                isPendingElectronic ? $"Pending verification offline {payment.PaymentMode} sale" : $"Sale {sale.InvoiceNumber}",
                 _scope.UserId, deviceId, operationId, saleDate, ct);
+
+            if (isPendingElectronic)
+            {
+                var verification = PaymentVerification.CreatePending(
+                    _scope.TenantId,
+                    branchId,
+                    payment.Id,
+                    sale.Id,
+                    payment.PaymentMode,
+                    payment.Amount,
+                    offlineClearingAccountId!.Value,
+                    _scope.UserId,
+                    saleDate,
+                    paymentRef,
+                    maskedDetails,
+                    deviceId,
+                    operationId);
+                await _db.Set<PaymentVerification>().AddAsync(verification, ct);
+                pendingVerificationCount += 1;
+            }
         }
 
         if (totalPaid > 0)
@@ -659,28 +704,88 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
             }
         }
 
-        // Step 9: Reserve invoice sequence immediately before commit
+        // Step 9: Reserve invoice sequence immediately before commit (or preserve a validated offline range number).
         // DECISIONS D-07 / O-01: Every document type uses its own FY-consecutive series so tax invoice numbering is never gapped.
         var fyLabel = InvoiceNumberFormatter.FinancialYearLabel(businessDate);
-        var (seriesKey, invoiceNumber) = invoiceType switch
+        string seriesKey;
+        string invoiceNumber;
+        if (!string.IsNullOrWhiteSpace(request.ReservedInvoiceNumber) && invoiceType != InvoiceType.TaxInvoice)
         {
-            InvoiceType.TaxInvoice => (
-                $"FY{fyLabel}",
-                await AllocateFormattedAsync(branch.Code, fyLabel, seq => InvoiceNumberFormatter.FormatFyConsecutive(branch.Code, fyLabel, seq), $"FY{fyLabel}")),
-            InvoiceType.Estimate => (
-                $"EST-FY{fyLabel}",
-                await AllocateFormattedAsync(branch.Code, fyLabel, seq => InvoiceNumberFormatter.FormatEstimate(branch.Code, fyLabel, seq), $"EST-FY{fyLabel}")),
-            InvoiceType.BillOfSupply => (
-                InvoiceNumberFormatter.SeriesKeyFor(DocumentSeriesCodes.BillOfSupply, fyLabel),
-                await AllocateFormattedAsync(branch.Code, fyLabel, seq => InvoiceNumberFormatter.FormatDocumentNumber(branch.Code, DocumentSeriesCodes.BillOfSupply, fyLabel, seq), InvoiceNumberFormatter.SeriesKeyFor(DocumentSeriesCodes.BillOfSupply, fyLabel))),
-            InvoiceType.CashMemo => (
-                InvoiceNumberFormatter.SeriesKeyFor(DocumentSeriesCodes.CashMemo, fyLabel),
-                await AllocateFormattedAsync(branch.Code, fyLabel, seq => InvoiceNumberFormatter.FormatDocumentNumber(branch.Code, DocumentSeriesCodes.CashMemo, fyLabel, seq), InvoiceNumberFormatter.SeriesKeyFor(DocumentSeriesCodes.CashMemo, fyLabel))),
-            InvoiceType.Quotation => (
-                InvoiceNumberFormatter.SeriesKeyFor(DocumentSeriesCodes.Quotation, fyLabel),
-                await AllocateFormattedAsync(branch.Code, fyLabel, seq => InvoiceNumberFormatter.FormatDocumentNumber(branch.Code, DocumentSeriesCodes.Quotation, fyLabel, seq), InvoiceNumberFormatter.SeriesKeyFor(DocumentSeriesCodes.Quotation, fyLabel))),
-            _ => throw new DomainValidationException("invalid_invoice_type", $"Unsupported document type '{invoiceType}'.")
-        };
+            throw new DomainValidationException(
+                "invalid_reserved_invoice_number",
+                $"Reserved invoice numbers are only supported for TaxInvoice documents, not '{invoiceType}'.");
+        }
+
+        if (invoiceType == InvoiceType.TaxInvoice && !string.IsNullOrWhiteSpace(request.ReservedInvoiceNumber))
+        {
+            if (!InvoiceNumberRange.TryParseFyConsecutive(
+                    request.ReservedInvoiceNumber,
+                    out var resBranchCode,
+                    out var resFyLabel,
+                    out var resSeq)
+                || !string.Equals(resBranchCode, branch.Code, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new DomainValidationException(
+                    "invalid_reserved_invoice_number",
+                    $"Reserved invoice number '{request.ReservedInvoiceNumber}' does not match branch '{branch.Code}' Rule 46(b) format.");
+            }
+
+            if (string.IsNullOrWhiteSpace(deviceId))
+            {
+                throw new DomainValidationException(
+                    "device_id_required",
+                    "A device ID is required to redeem a pre-allocated offline invoice number.");
+            }
+
+            seriesKey = $"FY{resFyLabel}";
+            var range = await _db.Set<InvoiceNumberRange>()
+                .FirstOrDefaultAsync(r => r.TenantId == _scope.TenantId
+                    && r.BranchId == branchId
+                    && r.DeviceId == deviceId
+                    && r.SeriesKey == seriesKey
+                    && r.RangeStart <= resSeq
+                    && r.RangeEnd >= resSeq, ct)
+                ?? throw new DomainValidationException(
+                    "invalid_reserved_invoice_number",
+                    $"Invoice number '{request.ReservedInvoiceNumber}' is not in an allocated range for this device and branch.");
+
+            var canonicalNumber = InvoiceNumberFormatter.FormatFyConsecutive(branch.Code, resFyLabel, resSeq);
+            var alreadyExists = await _db.Set<Sale>()
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .AnyAsync(s => s.TenantId == _scope.TenantId && s.InvoiceNumber == canonicalNumber, ct);
+            if (alreadyExists)
+            {
+                throw new DomainValidationException(
+                    "reserved_invoice_number_already_used",
+                    $"Invoice number '{canonicalNumber}' has already been recorded.");
+            }
+
+            range.RecordConsumedSequence(resSeq, saleDate);
+            invoiceNumber = canonicalNumber;
+        }
+        else
+        {
+            (seriesKey, invoiceNumber) = invoiceType switch
+            {
+                InvoiceType.TaxInvoice => (
+                    $"FY{fyLabel}",
+                    await AllocateFormattedAsync(branch.Code, fyLabel, seq => InvoiceNumberFormatter.FormatFyConsecutive(branch.Code, fyLabel, seq), $"FY{fyLabel}")),
+                InvoiceType.Estimate => (
+                    $"EST-FY{fyLabel}",
+                    await AllocateFormattedAsync(branch.Code, fyLabel, seq => InvoiceNumberFormatter.FormatEstimate(branch.Code, fyLabel, seq), $"EST-FY{fyLabel}")),
+                InvoiceType.BillOfSupply => (
+                    InvoiceNumberFormatter.SeriesKeyFor(DocumentSeriesCodes.BillOfSupply, fyLabel),
+                    await AllocateFormattedAsync(branch.Code, fyLabel, seq => InvoiceNumberFormatter.FormatDocumentNumber(branch.Code, DocumentSeriesCodes.BillOfSupply, fyLabel, seq), InvoiceNumberFormatter.SeriesKeyFor(DocumentSeriesCodes.BillOfSupply, fyLabel))),
+                InvoiceType.CashMemo => (
+                    InvoiceNumberFormatter.SeriesKeyFor(DocumentSeriesCodes.CashMemo, fyLabel),
+                    await AllocateFormattedAsync(branch.Code, fyLabel, seq => InvoiceNumberFormatter.FormatDocumentNumber(branch.Code, DocumentSeriesCodes.CashMemo, fyLabel, seq), InvoiceNumberFormatter.SeriesKeyFor(DocumentSeriesCodes.CashMemo, fyLabel))),
+                InvoiceType.Quotation => (
+                    InvoiceNumberFormatter.SeriesKeyFor(DocumentSeriesCodes.Quotation, fyLabel),
+                    await AllocateFormattedAsync(branch.Code, fyLabel, seq => InvoiceNumberFormatter.FormatDocumentNumber(branch.Code, DocumentSeriesCodes.Quotation, fyLabel, seq), InvoiceNumberFormatter.SeriesKeyFor(DocumentSeriesCodes.Quotation, fyLabel))),
+                _ => throw new DomainValidationException("invalid_invoice_type", $"Unsupported document type '{invoiceType}'.")
+            };
+        }
         _ = seriesKey;
         typeof(Sale).GetProperty(nameof(Sale.InvoiceNumber))!.SetValue(sale, invoiceNumber);
 
@@ -727,7 +832,6 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         }
 
         // Step 9c: Create linked pending stock discrepancy records for any zero/short-stock lines (req §5.7, §17.6)
-        var isOfflineSync = _clientContext?.IsOfflineSync == true;
         var createdDiscrepancies = new List<CheckoutStockDiscrepancyDto>();
         foreach (var (item, line, deduction) in pendingDiscrepancyDrafts)
         {
@@ -808,7 +912,16 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
             },
             ct);
 
-        await _db.SaveChangesAsync(ct);
+        try
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new DomainException(
+                "serialization_conflict",
+                "Concurrent checkout updated the same invoice number range. Please retry.");
+        }
 
         return new CheckoutResult(
             sale.Id,
@@ -823,6 +936,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
             DueDate: sale.DueDate,
             SavingsBenefitDiscountAmount: savingsBenefitDiscountAmount,
             SavingsBenefitPercent: savingsBenefitPercent,
-            SavingsRedemptionAmount: savingsRedemptionAmount);
+            SavingsRedemptionAmount: savingsRedemptionAmount,
+            PendingVerificationPaymentCount: pendingVerificationCount);
     }
 }

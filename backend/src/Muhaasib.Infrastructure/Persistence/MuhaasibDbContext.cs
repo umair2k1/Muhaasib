@@ -64,6 +64,8 @@ public class MuhaasibDbContext : DbContext, Muhaasib.Application.Abstractions.IA
     public DbSet<StockCountLine> StockCountLines => Set<StockCountLine>();
     public DbSet<PendingStockDiscrepancy> PendingStockDiscrepancies => Set<PendingStockDiscrepancy>();
     public DbSet<Muhaasib.Domain.Sales.InvoiceSequence> InvoiceSequences => Set<Muhaasib.Domain.Sales.InvoiceSequence>();
+    public DbSet<Muhaasib.Domain.Sales.InvoiceNumberRange> InvoiceNumberRanges => Set<Muhaasib.Domain.Sales.InvoiceNumberRange>();
+    public DbSet<Muhaasib.Domain.Sales.PaymentVerification> PaymentVerifications => Set<Muhaasib.Domain.Sales.PaymentVerification>();
     public DbSet<Muhaasib.Domain.Sales.Sale> Sales => Set<Muhaasib.Domain.Sales.Sale>();
     public DbSet<Muhaasib.Domain.Sales.SaleItem> SaleItems => Set<Muhaasib.Domain.Sales.SaleItem>();
     public DbSet<Muhaasib.Domain.Sales.SaleExchange> SaleExchanges => Set<Muhaasib.Domain.Sales.SaleExchange>();

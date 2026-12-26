@@ -95,6 +95,8 @@ public static class QueryFilters
         ApplyFilter<CustomerPaymentAllocationReversal>(modelBuilder, scopeAccess, (r, s) => r.TenantId == s.TenantId);
         ApplyFilter<PaymentReminder>(modelBuilder, scopeAccess, (pr, s) => pr.TenantId == s.TenantId);
         ApplyFilter<CustomerPayment>(modelBuilder, scopeAccess, (cp, s) => cp.TenantId == s.TenantId);
+        ApplyFilter<InvoiceNumberRange>(modelBuilder, scopeAccess, (r, s) => r.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(r.BranchId)));
+        ApplyFilter<PaymentVerification>(modelBuilder, scopeAccess, (pv, s) => pv.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(pv.BranchId)));
         ApplyFilter<SupplierTransaction>(modelBuilder, scopeAccess, (st, s) => st.TenantId == s.TenantId && (st.BranchId == null || s.AllBranches || s.BranchIds.Contains(st.BranchId.Value)));
         ApplyFilter<SupplierLedgerEntry>(modelBuilder, scopeAccess, (sle, s) => sle.TenantId == s.TenantId && (sle.BranchId == null || s.AllBranches || s.BranchIds.Contains(sle.BranchId.Value)));
         ApplyFilter<SupplierReturn>(modelBuilder, scopeAccess, (sr, s) => sr.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(sr.BranchId)));

@@ -460,7 +460,7 @@ class ViewModelsEndToEndTests {
         authRepo.reloadSessionState()
         server.enqueue(MockResponse().setResponseCode(403).setBody("""{"code":"forbidden","title":"Owner role required."}"""))
 
-        val vm = track(SettingsViewModel(authRepo, deviceRepo, BusinessSettingsRepository(apiProvider, authRepo), databaseKeyManager))
+        val vm = track(SettingsViewModel(authRepo, deviceRepo, BusinessSettingsRepository(apiProvider, authRepo), databaseKeyManager, com.muhaasib.app.core.printing.PrinterPreferences(context)))
         vm.loadDevices()
         val state = vm.uiState.awaitState { !it.isLoadingDevices && it.error != null }
         assertEquals("forbidden", state.error?.code)
@@ -1455,7 +1455,7 @@ class ViewModelsEndToEndTests {
                     }
                 }
             }
-            val settingsVm = track(SettingsViewModel(authRepo, trackingDeviceRepo, BusinessSettingsRepository(apiProvider, authRepo), databaseKeyManager))
+            val settingsVm = track(SettingsViewModel(authRepo, trackingDeviceRepo, BusinessSettingsRepository(apiProvider, authRepo), databaseKeyManager, com.muhaasib.app.core.printing.PrinterPreferences(context)))
             try {
                 withTimeout(5_000) { firstDeviceLoadEntered.await() }
                 settingsVm.approveDevice(
@@ -1531,6 +1531,7 @@ class ViewModelsEndToEndTests {
                 override fun provisionalInventoryDao() = db.provisionalInventoryDao()
                 override fun queueLimitCacheDao() = db.queueLimitCacheDao()
                 override fun barcodeCacheDao() = db.barcodeCacheDao()
+                override fun invoiceRangeDao() = db.invoiceRangeDao()
                 override fun createOpenHelper(config: androidx.room.DatabaseConfiguration) = db.openHelper
                 override fun createInvalidationTracker() = db.invalidationTracker
                 override fun clearAllTables() = db.clearAllTables()
@@ -2739,7 +2740,7 @@ class ViewModelsEndToEndTests {
         }
 
         val businessRepo = BusinessSettingsRepository(apiProvider, authRepo)
-        val vm = track(SettingsViewModel(authRepo, deviceRepo, businessRepo, databaseKeyManager))
+        val vm = track(SettingsViewModel(authRepo, deviceRepo, businessRepo, databaseKeyManager, com.muhaasib.app.core.printing.PrinterPreferences(context)))
         val initial = vm.uiState.awaitState { it.shopProfile != null && it.managedBranches.isNotEmpty() }
         assertEquals("Old Traders", initial.shopProfile?.shopName)
 

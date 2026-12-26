@@ -186,7 +186,7 @@
       "order": 19,
       "slug": "android-offline-billing-printing-clearing",
       "depends_on": [17, 38],
-      "blocked_by_human": ["O-01"],
+      "blocked_by_human": [],
       "later_phase": false,
       "profiles": ["backend", "android"]
     },
@@ -195,7 +195,7 @@
       "order": 20,
       "slug": "gst-documents-igst-credit-debit-notes",
       "depends_on": [25, 36, 38],
-      "blocked_by_human": ["O-01", "O-02"],
+      "blocked_by_human": [],
       "later_phase": false,
       "profiles": ["backend"]
     },

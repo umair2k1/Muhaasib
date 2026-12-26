@@ -28,6 +28,7 @@ CLASSIFICATION: dict[str, tuple[str, str]] = {
     "Customers": ("daily-shop", "core"),
     "Devices": ("owner-setup", "core"),
     "Inventory": ("daily-shop", "core"),
+    "PaymentVerifications": ("daily-shop", "core"),
     "Pos": ("daily-shop", "core"),
     "Products": ("daily-shop", "core"),
     "Sales": ("daily-shop", "core"),

@@ -889,6 +889,30 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 pr.CreatedBy, pr.CreatedAt, pr.DeviceId, pr.OperationId))
             .ToArrayAsync(ct);
 
+        var invoiceNumberRanges = await _db.Set<InvoiceNumberRange>().IgnoreQueryFilters()
+            .Where(r => r.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(r => r.AllocatedAt)
+            .ThenBy(r => r.Id)
+            .Select(r => new BackupInvoiceNumberRangeDto(
+                r.Id, r.TenantId, r.BranchId, r.DeviceId, r.SeriesKey, r.BranchCode,
+                r.FinancialYearLabel, r.RangeStart, r.RangeEnd, r.NextSeq, r.Status,
+                r.AllocatedByUserId, r.AllocatedAt, r.UpdatedAt))
+            .ToArrayAsync(ct);
+
+        var paymentVerifications = await _db.Set<PaymentVerification>().IgnoreQueryFilters()
+            .Where(v => v.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(v => v.RecordedAt)
+            .ThenBy(v => v.Id)
+            .Select(v => new BackupPaymentVerificationDto(
+                v.Id, v.TenantId, v.BranchId, v.CustomerPaymentId, v.SaleId, v.PaymentMode,
+                v.Amount, v.ClearingAccountId, v.SettlementAccountId, v.PaymentReference,
+                v.MaskedPayerDetails, v.Status, v.DeviceId, v.OperationId, v.RecordedByUserId,
+                v.RecordedAt, v.VerificationEvidence, v.VerifiedAmount, v.MismatchReason,
+                v.VerifiedByUserId, v.VerifiedAt, v.SettlementTransferId, v.ExceptionApprovalRequestId))
+            .ToArrayAsync(ct);
+
         var exportedAt = _clock.UtcNow;
         var dto = new TenantBackupDto(
             "2.0",
@@ -970,7 +994,9 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             deliveryChallans.Cast<object>().ToArray(),
             deliveryChallanItems.Cast<object>().ToArray(),
             paymentReceipts.Cast<object>().ToArray(),
-            purchaseInvoices.Cast<object>().ToArray()
+            purchaseInvoices.Cast<object>().ToArray(),
+            invoiceNumberRanges.Cast<object>().ToArray(),
+            paymentVerifications.Cast<object>().ToArray()
         );
 
         if (request.UploadPlaintextToStorage)

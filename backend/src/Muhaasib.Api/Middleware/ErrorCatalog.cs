@@ -455,6 +455,22 @@ public static class ErrorCatalog
         ["invalid_delivery_challan_type"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_receipt_source"] = HttpStatusCode.UnprocessableEntity,
         ["invoice_number_exceeds_rule46b"] = HttpStatusCode.UnprocessableEntity,
+        // Offline invoice ranges & electronic payment verification (§17.3, §17.7)
+        ["invalid_invoice_range"] = HttpStatusCode.UnprocessableEntity,
+        ["invoice_range_revoked"] = HttpStatusCode.Conflict,
+        ["invalid_reserved_invoice_number"] = HttpStatusCode.UnprocessableEntity,
+        ["reserved_invoice_number_already_used"] = HttpStatusCode.Conflict,
+        ["invalid_branch_id"] = HttpStatusCode.UnprocessableEntity,
+        ["payment_verification_not_found"] = HttpStatusCode.NotFound,
+        ["payment_verification_not_pending"] = HttpStatusCode.Conflict,
+        ["invalid_payment_verification_mode"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_payment_verification_status"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_masked_payer_details"] = HttpStatusCode.UnprocessableEntity,
+        ["unmasked_card_pan_rejected"] = HttpStatusCode.UnprocessableEntity,
+        ["verification_evidence_required"] = HttpStatusCode.UnprocessableEntity,
+        ["mismatch_reason_required"] = HttpStatusCode.UnprocessableEntity,
+        ["invalid_settlement_account"] = HttpStatusCode.UnprocessableEntity,
+        ["transfer_linked_to_payment_verification"] = HttpStatusCode.Conflict,
     };
 
     public static HttpStatusCode StatusFor(string code)
