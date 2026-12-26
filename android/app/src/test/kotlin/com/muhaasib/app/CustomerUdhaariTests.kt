@@ -279,6 +279,37 @@ class CustomerUdhaariTests {
     }
 
     @Test
+    fun allocatePaymentFifo_retainsIdempotencyKeyAcrossAmbiguousRetry() {
+        val paymentId = UUID.randomUUID().toString()
+        val observedKeys = mutableListOf<String?>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path?.contains("/payments/$paymentId/allocate-fifo") == true -> {
+                    observedKeys += request.getHeader("Idempotency-Key")
+                    if (observedKeys.size == 1) {
+                        MockResponse().setResponseCode(500).setBody("""{"code":"internal_error","title":"Temp"}""")
+                    } else {
+                        MockResponse().setResponseCode(200).setBody("""{"allocatedAmount":250.00}""")
+                    }
+                }
+                else -> MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":100}""")
+            }
+        }
+
+        vm.allocatePaymentFifo(custId, paymentId)
+        val firstAttemptDeadline = System.currentTimeMillis() + 5_000
+        while (observedKeys.size < 1 && System.currentTimeMillis() < firstAttemptDeadline) Thread.sleep(10)
+        Thread.sleep(50)
+        vm.allocatePaymentFifo(custId, paymentId)
+        val secondAttemptDeadline = System.currentTimeMillis() + 5_000
+        while (observedKeys.size < 2 && System.currentTimeMillis() < secondAttemptDeadline) Thread.sleep(10)
+
+        assertEquals(2, observedKeys.size)
+        assertNotNull(observedKeys[0])
+        assertEquals(observedKeys[0], observedKeys[1])
+    }
+
+    @Test
     fun filterAccountsForUdhaariMode_scopesCashToActiveBranch() {
         val accounts = listOf(
             FinancialAccountDto(id = "a1", name = "Shop A Cash", accountType = CashAccountTypes.SHOP_CASH, branchId = branchId, isActive = true),

@@ -90,6 +90,13 @@ data class PagedCustomerUdhaari(
     val pageSize: Int,
 )
 
+data class PagedCustomerSales(
+    val items: List<SaleSummaryDto>,
+    val totalCount: Int,
+    val page: Int,
+    val pageSize: Int,
+)
+
 data class CustomerCreateResult(
     val created: CreatedIdResponse,
     val refreshError: ApiError? = null,
@@ -208,12 +215,32 @@ class CustomerRepository @Inject constructor(
             }
         }
 
-    suspend fun getCustomerSales(id: String): AppResult<List<SaleSummaryDto>> = withContext(ioDispatcher) {
-        when (val res = safeApiCall { apiProvider.customersApi().customersGetCustomerSales(id = id, page = 1, pageSize = 50) }) {
+    suspend fun getCustomerSalesPage(
+        id: String,
+        page: Int = 1,
+        pageSize: Int = 50,
+    ): AppResult<PagedCustomerSales> = withContext(ioDispatcher) {
+        when (val res = safeApiCall { apiProvider.customersApi().customersGetCustomerSales(id = id, page = page, pageSize = pageSize) }) {
             is AppResult.Failure -> res
-            is AppResult.Success -> AppResult.Success(res.value.items.orEmpty())
+            is AppResult.Success -> {
+                val items = res.value.items.orEmpty()
+                AppResult.Success(
+                    PagedCustomerSales(
+                        items = items,
+                        totalCount = res.value.totalCount ?: items.size,
+                        page = res.value.page ?: page,
+                        pageSize = res.value.pageSize ?: pageSize,
+                    ),
+                )
+            }
         }
     }
+
+    suspend fun getCustomerSales(id: String): AppResult<List<SaleSummaryDto>> =
+        when (val res = getCustomerSalesPage(id = id, page = 1, pageSize = 50)) {
+            is AppResult.Failure -> res
+            is AppResult.Success -> AppResult.Success(res.value.items)
+        }
 
     suspend fun getOverdueBills(
         branchId: String? = null,
@@ -353,9 +380,14 @@ class CustomerRepository @Inject constructor(
     suspend fun createUdhaari(
         request: CreateCustomerUdhaariRequest,
         idempotencyKey: UUID = UUID.randomUUID(),
+        headerBranchId: String? = null,
+        pinBranchHeader: Boolean = false,
     ): AppResult<CreateCustomerUdhaariResult> = withContext(ioDispatcher) {
         safeApiCall {
-            apiProvider.customersApi().customersCreateCustomerUdhaari(
+            apiProvider.customersApi(
+                branchId = headerBranchId,
+                pinBranchHeader = pinBranchHeader,
+            ).customersCreateCustomerUdhaari(
                 idempotencyKey = idempotencyKey,
                 createCustomerUdhaariRequest = request,
             )
@@ -448,9 +480,14 @@ class CustomerRepository @Inject constructor(
         branchId: String? = null,
         notes: String? = null,
         idempotencyKey: UUID = UUID.randomUUID(),
+        headerBranchId: String? = null,
+        pinBranchHeader: Boolean = false,
     ): AppResult<AllocateCustomerPaymentResult> = withContext(ioDispatcher) {
         safeApiCall {
-            apiProvider.customersApi().customersAllocateCustomerPaymentFifo(
+            apiProvider.customersApi(
+                branchId = headerBranchId,
+                pinBranchHeader = pinBranchHeader,
+            ).customersAllocateCustomerPaymentFifo(
                 id = customerId,
                 paymentId = paymentId,
                 idempotencyKey = idempotencyKey,
@@ -468,9 +505,14 @@ class CustomerRepository @Inject constructor(
         targetBranchId: String? = null,
         notes: String? = null,
         idempotencyKey: UUID = UUID.randomUUID(),
+        headerBranchId: String? = null,
+        pinBranchHeader: Boolean = false,
     ): AppResult<AllocateAllCustomerPaymentsFifoResult> = withContext(ioDispatcher) {
         safeApiCall {
-            apiProvider.customersApi().customersAllocateAllCustomerPaymentsFifo(
+            apiProvider.customersApi(
+                branchId = headerBranchId,
+                pinBranchHeader = pinBranchHeader,
+            ).customersAllocateAllCustomerPaymentsFifo(
                 id = customerId,
                 idempotencyKey = idempotencyKey,
                 allocateAllCustomerPaymentsFifoRequest = AllocateAllCustomerPaymentsFifoRequest(

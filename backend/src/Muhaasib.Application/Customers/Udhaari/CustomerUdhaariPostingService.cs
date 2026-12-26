@@ -361,9 +361,15 @@ internal static class CustomerUdhaariPostingService
             if (thresholdExceeded)
                 reasonParts.Add($"exceeds udhaari threshold ({amount:F2} > {effectiveThreshold!.Value:F2})");
 
-            var reason = $"Standalone {udhaariType} udhaari of {amount:F2} for " +
+            var reasonPrefix = $"Standalone {udhaariType} udhaari of {amount:F2} for " +
                 $"{(hasNew ? $"new customer '{customerDisplayName}'" : $"'{customerDisplayName}'")} " +
-                $"({string.Join(" and ", reasonParts)}). Notes: {normalizedNotes}";
+                $"({string.Join(" and ", reasonParts)}). Notes: ";
+            const int maxReasonLength = 500;
+            var reason = reasonPrefix.Length >= maxReasonLength
+                ? reasonPrefix[..maxReasonLength]
+                : (reasonPrefix + normalizedNotes).Length <= maxReasonLength
+                    ? reasonPrefix + normalizedNotes
+                    : (reasonPrefix + normalizedNotes)[..(maxReasonLength - 3)] + "...";
 
             var payload = new ManualUdhaariApprovalPayload(
                 ExistingCustomerId: existingCustomer?.Id,
@@ -528,6 +534,19 @@ internal static class CustomerUdhaariPostingService
 
         var branch = await CashHelper.LoadTenantBranchOrThrowAsync(
             db, approval.TenantId, payload.BranchId, requireActive: true, requireCashBalance: false, ct);
+
+        if (!approval.BranchId.HasValue || approval.BranchId.Value != branch.Id)
+        {
+            throw new DomainValidationException(
+                "invalid_approval_record",
+                "Approval request branch does not match the standalone udhaari payload branch.");
+        }
+        if (approval.RequestedValue != payload.Amount)
+        {
+            throw new DomainValidationException(
+                "invalid_approval_record",
+                "Approval request amount does not match the standalone udhaari payload amount.");
+        }
 
         var udhaariType = CustomerUdhaariType.Normalize(payload.UdhaariType);
         if (udhaariType == CustomerUdhaariType.CashGiven)

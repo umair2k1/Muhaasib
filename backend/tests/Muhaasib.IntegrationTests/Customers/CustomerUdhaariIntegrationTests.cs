@@ -844,5 +844,62 @@ public class CustomerUdhaariIntegrationTests : IAsyncLifetime
         {
             (await db.Customers.IgnoreQueryFilters().AnyAsync(c => c.TenantId == _tenantId && c.Phone == "9811122299")).Should().BeFalse();
         }
+
+        // 6. General POST /api/approvals rejects standalone udhaari approval creation
+        var forgedApprReq = Authed(HttpMethod.Post, "/api/approvals", _workerToken, WorkerDeviceId, _branchAId, Guid.NewGuid().ToString());
+        forgedApprReq.Content = JsonContent.Create(new
+        {
+            operationType = ApprovalOperationTypes.ManualUdhaariThreshold,
+            entityType = "CustomerUdhaari",
+            entityId = "NEW_CUSTOMER",
+            requestedValue = 100m,
+            requestReason = "Forged via general endpoint"
+        });
+        var forgedResp = await _client.SendAsync(forgedApprReq);
+        forgedResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await forgedResp.Content.ReadAsStringAsync()).Should().Contain("udhaari_approval_endpoint_forbidden");
+
+        // 7. Valid 500-char notes exceeding threshold returns 202 PENDING_APPROVAL (reason bounded <= 500 chars)
+        var longNotes = new string('N', 500);
+        var longNotesReq = Authed(HttpMethod.Post, "/api/customers/udhaari", _workerToken, WorkerDeviceId, _branchAId, Guid.NewGuid().ToString());
+        longNotesReq.Content = JsonContent.Create(new
+        {
+            newCustomer = new { name = "Long Note Customer", phone = "9811122277" },
+            branchId = _branchAId,
+            udhaariType = "UnitemizedCredit",
+            amount = 900m,
+            entryDate = today.ToString("yyyy-MM-dd"),
+            notes = longNotes
+        });
+        var longNotesResp = await _client.SendAsync(longNotesReq);
+        longNotesResp.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var longNotesRes = await longNotesResp.Content.ReadFromJsonAsync<CreateCustomerUdhaariResult>(WebJson);
+        await using (var db = CreateOwnerDb())
+        {
+            var savedAppr = await db.ApprovalRequests.IgnoreQueryFilters().SingleAsync(a => a.Id == longNotesRes!.ApprovalRequestId!.Value);
+            savedAppr.RequestReason.Should().NotBeNull();
+            savedAppr.RequestReason!.Length.Should().BeLessThanOrEqualTo(500);
+            savedAppr.MetadataJson.Should().Contain(longNotes);
+        }
+
+        // 8. Past EntryDate udhaari uses EntryDate (not CreatedAt) as SaleDate in GetOverdueBills
+        var pastDate = today.AddDays(-10);
+        var backdatedReq = Authed(HttpMethod.Post, "/api/customers/udhaari", _ownerToken, OwnerDeviceId, _branchAId, Guid.NewGuid().ToString());
+        backdatedReq.Content = JsonContent.Create(new
+        {
+            customerId = custBId,
+            branchId = _branchBId,
+            udhaariType = "UnitemizedCredit",
+            amount = 150m,
+            entryDate = pastDate.ToString("yyyy-MM-dd"),
+            dueDate = today.AddDays(2).ToString("yyyy-MM-dd"),
+            notes = "Backdated udhaari"
+        });
+        var backdated = (await (await _client.SendAsync(backdatedReq)).Content.ReadFromJsonAsync<CreateCustomerUdhaariResult>(WebJson))!.Udhaari!;
+        var ovBack = await (await _client.SendAsync(Authed(HttpMethod.Get, "/api/customers/overdue?includeUpcoming=true&includeWithoutDueDate=true", _ownerToken, OwnerDeviceId, _branchBId)))
+            .Content.ReadFromJsonAsync<OverdueBillsReportDto>(WebJson);
+        var backRow = ovBack!.Items.Single(i => i.CustomerUdhaariId == backdated.Id);
+        var tz = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(backRow.SaleDate, tz).DateTime).Should().Be(pastDate);
     }
 }

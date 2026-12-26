@@ -2263,6 +2263,61 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             }
         }
 
+        // Require exact 1:1 financial account ledger postings for CashGiven udhaari and reversals.
+        var cashGivenUdhaari = customerUdhaariDtos
+            .Where(u => u.UdhaariType == CustomerUdhaariType.CashGiven)
+            .ToDictionary(u => u.Id);
+        var cashUdhaariAccountEntries = financialAccountLedgerDtos
+            .Where(fl => string.Equals(fl.RefType, "CustomerUdhaari", StringComparison.Ordinal))
+            .ToList();
+        if (cashUdhaariAccountEntries.Count != cashGivenUdhaari.Count)
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Financial account CustomerUdhaari ledger count does not match CashGiven udhaari rows.");
+        }
+        var matchedCashUdhaariIds = new HashSet<Guid>();
+        foreach (var fl in cashUdhaariAccountEntries)
+        {
+            if (!Guid.TryParse(fl.RefId, out var udhId)
+                || !cashGivenUdhaari.TryGetValue(udhId, out var udh)
+                || !matchedCashUdhaariIds.Add(udh.Id)
+                || fl.EntryType != FinancialAccountLedgerEntryType.PaymentOut
+                || fl.AccountId != udh.PaymentAccountId
+                || fl.BranchId != udh.BranchId
+                || fl.EntryDate != udh.EntryDate
+                || fl.Debit != 0m
+                || fl.Credit != udh.Amount)
+            {
+                return new ImportResultDto(false, new(), "invalid_backup_data: Financial account CustomerUdhaari entry does not match a unique CashGiven udhaari row.");
+            }
+        }
+
+        var cashGivenReversals = customerUdhaariReversalDtos
+            .Where(r => cashGivenUdhaari.ContainsKey(r.CustomerUdhaariId))
+            .ToDictionary(r => r.Id);
+        var cashUdhaariRevAccountEntries = financialAccountLedgerDtos
+            .Where(fl => string.Equals(fl.RefType, "CustomerUdhaariReversal", StringComparison.Ordinal))
+            .ToList();
+        if (cashUdhaariRevAccountEntries.Count != cashGivenReversals.Count)
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Financial account CustomerUdhaariReversal ledger count does not match CashGiven reversal rows.");
+        }
+        var matchedCashUdhaariRevIds = new HashSet<Guid>();
+        foreach (var fl in cashUdhaariRevAccountEntries)
+        {
+            if (!Guid.TryParse(fl.RefId, out var revId)
+                || !cashGivenReversals.TryGetValue(revId, out var rev)
+                || !matchedCashUdhaariRevIds.Add(rev.Id)
+                || fl.EntryType != FinancialAccountLedgerEntryType.PaymentIn
+                || fl.AccountId != rev.PaymentAccountId
+                || fl.BranchId != rev.BranchId
+                || fl.EntryDate != rev.ReversalDate
+                || fl.Debit != rev.Amount
+                || fl.Credit != 0m)
+            {
+                return new ImportResultDto(false, new(), "invalid_backup_data: Financial account CustomerUdhaariReversal entry does not match a unique CashGiven reversal row.");
+            }
+        }
+
         var reversedAllocIdsForBackup = custPaymentAllocationReversalDtos
             .Select(r => r.CustomerPaymentAllocationId)
             .ToHashSet();

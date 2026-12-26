@@ -641,6 +641,9 @@ fun AllocatePaymentDialog(
     state: AllocatePaymentDialogState,
     openSales: List<SaleSummaryDto>,
     openUdhaari: List<CustomerUdhaariDto>,
+    remainingSalesCount: Int = 0,
+    isLoadingMoreSales: Boolean = false,
+    onLoadMoreSales: () -> Unit = {},
     onSubmit: (List<PaymentAllocationLineInput>) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -685,7 +688,7 @@ fun AllocatePaymentDialog(
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                if (openSales.isEmpty() && openUdhaari.isEmpty()) {
+                if (openSales.isEmpty() && openUdhaari.isEmpty() && remainingSalesCount == 0) {
                     Text(
                         text = stringResource(R.string.udhaari_allocate_none),
                         style = MaterialTheme.typography.bodySmall,
@@ -714,6 +717,14 @@ fun AllocatePaymentDialog(
                             singleLine = true,
                             modifier = Modifier.widthIn(max = 120.dp),
                         )
+                    }
+                }
+                if (remainingSalesCount > 0) {
+                    TextButton(
+                        onClick = onLoadMoreSales,
+                        enabled = !state.isSubmitting && !isLoadingMoreSales,
+                    ) {
+                        Text(stringResource(R.string.udhaari_load_more, remainingSalesCount))
                     }
                 }
                 openUdhaari.forEach { ud ->

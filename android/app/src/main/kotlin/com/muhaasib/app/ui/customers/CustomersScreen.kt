@@ -97,6 +97,7 @@ fun CustomersScreen(
     onCloseAllocatePayment: () -> Unit = {},
     onLoadMoreUdhaari: (customerId: String) -> Unit = {},
     onLoadMoreAccountPayments: (customerId: String) -> Unit = {},
+    onLoadMoreSales: (customerId: String) -> Unit = {},
     onDismissPaymentError: () -> Unit = {},
     onDismissListRefreshError: () -> Unit = {},
     onDismissCreateError: () -> Unit = {},
@@ -627,12 +628,13 @@ fun CustomersScreen(
                             val badgeSuffix = if (isReversed) " • ${stringResource(R.string.udhaari_badge_reversed)}" else ""
                             val dueAmt = ud.outstandingAmount ?: BigDecimal.ZERO
                             val allocAmt = ud.allocatedAmount ?: BigDecimal.ZERO
+                            val branchSuffix = ud.branchName?.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 Text(
-                                    text = "${ud.udhaariNumber.orEmpty()} • $typeBadge$badgeSuffix",
+                                    text = "${ud.udhaariNumber.orEmpty()} • $typeBadge$branchSuffix$badgeSuffix",
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.Medium,
                                 )
@@ -747,8 +749,9 @@ fun CustomersScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
+                                    val payBranch = pay.branchName?.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
                                     Text(
-                                        text = "${pay.paymentDate.orEmpty()} • ${pay.paymentMode.orEmpty()} (${Formatters.currency(unalloc)})",
+                                        text = "${pay.paymentDate.orEmpty()} • ${pay.paymentMode.orEmpty()}$payBranch (${Formatters.currency(unalloc)})",
                                         style = MaterialTheme.typography.bodySmall,
                                         modifier = Modifier.weight(1f),
                                     )
@@ -1001,6 +1004,9 @@ fun CustomersScreen(
             openUdhaari = currentAccount.udhaari.filter {
                 it.isReversed != true && (it.outstandingAmount ?: BigDecimal.ZERO) > BigDecimal.ZERO
             },
+            remainingSalesCount = (currentAccount.salesTotalCount - currentAccount.sales.size).coerceAtLeast(0),
+            isLoadingMoreSales = currentAccount.isLoadingMoreSales,
+            onLoadMoreSales = { onLoadMoreSales(cId) },
             onSubmit = { lines -> onSubmitManualAllocation(cId, lines) },
             onDismiss = onCloseAllocatePayment,
         )

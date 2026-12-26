@@ -427,7 +427,16 @@ class MuhaasibApiProvider @Inject constructor(
         retrofitFor(expectedGeneration = expectedGeneration).create(CategoriesApi::class.java)
     fun settingsApi(expectedGeneration: Long? = null, branchId: String? = null): SettingsApi =
         retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(SettingsApi::class.java)
-    fun customersApi(): CustomersApi = retrofit().create(CustomersApi::class.java)
+    fun customersApi(
+        expectedGeneration: Long? = null,
+        branchId: String? = null,
+        pinBranchHeader: Boolean = false,
+    ): CustomersApi =
+        retrofitFor(
+            expectedGeneration = expectedGeneration,
+            branchId = branchId,
+            pinBranchHeader = pinBranchHeader,
+        ).create(CustomersApi::class.java)
     fun manifestApi(): ManifestApi = retrofit().create(ManifestApi::class.java)
     fun offlineSyncApi(expectedGeneration: Long? = null): OfflineSyncApi =
         retrofitFor(expectedGeneration = expectedGeneration).create(OfflineSyncApi::class.java)

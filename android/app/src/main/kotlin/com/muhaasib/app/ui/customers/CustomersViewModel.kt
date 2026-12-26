@@ -63,6 +63,9 @@ data class CustomerAccountView(
     val detail: CustomerDetailDto,
     val creditBalance: CreditBalanceDto?,
     val sales: List<SaleSummaryDto>,
+    val salesTotalCount: Int = 0,
+    val salesPage: Int = 1,
+    val isLoadingMoreSales: Boolean = false,
     val ledger: List<CustomerLedgerEntryDto>,
     val reminders: List<PaymentReminderDto> = emptyList(),
     val udhaari: List<CustomerUdhaariDto> = emptyList(),
@@ -333,7 +336,7 @@ class CustomersViewModel @Inject constructor(
             }
             is AppResult.Success -> {
                 val balanceRes = customerRepository.getCreditBalance(customerId)
-                val salesRes = customerRepository.getCustomerSales(customerId)
+                val salesPageRes = customerRepository.getCustomerSalesPage(customerId, page = 1, pageSize = 50)
                 val activeBranchId = authRepository.session.value?.activeBranchId
                 val ledgerRes = customerRepository.getCustomerLedger(customerId, activeBranchId)
                 val remindersRes = customerRepository.getCustomerPaymentReminders(customerId)
@@ -342,12 +345,13 @@ class CustomersViewModel @Inject constructor(
                 val paymentsOverviewRes = customerRepository.getCustomerAccountPayments(customerId, page = 1, pageSize = 50)
                 if (requestGen != accountRequestGeneration) return
 
+                val salesPage = (salesPageRes as? AppResult.Success)?.value
                 val udhaariPage = (udhaariPageRes as? AppResult.Success)?.value
                 val previousOpen = localState.value.selectedAccount?.takeIf { it.detail.id == customerId }
                 val mustKeepStaleLock = (isPostPaymentRefresh || previousOpen?.requiresBalanceRefresh == true)
-                    && (balanceRes is AppResult.Failure || salesRes is AppResult.Failure)
+                    && (balanceRes is AppResult.Failure || salesPageRes is AppResult.Failure)
                 val refreshError = if (mustKeepStaleLock) {
-                    (balanceRes as? AppResult.Failure)?.error ?: (salesRes as? AppResult.Failure)?.error
+                    (balanceRes as? AppResult.Failure)?.error ?: (salesPageRes as? AppResult.Failure)?.error
                 } else {
                     null
                 }
@@ -357,7 +361,9 @@ class CustomersViewModel @Inject constructor(
                         selectedAccount = CustomerAccountView(
                             detail = detailRes.value,
                             creditBalance = (balanceRes as? AppResult.Success)?.value,
-                            sales = (salesRes as? AppResult.Success)?.value.orEmpty(),
+                            sales = salesPage?.items.orEmpty(),
+                            salesTotalCount = salesPage?.totalCount ?: 0,
+                            salesPage = salesPage?.page ?: 1,
                             ledger = (ledgerRes as? AppResult.Success)?.value.orEmpty(),
                             reminders = (remindersRes as? AppResult.Success)?.value.orEmpty(),
                             udhaari = udhaariPage?.items.orEmpty(),
@@ -367,7 +373,7 @@ class CustomersViewModel @Inject constructor(
                             accountPaymentsOverview = (paymentsOverviewRes as? AppResult.Success)?.value,
                             accountPaymentsPage = 1,
                             balanceError = (balanceRes as? AppResult.Failure)?.error,
-                            salesError = (salesRes as? AppResult.Failure)?.error,
+                            salesError = (salesPageRes as? AppResult.Failure)?.error,
                             ledgerError = (ledgerRes as? AppResult.Failure)?.error,
                             remindersError = (remindersRes as? AppResult.Failure)?.error,
                             udhaariError = (udhaariPageRes as? AppResult.Failure)?.error,
@@ -1108,10 +1114,58 @@ class CustomersViewModel @Inject constructor(
     private data class UnresolvedUdhaariAttempt(
         val request: CreateCustomerUdhaariRequest,
         val idempotencyKey: UUID,
+        val headerBranchId: String?,
         val formSnapshot: UdhaariFormState,
     )
 
+    private data class FifoAttempt(
+        val idempotencyKey: UUID,
+        val headerBranchId: String?,
+    )
+
     private var unresolvedUdhaariAttempt: UnresolvedUdhaariAttempt? = null
+    private val unresolvedSingleFifoAttempts = mutableMapOf<String, FifoAttempt>()
+    private val unresolvedAllFifoAttempts = mutableMapOf<String, FifoAttempt>()
+
+    fun loadMoreSales(customerId: String) {
+        val acc = localState.value.selectedAccount?.takeIf { it.detail.id == customerId } ?: return
+        if (acc.isLoadingMoreSales || acc.sales.size >= acc.salesTotalCount) return
+        val capturedGen = accountRequestGeneration
+        val nextPage = acc.salesPage + 1
+        viewModelScope.launch {
+            localState.update { cur ->
+                val curAcc = cur.selectedAccount?.takeIf { it.detail.id == customerId } ?: return@update cur
+                cur.copy(selectedAccount = curAcc.copy(isLoadingMoreSales = true))
+            }
+            when (val res = customerRepository.getCustomerSalesPage(customerId, page = nextPage, pageSize = 50)) {
+                is AppResult.Success -> {
+                    if (capturedGen != accountRequestGeneration) return@launch
+                    localState.update { cur ->
+                        val curAcc = cur.selectedAccount?.takeIf { it.detail.id == customerId } ?: return@update cur
+                        val existingIds = curAcc.sales.mapNotNull { it.id }.toSet()
+                        val merged = curAcc.sales + res.value.items.filter { it.id !in existingIds }
+                        cur.copy(
+                            selectedAccount = curAcc.copy(
+                                sales = merged,
+                                salesTotalCount = res.value.totalCount,
+                                salesPage = res.value.page,
+                                isLoadingMoreSales = false,
+                                salesError = null,
+                            ),
+                        )
+                    }
+                }
+                is AppResult.Failure -> {
+                    if (capturedGen != accountRequestGeneration) return@launch
+                    _messages.trySend(res.error.message)
+                    localState.update { cur ->
+                        val curAcc = cur.selectedAccount?.takeIf { it.detail.id == customerId } ?: return@update cur
+                        cur.copy(selectedAccount = curAcc.copy(isLoadingMoreSales = false))
+                    }
+                }
+            }
+        }
+    }
 
     private fun isSafeToEditAfterUdhaariRejection(error: ApiError): Boolean =
         error.isDefinitivePreCommitRejection()
@@ -1319,11 +1373,13 @@ class CustomersViewModel @Inject constructor(
         val retryAttempt = unresolvedUdhaariAttempt
         val request: CreateCustomerUdhaariRequest
         val requestKey: UUID
+        val requestHeaderBranchId: String?
         val submittingSnapshot: UdhaariFormState
 
         if (retryAttempt != null) {
             request = retryAttempt.request
             requestKey = retryAttempt.idempotencyKey
+            requestHeaderBranchId = retryAttempt.headerBranchId
             submittingSnapshot = retryAttempt.formSnapshot.copy(isSubmitting = true, isLockedForRetry = true, error = null)
         } else {
             val amount = parsePositivePaymentAmount(form.amountText)
@@ -1383,6 +1439,7 @@ class CustomersViewModel @Inject constructor(
             )
 
             requestKey = if (confirmDuplicate && !form.confirmDuplicatePhone) UUID.randomUUID() else form.idempotencyKey
+            requestHeaderBranchId = authRepository.session.value?.activeBranchId
             submittingSnapshot = form.copy(
                 isSubmitting = true,
                 confirmDuplicatePhone = confirmDuplicate || form.confirmDuplicatePhone,
@@ -1393,6 +1450,7 @@ class CustomersViewModel @Inject constructor(
             unresolvedUdhaariAttempt = UnresolvedUdhaariAttempt(
                 request = request,
                 idempotencyKey = requestKey,
+                headerBranchId = requestHeaderBranchId,
                 formSnapshot = submittingSnapshot.copy(isSubmitting = false, isLockedForRetry = true),
             )
         }
@@ -1401,7 +1459,14 @@ class CustomersViewModel @Inject constructor(
         val submitSelectedId = localState.value.selectedAccount?.detail?.id
         viewModelScope.launch {
             localState.update { it.copy(udhaariForm = submittingSnapshot) }
-            when (val res = customerRepository.createUdhaari(request, requestKey)) {
+            when (
+                val res = customerRepository.createUdhaari(
+                    request = request,
+                    idempotencyKey = requestKey,
+                    headerBranchId = requestHeaderBranchId,
+                    pinBranchHeader = true,
+                )
+            ) {
                 is AppResult.Success -> {
                     unresolvedUdhaariAttempt = null
                     val outcome = res.value
@@ -1454,7 +1519,7 @@ class CustomersViewModel @Inject constructor(
                         error = res.error,
                     )
                     if (!safeToEdit) {
-                        unresolvedUdhaariAttempt = UnresolvedUdhaariAttempt(request, requestKey, updatedSnapshot)
+                        unresolvedUdhaariAttempt = UnresolvedUdhaariAttempt(request, requestKey, requestHeaderBranchId, updatedSnapshot)
                     }
                     localState.update { cur ->
                         cur.copy(
@@ -1649,9 +1714,25 @@ class CustomersViewModel @Inject constructor(
     fun allocatePaymentFifo(customerId: String, paymentId: String) {
         val submitDetailGen = accountRequestGeneration
         val submitSelectedId = localState.value.selectedAccount?.detail?.id
+        val attemptKey = "$customerId:$paymentId"
+        val attempt = unresolvedSingleFifoAttempts.getOrPut(attemptKey) {
+            FifoAttempt(
+                idempotencyKey = UUID.randomUUID(),
+                headerBranchId = authRepository.session.value?.activeBranchId,
+            )
+        }
         viewModelScope.launch {
-            when (val res = customerRepository.allocateCustomerPaymentFifo(customerId = customerId, paymentId = paymentId)) {
+            when (
+                val res = customerRepository.allocateCustomerPaymentFifo(
+                    customerId = customerId,
+                    paymentId = paymentId,
+                    idempotencyKey = attempt.idempotencyKey,
+                    headerBranchId = attempt.headerBranchId,
+                    pinBranchHeader = true,
+                )
+            ) {
                 is AppResult.Success -> {
+                    unresolvedSingleFifoAttempts.remove(attemptKey)
                     _messages.trySend("FIFO allocated ₹${res.value.allocatedAmount?.toPlainString() ?: "0.00"}.")
                     if (submitDetailGen == accountRequestGeneration
                         && submitSelectedId == customerId
@@ -1662,7 +1743,12 @@ class CustomersViewModel @Inject constructor(
                         loadCustomerAccountIntoState(customerId, refreshGen, isPostPaymentRefresh = true)
                     }
                 }
-                is AppResult.Failure -> _messages.trySend(res.error.message)
+                is AppResult.Failure -> {
+                    if (isSafeToEditAfterUdhaariRejection(res.error)) {
+                        unresolvedSingleFifoAttempts.remove(attemptKey)
+                    }
+                    _messages.trySend(res.error.message)
+                }
             }
         }
     }
@@ -1670,9 +1756,23 @@ class CustomersViewModel @Inject constructor(
     fun allocateAllPaymentsFifo(customerId: String) {
         val submitDetailGen = accountRequestGeneration
         val submitSelectedId = localState.value.selectedAccount?.detail?.id
+        val attempt = unresolvedAllFifoAttempts.getOrPut(customerId) {
+            FifoAttempt(
+                idempotencyKey = UUID.randomUUID(),
+                headerBranchId = authRepository.session.value?.activeBranchId,
+            )
+        }
         viewModelScope.launch {
-            when (val res = customerRepository.allocateAllCustomerPaymentsFifo(customerId = customerId)) {
+            when (
+                val res = customerRepository.allocateAllCustomerPaymentsFifo(
+                    customerId = customerId,
+                    idempotencyKey = attempt.idempotencyKey,
+                    headerBranchId = attempt.headerBranchId,
+                    pinBranchHeader = true,
+                )
+            ) {
                 is AppResult.Success -> {
+                    unresolvedAllFifoAttempts.remove(customerId)
                     _messages.trySend("FIFO allocated ₹${res.value.totalAllocatedAmount?.toPlainString() ?: "0.00"}.")
                     if (submitDetailGen == accountRequestGeneration
                         && submitSelectedId == customerId
@@ -1683,7 +1783,12 @@ class CustomersViewModel @Inject constructor(
                         loadCustomerAccountIntoState(customerId, refreshGen, isPostPaymentRefresh = true)
                     }
                 }
-                is AppResult.Failure -> _messages.trySend(res.error.message)
+                is AppResult.Failure -> {
+                    if (isSafeToEditAfterUdhaariRejection(res.error)) {
+                        unresolvedAllFifoAttempts.remove(customerId)
+                    }
+                    _messages.trySend(res.error.message)
+                }
             }
         }
     }

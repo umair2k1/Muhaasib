@@ -116,7 +116,7 @@ public class GetOverdueBillsHandler : IRequestHandler<GetOverdueBillsQuery, Over
                 u.Id,
                 u.BranchId,
                 u.CustomerId,
-                u.CreatedAt,
+                u.EntryDate,
                 u.DueDate,
                 AmountDue = u.Amount
                     - (_db.Set<CustomerPaymentAllocation>().IgnoreQueryFilters()
@@ -144,19 +144,31 @@ public class GetOverdueBillsHandler : IRequestHandler<GetOverdueBillsQuery, Over
                 s.GrandTotal - s.AmountPaid - s.ExchangeCreditApplied))
             .ToListAsync(ct);
 
-        var udhaariKeys = await (
+        var rawUdhaariKeys = await (
             from u in udhaariWithDue
             join c in _db.Set<Customer>().IgnoreQueryFilters().AsNoTracking() on u.CustomerId equals c.Id
             where c.TenantId == _scope.TenantId
-            select new ReceivableKey(
+            select new
+            {
+                u.Id,
+                CustomerId = c.Id,
+                CustomerName = c.Name,
+                u.EntryDate,
+                u.DueDate,
+                u.AmountDue
+            })
+            .ToListAsync(ct);
+
+        var udhaariKeys = rawUdhaariKeys
+            .Select(u => new ReceivableKey(
                 u.Id,
                 true,
-                c.Id,
-                c.Name,
-                u.CreatedAt,
+                u.CustomerId,
+                u.CustomerName,
+                _clock.GetUtcDayWindow(u.EntryDate).StartUtc,
                 u.DueDate,
                 u.AmountDue))
-            .ToListAsync(ct);
+            .ToList();
 
         var combined = saleKeys.Concat(udhaariKeys).ToList();
 
@@ -264,7 +276,7 @@ public class GetOverdueBillsHandler : IRequestHandler<GetOverdueBillsQuery, Over
                     CustomerId = c.Id,
                     CustomerName = c.Name,
                     CustomerPhone = c.Phone,
-                    u.CreatedAt,
+                    u.EntryDate,
                     u.DueDate,
                     u.Amount
                 })
@@ -288,7 +300,7 @@ public class GetOverdueBillsHandler : IRequestHandler<GetOverdueBillsQuery, Over
                     CustomerId: u.CustomerId,
                     CustomerName: u.CustomerName,
                     CustomerPhone: u.CustomerPhone,
-                    EventDate: u.CreatedAt,
+                    EventDate: _clock.GetUtcDayWindow(u.EntryDate).StartUtc,
                     DueDate: u.DueDate,
                     GrandTotal: u.Amount,
                     AmountPaid: paid,

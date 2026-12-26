@@ -756,6 +756,7 @@ internal fun MuhaasibRoot(
                                 onCloseAllocatePayment = vm::closeAllocatePaymentDialog,
                                 onLoadMoreUdhaari = vm::loadMoreUdhaari,
                                 onLoadMoreAccountPayments = vm::loadMoreAccountPayments,
+                                onLoadMoreSales = vm::loadMoreSales,
                                 onDismissPaymentError = vm::dismissPaymentDialogError,
                                 onDismissListRefreshError = vm::dismissListRefreshError,
                                 onDismissCreateError = vm::dismissCreateError,
