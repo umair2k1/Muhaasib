@@ -571,6 +571,7 @@
     <string name="suppliers_search_hint">سپلائر تلاش کریں</string>
     <string name="suppliers_empty_list">کوئی سپلائر نہیں ملا۔ شامل کرنے کے لیے + دبائیں۔</string>
     <string name="suppliers_empty_subtitle">کوئی اور لفظ تلاش کریں یا نیا سپلائر شامل کرنے کے لیے + دبائیں۔</string>
+    <string name="suppliers_empty_purchases_subtitle">برانچ یا درجہ بندی کے فلٹر بدل کر دیکھیں، یا نیا خریداری بل درج کرنے کے لیے + دبائیں۔</string>
     <string name="suppliers_empty_purchases">اس فلٹر کے لیے کوئی خریداری نہیں ملی۔</string>
     <string name="suppliers_empty_ledger">ابھی کوئی لیجر اندراج نہیں ہے۔</string>
     <string name="suppliers_empty_returns">اس سپلائر کے لیے کوئی ریٹرن نہیں ملا۔</string>
@@ -1965,7 +1966,7 @@
     <string name="expenses_empty_subtitle">خرچ درج کرنے کے لیے + دبائیں یا اپنے فلٹرز تبدیل کریں۔</string>
     <string name="settings_this_device_badge">یہ ڈیوائس</string>
     <string name="settings_sign_out_confirm_title">محاسب سے سائن آؤٹ کریں؟</string>
-    <string name="settings_sign_out_confirm_body">واپس سائن ان کرنے تک زیر التواء آف لائن کام اس ڈیوائس پر محفوظ رہیں گے۔</string>
+    <string name="settings_sign_out_confirm_body">سائن آؤٹ کرنے سے اس ڈیوائس کا محفوظ ڈیٹا اور تمام زیر التواء آف لائن کام حذف ہو جائیں گے۔ سائن آؤٹ سے پہلے زیر التواء کام سنک کر لیں۔</string>
     <string name="advances_empty_subtitle">تنخواہ ایڈوانس یا قرض درج کرنے کے لیے + دبائیں، یا فلٹرز تبدیل کریں۔</string>
     <string name="admin_users_empty_subtitle">اس کاروبار میں عملہ شامل کرنے کے لیے صارف شامل کریں دبائیں۔</string>
     <string name="diag_empty_subtitle">شدت، ماخذ یا تاریخ کے فلٹرز بدل کر دیکھیں۔</string>

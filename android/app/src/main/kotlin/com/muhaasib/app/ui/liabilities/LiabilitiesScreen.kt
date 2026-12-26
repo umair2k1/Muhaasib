@@ -241,7 +241,14 @@ fun LiabilitiesScreen(
                 } else {
                     0f
                 }
-                val repaidPct = (progress * 100f).toInt()
+                val repaidPct = if (principal > BigDecimal.ZERO) {
+                    repaid.multiply(BigDecimal(100))
+                        .divide(principal, 0, RoundingMode.HALF_UP)
+                        .toInt()
+                        .coerceIn(0, 100)
+                } else {
+                    0
+                }
 
                 Surface(
                     shape = MaterialTheme.shapes.large,

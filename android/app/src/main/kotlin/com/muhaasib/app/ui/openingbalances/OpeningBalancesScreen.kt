@@ -3,7 +3,7 @@ package com.muhaasib.app.ui.openingbalances
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -584,7 +584,10 @@ fun OpeningBalancesScreen(
                     }
                     if (state.journalEntries.isEmpty() && !state.isLoadingJournal) {
                         item(key = "journal-empty") {
-                            EmptyStateCard(stringResource(R.string.ob_journal_empty))
+                            EmptyStateCard(
+                                message = stringResource(R.string.ob_journal_empty),
+                                subtitle = stringResource(R.string.ob_journal_empty_subtitle),
+                            )
                         }
                     } else {
                         itemsIndexed(state.journalEntries, key = { idx, it -> it.id ?: "j-$idx-${it.batchId.orEmpty()}-${it.accountCode.orEmpty()}" }) { _, entry ->
@@ -692,7 +695,7 @@ private fun WizardStepper(
                     modifier = Modifier
                         .weight(1f)
                         .clip(MaterialTheme.shapes.medium)
-                        .clickable { onSelectStep(step) }
+                        .selectable(selected = isCurrent, onClick = { onSelectStep(step) })
                         .padding(vertical = 4.dp, horizontal = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -2136,11 +2139,14 @@ private fun KeyValueMoneyRow(label: String, amount: BigDecimal?, signed: Boolean
 }
 
 @Composable
-private fun EmptyStateCard(message: String) {
+private fun EmptyStateCard(
+    message: String,
+    subtitle: String = stringResource(R.string.ob_batches_empty_subtitle),
+) {
     EmptyState(
         illustrationRes = R.drawable.ic_empty_inbox,
         title = message,
-        message = stringResource(R.string.ob_batches_empty_subtitle),
+        message = subtitle,
     )
 }
 

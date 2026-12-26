@@ -571,6 +571,7 @@
     <string name="suppliers_search_hint">सप्लायर खोजें</string>
     <string name="suppliers_empty_list">कोई सप्लायर नहीं मिला। जोड़ने के लिए + दबाएँ।</string>
     <string name="suppliers_empty_subtitle">कोई दूसरा खोज शब्द आज़माएँ या नया सप्लायर जोड़ने के लिए + दबाएँ।</string>
+    <string name="suppliers_empty_purchases_subtitle">ब्रांच या वर्गीकरण फ़िल्टर बदलकर देखें, या नया ख़रीद बिल दर्ज करने के लिए + दबाएँ।</string>
     <string name="suppliers_empty_purchases">इस फ़िल्टर के लिए कोई खरीद नहीं मिली।</string>
     <string name="suppliers_empty_ledger">अभी कोई लेज़र प्रविष्टि नहीं है।</string>
     <string name="suppliers_empty_returns">इस सप्लायर के लिए कोई रिटर्न नहीं मिला।</string>
@@ -1965,7 +1966,7 @@
     <string name="expenses_empty_subtitle">खर्च दर्ज करने के लिए + दबाएँ या अपने फ़िल्टर बदलें।</string>
     <string name="settings_this_device_badge">यह डिवाइस</string>
     <string name="settings_sign_out_confirm_title">मुहासिब से साइन आउट करें?</string>
-    <string name="settings_sign_out_confirm_body">कोई भी पेंडिंग ऑफ़लाइन कार्य आपके वापस साइन इन करने तक इस डिवाइस पर सुरक्षित रहेंगे।</string>
+    <string name="settings_sign_out_confirm_body">साइन आउट करने से इस डिवाइस पर सहेजा गया डेटा और सभी पेंडिंग ऑफ़लाइन कार्य हट जाएँगे। कृपया साइन आउट करने से पहले उन्हें सिंक कर लें।</string>
     <string name="advances_empty_subtitle">वेतन एडवांस या लोन दर्ज करने के लिए + दबाएँ, या फ़िल्टर बदलें।</string>
     <string name="admin_users_empty_subtitle">इस व्यवसाय में स्टाफ़ जोड़ने के लिए यूज़र जोड़ें दबाएँ।</string>
     <string name="diag_empty_subtitle">गंभीरता, स्रोत या दिनांक फ़िल्टर बदलकर देखें।</string>

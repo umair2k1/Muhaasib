@@ -154,7 +154,7 @@ internal fun PurchaseInvoicesTabContent(
             EmptyState(
                 illustrationRes = R.drawable.ic_empty_inbox,
                 title = stringResource(R.string.suppliers_empty_purchases),
-                message = stringResource(R.string.suppliers_empty_subtitle),
+                message = stringResource(R.string.suppliers_empty_purchases_subtitle),
                 modifier = Modifier.padding(top = 24.dp, bottom = 80.dp),
             )
         } else {

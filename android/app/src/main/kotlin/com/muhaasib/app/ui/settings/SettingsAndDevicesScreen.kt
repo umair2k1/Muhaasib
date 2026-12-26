@@ -91,22 +91,23 @@ import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
 import com.muhaasib.app.ui.theme.ThemeMode
 import kotlinx.coroutines.launch
 
-private val clippedDeviceNamePattern = Regex("""^(.+?)\s*\(([^)]+)\)$""")
+private const val DEVICE_FRIENDLY_NAME_MAX_LENGTH = 120
 
 /**
- * Expands backend fallback names like `Other (erify-device)` (created from the last 12 chars of
- * `deviceId` in Device.cs) back to the full device id while leaving custom friendly names untouched.
+ * Expands backend fallback names like `Other (erify-device)` (created from `{platform} ({shortId})`
+ * in Device.cs when `deviceId.Length > 16`) back to the full device id while leaving custom
+ * friendly names untouched.
  */
 internal fun formatDeviceDisplayName(device: DeviceDto): String {
     val fullId = device.deviceId.orEmpty().trim()
     val rawName = device.friendlyName?.trim().orEmpty()
     if (rawName.isEmpty()) return fullId
-    val match = clippedDeviceNamePattern.matchEntire(rawName)
-    if (match != null && fullId.isNotEmpty()) {
-        val prefix = match.groupValues[1].trim()
-        val suffix = match.groupValues[2].trim()
-        if (fullId.length > suffix.length && fullId.endsWith(suffix)) {
-            return "$prefix ($fullId)"
+    val platform = device.platform?.trim().orEmpty()
+    if (fullId.length > 16 && platform.isNotEmpty()) {
+        val shortId = fullId.takeLast(12)
+        val expectedFallback = "$platform ($shortId)".take(DEVICE_FRIENDLY_NAME_MAX_LENGTH)
+        if (rawName == expectedFallback) {
+            return "$platform ($fullId)"
         }
     }
     return rawName

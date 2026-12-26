@@ -2190,7 +2190,7 @@ private fun SevenDayRevenueCard(points: List<DashboardDailyRevenuePointDto>) {
                         locale = activeLocale,
                         todayLabel = todayLabel,
                         yesterdayLabel = yesterdayLabel,
-                    ).take(6)
+                    )
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Bottom,

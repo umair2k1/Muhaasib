@@ -419,14 +419,22 @@ internal fun DeactivateUserSheet(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
             )
-            if (error != null) {
-                ApiErrorBanner(
-                    error = error,
-                    onDismiss = onDismissError,
-                    screenContext = "Admin / Deactivate User",
-                )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (error != null) {
+                    ApiErrorBanner(
+                        error = error,
+                        onDismiss = onDismissError,
+                        screenContext = "Admin / Deactivate User",
+                    )
+                }
+                Text(stringResource(R.string.admin_deactivate_confirm_body, user.displayName, user.email))
             }
-            Text(stringResource(R.string.admin_deactivate_confirm_body, user.displayName, user.email))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
@@ -671,24 +679,25 @@ internal fun RoleEditorSheet(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
             )
-            if (error != null) {
-                ApiErrorBanner(error = error, onDismiss = onDismissError, screenContext = "Admin / Role Editor")
-            }
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text(stringResource(R.string.admin_role_name_label)) },
-                singleLine = true,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text(stringResource(R.string.admin_role_permissions_label), style = MaterialTheme.typography.labelMedium)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (error != null) {
+                    ApiErrorBanner(error = error, onDismiss = onDismissError, screenContext = "Admin / Role Editor")
+                }
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(stringResource(R.string.admin_role_name_label)) },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(stringResource(R.string.admin_role_permissions_label), style = MaterialTheme.typography.labelMedium)
                 PermissionCatalogCodes.all.forEach { code ->
                     val checked = code in selectedPerms
                     Row(

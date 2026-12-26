@@ -413,7 +413,7 @@ private fun AdvancesListPane(
         state.employeeFilterId,
         state.typeFilter,
         state.statusFilter,
-    ).size + if (!state.branchScoped) 1 else 0
+    ).size + if (state.branchScoped) 1 else 0
     val activeLocale = rememberActiveLocale()
     val todayLabel = stringResource(R.string.date_today)
     val yesterdayLabel = stringResource(R.string.date_yesterday)
