@@ -29,6 +29,9 @@ public class CustomerLedgerEntryConfiguration : IEntityTypeConfiguration<Custome
         builder.Property(e => e.SaleId)
             .HasColumnName("sale_id");
 
+        builder.Property(e => e.CustomerUdhaariId)
+            .HasColumnName("customer_udhaari_id");
+
         builder.Property(e => e.EntryType)
             .HasColumnName("entry_type")
             .IsRequired();
@@ -68,9 +71,18 @@ public class CustomerLedgerEntryConfiguration : IEntityTypeConfiguration<Custome
             .HasForeignKey(e => e.CustomerId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        builder.HasIndex(e => new { e.TenantId, e.CustomerUdhaariId })
+            .HasFilter("customer_udhaari_id IS NOT NULL")
+            .HasDatabaseName("ix_custledger_udhaari");
+
         builder.HasOne<Sale>()
             .WithMany()
             .HasForeignKey(e => e.SaleId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<CustomerUdhaari>()
+            .WithMany()
+            .HasForeignKey(e => e.CustomerUdhaariId)
             .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasOne<Branch>()

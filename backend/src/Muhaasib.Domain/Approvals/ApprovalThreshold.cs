@@ -14,7 +14,8 @@ public class ApprovalThreshold
     public static readonly IReadOnlyList<string> SupportedOperationTypes = new[]
     {
         ApprovalOperationTypes.ExpenseThreshold,
-        ApprovalOperationTypes.SupplierPaymentThreshold
+        ApprovalOperationTypes.SupplierPaymentThreshold,
+        ApprovalOperationTypes.ManualUdhaariThreshold
     };
 
     public Guid Id { get; private set; }

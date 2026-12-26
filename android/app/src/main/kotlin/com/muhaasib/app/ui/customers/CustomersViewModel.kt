@@ -2,10 +2,17 @@ package com.muhaasib.app.ui.customers
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.muhaasib.app.api.generated.models.CreateCustomerUdhaariRequest
+import com.muhaasib.app.api.generated.models.CreateCustomerUdhaariRequestNewCustomer
 import com.muhaasib.app.api.generated.models.CreditBalanceDto
+import com.muhaasib.app.api.generated.models.CustomerBalanceSummaryDto
 import com.muhaasib.app.api.generated.models.CustomerDetailDto
 import com.muhaasib.app.api.generated.models.CustomerLedgerEntryDto
+import com.muhaasib.app.api.generated.models.CustomerPaymentsOverviewDto
+import com.muhaasib.app.api.generated.models.CustomerUdhaariDto
+import com.muhaasib.app.api.generated.models.FinancialAccountDto
 import com.muhaasib.app.api.generated.models.OverdueBillsReportDto
+import com.muhaasib.app.api.generated.models.PaymentAllocationLineInput
 import com.muhaasib.app.api.generated.models.PaymentReminderDraftDto
 import com.muhaasib.app.api.generated.models.PaymentReminderDto
 import com.muhaasib.app.api.generated.models.SaleSummaryDto
@@ -18,11 +25,16 @@ import com.muhaasib.app.data.offline.OfflineSyncScheduler
 import com.muhaasib.app.data.offline.OutboxRepository
 import com.muhaasib.app.data.repository.AttemptAcquisition
 import com.muhaasib.app.data.repository.AuthRepository
+import com.muhaasib.app.data.repository.CashRepository
 import com.muhaasib.app.data.repository.CustomerRepository
+import com.muhaasib.app.data.repository.CustomerUdhaariStatuses
+import com.muhaasib.app.data.repository.CustomerUdhaariTypes
+import com.muhaasib.app.data.repository.DuplicatePhoneMatch
 import com.muhaasib.app.data.repository.PendingPaymentCoordinator
 import com.muhaasib.app.data.repository.PosAndSalesRepository
 import com.muhaasib.app.data.repository.ReconciliationOutcome
 import com.muhaasib.app.data.repository.ReconciliationStartResult
+import com.muhaasib.app.data.repository.parseDuplicatePhoneMatches
 import com.muhaasib.app.ui.components.PendingPaymentDraft
 import com.muhaasib.app.ui.components.parsePositivePaymentAmount
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -51,12 +63,25 @@ data class CustomerAccountView(
     val detail: CustomerDetailDto,
     val creditBalance: CreditBalanceDto?,
     val sales: List<SaleSummaryDto>,
+    val salesTotalCount: Int = 0,
+    val salesPage: Int = 1,
+    val isLoadingMoreSales: Boolean = false,
     val ledger: List<CustomerLedgerEntryDto>,
     val reminders: List<PaymentReminderDto> = emptyList(),
+    val udhaari: List<CustomerUdhaariDto> = emptyList(),
+    val udhaariTotalCount: Int = 0,
+    val udhaariPage: Int = 1,
+    val isLoadingMoreUdhaari: Boolean = false,
+    val balanceSummary: CustomerBalanceSummaryDto? = null,
+    val accountPaymentsOverview: CustomerPaymentsOverviewDto? = null,
+    val accountPaymentsPage: Int = 1,
+    val isLoadingMorePayments: Boolean = false,
     val balanceError: ApiError? = null,
     val salesError: ApiError? = null,
     val ledgerError: ApiError? = null,
     val remindersError: ApiError? = null,
+    val udhaariError: ApiError? = null,
+    val accountPaymentsError: ApiError? = null,
     val requiresBalanceRefresh: Boolean = false,
     val accountRefreshError: ApiError? = null,
 )
@@ -75,6 +100,7 @@ data class ReminderComposerState(
     val handoffAttempted: Boolean = false,
     val logIdempotencyKey: UUID = UUID.randomUUID(),
     val error: ApiError? = null,
+    val customerUdhaariId: String? = null,
 )
 
 data class CustomersUiState(
@@ -94,6 +120,11 @@ data class CustomersUiState(
     val isSubmittingPayment: Boolean = false,
     val pendingPayments: Map<String, PendingPaymentDraft> = emptyMap(),
     val reminderComposer: ReminderComposerState? = null,
+    val udhaariForm: UdhaariFormState? = null,
+    val reverseUdhaariDialog: ReverseUdhaariDialogState? = null,
+    val allocatePaymentDialog: AllocatePaymentDialogState? = null,
+    val paymentAccounts: List<FinancialAccountDto> = emptyList(),
+    val activeBranchId: String? = null,
     val listRefreshError: ApiError? = null,
     val createError: ApiError? = null,
     val paymentDialogError: ApiError? = null,
@@ -112,6 +143,7 @@ class CustomersViewModel @Inject constructor(
     private val networkMonitor: NetworkMonitor,
     private val outboxRepository: OutboxRepository,
     private val offlineSyncScheduler: OfflineSyncScheduler,
+    private val cashRepository: CashRepository,
 ) : ViewModel() {
 
     private val searchQuery = MutableStateFlow("")
@@ -137,6 +169,10 @@ class CustomersViewModel @Inject constructor(
         val overdueError: ApiError? = null,
         val selectedAccount: CustomerAccountView? = null,
         val reminderComposer: ReminderComposerState? = null,
+        val udhaariForm: UdhaariFormState? = null,
+        val reverseUdhaariDialog: ReverseUdhaariDialogState? = null,
+        val allocatePaymentDialog: AllocatePaymentDialogState? = null,
+        val paymentAccounts: List<FinancialAccountDto> = emptyList(),
         val listRefreshError: ApiError? = null,
         val createError: ApiError? = null,
         val paymentDialogError: ApiError? = null,
@@ -184,6 +220,11 @@ class CustomersViewModel @Inject constructor(
             isSubmittingPayment = local.isSubmittingPayment,
             pendingPayments = pendingPayments,
             reminderComposer = local.reminderComposer,
+            udhaariForm = local.udhaariForm,
+            reverseUdhaariDialog = local.reverseUdhaariDialog,
+            allocatePaymentDialog = local.allocatePaymentDialog,
+            paymentAccounts = local.paymentAccounts,
+            activeBranchId = authRepository.session.value?.activeBranchId,
             listRefreshError = local.listRefreshError,
             createError = local.createError,
             paymentDialogError = local.paymentDialogError,
@@ -295,17 +336,22 @@ class CustomersViewModel @Inject constructor(
             }
             is AppResult.Success -> {
                 val balanceRes = customerRepository.getCreditBalance(customerId)
-                val salesRes = customerRepository.getCustomerSales(customerId)
+                val salesPageRes = customerRepository.getCustomerSalesPage(customerId, page = 1, pageSize = 50)
                 val activeBranchId = authRepository.session.value?.activeBranchId
                 val ledgerRes = customerRepository.getCustomerLedger(customerId, activeBranchId)
                 val remindersRes = customerRepository.getCustomerPaymentReminders(customerId)
+                val udhaariPageRes = customerRepository.getCustomerUdhaariPage(customerId, page = 1, pageSize = 50)
+                val balanceSummaryRes = customerRepository.getBalanceSummary(customerId)
+                val paymentsOverviewRes = customerRepository.getCustomerAccountPayments(customerId, page = 1, pageSize = 50)
                 if (requestGen != accountRequestGeneration) return
 
+                val salesPage = (salesPageRes as? AppResult.Success)?.value
+                val udhaariPage = (udhaariPageRes as? AppResult.Success)?.value
                 val previousOpen = localState.value.selectedAccount?.takeIf { it.detail.id == customerId }
                 val mustKeepStaleLock = (isPostPaymentRefresh || previousOpen?.requiresBalanceRefresh == true)
-                    && (balanceRes is AppResult.Failure || salesRes is AppResult.Failure)
+                    && (balanceRes is AppResult.Failure || salesPageRes is AppResult.Failure)
                 val refreshError = if (mustKeepStaleLock) {
-                    (balanceRes as? AppResult.Failure)?.error ?: (salesRes as? AppResult.Failure)?.error
+                    (balanceRes as? AppResult.Failure)?.error ?: (salesPageRes as? AppResult.Failure)?.error
                 } else {
                     null
                 }
@@ -315,13 +361,23 @@ class CustomersViewModel @Inject constructor(
                         selectedAccount = CustomerAccountView(
                             detail = detailRes.value,
                             creditBalance = (balanceRes as? AppResult.Success)?.value,
-                            sales = (salesRes as? AppResult.Success)?.value.orEmpty(),
+                            sales = salesPage?.items.orEmpty(),
+                            salesTotalCount = salesPage?.totalCount ?: 0,
+                            salesPage = salesPage?.page ?: 1,
                             ledger = (ledgerRes as? AppResult.Success)?.value.orEmpty(),
                             reminders = (remindersRes as? AppResult.Success)?.value.orEmpty(),
+                            udhaari = udhaariPage?.items.orEmpty(),
+                            udhaariTotalCount = udhaariPage?.totalCount ?: 0,
+                            udhaariPage = udhaariPage?.page ?: 1,
+                            balanceSummary = (balanceSummaryRes as? AppResult.Success)?.value,
+                            accountPaymentsOverview = (paymentsOverviewRes as? AppResult.Success)?.value,
+                            accountPaymentsPage = 1,
                             balanceError = (balanceRes as? AppResult.Failure)?.error,
-                            salesError = (salesRes as? AppResult.Failure)?.error,
+                            salesError = (salesPageRes as? AppResult.Failure)?.error,
                             ledgerError = (ledgerRes as? AppResult.Failure)?.error,
                             remindersError = (remindersRes as? AppResult.Failure)?.error,
+                            udhaariError = (udhaariPageRes as? AppResult.Failure)?.error,
+                            accountPaymentsError = (paymentsOverviewRes as? AppResult.Failure)?.error,
                             requiresBalanceRefresh = mustKeepStaleLock,
                             accountRefreshError = refreshError,
                         ),
@@ -827,9 +883,9 @@ class CustomersViewModel @Inject constructor(
             ) {
                 is AppResult.Success -> {
                     if (capturedGen != overdueRequestGeneration) return@launch
-                    val seen = loadedItems.mapNotNull { it.saleId }.toMutableSet()
+                    val seen = loadedItems.mapNotNull { it.saleId ?: it.customerUdhaariId }.toMutableSet()
                     val appended = res.value.items.orEmpty().filter { item ->
-                        val id = item.saleId
+                        val id = item.saleId ?: item.customerUdhaariId
                         id == null || seen.add(id)
                     }
                     localState.update {
@@ -861,6 +917,7 @@ class CustomersViewModel @Inject constructor(
         invoiceNumber: String? = null,
         prefilledMessage: String? = null,
         initialChannel: String = PaymentReminderChannels.WHATSAPP,
+        customerUdhaariId: String? = null,
     ) {
         val capturedGen = ++composerRequestGeneration
         val initial = ReminderComposerState(
@@ -873,12 +930,13 @@ class CustomersViewModel @Inject constructor(
             channel = initialChannel,
             isLoading = prefilledMessage.isNullOrBlank(),
             logIdempotencyKey = UUID.randomUUID(),
+            customerUdhaariId = customerUdhaariId,
         )
         localState.update { it.copy(reminderComposer = initial) }
         if (!prefilledMessage.isNullOrBlank()) return
 
         viewModelScope.launch {
-            when (val res = customerRepository.getPaymentReminderDraft(customerId, saleId)) {
+            when (val res = customerRepository.getPaymentReminderDraft(customerId, saleId, customerUdhaariId)) {
                 is AppResult.Success -> {
                     if (capturedGen != composerRequestGeneration) return@launch
                     val draft: PaymentReminderDraftDto = res.value
@@ -953,6 +1011,7 @@ class CustomersViewModel @Inject constructor(
                     customerId = composer.customerId,
                     channel = channel,
                     saleId = composer.saleId,
+                    customerUdhaariId = composer.customerUdhaariId,
                     notes = composer.notes,
                     idempotencyKey = idempotencyKey,
                 )
@@ -1048,6 +1107,690 @@ class CustomersViewModel @Inject constructor(
 
     fun dismissError() {
         localState.update { it.copy(error = null) }
+    }
+
+    // ─── Standalone Customer Udhaari (#123) ───────────────────────────────────
+
+    private data class UnresolvedUdhaariAttempt(
+        val request: CreateCustomerUdhaariRequest,
+        val idempotencyKey: UUID,
+        val headerBranchId: String?,
+        val formSnapshot: UdhaariFormState,
+    )
+
+    private data class FifoAttempt(
+        val idempotencyKey: UUID,
+        val headerBranchId: String?,
+    )
+
+    private var unresolvedUdhaariAttempt: UnresolvedUdhaariAttempt? = null
+    private val unresolvedSingleFifoAttempts = mutableMapOf<String, FifoAttempt>()
+    private val unresolvedAllFifoAttempts = mutableMapOf<String, FifoAttempt>()
+
+    fun loadMoreSales(customerId: String) {
+        val acc = localState.value.selectedAccount?.takeIf { it.detail.id == customerId } ?: return
+        if (acc.isLoadingMoreSales || acc.sales.size >= acc.salesTotalCount) return
+        val capturedGen = accountRequestGeneration
+        val nextPage = acc.salesPage + 1
+        viewModelScope.launch {
+            localState.update { cur ->
+                val curAcc = cur.selectedAccount?.takeIf { it.detail.id == customerId } ?: return@update cur
+                cur.copy(selectedAccount = curAcc.copy(isLoadingMoreSales = true))
+            }
+            when (val res = customerRepository.getCustomerSalesPage(customerId, page = nextPage, pageSize = 50)) {
+                is AppResult.Success -> {
+                    if (capturedGen != accountRequestGeneration) return@launch
+                    localState.update { cur ->
+                        val curAcc = cur.selectedAccount?.takeIf { it.detail.id == customerId } ?: return@update cur
+                        val existingIds = curAcc.sales.mapNotNull { it.id }.toSet()
+                        val merged = curAcc.sales + res.value.items.filter { it.id !in existingIds }
+                        cur.copy(
+                            selectedAccount = curAcc.copy(
+                                sales = merged,
+                                salesTotalCount = res.value.totalCount,
+                                salesPage = res.value.page,
+                                isLoadingMoreSales = false,
+                                salesError = null,
+                            ),
+                        )
+                    }
+                }
+                is AppResult.Failure -> {
+                    if (capturedGen != accountRequestGeneration) return@launch
+                    _messages.trySend(res.error.message)
+                    localState.update { cur ->
+                        val curAcc = cur.selectedAccount?.takeIf { it.detail.id == customerId } ?: return@update cur
+                        cur.copy(selectedAccount = curAcc.copy(isLoadingMoreSales = false))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun isSafeToEditAfterUdhaariRejection(error: ApiError): Boolean =
+        error.isDefinitivePreCommitRejection()
+            || error.code == "duplicate_customer_phone"
+            || error.httpStatus == 403
+
+    fun loadMoreUdhaari(customerId: String) {
+        val acc = localState.value.selectedAccount?.takeIf { it.detail.id == customerId } ?: return
+        if (acc.isLoadingMoreUdhaari || acc.udhaari.size >= acc.udhaariTotalCount) return
+        val capturedGen = accountRequestGeneration
+        val nextPage = acc.udhaariPage + 1
+        viewModelScope.launch {
+            localState.update { cur ->
+                val curAcc = cur.selectedAccount?.takeIf { it.detail.id == customerId } ?: return@update cur
+                cur.copy(selectedAccount = curAcc.copy(isLoadingMoreUdhaari = true))
+            }
+            when (val res = customerRepository.getCustomerUdhaariPage(customerId, page = nextPage, pageSize = 50)) {
+                is AppResult.Success -> {
+                    if (capturedGen != accountRequestGeneration) return@launch
+                    localState.update { cur ->
+                        val curAcc = cur.selectedAccount?.takeIf { it.detail.id == customerId } ?: return@update cur
+                        val existingIds = curAcc.udhaari.mapNotNull { it.id }.toSet()
+                        val merged = curAcc.udhaari + res.value.items.filter { it.id !in existingIds }
+                        cur.copy(
+                            selectedAccount = curAcc.copy(
+                                udhaari = merged,
+                                udhaariTotalCount = res.value.totalCount,
+                                udhaariPage = res.value.page,
+                                isLoadingMoreUdhaari = false,
+                                udhaariError = null,
+                            ),
+                        )
+                    }
+                }
+                is AppResult.Failure -> {
+                    if (capturedGen != accountRequestGeneration) return@launch
+                    _messages.trySend(res.error.message)
+                    localState.update { cur ->
+                        val curAcc = cur.selectedAccount?.takeIf { it.detail.id == customerId } ?: return@update cur
+                        cur.copy(selectedAccount = curAcc.copy(isLoadingMoreUdhaari = false))
+                    }
+                }
+            }
+        }
+    }
+
+    fun loadMoreAccountPayments(customerId: String) {
+        val acc = localState.value.selectedAccount?.takeIf { it.detail.id == customerId } ?: return
+        val overview = acc.accountPaymentsOverview ?: return
+        val loadedItems = overview.payments?.items.orEmpty()
+        val total = overview.payments?.totalCount ?: loadedItems.size
+        if (acc.isLoadingMorePayments || loadedItems.size >= total) return
+        val capturedGen = accountRequestGeneration
+        val nextPage = acc.accountPaymentsPage + 1
+        viewModelScope.launch {
+            localState.update { cur ->
+                val curAcc = cur.selectedAccount?.takeIf { it.detail.id == customerId } ?: return@update cur
+                cur.copy(selectedAccount = curAcc.copy(isLoadingMorePayments = true))
+            }
+            when (val res = customerRepository.getCustomerAccountPayments(customerId, page = nextPage, pageSize = 50)) {
+                is AppResult.Success -> {
+                    if (capturedGen != accountRequestGeneration) return@launch
+                    localState.update { cur ->
+                        val curAcc = cur.selectedAccount?.takeIf { it.detail.id == customerId } ?: return@update cur
+                        val prevOverview = curAcc.accountPaymentsOverview ?: res.value
+                        val prevItems = prevOverview.payments?.items.orEmpty()
+                        val existingIds = prevItems.mapNotNull { it.id }.toSet()
+                        val nextPageObj = res.value.payments
+                        val mergedItems = prevItems + nextPageObj?.items.orEmpty().filter { it.id !in existingIds }
+                        cur.copy(
+                            selectedAccount = curAcc.copy(
+                                accountPaymentsOverview = res.value.copy(
+                                    payments = (nextPageObj ?: prevOverview.payments)?.copy(items = mergedItems),
+                                ),
+                                accountPaymentsPage = nextPage,
+                                isLoadingMorePayments = false,
+                                accountPaymentsError = null,
+                            ),
+                        )
+                    }
+                }
+                is AppResult.Failure -> {
+                    if (capturedGen != accountRequestGeneration) return@launch
+                    _messages.trySend(res.error.message)
+                    localState.update { cur ->
+                        val curAcc = cur.selectedAccount?.takeIf { it.detail.id == customerId } ?: return@update cur
+                        cur.copy(selectedAccount = curAcc.copy(isLoadingMorePayments = false))
+                    }
+                }
+            }
+        }
+    }
+
+    fun openAddUdhaariDialog(customerId: String? = null, customerName: String? = null) {
+        val pending = unresolvedUdhaariAttempt
+        localState.update {
+            it.copy(
+                udhaariForm = pending?.formSnapshot?.copy(isSubmitting = false, isLockedForRetry = true)
+                    ?: UdhaariFormState(
+                        isNewCustomer = false,
+                        selectedCustomerId = customerId,
+                        selectedCustomerName = customerName,
+                        idempotencyKey = UUID.randomUUID(),
+                    ),
+            )
+        }
+        if (networkMonitor.isOnline.value) {
+            loadPaymentAccounts()
+        }
+    }
+
+    private fun loadPaymentAccounts() {
+        val activeBranchId = authRepository.session.value?.activeBranchId
+        viewModelScope.launch {
+            when (val res = cashRepository.getAccounts(branchId = null, headerBranchId = activeBranchId, includeInactive = false)) {
+                is AppResult.Success -> {
+                    localState.update { cur ->
+                        val form = cur.udhaariForm
+                        val defaultAcct = if (form != null && form.udhaariType == CustomerUdhaariTypes.CASH_GIVEN && form.paymentAccountId.isNullOrBlank()) {
+                            filterAccountsForUdhaariMode(res.value, form.paymentMode, activeBranchId).firstOrNull()?.id
+                        } else {
+                            form?.paymentAccountId
+                        }
+                        cur.copy(
+                            paymentAccounts = res.value,
+                            udhaariForm = form?.copy(paymentAccountId = defaultAcct),
+                        )
+                    }
+                }
+                is AppResult.Failure -> Unit
+            }
+        }
+    }
+
+    fun updateUdhaariForm(updated: UdhaariFormState) {
+        localState.update { cur ->
+            val prev = cur.udhaariForm
+            if (prev?.isLockedForRetry == true || unresolvedUdhaariAttempt != null) return@update cur
+            val payloadChanged = prev != null && (
+                prev.isNewCustomer != updated.isNewCustomer ||
+                    prev.selectedCustomerId != updated.selectedCustomerId ||
+                    prev.newName.trim() != updated.newName.trim() ||
+                    prev.newPhone.trim() != updated.newPhone.trim() ||
+                    prev.newAddress.trim() != updated.newAddress.trim() ||
+                    prev.newLabelsText.trim() != updated.newLabelsText.trim() ||
+                    prev.newGstin.trim() != updated.newGstin.trim() ||
+                    prev.udhaariType != updated.udhaariType ||
+                    prev.amountText.trim() != updated.amountText.trim() ||
+                    prev.entryDate.trim() != updated.entryDate.trim() ||
+                    prev.dueDate.trim() != updated.dueDate.trim() ||
+                    prev.notes.trim() != updated.notes.trim() ||
+                    prev.reference.trim() != updated.reference.trim() ||
+                    prev.paymentMode != updated.paymentMode ||
+                    prev.paymentAccountId != updated.paymentAccountId
+                )
+            cur.copy(
+                udhaariForm = if (payloadChanged) {
+                    updated.copy(idempotencyKey = UUID.randomUUID(), confirmDuplicatePhone = false)
+                } else {
+                    updated
+                },
+            )
+        }
+    }
+
+    fun useExistingCustomerForUdhaari(match: DuplicatePhoneMatch) {
+        localState.update { cur ->
+            val form = cur.udhaariForm ?: return@update cur
+            if (form.isLockedForRetry || unresolvedUdhaariAttempt != null) return@update cur
+            cur.copy(
+                udhaariForm = form.copy(
+                    isNewCustomer = false,
+                    selectedCustomerId = match.customerId,
+                    selectedCustomerName = match.name,
+                    duplicateMatches = emptyList(),
+                    confirmDuplicatePhone = false,
+                    idempotencyKey = UUID.randomUUID(),
+                    error = null,
+                ),
+            )
+        }
+    }
+
+    fun closeAddUdhaariDialog() {
+        localState.update { it.copy(udhaariForm = null) }
+    }
+
+    fun submitUdhaari(confirmDuplicate: Boolean = false) {
+        val form = localState.value.udhaariForm ?: return
+        if (form.isSubmitting) return
+        if (!networkMonitor.isOnline.value) {
+            localState.update {
+                it.copy(
+                    udhaariForm = form.copy(
+                        error = ApiError(
+                            code = "offline",
+                            message = "Creating standalone udhaari is online-only. Connect to the internet and try again.",
+                        ),
+                    ),
+                )
+            }
+            return
+        }
+
+        val retryAttempt = unresolvedUdhaariAttempt
+        val request: CreateCustomerUdhaariRequest
+        val requestKey: UUID
+        val requestHeaderBranchId: String?
+        val submittingSnapshot: UdhaariFormState
+
+        if (retryAttempt != null) {
+            request = retryAttempt.request
+            requestKey = retryAttempt.idempotencyKey
+            requestHeaderBranchId = retryAttempt.headerBranchId
+            submittingSnapshot = retryAttempt.formSnapshot.copy(isSubmitting = true, isLockedForRetry = true, error = null)
+        } else {
+            val amount = parsePositivePaymentAmount(form.amountText)
+            val trimmedNotes = form.notes.trim()
+            val trimmedEntryDate = form.entryDate.trim()
+            val trimmedDueDate = form.dueDate.trim().takeIf { it.isNotEmpty() }
+
+            val validationError: String? = when {
+                !form.isNewCustomer && form.selectedCustomerId.isNullOrBlank() -> "Select an existing customer or switch to New Customer."
+                form.isNewCustomer && form.newName.isBlank() -> "Customer name is required."
+                amount == null -> "Enter a valid positive amount (up to 2 decimal places)."
+                !PaymentReminderHelper.isValidIsoDate(trimmedEntryDate) -> "Enter entry date in YYYY-MM-DD format."
+                trimmedDueDate != null && !PaymentReminderHelper.isValidIsoDate(trimmedDueDate) -> "Enter due date in YYYY-MM-DD format."
+                trimmedDueDate != null && trimmedDueDate < trimmedEntryDate -> "Due date cannot be earlier than entry date."
+                trimmedNotes.isEmpty() -> "Notes / reason is required."
+                form.udhaariType == CustomerUdhaariTypes.CASH_GIVEN && form.paymentAccountId.isNullOrBlank() ->
+                    "Select a payment account for Cash Given udhaari."
+                else -> null
+            }
+
+            if (validationError != null) {
+                localState.update {
+                    it.copy(udhaariForm = form.copy(error = ApiError(code = "validation_error", message = validationError)))
+                }
+                return
+            }
+
+            val labels = form.newLabelsText
+                .split(',')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .ifEmpty { null }
+
+            request = CreateCustomerUdhaariRequest(
+                udhaariType = form.udhaariType,
+                amount = amount,
+                notes = trimmedNotes,
+                customerId = if (form.isNewCustomer) null else form.selectedCustomerId,
+                newCustomer = if (form.isNewCustomer) {
+                    CreateCustomerUdhaariRequestNewCustomer(
+                        name = form.newName.trim(),
+                        phone = form.newPhone.trim().takeIf { it.isNotEmpty() },
+                        gstin = form.newGstin.trim().takeIf { it.isNotEmpty() },
+                        address = form.newAddress.trim().takeIf { it.isNotEmpty() },
+                        labels = labels,
+                    )
+                } else {
+                    null
+                },
+                branchId = authRepository.session.value?.activeBranchId,
+                entryDate = trimmedEntryDate,
+                dueDate = trimmedDueDate,
+                reference = form.reference.trim().takeIf { it.isNotEmpty() },
+                paymentMode = if (form.udhaariType == CustomerUdhaariTypes.CASH_GIVEN) form.paymentMode else null,
+                paymentAccountId = if (form.udhaariType == CustomerUdhaariTypes.CASH_GIVEN) form.paymentAccountId else null,
+                confirmDuplicatePhone = confirmDuplicate || form.confirmDuplicatePhone,
+            )
+
+            requestKey = if (confirmDuplicate && !form.confirmDuplicatePhone) UUID.randomUUID() else form.idempotencyKey
+            requestHeaderBranchId = authRepository.session.value?.activeBranchId
+            submittingSnapshot = form.copy(
+                isSubmitting = true,
+                confirmDuplicatePhone = confirmDuplicate || form.confirmDuplicatePhone,
+                idempotencyKey = requestKey,
+                isLockedForRetry = false,
+                error = null,
+            )
+            unresolvedUdhaariAttempt = UnresolvedUdhaariAttempt(
+                request = request,
+                idempotencyKey = requestKey,
+                headerBranchId = requestHeaderBranchId,
+                formSnapshot = submittingSnapshot.copy(isSubmitting = false, isLockedForRetry = true),
+            )
+        }
+
+        val submitDetailGen = accountRequestGeneration
+        val submitSelectedId = localState.value.selectedAccount?.detail?.id
+        viewModelScope.launch {
+            localState.update { it.copy(udhaariForm = submittingSnapshot) }
+            when (
+                val res = customerRepository.createUdhaari(
+                    request = request,
+                    idempotencyKey = requestKey,
+                    headerBranchId = requestHeaderBranchId,
+                    pinBranchHeader = true,
+                )
+            ) {
+                is AppResult.Success -> {
+                    unresolvedUdhaariAttempt = null
+                    val outcome = res.value
+                    if (outcome.status.equals(CustomerUdhaariStatuses.PENDING_APPROVAL, ignoreCase = true)) {
+                        val ref = outcome.approvalRequestId?.take(8).orEmpty()
+                        val msg = outcome.message ?: "Submitted for owner approval ($ref). No balance or cash posted yet."
+                        _messages.trySend(msg)
+                        localState.update { cur ->
+                            cur.copy(
+                                udhaariForm = cur.udhaariForm?.copy(
+                                    isSubmitting = false,
+                                    isLockedForRetry = false,
+                                    duplicateMatches = emptyList(),
+                                    pendingApprovalMessage = msg,
+                                    error = null,
+                                ),
+                            )
+                        }
+                    } else {
+                        val warningMsg = outcome.creditLimitWarning?.message
+                        val udhaariNumber = outcome.udhaari?.udhaariNumber.orEmpty()
+                        _messages.trySend(
+                            if (warningMsg != null) "Udhaari $udhaariNumber recorded. Warning: $warningMsg"
+                            else "Udhaari $udhaariNumber recorded.",
+                        )
+                        val targetCustomerId = outcome.udhaari?.customerId ?: request.customerId
+                        localState.update { it.copy(udhaariForm = null) }
+                        syncCustomersSafely()
+                        if (!targetCustomerId.isNullOrBlank()
+                            && submitDetailGen == accountRequestGeneration
+                            && submitSelectedId == targetCustomerId
+                            && localState.value.selectedAccount?.detail?.id == targetCustomerId
+                        ) {
+                            val refreshGen = ++accountRequestGeneration
+                            localState.update { it.copy(isLoadingAccount = true) }
+                            loadCustomerAccountIntoState(targetCustomerId, refreshGen, isPostPaymentRefresh = true)
+                        }
+                    }
+                }
+                is AppResult.Failure -> {
+                    val safeToEdit = isSafeToEditAfterUdhaariRejection(res.error)
+                    if (safeToEdit) {
+                        unresolvedUdhaariAttempt = null
+                    }
+                    val matches = parseDuplicatePhoneMatches(res.error)
+                    val updatedSnapshot = submittingSnapshot.copy(
+                        isSubmitting = false,
+                        isLockedForRetry = !safeToEdit,
+                        duplicateMatches = matches,
+                        error = res.error,
+                    )
+                    if (!safeToEdit) {
+                        unresolvedUdhaariAttempt = UnresolvedUdhaariAttempt(request, requestKey, requestHeaderBranchId, updatedSnapshot)
+                    }
+                    localState.update { cur ->
+                        cur.copy(
+                            udhaariForm = cur.udhaariForm?.let { updatedSnapshot },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun openReverseUdhaariDialog(udhaari: CustomerUdhaariDto) {
+        localState.update {
+            it.copy(
+                reverseUdhaariDialog = ReverseUdhaariDialogState(
+                    udhaari = udhaari,
+                    idempotencyKey = UUID.randomUUID(),
+                ),
+            )
+        }
+    }
+
+    fun updateReverseUdhaariReason(reason: String) {
+        localState.update { cur ->
+            val dialog = cur.reverseUdhaariDialog ?: return@update cur
+            if (dialog.isLockedForRetry) return@update cur
+            val changed = dialog.reason.trim() != reason.trim()
+            cur.copy(
+                reverseUdhaariDialog = dialog.copy(
+                    reason = reason,
+                    idempotencyKey = if (changed) UUID.randomUUID() else dialog.idempotencyKey,
+                    error = null,
+                ),
+            )
+        }
+    }
+
+    fun closeReverseUdhaariDialog() {
+        localState.update { it.copy(reverseUdhaariDialog = null) }
+    }
+
+    fun confirmReverseUdhaari() {
+        val dialog = localState.value.reverseUdhaariDialog ?: return
+        if (dialog.isSubmitting) return
+        val udhaariId = dialog.udhaari.id ?: return
+        val customerId = dialog.udhaari.customerId
+        if (!networkMonitor.isOnline.value) {
+            localState.update {
+                it.copy(
+                    reverseUdhaariDialog = dialog.copy(
+                        error = ApiError("offline", "Reversing udhaari is online-only."),
+                    ),
+                )
+            }
+            return
+        }
+        val reason = dialog.lockedReason ?: dialog.reason.trim()
+        if (reason.isEmpty()) {
+            localState.update {
+                it.copy(
+                    reverseUdhaariDialog = dialog.copy(
+                        error = ApiError("validation_error", "Reversal reason is required."),
+                    ),
+                )
+            }
+            return
+        }
+        val submitDetailGen = accountRequestGeneration
+        val submitSelectedId = localState.value.selectedAccount?.detail?.id
+        viewModelScope.launch {
+            localState.update {
+                it.copy(
+                    reverseUdhaariDialog = dialog.copy(
+                        isSubmitting = true,
+                        lockedReason = reason,
+                        error = null,
+                    ),
+                )
+            }
+            when (val res = customerRepository.reverseUdhaari(udhaariId, reason, dialog.idempotencyKey)) {
+                is AppResult.Success -> {
+                    _messages.trySend("Udhaari ${dialog.udhaari.udhaariNumber.orEmpty()} reversed.")
+                    localState.update { it.copy(reverseUdhaariDialog = null) }
+                    syncCustomersSafely()
+                    if (!customerId.isNullOrBlank()
+                        && submitDetailGen == accountRequestGeneration
+                        && submitSelectedId == customerId
+                        && localState.value.selectedAccount?.detail?.id == customerId
+                    ) {
+                        val refreshGen = ++accountRequestGeneration
+                        localState.update { it.copy(isLoadingAccount = true) }
+                        loadCustomerAccountIntoState(customerId, refreshGen, isPostPaymentRefresh = true)
+                    }
+                }
+                is AppResult.Failure -> {
+                    val safeToEdit = isSafeToEditAfterUdhaariRejection(res.error)
+                    localState.update { cur ->
+                        cur.copy(
+                            reverseUdhaariDialog = cur.reverseUdhaariDialog?.copy(
+                                isSubmitting = false,
+                                isLockedForRetry = !safeToEdit,
+                                lockedReason = if (safeToEdit) null else reason,
+                                error = res.error,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun openAllocatePaymentDialog(paymentId: String, remainingUnallocated: java.math.BigDecimal) {
+        localState.update {
+            it.copy(
+                allocatePaymentDialog = AllocatePaymentDialogState(
+                    paymentId = paymentId,
+                    remainingUnallocated = remainingUnallocated,
+                    idempotencyKey = UUID.randomUUID(),
+                ),
+            )
+        }
+    }
+
+    fun closeAllocatePaymentDialog() {
+        localState.update { it.copy(allocatePaymentDialog = null) }
+    }
+
+    fun submitManualAllocation(customerId: String, lines: List<PaymentAllocationLineInput>) {
+        val dialog = localState.value.allocatePaymentDialog ?: return
+        if (dialog.isSubmitting) return
+        val effectiveLines = dialog.lockedAllocations ?: lines
+        if (effectiveLines.isEmpty()) {
+            localState.update {
+                it.copy(
+                    allocatePaymentDialog = dialog.copy(
+                        error = ApiError("validation_error", "Enter at least one positive allocation amount."),
+                    ),
+                )
+            }
+            return
+        }
+        val submitDetailGen = accountRequestGeneration
+        val submitSelectedId = localState.value.selectedAccount?.detail?.id
+        viewModelScope.launch {
+            localState.update {
+                it.copy(
+                    allocatePaymentDialog = dialog.copy(
+                        isSubmitting = true,
+                        lockedAllocations = effectiveLines,
+                        error = null,
+                    ),
+                )
+            }
+            when (
+                val res = customerRepository.allocateCustomerPayment(
+                    customerId = customerId,
+                    paymentId = dialog.paymentId,
+                    allocations = effectiveLines,
+                    idempotencyKey = dialog.idempotencyKey,
+                )
+            ) {
+                is AppResult.Success -> {
+                    _messages.trySend("Allocated ₹${res.value.allocatedAmount?.toPlainString() ?: "0.00"}.")
+                    localState.update { it.copy(allocatePaymentDialog = null) }
+                    if (submitDetailGen == accountRequestGeneration
+                        && submitSelectedId == customerId
+                        && localState.value.selectedAccount?.detail?.id == customerId
+                    ) {
+                        val refreshGen = ++accountRequestGeneration
+                        localState.update { it.copy(isLoadingAccount = true) }
+                        loadCustomerAccountIntoState(customerId, refreshGen, isPostPaymentRefresh = true)
+                    }
+                }
+                is AppResult.Failure -> {
+                    val safeToEdit = isSafeToEditAfterUdhaariRejection(res.error)
+                    localState.update { cur ->
+                        cur.copy(
+                            allocatePaymentDialog = cur.allocatePaymentDialog?.copy(
+                                isSubmitting = false,
+                                isLockedForRetry = !safeToEdit,
+                                lockedAllocations = if (safeToEdit) null else effectiveLines,
+                                idempotencyKey = if (safeToEdit) UUID.randomUUID() else dialog.idempotencyKey,
+                                error = res.error,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun allocatePaymentFifo(customerId: String, paymentId: String) {
+        val submitDetailGen = accountRequestGeneration
+        val submitSelectedId = localState.value.selectedAccount?.detail?.id
+        val attemptKey = "$customerId:$paymentId"
+        val attempt = unresolvedSingleFifoAttempts.getOrPut(attemptKey) {
+            FifoAttempt(
+                idempotencyKey = UUID.randomUUID(),
+                headerBranchId = authRepository.session.value?.activeBranchId,
+            )
+        }
+        viewModelScope.launch {
+            when (
+                val res = customerRepository.allocateCustomerPaymentFifo(
+                    customerId = customerId,
+                    paymentId = paymentId,
+                    idempotencyKey = attempt.idempotencyKey,
+                    headerBranchId = attempt.headerBranchId,
+                    pinBranchHeader = true,
+                )
+            ) {
+                is AppResult.Success -> {
+                    unresolvedSingleFifoAttempts.remove(attemptKey)
+                    _messages.trySend("FIFO allocated ₹${res.value.allocatedAmount?.toPlainString() ?: "0.00"}.")
+                    if (submitDetailGen == accountRequestGeneration
+                        && submitSelectedId == customerId
+                        && localState.value.selectedAccount?.detail?.id == customerId
+                    ) {
+                        val refreshGen = ++accountRequestGeneration
+                        localState.update { it.copy(isLoadingAccount = true) }
+                        loadCustomerAccountIntoState(customerId, refreshGen, isPostPaymentRefresh = true)
+                    }
+                }
+                is AppResult.Failure -> {
+                    if (isSafeToEditAfterUdhaariRejection(res.error)) {
+                        unresolvedSingleFifoAttempts.remove(attemptKey)
+                    }
+                    _messages.trySend(res.error.message)
+                }
+            }
+        }
+    }
+
+    fun allocateAllPaymentsFifo(customerId: String) {
+        val submitDetailGen = accountRequestGeneration
+        val submitSelectedId = localState.value.selectedAccount?.detail?.id
+        val attempt = unresolvedAllFifoAttempts.getOrPut(customerId) {
+            FifoAttempt(
+                idempotencyKey = UUID.randomUUID(),
+                headerBranchId = authRepository.session.value?.activeBranchId,
+            )
+        }
+        viewModelScope.launch {
+            when (
+                val res = customerRepository.allocateAllCustomerPaymentsFifo(
+                    customerId = customerId,
+                    idempotencyKey = attempt.idempotencyKey,
+                    headerBranchId = attempt.headerBranchId,
+                    pinBranchHeader = true,
+                )
+            ) {
+                is AppResult.Success -> {
+                    unresolvedAllFifoAttempts.remove(customerId)
+                    _messages.trySend("FIFO allocated ₹${res.value.totalAllocatedAmount?.toPlainString() ?: "0.00"}.")
+                    if (submitDetailGen == accountRequestGeneration
+                        && submitSelectedId == customerId
+                        && localState.value.selectedAccount?.detail?.id == customerId
+                    ) {
+                        val refreshGen = ++accountRequestGeneration
+                        localState.update { it.copy(isLoadingAccount = true) }
+                        loadCustomerAccountIntoState(customerId, refreshGen, isPostPaymentRefresh = true)
+                    }
+                }
+                is AppResult.Failure -> {
+                    if (isSafeToEditAfterUdhaariRejection(res.error)) {
+                        unresolvedAllFifoAttempts.remove(customerId)
+                    }
+                    _messages.trySend(res.error.message)
+                }
+            }
+        }
     }
 
     @androidx.annotation.VisibleForTesting

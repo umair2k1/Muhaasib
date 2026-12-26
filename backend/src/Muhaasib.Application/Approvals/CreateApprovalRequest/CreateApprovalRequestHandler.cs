@@ -52,6 +52,15 @@ public class CreateApprovalRequestHandler : IRequestHandler<CreateApprovalReques
                 "A non-empty X-Device-Id header is required to create an approval request.");
         }
 
+        if (string.Equals(request.OperationType, ApprovalOperationTypes.ManualUdhaariThreshold, StringComparison.OrdinalIgnoreCase)
+            || (string.Equals(request.OperationType, ApprovalOperationTypes.CreditLimitBreach, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(request.EntityType, "CustomerUdhaari", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new DomainValidationException(
+                "udhaari_approval_endpoint_forbidden",
+                "Standalone customer udhaari approval requests must be created via POST /api/customers/udhaari.");
+        }
+
         var branchId = request.BranchId ?? _branchContext.CurrentBranchId;
         if (branchId.HasValue)
         {

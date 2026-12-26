@@ -1237,6 +1237,8 @@ public class ReportPdfRenderer
                     AddKv(box, "Employee Advances Repaid:", $"₹{ex.EmployeeAdvancesRepaid:N2}");
                     AddKv(box, "Internal Account Transfers:", $"₹{ex.InternalTransfers:N2}");
                     AddKv(box, "Customer Payments Received (Non-Revenue Cash):", $"₹{ex.CustomerPaymentsReceived:N2}");
+                    AddKv(box, "Manual Udhaari — Unitemized Credit (Non-Revenue):", $"₹{ex.ManualUdhaariUnitemized:N2}");
+                    AddKv(box, "Manual Udhaari — Cash Given (Non-Expense Outflow):", $"₹{ex.ManualUdhaariCashGiven:N2}");
                 });
 
                 if (dto.ByBranch.Count > 0)

@@ -62,6 +62,30 @@ public class GetCustomerBalanceSummaryHandler
             })
             .ToDictionaryAsync(x => x.BranchId, x => x.Unpaid, ct);
 
+        var reversedUdhaariIds = _db.Set<CustomerUdhaariReversal>()
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(r => r.TenantId == _scope.TenantId && r.CustomerId == request.CustomerId)
+            .Select(r => r.CustomerUdhaariId);
+
+        var openUdhaariRows = await _db.Set<CustomerUdhaari>()
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(u => u.TenantId == _scope.TenantId
+                && u.CustomerId == request.CustomerId
+                && !reversedUdhaariIds.Contains(u.Id))
+            .Select(u => new { u.Id, u.BranchId, u.Amount })
+            .ToListAsync(ct);
+
+        var udhaariAllocatedMap = await Customers.Udhaari.CustomerUdhaariPostingService.GetAllocatedTotalsByUdhaariIdsAsync(
+            _db, _scope.TenantId, openUdhaariRows.Select(u => u.Id).ToList(), ct);
+
+        var unpaidUdhaariByBranch = openUdhaariRows
+            .GroupBy(u => u.BranchId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.Sum(u => Math.Max(0m, u.Amount - udhaariAllocatedMap.GetValueOrDefault(u.Id, 0m))));
+
         var paymentsByBranch = await _db.Set<CustomerAccountPayment>()
             .IgnoreQueryFilters()
             .AsNoTracking()
@@ -92,6 +116,7 @@ public class GetCustomerBalanceSummaryHandler
 
         var allBranchIds = ledgerDict.Keys
             .Union(unpaidSalesByBranch.Keys)
+            .Union(unpaidUdhaariByBranch.Keys)
             .Union(paymentsByBranch.Keys)
             .Union(allocationsBySourceBranch.Keys)
             .Union(reversalsBySourceBranch.Keys)
@@ -113,6 +138,7 @@ public class GetCustomerBalanceSummaryHandler
                 var credits = l?.Credits ?? 0m;
                 var net = debits - credits;
                 var unpaid = unpaidSalesByBranch.GetValueOrDefault(branchId, 0m);
+                var unpaidUdhaari = unpaidUdhaariByBranch.GetValueOrDefault(branchId, 0m);
                 var unallocated = Math.Max(0m,
                     paymentsByBranch.GetValueOrDefault(branchId, 0m)
                     - allocationsBySourceBranch.GetValueOrDefault(branchId, 0m)
@@ -126,7 +152,8 @@ public class GetCustomerBalanceSummaryHandler
                     net,
                     Math.Max(0m, net),
                     unpaid,
-                    unallocated);
+                    unallocated,
+                    unpaidUdhaari);
             })
             .OrderBy(b => b.BranchName)
             .ThenBy(b => b.BranchId)
@@ -137,6 +164,7 @@ public class GetCustomerBalanceSummaryHandler
         var netBalance = totalDebits - totalCredits;
         var outstandingBalance = Math.Max(0m, netBalance);
         var totalUnpaidBills = unpaidSalesByBranch.Values.Sum();
+        var totalUnpaidUdhaari = unpaidUdhaariByBranch.Values.Sum();
         var totalUnallocated = Math.Max(0m,
             paymentsByBranch.Values.Sum()
             - allocationsBySourceBranch.Values.Sum()
@@ -154,7 +182,7 @@ public class GetCustomerBalanceSummaryHandler
                 && e.EntryType == CustomerLedgerEntryType.SavingsSettlement)
             .SumAsync(e => (decimal?)e.Credit, ct) ?? 0m;
 
-        var isReconciled = (totalUnpaidBills - totalUnallocated - totalSavingsSettled) == netBalance;
+        var isReconciled = (totalUnpaidBills + totalUnpaidUdhaari - totalUnallocated - totalSavingsSettled) == netBalance;
         var globalDefault = await CreditLimitPolicySupport.LoadDefaultModeAsync(_db, _scope.TenantId, ct);
         var effectiveMode = CreditLimitBreachMode.ResolveEffective(customer.CreditLimitBreachMode, globalDefault);
 
@@ -173,6 +201,7 @@ public class GetCustomerBalanceSummaryHandler
             branchBalances,
             customer.CreditLimitBreachMode,
             effectiveMode,
-            totalSavingsSettled);
+            totalSavingsSettled,
+            totalUnpaidUdhaari);
     }
 }

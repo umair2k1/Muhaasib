@@ -41,7 +41,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.muhaasib.app.R
+import com.muhaasib.app.api.generated.models.CustomerUdhaariDto
+import com.muhaasib.app.api.generated.models.PaymentAllocationLineInput
 import com.muhaasib.app.core.network.ApiError
+import com.muhaasib.app.data.repository.CustomerUdhaariTypes
+import com.muhaasib.app.data.repository.DuplicatePhoneMatch
 import com.muhaasib.app.ui.components.ApiErrorBanner
 import com.muhaasib.app.ui.components.Formatters
 import com.muhaasib.app.ui.components.SyncFreshnessBar
@@ -70,12 +74,30 @@ fun CustomersScreen(
         saleId: String?,
         invoiceNumber: String?,
         prefilledMessage: String?,
-    ) -> Unit = { _, _, _, _, _, _ -> },
+        customerUdhaariId: String?,
+    ) -> Unit = { _, _, _, _, _, _, _ -> },
     onOpenCustomerSavings: (customerId: String, customerName: String?) -> Unit = { _, _ -> },
     onUpdateReminderComposer: (channel: String?, message: String?, notes: String?) -> Unit = { _, _, _ -> },
     onSendReminder: (ReminderComposerState, String) -> Unit = { _, _ -> },
     onCloseReminderComposer: () -> Unit = {},
     onUpdateSaleDueDate: (customerId: String, saleId: String, dueDate: String?) -> Unit = { _, _, _ -> },
+    onOpenAddUdhaari: (customerId: String?, customerName: String?) -> Unit = { _, _ -> },
+    onUpdateUdhaariForm: (UdhaariFormState) -> Unit = {},
+    onUseExistingCustomerForUdhaari: (DuplicatePhoneMatch) -> Unit = {},
+    onSubmitUdhaari: (confirmDuplicate: Boolean) -> Unit = {},
+    onCloseAddUdhaari: () -> Unit = {},
+    onOpenReverseUdhaari: (CustomerUdhaariDto) -> Unit = {},
+    onUpdateReverseUdhaariReason: (String) -> Unit = {},
+    onConfirmReverseUdhaari: () -> Unit = {},
+    onCloseReverseUdhaari: () -> Unit = {},
+    onOpenAllocatePayment: (paymentId: String, remaining: BigDecimal) -> Unit = { _, _ -> },
+    onSubmitManualAllocation: (customerId: String, lines: List<PaymentAllocationLineInput>) -> Unit = { _, _ -> },
+    onAllocatePaymentFifo: (customerId: String, paymentId: String) -> Unit = { _, _ -> },
+    onAllocateAllPaymentsFifo: (customerId: String) -> Unit = {},
+    onCloseAllocatePayment: () -> Unit = {},
+    onLoadMoreUdhaari: (customerId: String) -> Unit = {},
+    onLoadMoreAccountPayments: (customerId: String) -> Unit = {},
+    onLoadMoreSales: (customerId: String) -> Unit = {},
     onDismissPaymentError: () -> Unit = {},
     onDismissListRefreshError: () -> Unit = {},
     onDismissCreateError: () -> Unit = {},
@@ -152,6 +174,10 @@ fun CustomersScreen(
                     onClick = { onSelectOverdueTab(true) },
                     label = { Text(stringResource(R.string.customers_tab_overdue)) },
                 )
+                androidx.compose.foundation.layout.Spacer(modifier = Modifier.weight(1f))
+                OutlinedButton(onClick = { onOpenAddUdhaari(null, null) }) {
+                    Text(stringResource(R.string.udhaari_add_button))
+                }
             }
 
             OutlinedTextField(
@@ -210,7 +236,8 @@ fun CustomersScreen(
                             )
                         }
                     } else {
-                        items(itemsList, key = { it.saleId ?: it.invoiceNumber.orEmpty() }) { bill ->
+                        items(itemsList, key = { it.saleId ?: it.customerUdhaariId ?: it.invoiceNumber.orEmpty() }) { bill ->
+                            val isUdhaariItem = !bill.customerUdhaariId.isNullOrBlank() || bill.itemType.equals("Udhaari", ignoreCase = true)
                             Card(modifier = Modifier.fillMaxWidth()) {
                                 Column(
                                     modifier = Modifier
@@ -224,8 +251,16 @@ fun CustomersScreen(
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(bill.customerName.orEmpty(), fontWeight = FontWeight.SemiBold)
+                                            val typeBadge = if (isUdhaariItem) {
+                                                " • ${stringResource(
+                                                    if (bill.udhaariType == CustomerUdhaariTypes.CASH_GIVEN) R.string.udhaari_type_cash_given
+                                                    else R.string.udhaari_type_unitemized,
+                                                )}"
+                                            } else {
+                                                ""
+                                            }
                                             Text(
-                                                text = "${bill.invoiceNumber.orEmpty()} • ${bill.branchName.orEmpty()}",
+                                                text = "${bill.invoiceNumber.orEmpty()} • ${bill.branchName.orEmpty()}$typeBadge",
                                                 style = MaterialTheme.typography.bodySmall,
                                             )
                                             val dueText = if (!bill.dueDate.isNullOrBlank()) {
@@ -270,6 +305,7 @@ fun CustomersScreen(
                                                         bill.saleId,
                                                         bill.invoiceNumber,
                                                         bill.suggestedMessage,
+                                                        bill.customerUdhaariId,
                                                     )
                                                 },
                                             ) {
@@ -403,14 +439,23 @@ fun CustomersScreen(
                             )
                         }
                         if (customerId.isNotBlank()) {
-                            OutlinedButton(
-                                onClick = {
-                                    onCloseCustomerAccount()
-                                    onOpenCustomerSavings(customerId, account.detail.name)
-                                },
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.padding(top = 4.dp),
                             ) {
-                                Text(stringResource(R.string.customer_open_savings_button))
+                                OutlinedButton(
+                                    onClick = { onOpenAddUdhaari(customerId, account.detail.name) },
+                                ) {
+                                    Text(stringResource(R.string.udhaari_add_button))
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        onCloseCustomerAccount()
+                                        onOpenCustomerSavings(customerId, account.detail.name)
+                                    },
+                                ) {
+                                    Text(stringResource(R.string.customer_open_savings_button))
+                                }
                             }
                         }
                         if ((account.creditBalance?.consolidatedBalance ?: account.detail.currentCreditBalance ?: BigDecimal.ZERO) > BigDecimal.ZERO && customerId.isNotBlank()) {
@@ -420,6 +465,7 @@ fun CustomersScreen(
                                         customerId,
                                         account.detail.name.orEmpty(),
                                         account.detail.phone,
+                                        null,
                                         null,
                                         null,
                                         null,
@@ -540,6 +586,7 @@ fun CustomersScreen(
                                                     saleId,
                                                     sale.invoiceNumber,
                                                     null,
+                                                    null,
                                                 )
                                             },
                                         ) {
@@ -547,6 +594,185 @@ fun CustomersScreen(
                                         }
                                     }
                                 }
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                        Text(stringResource(R.string.udhaari_section_title), fontWeight = FontWeight.SemiBold)
+                    }
+                    if (account.udhaariError != null) {
+                        item {
+                            Text(
+                                text = stringResource(R.string.customer_section_load_error, account.udhaariError.message),
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    } else if (account.udhaari.isEmpty()) {
+                        item {
+                            Text(
+                                text = stringResource(R.string.udhaari_section_empty),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        items(account.udhaari, key = { "u_${it.id ?: it.udhaariNumber.orEmpty()}" }) { ud ->
+                            val isReversed = ud.isReversed == true
+                            val typeBadge = stringResource(
+                                if (ud.udhaariType == CustomerUdhaariTypes.CASH_GIVEN) R.string.udhaari_type_cash_given
+                                else R.string.udhaari_type_unitemized,
+                            )
+                            val badgeSuffix = if (isReversed) " • ${stringResource(R.string.udhaari_badge_reversed)}" else ""
+                            val dueAmt = ud.outstandingAmount ?: BigDecimal.ZERO
+                            val allocAmt = ud.allocatedAmount ?: BigDecimal.ZERO
+                            val branchSuffix = ud.branchName?.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = "${ud.udhaariNumber.orEmpty()} • $typeBadge$branchSuffix$badgeSuffix",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.udhaari_outstanding_row,
+                                        Formatters.currency(dueAmt),
+                                        Formatters.currency(allocAmt),
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isReversed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                                )
+                                if (!ud.dueDate.isNullOrBlank()) {
+                                    Text(
+                                        text = stringResource(R.string.sales_due_date_label, ud.dueDate),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.secondary,
+                                    )
+                                }
+                                if (!ud.notes.isNullOrBlank()) {
+                                    Text(
+                                        text = ud.notes,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                if (!isReversed && !ud.id.isNullOrBlank()) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        if (dueAmt > BigDecimal.ZERO) {
+                                            TextButton(
+                                                onClick = {
+                                                    onOpenReminderComposer(
+                                                        customerId,
+                                                        account.detail.name.orEmpty(),
+                                                        account.detail.phone,
+                                                        null,
+                                                        ud.udhaariNumber,
+                                                        null,
+                                                        ud.id,
+                                                    )
+                                                },
+                                            ) {
+                                                Text(stringResource(R.string.reminder_button))
+                                            }
+                                        }
+                                        TextButton(onClick = { onOpenReverseUdhaari(ud) }) {
+                                            Text(stringResource(R.string.udhaari_reverse_button))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        val remainingUdhaari = account.udhaariTotalCount - account.udhaari.size
+                        if (remainingUdhaari > 0) {
+                            item {
+                                TextButton(
+                                    onClick = { onLoadMoreUdhaari(customerId) },
+                                    enabled = !account.isLoadingMoreUdhaari,
+                                ) {
+                                    Text(stringResource(R.string.udhaari_load_more, remainingUdhaari))
+                                }
+                            }
+                        }
+                    }
+                    val paymentsOverview = account.accountPaymentsOverview
+                    if (paymentsOverview == null && account.accountPaymentsError != null) {
+                        item {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            Text(
+                                text = stringResource(R.string.customer_section_load_error, account.accountPaymentsError.message),
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            TextButton(
+                                onClick = { onOpenCustomer(customerId) },
+                                enabled = !state.isSubmittingPayment && !state.isLoadingAccount,
+                            ) {
+                                Text(stringResource(R.string.action_retry))
+                            }
+                        }
+                    } else if (paymentsOverview != null) {
+                        val unallocatedTotal = paymentsOverview.totalUnallocated ?: BigDecimal.ZERO
+                        val allPaymentItems = paymentsOverview.payments?.items.orEmpty()
+                        val totalPaymentCount = paymentsOverview.payments?.totalCount ?: allPaymentItems.size
+                        val paymentItems = allPaymentItems
+                            .filter { (it.unallocatedAmount ?: BigDecimal.ZERO) > BigDecimal.ZERO }
+                        val remainingPayments = totalPaymentCount - allPaymentItems.size
+                        if (unallocatedTotal > BigDecimal.ZERO && (paymentItems.isNotEmpty() || remainingPayments > 0)) {
+                            item {
+                                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.udhaari_allocations_section_title,
+                                            Formatters.currency(unallocatedTotal),
+                                        ),
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = { onAllocateAllPaymentsFifo(customerId) }) {
+                                        Text(stringResource(R.string.udhaari_allocate_all_fifo))
+                                    }
+                                }
+                            }
+                            items(paymentItems, key = { "ap_${it.id}" }) { pay ->
+                                val pid = pay.id ?: return@items
+                                val unalloc = pay.unallocatedAmount ?: BigDecimal.ZERO
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    val payBranch = pay.branchName?.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+                                    Text(
+                                        text = "${pay.paymentDate.orEmpty()} • ${pay.paymentMode.orEmpty()}$payBranch (${Formatters.currency(unalloc)})",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        TextButton(onClick = { onAllocatePaymentFifo(customerId, pid) }) {
+                                            Text(stringResource(R.string.udhaari_allocate_fifo))
+                                        }
+                                        TextButton(onClick = { onOpenAllocatePayment(pid, unalloc) }) {
+                                            Text(stringResource(R.string.udhaari_allocate_manual))
+                                        }
+                                    }
+                                }
+                            }
+                            if (remainingPayments > 0) {
+                                item {
+                                    TextButton(
+                                        onClick = { onLoadMoreAccountPayments(customerId) },
+                                        enabled = !account.isLoadingMorePayments,
+                                    ) {
+                                        Text(stringResource(R.string.udhaari_load_more, remainingPayments))
+                                    }
                                 }
                             }
                         }
@@ -587,12 +813,26 @@ fun CustomersScreen(
                             } else {
                                 "${Formatters.currency(credit)} ${stringResource(R.string.ledger_credit_suffix)}"
                             }
+                            val entryLabel = when (entry.entryType) {
+                                "ManualUdhaari" -> {
+                                    val t = if (entry.udhaariType == CustomerUdhaariTypes.CASH_GIVEN) {
+                                        stringResource(R.string.udhaari_type_cash_given)
+                                    } else {
+                                        stringResource(R.string.udhaari_type_unitemized)
+                                    }
+                                    val rev = if (entry.isUdhaariReversed == true) " • ${stringResource(R.string.udhaari_badge_reversed)}" else ""
+                                    "${stringResource(R.string.udhaari_ledger_manual)} ($t$rev) ${entry.udhaariNumber.orEmpty()}".trim()
+                                }
+                                "ManualUdhaariReversal" ->
+                                    "${stringResource(R.string.udhaari_ledger_reversal)} ${entry.udhaariNumber.orEmpty()}".trim()
+                                else -> entry.entryType.orEmpty()
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = "${entry.entryType.orEmpty()} (${entry.branchName ?: entry.entryDate.orEmpty()})",
+                                    text = "$entryLabel (${entry.branchName ?: entry.entryDate.orEmpty()})",
                                     modifier = Modifier.weight(1f),
                                     style = MaterialTheme.typography.bodySmall,
                                 )
@@ -723,6 +963,52 @@ fun CustomersScreen(
                 onUpdateSaleDueDate(dueTarget.first, dueTarget.second, newDue)
                 dueDateTarget = null
             },
+        )
+    }
+
+    val udhaariForm = state.udhaariForm
+    if (udhaariForm != null) {
+        AddUdhaariDialog(
+            state = udhaariForm,
+            isOnline = state.isOnline,
+            customers = state.customers,
+            accounts = state.paymentAccounts,
+            activeBranchId = state.activeBranchId,
+            onUpdate = onUpdateUdhaariForm,
+            onUseExistingCustomer = onUseExistingCustomerForUdhaari,
+            onSubmit = onSubmitUdhaari,
+            onDismiss = onCloseAddUdhaari,
+        )
+    }
+
+    val reverseDialog = state.reverseUdhaariDialog
+    if (reverseDialog != null) {
+        ReverseUdhaariDialog(
+            state = reverseDialog,
+            isOnline = state.isOnline,
+            onReasonChanged = onUpdateReverseUdhaariReason,
+            onConfirm = onConfirmReverseUdhaari,
+            onDismiss = onCloseReverseUdhaari,
+        )
+    }
+
+    val allocateDialog = state.allocatePaymentDialog
+    val currentAccount = state.selectedAccount
+    if (allocateDialog != null && currentAccount != null) {
+        val cId = currentAccount.detail.id.orEmpty()
+        AllocatePaymentDialog(
+            state = allocateDialog,
+            openSales = currentAccount.sales.filter {
+                it.status.equals("Active", ignoreCase = true) && (it.balance ?: BigDecimal.ZERO) > BigDecimal.ZERO
+            },
+            openUdhaari = currentAccount.udhaari.filter {
+                it.isReversed != true && (it.outstandingAmount ?: BigDecimal.ZERO) > BigDecimal.ZERO
+            },
+            remainingSalesCount = (currentAccount.salesTotalCount - currentAccount.sales.size).coerceAtLeast(0),
+            isLoadingMoreSales = currentAccount.isLoadingMoreSales,
+            onLoadMoreSales = { onLoadMoreSales(cId) },
+            onSubmit = { lines -> onSubmitManualAllocation(cId, lines) },
+            onDismiss = onCloseAllocatePayment,
         )
     }
 }

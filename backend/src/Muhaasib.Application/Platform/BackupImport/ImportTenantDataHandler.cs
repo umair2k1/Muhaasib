@@ -391,6 +391,24 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             return new ImportResultDto(false, new(), paymentReminderParseError);
         }
+        if (!TryDeserializeTable<BackupCustomerUdhaariDto>(
+            request.Backup.CustomerUdhaari,
+            out var customerUdhaariDtos,
+            out var customerUdhaariParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Customer udhaari rows"))
+        {
+            return new ImportResultDto(false, new(), customerUdhaariParseError);
+        }
+        if (!TryDeserializeTable<BackupCustomerUdhaariReversalDto>(
+            request.Backup.CustomerUdhaariReversals,
+            out var customerUdhaariReversalDtos,
+            out var customerUdhaariReversalParseError,
+            errorCode: "invalid_backup_data",
+            tableLabel: "Customer udhaari reversal rows"))
+        {
+            return new ImportResultDto(false, new(), customerUdhaariReversalParseError);
+        }
         if (!TryDeserializeTable<BackupWasooliAssignmentDto>(
             request.Backup.WasooliAssignments,
             out var wasooliAssignmentDtos,
@@ -652,6 +670,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             || HasForeignTenant(custAccountPaymentDtos, x => x.TenantId)
             || HasForeignTenant(custPaymentAllocationDtos, x => x.TenantId)
             || HasForeignTenant(custPaymentAllocationReversalDtos, x => x.TenantId)
+            || HasForeignTenant(customerUdhaariDtos, x => x.TenantId)
+            || HasForeignTenant(customerUdhaariReversalDtos, x => x.TenantId)
             || HasForeignTenant(paymentReminderDtos, x => x.TenantId)
             || HasForeignTenant(wasooliAssignmentDtos, x => x.TenantId)
             || HasForeignTenant(wasooliCollectionDtos, x => x.TenantId)
@@ -732,7 +752,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                     cpa.Id, cpa.TenantId, cpa.CustomerId, cpa.CustomerAccountPaymentId, cpa.SaleId,
                     cpa.SourceBranchId, cpa.TargetBranchId, cpa.AllocationBatchId, cpa.Amount,
                     cpa.AllocationType, cpa.AllocationDate, cpa.AllocatedBy, cpa.Notes, cpa.CreatedAt,
-                    cpa.DeviceId, cpa.OperationId, cpa.IdempotencyKey));
+                    cpa.DeviceId, cpa.OperationId, cpa.IdempotencyKey, cpa.CustomerUdhaariId));
             }
             catch (DomainValidationException ex)
             {
@@ -748,7 +768,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 custPaymentAllocationReversalEntities.Add(CustomerPaymentAllocationReversal.Rehydrate(
                     rev.Id, rev.TenantId, rev.CustomerId, rev.CustomerPaymentAllocationId,
                     rev.CustomerAccountPaymentId, rev.SaleId, rev.SourceBranchId, rev.TargetBranchId,
-                    rev.Amount, rev.ReversalDate, rev.Reason, rev.ReversedBy, rev.CreatedAt));
+                    rev.Amount, rev.ReversalDate, rev.Reason, rev.ReversedBy, rev.CreatedAt, rev.CustomerUdhaariId));
             }
             catch (DomainValidationException ex)
             {
@@ -764,7 +784,44 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 paymentReminderEntities.Add(PaymentReminder.Rehydrate(
                     pr.Id, pr.TenantId, pr.CustomerId, pr.BranchId, pr.SaleId, pr.Channel,
                     pr.AmountDueSnapshot, pr.DueDateSnapshot, pr.Notes, pr.SentByUserId,
-                    pr.SentDate, pr.SentAt, pr.DeviceId, pr.OperationId, pr.IdempotencyKey));
+                    pr.SentDate, pr.SentAt, pr.DeviceId, pr.OperationId, pr.IdempotencyKey, pr.CustomerUdhaariId));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
+        var customerUdhaariEntities = new List<CustomerUdhaari>(customerUdhaariDtos.Count);
+        foreach (var u in customerUdhaariDtos)
+        {
+            if (u.TenantId != tenantId)
+                return new ImportResultDto(false, new(), "cross_tenant_restore_not_allowed: Backup contains customer udhaari rows belonging to a different tenant.");
+            try
+            {
+                customerUdhaariEntities.Add(CustomerUdhaari.Rehydrate(
+                    u.Id, u.TenantId, u.BranchId, u.CustomerId, u.UdhaariNumber, u.UdhaariType,
+                    u.Amount, u.EntryDate, u.DueDate, u.Notes, u.Reference, u.PaymentMode,
+                    u.PaymentAccountId, u.ApprovalRequestId, u.CreditLimitApprovalOverride,
+                    u.CreatedBy, u.CreatedAt, u.DeviceId, u.OperationId, u.IdempotencyKey));
+            }
+            catch (DomainValidationException ex)
+            {
+                return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+            }
+        }
+
+        var customerUdhaariReversalEntities = new List<CustomerUdhaariReversal>(customerUdhaariReversalDtos.Count);
+        foreach (var r in customerUdhaariReversalDtos)
+        {
+            if (r.TenantId != tenantId)
+                return new ImportResultDto(false, new(), "cross_tenant_restore_not_allowed: Backup contains customer udhaari reversal rows belonging to a different tenant.");
+            try
+            {
+                customerUdhaariReversalEntities.Add(CustomerUdhaariReversal.Rehydrate(
+                    r.Id, r.TenantId, r.BranchId, r.CustomerId, r.CustomerUdhaariId,
+                    r.Amount, r.ReversalDate, r.Reason, r.PaymentAccountId,
+                    r.ReversedBy, r.ReversedAt, r.DeviceId, r.OperationId, r.IdempotencyKey));
             }
             catch (DomainValidationException ex)
             {
@@ -1150,6 +1207,9 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             CustomerPayments: custPaymentDtos.Select(cp => cp.Id).ToHashSet(),
             CustomerAccountPayments: custAccountPaymentDtos.Select(cap => cap.Id).ToHashSet(),
             CustomerPaymentAllocationBatches: custPaymentAllocationDtos.Select(cpa => cpa.AllocationBatchId).ToHashSet(),
+            CustomerUdhaari: customerUdhaariDtos.Select(u => u.Id).ToHashSet(),
+            CustomerUdhaariReversals: customerUdhaariReversalDtos.Select(r => r.Id).ToHashSet(),
+            ApprovalRequests: approvalDtos.Select(a => a.Id).ToHashSet(),
             PaymentReminders: paymentReminderDtos.Select(pr => pr.Id).ToHashSet(),
             WasooliAssignments: wasooliAssignmentDtos.Select(wa => wa.Id).ToHashSet(),
             WasooliCollections: wasooliCollectionDtos.Select(wc => wc.Id).ToHashSet(),
@@ -1307,6 +1367,17 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         if (paymentReminderDtos.GroupBy(r => r.Id).Any(g => g.Count() > 1))
         {
             return new ImportResultDto(false, new(), "invalid_backup_data: Backup contains duplicate payment reminder IDs.");
+        }
+
+        if (customerUdhaariDtos.GroupBy(u => u.Id).Any(g => g.Count() > 1)
+            || customerUdhaariDtos.GroupBy(u => u.UdhaariNumber, StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Backup contains duplicate customer udhaari IDs or numbers.");
+        }
+
+        if (customerUdhaariReversalDtos.GroupBy(r => r.Id).Any(g => g.Count() > 1))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Backup contains duplicate customer udhaari reversal IDs.");
         }
 
         if (paymentReminderEntities
@@ -2060,16 +2131,49 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         var custAccountPaymentsById = custAccountPaymentDtos.ToDictionary(p => p.Id);
         var custPaymentAllocationsById = custPaymentAllocationDtos.ToDictionary(a => a.Id);
         var salesByIdForBackup = saleDtos.GroupBy(s => s.Id).ToDictionary(g => g.Key, g => g.First());
+        var udhaariByIdForBackup = customerUdhaariDtos.GroupBy(u => u.Id).ToDictionary(g => g.Key, g => g.First());
+        var reversedUdhaariIdsForBackup = customerUdhaariReversalDtos.Select(r => r.CustomerUdhaariId).ToHashSet();
+
+        if (customerUdhaariDtos.Any(u =>
+                !importedCustomerIds.Contains(u.CustomerId)
+                || !importedBranchIds.Contains(u.BranchId)
+                || !importedUserIds.Contains(u.CreatedBy)
+                || (u.PaymentAccountId.HasValue && !financialAccountDtos.Any(fa => fa.Id == u.PaymentAccountId.Value))
+                || (u.ApprovalRequestId.HasValue && !approvalDtos.Any(ar => ar.Id == u.ApprovalRequestId.Value))))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Customer udhaari references an invalid or cross-tenant record.");
+        }
+
+        if (customerUdhaariReversalDtos.GroupBy(r => r.CustomerUdhaariId).Any(g => g.Count() > 1)
+            || customerUdhaariReversalDtos.Any(r =>
+                !udhaariByIdForBackup.TryGetValue(r.CustomerUdhaariId, out var origUdhaari)
+                || origUdhaari.CustomerId != r.CustomerId
+                || origUdhaari.BranchId != r.BranchId
+                || origUdhaari.Amount != r.Amount
+                || !importedUserIds.Contains(r.ReversedBy)
+                || (origUdhaari.UdhaariType == CustomerUdhaariType.CashGiven
+                    ? r.PaymentAccountId != origUdhaari.PaymentAccountId
+                    : r.PaymentAccountId.HasValue)))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Customer udhaari reversal does not match its original udhaari entry.");
+        }
+
         if (custPaymentAllocationDtos.Any(a =>
                 !importedCustomerIds.Contains(a.CustomerId)
                 || !custAccountPaymentsById.TryGetValue(a.CustomerAccountPaymentId, out var acctPay)
                 || acctPay.CustomerId != a.CustomerId
                 || acctPay.BranchId != a.SourceBranchId
-                || !salesByIdForBackup.TryGetValue(a.SaleId, out var allocSale)
-                || allocSale.CustomerId != a.CustomerId
-                || allocSale.BranchId != a.TargetBranchId
                 || !importedBranchIds.Contains(a.SourceBranchId)
-                || !importedBranchIds.Contains(a.TargetBranchId)))
+                || !importedBranchIds.Contains(a.TargetBranchId)
+                || a.SaleId.HasValue == a.CustomerUdhaariId.HasValue
+                || (a.SaleId.HasValue && (
+                    !salesByIdForBackup.TryGetValue(a.SaleId.Value, out var allocSale)
+                    || allocSale.CustomerId != a.CustomerId
+                    || allocSale.BranchId != a.TargetBranchId))
+                || (a.CustomerUdhaariId.HasValue && (
+                    !udhaariByIdForBackup.TryGetValue(a.CustomerUdhaariId.Value, out var allocUdhaari)
+                    || allocUdhaari.CustomerId != a.CustomerId
+                    || allocUdhaari.BranchId != a.TargetBranchId))))
         {
             return new ImportResultDto(false, new(), "invalid_backup_reference: Customer payment allocation references an invalid or cross-tenant record.");
         }
@@ -2079,6 +2183,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 || origAlloc.CustomerId != r.CustomerId
                 || origAlloc.CustomerAccountPaymentId != r.CustomerAccountPaymentId
                 || origAlloc.SaleId != r.SaleId
+                || origAlloc.CustomerUdhaariId != r.CustomerUdhaariId
                 || origAlloc.SourceBranchId != r.SourceBranchId
                 || origAlloc.TargetBranchId != r.TargetBranchId
                 || origAlloc.Amount != r.Amount))
@@ -2089,10 +2194,128 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         if (paymentReminderDtos.Any(pr =>
                 !importedCustomerIds.Contains(pr.CustomerId)
                 || !importedUserIds.Contains(pr.SentByUserId)
+                || (pr.SaleId.HasValue && pr.CustomerUdhaariId.HasValue)
                 || (pr.BranchId.HasValue && !importedBranchIds.Contains(pr.BranchId.Value))
-                || (pr.SaleId.HasValue && (!salesByIdForBackup.TryGetValue(pr.SaleId.Value, out var prSale) || prSale.CustomerId != pr.CustomerId))))
+                || (pr.SaleId.HasValue && (!salesByIdForBackup.TryGetValue(pr.SaleId.Value, out var prSale) || prSale.CustomerId != pr.CustomerId))
+                || (pr.CustomerUdhaariId.HasValue && (!udhaariByIdForBackup.TryGetValue(pr.CustomerUdhaariId.Value, out var prUdhaari) || prUdhaari.CustomerId != pr.CustomerId))))
         {
             return new ImportResultDto(false, new(), "invalid_backup_reference: Payment reminder references an invalid or cross-tenant record.");
+        }
+
+        if (custLedgerDtos.Any(cl =>
+                cl.CustomerUdhaariId.HasValue && (
+                    !udhaariByIdForBackup.TryGetValue(cl.CustomerUdhaariId.Value, out var clUdhaari)
+                    || clUdhaari.CustomerId != cl.CustomerId
+                    || clUdhaari.BranchId != cl.BranchId)))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Customer ledger entry references an invalid or mismatched customer udhaari record.");
+        }
+
+        // Require exact 1:1 matching ManualUdhaari debit and ManualUdhaariReversal credit rows.
+        var manualUdhaariLedgerDebits = custLedgerDtos
+            .Where(cl => string.Equals(cl.EntryType, CustomerLedgerEntryType.ManualUdhaari, StringComparison.Ordinal))
+            .ToList();
+        if (manualUdhaariLedgerDebits.Count != customerUdhaariDtos.Count)
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Customer ledger ManualUdhaari debit count does not match customer_udhaari rows.");
+        }
+        var matchedUdhaariDebitIds = new HashSet<Guid>();
+        foreach (var cl in manualUdhaariLedgerDebits)
+        {
+            if (!cl.CustomerUdhaariId.HasValue
+                || cl.SaleId.HasValue
+                || !udhaariByIdForBackup.TryGetValue(cl.CustomerUdhaariId.Value, out var udh)
+                || !matchedUdhaariDebitIds.Add(udh.Id)
+                || cl.CustomerId != udh.CustomerId
+                || cl.BranchId != udh.BranchId
+                || cl.EntryDate != udh.EntryDate
+                || cl.Debit != udh.Amount
+                || cl.Credit != 0m)
+            {
+                return new ImportResultDto(false, new(), "invalid_backup_data: Customer ledger ManualUdhaari debit does not match a unique customer_udhaari entry.");
+            }
+        }
+
+        var udhaariReversalsByIdForBackup = customerUdhaariReversalDtos.ToDictionary(r => r.Id);
+        var manualUdhaariLedgerCredits = custLedgerDtos
+            .Where(cl => string.Equals(cl.EntryType, CustomerLedgerEntryType.ManualUdhaariReversal, StringComparison.Ordinal))
+            .ToList();
+        if (manualUdhaariLedgerCredits.Count != customerUdhaariReversalDtos.Count)
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Customer ledger ManualUdhaariReversal credit count does not match customer_udhaari_reversals rows.");
+        }
+        var matchedUdhaariReversalIds = new HashSet<Guid>();
+        foreach (var cl in manualUdhaariLedgerCredits)
+        {
+            if (!cl.CustomerUdhaariId.HasValue
+                || cl.SaleId.HasValue
+                || !Guid.TryParse(cl.RefId, out var revId)
+                || !udhaariReversalsByIdForBackup.TryGetValue(revId, out var rev)
+                || !matchedUdhaariReversalIds.Add(rev.Id)
+                || cl.CustomerUdhaariId.Value != rev.CustomerUdhaariId
+                || cl.CustomerId != rev.CustomerId
+                || cl.BranchId != rev.BranchId
+                || cl.EntryDate != rev.ReversalDate
+                || cl.Debit != 0m
+                || cl.Credit != rev.Amount)
+            {
+                return new ImportResultDto(false, new(), "invalid_backup_data: Customer ledger ManualUdhaariReversal credit does not match a unique customer_udhaari_reversals entry.");
+            }
+        }
+
+        // Require exact 1:1 financial account ledger postings for CashGiven udhaari and reversals.
+        var cashGivenUdhaari = customerUdhaariDtos
+            .Where(u => u.UdhaariType == CustomerUdhaariType.CashGiven)
+            .ToDictionary(u => u.Id);
+        var cashUdhaariAccountEntries = financialAccountLedgerDtos
+            .Where(fl => string.Equals(fl.RefType, "CustomerUdhaari", StringComparison.Ordinal))
+            .ToList();
+        if (cashUdhaariAccountEntries.Count != cashGivenUdhaari.Count)
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Financial account CustomerUdhaari ledger count does not match CashGiven udhaari rows.");
+        }
+        var matchedCashUdhaariIds = new HashSet<Guid>();
+        foreach (var fl in cashUdhaariAccountEntries)
+        {
+            if (!Guid.TryParse(fl.RefId, out var udhId)
+                || !cashGivenUdhaari.TryGetValue(udhId, out var udh)
+                || !matchedCashUdhaariIds.Add(udh.Id)
+                || fl.EntryType != FinancialAccountLedgerEntryType.PaymentOut
+                || fl.AccountId != udh.PaymentAccountId
+                || fl.BranchId != udh.BranchId
+                || fl.EntryDate != udh.EntryDate
+                || fl.Debit != 0m
+                || fl.Credit != udh.Amount)
+            {
+                return new ImportResultDto(false, new(), "invalid_backup_data: Financial account CustomerUdhaari entry does not match a unique CashGiven udhaari row.");
+            }
+        }
+
+        var cashGivenReversals = customerUdhaariReversalDtos
+            .Where(r => cashGivenUdhaari.ContainsKey(r.CustomerUdhaariId))
+            .ToDictionary(r => r.Id);
+        var cashUdhaariRevAccountEntries = financialAccountLedgerDtos
+            .Where(fl => string.Equals(fl.RefType, "CustomerUdhaariReversal", StringComparison.Ordinal))
+            .ToList();
+        if (cashUdhaariRevAccountEntries.Count != cashGivenReversals.Count)
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_data: Financial account CustomerUdhaariReversal ledger count does not match CashGiven reversal rows.");
+        }
+        var matchedCashUdhaariRevIds = new HashSet<Guid>();
+        foreach (var fl in cashUdhaariRevAccountEntries)
+        {
+            if (!Guid.TryParse(fl.RefId, out var revId)
+                || !cashGivenReversals.TryGetValue(revId, out var rev)
+                || !matchedCashUdhaariRevIds.Add(rev.Id)
+                || fl.EntryType != FinancialAccountLedgerEntryType.PaymentIn
+                || fl.AccountId != rev.PaymentAccountId
+                || fl.BranchId != rev.BranchId
+                || fl.EntryDate != rev.ReversalDate
+                || fl.Debit != rev.Amount
+                || fl.Credit != 0m)
+            {
+                return new ImportResultDto(false, new(), "invalid_backup_data: Financial account CustomerUdhaariReversal entry does not match a unique CashGiven reversal row.");
+            }
         }
 
         var reversedAllocIdsForBackup = custPaymentAllocationReversalDtos
@@ -2116,7 +2339,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             }
         }
 
-        foreach (var group in custPaymentAllocationDtos.GroupBy(a => a.SaleId))
+        foreach (var group in custPaymentAllocationDtos.Where(a => a.SaleId.HasValue).GroupBy(a => a.SaleId!.Value))
         {
             var limit = salesByIdForBackup[group.Key].AmountPaid;
             decimal running = 0m;
@@ -2125,6 +2348,26 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 if (alloc.Amount > limit - running)
                 {
                     return new ImportResultDto(false, new(), "invalid_backup_data: Customer payment allocations exceed the target sale amount paid.");
+                }
+                running += alloc.Amount;
+            }
+        }
+
+        foreach (var group in custPaymentAllocationDtos
+                     .Where(a => a.CustomerUdhaariId.HasValue && !reversedAllocIdsForBackup.Contains(a.Id))
+                     .GroupBy(a => a.CustomerUdhaariId!.Value))
+        {
+            if (reversedUdhaariIdsForBackup.Contains(group.Key))
+            {
+                return new ImportResultDto(false, new(), "invalid_backup_data: Reversed udhaari cannot have active unreversed payment allocations.");
+            }
+            var limit = udhaariByIdForBackup[group.Key].Amount;
+            decimal running = 0m;
+            foreach (var alloc in group)
+            {
+                if (alloc.Amount > limit - running)
+                {
+                    return new ImportResultDto(false, new(), "invalid_backup_data: Customer payment allocations exceed the target udhaari amount.");
                 }
                 running += alloc.Amount;
             }
@@ -3112,6 +3355,26 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             counts["payment_receipts"] = receiptEntities.Count;
         }
 
+        // Financial accounts must be staged before CustomerUdhaari/Reversals (intermediate SaveChangesAsync
+        // in employee-advance/savings reversal loops flushes tracked entities early).
+        if (financialAccountEntities.Count > 0)
+        {
+            await _db.Set<FinancialAccount>().AddRangeAsync(financialAccountEntities, ct);
+            counts["financial_accounts"] = financialAccountEntities.Count;
+        }
+
+        // CustomerUdhaari & CustomerUdhaariReversals (must precede allocations, reminders, and ledger entries)
+        if (customerUdhaariEntities.Count > 0)
+        {
+            await _db.Set<CustomerUdhaari>().AddRangeAsync(customerUdhaariEntities, ct);
+            counts["customer_udhaari"] = customerUdhaariEntities.Count;
+        }
+        if (customerUdhaariReversalEntities.Count > 0)
+        {
+            await _db.Set<CustomerUdhaariReversal>().AddRangeAsync(customerUdhaariReversalEntities, ct);
+            counts["customer_udhaari_reversals"] = customerUdhaariReversalEntities.Count;
+        }
+
         // CustomerPaymentAllocations
         if (custPaymentAllocationEntities.Count > 0)
         {
@@ -3160,7 +3423,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             var custLedgerEntities = custLedgerDtos.Select(cle => CustomerLedgerEntry.Rehydrate(
                 0, cle.TenantId, cle.CustomerId, cle.SaleId, cle.EntryType,
-                cle.Debit, cle.Credit, cle.BranchId, cle.EntryDate, cle.RefId, cle.CreatedAt
+                cle.Debit, cle.Credit, cle.BranchId, cle.EntryDate, cle.RefId, cle.CreatedAt,
+                cle.CustomerUdhaariId
             )).ToList();
             await _db.Set<CustomerLedgerEntry>().AddRangeAsync(custLedgerEntities, ct);
             counts["customer_ledger_entries"] = custLedgerEntities.Count;
@@ -3385,12 +3649,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             counts["liability_payments"] = liabilityPaymentEntities.Count;
         }
 
-        // Financial accounts, internal transfers (base before reversals), ledger entries, daily cash sessions & events
-        if (financialAccountEntities.Count > 0)
-        {
-            await _db.Set<FinancialAccount>().AddRangeAsync(financialAccountEntities, ct);
-            counts["financial_accounts"] = financialAccountEntities.Count;
-        }
+        // Internal transfers (base before reversals), financial account ledger entries, daily cash sessions & events
         if (internalTransferEntities.Count > 0)
         {
             var baseTransfers = internalTransferEntities.Where(t => !t.ReversalOfTransferId.HasValue).ToList();
@@ -3601,6 +3860,9 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         HashSet<Guid> CustomerPayments,
         HashSet<Guid> CustomerAccountPayments,
         HashSet<Guid> CustomerPaymentAllocationBatches,
+        HashSet<Guid> CustomerUdhaari,
+        HashSet<Guid> CustomerUdhaariReversals,
+        HashSet<Guid> ApprovalRequests,
         HashSet<Guid> PaymentReminders,
         HashSet<Guid> WasooliAssignments,
         HashSet<Guid> WasooliCollections,
@@ -3776,6 +4038,21 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
 
             if (endpoint == "customers.log_payment_reminder")
                 return TryReadGuidProperty(root, "id", out var remId) && ids.PaymentReminders.Contains(remId);
+
+            if (endpoint == "customers.create_udhaari")
+            {
+                if (TryReadPropertyIgnoreCase(root, "udhaari", out var udhObj)
+                    && udhObj.ValueKind == JsonValueKind.Object)
+                {
+                    return TryReadGuidProperty(udhObj, "id", out var udhId)
+                        && ids.CustomerUdhaari.Contains(udhId);
+                }
+                return TryReadGuidProperty(root, "approvalRequestId", out var apprId)
+                    && ids.ApprovalRequests.Contains(apprId);
+            }
+
+            if (endpoint == "customers.reverse_udhaari")
+                return TryReadGuidProperty(root, "id", out var revId) && ids.CustomerUdhaariReversals.Contains(revId);
 
             if (endpoint.StartsWith("wasooli.assignments.create:", StringComparison.Ordinal))
             {

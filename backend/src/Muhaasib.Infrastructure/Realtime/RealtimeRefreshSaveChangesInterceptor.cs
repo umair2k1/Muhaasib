@@ -330,6 +330,16 @@ public sealed class RealtimeRefreshSaveChangesInterceptor : SaveChangesIntercept
             case Customer c:
                 Add(target, c.TenantId, activeTenantId, null, RealtimeEventScopes.Customers);
                 break;
+            case CustomerUdhaari cu:
+                Add(target, cu.TenantId, activeTenantId, null, RealtimeEventScopes.Customers);
+                if (cu.UdhaariType == CustomerUdhaariType.CashGiven)
+                    Add(target, cu.TenantId, activeTenantId, cu.BranchId, RealtimeEventScopes.Cash);
+                break;
+            case CustomerUdhaariReversal cur:
+                Add(target, cur.TenantId, activeTenantId, null, RealtimeEventScopes.Customers);
+                if (cur.PaymentAccountId.HasValue)
+                    Add(target, cur.TenantId, activeTenantId, cur.BranchId, RealtimeEventScopes.Cash);
+                break;
             case CustomerLedgerEntry cle:
                 Add(target, cle.TenantId, activeTenantId, null, RealtimeEventScopes.Customers);
                 break;

@@ -89,6 +89,8 @@ public static class QueryFilters
         ApplyFilter<PaymentReceipt>(modelBuilder, scopeAccess, (pr, s) => pr.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(pr.BranchId)));
         ApplyFilter<WarrantyRegistration>(modelBuilder, scopeAccess, (wr, s) => wr.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(wr.BranchId)));
         ApplyFilter<Customer>(modelBuilder, scopeAccess, (c, s) => c.TenantId == s.TenantId);
+        ApplyFilter<CustomerUdhaari>(modelBuilder, scopeAccess, (u, s) => u.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(u.BranchId)));
+        ApplyFilter<CustomerUdhaariReversal>(modelBuilder, scopeAccess, (r, s) => r.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(r.BranchId)));
         ApplyFilter<CustomerLedgerEntry>(modelBuilder, scopeAccess, (cle, s) => cle.TenantId == s.TenantId && (cle.BranchId == null || s.AllBranches || s.BranchIds.Contains(cle.BranchId.Value)));
         ApplyFilter<CustomerAccountPayment>(modelBuilder, scopeAccess, (cap, s) => cap.TenantId == s.TenantId);
         ApplyFilter<CustomerPaymentAllocation>(modelBuilder, scopeAccess, (cpa, s) => cpa.TenantId == s.TenantId);

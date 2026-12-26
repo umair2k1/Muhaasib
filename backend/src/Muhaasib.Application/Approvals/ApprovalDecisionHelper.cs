@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Catalog.Products.SuggestVariantPrice;
+using Muhaasib.Application.Customers.Udhaari;
 using Muhaasib.Application.Platform;
 using Muhaasib.Domain.Approvals;
 using Muhaasib.Domain.Catalog;
@@ -57,6 +58,11 @@ internal static class ApprovalDecisionHelper
             if (entity.OperationType == ApprovalOperationTypes.PriceSuggestion)
             {
                 await ApplyApprovedPriceSuggestionAsync(db, scope.TenantId, entity, audit, ct);
+            }
+            else if (CustomerUdhaariPostingService.IsStandaloneUdhaariApproval(entity))
+            {
+                await CustomerUdhaariPostingService.ExecuteApprovedAsync(
+                    db, entity, scope.UserId, clientContext.DeviceId, decidedAt, audit, ct);
             }
         }
         else

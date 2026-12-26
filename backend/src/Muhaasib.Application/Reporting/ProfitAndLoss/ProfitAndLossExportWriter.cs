@@ -48,6 +48,8 @@ public static class ProfitAndLossExportWriter
         sb.AppendLine($"Employee Advances Repaid,{Fmt(ex.EmployeeAdvancesRepaid)}");
         sb.AppendLine($"Internal Transfers,{Fmt(ex.InternalTransfers)}");
         sb.AppendLine($"Customer Payments Received (Non-Revenue Cash),{Fmt(ex.CustomerPaymentsReceived)}");
+        sb.AppendLine($"Standalone Udhaari - Unitemized Credit (Non-Revenue),{Fmt(ex.ManualUdhaariUnitemized)}");
+        sb.AppendLine($"Standalone Udhaari - Cash Given (Non-Revenue),{Fmt(ex.ManualUdhaariCashGiven)}");
 
         sb.AppendLine();
         sb.AppendLine("Branch,GrossSalesRevenue,TotalDiscounts,SalesReturns,NetSalesRevenue,NetCogs,PurchaseReturnVariance,GrossProfit,OperatingExpenses,NetProfit");
@@ -131,7 +133,9 @@ public static class ProfitAndLossExportWriter
                     new[] { Txt("Employee Advances Disbursed (Receivable)"), Num(ex.EmployeeAdvancesDisbursed) },
                     new[] { Txt("Employee Advances Repaid"), Num(ex.EmployeeAdvancesRepaid) },
                     new[] { Txt("Internal Transfers"), Num(ex.InternalTransfers) },
-                    new[] { Txt("Customer Payments Received (Non-Revenue Cash)"), Num(ex.CustomerPaymentsReceived) }
+                    new[] { Txt("Customer Payments Received (Non-Revenue Cash)"), Num(ex.CustomerPaymentsReceived) },
+                    new[] { Txt("Standalone Udhaari - Unitemized Credit (Non-Revenue)"), Num(ex.ManualUdhaariUnitemized) },
+                    new[] { Txt("Standalone Udhaari - Cash Given (Non-Revenue)"), Num(ex.ManualUdhaariCashGiven) }
                 })
         };
 

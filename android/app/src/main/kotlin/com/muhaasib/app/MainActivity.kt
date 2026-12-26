@@ -727,8 +727,8 @@ internal fun MuhaasibRoot(
                                 onSetOverdueFilters = vm::setOverdueFilters,
                                 onRefreshOverdue = vm::loadOverdueBills,
                                 onLoadMoreOverdue = vm::loadMoreOverdueBills,
-                                onOpenReminderComposer = { cId, cName, cPhone, sId, inv, prefilled ->
-                                    vm.openReminderComposer(cId, cName, cPhone, sId, inv, prefilled)
+                                onOpenReminderComposer = { cId, cName, cPhone, sId, inv, prefilled, udhaariId ->
+                                    vm.openReminderComposer(cId, cName, cPhone, sId, inv, prefilled, customerUdhaariId = udhaariId)
                                 },
                                 onOpenCustomerSavings = { cId, cName ->
                                     pendingSavingsCustomer = cId to cName
@@ -740,6 +740,23 @@ internal fun MuhaasibRoot(
                                 onSendReminder = vm::logSentReminder,
                                 onCloseReminderComposer = vm::closeReminderComposer,
                                 onUpdateSaleDueDate = vm::updateSaleDueDate,
+                                onOpenAddUdhaari = vm::openAddUdhaariDialog,
+                                onUpdateUdhaariForm = vm::updateUdhaariForm,
+                                onUseExistingCustomerForUdhaari = vm::useExistingCustomerForUdhaari,
+                                onSubmitUdhaari = vm::submitUdhaari,
+                                onCloseAddUdhaari = vm::closeAddUdhaariDialog,
+                                onOpenReverseUdhaari = vm::openReverseUdhaariDialog,
+                                onUpdateReverseUdhaariReason = vm::updateReverseUdhaariReason,
+                                onConfirmReverseUdhaari = vm::confirmReverseUdhaari,
+                                onCloseReverseUdhaari = vm::closeReverseUdhaariDialog,
+                                onOpenAllocatePayment = vm::openAllocatePaymentDialog,
+                                onSubmitManualAllocation = vm::submitManualAllocation,
+                                onAllocatePaymentFifo = vm::allocatePaymentFifo,
+                                onAllocateAllPaymentsFifo = vm::allocateAllPaymentsFifo,
+                                onCloseAllocatePayment = vm::closeAllocatePaymentDialog,
+                                onLoadMoreUdhaari = vm::loadMoreUdhaari,
+                                onLoadMoreAccountPayments = vm::loadMoreAccountPayments,
+                                onLoadMoreSales = vm::loadMoreSales,
                                 onDismissPaymentError = vm::dismissPaymentDialogError,
                                 onDismissListRefreshError = vm::dismissListRefreshError,
                                 onDismissCreateError = vm::dismissCreateError,

@@ -286,7 +286,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 cpa.Id, cpa.TenantId, cpa.CustomerId, cpa.CustomerAccountPaymentId, cpa.SaleId,
                 cpa.SourceBranchId, cpa.TargetBranchId, cpa.AllocationBatchId, cpa.Amount,
                 cpa.AllocationType, cpa.AllocationDate, cpa.AllocatedBy, cpa.Notes, cpa.CreatedAt,
-                cpa.DeviceId, cpa.OperationId, cpa.IdempotencyKey
+                cpa.DeviceId, cpa.OperationId, cpa.IdempotencyKey, cpa.CustomerUdhaariId
             ))
             .ToArrayAsync(ct);
 
@@ -296,7 +296,7 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .Select(r => new BackupCustomerPaymentAllocationReversalDto(
                 r.Id, r.TenantId, r.CustomerId, r.CustomerPaymentAllocationId, r.CustomerAccountPaymentId,
                 r.SaleId, r.SourceBranchId, r.TargetBranchId, r.Amount, r.ReversalDate, r.Reason,
-                r.ReversedBy, r.CreatedAt
+                r.ReversedBy, r.CreatedAt, r.CustomerUdhaariId
             ))
             .ToArrayAsync(ct);
 
@@ -306,7 +306,28 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .Select(r => new BackupPaymentReminderDto(
                 r.Id, r.TenantId, r.CustomerId, r.BranchId, r.SaleId, r.Channel,
                 r.AmountDueSnapshot, r.DueDateSnapshot, r.Notes, r.SentByUserId,
-                r.SentDate, r.SentAt, r.DeviceId, r.OperationId, r.IdempotencyKey
+                r.SentDate, r.SentAt, r.DeviceId, r.OperationId, r.IdempotencyKey, r.CustomerUdhaariId
+            ))
+            .ToArrayAsync(ct);
+
+        var customerUdhaari = await _db.Set<CustomerUdhaari>().IgnoreQueryFilters()
+            .Where(u => u.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(u => new BackupCustomerUdhaariDto(
+                u.Id, u.TenantId, u.BranchId, u.CustomerId, u.UdhaariNumber, u.UdhaariType,
+                u.Amount, u.EntryDate, u.DueDate, u.Notes, u.Reference, u.PaymentMode,
+                u.PaymentAccountId, u.ApprovalRequestId, u.CreditLimitApprovalOverride,
+                u.CreatedBy, u.CreatedAt, u.DeviceId, u.OperationId, u.IdempotencyKey
+            ))
+            .ToArrayAsync(ct);
+
+        var customerUdhaariReversals = await _db.Set<CustomerUdhaariReversal>().IgnoreQueryFilters()
+            .Where(r => r.TenantId == tenantId)
+            .AsNoTracking()
+            .Select(r => new BackupCustomerUdhaariReversalDto(
+                r.Id, r.TenantId, r.BranchId, r.CustomerId, r.CustomerUdhaariId,
+                r.Amount, r.ReversalDate, r.Reason, r.PaymentAccountId,
+                r.ReversedBy, r.ReversedAt, r.DeviceId, r.OperationId, r.IdempotencyKey
             ))
             .ToArrayAsync(ct);
 
@@ -324,7 +345,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             .AsNoTracking()
             .Select(cle => new BackupCustomerLedgerEntryDto(
                 cle.Id, cle.TenantId, cle.CustomerId, cle.SaleId, cle.EntryType,
-                cle.Debit, cle.Credit, cle.BranchId, cle.EntryDate, cle.RefId, cle.CreatedAt
+                cle.Debit, cle.Credit, cle.BranchId, cle.EntryDate, cle.RefId, cle.CreatedAt,
+                cle.CustomerUdhaariId
             ))
             .ToArrayAsync(ct);
 
@@ -996,7 +1018,9 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             paymentReceipts.Cast<object>().ToArray(),
             purchaseInvoices.Cast<object>().ToArray(),
             invoiceNumberRanges.Cast<object>().ToArray(),
-            paymentVerifications.Cast<object>().ToArray()
+            paymentVerifications.Cast<object>().ToArray(),
+            customerUdhaari.Cast<object>().ToArray(),
+            customerUdhaariReversals.Cast<object>().ToArray()
         );
 
         if (request.UploadPlaintextToStorage)

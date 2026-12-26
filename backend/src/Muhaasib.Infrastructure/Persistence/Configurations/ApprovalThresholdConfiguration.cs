@@ -14,7 +14,7 @@ public class ApprovalThresholdConfiguration : IEntityTypeConfiguration<ApprovalT
         {
             t.HasCheckConstraint(
                 "ck_approval_thresholds_operation_type",
-                "operation_type IN ('ExpenseThreshold', 'SupplierPaymentThreshold')");
+                "operation_type IN ('ExpenseThreshold', 'SupplierPaymentThreshold', 'ManualUdhaariThreshold')");
             t.HasCheckConstraint(
                 "ck_approval_thresholds_amount",
                 "threshold_amount >= 0");

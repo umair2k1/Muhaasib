@@ -50,6 +50,7 @@ public class PaymentReminder
     public Guid CustomerId { get; private set; }
     public Guid? BranchId { get; private set; }
     public Guid? SaleId { get; private set; }
+    public Guid? CustomerUdhaariId { get; private set; }
     public string Channel { get; private set; } = default!;
     public decimal AmountDueSnapshot { get; private set; }
     public DateOnly? DueDateSnapshot { get; private set; }
@@ -77,7 +78,8 @@ public class PaymentReminder
         DateTimeOffset sentAt,
         string? deviceId = null,
         string? operationId = null,
-        string? idempotencyKey = null)
+        string? idempotencyKey = null,
+        Guid? customerUdhaariId = null)
     {
         if (tenantId == Guid.Empty)
             throw new DomainValidationException("invalid_tenant_id", "TenantId is required.");
@@ -85,6 +87,12 @@ public class PaymentReminder
             throw new DomainValidationException("invalid_customer_id", "CustomerId is required.");
         if (sentByUserId == Guid.Empty)
             throw new DomainValidationException("invalid_user_id", "SentByUserId is required.");
+        if (saleId == Guid.Empty)
+            throw new DomainValidationException("sale_not_found", "SaleId cannot be empty.");
+        if (customerUdhaariId == Guid.Empty)
+            throw new DomainValidationException("udhaari_not_found", "CustomerUdhaariId cannot be empty.");
+        if (saleId.HasValue && customerUdhaariId.HasValue)
+            throw new DomainValidationException("invalid_reminder_target", "A payment reminder cannot reference both a sale and a standalone udhaari entry.");
         if (amountDueSnapshot < 0m)
             throw new DomainValidationException("invalid_reminder_amount", "Reminder amount due snapshot cannot be negative.");
         if (amountDueSnapshot > MaxAmount)
@@ -102,6 +110,7 @@ public class PaymentReminder
             CustomerId = customerId,
             BranchId = branchId,
             SaleId = saleId,
+            CustomerUdhaariId = customerUdhaariId,
             Channel = normalizedChannel,
             AmountDueSnapshot = amountDueSnapshot,
             DueDateSnapshot = dueDateSnapshot,
@@ -130,7 +139,8 @@ public class PaymentReminder
         DateTimeOffset sentAt,
         string? deviceId = null,
         string? operationId = null,
-        string? idempotencyKey = null)
+        string? idempotencyKey = null,
+        Guid? customerUdhaariId = null)
     {
         if (id == Guid.Empty)
             throw new DomainValidationException("invalid_reminder_id", "Reminder Id is required.");
@@ -140,6 +150,12 @@ public class PaymentReminder
             throw new DomainValidationException("invalid_customer_id", "CustomerId is required.");
         if (sentByUserId == Guid.Empty)
             throw new DomainValidationException("invalid_user_id", "SentByUserId is required.");
+        if (saleId == Guid.Empty)
+            throw new DomainValidationException("sale_not_found", "SaleId cannot be empty.");
+        if (customerUdhaariId == Guid.Empty)
+            throw new DomainValidationException("udhaari_not_found", "CustomerUdhaariId cannot be empty.");
+        if (saleId.HasValue && customerUdhaariId.HasValue)
+            throw new DomainValidationException("invalid_reminder_target", "A payment reminder cannot reference both a sale and a standalone udhaari entry.");
         if (amountDueSnapshot < 0m || amountDueSnapshot > MaxAmount || decimal.Round(amountDueSnapshot, 2) != amountDueSnapshot)
             throw new DomainValidationException("invalid_reminder_amount", "Reminder amount due snapshot is invalid.");
 
@@ -150,6 +166,7 @@ public class PaymentReminder
             CustomerId = customerId,
             BranchId = branchId,
             SaleId = saleId,
+            CustomerUdhaariId = customerUdhaariId,
             Channel = PaymentReminderChannel.Normalize(channel),
             AmountDueSnapshot = amountDueSnapshot,
             DueDateSnapshot = dueDateSnapshot,

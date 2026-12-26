@@ -386,7 +386,7 @@ public record BackupCustomerPaymentAllocationDto(
     Guid TenantId,
     Guid CustomerId,
     Guid CustomerAccountPaymentId,
-    Guid SaleId,
+    Guid? SaleId,
     Guid SourceBranchId,
     Guid TargetBranchId,
     Guid AllocationBatchId,
@@ -398,7 +398,8 @@ public record BackupCustomerPaymentAllocationDto(
     DateTimeOffset CreatedAt,
     string? DeviceId = null,
     string? OperationId = null,
-    string? IdempotencyKey = null
+    string? IdempotencyKey = null,
+    Guid? CustomerUdhaariId = null
 );
 
 public record BackupCustomerPaymentAllocationReversalDto(
@@ -407,14 +408,15 @@ public record BackupCustomerPaymentAllocationReversalDto(
     Guid CustomerId,
     Guid CustomerPaymentAllocationId,
     Guid CustomerAccountPaymentId,
-    Guid SaleId,
+    Guid? SaleId,
     Guid SourceBranchId,
     Guid TargetBranchId,
     decimal Amount,
     DateOnly ReversalDate,
     string Reason,
     Guid? ReversedBy,
-    DateTimeOffset CreatedAt
+    DateTimeOffset CreatedAt,
+    Guid? CustomerUdhaariId = null
 );
 
 public record BackupPaymentReminderDto(
@@ -430,6 +432,47 @@ public record BackupPaymentReminderDto(
     Guid SentByUserId,
     DateOnly SentDate,
     DateTimeOffset SentAt,
+    string? DeviceId = null,
+    string? OperationId = null,
+    string? IdempotencyKey = null,
+    Guid? CustomerUdhaariId = null
+);
+
+public record BackupCustomerUdhaariDto(
+    Guid Id,
+    Guid TenantId,
+    Guid BranchId,
+    Guid CustomerId,
+    string UdhaariNumber,
+    string UdhaariType,
+    decimal Amount,
+    DateOnly EntryDate,
+    DateOnly? DueDate,
+    string Notes,
+    string? Reference,
+    string? PaymentMode,
+    Guid? PaymentAccountId,
+    Guid? ApprovalRequestId,
+    bool CreditLimitApprovalOverride,
+    Guid CreatedBy,
+    DateTimeOffset CreatedAt,
+    string? DeviceId = null,
+    string? OperationId = null,
+    string? IdempotencyKey = null
+);
+
+public record BackupCustomerUdhaariReversalDto(
+    Guid Id,
+    Guid TenantId,
+    Guid BranchId,
+    Guid CustomerId,
+    Guid CustomerUdhaariId,
+    decimal Amount,
+    DateOnly ReversalDate,
+    string Reason,
+    Guid? PaymentAccountId,
+    Guid ReversedBy,
+    DateTimeOffset ReversedAt,
     string? DeviceId = null,
     string? OperationId = null,
     string? IdempotencyKey = null
@@ -460,7 +503,8 @@ public record BackupCustomerLedgerEntryDto(
     Guid? BranchId,
     DateOnly EntryDate,
     string? RefId,
-    DateTimeOffset CreatedAt
+    DateTimeOffset CreatedAt,
+    Guid? CustomerUdhaariId = null
 );
 
 public record BackupSupplierDto(

@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Customers.AccountPayments;
+using Muhaasib.Application.Customers.Udhaari;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Sales;
@@ -35,9 +36,17 @@ public class GetPaymentReminderDraftHandler : IRequestHandler<GetPaymentReminder
         var customer = await CustomerPaymentAllocationHelper.LoadCustomerOrThrowAsync(
             _db, _scope, request.CustomerId, ct);
 
+        if (request.SaleId.HasValue && request.CustomerUdhaariId.HasValue)
+        {
+            throw new DomainValidationException(
+                "invalid_reminder_target",
+                "Specify either SaleId or CustomerUdhaariId, not both.");
+        }
+
         var today = _clock.BusinessDate;
         decimal amountDue;
         string? invoiceNumber = null;
+        string? udhaariNumber = null;
         DateOnly? dueDate = null;
         Guid? resolvedBranchId = _branchContext.CurrentBranchId;
 
@@ -80,28 +89,70 @@ public class GetPaymentReminderDraftHandler : IRequestHandler<GetPaymentReminder
             dueDate = sale.DueDate;
             resolvedBranchId = sale.BranchId;
         }
+        else if (request.CustomerUdhaariId.HasValue)
+        {
+            var udhaari = await _db.Set<CustomerUdhaari>()
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.TenantId == _scope.TenantId && u.Id == request.CustomerUdhaariId.Value, ct)
+                ?? throw new DomainValidationException("udhaari_not_found", $"Udhaari with id '{request.CustomerUdhaariId.Value}' was not found.");
+
+            CustomerPaymentAllocationHelper.EnsureBranchAccessible(
+                _scope,
+                udhaari.BranchId,
+                "You do not have access to the branch for this udhaari.");
+
+            if (udhaari.CustomerId != customer.Id)
+            {
+                throw new DomainValidationException(
+                    "reminder_customer_mismatch",
+                    $"Udhaari '{udhaari.UdhaariNumber}' does not belong to this customer.");
+            }
+
+            var isReversed = await _db.Set<CustomerUdhaariReversal>()
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .AnyAsync(r => r.TenantId == _scope.TenantId && r.CustomerUdhaariId == udhaari.Id, ct);
+            if (isReversed)
+            {
+                throw new DomainValidationException(
+                    "udhaari_already_reversed",
+                    $"Udhaari '{udhaari.UdhaariNumber}' has been reversed.");
+            }
+
+            var allocated = await CustomerUdhaariPostingService.GetAllocatedTotalsByUdhaariIdsAsync(
+                _db, _scope.TenantId, new[] { udhaari.Id }, ct);
+            amountDue = Math.Max(0m, udhaari.Amount - allocated.GetValueOrDefault(udhaari.Id, 0m));
+            udhaariNumber = udhaari.UdhaariNumber;
+            invoiceNumber = udhaari.UdhaariNumber;
+            dueDate = udhaari.DueDate;
+            resolvedBranchId = udhaari.BranchId;
+        }
         else
         {
-            var openSales = await _db.Set<Sale>()
+            var openSaleDueDates = await _db.Set<Sale>()
                 .AsNoTracking()
                 .Where(s => s.TenantId == _scope.TenantId
                     && s.CustomerId == customer.Id
                     && s.Status == SaleStatus.Active
                     && InvoiceType.CompletedSaleTypes.Contains(s.InvoiceType)
-                    && (s.GrandTotal - s.AmountPaid - s.ExchangeCreditApplied) > 0m)
-                .Select(s => new
-                {
-                    Balance = s.GrandTotal - s.AmountPaid - s.ExchangeCreditApplied,
-                    s.DueDate
-                })
+                    && (s.GrandTotal - s.AmountPaid - s.ExchangeCreditApplied) > 0m
+                    && s.DueDate != null)
+                .Select(s => s.DueDate!.Value)
                 .ToListAsync(ct);
+
+            var openUdhaari = await CustomerPaymentAllocationHelper.LoadOpenUdhaariForFifoAsync(
+                _db, _scope, customer.Id, branchId: null, ct);
+            var openUdhaariDueDates = openUdhaari
+                .Where(x => x.Udhaari.DueDate.HasValue)
+                .Select(x => x.Udhaari.DueDate!.Value);
 
             var consolidatedBalance = await _ledgerService.GetConsolidatedBalanceAsync(customer.Id, ct);
             amountDue = Math.Max(0m, consolidatedBalance);
-            dueDate = openSales
-                .Where(s => s.DueDate.HasValue)
-                .OrderBy(s => s.DueDate!.Value)
-                .Select(s => s.DueDate)
+            dueDate = openSaleDueDates
+                .Concat(openUdhaariDueDates)
+                .OrderBy(d => d)
+                .Select(d => (DateOnly?)d)
                 .FirstOrDefault();
         }
 
@@ -129,6 +180,8 @@ public class GetPaymentReminderDraftHandler : IRequestHandler<GetPaymentReminder
             DaysOverdue: daysOverdue,
             Message: draft.Message,
             WhatsAppUrl: draft.WhatsAppUrl,
-            SmsUrl: draft.SmsUrl);
+            SmsUrl: draft.SmsUrl,
+            CustomerUdhaariId: request.CustomerUdhaariId,
+            UdhaariNumber: udhaariNumber);
     }
 }

@@ -201,6 +201,8 @@ public static class DayEndCashCalculator
             .ToListAsync(ct);
 
         decimal cashLiabilityRepaymentsOut = 0m;
+        decimal cashUdhaariGivenOut = 0m;
+        decimal cashUdhaariReversalsIn = 0m;
         decimal internalTransfersIn = 0m;
         decimal internalTransfersOut = 0m;
 
@@ -215,6 +217,28 @@ public static class DayEndCashCalculator
                     && lp.PaymentAccountId.HasValue
                     && shopCashAccountIds.Contains(lp.PaymentAccountId.Value))
                 .SumAsync(lp => (decimal?)lp.Amount, ct) ?? 0m;
+
+            cashUdhaariGivenOut = await db.Set<CustomerUdhaari>()
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(u => u.TenantId == tenantId
+                    && u.BranchId == branchId
+                    && u.EntryDate == date
+                    && u.UdhaariType == CustomerUdhaariType.CashGiven
+                    && u.PaymentMode == PaymentMode.Cash
+                    && u.PaymentAccountId.HasValue
+                    && shopCashAccountIds.Contains(u.PaymentAccountId.Value))
+                .SumAsync(u => (decimal?)u.Amount, ct) ?? 0m;
+
+            cashUdhaariReversalsIn = await db.Set<CustomerUdhaariReversal>()
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(r => r.TenantId == tenantId
+                    && r.BranchId == branchId
+                    && r.ReversalDate == date
+                    && r.PaymentAccountId.HasValue
+                    && shopCashAccountIds.Contains(r.PaymentAccountId.Value))
+                .SumAsync(r => (decimal?)r.Amount, ct) ?? 0m;
 
             internalTransfersIn = await db.Set<InternalTransfer>()
                 .IgnoreQueryFilters()
@@ -240,12 +264,14 @@ public static class DayEndCashCalculator
             + verifiedWasooliDepositsIn
             + savingsCashDepositsIn
             + cashEmployeeAdvanceRepaymentsIn
+            + cashUdhaariReversalsIn
             + internalTransfersIn
             - savingsCashWithdrawalsOut
             - cashExpensesOut
             - cashSupplierPaymentsOut
             - unregisteredCashPurchasesOut
             - cashEmployeeAdvancesDisbursedOut
+            - cashUdhaariGivenOut
             - cashLiabilityRepaymentsOut
             - internalTransfersOut);
 
@@ -266,7 +292,9 @@ public static class DayEndCashCalculator
             InternalTransfersIn: Money.Round2(internalTransfersIn),
             InternalTransfersOut: Money.Round2(internalTransfersOut),
             ExpectedClosingCash: expectedClosingCash,
-            CashLiabilityRepaymentsOut: Money.Round2(cashLiabilityRepaymentsOut));
+            CashLiabilityRepaymentsOut: Money.Round2(cashLiabilityRepaymentsOut),
+            CashUdhaariGivenOut: Money.Round2(cashUdhaariGivenOut),
+            CashUdhaariReversalsIn: Money.Round2(cashUdhaariReversalsIn));
     }
 
     public static async Task<DayEndClosingReportDto> BuildFullReportAsync(
@@ -356,9 +384,10 @@ public static class DayEndCashCalculator
                 .IgnoreQueryFilters()
                 .AsNoTracking()
                 .Where(a => a.TenantId == tenantId
-                    && nonVoidedIds.Contains(a.SaleId)
+                    && a.SaleId != null
+                    && nonVoidedIds.Contains(a.SaleId.Value)
                     && a.CreatedAt < endUtc)
-                .Select(a => new { a.Id, a.SaleId, a.Amount })
+                .Select(a => new { a.Id, SaleId = a.SaleId!.Value, a.Amount })
                 .ToListAsync(ct);
 
             var reversedAllocIdsByEndOfDay = allocsOnOrBefore.Count == 0
@@ -367,7 +396,8 @@ public static class DayEndCashCalculator
                     .IgnoreQueryFilters()
                     .AsNoTracking()
                     .Where(r => r.TenantId == tenantId
-                        && nonVoidedIds.Contains(r.SaleId)
+                        && r.SaleId != null
+                        && nonVoidedIds.Contains(r.SaleId.Value)
                         && r.CreatedAt < endUtc)
                     .Select(r => r.CustomerPaymentAllocationId)
                     .ToListAsync(ct)).ToHashSet();

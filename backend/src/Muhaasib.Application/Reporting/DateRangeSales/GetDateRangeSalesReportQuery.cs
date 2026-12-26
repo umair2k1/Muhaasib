@@ -221,14 +221,14 @@ public class GetDateRangeSalesReportHandler : IRequestHandler<GetDateRangeSalesR
             if (saleIds.Count > 0)
             {
                 var allocs = await _db.Set<CustomerPaymentAllocation>().AsNoTracking()
-                    .Where(a => saleIds.Contains(a.SaleId))
-                    .Select(a => new { a.Id, a.SaleId, a.Amount })
+                    .Where(a => a.SaleId != null && saleIds.Contains(a.SaleId.Value))
+                    .Select(a => new { a.Id, SaleId = a.SaleId!.Value, a.Amount })
                     .ToListAsync(ct);
 
                 if (allocs.Count > 0)
                 {
                     var reversedIds = (await _db.Set<CustomerPaymentAllocationReversal>().AsNoTracking()
-                        .Where(r => saleIds.Contains(r.SaleId))
+                        .Where(r => r.SaleId != null && saleIds.Contains(r.SaleId.Value))
                         .Select(r => r.CustomerPaymentAllocationId)
                         .ToListAsync(ct)).ToHashSet();
 
