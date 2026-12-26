@@ -2412,15 +2412,15 @@ namespace Muhaasib.Infrastructure.Migrations
 
                     b.ToTable("document_attachments", "public", t =>
                         {
-                            t.HasCheckConstraint("ck_document_attachments_document_kind", "document_kind IN ('PURCHASE_INVOICE','EXPENSE_RECEIPT','GENERATED_INVOICE_PDF','GENERATED_SUPPLIER_RETURN_PDF','GENERATED_CREDIT_NOTE_PDF','GENERATED_DEBIT_NOTE_PDF','GENERATED_DELIVERY_CHALLAN_PDF','GENERATED_PAYMENT_RECEIPT_PDF','REPORT_ARCHIVE')");
+                            t.HasCheckConstraint("ck_document_attachments_document_kind", "document_kind IN ('PURCHASE_INVOICE','EXPENSE_RECEIPT','GENERATED_INVOICE_PDF','GENERATED_SUPPLIER_RETURN_PDF','GENERATED_CREDIT_NOTE_PDF','GENERATED_DEBIT_NOTE_PDF','GENERATED_DELIVERY_CHALLAN_PDF','GENERATED_PAYMENT_RECEIPT_PDF','REPORT_ARCHIVE','PURCHASE_EXTRACTION_SOURCE')");
 
                             t.HasCheckConstraint("ck_document_attachments_encryption_tuple", "(is_encrypted = true AND encryption_key_version >= 1 AND encryption_envelope_version IS NOT NULL) OR (is_encrypted = false AND encryption_key_version IS NULL AND encryption_envelope_version IS NULL)");
 
                             t.HasCheckConstraint("ck_document_attachments_no_self_replace", "replaced_by_attachment_id IS NULL OR replaced_by_attachment_id <> id");
 
-                            t.HasCheckConstraint("ck_document_attachments_owner_kind_pair", "(owner_type = 'PURCHASE' AND document_kind = 'PURCHASE_INVOICE') OR (owner_type = 'EXPENSE' AND document_kind = 'EXPENSE_RECEIPT') OR (owner_type = 'SALE_INVOICE' AND document_kind = 'GENERATED_INVOICE_PDF') OR (owner_type = 'SUPPLIER_RETURN' AND document_kind = 'GENERATED_SUPPLIER_RETURN_PDF') OR (owner_type = 'CREDIT_NOTE' AND document_kind = 'GENERATED_CREDIT_NOTE_PDF') OR (owner_type = 'DEBIT_NOTE' AND document_kind = 'GENERATED_DEBIT_NOTE_PDF') OR (owner_type = 'DELIVERY_CHALLAN' AND document_kind = 'GENERATED_DELIVERY_CHALLAN_PDF') OR (owner_type = 'PAYMENT_RECEIPT' AND document_kind = 'GENERATED_PAYMENT_RECEIPT_PDF') OR (owner_type = 'REPORT' AND document_kind = 'REPORT_ARCHIVE')");
+                            t.HasCheckConstraint("ck_document_attachments_owner_kind_pair", "(owner_type = 'PURCHASE' AND document_kind = 'PURCHASE_INVOICE') OR (owner_type = 'EXPENSE' AND document_kind = 'EXPENSE_RECEIPT') OR (owner_type = 'SALE_INVOICE' AND document_kind = 'GENERATED_INVOICE_PDF') OR (owner_type = 'SUPPLIER_RETURN' AND document_kind = 'GENERATED_SUPPLIER_RETURN_PDF') OR (owner_type = 'CREDIT_NOTE' AND document_kind = 'GENERATED_CREDIT_NOTE_PDF') OR (owner_type = 'DEBIT_NOTE' AND document_kind = 'GENERATED_DEBIT_NOTE_PDF') OR (owner_type = 'DELIVERY_CHALLAN' AND document_kind = 'GENERATED_DELIVERY_CHALLAN_PDF') OR (owner_type = 'PAYMENT_RECEIPT' AND document_kind = 'GENERATED_PAYMENT_RECEIPT_PDF') OR (owner_type = 'REPORT' AND document_kind = 'REPORT_ARCHIVE') OR (owner_type = 'PURCHASE_EXTRACTION_DRAFT' AND document_kind = 'PURCHASE_EXTRACTION_SOURCE')");
 
-                            t.HasCheckConstraint("ck_document_attachments_owner_type", "owner_type IN ('PURCHASE','EXPENSE','SALE_INVOICE','SUPPLIER_RETURN','CREDIT_NOTE','DEBIT_NOTE','DELIVERY_CHALLAN','PAYMENT_RECEIPT','REPORT')");
+                            t.HasCheckConstraint("ck_document_attachments_owner_type", "owner_type IN ('PURCHASE','EXPENSE','SALE_INVOICE','SUPPLIER_RETURN','CREDIT_NOTE','DEBIT_NOTE','DELIVERY_CHALLAN','PAYMENT_RECEIPT','REPORT','PURCHASE_EXTRACTION_DRAFT')");
 
                             t.HasCheckConstraint("ck_document_attachments_removal_evidence", "(status = 'ACTIVE' AND removed_by_user_id IS NULL AND removed_at IS NULL AND removal_reason IS NULL AND replaced_by_attachment_id IS NULL) OR (status = 'REMOVED' AND removed_by_user_id IS NOT NULL AND removed_at IS NOT NULL AND removal_reason IS NOT NULL)");
 
@@ -5810,6 +5810,223 @@ namespace Muhaasib.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Muhaasib.Domain.Purchasing.PurchaseExtractionDraft", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("AllUncertainLinesResolved")
+                        .HasColumnType("boolean")
+                        .HasColumnName("all_uncertain_lines_resolved");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("branch_id");
+
+                    b.Property<decimal?>("ComputedTotalAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("computed_total_amount");
+
+                    b.Property<DateTimeOffset?>("ConfirmedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("confirmed_at");
+
+                    b.Property<string>("ConfirmedByDeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("confirmed_by_device_id");
+
+                    b.Property<Guid?>("ConfirmedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("confirmed_by_user_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("CreatedByDeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("created_by_device_id");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<string>("ExtractedPayloadJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("extracted_payload_json");
+
+                    b.Property<string>("ExtractionEngine")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("extraction_engine");
+
+                    b.Property<string>("ExtractionEngineVersion")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("extraction_engine_version");
+
+                    b.Property<string>("ExtractionSource")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("ON_DEVICE_OCR")
+                        .HasColumnName("extraction_source");
+
+                    b.Property<bool>("HasUncertainMatches")
+                        .HasColumnType("boolean")
+                        .HasColumnName("has_uncertain_matches");
+
+                    b.Property<int>("LineCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("line_count");
+
+                    b.Property<bool>("OnDeviceProcessed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("on_device_processed");
+
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("operation_id");
+
+                    b.Property<Guid?>("PostedPurchaseInvoiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("posted_purchase_invoice_id");
+
+                    b.Property<DateOnly?>("PurchaseDate")
+                        .HasColumnType("date")
+                        .HasColumnName("purchase_date");
+
+                    b.Property<string>("RawOcrText")
+                        .HasMaxLength(65536)
+                        .HasColumnType("character varying(65536)")
+                        .HasColumnName("raw_ocr_text");
+
+                    b.Property<DateTimeOffset?>("RejectedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("rejected_at");
+
+                    b.Property<string>("RejectedByDeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("rejected_by_device_id");
+
+                    b.Property<Guid?>("RejectedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rejected_by_user_id");
+
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("rejection_reason");
+
+                    b.Property<DateTimeOffset?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<string>("ReviewedByDeviceId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("reviewed_by_device_id");
+
+                    b.Property<Guid?>("ReviewedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reviewed_by_user_id");
+
+                    b.Property<string>("ReviewedPayloadJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("reviewed_payload_json");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<Guid>("SourceAttachmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_attachment_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasDefaultValue("DRAFT_PENDING_REVIEW")
+                        .HasColumnName("status");
+
+                    b.Property<string>("SupplierInvoiceNo")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("supplier_invoice_no");
+
+                    b.Property<string>("SupplierName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("supplier_name");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<int>("UncertainLineCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("uncertain_line_count");
+
+                    b.Property<int>("UnmatchedLineCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("unmatched_line_count");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
+
+                    b.HasIndex("ConfirmedByUserId");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("PostedPurchaseInvoiceId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_purchase_extraction_drafts_posted_invoice_id")
+                        .HasFilter("posted_purchase_invoice_id IS NOT NULL");
+
+                    b.HasIndex("RejectedByUserId");
+
+                    b.HasIndex("ReviewedByUserId");
+
+                    b.HasIndex("SourceAttachmentId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_purchase_extraction_drafts_source_attachment_id");
+
+                    b.HasIndex("TenantId", "BranchId", "Status", "CreatedAt")
+                        .HasDatabaseName("ix_purchase_extraction_drafts_tenant_branch_status");
+
+                    b.ToTable("purchase_extraction_drafts", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_purchase_extraction_drafts_confirm_evidence", "(status = 'CONFIRMED_POSTED' AND confirmed_by_user_id IS NOT NULL AND confirmed_at IS NOT NULL AND posted_purchase_invoice_id IS NOT NULL) OR (status <> 'CONFIRMED_POSTED' AND confirmed_by_user_id IS NULL AND confirmed_at IS NULL AND posted_purchase_invoice_id IS NULL)");
+
+                            t.HasCheckConstraint("ck_purchase_extraction_drafts_counts", "line_count >= 0 AND uncertain_line_count >= 0 AND uncertain_line_count <= line_count AND unmatched_line_count >= 0 AND unmatched_line_count <= line_count AND (computed_total_amount IS NULL OR computed_total_amount >= 0)");
+
+                            t.HasCheckConstraint("ck_purchase_extraction_drafts_reject_evidence", "(status = 'REJECTED' AND rejected_by_user_id IS NOT NULL AND rejected_at IS NOT NULL AND char_length(btrim(COALESCE(rejection_reason, ''))) > 0) OR (status <> 'REJECTED' AND rejected_by_user_id IS NULL AND rejected_at IS NULL AND rejection_reason IS NULL)");
+
+                            t.HasCheckConstraint("ck_purchase_extraction_drafts_review_evidence", "(status = 'DRAFT_PENDING_REVIEW' AND reviewed_payload_json IS NULL AND reviewed_by_user_id IS NULL AND reviewed_at IS NULL AND all_uncertain_lines_resolved = false AND computed_total_amount IS NULL) OR (status IN ('REVIEWED_AWAITING_CONFIRMATION','CONFIRMED_POSTED') AND reviewed_payload_json IS NOT NULL AND reviewed_by_user_id IS NOT NULL AND reviewed_at IS NOT NULL AND all_uncertain_lines_resolved = true AND computed_total_amount IS NOT NULL AND line_count >= 1) OR (status = 'REJECTED')");
+
+                            t.HasCheckConstraint("ck_purchase_extraction_drafts_source", "extraction_source = 'ON_DEVICE_OCR' AND on_device_processed = true");
+
+                            t.HasCheckConstraint("ck_purchase_extraction_drafts_status", "status IN ('DRAFT_PENDING_REVIEW','REVIEWED_AWAITING_CONFIRMATION','CONFIRMED_POSTED','REJECTED')");
+                        });
+                });
+
             modelBuilder.Entity("Muhaasib.Domain.Purchasing.PurchaseInvoice", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6015,6 +6232,14 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("seller_phone");
 
+                    b.Property<Guid?>("SourceAttachmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_attachment_id");
+
+                    b.Property<Guid?>("SourceExtractionDraftId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_extraction_draft_id");
+
                     b.Property<decimal>("Subtotal")
                         .ValueGeneratedOnAdd()
                         .HasPrecision(18, 2)
@@ -6106,6 +6331,13 @@ namespace Muhaasib.Infrastructure.Migrations
 
                     b.HasIndex("ReclassifiedByUserId");
 
+                    b.HasIndex("SourceAttachmentId");
+
+                    b.HasIndex("SourceExtractionDraftId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_purchase_invoices_source_extraction_draft_id")
+                        .HasFilter("source_extraction_draft_id IS NOT NULL");
+
                     b.HasIndex("SupplierId");
 
                     b.HasIndex("SupplierPaymentApprovalRequestId")
@@ -6134,6 +6366,8 @@ namespace Muhaasib.Infrastructure.Migrations
                             t.HasCheckConstraint("ck_purchase_invoices_document_classification", "document_classification IN ('INVOICED', 'UNBILLED')");
 
                             t.HasCheckConstraint("ck_purchase_invoices_duplicate_override", "(duplicate_override_by_user_id IS NULL AND duplicate_override_at IS NULL AND duplicate_override_reason IS NULL) OR (duplicate_override_by_user_id IS NOT NULL AND duplicate_override_at IS NOT NULL AND char_length(btrim(COALESCE(duplicate_override_reason, ''))) > 0)");
+
+                            t.HasCheckConstraint("ck_purchase_invoices_extraction_source_pair", "(source_extraction_draft_id IS NULL AND source_attachment_id IS NULL) OR (source_extraction_draft_id IS NOT NULL AND source_attachment_id IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_purchase_invoices_invoiced_requires_no", "document_classification <> 'INVOICED' OR char_length(btrim(COALESCE(supplier_invoice_no, ''))) > 0");
 
@@ -10767,6 +11001,48 @@ namespace Muhaasib.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("Muhaasib.Domain.Purchasing.PurchaseExtractionDraft", b =>
+                {
+                    b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("ConfirmedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("RejectedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Identity.User", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Documents.DocumentAttachment", null)
+                        .WithMany()
+                        .HasForeignKey("SourceAttachmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Muhaasib.Domain.Tenancy.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Muhaasib.Domain.Purchasing.PurchaseInvoice", b =>
                 {
                     b.HasOne("Muhaasib.Domain.Tenancy.Branch", null)
@@ -10783,6 +11059,16 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.HasOne("Muhaasib.Domain.Identity.User", null)
                         .WithMany()
                         .HasForeignKey("ReclassifiedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Documents.DocumentAttachment", null)
+                        .WithMany()
+                        .HasForeignKey("SourceAttachmentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Muhaasib.Domain.Purchasing.PurchaseExtractionDraft", null)
+                        .WithMany()
+                        .HasForeignKey("SourceExtractionDraftId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Muhaasib.Domain.Suppliers.Supplier", null)

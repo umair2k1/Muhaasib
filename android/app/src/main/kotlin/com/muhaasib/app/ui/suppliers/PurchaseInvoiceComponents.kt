@@ -93,6 +93,9 @@ internal fun PurchaseInvoicesTabContent(
     onLoadMore: () -> Unit,
     onOpenInvoice: (PurchaseInvoiceSummaryItemDto) -> Unit,
     onDismissError: () -> Unit,
+    ocrAvailable: Boolean = false,
+    pendingOcrDraftCount: Int = 0,
+    onOpenInvoiceOcr: () -> Unit = {},
 ) {
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         Row(
@@ -126,6 +129,21 @@ internal fun PurchaseInvoicesTabContent(
                                 PurchaseClassificationFilter.ALL -> stringResource(R.string.suppliers_filter_all)
                                 PurchaseClassificationFilter.UNBILLED -> stringResource(R.string.suppliers_class_unbilled)
                                 PurchaseClassificationFilter.INVOICED -> stringResource(R.string.suppliers_class_invoiced)
+                            },
+                        )
+                    },
+                )
+            }
+            if (ocrAvailable) {
+                FilterChip(
+                    selected = pendingOcrDraftCount > 0,
+                    onClick = onOpenInvoiceOcr,
+                    label = {
+                        Text(
+                            if (pendingOcrDraftCount > 0) {
+                                stringResource(R.string.ocr_scan_chip_with_count, pendingOcrDraftCount)
+                            } else {
+                                stringResource(R.string.ocr_scan_chip)
                             },
                         )
                     },

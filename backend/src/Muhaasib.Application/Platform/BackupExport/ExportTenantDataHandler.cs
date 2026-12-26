@@ -177,7 +177,27 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 pi.SupplierPaymentApprovalRequestId,
                 pi.ReclassifiedByUserId, pi.ReclassifiedAt, pi.ReclassificationReason,
                 pi.DuplicateOverrideByUserId, pi.DuplicateOverrideAt, pi.DuplicateOverrideReason,
-                pi.CreatedBy, pi.CreatedAt, pi.DeviceId, pi.OperationId
+                pi.CreatedBy, pi.CreatedAt, pi.DeviceId, pi.OperationId,
+                pi.SourceExtractionDraftId, pi.SourceAttachmentId
+            ))
+            .ToArrayAsync(ct);
+
+        var purchaseExtractionDrafts = await _db.Set<PurchaseExtractionDraft>().IgnoreQueryFilters()
+            .Where(d => d.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(d => d.CreatedAt)
+            .ThenBy(d => d.Id)
+            .Select(d => new BackupPurchaseExtractionDraftDto(
+                d.Id, d.TenantId, d.BranchId, d.SourceAttachmentId,
+                d.ExtractionSource, d.ExtractionEngine, d.ExtractionEngineVersion, d.OnDeviceProcessed,
+                d.Status, d.ExtractedPayloadJson, d.ReviewedPayloadJson, d.RawOcrText,
+                d.SupplierInvoiceNo, d.SupplierName, d.PurchaseDate,
+                d.LineCount, d.UncertainLineCount, d.UnmatchedLineCount,
+                d.HasUncertainMatches, d.AllUncertainLinesResolved, d.ComputedTotalAmount,
+                d.CreatedByUserId, d.CreatedByDeviceId, d.OperationId, d.CreatedAt,
+                d.ReviewedByUserId, d.ReviewedByDeviceId, d.ReviewedAt,
+                d.ConfirmedByUserId, d.ConfirmedByDeviceId, d.ConfirmedAt, d.PostedPurchaseInvoiceId,
+                d.RejectedByUserId, d.RejectedByDeviceId, d.RejectedAt, d.RejectionReason
             ))
             .ToArrayAsync(ct);
 
@@ -1020,7 +1040,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             invoiceNumberRanges.Cast<object>().ToArray(),
             paymentVerifications.Cast<object>().ToArray(),
             customerUdhaari.Cast<object>().ToArray(),
-            customerUdhaariReversals.Cast<object>().ToArray()
+            customerUdhaariReversals.Cast<object>().ToArray(),
+            purchaseExtractionDrafts.Cast<object>().ToArray()
         );
 
         if (request.UploadPlaintextToStorage)

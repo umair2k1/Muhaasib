@@ -62,6 +62,9 @@ public class PurchaseInvoice
     public DateTimeOffset? DuplicateOverrideAt { get; private set; }
     public string? DuplicateOverrideReason { get; private set; }
 
+    public Guid? SourceExtractionDraftId { get; private set; }
+    public Guid? SourceAttachmentId { get; private set; }
+
     public Guid CreatedBy { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public string? DeviceId { get; private set; }
@@ -107,10 +110,13 @@ public class PurchaseInvoice
         string? deviceId = null,
         string? operationId = null,
         bool mirrorSingleLinePaymentTerms = false,
-        Guid? fixedHeaderId = null)
+        Guid? fixedHeaderId = null,
+        Guid? sourceExtractionDraftId = null,
+        Guid? sourceAttachmentId = null)
     {
         if (supplierPaymentApprovalRequestId == Guid.Empty)
             throw new DomainValidationException("invalid_approval_record", "Supplier payment approval request ID cannot be empty.");
+        ValidateExtractionSourceLink(sourceExtractionDraftId, sourceAttachmentId);
 
         var trimmedInvoiceNo = PurchaseInvoiceAllocator.TrimSupplierInvoiceNo(supplierInvoiceNo);
         var normalizedInvoiceNo = PurchaseInvoiceAllocator.NormalizeSupplierInvoiceNo(trimmedInvoiceNo);
@@ -198,6 +204,8 @@ public class PurchaseInvoice
             DuplicateOverrideByUserId = overrideUserId,
             DuplicateOverrideAt = overrideAt,
             DuplicateOverrideReason = overrideReason,
+            SourceExtractionDraftId = sourceExtractionDraftId,
+            SourceAttachmentId = sourceAttachmentId,
             CreatedBy = createdBy,
             CreatedAt = now,
             DeviceId = normDeviceId,
@@ -292,10 +300,13 @@ public class PurchaseInvoice
         Guid createdBy,
         DateTimeOffset createdAt,
         string? deviceId = null,
-        string? operationId = null)
+        string? operationId = null,
+        Guid? sourceExtractionDraftId = null,
+        Guid? sourceAttachmentId = null)
     {
         if (supplierPaymentApprovalRequestId == Guid.Empty)
             throw new DomainValidationException("invalid_approval_record", "Supplier payment approval request ID cannot be empty.");
+        ValidateExtractionSourceLink(sourceExtractionDraftId, sourceAttachmentId);
 
         var trimmedInvoiceNo = PurchaseInvoiceAllocator.TrimSupplierInvoiceNo(supplierInvoiceNo);
         var resolvedNormNo = string.IsNullOrWhiteSpace(normalizedSupplierInvoiceNo)
@@ -385,6 +396,8 @@ public class PurchaseInvoice
             DuplicateOverrideByUserId = overrideUserId,
             DuplicateOverrideAt = overrideAt,
             DuplicateOverrideReason = overrideReason,
+            SourceExtractionDraftId = sourceExtractionDraftId,
+            SourceAttachmentId = sourceAttachmentId,
             CreatedBy = createdBy,
             CreatedAt = createdAt,
             DeviceId = AttributionNormalizer.Normalize(deviceId),
@@ -452,7 +465,7 @@ public class PurchaseInvoice
         }
     }
 
-    internal static (decimal? PrintedBillTotal, decimal? RoundOffVariance) ValidatePrintedBillTotal(
+    public static (decimal? PrintedBillTotal, decimal? RoundOffVariance) ValidatePrintedBillTotal(
         decimal? printedBillTotal,
         decimal computedTotal)
     {
@@ -501,6 +514,20 @@ public class PurchaseInvoice
         return (userId.Value, at.Value, trimmedReason);
     }
 
+    internal static void ValidateExtractionSourceLink(Guid? sourceExtractionDraftId, Guid? sourceAttachmentId)
+    {
+        if (!sourceExtractionDraftId.HasValue && !sourceAttachmentId.HasValue)
+            return;
+
+        if (!sourceExtractionDraftId.HasValue || sourceExtractionDraftId.Value == Guid.Empty
+            || !sourceAttachmentId.HasValue || sourceAttachmentId.Value == Guid.Empty)
+        {
+            throw new DomainValidationException(
+                "invalid_extraction_source_link",
+                "Extraction draft ID and retained source attachment ID must both be provided and non-empty.");
+        }
+    }
+
     public static string ValidateReason(string? reason, string requiredCode, string invalidCode, string label)
     {
         if (string.IsNullOrWhiteSpace(reason))
@@ -528,7 +555,7 @@ public class PurchaseInvoice
         return trimmed;
     }
 
-    internal static (decimal TotalAmount, decimal AmountPaid, decimal OutstandingAmount, string PaymentMode)
+    public static (decimal TotalAmount, decimal AmountPaid, decimal OutstandingAmount, string PaymentMode)
         ValidateAndResolvePaymentTerms(
             decimal totalAmount,
             decimal amountPaid,

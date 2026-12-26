@@ -61,6 +61,7 @@ internal static class DocumentStorageHelper
         var allowed = canonicalOwnerType switch
         {
             DocumentOwnerType.Purchase => scope.HasPermission(PermissionCatalog.PurchasesManage),
+            DocumentOwnerType.PurchaseExtractionDraft => scope.HasPermission(PermissionCatalog.PurchasesManage),
             DocumentOwnerType.Expense => scope.HasPermission(PermissionCatalog.ExpensesManage),
             DocumentOwnerType.SupplierReturn => scope.HasPermission(PermissionCatalog.PurchasesManage),
             DocumentOwnerType.DebitNote => scope.HasPermission(PermissionCatalog.PurchasesManage),
@@ -91,6 +92,16 @@ internal static class DocumentStorageHelper
             {
                 var (_, branchId) = await ResolvePurchaseInvoiceOwnerAsync(db, scope, ownerId, ct);
                 return branchId;
+            }
+            case DocumentOwnerType.PurchaseExtractionDraft:
+            {
+                var draft = await db.Set<PurchaseExtractionDraft>().AsNoTracking()
+                    .Where(d => d.Id == ownerId && d.TenantId == scope.TenantId)
+                    .Select(d => new { d.BranchId })
+                    .FirstOrDefaultAsync(ct)
+                    ?? throw new DomainException("attachment_owner_not_found", $"Purchase extraction draft '{ownerId}' was not found.");
+                EnsureBranchAccess(scope, draft.BranchId);
+                return draft.BranchId;
             }
             case DocumentOwnerType.Expense:
             {

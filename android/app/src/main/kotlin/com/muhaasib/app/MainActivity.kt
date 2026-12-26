@@ -95,6 +95,9 @@ import com.muhaasib.app.ui.expenses.ExpenseEvent
 import com.muhaasib.app.ui.expenses.ExpensesScreen
 import com.muhaasib.app.ui.expenses.ExpensesViewModel
 import com.muhaasib.app.ui.suppliers.SupplierEvent
+import com.muhaasib.app.ui.suppliers.InvoiceExtractionEvent
+import com.muhaasib.app.ui.suppliers.InvoiceExtractionHost
+import com.muhaasib.app.ui.suppliers.InvoiceExtractionViewModel
 import com.muhaasib.app.ui.suppliers.SuppliersAndPurchasesScreen
 import com.muhaasib.app.ui.suppliers.SuppliersViewModel
 import com.muhaasib.app.ui.transfers.TransferEvent
@@ -219,6 +222,7 @@ internal data class RootScreenBindings(
     val cashViewModel: @Composable (ViewModelStoreOwner) -> CashViewModel = { hiltViewModel(viewModelStoreOwner = it) },
     val expensesViewModel: (@Composable (ViewModelStoreOwner) -> ExpensesViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val suppliersViewModel: (@Composable (ViewModelStoreOwner) -> SuppliersViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
+    val invoiceExtractionViewModel: (@Composable (ViewModelStoreOwner) -> InvoiceExtractionViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val transfersViewModel: (@Composable (ViewModelStoreOwner) -> TransfersViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val warrantiesViewModel: (@Composable (ViewModelStoreOwner) -> WarrantiesViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
     val wasooliViewModel: (@Composable (ViewModelStoreOwner) -> WasooliViewModel)? = { hiltViewModel(viewModelStoreOwner = it) },
@@ -1087,9 +1091,27 @@ internal fun MuhaasibRoot(
                 }
                 composable(AppRoutes.SUPPLIERS_PURCHASES) {
                     val vm = bindings.suppliersViewModel?.invoke(sessionStoreOwner)
+                    val ocrVm = bindings.invoiceExtractionViewModel?.invoke(sessionStoreOwner)
                     val latestContext by rememberUpdatedState(LocalContext.current)
                     if (vm != null) {
                         val suppliersState by vm.uiState.collectAsStateWithLifecycle()
+                        val ocrState = ocrVm?.uiState?.collectAsStateWithLifecycle()?.value
+                        if (ocrVm != null) {
+                            LaunchedEffect(ocrVm) {
+                                ocrVm.events.collect { event ->
+                                    val msgRes = when (event) {
+                                        InvoiceExtractionEvent.DRAFT_SAVED -> R.string.ocr_toast_draft_saved
+                                        InvoiceExtractionEvent.REVIEW_SAVED -> R.string.ocr_toast_review_saved
+                                        InvoiceExtractionEvent.POSTED -> {
+                                            vm.refreshAll()
+                                            R.string.ocr_toast_posted
+                                        }
+                                        InvoiceExtractionEvent.REJECTED -> R.string.ocr_toast_rejected
+                                    }
+                                    snackbarHostState.showSnackbar(latestContext.getString(msgRes))
+                                }
+                            }
+                        }
                         LaunchedEffect(vm) {
                             vm.events.collect { event ->
                                 val msgRes = when (event) {
@@ -1197,7 +1219,13 @@ internal fun MuhaasibRoot(
                             onDismissReclassifyInvoiceDialog = vm::dismissReclassifyInvoiceDialog,
                             onDiscardReclassifyInvoiceRetry = vm::discardReclassifyInvoiceRetryAttempt,
                             onSubmitReclassifyInvoice = vm::submitReclassifyInvoice,
+                            ocrAvailable = ocrState?.isAvailable == true,
+                            pendingOcrDraftCount = ocrState?.pendingDraftCount ?: 0,
+                            onOpenInvoiceOcr = { ocrVm?.openSheet() },
                         )
+                        if (ocrVm != null && ocrState != null) {
+                            InvoiceExtractionHost(state = ocrState, viewModel = ocrVm)
+                        }
                     }
                 }
                 composable(AppRoutes.TRANSFERS) {

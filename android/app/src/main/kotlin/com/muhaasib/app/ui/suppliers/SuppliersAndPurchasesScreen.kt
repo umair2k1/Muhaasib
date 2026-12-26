@@ -196,6 +196,9 @@ fun SuppliersAndPurchasesScreen(
     onDismissPurchaseDetailError: () -> Unit,
     onDismissReturnsError: () -> Unit,
     onDismissActionError: () -> Unit,
+    ocrAvailable: Boolean = false,
+    pendingOcrDraftCount: Int = 0,
+    onOpenInvoiceOcr: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -405,6 +408,9 @@ fun SuppliersAndPurchasesScreen(
                     onLoadMore = onLoadMorePurchaseInvoices,
                     onOpenInvoice = onOpenPurchaseInvoiceDetail,
                     onDismissError = onDismissPurchasesError,
+                    ocrAvailable = ocrAvailable,
+                    pendingOcrDraftCount = pendingOcrDraftCount,
+                    onOpenInvoiceOcr = onOpenInvoiceOcr,
                 )
                 SuppliersTab.RETURNS -> ReturnsTabContent(
                     state = state,

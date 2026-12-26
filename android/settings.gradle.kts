@@ -22,3 +22,11 @@ dependencyResolutionManagement {
 
 rootProject.name = "Muhaasib"
 include(":app")
+
+val enableInvoiceOcr = providers.gradleProperty("muhaasib.enableInvoiceOcr")
+    .orNull
+    ?.toBooleanStrictOrNull()
+    ?: true
+if (enableInvoiceOcr) {
+    include(":feature-invoice-ocr")
+}

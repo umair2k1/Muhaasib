@@ -54,6 +54,7 @@ public class MuhaasibDbContext : DbContext, Muhaasib.Application.Abstractions.IA
     public DbSet<InventoryImei> InventoryImeis => Set<InventoryImei>();
     public DbSet<InventoryMovement> InventoryMovements => Set<InventoryMovement>();
     public DbSet<PurchaseInvoice> PurchaseInvoices => Set<PurchaseInvoice>();
+    public DbSet<PurchaseExtractionDraft> PurchaseExtractionDrafts => Set<PurchaseExtractionDraft>();
     public DbSet<Purchase> Purchases => Set<Purchase>();
     public DbSet<Supplier> Suppliers => Set<Supplier>();
     public DbSet<ImportBatch> ImportBatches => Set<ImportBatch>();

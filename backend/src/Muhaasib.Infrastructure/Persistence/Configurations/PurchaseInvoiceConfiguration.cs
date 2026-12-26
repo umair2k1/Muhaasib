@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Muhaasib.Domain.Approvals;
+using Muhaasib.Domain.Documents;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Purchasing;
 using Muhaasib.Domain.Suppliers;
@@ -31,6 +32,9 @@ public class PurchaseInvoiceConfiguration : IEntityTypeConfiguration<PurchaseInv
             t.HasCheckConstraint("ck_purchase_invoices_duplicate_override",
                 "(duplicate_override_by_user_id IS NULL AND duplicate_override_at IS NULL AND duplicate_override_reason IS NULL) OR " +
                 "(duplicate_override_by_user_id IS NOT NULL AND duplicate_override_at IS NOT NULL AND char_length(btrim(COALESCE(duplicate_override_reason, ''))) > 0)");
+            t.HasCheckConstraint("ck_purchase_invoices_extraction_source_pair",
+                "(source_extraction_draft_id IS NULL AND source_attachment_id IS NULL) OR " +
+                "(source_extraction_draft_id IS NOT NULL AND source_attachment_id IS NOT NULL)");
         });
 
         builder.HasKey(x => x.Id);
@@ -95,6 +99,9 @@ public class PurchaseInvoiceConfiguration : IEntityTypeConfiguration<PurchaseInv
         builder.Property(x => x.DuplicateOverrideAt).HasColumnName("duplicate_override_at");
         builder.Property(x => x.DuplicateOverrideReason).HasColumnName("duplicate_override_reason").HasMaxLength(500);
 
+        builder.Property(x => x.SourceExtractionDraftId).HasColumnName("source_extraction_draft_id");
+        builder.Property(x => x.SourceAttachmentId).HasColumnName("source_attachment_id");
+
         builder.Property(x => x.CreatedBy).HasColumnName("created_by").IsRequired();
         builder.Property(x => x.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("now()").IsRequired();
         builder.Property(x => x.DeviceId).HasColumnName("device_id").HasMaxLength(128);
@@ -122,6 +129,21 @@ public class PurchaseInvoiceConfiguration : IEntityTypeConfiguration<PurchaseInv
             .IsUnique()
             .HasFilter("supplier_payment_approval_request_id IS NOT NULL")
             .HasDatabaseName("ux_purchase_invoices_supplier_payment_approval_request_id");
+
+        builder.HasIndex(x => x.SourceExtractionDraftId)
+            .IsUnique()
+            .HasFilter("source_extraction_draft_id IS NOT NULL")
+            .HasDatabaseName("ux_purchase_invoices_source_extraction_draft_id");
+
+        builder.HasOne<PurchaseExtractionDraft>()
+            .WithMany()
+            .HasForeignKey(x => x.SourceExtractionDraftId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<DocumentAttachment>()
+            .WithMany()
+            .HasForeignKey(x => x.SourceAttachmentId)
+            .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasOne<Branch>()
             .WithMany()

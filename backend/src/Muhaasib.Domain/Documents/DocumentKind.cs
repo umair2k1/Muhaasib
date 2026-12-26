@@ -11,6 +11,7 @@ public static class DocumentKind
     public const string GeneratedDeliveryChallanPdf = "GENERATED_DELIVERY_CHALLAN_PDF";
     public const string GeneratedPaymentReceiptPdf = "GENERATED_PAYMENT_RECEIPT_PDF";
     public const string ReportArchive = "REPORT_ARCHIVE";
+    public const string PurchaseExtractionSource = "PURCHASE_EXTRACTION_SOURCE";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -22,7 +23,8 @@ public static class DocumentKind
         GeneratedDebitNotePdf,
         GeneratedDeliveryChallanPdf,
         GeneratedPaymentReceiptPdf,
-        ReportArchive
+        ReportArchive,
+        PurchaseExtractionSource
     };
 
     public static bool TryNormalize(string? value, out string canonical)
@@ -50,6 +52,7 @@ public static class DocumentKind
         DocumentOwnerType.DeliveryChallan => documentKind == GeneratedDeliveryChallanPdf,
         DocumentOwnerType.PaymentReceipt => documentKind == GeneratedPaymentReceiptPdf,
         DocumentOwnerType.Report => documentKind == ReportArchive,
+        DocumentOwnerType.PurchaseExtractionDraft => documentKind == PurchaseExtractionSource,
         _ => false
     };
 
@@ -64,6 +67,7 @@ public static class DocumentKind
         DocumentOwnerType.DeliveryChallan => GeneratedDeliveryChallanPdf,
         DocumentOwnerType.PaymentReceipt => GeneratedPaymentReceiptPdf,
         DocumentOwnerType.Report => ReportArchive,
+        DocumentOwnerType.PurchaseExtractionDraft => PurchaseExtractionSource,
         _ => throw new ArgumentOutOfRangeException(nameof(ownerType), ownerType, "Unsupported document owner type.")
     };
 }
