@@ -513,6 +513,15 @@
       "blocked_by_human": [],
       "later_phase": false,
       "profiles": ["backend", "android"]
+    },
+    "126": {
+      "phase": 7,
+      "order": 56,
+      "slug": "android-ui-ux-m3-expressive-dark-mode",
+      "depends_on": [18, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94],
+      "blocked_by_human": [],
+      "later_phase": false,
+      "profiles": ["android"]
     }
   }
 }
