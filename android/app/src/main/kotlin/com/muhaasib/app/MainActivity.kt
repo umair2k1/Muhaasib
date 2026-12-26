@@ -69,9 +69,11 @@ import com.muhaasib.app.ui.components.ApiErrorBanner
 import com.muhaasib.app.ui.components.CompactSyncIndicator
 import com.muhaasib.app.ui.components.LocalErrorDiagnosticContext
 import com.muhaasib.app.ui.components.LocalRootFabController
+import com.muhaasib.app.ui.components.LocalShellRoute
 import com.muhaasib.app.ui.components.RenderRootFab
 import com.muhaasib.app.ui.components.RootFabController
 import com.muhaasib.app.ui.components.localizedLocationTypeLabel
+import com.muhaasib.app.ui.sync.syncBadgeLabel
 import com.muhaasib.app.ui.theme.ThemeMode
 import androidx.compose.material3.SnackbarResult
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -277,8 +279,8 @@ class MainActivity : ComponentActivity() {
                     },
                     themeMode = themeState.themeMode,
                     dynamicColor = themeState.dynamicColor,
-                    onSelectThemeMode = { mode -> prefs?.setThemeMode(mode) },
-                    onToggleDynamicColor = { enabled -> prefs?.setDynamicColor(enabled) },
+                    onSelectThemeMode = { mode -> prefs?.setThemeMode(mode) ?: true },
+                    onToggleDynamicColor = { enabled -> prefs?.setDynamicColor(enabled) ?: true },
                 )
             }
         }
@@ -308,8 +310,8 @@ internal fun MuhaasibRoot(
     realtimeRefreshSignals: kotlinx.coroutines.flow.SharedFlow<Set<String>>? = null,
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     dynamicColor: Boolean = false,
-    onSelectThemeMode: (ThemeMode) -> Unit = {},
-    onToggleDynamicColor: (Boolean) -> Unit = {},
+    onSelectThemeMode: (ThemeMode) -> Boolean = { true },
+    onToggleDynamicColor: (Boolean) -> Boolean = { true },
 ) {
     val shellState by sessionViewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -511,6 +513,9 @@ internal fun MuhaasibRoot(
     }
 
     val rootFabController = remember(shellState.sessionGeneration) { RootFabController() }
+    LaunchedEffect(rootFabController, currentRoute) {
+        rootFabController.syncRoute(currentRoute)
+    }
     val showExpandedSyncBar = syncQueueState != null &&
         currentRoute != AppRoutes.SYNC_QUEUE &&
         syncQueueState.globalStatus.let { st ->
@@ -523,6 +528,7 @@ internal fun MuhaasibRoot(
     CompositionLocalProvider(
         LocalErrorDiagnosticContext provides activeDiagnosticContext,
         LocalRootFabController provides rootFabController,
+        LocalShellRoute provides currentRoute,
     ) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -610,9 +616,15 @@ internal fun MuhaasibRoot(
                 },
                 actions = {
                     if (syncQueueState != null && currentRoute != AppRoutes.SYNC_QUEUE) {
+                        val compactStateLabel = syncBadgeLabel(syncQueueState.globalStatus)
+                        val compactA11yLabel = stringResource(
+                            R.string.sync_compact_a11y_format,
+                            stringResource(R.string.sync_compact_label),
+                            compactStateLabel,
+                        )
                         CompactSyncIndicator(
                             status = syncQueueState.globalStatus,
-                            contentDescriptionLabel = stringResource(R.string.sync_compact_label),
+                            contentDescriptionLabel = compactA11yLabel,
                             onClick = {
                                 navController.navigate(AppRoutes.SYNC_QUEUE) {
                                     launchSingleTop = true
@@ -2253,6 +2265,21 @@ internal fun MuhaasibRoot(
                             }
                         }
                     }
+                    val appearanceSaveFailedMsg by rememberUpdatedState(stringResource(R.string.settings_appearance_save_failed))
+                    val retryLabel by rememberUpdatedState(stringResource(R.string.action_retry))
+                    val persistAppearanceChange: (() -> Boolean) -> Unit = { saveAction ->
+                        if (!saveAction()) {
+                            coroutineScope.launch {
+                                val result = snackbarHostState.showSnackbar(
+                                    message = appearanceSaveFailedMsg,
+                                    actionLabel = retryLabel,
+                                )
+                                if (result == SnackbarResult.ActionPerformed && !saveAction()) {
+                                    snackbarHostState.showSnackbar(appearanceSaveFailedMsg)
+                                }
+                            }
+                        }
+                    }
                     SettingsAndDevicesScreen(
                         state = settingsState,
                         onSwitchBranch = vm::switchBranch,
@@ -2278,8 +2305,8 @@ internal fun MuhaasibRoot(
                         },
                         themeMode = themeMode,
                         dynamicColor = dynamicColor,
-                        onSelectThemeMode = onSelectThemeMode,
-                        onToggleDynamicColor = onToggleDynamicColor,
+                        onSelectThemeMode = { mode -> persistAppearanceChange { onSelectThemeMode(mode) } },
+                        onToggleDynamicColor = { enabled -> persistAppearanceChange { onToggleDynamicColor(enabled) } },
                     )
                 }
                 composable(AppRoutes.SYNC_QUEUE) {

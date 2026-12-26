@@ -799,7 +799,7 @@
     <string name="warranties_scan_serial">Scan serial barcode</string>
     <string name="warranties_field_activate_immediately">Activate warranty immediately</string>
     <string name="warranties_field_months_override">Warranty Months Override (optional)</string>
-    <string name="warranties_retry_locked_hint">Previous request is still saved. Retry or discard to make changes.</string>
+    <string name="warranties_retry_locked_hint">Previous request is still saved. Retry to resend it, or discard it to make changes.</string>
     <string name="warranties_discard_retry">Discard</string>
     <string name="warranties_toast_serial_attached">Serial number attached.</string>
     <string name="warranties_toast_serial_attached_activated">Serial attached and warranty activated.</string>
@@ -1202,7 +1202,7 @@
     <string name="reports_payment_card">Card (Debit/Credit)</string>
     <string name="reports_payment_other">Other</string>
     <string name="reports_collected_total">Total Collected</string>
-    <string name="reports_savings_liability_note_label">Customer Savings Held</string>
+    <string name="reports_savings_liability_note_label">Customer Savings Deposits</string>
     <string name="reports_separation_banner">Sales revenue, customer payments, savings deposits, employee advances, and internal transfers are tracked separately and never netted together.</string>
     <string name="reports_seven_day_trend">7-Day Revenue Trend</string>
     <string name="reports_branch_comparison">Shop-wise Comparison</string>
@@ -1864,4 +1864,6 @@
     <string name="settings_dynamic_color_subtitle">Use Android 12+ Material You colors across the app.</string>
     <string name="date_today">Today</string>
     <string name="date_yesterday">Yesterday</string>
+    <string name="settings_appearance_save_failed">Could not save appearance setting. Please try again.</string>
+    <string name="sync_compact_a11y_format">%1$s: %2$s</string>
 </resources>

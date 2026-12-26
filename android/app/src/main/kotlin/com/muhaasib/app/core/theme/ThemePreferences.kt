@@ -28,7 +28,9 @@ class ThemePreferences @Inject constructor(
     fun setThemeMode(mode: ThemeMode): Boolean {
         val current = _state.value
         val persisted = vault.commitBatch(puts = mapOf(KEY_THEME_MODE to mode.storageKey))
-        _state.value = current.copy(themeMode = mode)
+        if (persisted) {
+            _state.value = current.copy(themeMode = mode)
+        }
         return persisted
     }
 
@@ -36,7 +38,9 @@ class ThemePreferences @Inject constructor(
     fun setDynamicColor(enabled: Boolean): Boolean {
         val current = _state.value
         val persisted = vault.commitBatch(puts = mapOf(KEY_DYNAMIC_COLOR to enabled.toString()))
-        _state.value = current.copy(dynamicColor = enabled)
+        if (persisted) {
+            _state.value = current.copy(dynamicColor = enabled)
+        }
         return persisted
     }
 

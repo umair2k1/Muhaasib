@@ -44,22 +44,25 @@ import com.muhaasib.app.ui.components.StatusChip
 import java.math.BigDecimal
 
 @Composable
+fun syncBadgeLabel(status: GlobalSyncStatus): String = when (status.badgeState) {
+    GlobalSyncBadgeState.ONLINE -> stringResource(R.string.status_online)
+    GlobalSyncBadgeState.OFFLINE -> stringResource(R.string.status_offline)
+    GlobalSyncBadgeState.SYNCING -> stringResource(R.string.sync_status_syncing_count, status.syncingCount)
+    GlobalSyncBadgeState.PENDING_SYNC -> stringResource(R.string.sync_status_pending_count, status.pendingCount)
+    GlobalSyncBadgeState.NEEDS_ATTENTION -> stringResource(
+        R.string.sync_status_needs_attention_count,
+        status.needsAttentionCount + status.failedCount,
+    )
+    GlobalSyncBadgeState.ALL_SYNCED -> stringResource(R.string.sync_status_all_synced)
+}
+
+@Composable
 fun GlobalSyncStatusBar(
     status: GlobalSyncStatus,
     onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val label = when (status.badgeState) {
-        GlobalSyncBadgeState.ONLINE -> stringResource(R.string.status_online)
-        GlobalSyncBadgeState.OFFLINE -> stringResource(R.string.status_offline)
-        GlobalSyncBadgeState.SYNCING -> stringResource(R.string.sync_status_syncing_count, status.syncingCount)
-        GlobalSyncBadgeState.PENDING_SYNC -> stringResource(R.string.sync_status_pending_count, status.pendingCount)
-        GlobalSyncBadgeState.NEEDS_ATTENTION -> stringResource(
-            R.string.sync_status_needs_attention_count,
-            status.needsAttentionCount + status.failedCount,
-        )
-        GlobalSyncBadgeState.ALL_SYNCED -> stringResource(R.string.sync_status_all_synced)
-    }
+    val label = syncBadgeLabel(status)
     val semantic = com.muhaasib.app.ui.theme.MuhaasibThemeTokens.semanticColors
     val (containerColor, contentColor) = when (status.badgeState) {
         GlobalSyncBadgeState.NEEDS_ATTENTION ->
@@ -168,6 +171,41 @@ fun SyncQueueScreen(
                     text = stringResource(R.string.sync_verification_note),
                     style = MaterialTheme.typography.bodySmall,
                 )
+                val statusTone = when (state.globalStatus.badgeState) {
+                    GlobalSyncBadgeState.NEEDS_ATTENTION -> com.muhaasib.app.ui.components.StatusTone.ERROR
+                    GlobalSyncBadgeState.OFFLINE -> com.muhaasib.app.ui.components.StatusTone.WARNING
+                    GlobalSyncBadgeState.SYNCING, GlobalSyncBadgeState.PENDING_SYNC -> com.muhaasib.app.ui.components.StatusTone.PRIMARY
+                    GlobalSyncBadgeState.ONLINE, GlobalSyncBadgeState.ALL_SYNCED -> com.muhaasib.app.ui.components.StatusTone.SUCCESS
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    com.muhaasib.app.ui.components.StatusPill(
+                        text = syncBadgeLabel(state.globalStatus),
+                        tone = statusTone,
+                        showDot = true,
+                    )
+                }
+                if (state.globalStatus.pendingVerificationCount > 0) {
+                    Text(
+                        text = stringResource(
+                            R.string.sync_pending_verification_banner,
+                            state.globalStatus.pendingVerificationCount,
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (!state.globalStatus.warningMessage.isNullOrBlank()) {
+                    Text(
+                        text = state.globalStatus.warningMessage,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
             }
         }
 

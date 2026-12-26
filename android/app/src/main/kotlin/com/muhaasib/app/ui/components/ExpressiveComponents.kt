@@ -57,8 +57,9 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -558,7 +559,10 @@ fun CompactSyncIndicator(
             .heightIn(min = 48.dp)
             .clip(MuhaasibShapeTokens.Pill)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = contentDescriptionLabel }
+            .clearAndSetSemantics {
+                role = Role.Button
+                contentDescription = contentDescriptionLabel
+            }
             .padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center,
     ) {

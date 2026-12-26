@@ -34,14 +34,29 @@ data class RootFabSpec(
 @Stable
 class RootFabController {
     private var activeOwner: Any? = null
+    private var activeOwnerRoute: String? = null
+    private var currentRoute: String? = null
     var fabSpec by mutableStateOf<RootFabSpec?>(null)
         private set
 
-    fun set(owner: Any, spec: RootFabSpec?) {
+    fun syncRoute(route: String?) {
+        currentRoute = route
+        if (activeOwnerRoute != null && activeOwnerRoute != route) {
+            activeOwner = null
+            activeOwnerRoute = null
+            fabSpec = null
+        }
+    }
+
+    fun set(owner: Any, route: String?, spec: RootFabSpec?) {
+        if (route != null && currentRoute != null && route != currentRoute) {
+            return
+        }
         if (spec == null) {
             clear(owner)
         } else {
             activeOwner = owner
+            activeOwnerRoute = route
             fabSpec = spec
         }
     }
@@ -49,12 +64,14 @@ class RootFabController {
     fun clear(owner: Any) {
         if (activeOwner === owner) {
             activeOwner = null
+            activeOwnerRoute = null
             fabSpec = null
         }
     }
 }
 
 val LocalRootFabController = compositionLocalOf<RootFabController?> { null }
+val LocalShellRoute = compositionLocalOf<String?> { null }
 
 @Composable
 fun RenderRootFab(spec: RootFabSpec) {
@@ -84,8 +101,9 @@ fun ScreenFabContainer(
     val controller = LocalRootFabController.current
     if (controller != null) {
         val ownerToken = remember { Any() }
-        DisposableEffect(controller, ownerToken, fabSpec) {
-            controller.set(ownerToken, fabSpec)
+        val route = LocalShellRoute.current
+        DisposableEffect(controller, ownerToken, route, fabSpec) {
+            controller.set(ownerToken, route, fabSpec)
             onDispose {
                 controller.clear(ownerToken)
             }

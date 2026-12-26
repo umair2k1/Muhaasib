@@ -799,7 +799,7 @@
     <string name="warranties_scan_serial">सीरियल बारकोड स्कैन करें</string>
     <string name="warranties_field_activate_immediately">वारंटी तुरंत सक्रिय करें</string>
     <string name="warranties_field_months_override">वारंटी महीने बदलें (वैकल्पिक)</string>
-    <string name="warranties_retry_locked_hint">पिछला अनुरोध सेव है। बदलाव के लिए दोबारा कोशिश करें या हटाएँ।</string>
+    <string name="warranties_retry_locked_hint">पिछला अनुरोध सेव है। दोबारा भेजने के लिए फिर प्रयास करें, या बदलाव के लिए उसे हटाएँ।</string>
     <string name="warranties_discard_retry">हटाएं</string>
     <string name="warranties_toast_serial_attached">सीरियल नंबर जुड़ गया।</string>
     <string name="warranties_toast_serial_attached_activated">सीरियल जुड़ा और वारंटी सक्रिय हुई।</string>
@@ -1202,7 +1202,7 @@
     <string name="reports_payment_card">कार्ड (डेबिट/क्रेडिट)</string>
     <string name="reports_payment_other">अन्य</string>
     <string name="reports_collected_total">कुल प्राप्त</string>
-    <string name="reports_savings_liability_note_label">ग्राहकों की जमा बचत</string>
+    <string name="reports_savings_liability_note_label">ग्राहक बचत जमा राशि</string>
     <string name="reports_separation_banner">बिक्री राजस्व, ग्राहक भुगतान, बचत जमा, कर्मचारी अग्रिम और आंतरिक ट्रांसफर अलग-अलग रखे जाते हैं और कभी मिलाए नहीं जाते।</string>
     <string name="reports_seven_day_trend">7 दिन की बिक्री प्रवृत्ति</string>
     <string name="reports_branch_comparison">दुकान-वार तुलना</string>
@@ -1864,4 +1864,6 @@
     <string name="settings_dynamic_color_subtitle">पूरे ऐप में Android 12+ के Material You रंग उपयोग करें।</string>
     <string name="date_today">आज</string>
     <string name="date_yesterday">कल</string>
+    <string name="settings_appearance_save_failed">दिखावट सेटिंग सेव नहीं हो सकी। कृपया दोबारा कोशिश करें।</string>
+    <string name="sync_compact_a11y_format">%1$s: %2$s</string>
 </resources>

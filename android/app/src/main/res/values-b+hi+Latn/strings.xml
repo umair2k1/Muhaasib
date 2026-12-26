@@ -799,7 +799,7 @@
     <string name="warranties_scan_serial">Serial barcode scan karein</string>
     <string name="warranties_field_activate_immediately">Warranty turant activate karein</string>
     <string name="warranties_field_months_override">Warranty months badlein (optional)</string>
-    <string name="warranties_retry_locked_hint">Pichhli request saved hai. Change karne ke liye retry karein ya hatayein.</string>
+    <string name="warranties_retry_locked_hint">Pichhli request saved hai. Use dobara bhejne ke liye retry karein, ya badlav ke liye use hatayein.</string>
     <string name="warranties_discard_retry">Discard</string>
     <string name="warranties_toast_serial_attached">Serial number jud gaya.</string>
     <string name="warranties_toast_serial_attached_activated">Serial jud gaya aur warranty activate ho gayi.</string>
@@ -1202,7 +1202,7 @@
     <string name="reports_payment_card">Card (Debit/Credit)</string>
     <string name="reports_payment_other">Other</string>
     <string name="reports_collected_total">Total Collected</string>
-    <string name="reports_savings_liability_note_label">Customers ki Jama Savings</string>
+    <string name="reports_savings_liability_note_label">Customer Savings Deposits</string>
     <string name="reports_separation_banner">Sales revenue, customer payments, savings deposits, employee advances aur internal transfers alag track hote hain aur mix nahi kiye jaate.</string>
     <string name="reports_seven_day_trend">7-Day Revenue Trend</string>
     <string name="reports_branch_comparison">Shop-wise Comparison</string>
@@ -1864,4 +1864,6 @@
     <string name="settings_dynamic_color_subtitle">Pure app mein Android 12+ ke Material You colors use karein.</string>
     <string name="date_today">Aaj</string>
     <string name="date_yesterday">Kal</string>
+    <string name="settings_appearance_save_failed">Appearance setting save nahi ho saki. Kripya dobara try karein.</string>
+    <string name="sync_compact_a11y_format">%1$s: %2$s</string>
 </resources>

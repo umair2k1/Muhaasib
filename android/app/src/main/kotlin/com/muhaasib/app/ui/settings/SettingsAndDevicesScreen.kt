@@ -16,8 +16,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
@@ -600,7 +602,13 @@ fun SettingsAndDevicesScreen(
                     }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .toggleable(
+                                    value = dynamicColor,
+                                    onValueChange = onToggleDynamicColor,
+                                    role = Role.Switch,
+                                ),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -619,7 +627,7 @@ fun SettingsAndDevicesScreen(
                             Spacer(Modifier.width(12.dp))
                             Switch(
                                 checked = dynamicColor,
-                                onCheckedChange = onToggleDynamicColor,
+                                onCheckedChange = null,
                             )
                         }
                     }

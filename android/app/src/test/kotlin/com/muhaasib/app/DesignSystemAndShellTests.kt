@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
@@ -77,6 +78,13 @@ class DesignSystemAndShellTests {
         assertTrue(reloaded.state.value.dynamicColor)
         assertEquals(ThemeMode.SYSTEM, ThemeMode.fromStorageKey("invalid"))
         assertEquals(ThemeMode.LIGHT, ThemeMode.fromStorageKey("LIGHT"))
+
+        // Failed vault writes must return false and leave the in-memory state unchanged.
+        vault.failWrites = true
+        assertFalse(reloaded.setThemeMode(ThemeMode.LIGHT))
+        assertFalse(reloaded.setDynamicColor(false))
+        assertEquals(ThemeMode.DARK, reloaded.state.value.themeMode)
+        assertTrue(reloaded.state.value.dynamicColor)
     }
 
     @Test
@@ -201,7 +209,7 @@ class DesignSystemAndShellTests {
                             isOnline = true,
                             pendingCount = 3,
                         ),
-                        contentDescriptionLabel = "Sync status",
+                        contentDescriptionLabel = "Sync status: Pending sync (3)",
                         onClick = {},
                     )
                     GroupedListSection(header = "Preferences") {
@@ -228,23 +236,56 @@ class DesignSystemAndShellTests {
         composeRule.onNodeWithText("Today Sales").assertIsDisplayed()
         composeRule.onNodeWithText("Paid").assertIsDisplayed()
         composeRule.onNodeWithText("AK").assertIsDisplayed()
-        composeRule.onNodeWithText("3").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Sync status: Pending sync (3)").assertIsDisplayed()
         composeRule.onNodeWithText("Appearance").assertIsDisplayed()
         composeRule.onNodeWithText("All caught up").assertIsDisplayed()
     }
 
     @Test
-    fun rootFabController_staleOwnerClearDoesNotRemoveNewOwnersFab() {
+    fun syncQueueScreen_displaysPersistentStatusPillAndOfflineWarning() {
+        composeRule.setContent {
+            MuhaasibTheme(themeMode = ThemeMode.LIGHT) {
+                com.muhaasib.app.ui.sync.SyncQueueScreen(
+                    state = com.muhaasib.app.ui.sync.SyncQueueUiState(
+                        globalStatus = GlobalSyncStatus(
+                            badgeState = GlobalSyncBadgeState.OFFLINE,
+                            isOnline = false,
+                            pendingCount = 2,
+                            warningMessage = "Offline limit reached.",
+                        ),
+                    ),
+                    onSyncNow = {},
+                    onRetryOperation = {},
+                    onRequestOwnerReview = {},
+                    onDismissError = {},
+                    onDismissStatusMessage = {},
+                )
+            }
+        }
+        composeRule.onNodeWithText("Offline").assertIsDisplayed()
+        composeRule.onNodeWithText("Offline limit reached.").assertIsDisplayed()
+    }
+
+    @Test
+    fun rootFabController_staleOwnerAndStaleRouteGuardsPreventCrossScreenLeak() {
         val controller = RootFabController()
         val ownerA = Any()
         val ownerB = Any()
         val specA = RootFabSpec(icon = Icons.Default.Add, contentDescription = "A", onClick = {})
         val specB = RootFabSpec(icon = Icons.Default.Settings, contentDescription = "B", onClick = {})
 
-        controller.set(ownerA, specA)
+        controller.syncRoute("customers")
+        controller.set(ownerA, "customers", specA)
         assertEquals(specA, controller.fabSpec)
 
-        controller.set(ownerB, specB)
+        controller.syncRoute("settings")
+        assertNull(controller.fabSpec)
+
+        // Late registration from outgoing route must be ignored.
+        controller.set(ownerA, "customers", specA)
+        assertNull(controller.fabSpec)
+
+        controller.set(ownerB, "settings", specB)
         controller.clear(ownerA)
         assertEquals(specB, controller.fabSpec)
 
