@@ -2,34 +2,39 @@ package com.muhaasib.app.ui.documents
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FindInPage
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,6 +46,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -52,8 +58,16 @@ import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.data.repository.DocumentLimits
 import com.muhaasib.app.ui.components.ApiErrorBanner
+import com.muhaasib.app.ui.components.MuhaasibDateFormatters
+import com.muhaasib.app.ui.components.MuhaasibLinearLoadingIndicator
 import com.muhaasib.app.ui.components.OwnerOnlyAccessCard
+import com.muhaasib.app.ui.components.StatusPill
+import com.muhaasib.app.ui.components.StatusTone
+import com.muhaasib.app.ui.components.rememberActiveLocale
+import com.muhaasib.app.ui.components.rememberGuardedModalSheetState
 import com.muhaasib.app.ui.openingbalances.OpeningBalanceFileHelper
+import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
+import com.muhaasib.app.ui.theme.withTabularNumerals
 import kotlinx.coroutines.launch
 
 private data class DocumentActionTarget(
@@ -66,7 +80,7 @@ private data class PendingDocumentReplacement(
     val file: PickedReplacementFile,
 )
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun DocumentsScreen(
     state: DocumentsUiState,
@@ -94,6 +108,9 @@ fun DocumentsScreen(
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val activeLocale = rememberActiveLocale()
+    val todayLabel = stringResource(R.string.date_today)
+    val yesterdayLabel = stringResource(R.string.date_yesterday)
     var removeTarget by remember { mutableStateOf<DocumentActionTarget?>(null) }
     var replacePickerTarget by remember { mutableStateOf<DocumentActionTarget?>(null) }
     var pendingReplacement by remember { mutableStateOf<PendingDocumentReplacement?>(null) }
@@ -129,13 +146,12 @@ fun DocumentsScreen(
 
     Column(modifier = modifier.fillMaxSize()) {
         if (state.isLoadingDocument || state.isDownloading || state.isMutating || state.isVerifying) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            MuhaasibLinearLoadingIndicator()
         }
 
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(12.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (state.actionError != null) {
@@ -160,29 +176,33 @@ fun DocumentsScreen(
             }
 
             item(key = "docs-lookup") {
-                Card(
+                Surface(
+                    shape = MuhaasibShapeTokens.HeroCard,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
                             text = stringResource(R.string.docs_lookup_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
                         )
                         OutlinedTextField(
                             value = state.lookupIdInput,
                             onValueChange = onLookupIdChange,
                             label = { Text(stringResource(R.string.docs_attachment_id_label)) },
                             singleLine = true,
+                            shape = MuhaasibShapeTokens.Pill,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Button(
                             enabled = !state.isLoadingDocument && state.lookupIdInput.isNotBlank(),
                             onClick = { onLookup(null) },
+                            shape = MuhaasibShapeTokens.Pill,
+                            modifier = Modifier.heightIn(min = 48.dp),
                         ) {
                             Icon(Icons.Default.FindInPage, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -225,17 +245,22 @@ fun DocumentsScreen(
                         text = stringResource(R.string.docs_recent_title),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
                     )
                 }
                 items(state.recentLookups, key = { "recent-${it.id}" }) { item ->
-                    Card(
-                        onClick = { onLookup(item.id) },
-                        modifier = Modifier.fillMaxWidth(),
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.large)
+                            .clickable { onLookup(item.id) },
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(10.dp),
+                                .padding(14.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -247,32 +272,52 @@ fun DocumentsScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            AssistChip(onClick = {}, label = { Text(item.status.orEmpty()) })
+                            Spacer(Modifier.width(8.dp))
+                            StatusPill(
+                                text = item.status.orEmpty(),
+                                tone = documentStatusTone(item.status),
+                                showDot = true,
+                            )
                         }
                     }
                 }
             }
 
             item(key = "docs-integrity") {
-                Card(modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    shape = MuhaasibShapeTokens.HeroCard,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
                             text = stringResource(R.string.docs_integrity_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.docs_include_removed),
+                                modifier = Modifier.weight(1f),
+                            )
                             Switch(
                                 checked = state.includeRemovedInVerification,
                                 onCheckedChange = onIncludeRemovedChange,
                             )
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.docs_include_removed))
                         }
-                        Button(enabled = !state.isVerifying, onClick = onVerifyIntegrity) {
+                        Button(
+                            enabled = !state.isVerifying,
+                            onClick = onVerifyIntegrity,
+                            shape = MuhaasibShapeTokens.Pill,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
                             Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(R.string.docs_verify_integrity))
@@ -287,6 +332,7 @@ fun DocumentsScreen(
                             )
                         }
                         state.verificationResult?.let { res ->
+                            val hasIssues = (res.issueCount ?: 0) > 0
                             val scopeLabel = stringResource(
                                 if (state.verificationScopeIncludeRemoved == true) {
                                     R.string.docs_integrity_scope_all
@@ -294,21 +340,41 @@ fun DocumentsScreen(
                                     R.string.docs_integrity_scope_active
                                 },
                             )
-                            Text(
-                                text = stringResource(
-                                    R.string.docs_integrity_summary_format,
-                                    res.totalChecked ?: 0,
-                                    res.validCount ?: 0,
-                                    res.issueCount ?: 0,
-                                ),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.docs_integrity_summary_format,
+                                        res.totalChecked ?: 0,
+                                        res.validCount ?: 0,
+                                        res.issueCount ?: 0,
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                StatusPill(
+                                    text = stringResource(if (hasIssues) R.string.status_mismatch else R.string.status_verified),
+                                    tone = if (hasIssues) StatusTone.ERROR else StatusTone.SUCCESS,
+                                    showDot = true,
+                                )
+                            }
+                            val friendlyTime = res.verifiedAt?.toString()?.let { iso ->
+                                MuhaasibDateFormatters.friendlyDateTime(
+                                    isoTimestamp = iso,
+                                    locale = activeLocale,
+                                    todayLabel = todayLabel,
+                                    yesterdayLabel = yesterdayLabel,
+                                ).orEmpty()
+                            }.orEmpty()
                             Text(
                                 text = stringResource(
                                     R.string.docs_integrity_verified_at_format,
                                     scopeLabel,
-                                    res.verifiedAt?.toString().orEmpty(),
+                                    friendlyTime,
                                 ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -321,22 +387,24 @@ fun DocumentsScreen(
                                 )
                             }
                             res.issues.orEmpty().forEach { issue ->
-                                Card(
-                                    onClick = { issue.attachmentId?.let(onLookup) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                                Surface(
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(MaterialTheme.shapes.medium)
+                                        .clickable { issue.attachmentId?.let(onLookup) },
                                 ) {
-                                    Column(modifier = Modifier.padding(10.dp)) {
+                                    Column(modifier = Modifier.padding(12.dp)) {
                                         Text(
                                             text = "${issue.ownerType.orEmpty()} • ${issue.issueCode.orEmpty()}",
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onErrorContainer,
                                         )
                                         Text(
                                             text = issue.detail.orEmpty(),
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onErrorContainer,
                                         )
                                     }
                                 }
@@ -350,11 +418,32 @@ fun DocumentsScreen(
 
     removeTarget?.let { target ->
         var reason by remember(target.id) { mutableStateOf("") }
-        AlertDialog(
+        val sheetState = rememberGuardedModalSheetState(isBusy = state.isMutating)
+        ModalBottomSheet(
             onDismissRequest = { if (!state.isMutating) removeTarget = null },
-            title = { Text(stringResource(R.string.docs_remove_confirm_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            sheetState = sheetState,
+            shape = MuhaasibShapeTokens.BottomSheet,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.docs_remove_confirm_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     if (state.actionError != null) {
                         ApiErrorBanner(
                             error = state.actionError,
@@ -372,33 +461,59 @@ fun DocumentsScreen(
                         value = reason,
                         onValueChange = { reason = it },
                         label = { Text(stringResource(R.string.docs_reason_label)) },
+                        shape = MaterialTheme.shapes.medium,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-            },
-            confirmButton = {
-                Button(
-                    enabled = !state.isMutating && reason.isNotBlank(),
-                    onClick = { onRemove(target.id, reason) { removeTarget = null } },
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 ) {
-                    Text(stringResource(R.string.docs_action_remove))
+                    TextButton(enabled = !state.isMutating, onClick = { removeTarget = null }) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                    Button(
+                        enabled = !state.isMutating && reason.isNotBlank(),
+                        onClick = { onRemove(target.id, reason) { removeTarget = null } },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        shape = MuhaasibShapeTokens.Pill,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.docs_action_remove))
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(enabled = !state.isMutating, onClick = { removeTarget = null }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
-        )
+            }
+        }
     }
 
     pendingReplacement?.let { replacement ->
         var reason by remember(replacement.target.id) { mutableStateOf("") }
-        AlertDialog(
+        val sheetState = rememberGuardedModalSheetState(isBusy = state.isMutating)
+        ModalBottomSheet(
             onDismissRequest = { if (!state.isMutating) pendingReplacement = null },
-            title = { Text(stringResource(R.string.docs_replace_confirm_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            sheetState = sheetState,
+            shape = MuhaasibShapeTokens.BottomSheet,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.docs_replace_confirm_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     if (state.actionError != null) {
                         ApiErrorBanner(
                             error = state.actionError,
@@ -426,27 +541,38 @@ fun DocumentsScreen(
                         value = reason,
                         onValueChange = { reason = it },
                         label = { Text(stringResource(R.string.docs_reason_label)) },
+                        shape = MaterialTheme.shapes.medium,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-            },
-            confirmButton = {
-                Button(
-                    enabled = !state.isMutating && reason.isNotBlank(),
-                    onClick = {
-                        onReplace(replacement.target.id, replacement.file, reason) { pendingReplacement = null }
-                    },
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 ) {
-                    Text(stringResource(R.string.docs_action_replace))
+                    TextButton(enabled = !state.isMutating, onClick = { pendingReplacement = null }) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                    Button(
+                        enabled = !state.isMutating && reason.isNotBlank(),
+                        onClick = {
+                            onReplace(replacement.target.id, replacement.file, reason) { pendingReplacement = null }
+                        },
+                        shape = MuhaasibShapeTokens.Pill,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(stringResource(R.string.docs_action_replace))
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(enabled = !state.isMutating, onClick = { pendingReplacement = null }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
-        )
+            }
+        }
     }
+}
+
+private fun documentStatusTone(status: String?): StatusTone = when (status?.lowercase()) {
+    "active", "verified" -> StatusTone.SUCCESS
+    "removed", "deleted", "mismatch" -> StatusTone.ERROR
+    "replaced" -> StatusTone.WARNING
+    else -> StatusTone.NEUTRAL
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -461,10 +587,14 @@ private fun DocumentDetailCard(
     onRemoveClick: () -> Unit,
 ) {
     val isActive = doc.status.equals("Active", ignoreCase = true)
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -473,22 +603,38 @@ private fun DocumentDetailCard(
             ) {
                 Text(
                     text = doc.originalFileName.orEmpty(),
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f),
                 )
-                AssistChip(onClick = {}, label = { Text(doc.status.orEmpty()) })
+                Spacer(Modifier.width(8.dp))
+                StatusPill(
+                    text = doc.status.orEmpty(),
+                    tone = documentStatusTone(doc.status),
+                    showDot = true,
+                )
             }
-            Text("${doc.ownerType.orEmpty()} • ${doc.documentKind.orEmpty()} • ${doc.contentType.orEmpty()} • ${doc.sizeBytes ?: 0} B", style = MaterialTheme.typography.bodySmall)
             Text(
-                text = "SHA-256: ${doc.plaintextSha256.orEmpty().take(24)}…",
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                "${doc.ownerType.orEmpty()} • ${doc.documentKind.orEmpty()} • ${doc.contentType.orEmpty()} • ${doc.sizeBytes ?: 0} B",
+                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (doc.isEncrypted == true) {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
                 Text(
+                    text = "SHA-256: ${doc.plaintextSha256.orEmpty().take(24)}…",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+            if (doc.isEncrypted == true) {
+                StatusPill(
                     text = stringResource(R.string.docs_encrypted_format, doc.encryptionKeyVersion ?: 0),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    tone = StatusTone.PRIMARY,
+                    icon = Icons.Default.Lock,
                 )
             }
             doc.removalReason?.takeIf { it.isNotBlank() }?.let { reason ->
@@ -498,19 +644,36 @@ private fun DocumentDetailCard(
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = !isDownloading, onClick = onDownload) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    enabled = !isDownloading,
+                    onClick = onDownload,
+                    shape = MuhaasibShapeTokens.Pill,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.docs_action_download))
                 }
                 if (isActive) {
-                    OutlinedButton(enabled = !isMutating, onClick = onReplaceClick) {
+                    OutlinedButton(
+                        enabled = !isMutating,
+                        onClick = onReplaceClick,
+                        shape = MuhaasibShapeTokens.Pill,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
                         Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(6.dp))
                         Text(stringResource(R.string.docs_action_replace))
                     }
-                    TextButton(enabled = !isMutating, onClick = onRemoveClick) {
+                    TextButton(
+                        enabled = !isMutating,
+                        onClick = onRemoveClick,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
                         Text(
                             stringResource(R.string.docs_action_remove),
                             color = MaterialTheme.colorScheme.error,
@@ -518,7 +681,11 @@ private fun DocumentDetailCard(
                     }
                 }
                 doc.replacedByAttachmentId?.takeIf { it.isNotBlank() }?.let { replacementId ->
-                    OutlinedButton(onClick = { onOpenReplacement(replacementId) }) {
+                    OutlinedButton(
+                        onClick = { onOpenReplacement(replacementId) },
+                        shape = MuhaasibShapeTokens.Pill,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
                         Text(stringResource(R.string.docs_view_replacement))
                     }
                 }

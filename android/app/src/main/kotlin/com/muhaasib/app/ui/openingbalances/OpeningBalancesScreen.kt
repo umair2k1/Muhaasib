@@ -2,6 +2,8 @@ package com.muhaasib.app.ui.openingbalances
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,13 +15,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
@@ -32,24 +37,22 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -63,6 +66,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -86,8 +90,16 @@ import com.muhaasib.app.data.repository.OpeningBalanceLimits
 import com.muhaasib.app.data.repository.OpeningBalanceSourceFormats
 import com.muhaasib.app.data.repository.SupplierDto
 import com.muhaasib.app.ui.components.ApiErrorBanner
+import com.muhaasib.app.ui.components.EmptyState
 import com.muhaasib.app.ui.components.Formatters
+import com.muhaasib.app.ui.components.MuhaasibLinearLoadingIndicator
 import com.muhaasib.app.ui.components.StatusChip
+import com.muhaasib.app.ui.components.StatusPill
+import com.muhaasib.app.ui.components.StatusTone
+import com.muhaasib.app.ui.components.rememberGuardedModalSheetState
+import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
+import com.muhaasib.app.ui.theme.MuhaasibThemeTokens
+import com.muhaasib.app.ui.theme.withTabularNumerals
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -168,12 +180,13 @@ fun OpeningBalancesScreen(
                 .padding(16.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Card(
+            Surface(
+                shape = MuhaasibShapeTokens.HeroCard,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
             ) {
                 Column(
-                    modifier = Modifier.padding(20.dp),
+                    modifier = Modifier.padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -288,10 +301,10 @@ fun OpeningBalancesScreen(
         }
 
         if (isLoadingAny) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            MuhaasibLinearLoadingIndicator()
         }
 
-        ScrollableTabRow(
+        PrimaryScrollableTabRow(
             selectedTabIndex = state.selectedTab.ordinal,
             edgePadding = 12.dp,
         ) {
@@ -324,8 +337,10 @@ fun OpeningBalancesScreen(
         ) {
             if (state.onboardingCompleted) {
                 item(key = "onboarding-locked") {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
@@ -569,7 +584,10 @@ fun OpeningBalancesScreen(
                     }
                     if (state.journalEntries.isEmpty() && !state.isLoadingJournal) {
                         item(key = "journal-empty") {
-                            EmptyStateCard(stringResource(R.string.ob_journal_empty))
+                            EmptyStateCard(
+                                message = stringResource(R.string.ob_journal_empty),
+                                subtitle = stringResource(R.string.ob_journal_empty_subtitle),
+                            )
                         }
                     } else {
                         itemsIndexed(state.journalEntries, key = { idx, it -> it.id ?: "j-$idx-${it.batchId.orEmpty()}-${it.accountCode.orEmpty()}" }) { _, entry ->
@@ -629,7 +647,7 @@ fun OpeningBalancesScreen(
 
     val pending = state.pendingConfirmation
     if (pending != null) {
-        OpeningBalanceConfirmationDialog(
+        OpeningBalanceConfirmationSheet(
             confirmation = pending,
             onConfirm = onConfirmPending,
             onDismiss = onDismissConfirmation,
@@ -642,23 +660,90 @@ private fun WizardStepper(
     currentStep: OpeningBalanceWizardStep,
     onSelectStep: (OpeningBalanceWizardStep) -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    val steps = OpeningBalanceWizardStep.entries
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        OpeningBalanceWizardStep.entries.forEach { step ->
-            val labelRes = when (step) {
-                OpeningBalanceWizardStep.READINESS_AND_SESSION -> R.string.ob_step_1_title
-                OpeningBalanceWizardStep.CATEGORY_ENTRY -> R.string.ob_step_2_title
-                OpeningBalanceWizardStep.RECONCILE_AND_SIGNOFF -> R.string.ob_step_3_title
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            steps.forEachIndexed { idx, step ->
+                val isCurrent = step == currentStep
+                val isCompleted = idx < currentStep.ordinal
+                val labelRes = when (step) {
+                    OpeningBalanceWizardStep.READINESS_AND_SESSION -> R.string.ob_step_1_title
+                    OpeningBalanceWizardStep.CATEGORY_ENTRY -> R.string.ob_step_2_title
+                    OpeningBalanceWizardStep.RECONCILE_AND_SIGNOFF -> R.string.ob_step_3_title
+                }
+                val sem = MuhaasibThemeTokens.semanticColors
+                val circleBg = when {
+                    isCurrent -> MaterialTheme.colorScheme.primary
+                    isCompleted -> sem.success
+                    else -> MaterialTheme.colorScheme.surfaceContainerHighest
+                }
+                val circleFg = when {
+                    isCurrent -> MaterialTheme.colorScheme.onPrimary
+                    isCompleted -> sem.onSuccess
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(MaterialTheme.shapes.medium)
+                        .selectable(selected = isCurrent, onClick = { onSelectStep(step) })
+                        .padding(vertical = 4.dp, horizontal = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(circleBg),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (isCompleted) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = circleFg,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        } else {
+                            Text(
+                                text = (idx + 1).toString(),
+                                style = MaterialTheme.typography.labelMedium.withTabularNumerals(),
+                                fontWeight = FontWeight.Bold,
+                                color = circleFg,
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(labelRes),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (idx < steps.lastIndex) {
+                    Box(
+                        modifier = Modifier
+                            .width(18.dp)
+                            .height(2.dp)
+                            .background(
+                                if (idx < currentStep.ordinal) sem.success
+                                else MaterialTheme.colorScheme.outlineVariant,
+                            ),
+                    )
+                }
             }
-            FilterChip(
-                selected = step == currentStep,
-                onClick = { onSelectStep(step) },
-                label = { Text(stringResource(labelRes)) },
-            )
         }
     }
 }
@@ -671,31 +756,47 @@ private fun ReadinessCard(
     onOpenEmployeeAdvances: () -> Unit,
 ) {
     val readiness = state.status?.readiness
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
                 text = stringResource(R.string.ob_readiness_title),
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
             )
             if (readiness != null) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    MetricChip(stringResource(R.string.ob_readiness_branches), readiness.activeBranchCount ?: 0)
-                    MetricChip(stringResource(R.string.ob_readiness_shops), readiness.activeShopCount ?: 0)
-                    MetricChip(stringResource(R.string.ob_readiness_godowns), readiness.activeWarehouseCount ?: 0)
-                    MetricChip(stringResource(R.string.ob_readiness_users), readiness.userCount ?: 0)
-                    MetricChip(stringResource(R.string.ob_readiness_owners), readiness.ownerCount ?: 0)
-                    MetricChip(stringResource(R.string.ob_readiness_devices), readiness.approvedDeviceCount ?: 0)
-                    MetricChip(stringResource(R.string.ob_readiness_customers), readiness.customerCount ?: 0)
-                    MetricChip(stringResource(R.string.ob_readiness_suppliers), readiness.supplierCount ?: 0)
-                    MetricChip(stringResource(R.string.ob_readiness_products), readiness.productCount ?: 0)
-                    MetricChip(stringResource(R.string.ob_readiness_accounts), readiness.financialAccountCount ?: 0)
+                val checklist = listOf(
+                    stringResource(R.string.ob_readiness_branches) to (readiness.activeBranchCount ?: 0),
+                    stringResource(R.string.ob_readiness_shops) to (readiness.activeShopCount ?: 0),
+                    stringResource(R.string.ob_readiness_godowns) to (readiness.activeWarehouseCount ?: 0),
+                    stringResource(R.string.ob_readiness_users) to (readiness.userCount ?: 0),
+                    stringResource(R.string.ob_readiness_owners) to (readiness.ownerCount ?: 0),
+                    stringResource(R.string.ob_readiness_devices) to (readiness.approvedDeviceCount ?: 0),
+                    stringResource(R.string.ob_readiness_customers) to (readiness.customerCount ?: 0),
+                    stringResource(R.string.ob_readiness_suppliers) to (readiness.supplierCount ?: 0),
+                    stringResource(R.string.ob_readiness_products) to (readiness.productCount ?: 0),
+                    stringResource(R.string.ob_readiness_accounts) to (readiness.financialAccountCount ?: 0),
+                )
+                checklist.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        pair.forEach { (label, count) ->
+                            ReadinessCheckTile(
+                                label = label,
+                                count = count,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
                 }
             }
             state.status?.let { s ->
@@ -709,15 +810,18 @@ private fun ReadinessCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    MetricChip(stringResource(R.string.ob_count_staged), s.stagedBatchCount ?: 0)
-                    MetricChip(stringResource(R.string.ob_count_posted), s.postedBatchCount ?: 0)
-                    MetricChip(stringResource(R.string.ob_count_discarded), s.discardedBatchCount ?: 0)
+                    StatusPill(text = "${stringResource(R.string.ob_count_staged)}: ${s.stagedBatchCount ?: 0}", tone = StatusTone.WARNING)
+                    StatusPill(text = "${stringResource(R.string.ob_count_posted)}: ${s.postedBatchCount ?: 0}", tone = StatusTone.SUCCESS)
+                    StatusPill(text = "${stringResource(R.string.ob_count_discarded)}: ${s.discardedBatchCount ?: 0}", tone = StatusTone.NEUTRAL)
                 }
             }
             OutlinedButton(
                 onClick = onDownloadCombinedTemplate,
                 enabled = !state.isDownloadingTemplate,
-                modifier = Modifier.fillMaxWidth(),
+                shape = MuhaasibShapeTokens.Pill,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
             ) {
                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
@@ -1890,8 +1994,9 @@ private fun SupplierImportResultCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun OpeningBalanceConfirmationDialog(
+private fun OpeningBalanceConfirmationSheet(
     confirmation: OpeningBalanceConfirmation,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
@@ -1921,53 +2026,101 @@ private fun OpeningBalanceConfirmationDialog(
                 confirmation.lines.size,
             )
     }
+    val sheetState = rememberGuardedModalSheetState(isBusy = false)
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = { Text(body) },
-        confirmButton = {
-            Button(onClick = onConfirm) {
-                Text(stringResource(R.string.ob_confirm))
+        sheetState = sheetState,
+        shape = MuhaasibShapeTokens.BottomSheet,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                Text(body, style = MaterialTheme.typography.bodyMedium)
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.ob_cancel))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.ob_cancel))
+                }
+                Button(
+                    onClick = onConfirm,
+                    shape = MuhaasibShapeTokens.Pill,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.ob_confirm))
+                }
             }
-        },
-    )
+        }
+    }
+}
+
+@Composable
+private fun ReadinessCheckTile(
+    label: String,
+    count: Int,
+    modifier: Modifier = Modifier,
+) {
+    val ok = count > 0
+    val sem = MuhaasibThemeTokens.semanticColors
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = if (ok) sem.successContainer.copy(alpha = 0.65f) else sem.warningContainer.copy(alpha = 0.65f),
+        contentColor = if (ok) sem.onSuccessContainer else sem.onWarningContainer,
+        modifier = modifier,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = if (ok) Icons.Default.CheckCircle else Icons.Default.Warning,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.labelMedium.withTabularNumerals(),
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
 }
 
 @Composable
 private fun BatchStatusBadge(status: String) {
-    val bg = when {
-        status.equals(OpeningBalanceBatchStatuses.POSTED, ignoreCase = true) -> MaterialTheme.colorScheme.primaryContainer
-        status.equals(OpeningBalanceBatchStatuses.STAGED, ignoreCase = true) -> MaterialTheme.colorScheme.tertiaryContainer
-        else -> MaterialTheme.colorScheme.surfaceVariant
+    val tone = when {
+        status.equals(OpeningBalanceBatchStatuses.POSTED, ignoreCase = true) -> StatusTone.SUCCESS
+        status.equals(OpeningBalanceBatchStatuses.STAGED, ignoreCase = true) -> StatusTone.WARNING
+        else -> StatusTone.NEUTRAL
     }
-    val fg = when {
-        status.equals(OpeningBalanceBatchStatuses.POSTED, ignoreCase = true) -> MaterialTheme.colorScheme.onPrimaryContainer
-        status.equals(OpeningBalanceBatchStatuses.STAGED, ignoreCase = true) -> MaterialTheme.colorScheme.onTertiaryContainer
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    Surface(color = bg, shape = MaterialTheme.shapes.small) {
-        Text(
-            text = localizedBatchStatusLabel(status),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = fg,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-        )
-    }
-}
-
-@Composable
-private fun MetricChip(label: String, count: Int) {
-    AssistChip(
-        onClick = {},
-        label = { Text("$label: $count", style = MaterialTheme.typography.labelSmall) },
-    )
+    StatusPill(text = localizedBatchStatusLabel(status), tone = tone, showDot = true)
 }
 
 @Composable
@@ -1979,25 +2132,22 @@ private fun KeyValueMoneyRow(label: String, amount: BigDecimal?, signed: Boolean
         Text(text = label, style = MaterialTheme.typography.bodySmall)
         Text(
             text = if (signed) formatIsolatedCurrency(amount) else Formatters.currency(amount),
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
             fontWeight = FontWeight.SemiBold,
         )
     }
 }
 
 @Composable
-private fun EmptyStateCard(message: String) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-    ) {
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(16.dp),
-        )
-    }
+private fun EmptyStateCard(
+    message: String,
+    subtitle: String = stringResource(R.string.ob_batches_empty_subtitle),
+) {
+    EmptyState(
+        illustrationRes = R.drawable.ic_empty_inbox,
+        title = message,
+        message = subtitle,
+    )
 }
 
 /**

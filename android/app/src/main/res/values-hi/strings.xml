@@ -571,6 +571,7 @@
     <string name="suppliers_search_hint">सप्लायर खोजें</string>
     <string name="suppliers_empty_list">कोई सप्लायर नहीं मिला। जोड़ने के लिए + दबाएँ।</string>
     <string name="suppliers_empty_subtitle">कोई दूसरा खोज शब्द आज़माएँ या नया सप्लायर जोड़ने के लिए + दबाएँ।</string>
+    <string name="suppliers_empty_purchases_subtitle">ब्रांच या वर्गीकरण फ़िल्टर बदलकर देखें, या नया ख़रीद बिल दर्ज करने के लिए + दबाएँ।</string>
     <string name="suppliers_empty_purchases">इस फ़िल्टर के लिए कोई खरीद नहीं मिली।</string>
     <string name="suppliers_empty_ledger">अभी कोई लेज़र प्रविष्टि नहीं है।</string>
     <string name="suppliers_empty_returns">इस सप्लायर के लिए कोई रिटर्न नहीं मिला।</string>
@@ -1963,4 +1964,18 @@
     <string name="cash_total_transferable">कुल शेष</string>
     <string name="cash_accounts_empty_cta_subtitle">दैनिक शेष ट्रैक करने के लिए डिफ़ॉल्ट नकद, बैंक और UPI खाते सेट करें।</string>
     <string name="expenses_empty_subtitle">खर्च दर्ज करने के लिए + दबाएँ या अपने फ़िल्टर बदलें।</string>
+    <string name="settings_this_device_badge">यह डिवाइस</string>
+    <string name="settings_sign_out_confirm_title">मुहासिब से साइन आउट करें?</string>
+    <string name="settings_sign_out_confirm_body">साइन आउट करने से इस डिवाइस पर सहेजा गया डेटा और सभी पेंडिंग ऑफ़लाइन कार्य हट जाएँगे। कृपया साइन आउट करने से पहले उन्हें सिंक कर लें।</string>
+    <string name="advances_empty_subtitle">वेतन एडवांस या लोन दर्ज करने के लिए + दबाएँ, या फ़िल्टर बदलें।</string>
+    <string name="admin_users_empty_subtitle">इस व्यवसाय में स्टाफ़ जोड़ने के लिए यूज़र जोड़ें दबाएँ।</string>
+    <string name="diag_empty_subtitle">गंभीरता, स्रोत या दिनांक फ़िल्टर बदलकर देखें।</string>
+    <string name="liab_empty_subtitle">शेष और पुनर्भुगतान ट्रैक करने के लिए लोन या देनदारियाँ जोड़ें।</string>
+    <string name="liab_total_outstanding_label">कुल बकाया</string>
+    <string name="liab_repaid_progress_label">%1$d%% चुकाया गया</string>
+    <string name="keys_empty_subtitle">एन्क्रिप्टेड आर्काइव की सुरक्षा के लिए कुंजी रोटेट या रिकवरी सेट करें।</string>
+    <string name="ob_batches_empty_subtitle">शुरू करने के लिए विज़ार्ड टैब में CSV, Excel फ़ाइल या मैनुअल पंक्तियाँ जोड़ें।</string>
+    <string name="ob_journal_empty_subtitle">कमित किए गए ओपनिंग बैलेंस बैच यहाँ जर्नल प्रविष्टियाँ दिखाएँगे।</string>
+    <string name="ob_step_number_label">चरण %1$d</string>
+    <string name="reports_active_chart_title">7 दिन की बिक्री का रुझान</string>
 </resources>

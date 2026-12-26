@@ -1,13 +1,17 @@
 package com.muhaasib.app.ui.liabilities
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -17,21 +21,21 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,25 +45,38 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.muhaasib.app.R
 import com.muhaasib.app.api.generated.models.FinancialAccountDto
+import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.data.repository.ExpensePaymentModes
 import com.muhaasib.app.data.repository.LiabilityAdminDto
 import com.muhaasib.app.data.repository.LiabilityStatuses
 import com.muhaasib.app.data.repository.LiabilityTypes
 import com.muhaasib.app.ui.components.ApiErrorBanner
+import com.muhaasib.app.ui.components.EmptyState
 import com.muhaasib.app.ui.components.Formatters
+import com.muhaasib.app.ui.components.KpiCard
+import com.muhaasib.app.ui.components.MuhaasibDateFormatters
+import com.muhaasib.app.ui.components.MuhaasibLinearLoadingIndicator
 import com.muhaasib.app.ui.components.OwnerOnlyAccessCard
+import com.muhaasib.app.ui.components.StatusPill
+import com.muhaasib.app.ui.components.StatusTone
 import com.muhaasib.app.ui.components.parsePositivePaymentAmount
+import com.muhaasib.app.ui.components.rememberActiveLocale
+import com.muhaasib.app.ui.components.rememberGuardedModalSheetState
+import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
+import com.muhaasib.app.ui.theme.withTabularNumerals
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.ZoneId
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun LiabilitiesScreen(
     state: LiabilitiesUiState,
@@ -85,20 +102,26 @@ fun LiabilitiesScreen(
         return
     }
 
-    var showCreateDialog by remember { mutableStateOf(false) }
+    val activeLocale = rememberActiveLocale()
+    val todayLabel = stringResource(R.string.date_today)
+    val yesterdayLabel = stringResource(R.string.date_yesterday)
+    var showCreateSheet by remember { mutableStateOf(false) }
     var editTarget by remember { mutableStateOf<LiabilityAdminDto?>(null) }
     var repayTarget by remember { mutableStateOf<LiabilityAdminDto?>(null) }
 
+    val loadedOutstanding = remember(state.items) {
+        state.items.fold(BigDecimal.ZERO) { acc, item -> acc.add(item.currentBalance) }
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
         if (state.isLoadingList || state.isLoadingDetail || state.isSubmitting) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            MuhaasibLinearLoadingIndicator()
         }
 
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (state.actionError != null) {
                 item(key = "liab-action-err") {
@@ -111,13 +134,15 @@ fun LiabilitiesScreen(
             }
             state.pendingRepayment?.let { pending ->
                 item(key = "liab-pending-repayment") {
-                    Card(
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                     ) {
                         Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
                                 text = stringResource(
@@ -130,10 +155,19 @@ fun LiabilitiesScreen(
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(enabled = !state.isSubmitting, onClick = onRetryPendingRepayment) {
+                                Button(
+                                    enabled = !state.isSubmitting,
+                                    onClick = onRetryPendingRepayment,
+                                    shape = MuhaasibShapeTokens.Pill,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
                                     Text(stringResource(R.string.liab_retry_pending))
                                 }
-                                TextButton(enabled = !state.isSubmitting, onClick = onDismissPendingRepayment) {
+                                TextButton(
+                                    enabled = !state.isSubmitting,
+                                    onClick = onDismissPendingRepayment,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
                                     Text(stringResource(R.string.liab_dismiss_pending))
                                 }
                             }
@@ -153,18 +187,37 @@ fun LiabilitiesScreen(
                 }
             }
 
+            item(key = "liab-hero") {
+                KpiCard(
+                    label = stringResource(R.string.liab_total_outstanding_label),
+                    value = Formatters.currency(loadedOutstanding),
+                    supportingText = if (state.totalCount > state.items.size) {
+                        stringResource(R.string.kpi_scope_loaded)
+                    } else {
+                        null
+                    },
+                    icon = Icons.Default.AccountBalance,
+                    tone = if (loadedOutstanding > BigDecimal.ZERO) StatusTone.WARNING else StatusTone.SUCCESS,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
             item(key = "liab-header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Button(onClick = { showCreateDialog = true }) {
+                    Button(
+                        onClick = { showCreateSheet = true },
+                        shape = MuhaasibShapeTokens.Pill,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(stringResource(R.string.liab_add))
                     }
-                    IconButton(onClick = onRefresh) {
+                    IconButton(onClick = onRefresh, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.action_refresh))
                     }
                 }
@@ -172,37 +225,65 @@ fun LiabilitiesScreen(
 
             if (state.items.isEmpty() && !state.isLoadingList && state.listError == null) {
                 item(key = "liab-empty") {
-                    Text(
-                        text = stringResource(R.string.liab_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    EmptyState(
+                        illustrationRes = R.drawable.ic_empty_accounts,
+                        title = stringResource(R.string.liab_empty),
+                        message = stringResource(R.string.liab_empty_subtitle),
                     )
                 }
             }
 
             items(state.items, key = { it.id }) { item ->
-                Card(
-                    onClick = { onOpenDetail(item.id) },
-                    modifier = Modifier.fillMaxWidth(),
+                val principal = item.totalPrincipal
+                val repaid = (principal - item.currentBalance).coerceAtLeast(BigDecimal.ZERO)
+                val progress = if (principal > BigDecimal.ZERO) {
+                    repaid.divide(principal, 4, RoundingMode.HALF_UP).toFloat().coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+                val repaidPct = if (principal > BigDecimal.ZERO) {
+                    repaid.multiply(BigDecimal(100))
+                        .divide(principal, 0, RoundingMode.HALF_UP)
+                        .toInt()
+                        .coerceIn(0, 100)
+                } else {
+                    0
+                }
+
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.large)
+                        .clickable { onOpenDetail(item.id) },
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalAlignment = Alignment.Top,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Text(item.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 item.lenderName?.takeIf { it.isNotBlank() }?.let {
                                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                AssistChip(onClick = {}, label = { Text(item.type) })
-                                AssistChip(onClick = {}, label = { Text(item.status ?: LiabilityStatuses.ACTIVE) })
+                            Spacer(Modifier.width(8.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                StatusPill(text = item.type, tone = StatusTone.INFO)
+                                StatusPill(
+                                    text = item.status ?: LiabilityStatuses.ACTIVE,
+                                    tone = liabilityStatusTone(item.status),
+                                    showDot = true,
+                                )
                             }
                         }
                         Text(
@@ -211,25 +292,63 @@ fun LiabilitiesScreen(
                                 Formatters.currency(item.currentBalance),
                                 Formatters.currency(item.totalPrincipal),
                             ),
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
                             fontWeight = FontWeight.SemiBold,
                         )
-                        item.dueDate?.takeIf { it.isNotBlank() }?.let {
-                            Text(
-                                text = stringResource(R.string.liab_due_date_format, it),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(MuhaasibShapeTokens.Pill),
                             )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.liab_repaid_progress_label, repaidPct),
+                                    style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                item.dueDate?.takeIf { it.isNotBlank() }?.let { due ->
+                                    Text(
+                                        text = stringResource(
+                                            R.string.liab_due_date_format,
+                                            MuhaasibDateFormatters.friendlyDate(
+                                                isoDate = due,
+                                                locale = activeLocale,
+                                                todayLabel = todayLabel,
+                                                yesterdayLabel = yesterdayLabel,
+                                            ),
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             if (item.currentBalance > BigDecimal.ZERO) {
-                                Button(onClick = { repayTarget = item }) {
+                                Button(
+                                    onClick = { repayTarget = item },
+                                    shape = MuhaasibShapeTokens.Pill,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
                                     Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(4.dp))
+                                    Spacer(Modifier.width(6.dp))
                                     Text(stringResource(R.string.liab_record_repayment))
                                 }
                             }
-                            OutlinedButton(onClick = { editTarget = item }) {
+                            OutlinedButton(
+                                onClick = { editTarget = item },
+                                shape = MuhaasibShapeTokens.Pill,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
                                 Text(stringResource(R.string.action_edit))
                             }
                         }
@@ -246,9 +365,9 @@ fun LiabilitiesScreen(
                     ) {
                         Text(
                             text = stringResource(R.string.liab_page_format, state.page, state.totalCount),
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelMedium.withTabularNumerals(),
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(enabled = state.page > 1 && !state.isLoadingList, onClick = { onLoadPage(state.page - 1) }) {
                                 Text(stringResource(R.string.action_previous))
                             }
@@ -263,54 +382,109 @@ fun LiabilitiesScreen(
     }
 
     state.selectedLiability?.let { detail ->
-        AlertDialog(
+        val sheetState = rememberGuardedModalSheetState(isBusy = false)
+        ModalBottomSheet(
             onDismissRequest = onCloseDetail,
-            title = { Text(detail.title) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("${detail.type} • ${detail.status ?: LiabilityStatuses.ACTIVE}")
-                    detail.lenderName?.takeIf { it.isNotBlank() }?.let { Text(stringResource(R.string.liab_lender_format, it)) }
+            sheetState = sheetState,
+            shape = MuhaasibShapeTokens.BottomSheet,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = detail.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    StatusPill(
+                        text = detail.status ?: LiabilityStatuses.ACTIVE,
+                        tone = liabilityStatusTone(detail.status),
+                        showDot = true,
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    StatusPill(text = detail.type, tone = StatusTone.INFO)
+                    detail.lenderName?.takeIf { it.isNotBlank() }?.let {
+                        Text(stringResource(R.string.liab_lender_format, it))
+                    }
                     Text(
                         stringResource(
                             R.string.liab_balance_format,
                             Formatters.currency(detail.currentBalance),
                             Formatters.currency(detail.totalPrincipal),
                         ),
+                        style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
                         fontWeight = FontWeight.Bold,
                     )
-                    detail.dueDate?.takeIf { it.isNotBlank() }?.let { Text(stringResource(R.string.liab_due_date_format, it)) }
-                    detail.notes?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    detail.dueDate?.takeIf { it.isNotBlank() }?.let { due ->
+                        Text(
+                            stringResource(
+                                R.string.liab_due_date_format,
+                                MuhaasibDateFormatters.friendlyDate(
+                                    isoDate = due,
+                                    locale = activeLocale,
+                                    todayLabel = todayLabel,
+                                    yesterdayLabel = yesterdayLabel,
+                                ),
+                            ),
+                        )
+                    }
+                    detail.notes?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
-            },
-            confirmButton = {
-                if (detail.currentBalance > BigDecimal.ZERO) {
-                    Button(onClick = {
-                        onCloseDetail()
-                        repayTarget = detail
-                    }) { Text(stringResource(R.string.liab_record_repayment)) }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                ) {
+                    TextButton(onClick = onCloseDetail) { Text(stringResource(R.string.action_close)) }
+                    if (detail.currentBalance > BigDecimal.ZERO) {
+                        Button(
+                            onClick = {
+                                onCloseDetail()
+                                repayTarget = detail
+                            },
+                            shape = MuhaasibShapeTokens.Pill,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) { Text(stringResource(R.string.liab_record_repayment)) }
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = onCloseDetail) { Text(stringResource(R.string.action_close)) }
-            },
-        )
+            }
+        }
     }
 
-    if (showCreateDialog) {
-        LiabilityEditorDialog(
+    if (showCreateSheet) {
+        LiabilityEditorSheet(
             existing = null,
             isSubmitting = state.isSubmitting,
             error = state.actionError,
             onDismissError = onDismissActionError,
-            onDismiss = { showCreateDialog = false },
+            onDismiss = { showCreateSheet = false },
             onCreate = { title, type, lender, principal, dueDate, notes ->
-                onCreateLiability(title, type, lender, principal, dueDate, notes) { showCreateDialog = false }
+                onCreateLiability(title, type, lender, principal, dueDate, notes) { showCreateSheet = false }
             },
             onUpdate = { _, _, _, _, _ -> },
         )
     }
     editTarget?.let { target ->
-        LiabilityEditorDialog(
+        LiabilityEditorSheet(
             existing = target,
             isSubmitting = state.isSubmitting,
             error = state.actionError,
@@ -323,7 +497,7 @@ fun LiabilitiesScreen(
         )
     }
     repayTarget?.let { target ->
-        RecordRepaymentDialog(
+        RecordRepaymentSheet(
             liability = target,
             accounts = state.paymentAccounts,
             branchId = state.activeBranchId,
@@ -340,12 +514,19 @@ fun LiabilitiesScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+private fun liabilityStatusTone(status: String?): StatusTone = when (status?.lowercase()) {
+    "settled", "closed", "paid" -> StatusTone.SUCCESS
+    "overdue", "defaulted" -> StatusTone.ERROR
+    "active" -> StatusTone.WARNING
+    else -> StatusTone.NEUTRAL
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun LiabilityEditorDialog(
+private fun LiabilityEditorSheet(
     existing: LiabilityAdminDto?,
     isSubmitting: Boolean,
-    error: com.muhaasib.app.core.network.ApiError?,
+    error: ApiError?,
     onDismissError: () -> Unit,
     onDismiss: () -> Unit,
     onCreate: (String, String, String?, BigDecimal, String?, String?) -> Unit,
@@ -360,14 +541,32 @@ private fun LiabilityEditorDialog(
     var notes by remember(existing) { mutableStateOf(existing?.notes.orEmpty()) }
 
     val parsedPrincipal = parsePositivePaymentAmount(principalText)
+    val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
-        title = { Text(stringResource(if (existing == null) R.string.liab_add else R.string.liab_edit)) },
-        text = {
+        sheetState = sheetState,
+        shape = MuhaasibShapeTokens.BottomSheet,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = stringResource(if (existing == null) R.string.liab_add else R.string.liab_edit),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (error != null) {
                     ApiErrorBanner(error = error, onDismiss = onDismissError, screenContext = "Liabilities / Editor")
@@ -377,12 +576,21 @@ private fun LiabilityEditorDialog(
                     onValueChange = { title = it },
                     label = { Text(stringResource(R.string.liab_title_label)) },
                     singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (existing == null) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         LiabilityTypes.all.forEach { t ->
-                            FilterChip(selected = type == t, onClick = { type = t }, label = { Text(t) })
+                            FilterChip(
+                                selected = type == t,
+                                onClick = { type = t },
+                                shape = MuhaasibShapeTokens.Pill,
+                                label = { Text(t) },
+                            )
                         }
                     }
                     OutlinedTextField(
@@ -391,12 +599,21 @@ private fun LiabilityEditorDialog(
                         label = { Text(stringResource(R.string.liab_principal_label)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        shape = MaterialTheme.shapes.medium,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         LiabilityStatuses.suggestions.forEach { s ->
-                            FilterChip(selected = status == s, onClick = { status = s }, label = { Text(s) })
+                            FilterChip(
+                                selected = status == s,
+                                onClick = { status = s },
+                                shape = MuhaasibShapeTokens.Pill,
+                                label = { Text(s) },
+                            )
                         }
                     }
                 }
@@ -405,6 +622,7 @@ private fun LiabilityEditorDialog(
                     onValueChange = { lender = it },
                     label = { Text(stringResource(R.string.liab_lender_label)) },
                     singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
@@ -412,6 +630,7 @@ private fun LiabilityEditorDialog(
                     onValueChange = { dueDate = it },
                     label = { Text(stringResource(R.string.liab_due_date_label)) },
                     singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
@@ -419,37 +638,43 @@ private fun LiabilityEditorDialog(
                     onValueChange = { notes = it },
                     label = { Text(stringResource(R.string.liab_notes_label)) },
                     minLines = 2,
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-        },
-        confirmButton = {
-            Button(
-                enabled = !isSubmitting && title.isNotBlank() && (existing != null || parsedPrincipal != null),
-                onClick = {
-                    if (existing == null) {
-                        val principal = parsedPrincipal ?: return@Button
-                        onCreate(title, type, lender, principal, dueDate, notes)
-                    } else {
-                        onUpdate(title, lender, dueDate, status, notes)
-                    }
-                },
-            ) { Text(stringResource(R.string.action_save)) }
-        },
-        dismissButton = {
-            TextButton(enabled = !isSubmitting, onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
-        },
-    )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                TextButton(enabled = !isSubmitting, onClick = onDismiss) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+                Button(
+                    enabled = !isSubmitting && title.isNotBlank() && (existing != null || parsedPrincipal != null),
+                    onClick = {
+                        if (existing == null) {
+                            val principal = parsedPrincipal ?: return@Button
+                            onCreate(title, type, lender, principal, dueDate, notes)
+                        } else {
+                            onUpdate(title, lender, dueDate, status, notes)
+                        }
+                    },
+                    shape = MuhaasibShapeTokens.Pill,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.action_save)) }
+            }
+        }
+    }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun RecordRepaymentDialog(
+private fun RecordRepaymentSheet(
     liability: LiabilityAdminDto,
     accounts: List<FinancialAccountDto>,
     branchId: String?,
     isSubmitting: Boolean,
-    error: com.muhaasib.app.core.network.ApiError?,
+    error: ApiError?,
     onDismissError: () -> Unit,
     onDismiss: () -> Unit,
     onSubmit: (BigDecimal, String, String, String?, String?, String?) -> Unit,
@@ -468,14 +693,32 @@ private fun RecordRepaymentDialog(
         compatibleAccounts.any { it.id == selectedAccountId }
     val effectiveAccountId = selectedAccountId?.takeIf { selectedAccountStillValid }
     val parsedAmount = parsePositivePaymentAmount(amountText)
+    val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = { if (!isSubmitting) onDismiss() },
-        title = { Text(stringResource(R.string.liab_record_repayment_title, liability.title)) },
-        text = {
+        sheetState = sheetState,
+        shape = MuhaasibShapeTokens.BottomSheet,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.liab_record_repayment_title, liability.title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (error != null) {
                     ApiErrorBanner(error = error, onDismiss = onDismissError, screenContext = "Liabilities / Repayment")
@@ -489,7 +732,7 @@ private fun RecordRepaymentDialog(
                 }
                 Text(
                     text = stringResource(R.string.liab_remaining_format, Formatters.currency(liability.currentBalance)),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OutlinedTextField(
@@ -498,6 +741,7 @@ private fun RecordRepaymentDialog(
                     label = { Text(stringResource(R.string.liab_repayment_amount_label)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
@@ -505,9 +749,13 @@ private fun RecordRepaymentDialog(
                     onValueChange = { paymentDate = it },
                     label = { Text(stringResource(R.string.liab_repayment_date_label)) },
                     singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     ExpensePaymentModes.all.forEach { mode ->
                         FilterChip(
                             selected = paymentMode == mode,
@@ -515,16 +763,21 @@ private fun RecordRepaymentDialog(
                                 paymentMode = mode
                                 selectedAccountId = null
                             },
+                            shape = MuhaasibShapeTokens.Pill,
                             label = { Text(mode) },
                         )
                     }
                 }
                 if (compatibleAccounts.isNotEmpty()) {
                     Text(stringResource(R.string.liab_payment_account_label), style = MaterialTheme.typography.labelMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         FilterChip(
                             selected = selectedAccountId == null,
                             onClick = { selectedAccountId = null },
+                            shape = MuhaasibShapeTokens.Pill,
                             label = { Text(stringResource(R.string.liab_account_none)) },
                         )
                         compatibleAccounts.forEach { acct ->
@@ -532,6 +785,7 @@ private fun RecordRepaymentDialog(
                             FilterChip(
                                 selected = selectedAccountId == acctId,
                                 onClick = { selectedAccountId = acctId },
+                                shape = MuhaasibShapeTokens.Pill,
                                 label = { Text(acct.name ?: acct.code.orEmpty()) },
                             )
                         }
@@ -542,25 +796,31 @@ private fun RecordRepaymentDialog(
                     onValueChange = { notes = it },
                     label = { Text(stringResource(R.string.liab_notes_label)) },
                     singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-        },
-        confirmButton = {
-            Button(
-                enabled = !isSubmitting &&
-                    parsedAmount != null &&
-                    parsedAmount <= liability.currentBalance &&
-                    paymentDate.isNotBlank() &&
-                    selectedAccountStillValid,
-                onClick = {
-                    val amt = parsedAmount ?: return@Button
-                    onSubmit(amt, paymentMode, paymentDate, notes.trim().takeIf { it.isNotEmpty() }, effectiveAccountId, branchId)
-                },
-            ) { Text(stringResource(R.string.action_confirm)) }
-        },
-        dismissButton = {
-            TextButton(enabled = !isSubmitting, onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
-        },
-    )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                TextButton(enabled = !isSubmitting, onClick = onDismiss) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+                Button(
+                    enabled = !isSubmitting &&
+                        parsedAmount != null &&
+                        parsedAmount <= liability.currentBalance &&
+                        paymentDate.isNotBlank() &&
+                        selectedAccountStillValid,
+                    onClick = {
+                        val amt = parsedAmount ?: return@Button
+                        onSubmit(amt, paymentMode, paymentDate, notes.trim().takeIf { it.isNotEmpty() }, effectiveAccountId, branchId)
+                    },
+                    shape = MuhaasibShapeTokens.Pill,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.action_confirm)) }
+            }
+        }
+    }
 }

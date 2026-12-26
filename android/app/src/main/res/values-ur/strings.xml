@@ -571,6 +571,7 @@
     <string name="suppliers_search_hint">سپلائر تلاش کریں</string>
     <string name="suppliers_empty_list">کوئی سپلائر نہیں ملا۔ شامل کرنے کے لیے + دبائیں۔</string>
     <string name="suppliers_empty_subtitle">کوئی اور لفظ تلاش کریں یا نیا سپلائر شامل کرنے کے لیے + دبائیں۔</string>
+    <string name="suppliers_empty_purchases_subtitle">برانچ یا درجہ بندی کے فلٹر بدل کر دیکھیں، یا نیا خریداری بل درج کرنے کے لیے + دبائیں۔</string>
     <string name="suppliers_empty_purchases">اس فلٹر کے لیے کوئی خریداری نہیں ملی۔</string>
     <string name="suppliers_empty_ledger">ابھی کوئی لیجر اندراج نہیں ہے۔</string>
     <string name="suppliers_empty_returns">اس سپلائر کے لیے کوئی ریٹرن نہیں ملا۔</string>
@@ -1963,4 +1964,18 @@
     <string name="cash_total_transferable">کل بیلنس</string>
     <string name="cash_accounts_empty_cta_subtitle">روزانہ بیلنس ٹریک کرنے کے لیے ڈیفالٹ کیش، بینک اور UPI کھاتے سیٹ کریں۔</string>
     <string name="expenses_empty_subtitle">خرچ درج کرنے کے لیے + دبائیں یا اپنے فلٹرز تبدیل کریں۔</string>
+    <string name="settings_this_device_badge">یہ ڈیوائس</string>
+    <string name="settings_sign_out_confirm_title">محاسب سے سائن آؤٹ کریں؟</string>
+    <string name="settings_sign_out_confirm_body">سائن آؤٹ کرنے سے اس ڈیوائس کا محفوظ ڈیٹا اور تمام زیر التواء آف لائن کام حذف ہو جائیں گے۔ سائن آؤٹ سے پہلے زیر التواء کام سنک کر لیں۔</string>
+    <string name="advances_empty_subtitle">تنخواہ ایڈوانس یا قرض درج کرنے کے لیے + دبائیں، یا فلٹرز تبدیل کریں۔</string>
+    <string name="admin_users_empty_subtitle">اس کاروبار میں عملہ شامل کرنے کے لیے صارف شامل کریں دبائیں۔</string>
+    <string name="diag_empty_subtitle">شدت، ماخذ یا تاریخ کے فلٹرز بدل کر دیکھیں۔</string>
+    <string name="liab_empty_subtitle">بیلنس اور ادائیگیاں ٹریک کرنے کے لیے قرض یا واجبات درج کریں۔</string>
+    <string name="liab_total_outstanding_label">کل واجب الادا</string>
+    <string name="liab_repaid_progress_label">%1$d%% ادا شدہ</string>
+    <string name="keys_empty_subtitle">انکرپٹڈ آرکائیو کی حفاظت کے لیے کلید تبدیل یا ریکوری سیٹ کریں۔</string>
+    <string name="ob_batches_empty_subtitle">شروع کرنے کے لیے وزرڈ ٹیب میں CSV، Excel فائل یا دستی قطاریں شامل کریں۔</string>
+    <string name="ob_journal_empty_subtitle">کمیٹ کیے گئے اوپننگ بیلنس بیچز یہاں جرنل اندراجات دکھائیں گے۔</string>
+    <string name="ob_step_number_label">مرحلہ %1$d</string>
+    <string name="reports_active_chart_title">7 دن کی فروخت کا رجحان</string>
 </resources>
