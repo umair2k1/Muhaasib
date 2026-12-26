@@ -264,29 +264,24 @@ fun OpeningBalancesScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 12.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.ob_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val statusLabel = if (state.onboardingCompleted) {
-                    stringResource(R.string.ob_status_completed)
-                } else {
-                    stringResource(R.string.ob_status_draft)
-                }
-                Text(
-                    text = statusLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (state.onboardingCompleted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            val statusLabel = if (state.onboardingCompleted) {
+                stringResource(R.string.ob_status_completed)
+            } else {
+                stringResource(R.string.ob_status_draft)
             }
+            com.muhaasib.app.ui.components.StatusPill(
+                text = statusLabel,
+                tone = if (state.onboardingCompleted) {
+                    com.muhaasib.app.ui.components.StatusTone.SUCCESS
+                } else {
+                    com.muhaasib.app.ui.components.StatusTone.NEUTRAL
+                },
+                showDot = true,
+            )
             IconButton(onClick = onRefresh, enabled = !isLoadingAny) {
                 Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.action_refresh))
             }

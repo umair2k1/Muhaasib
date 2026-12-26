@@ -60,26 +60,37 @@ fun GlobalSyncStatusBar(
         )
         GlobalSyncBadgeState.ALL_SYNCED -> stringResource(R.string.sync_status_all_synced)
     }
-    val containerColor = when (status.badgeState) {
-        GlobalSyncBadgeState.NEEDS_ATTENTION -> MaterialTheme.colorScheme.errorContainer
-        GlobalSyncBadgeState.OFFLINE -> MaterialTheme.colorScheme.secondaryContainer
-        GlobalSyncBadgeState.SYNCING, GlobalSyncBadgeState.PENDING_SYNC -> MaterialTheme.colorScheme.tertiaryContainer
-        else -> MaterialTheme.colorScheme.surfaceVariant
+    val semantic = com.muhaasib.app.ui.theme.MuhaasibThemeTokens.semanticColors
+    val (containerColor, contentColor) = when (status.badgeState) {
+        GlobalSyncBadgeState.NEEDS_ATTENTION ->
+            MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+        GlobalSyncBadgeState.OFFLINE ->
+            semantic.warningContainer to semantic.onWarningContainer
+        GlobalSyncBadgeState.SYNCING, GlobalSyncBadgeState.PENDING_SYNC ->
+            MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+        else ->
+            MaterialTheme.colorScheme.surfaceContainerLow to MaterialTheme.colorScheme.onSurface
     }
 
     Card(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp),
-        colors = CardDefaults.cardColors(containerColor = containerColor),
+        colors = CardDefaults.cardColors(
+            containerColor = containerColor,
+            contentColor = contentColor,
+        ),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (status.badgeState == GlobalSyncBadgeState.SYNCING) {
+                com.muhaasib.app.ui.components.MuhaasibLoadingIndicator(size = 18.dp)
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                 if (status.pendingVerificationCount > 0) {

@@ -94,7 +94,7 @@
     <string name="action_retry_sync">سنک دوبارہ کریں</string>
     <string name="customers_list_refresh_warning">گاہک فہرست پرانی ہو سکتی ہے: %1$s</string>
     <string name="payment_reconcile_button">سرور پر جانچیں</string>
-    <string name="payment_retry_locked_note">محفوظ کلید برقرار رکھنے کے لیے رقم اور طریقہ بند ہے۔</string>
+    <string name="payment_retry_locked_note">پچھلی ادائیگی کی تصدیق تک رقم اور طریقہ مقفل ہیں۔</string>
     <string name="payment_expired_hint">یہ زیر التوا کوشش سرور مدت سے پرانی ہو گئی ہے۔ تصدیق یا ریلیز کے لیے سرور پر جانچیں۔</string>
     <string name="payment_in_flight_hint">اس بل کی ایک ادائیگی کوشش ابھی جاری ہے۔</string>
 
@@ -107,7 +107,7 @@
     <!-- Inventory -->
     <string name="inventory_search_hint">آئٹم یا HSN تلاش کریں…</string>
     <string name="inventory_all_categories">تمام</string>
-    <string name="inventory_provisional_warning">کیش شدہ اسٹاک (تازہ مرکزی اسٹاک کے لیے آن لائن ریفریش کریں)۔</string>
+    <string name="inventory_provisional_warning">محفوظ شدہ اسٹاک فہرست دکھائی جا رہی ہے۔ تازہ ترین تعداد کے لیے آن لائن ریفریش کریں۔</string>
     <string name="inventory_qty_price">تعداد: %1$s • قیمت: %2$s • GST: %3$s%%</string>
     <string name="inventory_add_product">آئٹم شامل کریں</string>
     <string name="inventory_edit_product">آئٹم ترمیم کریں</string>
@@ -137,7 +137,7 @@
 
     <!-- Settings & Admin Devices -->
     <string name="settings_account_section">سائن ان کھاتہ</string>
-    <string name="settings_switch_location">مقام تبدیل کریں (X-Branch-Id)</string>
+    <string name="settings_switch_location">مقام تبدیل کریں</string>
     <string name="settings_business_profile_section">کاروبار / دکان پروفائل</string>
     <string name="settings_business_profile_empty">ابھی دکان پروفائل سیٹ نہیں ہے۔ نام، GSTIN اور رسید تفصیل کے لیے ترمیم پر ٹیپ کریں۔</string>
     <string name="settings_edit_profile">پروفائل ترمیم کریں</string>
@@ -157,9 +157,9 @@
     <string name="settings_field_branch_name">مقام کا نام *</string>
     <string name="settings_field_location_type">مقام کی قسم</string>
     <string name="settings_field_branch_active">فعال</string>
-    <string name="settings_security_section">مقامی انکرپشن (Keystore اور SQLCipher)</string>
+    <string name="settings_security_section">ڈیوائس سیکیورٹی</string>
     <string name="settings_key_protection">ہارڈویئر تحفظ: %1$s</string>
-    <string name="settings_dek_status">SQLCipher DEK محفوظ: %1$s • بیک اپ DEK: %2$s</string>
+    <string name="settings_dek_status">ڈیوائس ڈیٹا تحفظ: %1$s • بیک اپ تحفظ: %2$s</string>
     <string name="settings_devices_section">ڈیوائس انتظام</string>
     <string name="settings_devices_retention_caveat">نوٹ (§18.2): ڈیوائس منسوخ کرنے سے آئندہ API اور سنک رسائی فوراً بند ہو جاتی ہے، لیکن پہلے سے کاپی شدہ ڈیٹا مٹانے کی ضمانت نہیں دی جا سکتی۔</string>
     <string name="settings_devices_load">ڈیوائس لوڈ کریں</string>
@@ -268,14 +268,14 @@
     <string name="sync_queue_title">سنک قطار</string>
     <string name="sync_queue_summary">زیر التوا: %1$d • توجہ درکار: %2$d • رقم: %3$s</string>
     <string name="sync_now_button">ابھی سنک کریں</string>
-    <string name="sync_verification_note">نوٹ: اپ لوڈ مکمل ہونا (SYNCED) اور یو پی آئی/کارڈ کی تصدیق (PENDING_VERIFICATION) الگ مراحل ہیں۔</string>
+    <string name="sync_verification_note">بل اپ لوڈ ہونے سے یو پی آئی یا کارڈ ادائیگی کی تصدیق نہیں ہوتی۔ رقم موصول ہونے پر تصدیق کریں۔</string>
     <string name="sync_dismiss_button">ہٹائیں</string>
     <string name="sync_queue_empty">کوئی آف لائن کام قطار میں نہیں ہے۔</string>
     <string name="sync_op_amount_ref">رقم: %1$s • حوالہ: %2$s</string>
     <string name="sync_op_created_shop">وقت: %1$s • دکان: %2$s</string>
     <string name="sync_op_tenant_scope">کاروبار</string>
     <string name="sync_op_user_device">صارف: %1$s • ڈیوائس: %2$s</string>
-    <string name="sync_op_payment_verification">ادائیگی تصدیق: PENDING_VERIFICATION (%1$s)</string>
+    <string name="sync_op_payment_verification">ادائیگی کی جانچ باقی (%1$s)</string>
     <string name="sync_op_electronic_fallback">الیکٹرانک</string>
     <string name="sync_op_last_attempt">آخری کوشش: %1$s • دوبارہ کوششیں: %2$d</string>
     <string name="sync_op_reason">وجہ (%1$s): %2$s</string>
@@ -287,7 +287,7 @@
     <string name="pos_save_offline_sale">آف لائن فروخت محفوظ کریں (%1$s)</string>
     <string name="pos_offline_receipt_title">آف لائن محفوظ ہو گئی (سنک زیر التوا)</string>
     <string name="pos_offline_receipt_invoice">آف لائن بل: %1$s</string>
-    <string name="pos_offline_payment_pending_note">الیکٹرانک ادائیگی (یو پی آئی/کارڈ) آن لائن تصدیق تک PENDING_VERIFICATION رہے گی۔</string>
+    <string name="pos_offline_payment_pending_note">آف لائن محفوظ شدہ یو پی آئی/کارڈ ادائیگیاں آن لائن تصدیق تک زیرِ جانچ رہتی ہیں۔</string>
     <string name="pos_queue_limit_title">آف لائن قطار کی حد مکمل</string>
     <string name="pos_queue_limit_stats">زیر التوا تعداد: %1$d • زیر التوا رقم: %2$s</string>
     <string name="pos_queue_limit_hint">اگر یہ حقیقی فروخت ہو چکی ہے تو آپ اسے مالک کے جائزے کے ساتھ محفوظ کر سکتے ہیں۔</string>
@@ -361,7 +361,7 @@
     <string name="cash_section_transferable">ٹرانسفر کے قابل کھاتے</string>
     <string name="cash_section_specialized">کنٹرول اور ورکر کھاتے</string>
     <string name="cash_badge_system">سسٹم</string>
-    <string name="cash_pending_clearing_note">غیر تصدیق شدہ UPI/کارڈ وصولیاں مطابقت تک PENDING_VERIFICATION میں رہتی ہیں۔</string>
+    <string name="cash_pending_clearing_note">غیر مصدقہ یو پی آئی/کارڈ رسیدیں حساب ملانے تک زیرِ جانچ رہتی ہیں۔</string>
     <string name="cash_view_ledger">لیجر</string>
     <string name="cash_activate">فعال کریں</string>
     <string name="cash_deactivate">غیر فعال کریں</string>
@@ -706,7 +706,7 @@
     <string name="transfers_empty">آپ کے فلٹر کے مطابق کوئی اسٹاک ٹرانسفر نہیں ملا۔</string>
     <string name="transfers_permission_denied">اسٹاک ٹرانسفر کے لیے inventory:manage اجازت درکار ہے۔</string>
     <string name="transfers_no_active_branch">ٹرانسفر بنانے یا کارروائی کے لیے فعال دکان یا گودام منتخب کریں۔</string>
-    <string name="transfers_cost_note">پولڈ یونٹ لاگت برقرار رہتی ہے — کوئی نفع و نقصان اثر نہیں۔</string>
+    <string name="transfers_cost_note">آپ کے مقامات کے درمیان لاگت قیمت پر اسٹاک منتقل کرتا ہے۔</string>
     <string name="transfers_route_label">%1$s ← %2$s</string>
     <string name="transfers_qty_summary">تعداد: %1$s • ٹرانزٹ میں: %2$s</string>
     <string name="transfers_qty_breakdown">روانہ: %1$s • موصول: %2$s • خراب: %3$s • کم: %4$s • باقی: %5$s</string>
@@ -799,7 +799,7 @@
     <string name="warranties_scan_serial">سیریل بارکوڈ اسکین کریں</string>
     <string name="warranties_field_activate_immediately">وارنٹی فوراً فعال کریں</string>
     <string name="warranties_field_months_override">وارنٹی مہینے تبدیل کریں (اختیاری)</string>
-    <string name="warranties_retry_locked_hint">درخواست اسی کلید سے محفوظ ہے۔ دوبارہ کوشش کریں یا حذف کریں۔</string>
+    <string name="warranties_retry_locked_hint">پچھلی درخواست محفوظ ہے۔ تبدیلی کے لیے دوبارہ کوشش کریں یا ختم کریں۔</string>
     <string name="warranties_discard_retry">حذف کریں</string>
     <string name="warranties_toast_serial_attached">سیریل نمبر شامل ہو گیا۔</string>
     <string name="warranties_toast_serial_attached_activated">سیریل شامل ہوا اور وارنٹی فعال ہو گئی۔</string>
@@ -953,8 +953,8 @@
     <string name="savings_filter_all">سب</string>
     <string name="savings_search_hint">کسٹمر کا نام یا فون تلاش کریں</string>
     <string name="savings_no_accounts">کوئی بچت اکاؤنٹ نہیں ملا۔</string>
-    <string name="savings_balance_label">بچت بیلنس (ذمہ داری)</string>
-    <string name="savings_udhaar_separate_label">ادھار بیلنس (الگ)</string>
+    <string name="savings_balance_label">گاہک کی بچت</string>
+    <string name="savings_udhaar_separate_label">ادھار باقی</string>
     <string name="savings_gift_filter_chip">کسٹمر: %1$s (صاف کریں)</string>
     <string name="savings_no_gifts">ابھی کوئی بچت تحفہ درج نہیں ہوا۔</string>
     <string name="savings_gift_stock_deducted">اسٹاک کم کیا گیا</string>
@@ -1202,7 +1202,7 @@
     <string name="reports_payment_card">کارڈ (ڈیبٹ/کریڈٹ)</string>
     <string name="reports_payment_other">دیگر</string>
     <string name="reports_collected_total">کل وصول شدہ</string>
-    <string name="reports_savings_liability_note_label">بچت ڈپازٹس (ذمہ داری)</string>
+    <string name="reports_savings_liability_note_label">گاہکوں کی جمع بچت</string>
     <string name="reports_separation_banner">فروخت کی آمدنی، گاہک ادائیگیاں، بچت ڈپازٹس، ملازمین کے ایڈوانس اور اندرونی ٹرانسفر الگ الگ رکھے جاتے ہیں۔</string>
     <string name="reports_seven_day_trend">7 دن کی فروخت کا رجحان</string>
     <string name="reports_branch_comparison">دکان کے لحاظ سے موازنہ</string>
@@ -1644,7 +1644,7 @@
     <string name="admin_toast_lt_updated">مقام کی قسم اپڈیٹ ہو گئی۔</string>
 
     <!-- Diagnostics -->
-    <string name="diag_search_label">پیغام، ایرر کوڈ، اینڈپوائنٹ یا عمل تلاش کریں</string>
+    <string name="diag_search_label">پیغام، کوڈ یا عمل تلاش کریں</string>
     <string name="diag_severity_all">تمام سطحیں</string>
     <string name="diag_more_filters">مزید فلٹرز</string>
     <string name="diag_hide_filters">فلٹرز چھپائیں</string>
@@ -1667,7 +1667,7 @@
 
     <!-- Documents Archive -->
     <string name="docs_lookup_title">آرکائیو دستاویز تلاش کریں</string>
-    <string name="docs_attachment_id_label">دستاویز UUID</string>
+    <string name="docs_attachment_id_label">منسلکہ آئی ڈی</string>
     <string name="docs_action_lookup">دستاویز لوڈ کریں</string>
     <string name="docs_recent_title">حال ہی میں دیکھے گئے</string>
     <string name="docs_integrity_title">آرکائیو سالمیت کی جانچ</string>
@@ -1846,4 +1846,22 @@
     <string name="udhaari_retry_locked_hint">پچھلی درخواست کا نتیجہ واضح نہیں ہے۔ ڈپلیکیٹ سے بچنے کے لیے یہی محفوظ درخواست دوبارہ کوشش کریں۔</string>
     <string name="udhaari_allocate_invalid_amount">درست مثبت رقم (زیادہ سے زیادہ 2 اعشاریہ) درج کریں یا قطار خالی چھوڑ دیں۔</string>
     <string name="udhaari_load_more">مزید لوڈ کریں (⁦%1$d⁩ باقی)</string>
+
+    <!-- Issue #126 Phase A/B: Design System, Appearance & Friendly Errors -->
+    <string name="error_friendly_schema_mismatch">ایپ اپ ڈیٹ درکار ہے — سرور کا ڈیٹا فارمیٹ بدل گیا ہے۔ ریفریش کریں یا تازہ ترین ایپ انسٹال کریں۔</string>
+    <string name="error_friendly_network">ابھی سرور سے رابطہ نہیں ہو پا رہا۔ کنکشن چیک کریں اور دوبارہ کوشش کریں۔</string>
+    <string name="error_technical_details_show">تکنیکی تفصیلات</string>
+    <string name="error_technical_details_hide">تفصیلات چھپائیں</string>
+    <string name="error_code_label">کوڈ: %1$s</string>
+    <string name="error_http_status_label">HTTP %1$d</string>
+    <string name="sync_compact_label">سنک کی صورتحال</string>
+    <string name="settings_appearance_section">ظاہری شکل</string>
+    <string name="settings_theme_mode_label">تھیم</string>
+    <string name="settings_theme_system">سسٹم</string>
+    <string name="settings_theme_light">لائٹ</string>
+    <string name="settings_theme_dark">ڈارک</string>
+    <string name="settings_dynamic_color_label">وال پیپر کے رنگ استعمال کریں</string>
+    <string name="settings_dynamic_color_subtitle">پوری ایپ میں Android 12+ کے Material You رنگ استعمال کریں۔</string>
+    <string name="date_today">آج</string>
+    <string name="date_yesterday">کل</string>
 </resources>

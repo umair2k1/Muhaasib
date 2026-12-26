@@ -94,7 +94,7 @@
     <string name="action_retry_sync">Sync Retry Karein</string>
     <string name="customers_list_refresh_warning">Customer list purani ho sakti hai: %1$s</string>
     <string name="payment_reconcile_button">Server par Check Karein</string>
-    <string name="payment_retry_locked_note">Idempotency key safe rakhne ke liye amount aur mode locked hai.</string>
+    <string name="payment_retry_locked_note">Pichhli payment confirm hone tak amount aur mode lock hain.</string>
     <string name="payment_expired_hint">Pending retry server window se purana ho gaya hai. Confirm ya release karne ke liye Server par Check Karein.</string>
     <string name="payment_in_flight_hint">Is bill ka ek payment attempt abhi chal raha hai.</string>
 
@@ -107,7 +107,7 @@
     <!-- Inventory -->
     <string name="inventory_search_hint">Product ya HSN search karein…</string>
     <string name="inventory_all_categories">Sabhi</string>
-    <string name="inventory_provisional_warning">Cached stock list (latest central stock ke liye online refresh karein).</string>
+    <string name="inventory_provisional_warning">Saved stock list dikh rahi hai. Latest stock ke liye online refresh karein.</string>
     <string name="inventory_qty_price">Qty: %1$s • Price: %2$s • GST: %3$s%%</string>
     <string name="inventory_add_product">Product Jodein</string>
     <string name="inventory_edit_product">Product Edit Karein</string>
@@ -137,7 +137,7 @@
 
     <!-- Settings & Admin Devices -->
     <string name="settings_account_section">Signed-In Account</string>
-    <string name="settings_switch_location">Location Badlein (X-Branch-Id)</string>
+    <string name="settings_switch_location">Location Badlein</string>
     <string name="settings_business_profile_section">Business / Dukaan Profile</string>
     <string name="settings_business_profile_empty">Abhi dukaan profile set nahi hai. Business naam, GSTIN aur bill details ke liye Profile Edit Karein.</string>
     <string name="settings_edit_profile">Profile Edit Karein</string>
@@ -157,9 +157,9 @@
     <string name="settings_field_branch_name">Location Ka Naam *</string>
     <string name="settings_field_location_type">Location Type</string>
     <string name="settings_field_branch_active">Active</string>
-    <string name="settings_security_section">Local Encryption (Keystore &amp; SQLCipher)</string>
+    <string name="settings_security_section">Device Security</string>
     <string name="settings_key_protection">Hardware Protection: %1$s</string>
-    <string name="settings_dek_status">SQLCipher DEK Wrapped: %1$s • Backup DEK: %2$s</string>
+    <string name="settings_dek_status">Device data suraksha: %1$s • Backup suraksha: %2$s</string>
     <string name="settings_devices_section">Device Management</string>
     <string name="settings_devices_retention_caveat">Note (§18.2): Device revoke karne se aage ka API aur sync access turant band ho jata hai, par pehle se copy hua local data delete hone ki guarantee nahi hoti.</string>
     <string name="settings_devices_load">Devices Load Karein</string>
@@ -268,14 +268,14 @@
     <string name="sync_queue_title">Sync Queue</string>
     <string name="sync_queue_summary">Pending: %1$d • Dhyan chahiye: %2$d • Value: %3$s</string>
     <string name="sync_now_button">Abhi Sync Karein</string>
-    <string name="sync_verification_note">Note: Upload complete hona (SYNCED) aur UPI/Card verification (PENDING_VERIFICATION) alag cheez hai.</string>
+    <string name="sync_verification_note">Bill upload hone se UPI ya card payment confirm nahi hoti. Settlement ke baad confirm karein.</string>
     <string name="sync_dismiss_button">Band Karein</string>
     <string name="sync_queue_empty">Queue mein koi offline operation nahi hai.</string>
     <string name="sync_op_amount_ref">Amount: %1$s • Ref: %2$s</string>
     <string name="sync_op_created_shop">Bana: %1$s • Dukaan: %2$s</string>
     <string name="sync_op_tenant_scope">Business</string>
     <string name="sync_op_user_device">User: %1$s • Device: %2$s</string>
-    <string name="sync_op_payment_verification">Payment verification: PENDING_VERIFICATION (%1$s)</string>
+    <string name="sync_op_payment_verification">Payment check baaki (%1$s)</string>
     <string name="sync_op_electronic_fallback">Electronic</string>
     <string name="sync_op_last_attempt">Last attempt: %1$s • Retries: %2$d</string>
     <string name="sync_op_reason">Wajah (%1$s): %2$s</string>
@@ -287,7 +287,7 @@
     <string name="pos_save_offline_sale">Offline Bill Save Karein (%1$s)</string>
     <string name="pos_offline_receipt_title">Offline Save Hua (Sync Baaki)</string>
     <string name="pos_offline_receipt_invoice">Offline Bill: %1$s</string>
-    <string name="pos_offline_payment_pending_note">UPI/Card payment online check hone tak PENDING_VERIFICATION rahega.</string>
+    <string name="pos_offline_payment_pending_note">Offline saved UPI/Card payments online confirm hone tak pending check rehte hain.</string>
     <string name="pos_queue_limit_title">Offline Queue Limit Poori</string>
     <string name="pos_queue_limit_stats">Pending count: %1$d • Pending value: %2$s</string>
     <string name="pos_queue_limit_hint">Agar yeh asli sale ho chuki hai, to Owner Review ke saath save kar sakte hain.</string>
@@ -361,7 +361,7 @@
     <string name="cash_section_transferable">Transferable Accounts</string>
     <string name="cash_section_specialized">Control &amp; Worker Ledgers</string>
     <string name="cash_badge_system">System</string>
-    <string name="cash_pending_clearing_note">Unverified UPI/Card receipts reconcile hone tak PENDING_VERIFICATION rehte hain.</string>
+    <string name="cash_pending_clearing_note">Unconfirmed UPI/Card receipts reconcile hone tak pending check rehti hain.</string>
     <string name="cash_view_ledger">Ledger</string>
     <string name="cash_activate">Activate</string>
     <string name="cash_deactivate">Deactivate</string>
@@ -706,7 +706,7 @@
     <string name="transfers_empty">Aapke filter se koi stock transfer nahi mila.</string>
     <string name="transfers_permission_denied">Stock transfers manage karne ke liye inventory:manage permission chahiye.</string>
     <string name="transfers_no_active_branch">Transfer banane ya action lene ke liye active dukaan ya godown chunein.</string>
-    <string name="transfers_cost_note">Pooled unit cost preserve hoti hai — koi P&amp;L asar nahi.</string>
+    <string name="transfers_cost_note">Aapki locations ke beech cost price par stock transfer karta hai.</string>
     <string name="transfers_route_label">%1$s → %2$s</string>
     <string name="transfers_qty_summary">Qty: %1$s • Transit mein: %2$s</string>
     <string name="transfers_qty_breakdown">Bheja: %1$s • Mila: %2$s • Damaged: %3$s • Short: %4$s • Baaki: %5$s</string>
@@ -799,7 +799,7 @@
     <string name="warranties_scan_serial">Serial barcode scan karein</string>
     <string name="warranties_field_activate_immediately">Warranty turant activate karein</string>
     <string name="warranties_field_months_override">Warranty months badlein (optional)</string>
-    <string name="warranties_retry_locked_hint">Request usi key se safe hai. Retry karein ya discard karke badlein.</string>
+    <string name="warranties_retry_locked_hint">Pichhli request saved hai. Change karne ke liye retry karein ya hatayein.</string>
     <string name="warranties_discard_retry">Discard</string>
     <string name="warranties_toast_serial_attached">Serial number jud gaya.</string>
     <string name="warranties_toast_serial_attached_activated">Serial jud gaya aur warranty activate ho gayi.</string>
@@ -953,8 +953,8 @@
     <string name="savings_filter_all">All</string>
     <string name="savings_search_hint">Customer ka naam ya phone khojein</string>
     <string name="savings_no_accounts">Koi savings account nahi mila.</string>
-    <string name="savings_balance_label">Savings Balance (Liability)</string>
-    <string name="savings_udhaar_separate_label">Udhaar Balance (Alag)</string>
+    <string name="savings_balance_label">Customer Savings</string>
+    <string name="savings_udhaar_separate_label">Udhaar Baaki</string>
     <string name="savings_gift_filter_chip">Customer: %1$s (Clear)</string>
     <string name="savings_no_gifts">Abhi tak koi savings gift record nahi hua.</string>
     <string name="savings_gift_stock_deducted">Stock ghataya gaya</string>
@@ -1202,7 +1202,7 @@
     <string name="reports_payment_card">Card (Debit/Credit)</string>
     <string name="reports_payment_other">Other</string>
     <string name="reports_collected_total">Total Collected</string>
-    <string name="reports_savings_liability_note_label">Savings Deposits (Liability)</string>
+    <string name="reports_savings_liability_note_label">Customers ki Jama Savings</string>
     <string name="reports_separation_banner">Sales revenue, customer payments, savings deposits, employee advances aur internal transfers alag track hote hain aur mix nahi kiye jaate.</string>
     <string name="reports_seven_day_trend">7-Day Revenue Trend</string>
     <string name="reports_branch_comparison">Shop-wise Comparison</string>
@@ -1644,7 +1644,7 @@
     <string name="admin_toast_lt_updated">Location type update ho gaya.</string>
 
     <!-- Diagnostics -->
-    <string name="diag_search_label">Message, error code, endpoint ya action khojein</string>
+    <string name="diag_search_label">Message, code ya action khojein</string>
     <string name="diag_severity_all">Saare Levels</string>
     <string name="diag_more_filters">More Filters</string>
     <string name="diag_hide_filters">Filters Chhupayein</string>
@@ -1667,7 +1667,7 @@
 
     <!-- Documents Archive -->
     <string name="docs_lookup_title">Archived Document Khojein</string>
-    <string name="docs_attachment_id_label">Document Attachment UUID</string>
+    <string name="docs_attachment_id_label">Attachment ID</string>
     <string name="docs_action_lookup">Document Load Karein</string>
     <string name="docs_recent_title">Abhi Dekhe Gaye</string>
     <string name="docs_integrity_title">Archive Integrity Check</string>
@@ -1846,4 +1846,22 @@
     <string name="udhaari_retry_locked_hint">Pichhli request ka status clear nahi hai. Duplicate se bachne ke liye wahi saved request retry karein.</string>
     <string name="udhaari_allocate_invalid_amount">Sahi positive amount (max 2 decimals) dalein ya row khaali chhodein.</string>
     <string name="udhaari_load_more">Aur load karein (%1$d baaki)</string>
+
+    <!-- Issue #126 Phase A/B: Design System, Appearance & Friendly Errors -->
+    <string name="error_friendly_schema_mismatch">App update zaroori hai — server data format badal gaya hai. Refresh karein ya latest app install karein.</string>
+    <string name="error_friendly_network">Abhi server se connect nahi ho pa raha. Connection check karke dobara try karein.</string>
+    <string name="error_technical_details_show">Technical details</string>
+    <string name="error_technical_details_hide">Details chhupayein</string>
+    <string name="error_code_label">Code: %1$s</string>
+    <string name="error_http_status_label">HTTP %1$d</string>
+    <string name="sync_compact_label">Sync status</string>
+    <string name="settings_appearance_section">Appearance</string>
+    <string name="settings_theme_mode_label">Theme</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_dynamic_color_label">Wallpaper colors use karein</string>
+    <string name="settings_dynamic_color_subtitle">Pure app mein Android 12+ ke Material You colors use karein.</string>
+    <string name="date_today">Aaj</string>
+    <string name="date_yesterday">Kal</string>
 </resources>

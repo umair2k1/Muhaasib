@@ -848,7 +848,9 @@ private fun MonthlySalesSection(
     onDismissError: () -> Unit,
 ) {
     val report = state.monthlySales
-    val activeLocale = LocalConfiguration.current.locales.get(0) ?: Locale.getDefault()
+    val activeLocale = LocalConfiguration.current.locales.let { locales ->
+        if (locales.isEmpty) Locale.ENGLISH else locales.get(0)
+    }
     val monthLabel = "${Month.of(state.selectedMonth).getDisplayName(TextStyle.FULL, activeLocale)} ${state.selectedYear}"
     LazyColumn(
         modifier = Modifier
@@ -1910,7 +1912,9 @@ private fun ExportsTabContent(
     onSetInventoryCategoryFilter: (String) -> Unit,
     onExport: (ExportReportKind, String, Boolean) -> Unit,
 ) {
-    val activeLocale = LocalConfiguration.current.locales.get(0) ?: Locale.getDefault()
+    val activeLocale = LocalConfiguration.current.locales.let { locales ->
+        if (locales.isEmpty) Locale.ENGLISH else locales.get(0)
+    }
     val monthLabel = "${Month.of(state.selectedMonth).getDisplayName(TextStyle.FULL, activeLocale)} ${state.selectedYear}"
     val activeShopLabel = state.branches.firstOrNull { it.id == state.activeBranchId }?.name
     val effectiveScopeLabel = if (state.branchScoped && !activeShopLabel.isNullOrBlank()) {

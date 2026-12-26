@@ -1,14 +1,23 @@
 package com.muhaasib.app
 
+import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -26,6 +35,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -34,11 +44,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -49,10 +61,18 @@ import androidx.navigation.compose.rememberNavController
 import com.muhaasib.app.core.diagnostics.ErrorDiagnosticContext
 import com.muhaasib.app.core.i18n.AppLocale
 import com.muhaasib.app.core.network.ApiError
+import com.muhaasib.app.core.theme.ThemePreferenceState
+import com.muhaasib.app.core.theme.ThemePreferences
+import com.muhaasib.app.data.offline.GlobalSyncBadgeState
 import kotlinx.coroutines.launch
 import com.muhaasib.app.ui.components.ApiErrorBanner
+import com.muhaasib.app.ui.components.CompactSyncIndicator
 import com.muhaasib.app.ui.components.LocalErrorDiagnosticContext
+import com.muhaasib.app.ui.components.LocalRootFabController
+import com.muhaasib.app.ui.components.RenderRootFab
+import com.muhaasib.app.ui.components.RootFabController
 import com.muhaasib.app.ui.components.localizedLocationTypeLabel
+import com.muhaasib.app.ui.theme.ThemeMode
 import androidx.compose.material3.SnackbarResult
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.HasDefaultViewModelProviderFactory
@@ -218,16 +238,47 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var realtimeSyncCoordinator: RealtimeSyncCoordinator
 
+    @Inject
+    lateinit var themePreferences: ThemePreferences
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
-            MuhaasibTheme {
+            val prefs = if (::themePreferences.isInitialized) themePreferences else null
+            val themeState by (prefs?.state?.collectAsStateWithLifecycle()
+                ?: remember { mutableStateOf(ThemePreferenceState()) })
+            val systemDark = isSystemInDarkTheme()
+            val resolvedDark = when (themeState.themeMode) {
+                ThemeMode.SYSTEM -> systemDark
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            SideEffect {
+                val barStyle = if (resolvedDark) {
+                    SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                }
+                enableEdgeToEdge(
+                    statusBarStyle = barStyle,
+                    navigationBarStyle = barStyle,
+                )
+            }
+            MuhaasibTheme(
+                themeMode = themeState.themeMode,
+                dynamicColor = themeState.dynamicColor,
+            ) {
                 MuhaasibRoot(
                     realtimeRefreshSignals = if (::realtimeSyncCoordinator.isInitialized) {
                         realtimeSyncCoordinator.refreshSignals
                     } else {
                         null
                     },
+                    themeMode = themeState.themeMode,
+                    dynamicColor = themeState.dynamicColor,
+                    onSelectThemeMode = { mode -> prefs?.setThemeMode(mode) },
+                    onToggleDynamicColor = { enabled -> prefs?.setDynamicColor(enabled) },
                 )
             }
         }
@@ -255,6 +306,10 @@ internal fun MuhaasibRoot(
     sessionStoreHolder: SessionScopedViewModelStoreHolder = viewModel(),
     bindings: RootScreenBindings = remember { RootScreenBindings() },
     realtimeRefreshSignals: kotlinx.coroutines.flow.SharedFlow<Set<String>>? = null,
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    dynamicColor: Boolean = false,
+    onSelectThemeMode: (ThemeMode) -> Unit = {},
+    onToggleDynamicColor: (Boolean) -> Unit = {},
 ) {
     val shellState by sessionViewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -390,6 +445,7 @@ internal fun MuhaasibRoot(
         currentRoute == AppRoutes.SAVINGS ||
         currentRoute == AppRoutes.EMPLOYEE_ADVANCES ||
         currentRoute == AppRoutes.REPORTS ||
+        currentRoute == AppRoutes.OPENING_BALANCES ||
         currentRoute == AppRoutes.ADMIN_ACCESS ||
         currentRoute == AppRoutes.DIAGNOSTICS ||
         currentRoute == AppRoutes.DOCUMENTS ||
@@ -414,6 +470,7 @@ internal fun MuhaasibRoot(
         AppRoutes.SAVINGS -> "Customer Savings"
         AppRoutes.EMPLOYEE_ADVANCES -> "Employee Advances"
         AppRoutes.REPORTS -> "Reports & Exports"
+        AppRoutes.OPENING_BALANCES -> "Opening Balances & Imports"
         AppRoutes.ADMIN_ACCESS -> "Staff, Roles & Locations"
         AppRoutes.DIAGNOSTICS -> "Diagnostics"
         AppRoutes.DOCUMENTS -> "Document Archive"
@@ -453,9 +510,27 @@ internal fun MuhaasibRoot(
         }
     }
 
-    CompositionLocalProvider(LocalErrorDiagnosticContext provides activeDiagnosticContext) {
+    val rootFabController = remember(shellState.sessionGeneration) { RootFabController() }
+    val showExpandedSyncBar = syncQueueState != null &&
+        currentRoute != AppRoutes.SYNC_QUEUE &&
+        syncQueueState.globalStatus.let { st ->
+            st.badgeState == GlobalSyncBadgeState.OFFLINE ||
+                st.badgeState == GlobalSyncBadgeState.NEEDS_ATTENTION ||
+                st.pendingVerificationCount > 0 ||
+                !st.warningMessage.isNullOrBlank()
+        }
+
+    CompositionLocalProvider(
+        LocalErrorDiagnosticContext provides activeDiagnosticContext,
+        LocalRootFabController provides rootFabController,
+    ) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        floatingActionButton = {
+            rootFabController.fabSpec?.let { spec ->
+                RenderRootFab(spec)
+            }
+        },
         topBar = {
             TopAppBar(
                 navigationIcon = {
@@ -470,65 +545,43 @@ internal fun MuhaasibRoot(
                 },
                 title = {
                     val active = shellState.activeBranch
-                    Text(
-                        text = when (currentRoute) {
-                            AppRoutes.APPROVALS -> stringResource(R.string.approvals_screen_title)
-                            AppRoutes.CASH -> stringResource(R.string.cash_screen_title)
-                            AppRoutes.EXPENSES -> stringResource(R.string.expenses_screen_title)
-                            AppRoutes.SUPPLIERS_PURCHASES -> stringResource(R.string.suppliers_screen_title)
-                            AppRoutes.TRANSFERS -> stringResource(R.string.transfers_screen_title)
-                            AppRoutes.WARRANTIES -> stringResource(R.string.warranties_screen_title)
-                            AppRoutes.WASOOLI -> stringResource(R.string.wasooli_screen_title)
-                            AppRoutes.SAVINGS -> stringResource(R.string.savings_screen_title)
-                            AppRoutes.EMPLOYEE_ADVANCES -> stringResource(R.string.advances_screen_title)
-                            AppRoutes.REPORTS -> stringResource(R.string.reports_screen_title)
-                            AppRoutes.ADMIN_ACCESS -> stringResource(R.string.module_admin_access_title)
-                            AppRoutes.DIAGNOSTICS -> stringResource(R.string.module_diagnostics_title)
-                            AppRoutes.DOCUMENTS -> stringResource(R.string.module_documents_title)
-                            AppRoutes.LIABILITIES -> stringResource(R.string.module_liabilities_title)
-                            AppRoutes.KEY_MANAGEMENT -> stringResource(R.string.module_key_management_title)
-                            AppRoutes.SETTINGS -> stringResource(R.string.module_account_title)
-                            AppRoutes.SYNC_QUEUE -> stringResource(R.string.sync_queue_title)
-                            else -> if (active != null) {
-                                stringResource(R.string.active_shop_label, active.name, active.code)
-                            } else {
-                                stringResource(R.string.app_name)
-                            }
-                        },
-                    )
-                },
-                actions = {
-                    Box {
-                        IconButton(onClick = { languageMenuExpanded = true }) {
-                            Icon(
-                                imageVector = Icons.Default.Translate,
-                                contentDescription = stringResource(R.string.language_picker_label),
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = languageMenuExpanded,
-                            onDismissRequest = { languageMenuExpanded = false },
-                        ) {
-                            AppLocale.entries.forEach { locale ->
-                                val label = if (locale == activeLocale) {
-                                    "✓ ${locale.nativeName}"
-                                } else {
-                                    locale.nativeName
-                                }
-                                DropdownMenuItem(
-                                    text = { Text(label) },
-                                    onClick = {
-                                        onSelectLocaleForOwner(locale, session.userId)
-                                        languageMenuExpanded = false
-                                    },
-                                )
-                            }
-                        }
+                    val titleText = when (currentRoute) {
+                        AppRoutes.APPROVALS -> stringResource(R.string.approvals_screen_title)
+                        AppRoutes.CASH -> stringResource(R.string.cash_screen_title)
+                        AppRoutes.EXPENSES -> stringResource(R.string.expenses_screen_title)
+                        AppRoutes.SUPPLIERS_PURCHASES -> stringResource(R.string.suppliers_screen_title)
+                        AppRoutes.TRANSFERS -> stringResource(R.string.transfers_screen_title)
+                        AppRoutes.WARRANTIES -> stringResource(R.string.warranties_screen_title)
+                        AppRoutes.WASOOLI -> stringResource(R.string.wasooli_screen_title)
+                        AppRoutes.SAVINGS -> stringResource(R.string.savings_screen_title)
+                        AppRoutes.EMPLOYEE_ADVANCES -> stringResource(R.string.advances_screen_title)
+                        AppRoutes.REPORTS -> stringResource(R.string.reports_screen_title)
+                        AppRoutes.OPENING_BALANCES -> stringResource(R.string.module_opening_balances_title)
+                        AppRoutes.ADMIN_ACCESS -> stringResource(R.string.module_admin_access_title)
+                        AppRoutes.DIAGNOSTICS -> stringResource(R.string.module_diagnostics_title)
+                        AppRoutes.DOCUMENTS -> stringResource(R.string.module_documents_title)
+                        AppRoutes.LIABILITIES -> stringResource(R.string.module_liabilities_title)
+                        AppRoutes.KEY_MANAGEMENT -> stringResource(R.string.module_key_management_title)
+                        AppRoutes.SETTINGS -> stringResource(R.string.module_account_title)
+                        AppRoutes.SYNC_QUEUE -> stringResource(R.string.sync_queue_title)
+                        else -> active?.name ?: stringResource(R.string.app_name)
                     }
-                    if (shellState.branches.isNotEmpty()) {
+                    if (!isDetailRoute && shellState.branches.isNotEmpty()) {
                         Box {
-                            TextButton(onClick = { branchMenuExpanded = true }) {
-                                Text(stringResource(R.string.select_shop_prompt))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.clickable { branchMenuExpanded = true },
+                            ) {
+                                Text(
+                                    text = titleText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                Icon(
+                                    imageVector = Icons.Default.ArrowDropDown,
+                                    contentDescription = stringResource(R.string.select_shop_prompt),
+                                )
                             }
                             DropdownMenu(
                                 expanded = branchMenuExpanded,
@@ -547,6 +600,55 @@ internal fun MuhaasibRoot(
                                 }
                             }
                         }
+                    } else {
+                        Text(
+                            text = titleText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                },
+                actions = {
+                    if (syncQueueState != null && currentRoute != AppRoutes.SYNC_QUEUE) {
+                        CompactSyncIndicator(
+                            status = syncQueueState.globalStatus,
+                            contentDescriptionLabel = stringResource(R.string.sync_compact_label),
+                            onClick = {
+                                navController.navigate(AppRoutes.SYNC_QUEUE) {
+                                    launchSingleTop = true
+                                }
+                            },
+                        )
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    if (!isDetailRoute) {
+                        Box {
+                            IconButton(onClick = { languageMenuExpanded = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.Translate,
+                                    contentDescription = stringResource(R.string.language_picker_label),
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = languageMenuExpanded,
+                                onDismissRequest = { languageMenuExpanded = false },
+                            ) {
+                                AppLocale.entries.forEach { locale ->
+                                    val label = if (locale == activeLocale) {
+                                        "✓ ${locale.nativeName}"
+                                    } else {
+                                        locale.nativeName
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text(label) },
+                                        onClick = {
+                                            onSelectLocaleForOwner(locale, session.userId)
+                                            languageMenuExpanded = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
                     }
                 },
             )
@@ -558,10 +660,12 @@ internal fun MuhaasibRoot(
                         BottomNavDestination.MORE ->
                             currentRoute == AppRoutes.MORE ||
                                 currentRoute == AppRoutes.SETTINGS ||
+                                currentRoute == AppRoutes.SYNC_QUEUE ||
                                 currentRoute == AppRoutes.CASH ||
                                 currentRoute == AppRoutes.EXPENSES ||
                                 currentRoute == AppRoutes.SUPPLIERS_PURCHASES ||
                                 currentRoute == AppRoutes.TRANSFERS ||
+                                currentRoute == AppRoutes.WARRANTIES ||
                                 currentRoute == AppRoutes.WASOOLI ||
                                 currentRoute == AppRoutes.SAVINGS ||
                                 currentRoute == AppRoutes.EMPLOYEE_ADVANCES ||
@@ -579,23 +683,25 @@ internal fun MuhaasibRoot(
                         selected = isSelected,
                         onClick = { navigateTopLevel(destination.route) },
                         icon = { Icon(destination.icon, contentDescription = stringResource(destination.labelRes)) },
-                        label = { Text(stringResource(destination.labelRes)) },
+                        label = {
+                            Text(
+                                text = stringResource(destination.labelRes),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
                     )
                 }
             }
         },
     ) { padding ->
         Column(modifier = Modifier.padding(padding)) {
-            if (syncQueueState != null) {
+            if (showExpandedSyncBar && syncQueueState != null) {
                 GlobalSyncStatusBar(
                     status = syncQueueState.globalStatus,
                     onOpenQueue = {
-                        if (currentRoute == AppRoutes.SYNC_QUEUE) {
-                            navController.popBackStack()
-                        } else {
-                            navController.navigate(AppRoutes.SYNC_QUEUE) {
-                                launchSingleTop = true
-                            }
+                        navController.navigate(AppRoutes.SYNC_QUEUE) {
+                            launchSingleTop = true
                         }
                     },
                 )
@@ -824,15 +930,16 @@ internal fun MuhaasibRoot(
                 composable(AppRoutes.APPROVALS) {
                     val vm = approvalsVm
                     val state = approvalsState
-                    val context = LocalContext.current
+                    val approvedMsg by rememberUpdatedState(stringResource(R.string.approvals_toast_approved))
+                    val rejectedMsg by rememberUpdatedState(stringResource(R.string.approvals_toast_rejected))
                     if (vm != null && state != null) {
                         LaunchedEffect(vm) {
                             vm.events.collect { event ->
-                                val msgRes = when (event) {
-                                    ApprovalEvent.APPROVED -> R.string.approvals_toast_approved
-                                    ApprovalEvent.REJECTED -> R.string.approvals_toast_rejected
+                                val msg = when (event) {
+                                    ApprovalEvent.APPROVED -> approvedMsg
+                                    ApprovalEvent.REJECTED -> rejectedMsg
                                 }
-                                snackbarHostState.showSnackbar(context.getString(msgRes))
+                                snackbarHostState.showSnackbar(msg)
                             }
                         }
                         ApprovalsScreen(
@@ -2169,6 +2276,10 @@ internal fun MuhaasibRoot(
                                 showLocaleOutcomeFeedback(pending, sessionViewModel.retrySaveLocale())
                             }
                         },
+                        themeMode = themeMode,
+                        dynamicColor = dynamicColor,
+                        onSelectThemeMode = onSelectThemeMode,
+                        onToggleDynamicColor = onToggleDynamicColor,
                     )
                 }
                 composable(AppRoutes.SYNC_QUEUE) {

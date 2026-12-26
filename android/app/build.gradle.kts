@@ -1,8 +1,8 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.openapitools.generator.gradle.plugin.tasks.GenerateTask
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
@@ -15,12 +15,12 @@ val openApiSpecFile = rootProject.layout.projectDirectory.file("../frontend/src/
 
 android {
     namespace = "com.muhaasib.app"
-    compileSdk = 34
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.muhaasib.app"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
 
@@ -48,10 +48,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     buildFeatures {
         compose = true
         buildConfig = true
@@ -59,7 +55,7 @@ android {
 
     sourceSets {
         getByName("main") {
-            kotlin.srcDir(generatedOpenApiDir.map { it.dir("src/main/kotlin") })
+            kotlin.directories.add(generatedOpenApiDir.get().dir("src/main/kotlin").asFile.path)
         }
     }
 
@@ -71,9 +67,12 @@ android {
                 it.testLogging {
                     events("failed", "skipped")
                 }
-                it.afterSuite(
-                    KotlinClosure2<TestDescriptor, TestResult, Unit>({ desc, result ->
-                        if (desc.parent == null) {
+                it.addTestListener(object : TestListener {
+                    override fun beforeSuite(suite: TestDescriptor) = Unit
+                    override fun beforeTest(testDescriptor: TestDescriptor) = Unit
+                    override fun afterTest(testDescriptor: TestDescriptor, result: TestResult) = Unit
+                    override fun afterSuite(suite: TestDescriptor, result: TestResult) {
+                        if (suite.parent == null) {
                             println(
                                 "Gradle Test Summary: passed=${result.successfulTestCount}, " +
                                     "failed=${result.failedTestCount}, " +
@@ -81,8 +80,8 @@ android {
                                     "total=${result.testCount}"
                             )
                         }
-                    })
-                )
+                    }
+                })
             }
         }
     }
@@ -97,6 +96,12 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 

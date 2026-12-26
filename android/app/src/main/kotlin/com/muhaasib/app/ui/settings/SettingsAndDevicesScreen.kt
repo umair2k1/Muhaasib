@@ -33,9 +33,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.muhaasib.app.ui.theme.ThemeMode
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -117,6 +121,10 @@ fun SettingsAndDevicesScreen(
     localeSaveError: AppLocale? = null,
     onSelectLocale: (AppLocale) -> Unit = {},
     onRetrySaveLocale: () -> Unit = {},
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    dynamicColor: Boolean = false,
+    onSelectThemeMode: (ThemeMode) -> Unit = {},
+    onToggleDynamicColor: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val session = state.session
@@ -133,6 +141,7 @@ fun SettingsAndDevicesScreen(
     var draftPrinter by remember(state.printerConfig) { mutableStateOf(state.printerConfig) }
     var wifiPortText by remember(state.printerConfig) { mutableStateOf(state.printerConfig.wifiPort.toString()) }
 
+    val btNoneMessage = stringResource(R.string.settings_printer_bt_none)
     val btPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -142,7 +151,7 @@ fun SettingsAndDevicesScreen(
                     pairedPrinters = list
                     showBluetoothPicker = true
                     if (list.isEmpty()) {
-                        printerStatusMsg = context.getString(R.string.settings_printer_bt_none)
+                        printerStatusMsg = btNoneMessage
                     }
                 }
                 .onFailure { printerStatusMsg = it.message }
@@ -507,7 +516,7 @@ fun SettingsAndDevicesScreen(
                                             pairedPrinters = list
                                             showBluetoothPicker = true
                                             if (list.isEmpty()) {
-                                                printerStatusMsg = context.getString(R.string.settings_printer_bt_none)
+                                                printerStatusMsg = btNoneMessage
                                             }
                                         }
                                         .onFailure { printerStatusMsg = it.message }
@@ -553,6 +562,66 @@ fun SettingsAndDevicesScreen(
                     }
                     if (!printerStatusMsg.isNullOrBlank()) {
                         Text(printerStatusMsg.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.settings_appearance_section), fontWeight = FontWeight.Bold)
+                    Text(
+                        text = stringResource(R.string.settings_theme_mode_label),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val modes = listOf(
+                        ThemeMode.SYSTEM to R.string.settings_theme_system,
+                        ThemeMode.LIGHT to R.string.settings_theme_light,
+                        ThemeMode.DARK to R.string.settings_theme_dark,
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        modes.forEachIndexed { index, (mode, labelRes) ->
+                            SegmentedButton(
+                                selected = themeMode == mode,
+                                onClick = { onSelectThemeMode(mode) },
+                                shape = SegmentedButtonDefaults.itemShape(index = index, count = modes.size),
+                                label = {
+                                    Text(
+                                        text = stringResource(labelRes),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.settings_dynamic_color_label),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    text = stringResource(R.string.settings_dynamic_color_subtitle),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Switch(
+                                checked = dynamicColor,
+                                onCheckedChange = onToggleDynamicColor,
+                            )
+                        }
                     }
                 }
             }

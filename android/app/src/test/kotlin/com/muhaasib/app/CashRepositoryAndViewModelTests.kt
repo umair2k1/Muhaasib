@@ -517,7 +517,7 @@ class CashRepositoryAndViewModelTests {
         assertEquals(0, composeRule.onAllNodesWithText("Defaults").fetchSemanticsNodes().size)
         assertEquals(0, composeRule.onAllNodesWithText("Edit").fetchSemanticsNodes().size)
         // Pending verification clearing note shown
-        composeRule.onNodeWithText("Unverified UPI/Card receipts remain PENDING_VERIFICATION until reconciled.").assertIsDisplayed()
+        composeRule.onNodeWithText("Unconfirmed UPI/Card receipts stay pending check until reconciled.").assertIsDisplayed()
         // Tab switching works
         composeRule.onNodeWithText("Transfers").performClick()
         composeRule.onNodeWithText("Daily Close").performClick()

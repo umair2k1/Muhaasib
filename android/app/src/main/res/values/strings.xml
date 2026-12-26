@@ -94,7 +94,7 @@
     <string name="action_retry_sync">Retry Sync</string>
     <string name="customers_list_refresh_warning">Customer list may be out of date: %1$s</string>
     <string name="payment_reconcile_button">Verify on Server</string>
-    <string name="payment_retry_locked_note">Amount and mode are locked to preserve the unconfirmed idempotency key.</string>
+    <string name="payment_retry_locked_note">Amount and payment mode are locked while confirming the previous payment.</string>
     <string name="payment_expired_hint">Pending retry expired before the server purge window. Tap Verify on Server to confirm or release it.</string>
     <string name="payment_in_flight_hint">A payment attempt for this bill is currently in progress.</string>
 
@@ -107,7 +107,7 @@
     <!-- Inventory -->
     <string name="inventory_search_hint">Search product or HSN…</string>
     <string name="inventory_all_categories">All</string>
-    <string name="inventory_provisional_warning">Cached inventory snapshot (multi-device awareness: refresh online for latest central stock).</string>
+    <string name="inventory_provisional_warning">Showing saved stock list. Refresh online for the latest counts.</string>
     <string name="inventory_qty_price">Qty: %1$s • Price: %2$s • GST: %3$s%%</string>
     <string name="inventory_add_product">Add Product</string>
     <string name="inventory_edit_product">Edit Product</string>
@@ -137,7 +137,7 @@
 
     <!-- Settings & Admin Devices -->
     <string name="settings_account_section">Signed-In Account</string>
-    <string name="settings_switch_location">Switch Location (X-Branch-Id)</string>
+    <string name="settings_switch_location">Switch Location</string>
     <string name="settings_business_profile_section">Business / Shop Profile</string>
     <string name="settings_business_profile_empty">No shop profile configured yet. Tap Edit Profile to set your business name, GSTIN, and receipt details.</string>
     <string name="settings_edit_profile">Edit Profile</string>
@@ -157,9 +157,9 @@
     <string name="settings_field_branch_name">Location Name *</string>
     <string name="settings_field_location_type">Location Type</string>
     <string name="settings_field_branch_active">Active</string>
-    <string name="settings_security_section">Local Encryption (Keystore &amp; SQLCipher)</string>
+    <string name="settings_security_section">Device Security</string>
     <string name="settings_key_protection">Hardware Protection: %1$s</string>
-    <string name="settings_dek_status">SQLCipher DEK Wrapped: %1$s • Backup DEK: %2$s</string>
+    <string name="settings_dek_status">Device data protection: %1$s • Backup protection: %2$s</string>
     <string name="settings_devices_section">Device Management</string>
     <string name="settings_devices_retention_caveat">Note (§18.2): Revoking a device blocks future API access and sync immediately, but cannot delete cached data already copied to that device.</string>
     <string name="settings_devices_load">Load Devices</string>
@@ -268,14 +268,14 @@
     <string name="sync_queue_title">Sync Queue</string>
     <string name="sync_queue_summary">Pending: %1$d • Needs attention: %2$d • Value: %3$s</string>
     <string name="sync_now_button">Sync Now</string>
-    <string name="sync_verification_note">Note: Upload completion (SYNCED) is distinct from UPI/Card payment verification (PENDING_VERIFICATION).</string>
+    <string name="sync_verification_note">Uploading a bill does not confirm UPI or card payments. Confirm payments once settled.</string>
     <string name="sync_dismiss_button">Dismiss</string>
     <string name="sync_queue_empty">No queued offline operations.</string>
     <string name="sync_op_amount_ref">Amount: %1$s • Ref: %2$s</string>
     <string name="sync_op_created_shop">Created: %1$s • Shop: %2$s</string>
     <string name="sync_op_tenant_scope">Tenant</string>
     <string name="sync_op_user_device">User: %1$s • Device: %2$s</string>
-    <string name="sync_op_payment_verification">Payment verification: PENDING_VERIFICATION (%1$s)</string>
+    <string name="sync_op_payment_verification">Payment check pending (%1$s)</string>
     <string name="sync_op_electronic_fallback">Electronic</string>
     <string name="sync_op_last_attempt">Last attempt: %1$s • Retries: %2$d</string>
     <string name="sync_op_reason">Reason (%1$s): %2$s</string>
@@ -287,7 +287,7 @@
     <string name="pos_save_offline_sale">Save Offline Sale (%1$s)</string>
     <string name="pos_offline_receipt_title">Saved Offline (Pending Sync)</string>
     <string name="pos_offline_receipt_invoice">Offline Invoice: %1$s</string>
-    <string name="pos_offline_payment_pending_note">Electronic payment (UPI/Card) is marked PENDING_VERIFICATION until reconciled online.</string>
+    <string name="pos_offline_payment_pending_note">UPI/Card payments saved offline stay pending check until confirmed online.</string>
     <string name="pos_queue_limit_title">Offline Queue Limit Reached</string>
     <string name="pos_queue_limit_stats">Pending count: %1$d • Pending value: %2$s</string>
     <string name="pos_queue_limit_hint">If this real-world sale already occurred, you can save it with Owner Review.</string>
@@ -361,7 +361,7 @@
     <string name="cash_section_transferable">Transferable Accounts</string>
     <string name="cash_section_specialized">Control &amp; Worker Ledgers</string>
     <string name="cash_badge_system">System</string>
-    <string name="cash_pending_clearing_note">Unverified UPI/Card receipts remain PENDING_VERIFICATION until reconciled.</string>
+    <string name="cash_pending_clearing_note">Unconfirmed UPI/Card receipts stay pending check until reconciled.</string>
     <string name="cash_view_ledger">Ledger</string>
     <string name="cash_activate">Activate</string>
     <string name="cash_deactivate">Deactivate</string>
@@ -706,7 +706,7 @@
     <string name="transfers_empty">No stock transfers match your filters.</string>
     <string name="transfers_permission_denied">You need inventory:manage permission to manage stock transfers.</string>
     <string name="transfers_no_active_branch">Select an active shop or godown to create or act on transfers.</string>
-    <string name="transfers_cost_note">Preserves pooled unit cost — zero P&amp;L impact.</string>
+    <string name="transfers_cost_note">Moves stock at cost between your locations.</string>
     <string name="transfers_route_label">%1$s → %2$s</string>
     <string name="transfers_qty_summary">Qty: %1$s • In transit: %2$s</string>
     <string name="transfers_qty_breakdown">Dispatched: %1$s • Received: %2$s • Damaged: %3$s • Short: %4$s • Remaining: %5$s</string>
@@ -799,7 +799,7 @@
     <string name="warranties_scan_serial">Scan serial barcode</string>
     <string name="warranties_field_activate_immediately">Activate warranty immediately</string>
     <string name="warranties_field_months_override">Warranty Months Override (optional)</string>
-    <string name="warranties_retry_locked_hint">Request preserved with the same idempotency key. Retry or discard to edit.</string>
+    <string name="warranties_retry_locked_hint">Previous request is still saved. Retry or discard to make changes.</string>
     <string name="warranties_discard_retry">Discard</string>
     <string name="warranties_toast_serial_attached">Serial number attached.</string>
     <string name="warranties_toast_serial_attached_activated">Serial attached and warranty activated.</string>
@@ -953,8 +953,8 @@
     <string name="savings_filter_all">All</string>
     <string name="savings_search_hint">Search customer name or phone</string>
     <string name="savings_no_accounts">No savings accounts found.</string>
-    <string name="savings_balance_label">Savings Balance (Liability)</string>
-    <string name="savings_udhaar_separate_label">Udhaar Balance (Separate)</string>
+    <string name="savings_balance_label">Customer Savings</string>
+    <string name="savings_udhaar_separate_label">Udhaar Due</string>
     <string name="savings_gift_filter_chip">Customer: %1$s (Clear)</string>
     <string name="savings_no_gifts">No savings gifts recorded yet.</string>
     <string name="savings_gift_stock_deducted">Stock deducted</string>
@@ -1202,7 +1202,7 @@
     <string name="reports_payment_card">Card (Debit/Credit)</string>
     <string name="reports_payment_other">Other</string>
     <string name="reports_collected_total">Total Collected</string>
-    <string name="reports_savings_liability_note_label">Savings Deposits (Liability)</string>
+    <string name="reports_savings_liability_note_label">Customer Savings Held</string>
     <string name="reports_separation_banner">Sales revenue, customer payments, savings deposits, employee advances, and internal transfers are tracked separately and never netted together.</string>
     <string name="reports_seven_day_trend">7-Day Revenue Trend</string>
     <string name="reports_branch_comparison">Shop-wise Comparison</string>
@@ -1644,7 +1644,7 @@
     <string name="admin_toast_lt_updated">Location type updated.</string>
 
     <!-- Diagnostics -->
-    <string name="diag_search_label">Search message, error code, endpoint, or action</string>
+    <string name="diag_search_label">Search message, code, or action</string>
     <string name="diag_severity_all">All Severities</string>
     <string name="diag_more_filters">More Filters</string>
     <string name="diag_hide_filters">Hide Filters</string>
@@ -1667,7 +1667,7 @@
 
     <!-- Documents Archive -->
     <string name="docs_lookup_title">Lookup Archived Document</string>
-    <string name="docs_attachment_id_label">Document Attachment UUID</string>
+    <string name="docs_attachment_id_label">Attachment ID</string>
     <string name="docs_action_lookup">Load Document</string>
     <string name="docs_recent_title">Recently Viewed (This Session)</string>
     <string name="docs_integrity_title">Archive Integrity Check</string>
@@ -1846,4 +1846,22 @@
     <string name="udhaari_retry_locked_hint">Previous request outcome is unknown. Retry the exact saved request to avoid duplicates.</string>
     <string name="udhaari_allocate_invalid_amount">Enter valid positive amounts (up to 2 decimals) or leave rows blank.</string>
     <string name="udhaari_load_more">Load more (%1$d remaining)</string>
+
+    <!-- Issue #126 Phase A/B: Design System, Appearance & Friendly Errors -->
+    <string name="error_friendly_schema_mismatch">App update needed — server data format changed. Refresh or install the latest app version.</string>
+    <string name="error_friendly_network">Cannot reach the server right now. Check your connection and try again.</string>
+    <string name="error_technical_details_show">Technical details</string>
+    <string name="error_technical_details_hide">Hide details</string>
+    <string name="error_code_label">Code: %1$s</string>
+    <string name="error_http_status_label">HTTP %1$d</string>
+    <string name="sync_compact_label">Sync status</string>
+    <string name="settings_appearance_section">Appearance</string>
+    <string name="settings_theme_mode_label">Theme</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_dynamic_color_label">Match wallpaper colors</string>
+    <string name="settings_dynamic_color_subtitle">Use Android 12+ Material You colors across the app.</string>
+    <string name="date_today">Today</string>
+    <string name="date_yesterday">Yesterday</string>
 </resources>

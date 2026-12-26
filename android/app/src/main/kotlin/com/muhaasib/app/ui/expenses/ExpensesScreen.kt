@@ -41,6 +41,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
@@ -87,6 +89,8 @@ import com.muhaasib.app.data.repository.ExpenseAttachmentValidator
 import com.muhaasib.app.data.repository.ExpenseDto
 import com.muhaasib.app.data.repository.ExpensePaymentModes
 import com.muhaasib.app.ui.components.ApiErrorBanner
+import com.muhaasib.app.ui.components.RootFabSpec
+import com.muhaasib.app.ui.components.ScreenFabContainer
 import com.muhaasib.app.ui.components.Formatters
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -195,6 +199,7 @@ fun ExpensesScreen(
         )
     }
 
+    val cameraPermissionDeniedMessage = stringResource(R.string.expenses_camera_permission_denied)
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -204,7 +209,7 @@ fun ExpensesScreen(
             onDraftAttachmentError(
                 ApiError(
                     code = "camera_permission_denied",
-                    message = context.getString(R.string.expenses_camera_permission_denied),
+                    message = cameraPermissionDeniedMessage,
                 ),
             )
         }
@@ -251,30 +256,25 @@ fun ExpensesScreen(
         documentPickerLauncher.launch(ExpenseAttachmentValidator.allowedMimeTypes.toTypedArray())
     }
 
-    Scaffold(
+    val expensesFabSpec = when {
+        state.selectedTab == ExpensesTab.EXPENSES -> RootFabSpec(
+            icon = Icons.Default.Add,
+            contentDescription = stringResource(R.string.expenses_add_button),
+            onClick = onOpenCreateDialog,
+        )
+        state.isOwner -> RootFabSpec(
+            icon = Icons.Default.Add,
+            contentDescription = stringResource(R.string.expenses_category_add),
+            onClick = onOpenCreateCategoryDialog,
+        )
+        else -> null
+    }
+    ScreenFabContainer(
         modifier = modifier.fillMaxSize(),
-        floatingActionButton = {
-            if (state.selectedTab == ExpensesTab.EXPENSES) {
-                FloatingActionButton(onClick = onOpenCreateDialog) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = stringResource(R.string.expenses_add_button),
-                    )
-                }
-            } else if (state.isOwner) {
-                FloatingActionButton(onClick = onOpenCreateCategoryDialog) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = stringResource(R.string.expenses_category_add),
-                    )
-                }
-            }
-        },
-    ) { innerPadding ->
+        fabSpec = expensesFabSpec,
+    ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
+            modifier = Modifier.fillMaxSize(),
         ) {
             if (state.isOwner) {
                 TabRow(selectedTabIndex = state.selectedTab.ordinal) {
@@ -680,8 +680,11 @@ private fun MonthlyTotalSummaryCard(
     onOpenPending: () -> Unit,
 ) {
     val total = state.monthlyTotal
+    val activeLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales.let { locales ->
+        if (locales.isEmpty) Locale.ENGLISH else locales.get(0)
+    }
     val monthLabel = if (total != null && total.month in 1..12) {
-        "${Month.of(total.month).getDisplayName(TextStyle.SHORT, Locale.getDefault())} ${total.year}"
+        "${Month.of(total.month).getDisplayName(TextStyle.SHORT, activeLocale)} ${total.year}"
     } else {
         stringResource(R.string.expenses_monthly_total_label)
     }
@@ -1149,7 +1152,7 @@ private fun QuickExpenseDialog(
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryExpanded) },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .menuAnchor(),
+                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
                         )
                         ExposedDropdownMenu(
                             expanded = categoryExpanded,
@@ -1233,7 +1236,7 @@ private fun QuickExpenseDialog(
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = accountExpanded) },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .menuAnchor(),
+                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
                         )
                         ExposedDropdownMenu(
                             expanded = accountExpanded,
