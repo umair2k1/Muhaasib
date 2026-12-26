@@ -1963,4 +1963,18 @@
     <string name="cash_total_transferable">Total balance</string>
     <string name="cash_accounts_empty_cta_subtitle">Daily balance track karne ke liye default cash, bank aur UPI accounts set karein.</string>
     <string name="expenses_empty_subtitle">Kharch darj karne ke liye + dabayein ya apne filters badlein.</string>
+    <string name="settings_this_device_badge">Yeh device</string>
+    <string name="settings_sign_out_confirm_title">Muhaasib se sign out karein?</string>
+    <string name="settings_sign_out_confirm_body">Pending offline operations wapas sign in karne tak is device par queued rahenge.</string>
+    <string name="advances_empty_subtitle">Salary advance ya loan darj karne ke liye + dabayein, ya filters badlein.</string>
+    <string name="admin_users_empty_subtitle">Staff invite karne ke liye Add User dabayein.</string>
+    <string name="diag_empty_subtitle">Severity, source ya date filters badalkar dekhein.</string>
+    <string name="liab_empty_subtitle">Balances aur repayments track karne ke liye loans ya liabilities record karein.</string>
+    <string name="liab_total_outstanding_label">Kul baqi</string>
+    <string name="liab_repaid_progress_label">%1$d%% chukaya gaya</string>
+    <string name="keys_empty_subtitle">Encrypted archives bachane ke liye key rotate karein ya recovery configure karein.</string>
+    <string name="ob_batches_empty_subtitle">Shuru karne ke liye Wizard tab mein CSV, Excel file ya manual rows stage karein.</string>
+    <string name="ob_journal_empty_subtitle">Committed opening balance batches ki journal entries yahan dikhengi.</string>
+    <string name="ob_step_number_label">Step %1$d</string>
+    <string name="reports_active_chart_title">7-din ki sales trend</string>
 </resources>

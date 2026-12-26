@@ -26,20 +26,18 @@ import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -66,8 +64,17 @@ import com.muhaasib.app.data.repository.DashboardDailyRevenuePointDto
 import com.muhaasib.app.data.repository.ReportExportFormats
 import com.muhaasib.app.data.repository.StockAdjustmentMovementTypes
 import com.muhaasib.app.ui.components.ApiErrorBanner
+import com.muhaasib.app.ui.components.EmptyState
 import com.muhaasib.app.ui.components.Formatters
+import com.muhaasib.app.ui.components.MuhaasibDateFormatters
+import com.muhaasib.app.ui.components.MuhaasibLinearLoadingIndicator
+import com.muhaasib.app.ui.components.MuhaasibLoadingIndicator
+import com.muhaasib.app.ui.components.StatusPill
+import com.muhaasib.app.ui.components.StatusTone
 import com.muhaasib.app.ui.components.formatIsolatedSignedDelta
+import com.muhaasib.app.ui.components.rememberActiveLocale
+import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
+import com.muhaasib.app.ui.theme.withTabularNumerals
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.Month
@@ -135,7 +142,7 @@ fun ReportsScreen(
         }
 
         val tabs = ReportsTab.entries
-        ScrollableTabRow(selectedTabIndex = tabs.indexOf(state.selectedTab)) {
+        PrimaryScrollableTabRow(selectedTabIndex = tabs.indexOf(state.selectedTab), edgePadding = 12.dp) {
             tabs.forEach { tab ->
                 val titleRes = when (tab) {
                     ReportsTab.OVERVIEW -> R.string.reports_tab_overview
@@ -152,7 +159,7 @@ fun ReportsScreen(
         }
 
         if (state.activeExportKey != null) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            MuhaasibLinearLoadingIndicator()
         }
 
         // Branch scope bar + Refresh
@@ -424,18 +431,49 @@ private fun OverviewTabContent(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        val maxBranchRev = comparison.branches.maxOfOrNull { it.revenue }
+                            ?.takeIf { it > BigDecimal.ZERO } ?: BigDecimal.ONE
                         comparison.branches.forEach { row ->
+                            val frac = row.revenue.divide(maxBranchRev, 4, RoundingMode.HALF_UP)
+                                .toFloat()
+                                .coerceIn(0f, 1f)
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                KeyValueRow(
+                                    label = "${row.branchName} (${row.invoiceCount})",
+                                    value = Formatters.currency(row.revenue),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(MuhaasibShapeTokens.Pill)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                ) {
+                                    if (frac > 0f) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(frac.coerceAtLeast(0.04f))
+                                                .height(6.dp)
+                                                .clip(MuhaasibShapeTokens.Pill)
+                                                .background(MaterialTheme.colorScheme.primary),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        val hideDuplicateConsolidated = comparison.branches.size == 1 &&
+                            comparison.consolidated.branchName.equals(
+                                comparison.branches.first().branchName,
+                                ignoreCase = true,
+                            )
+                        if (!hideDuplicateConsolidated) {
+                            HorizontalDivider()
                             KeyValueRow(
-                                label = "${row.branchName} (${row.invoiceCount})",
-                                value = Formatters.currency(row.revenue),
+                                label = comparison.consolidated.branchName.ifBlank { stringResource(R.string.reports_consolidated_label) },
+                                value = Formatters.currency(comparison.consolidated.revenue),
+                                emphasize = true,
                             )
                         }
-                        HorizontalDivider()
-                        KeyValueRow(
-                            label = comparison.consolidated.branchName.ifBlank { stringResource(R.string.reports_consolidated_label) },
-                            value = Formatters.currency(comparison.consolidated.revenue),
-                            emphasize = true,
-                        )
                     }
                 }
             }
@@ -1049,15 +1087,12 @@ private fun BusinessLedgerSection(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(stringResource(R.string.reports_reconciliation_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                AssistChip(
-                                    onClick = {},
-                                    label = {
-                                        Text(
-                                            stringResource(
-                                                if (recon.isBalanced == true) R.string.reports_status_balanced else R.string.reports_status_check,
-                                            ),
-                                        )
-                                    },
+                                StatusPill(
+                                    text = stringResource(
+                                        if (recon.isBalanced == true) R.string.reports_status_balanced else R.string.reports_status_check,
+                                    ),
+                                    tone = if (recon.isBalanced == true) StatusTone.SUCCESS else StatusTone.WARNING,
+                                    showDot = true,
                                 )
                             }
                             KeyValueRow(stringResource(R.string.reports_net_sales_revenue), Formatters.currency(recon.netSalesRevenue), emphasize = true)
@@ -2111,10 +2146,14 @@ private fun MetricCard(
     subtext: String,
     modifier: Modifier = Modifier,
 ) {
-    Card(modifier = modifier) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Surface(
+        shape = MuhaasibShapeTokens.HeroCard,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = modifier,
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(value, style = MaterialTheme.typography.titleLarge.withTabularNumerals(), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtext, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -2122,17 +2161,36 @@ private fun MetricCard(
 
 @Composable
 private fun SevenDayRevenueCard(points: List<DashboardDailyRevenuePointDto>) {
+    val activeLocale = rememberActiveLocale()
+    val todayLabel = stringResource(R.string.date_today)
+    val yesterdayLabel = stringResource(R.string.date_yesterday)
     val maxVal = points.maxOfOrNull { it.revenue }?.takeIf { it > BigDecimal.ZERO } ?: BigDecimal.ONE
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.reports_seven_day_trend), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+    Surface(
+        shape = MuhaasibShapeTokens.HeroCard,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                stringResource(R.string.reports_seven_day_trend),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
             Row(
-                modifier = Modifier.fillMaxWidth().height(92.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(112.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.Bottom,
             ) {
                 points.forEach { pt ->
                     val fraction = pt.revenue.divide(maxVal, 4, RoundingMode.HALF_UP).toFloat().coerceIn(0f, 1f)
+                    val dateLabel = MuhaasibDateFormatters.friendlyDate(
+                        isoDate = pt.date,
+                        locale = activeLocale,
+                        todayLabel = todayLabel,
+                        yesterdayLabel = yesterdayLabel,
+                    ).take(6)
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Bottom,
@@ -2140,13 +2198,22 @@ private fun SevenDayRevenueCard(points: List<DashboardDailyRevenuePointDto>) {
                     ) {
                         Box(
                             modifier = Modifier
-                                .width(18.dp)
-                                .height((64f * fraction).coerceAtLeast(4f).dp)
-                                .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                                .background(MaterialTheme.colorScheme.primary),
+                                .width(22.dp)
+                                .height((76f * fraction).coerceAtLeast(4f).dp)
+                                .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 2.dp, bottomEnd = 2.dp))
+                                .background(
+                                    if (pt.revenue > BigDecimal.ZERO) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                ),
                         )
-                        Spacer(Modifier.height(4.dp))
-                        Text(pt.date.takeLast(2), style = MaterialTheme.typography.labelSmall)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = dateLabel,
+                            style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
@@ -2172,7 +2239,7 @@ private fun KeyValueRow(label: String, value: String, emphasize: Boolean = false
         Spacer(Modifier.width(8.dp))
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
             fontWeight = if (emphasize) FontWeight.Bold else FontWeight.Medium,
         )
     }
@@ -2290,9 +2357,24 @@ private fun DateRangeFilterCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AssistChip(onClick = { onApplyPresetDays(6) }, label = { Text(stringResource(R.string.reports_preset_7d)) })
-                AssistChip(onClick = { onApplyPresetDays(29) }, label = { Text(stringResource(R.string.reports_preset_30d)) })
-                AssistChip(onClick = onApplyCurrentMonthPreset, label = { Text(stringResource(R.string.reports_preset_month)) })
+                FilterChip(
+                    selected = false,
+                    onClick = { onApplyPresetDays(6) },
+                    shape = MuhaasibShapeTokens.Pill,
+                    label = { Text(stringResource(R.string.reports_preset_7d)) },
+                )
+                FilterChip(
+                    selected = false,
+                    onClick = { onApplyPresetDays(29) },
+                    shape = MuhaasibShapeTokens.Pill,
+                    label = { Text(stringResource(R.string.reports_preset_30d)) },
+                )
+                FilterChip(
+                    selected = false,
+                    onClick = onApplyCurrentMonthPreset,
+                    shape = MuhaasibShapeTokens.Pill,
+                    label = { Text(stringResource(R.string.reports_preset_month)) },
+                )
                 if (showApplyButton) {
                     Button(onClick = onApply) { Text(stringResource(R.string.action_apply)) }
                 }
@@ -2569,20 +2651,17 @@ private fun LoadingRow() {
             .padding(24.dp),
         contentAlignment = Alignment.Center,
     ) {
-        CircularProgressIndicator()
+        MuhaasibLoadingIndicator()
     }
 }
 
 @Composable
 private fun EmptyReportMessage(text: String) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+    EmptyState(
+        illustrationRes = R.drawable.ic_empty_search,
+        title = text,
+        message = "",
+    )
 }
 
 @Composable

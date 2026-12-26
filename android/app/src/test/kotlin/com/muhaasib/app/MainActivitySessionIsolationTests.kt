@@ -363,6 +363,7 @@ class MainActivitySessionIsolationTests {
         composeRule.onNodeWithText("Settings & Account").performClick()
         composeRule.waitForIdle()
         assertEquals(0, composeRule.onAllNodesWithText("Owner-Managed-Terminal").fetchSemanticsNodes().size)
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("Only Owner accounts can list, approve, reject, or revoke devices."))
         composeRule.onNodeWithText("Only Owner accounts can list, approve, reject, or revoke devices.").assertIsDisplayed()
     }
 

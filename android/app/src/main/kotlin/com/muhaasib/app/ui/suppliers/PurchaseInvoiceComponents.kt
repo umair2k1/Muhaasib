@@ -26,12 +26,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenu
@@ -43,11 +38,15 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,7 +70,17 @@ import com.muhaasib.app.data.repository.PurchaseInvoiceSummaryItemDto
 import com.muhaasib.app.data.repository.SupplierDto
 import com.muhaasib.app.data.repository.SupplierPaymentModes
 import com.muhaasib.app.ui.components.ApiErrorBanner
+import com.muhaasib.app.ui.components.EmptyState
 import com.muhaasib.app.ui.components.Formatters
+import com.muhaasib.app.ui.components.MuhaasibDateFormatters
+import com.muhaasib.app.ui.components.MuhaasibLoadingIndicator
+import com.muhaasib.app.ui.components.SkeletonListPlaceholder
+import com.muhaasib.app.ui.components.StatusPill
+import com.muhaasib.app.ui.components.StatusTone
+import com.muhaasib.app.ui.components.rememberActiveLocale
+import com.muhaasib.app.ui.components.rememberGuardedModalSheetState
+import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
+import com.muhaasib.app.ui.theme.withTabularNumerals
 import java.math.BigDecimal
 
 @Composable
@@ -140,40 +149,37 @@ internal fun PurchaseInvoicesTabContent(
         }
 
         if (state.isLoadingPurchaseInvoices && state.purchaseInvoices.isEmpty()) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) { CircularProgressIndicator() }
+            SkeletonListPlaceholder(rowCount = 5)
         } else if (state.purchaseInvoices.isEmpty()) {
-            Card(modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Icon(Icons.Default.LocalShipping, contentDescription = null)
-                    Text(
-                        stringResource(R.string.suppliers_empty_purchases),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-            }
+            EmptyState(
+                illustrationRes = R.drawable.ic_empty_inbox,
+                title = stringResource(R.string.suppliers_empty_purchases),
+                message = stringResource(R.string.suppliers_empty_subtitle),
+                modifier = Modifier.padding(top = 24.dp, bottom = 80.dp),
+            )
         } else {
+            val activeLocale = rememberActiveLocale()
+            val todayLabel = stringResource(R.string.date_today)
+            val yesterdayLabel = stringResource(R.string.date_yesterday)
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(state.purchaseInvoices, key = { it.id }) { invoice ->
                     val party = invoice.supplierName?.takeIf { it.isNotBlank() }
                         ?: stringResource(R.string.suppliers_walk_in_supplier)
                     val titleText = invoice.supplierInvoiceNo?.takeIf { it.isNotBlank() }
                         ?: stringResource(R.string.suppliers_invoice_unbilled_title)
-                    Card(
+                    val isInvoiced = invoice.documentClassification.equals(PurchaseDocumentClassifications.INVOICED, ignoreCase = true)
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.large)
                             .clickable { onOpenInvoice(invoice) },
                     ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -185,28 +191,29 @@ internal fun PurchaseInvoicesTabContent(
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.weight(1f),
                                 )
-                                AssistChip(
-                                    onClick = {},
-                                    label = {
-                                        Text(
-                                            invoice.documentClassification,
-                                            style = MaterialTheme.typography.labelSmall,
-                                        )
-                                    },
+                                Spacer(Modifier.width(8.dp))
+                                StatusPill(
+                                    text = invoice.documentClassification,
+                                    tone = if (isInvoiced) StatusTone.SUCCESS else StatusTone.WARNING,
                                 )
                             }
                             Text(
-                                text = "$party • ${invoice.purchaseDate} • ${
-                                    stringResource(R.string.suppliers_line_count_label, invoice.lineCount)
-                                }",
+                                text = "$party • ${
+                                    MuhaasibDateFormatters.friendlyDate(
+                                        isoDate = invoice.purchaseDate,
+                                        locale = activeLocale,
+                                        todayLabel = todayLabel,
+                                        yesterdayLabel = yesterdayLabel,
+                                    )
+                                } • ${stringResource(R.string.suppliers_line_count_label, invoice.lineCount)}",
                                 style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             if (!invoice.duplicateOverrideReason.isNullOrBlank()) {
-                                Text(
+                                StatusPill(
                                     text = stringResource(R.string.suppliers_duplicate_overridden_badge),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.tertiary,
-                                    fontWeight = FontWeight.SemiBold,
+                                    tone = StatusTone.WARNING,
+                                    showDot = true,
                                 )
                             }
                             Row(
@@ -215,17 +222,17 @@ internal fun PurchaseInvoicesTabContent(
                             ) {
                                 Text(
                                     text = stringResource(R.string.suppliers_total_label, Formatters.currency(invoice.totalAmount)),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
+                                    style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                                    fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
                                     text = stringResource(R.string.suppliers_paid_label, Formatters.currency(invoice.amountPaid)),
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
                                 )
                                 if (invoice.outstandingAmount > BigDecimal.ZERO) {
                                     Text(
                                         text = stringResource(R.string.suppliers_due_label, Formatters.currency(invoice.outstandingAmount)),
-                                        style = MaterialTheme.typography.bodySmall,
+                                        style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
                                         color = MaterialTheme.colorScheme.error,
                                         fontWeight = FontWeight.SemiBold,
                                     )
@@ -239,13 +246,17 @@ internal fun PurchaseInvoicesTabContent(
                         OutlinedButton(
                             onClick = onLoadMore,
                             enabled = !state.isLoadingPurchaseInvoices,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            shape = MuhaasibShapeTokens.Pill,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .padding(vertical = 8.dp),
                         ) {
                             Text(stringResource(R.string.action_load_more))
                         }
                     }
                 }
-                item("invoices_spacer") { Spacer(Modifier.height(72.dp)) }
+                item("invoices_spacer") { Spacer(Modifier.height(96.dp)) }
             }
         }
     }
@@ -291,23 +302,42 @@ internal fun PurchaseInvoiceFormDialog(
         paymentAccounts.filter { SupplierPaymentModes.isAccountCompatible(it, draft.paymentMode, branchId) }
     }
 
-    AlertDialog(
+    val sheetState = rememberGuardedModalSheetState(isBusy = busy)
+    ModalBottomSheet(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(stringResource(R.string.suppliers_new_purchase)) },
-        text = {
+        sheetState = sheetState,
+        shape = MuhaasibShapeTokens.BottomSheet,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.suppliers_new_purchase),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (!isOnline) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
                             text = stringResource(R.string.suppliers_online_only_purchase),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.padding(10.dp),
                         )
                     }
@@ -412,8 +442,10 @@ internal fun PurchaseInvoiceFormDialog(
                 }
 
                 if (draft.duplicateDetected) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -591,8 +623,10 @@ internal fun PurchaseInvoiceFormDialog(
                 }
 
                 if (preview != null) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -675,18 +709,24 @@ internal fun PurchaseInvoiceFormDialog(
                     }
                 }
             }
-        },
-        confirmButton = {
-            Button(onClick = onSubmit, enabled = !busy && isOnline) {
-                Text(stringResource(R.string.action_save))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                TextButton(onClick = onDismiss, enabled = !busy) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+                Button(
+                    onClick = onSubmit,
+                    enabled = !busy && isOnline,
+                    shape = MuhaasibShapeTokens.Pill,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.action_save))
+                }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !busy) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        },
-    )
+        }
+    }
 
     activePickerLineId?.let { lineId ->
         ProductVariantPickerDialog(
@@ -714,8 +754,12 @@ private fun PurchaseInvoiceLineCard(
     onRemove: () -> Unit,
     onUpdate: ((PurchaseInvoiceLineDraft) -> PurchaseInvoiceLineDraft) -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -850,6 +894,7 @@ private fun PurchaseInvoiceLineCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ProductVariantPickerDialog(
     query: String,
@@ -859,68 +904,92 @@ private fun ProductVariantPickerDialog(
     onSelect: (PickerProductItem) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    val sheetState = rememberGuardedModalSheetState(isBusy = false)
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.suppliers_pick_product)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = onQueryChanged,
-                    label = { Text(stringResource(R.string.suppliers_search_product_hint)) },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+        sheetState = sheetState,
+        shape = MuhaasibShapeTokens.BottomSheet,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.suppliers_pick_product),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChanged,
+                label = { Text(stringResource(R.string.suppliers_search_product_hint)) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                singleLine = true,
+                shape = MuhaasibShapeTokens.Pill,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (isSearching) {
+                MuhaasibLoadingIndicator(size = 24.dp)
+            }
+            if (!isSearching && results.isEmpty()) {
+                Text(
+                    stringResource(R.string.suppliers_no_matching_products),
+                    style = MaterialTheme.typography.bodySmall,
                 )
-                if (isSearching) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                }
-                if (!isSearching && results.isEmpty()) {
-                    Text(
-                        stringResource(R.string.suppliers_no_matching_products),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                } else {
-                    Column(
-                        modifier = Modifier.verticalScroll(rememberScrollState()).height(320.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        results.forEach { item ->
-                            Card(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onSelect(item) },
-                            ) {
-                                Column(modifier = Modifier.padding(10.dp)) {
-                                    Text(
-                                        text = if (!item.variantName.isNullOrBlank()) {
-                                            "${item.productName} (${item.variantName})"
-                                        } else {
-                                            item.productName
-                                        },
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
-                                    )
-                                    val meta = buildList {
-                                        if (!item.sku.isNullOrBlank()) add("SKU: ${item.sku}")
-                                        if (!item.hsnCode.isNullOrBlank()) add("HSN: ${item.hsnCode}")
-                                        add("GST: ${item.gstRate.stripTrailingZeros().toPlainString()}%")
-                                        add(Formatters.currency(item.purchasePrice))
-                                    }.joinToString(" • ")
-                                    Text(meta, style = MaterialTheme.typography.bodySmall)
-                                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    results.forEach { item ->
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.medium)
+                                .clickable { onSelect(item) },
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(
+                                    text = if (!item.variantName.isNullOrBlank()) {
+                                        "${item.productName} (${item.variantName})"
+                                    } else {
+                                        item.productName
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                val meta = buildList {
+                                    if (!item.sku.isNullOrBlank()) add("SKU: ${item.sku}")
+                                    if (!item.hsnCode.isNullOrBlank()) add("HSN: ${item.hsnCode}")
+                                    add("GST: ${item.gstRate.stripTrailingZeros().toPlainString()}%")
+                                    add(Formatters.currency(item.purchasePrice))
+                                }.joinToString(" • ")
+                                Text(meta, style = MaterialTheme.typography.bodySmall.withTabularNumerals())
                             }
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
-        },
-    )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
+            }
+        }
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PurchaseInvoiceDetailDialog(
     invoice: PurchaseInvoiceDetailDto,
@@ -940,12 +1009,30 @@ internal fun PurchaseInvoiceDetailDialog(
         ?.let { stringResource(R.string.suppliers_invoice_detail_title, it) }
         ?: stringResource(R.string.suppliers_invoice_unbilled_title)
 
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text(title) },
-        text = {
+    val sheetState = rememberGuardedModalSheetState(isBusy = isUploading)
+    ModalBottomSheet(
+        onDismissRequest = { if (!isUploading) onClose() },
+        sheetState = sheetState,
+        shape = MuhaasibShapeTokens.BottomSheet,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (error != null) {
@@ -972,8 +1059,12 @@ internal fun PurchaseInvoiceDetailDialog(
                 HorizontalDivider()
                 Text(stringResource(R.string.suppliers_invoice_lines_heading), style = MaterialTheme.typography.labelLarge)
                 invoice.lines.forEach { line ->
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             val name = line.productName ?: line.productId.take(8)
                             val label = if (!line.variantName.isNullOrBlank()) "$name (${line.variantName})" else name
                             Text("#${line.lineNumber} $label", fontWeight = FontWeight.Medium)
@@ -1046,7 +1137,7 @@ internal fun PurchaseInvoiceDetailDialog(
                     }
                 }
                 if (isLoadingAttachments || isUploading) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                    MuhaasibLoadingIndicator(size = 22.dp)
                 }
                 attachments.forEach { att ->
                     Text(
@@ -1055,13 +1146,17 @@ internal fun PurchaseInvoiceDetailDialog(
                     )
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onClose) { Text(stringResource(R.string.action_close)) }
-        },
-    )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = onClose, enabled = !isUploading) { Text(stringResource(R.string.action_close)) }
+            }
+        }
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReclassifyPurchaseInvoiceDialog(
     draft: ReclassifyPurchaseInvoiceDraft,
@@ -1072,11 +1167,32 @@ internal fun ReclassifyPurchaseInvoiceDialog(
     onSubmit: () -> Unit,
 ) {
     val inputsEnabled = !draft.isSubmitting && !draft.hasUnresolvedAttempt
-    AlertDialog(
+    val sheetState = rememberGuardedModalSheetState(isBusy = draft.isSubmitting)
+    ModalBottomSheet(
         onDismissRequest = { if (!draft.isSubmitting) onDismiss() },
-        title = { Text(stringResource(R.string.suppliers_reclassify_to_invoiced)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        sheetState = sheetState,
+        shape = MuhaasibShapeTokens.BottomSheet,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.suppliers_reclassify_to_invoiced),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 if (draft.error != null) {
                     ApiErrorBanner(error = draft.error, screenContext = "Reclassify Invoice")
                 }
@@ -1120,18 +1236,24 @@ internal fun ReclassifyPurchaseInvoiceDialog(
                     }
                 }
             }
-        },
-        confirmButton = {
-            Button(onClick = onSubmit, enabled = !draft.isSubmitting) {
-                Text(stringResource(R.string.action_save))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                TextButton(onClick = onDismiss, enabled = !draft.isSubmitting) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+                Button(
+                    onClick = onSubmit,
+                    enabled = !draft.isSubmitting,
+                    shape = MuhaasibShapeTokens.Pill,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(stringResource(R.string.action_save))
+                }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !draft.isSubmitting) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        },
-    )
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

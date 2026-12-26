@@ -1,36 +1,43 @@
 package com.muhaasib.app.ui.keymanagement
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -48,13 +56,23 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.muhaasib.app.R
 import com.muhaasib.app.api.generated.models.TenantEncryptionKeyDto
+import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.data.repository.KeyManagementLimits
 import com.muhaasib.app.ui.components.ApiErrorBanner
+import com.muhaasib.app.ui.components.EmptyState
+import com.muhaasib.app.ui.components.MuhaasibDateFormatters
+import com.muhaasib.app.ui.components.MuhaasibLinearLoadingIndicator
 import com.muhaasib.app.ui.components.OwnerOnlyAccessCard
+import com.muhaasib.app.ui.components.StatusPill
+import com.muhaasib.app.ui.components.StatusTone
+import com.muhaasib.app.ui.components.rememberActiveLocale
+import com.muhaasib.app.ui.components.rememberGuardedModalSheetState
+import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
+import com.muhaasib.app.ui.theme.MuhaasibThemeTokens
 
 /**
  * Owner-only encryption key lifecycle view. Displays metadata and fingerprints only — never
- * plaintext or wrapped key material. Recovery passphrases live transiently in dialog state and
+ * plaintext or wrapped key material. Recovery passphrases live transiently in sheet state and
  * are cleared immediately upon submit or dismissal.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -80,22 +98,24 @@ fun KeyManagementScreen(
         return
     }
 
-    var showRotateDialog by remember { mutableStateOf(false) }
-    var showConfigureDialog by remember { mutableStateOf(false) }
+    val activeLocale = rememberActiveLocale()
+    val todayLabel = stringResource(R.string.date_today)
+    val yesterdayLabel = stringResource(R.string.date_yesterday)
+    var showRotateSheet by remember { mutableStateOf(false) }
+    var showConfigureSheet by remember { mutableStateOf(false) }
     var verifyTargetVersion by remember { mutableStateOf<Int?>(null) }
-    var showVerifyDialog by remember { mutableStateOf(false) }
+    var showVerifySheet by remember { mutableStateOf(false) }
     var revokeTarget by remember { mutableStateOf<TenantEncryptionKeyDto?>(null) }
 
     Column(modifier = modifier.fillMaxSize()) {
         if (state.isLoading || state.isSubmitting) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            MuhaasibLinearLoadingIndicator()
         }
 
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (state.actionError != null) {
                 item(key = "keys-action-err") {
@@ -119,13 +139,15 @@ fun KeyManagementScreen(
             }
 
             item(key = "keys-security-note") {
-                Card(
+                Surface(
+                    shape = MuhaasibShapeTokens.HeroCard,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -134,43 +156,58 @@ fun KeyManagementScreen(
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.weight(1f),
                             ) {
-                                Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(22.dp))
                                 Text(
                                     text = stringResource(R.string.keys_security_notice_title),
-                                    style = MaterialTheme.typography.titleSmall,
+                                    style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                 )
                             }
-                            IconButton(onClick = onRefresh) {
+                            IconButton(onClick = onRefresh, modifier = Modifier.size(48.dp)) {
                                 Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.action_refresh))
                             }
                         }
                         Text(
                             text = stringResource(R.string.keys_security_notice_body),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                         )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(enabled = !state.isSubmitting, onClick = { showRotateDialog = true }) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(
+                                enabled = !state.isSubmitting,
+                                onClick = { showRotateSheet = true },
+                                shape = MuhaasibShapeTokens.Pill,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
                                 Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(4.dp))
+                                Spacer(Modifier.width(6.dp))
                                 Text(stringResource(R.string.keys_action_rotate))
                             }
-                            OutlinedButton(enabled = !state.isSubmitting, onClick = { showConfigureDialog = true }) {
+                            OutlinedButton(
+                                enabled = !state.isSubmitting,
+                                onClick = { showConfigureSheet = true },
+                                shape = MuhaasibShapeTokens.Pill,
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
                                 Text(stringResource(R.string.keys_action_configure_recovery))
                             }
                             OutlinedButton(
                                 enabled = !state.isSubmitting,
                                 onClick = {
                                     verifyTargetVersion = null
-                                    showVerifyDialog = true
+                                    showVerifySheet = true
                                 },
+                                shape = MuhaasibShapeTokens.Pill,
+                                modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(4.dp))
+                                Spacer(Modifier.width(6.dp))
                                 Text(stringResource(R.string.keys_action_verify_recovery))
                             }
                         }
@@ -179,28 +216,26 @@ fun KeyManagementScreen(
             }
 
             state.lastVerification?.let { ver ->
+                val verified = ver.verified == true
                 item(key = "keys-verification") {
-                    Card(
+                    val sem = MuhaasibThemeTokens.semanticColors
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = if (verified) sem.successContainer else MaterialTheme.colorScheme.errorContainer,
+                        contentColor = if (verified) sem.onSuccessContainer else MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (ver.verified == true) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.errorContainer
-                            },
-                        ),
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(12.dp),
+                                .padding(14.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     text = stringResource(
-                                        if (ver.verified == true) R.string.keys_verified_ok else R.string.keys_verified_failed,
+                                        if (verified) R.string.keys_verified_ok else R.string.keys_verified_failed,
                                         ver.keyVersion ?: 0,
                                     ),
                                     style = MaterialTheme.typography.titleSmall,
@@ -219,80 +254,149 @@ fun KeyManagementScreen(
 
             if (state.keys.isEmpty() && !state.isLoading && state.listError == null) {
                 item(key = "keys-empty") {
-                    Text(
-                        text = stringResource(R.string.keys_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    EmptyState(
+                        illustrationRes = R.drawable.ic_empty_sync_done,
+                        title = stringResource(R.string.keys_empty),
+                        message = stringResource(R.string.keys_empty_subtitle),
                     )
                 }
             }
 
-            items(state.keys, key = { it.id ?: "v-${it.keyVersion}" }) { keyInfo ->
+            itemsIndexed(state.keys, key = { _, it -> it.id ?: "v-${it.keyVersion}" }) { idx, keyInfo ->
                 val isRevoked = keyInfo.status.equals("Revoked", ignoreCase = true)
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                val isActive = keyInfo.status.equals("Active", ignoreCase = true)
+                val isLast = idx == state.keys.lastIndex
+                val dotColor = when {
+                    isRevoked -> MaterialTheme.colorScheme.error
+                    isActive -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.outline
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Spacer(Modifier.height(18.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .clip(CircleShape)
+                                .background(dotColor),
+                        )
+                        if (!isLast) {
+                            Box(
+                                modifier = Modifier
+                                    .width(2.dp)
+                                    .height(92.dp)
+                                    .background(MaterialTheme.colorScheme.outlineVariant),
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.weight(1f),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text(
-                                text = stringResource(R.string.keys_version_format, keyInfo.keyVersion ?: 0),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                AssistChip(onClick = {}, label = { Text(keyInfo.status.orEmpty()) })
-                                if (keyInfo.hasRecoveryKey == true) {
-                                    AssistChip(onClick = {}, label = { Text(stringResource(R.string.keys_recovery_ready)) })
-                                }
-                            }
-                        }
-                        Text(
-                            text = "${keyInfo.algorithm.orEmpty()} • master=${keyInfo.masterKeyId.orEmpty()}",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Text(
-                            text = stringResource(R.string.keys_fingerprint_format, keyInfo.keyFingerprint.orEmpty()),
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                        )
-                        keyInfo.createdAt?.let {
-                            Text(
-                                text = stringResource(R.string.keys_created_format, it.toString()),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        keyInfo.revocationReason?.takeIf { it.isNotBlank() }?.let { reason ->
-                            Text(
-                                text = stringResource(R.string.keys_revoked_reason_format, reason),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
-                        if (!isRevoked) {
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (keyInfo.hasRecoveryKey == true) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            verifyTargetVersion = keyInfo.keyVersion
-                                            showVerifyDialog = true
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.keys_version_format, keyInfo.keyVersion ?: 0),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    StatusPill(
+                                        text = keyInfo.status.orEmpty(),
+                                        tone = when {
+                                            isActive -> StatusTone.SUCCESS
+                                            isRevoked -> StatusTone.ERROR
+                                            else -> StatusTone.NEUTRAL
                                         },
-                                    ) {
-                                        Text(stringResource(R.string.keys_action_verify_recovery))
+                                        showDot = true,
+                                    )
+                                    if (keyInfo.hasRecoveryKey == true) {
+                                        StatusPill(
+                                            text = stringResource(R.string.keys_recovery_ready),
+                                            tone = StatusTone.INFO,
+                                        )
                                     }
                                 }
-                                TextButton(
-                                    enabled = !state.isSubmitting,
-                                    onClick = { revokeTarget = keyInfo },
+                            }
+                            Text(
+                                text = "${keyInfo.algorithm.orEmpty()} • master=${keyInfo.masterKeyId.orEmpty()}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.keys_fingerprint_format, keyInfo.keyFingerprint.orEmpty()),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                )
+                            }
+                            keyInfo.createdAt?.let { created ->
+                                Text(
+                                    text = stringResource(
+                                        R.string.keys_created_format,
+                                        MuhaasibDateFormatters.friendlyDateTime(
+                                            isoTimestamp = created.toString(),
+                                            locale = activeLocale,
+                                            todayLabel = todayLabel,
+                                            yesterdayLabel = yesterdayLabel,
+                                        ).orEmpty(),
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            keyInfo.revocationReason?.takeIf { it.isNotBlank() }?.let { reason ->
+                                Text(
+                                    text = stringResource(R.string.keys_revoked_reason_format, reason),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                            if (!isRevoked) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    Text(
-                                        stringResource(R.string.keys_action_revoke),
-                                        color = MaterialTheme.colorScheme.error,
-                                    )
+                                    if (keyInfo.hasRecoveryKey == true) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                verifyTargetVersion = keyInfo.keyVersion
+                                                showVerifySheet = true
+                                            },
+                                            shape = MuhaasibShapeTokens.Pill,
+                                            modifier = Modifier.heightIn(min = 48.dp),
+                                        ) {
+                                            Text(stringResource(R.string.keys_action_verify_recovery))
+                                        }
+                                    }
+                                    TextButton(
+                                        enabled = !state.isSubmitting,
+                                        onClick = { revokeTarget = keyInfo },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    ) {
+                                        Text(
+                                            stringResource(R.string.keys_action_revoke),
+                                            color = MaterialTheme.colorScheme.error,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -302,19 +406,19 @@ fun KeyManagementScreen(
         }
     }
 
-    if (showRotateDialog) {
-        RotateKeyDialog(
+    if (showRotateSheet) {
+        RotateKeySheet(
             isSubmitting = state.isSubmitting,
             error = state.actionError,
             onDismissError = onDismissActionError,
-            onDismiss = { showRotateDialog = false },
+            onDismiss = { showRotateSheet = false },
             onSubmit = { passphrase, reason ->
-                onRotateKey(passphrase, reason) { showRotateDialog = false }
+                onRotateKey(passphrase, reason) { showRotateSheet = false }
             },
         )
     }
-    if (showConfigureDialog) {
-        PassphraseOnlyDialog(
+    if (showConfigureSheet) {
+        PassphraseOnlySheet(
             title = stringResource(R.string.keys_action_configure_recovery),
             body = stringResource(R.string.keys_passphrase_hint, KeyManagementLimits.MIN_RECOVERY_PASSPHRASE_LENGTH),
             confirmLabel = stringResource(R.string.action_save),
@@ -322,12 +426,12 @@ fun KeyManagementScreen(
             isSubmitting = state.isSubmitting,
             error = state.actionError,
             onDismissError = onDismissActionError,
-            onDismiss = { showConfigureDialog = false },
-            onSubmit = { passphrase -> onConfigureRecovery(passphrase) { showConfigureDialog = false } },
+            onDismiss = { showConfigureSheet = false },
+            onSubmit = { passphrase -> onConfigureRecovery(passphrase) { showConfigureSheet = false } },
         )
     }
-    if (showVerifyDialog) {
-        PassphraseOnlyDialog(
+    if (showVerifySheet) {
+        PassphraseOnlySheet(
             title = stringResource(R.string.keys_action_verify_recovery),
             body = stringResource(R.string.keys_verify_hint),
             confirmLabel = stringResource(R.string.action_confirm),
@@ -335,14 +439,14 @@ fun KeyManagementScreen(
             isSubmitting = state.isSubmitting,
             error = state.actionError,
             onDismissError = onDismissActionError,
-            onDismiss = { showVerifyDialog = false },
+            onDismiss = { showVerifySheet = false },
             onSubmit = { passphrase ->
-                onVerifyRecovery(passphrase, verifyTargetVersion) { showVerifyDialog = false }
+                onVerifyRecovery(passphrase, verifyTargetVersion) { showVerifySheet = false }
             },
         )
     }
     revokeTarget?.let { target ->
-        RevokeKeyDialog(
+        RevokeKeySheet(
             target = target,
             isSubmitting = state.isSubmitting,
             error = state.actionError,
@@ -355,10 +459,11 @@ fun KeyManagementScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RotateKeyDialog(
+private fun RotateKeySheet(
     isSubmitting: Boolean,
-    error: com.muhaasib.app.core.network.ApiError?,
+    error: ApiError?,
     onDismissError: () -> Unit,
     onDismiss: () -> Unit,
     onSubmit: (String?, String?) -> Unit,
@@ -373,17 +478,38 @@ private fun RotateKeyDialog(
     val retryChoiceOk = !submittedWithPassphrase ||
         recoveryPassphrase.isNotBlank() ||
         allowRetryWithoutPassphrase
+    val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = {
             if (!isSubmitting) {
                 recoveryPassphrase = ""
                 onDismiss()
             }
         },
-        title = { Text(stringResource(R.string.keys_action_rotate)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        sheetState = sheetState,
+        shape = MuhaasibShapeTokens.BottomSheet,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.keys_action_rotate),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 if (error != null) {
                     ApiErrorBanner(error = error, onDismiss = onDismissError, screenContext = "Key Management / Rotate")
                 }
@@ -397,6 +523,7 @@ private fun RotateKeyDialog(
                     onValueChange = { reason = it },
                     label = { Text(stringResource(R.string.keys_reason_optional_label)) },
                     singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
@@ -409,6 +536,7 @@ private fun RotateKeyDialog(
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (submittedWithPassphrase && recoveryPassphrase.isBlank()) {
@@ -429,55 +557,80 @@ private fun RotateKeyDialog(
                     }
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                enabled = !isSubmitting && passphraseOk && retryChoiceOk,
-                onClick = {
-                    val pass = recoveryPassphrase.takeIf { it.isNotBlank() }
-                    if (pass != null) submittedWithPassphrase = true
-                    allowRetryWithoutPassphrase = false
-                    recoveryPassphrase = ""
-                    onSubmit(pass, reason.trim().takeIf { it.isNotEmpty() })
-                },
-            ) { Text(stringResource(R.string.keys_action_rotate)) }
-        },
-        dismissButton = {
-            TextButton(
-                enabled = !isSubmitting,
-                onClick = {
-                    recoveryPassphrase = ""
-                    onDismiss()
-                },
-            ) { Text(stringResource(R.string.action_cancel)) }
-        },
-    )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                TextButton(
+                    enabled = !isSubmitting,
+                    onClick = {
+                        recoveryPassphrase = ""
+                        onDismiss()
+                    },
+                ) { Text(stringResource(R.string.action_cancel)) }
+                Button(
+                    enabled = !isSubmitting && passphraseOk && retryChoiceOk,
+                    onClick = {
+                        val pass = recoveryPassphrase.takeIf { it.isNotBlank() }
+                        if (pass != null) submittedWithPassphrase = true
+                        allowRetryWithoutPassphrase = false
+                        recoveryPassphrase = ""
+                        onSubmit(pass, reason.trim().takeIf { it.isNotEmpty() })
+                    },
+                    shape = MuhaasibShapeTokens.Pill,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.keys_action_rotate)) }
+            }
+        }
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PassphraseOnlyDialog(
+private fun PassphraseOnlySheet(
     title: String,
     body: String,
     confirmLabel: String,
     minLength: Int,
     isSubmitting: Boolean,
-    error: com.muhaasib.app.core.network.ApiError?,
+    error: ApiError?,
     onDismissError: () -> Unit,
     onDismiss: () -> Unit,
     onSubmit: (String) -> Unit,
 ) {
     var passphrase by remember { mutableStateOf("") }
+    val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = {
             if (!isSubmitting) {
                 passphrase = ""
                 onDismiss()
             }
         },
-        title = { Text(title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        sheetState = sheetState,
+        shape = MuhaasibShapeTokens.BottomSheet,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 if (error != null) {
                     ApiErrorBanner(error = error, onDismiss = onDismissError, screenContext = "Key Management / Passphrase")
                 }
@@ -489,40 +642,45 @@ private fun PassphraseOnlyDialog(
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-        },
-        confirmButton = {
-            Button(
-                enabled = !isSubmitting &&
-                    passphrase.isNotBlank() &&
-                    passphrase.length >= minLength &&
-                    passphrase.length <= KeyManagementLimits.MAX_RECOVERY_PASSPHRASE_LENGTH,
-                onClick = {
-                    val value = passphrase
-                    passphrase = ""
-                    onSubmit(value)
-                },
-            ) { Text(confirmLabel) }
-        },
-        dismissButton = {
-            TextButton(
-                enabled = !isSubmitting,
-                onClick = {
-                    passphrase = ""
-                    onDismiss()
-                },
-            ) { Text(stringResource(R.string.action_cancel)) }
-        },
-    )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                TextButton(
+                    enabled = !isSubmitting,
+                    onClick = {
+                        passphrase = ""
+                        onDismiss()
+                    },
+                ) { Text(stringResource(R.string.action_cancel)) }
+                Button(
+                    enabled = !isSubmitting &&
+                        passphrase.isNotBlank() &&
+                        passphrase.length >= minLength &&
+                        passphrase.length <= KeyManagementLimits.MAX_RECOVERY_PASSPHRASE_LENGTH,
+                    onClick = {
+                        val value = passphrase
+                        passphrase = ""
+                        onSubmit(value)
+                    },
+                    shape = MuhaasibShapeTokens.Pill,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(confirmLabel) }
+            }
+        }
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RevokeKeyDialog(
+private fun RevokeKeySheet(
     target: TenantEncryptionKeyDto,
     isSubmitting: Boolean,
-    error: com.muhaasib.app.core.network.ApiError?,
+    error: ApiError?,
     onDismissError: () -> Unit,
     onDismiss: () -> Unit,
     onSubmit: (String?, String?) -> Unit,
@@ -539,17 +697,38 @@ private fun RevokeKeyDialog(
         !submittedWithPassphrase ||
         replacementPassphrase.isNotBlank() ||
         allowRetryWithoutPassphrase
+    val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = {
             if (!isSubmitting) {
                 replacementPassphrase = ""
                 onDismiss()
             }
         },
-        title = { Text(stringResource(R.string.keys_revoke_confirm_title, target.keyVersion ?: 0)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        sheetState = sheetState,
+        shape = MuhaasibShapeTokens.BottomSheet,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.keys_revoke_confirm_title, target.keyVersion ?: 0),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 if (error != null) {
                     ApiErrorBanner(error = error, onDismiss = onDismissError, screenContext = "Key Management / Revoke")
                 }
@@ -565,6 +744,7 @@ private fun RevokeKeyDialog(
                     onValueChange = { reason = it },
                     label = { Text(stringResource(R.string.keys_reason_optional_label)) },
                     singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (isActive) {
@@ -578,6 +758,7 @@ private fun RevokeKeyDialog(
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        shape = MaterialTheme.shapes.medium,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     if (submittedWithPassphrase && replacementPassphrase.isBlank()) {
@@ -599,27 +780,31 @@ private fun RevokeKeyDialog(
                     }
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                enabled = !isSubmitting && passphraseOk && retryChoiceOk,
-                onClick = {
-                    val pass = replacementPassphrase.takeIf { it.isNotBlank() }
-                    if (pass != null) submittedWithPassphrase = true
-                    allowRetryWithoutPassphrase = false
-                    replacementPassphrase = ""
-                    onSubmit(reason.trim().takeIf { it.isNotEmpty() }, pass)
-                },
-            ) { Text(stringResource(R.string.keys_action_revoke)) }
-        },
-        dismissButton = {
-            TextButton(
-                enabled = !isSubmitting,
-                onClick = {
-                    replacementPassphrase = ""
-                    onDismiss()
-                },
-            ) { Text(stringResource(R.string.action_cancel)) }
-        },
-    )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                TextButton(
+                    enabled = !isSubmitting,
+                    onClick = {
+                        replacementPassphrase = ""
+                        onDismiss()
+                    },
+                ) { Text(stringResource(R.string.action_cancel)) }
+                Button(
+                    enabled = !isSubmitting && passphraseOk && retryChoiceOk,
+                    onClick = {
+                        val pass = replacementPassphrase.takeIf { it.isNotBlank() }
+                        if (pass != null) submittedWithPassphrase = true
+                        allowRetryWithoutPassphrase = false
+                        replacementPassphrase = ""
+                        onSubmit(reason.trim().takeIf { it.isNotEmpty() }, pass)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    shape = MuhaasibShapeTokens.Pill,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.keys_action_revoke)) }
+            }
+        }
+    }
 }

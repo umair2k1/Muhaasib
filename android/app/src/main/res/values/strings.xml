@@ -1963,4 +1963,18 @@
     <string name="cash_total_transferable">Total balance</string>
     <string name="cash_accounts_empty_cta_subtitle">Set up default cash, bank, and UPI accounts to start tracking daily balances.</string>
     <string name="expenses_empty_subtitle">Tap + to record an expense or adjust your filters.</string>
+    <string name="settings_this_device_badge">This device</string>
+    <string name="settings_sign_out_confirm_title">Sign out of Muhaasib?</string>
+    <string name="settings_sign_out_confirm_body">Any pending offline operations remain queued on this device until you sign back in.</string>
+    <string name="advances_empty_subtitle">Tap + to record a salary advance or loan, or adjust your filters.</string>
+    <string name="admin_users_empty_subtitle">Tap Add User to invite staff to this business.</string>
+    <string name="diag_empty_subtitle">Try widening your severity, source, or date filters.</string>
+    <string name="liab_empty_subtitle">Record business loans or liabilities to track balances and repayments.</string>
+    <string name="liab_total_outstanding_label">Total outstanding</string>
+    <string name="liab_repaid_progress_label">%1$d%% repaid</string>
+    <string name="keys_empty_subtitle">Rotate or configure a recovery key to protect encrypted archives.</string>
+    <string name="ob_batches_empty_subtitle">Stage a CSV, Excel file, or manual rows in the Wizard tab to begin.</string>
+    <string name="ob_journal_empty_subtitle">Committed opening balance batches post journal entries here.</string>
+    <string name="ob_step_number_label">Step %1$d</string>
+    <string name="reports_active_chart_title">7-day sales trend</string>
 </resources>
