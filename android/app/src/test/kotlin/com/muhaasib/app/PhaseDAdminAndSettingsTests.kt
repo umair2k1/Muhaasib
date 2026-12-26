@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.muhaasib.app.api.generated.models.DeviceDto
@@ -580,6 +581,9 @@ class PhaseDAdminAndSettingsTests {
         }
 
         composeRule.waitForIdle()
+        composeRule.onNodeWithText("Technical details").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("corr-admin-1", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNode(hasText("Cancel") and hasClickAction()).assertIsDisplayed()
         composeRule.onNode(hasText("Deactivate") and hasClickAction()).assertIsDisplayed()
     }
@@ -608,6 +612,9 @@ class PhaseDAdminAndSettingsTests {
         }
 
         composeRule.waitForIdle()
+        composeRule.onNodeWithText("Technical details").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("corr-role-1", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNode(hasText("Cancel") and hasClickAction()).assertIsDisplayed()
         composeRule.onNode(hasText("Save") and hasClickAction()).assertIsDisplayed()
     }
