@@ -1956,4 +1956,10 @@
     <string name="kpi_scope_branch_loaded">فعال دکان · لوڈ</string>
     <string name="kpi_unavailable">دستیاب نہیں</string>
     <string name="kpi_stale">پرانا ہو سکتا ہے</string>
+    <string name="action_filter">فلٹرز</string>
+    <string name="approvals_empty_subtitle">اس فلٹر سے میل کھانے والی تمام درخواستیں چیک ہو چکی ہیں۔</string>
+    <string name="warranties_empty_subtitle">ریفریش کرنے کے لیے نیچے کھینچیں یا تلاش اور فلٹرز تبدیل کریں۔</string>
+    <string name="cash_total_transferable">کل بیلنس</string>
+    <string name="cash_accounts_empty_cta_subtitle">روزانہ بیلنس ٹریک کرنے کے لیے ڈیفالٹ کیش، بینک اور UPI کھاتے سیٹ کریں۔</string>
+    <string name="expenses_empty_subtitle">خرچ درج کرنے کے لیے + دبائیں یا اپنے فلٹرز تبدیل کریں۔</string>
 </resources>

@@ -1956,4 +1956,10 @@
     <string name="kpi_scope_branch_loaded">Active shop · loaded</string>
     <string name="kpi_unavailable">Available nahi</string>
     <string name="kpi_stale">Purana ho sakta hai</string>
+    <string name="action_filter">Filters</string>
+    <string name="approvals_empty_subtitle">Is filter se milne wali sabhi requests check ho chuki hain.</string>
+    <string name="warranties_empty_subtitle">Refresh karne ke liye neeche kheenchein ya search aur filters badlein.</string>
+    <string name="cash_total_transferable">Total balance</string>
+    <string name="cash_accounts_empty_cta_subtitle">Daily balance track karne ke liye default cash, bank aur UPI accounts set karein.</string>
+    <string name="expenses_empty_subtitle">Kharch darj karne ke liye + dabayein ya apne filters badlein.</string>
 </resources>
