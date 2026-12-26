@@ -99,7 +99,10 @@ fun SalesScreen(
 
     val totalDue = remember(state.sales) {
         state.sales.fold(BigDecimal.ZERO) { acc, s ->
-            if (s.status.equals("Voided", ignoreCase = true) || s.status.equals("Cancelled", ignoreCase = true)) {
+            if (s.status.equals("Voided", ignoreCase = true) ||
+                s.status.equals("Cancelled", ignoreCase = true) ||
+                s.status.equals("Refunded", ignoreCase = true)
+            ) {
                 acc
             } else {
                 acc.add(s.balance.max(BigDecimal.ZERO))
@@ -261,7 +264,8 @@ fun SalesScreen(
                                         )
                                         if (sale.balance > BigDecimal.ZERO &&
                                             !sale.status.equals("Voided", ignoreCase = true) &&
-                                            !sale.status.equals("Cancelled", ignoreCase = true)
+                                            !sale.status.equals("Cancelled", ignoreCase = true) &&
+                                            !sale.status.equals("Refunded", ignoreCase = true)
                                         ) {
                                             Text(
                                                 text = stringResource(

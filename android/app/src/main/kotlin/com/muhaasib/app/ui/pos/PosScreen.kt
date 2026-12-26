@@ -324,8 +324,9 @@ fun PosScreen(
                             name = item.name.orEmpty(),
                             category = item.category.orEmpty(),
                             stockQty = item.stockQty ?: BigDecimal.ZERO,
-                            unit = "pcs",
+                            unit = item.unitOfMeasure?.takeIf { it.isNotBlank() } ?: QuantityUtils.DEFAULT_UNIT,
                             price = item.sellPrice,
+                            stockStatus = item.stockStatus,
                             inCartQty = cartQtyByProductId[item.productId],
                             enabled = !state.isSubmittingCheckout,
                             onClick = {

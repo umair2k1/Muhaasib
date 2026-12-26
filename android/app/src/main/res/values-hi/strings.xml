@@ -1899,6 +1899,10 @@
     <string name="status_partial">आंशिक</string>
     <string name="status_due">बाकी</string>
     <string name="status_voided">रद्द</string>
+    <string name="status_refunded">वापस हुआ</string>
+    <string name="status_device_pending">लंबित</string>
+    <string name="status_device_rejected">अस्वीकृत</string>
+    <string name="status_device_revoked">निरस्त</string>
     <string name="status_awaiting_check">जाँच बाकी</string>
     <string name="status_verified">सत्यापित</string>
     <string name="status_mismatch">मेल नहीं</string>

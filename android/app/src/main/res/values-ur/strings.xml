@@ -1899,6 +1899,10 @@
     <string name="status_partial">جزوی</string>
     <string name="status_due">بقایا</string>
     <string name="status_voided">منسوخ</string>
+    <string name="status_refunded">واپس شدہ</string>
+    <string name="status_device_pending">زیر التوا</string>
+    <string name="status_device_rejected">مسترد</string>
+    <string name="status_device_revoked">منسوخ</string>
     <string name="status_awaiting_check">تصدیق باقی</string>
     <string name="status_verified">تصدیق شدہ</string>
     <string name="status_mismatch">عدم مطابقت</string>

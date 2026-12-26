@@ -56,6 +56,8 @@ fun saleStatusPresentation(
     val safeBalance = balance ?: BigDecimal.ZERO
     val safePaid = amountPaid ?: BigDecimal.ZERO
     return when {
+        normalizedStatus == "refunded" ->
+            StatusPresentation(R.string.status_refunded, StatusTone.NEUTRAL)
         normalizedStatus == "voided" || normalizedStatus == "cancelled" ->
             StatusPresentation(R.string.status_voided, StatusTone.NEUTRAL)
         safeBalance <= BigDecimal.ZERO ->
@@ -173,7 +175,7 @@ fun CompactSyncRow(
                 }
             }
             val labelText = when {
-                isSyncing -> stringResource(R.string.status_syncing)
+                isSyncing -> "${stringResource(R.string.status_syncing)} · $formatted"
                 !isOnline -> "${stringResource(R.string.status_offline)} · $formatted"
                 !leadingNote.isNullOrBlank() -> "$leadingNote · $formatted"
                 else -> stringResource(R.string.last_synced_format, formatted)

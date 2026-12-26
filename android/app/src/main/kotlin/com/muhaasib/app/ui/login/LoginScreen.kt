@@ -300,7 +300,13 @@ fun LoginScreen(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f),
                         )
-                        StatusPill(text = status, tone = tone, showDot = true)
+                        val statusPillText = when (status) {
+                            "Pending" -> stringResource(R.string.status_device_pending)
+                            "Rejected" -> stringResource(R.string.status_device_rejected)
+                            "Revoked" -> stringResource(R.string.status_device_revoked)
+                            else -> status
+                        }
+                        StatusPill(text = statusPillText, tone = tone, showDot = true)
                     }
                     Text(
                         text = stringResource(R.string.device_id_label, state.deviceId),

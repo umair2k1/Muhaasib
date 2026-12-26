@@ -1899,6 +1899,10 @@
     <string name="status_partial">Partial</string>
     <string name="status_due">Due</string>
     <string name="status_voided">Voided</string>
+    <string name="status_refunded">Refunded</string>
+    <string name="status_device_pending">Pending</string>
+    <string name="status_device_rejected">Rejected</string>
+    <string name="status_device_revoked">Revoked</string>
     <string name="status_awaiting_check">Pending check</string>
     <string name="status_verified">Verified</string>
     <string name="status_mismatch">Mismatch</string>

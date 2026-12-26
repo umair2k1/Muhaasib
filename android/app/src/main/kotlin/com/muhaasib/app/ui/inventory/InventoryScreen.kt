@@ -245,12 +245,22 @@ fun InventoryScreen(
                     isSyncing = state.isSyncing,
                     lastSyncedEpochMs = state.lastSyncedMs,
                     onRefresh = onSync,
-                    leadingNote = if (state.provisionalMovementCount > 0) {
-                        stringResource(R.string.inventory_provisional_warning)
-                    } else {
-                        null
-                    },
                 )
+
+                if (state.provisionalMovementCount > 0) {
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.inventory_provisional_warning),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
 
                 if (state.error != null) {
                     ApiErrorBanner(error = state.error, onDismiss = onDismissError, screenContext = "Inventory")

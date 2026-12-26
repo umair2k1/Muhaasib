@@ -7,7 +7,20 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.muhaasib.app.R
+import com.muhaasib.app.api.generated.models.PosSearchResultDto
+import com.muhaasib.app.core.i18n.AppLocale
 import com.muhaasib.app.core.security.StoredSession
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import com.muhaasib.app.ui.components.CompactSyncRow
+import com.muhaasib.app.ui.components.InitialsAvatar
+import com.muhaasib.app.ui.components.MuhaasibDateFormatters
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Locale
 import com.muhaasib.app.data.local.BranchEntity
 import com.muhaasib.app.data.local.CustomerCacheEntity
 import com.muhaasib.app.data.local.InventoryCacheEntity
@@ -68,6 +81,8 @@ class PhaseCCoreDailyFlowsTests {
         assertEquals(R.string.status_partial, saleStatusPresentation("Active", BigDecimal("40"), BigDecimal("60")).labelRes)
         assertEquals(R.string.status_due, saleStatusPresentation("Active", BigDecimal("100"), BigDecimal.ZERO).labelRes)
         assertEquals(R.string.status_voided, saleStatusPresentation("Voided", BigDecimal("100"), BigDecimal.ZERO).labelRes)
+        assertEquals(R.string.status_refunded, saleStatusPresentation("Refunded", BigDecimal("100"), BigDecimal.ZERO).labelRes)
+        assertEquals(StatusTone.NEUTRAL, saleStatusPresentation("Refunded", BigDecimal.ZERO, BigDecimal("100")).tone)
 
         assertEquals(R.string.status_awaiting_check, paymentVerificationPresentation("PendingVerification").labelRes)
         assertEquals(R.string.status_verified, paymentVerificationPresentation("Verified").labelRes)
@@ -402,5 +417,165 @@ class PhaseCCoreDailyFlowsTests {
         ).forEach { (locale, file) ->
             assertEquals("Plural key parity mismatch in $locale", base, pluralKeys(file))
         }
+    }
+
+    @Test
+    fun round1_avatarHash_utcDate_andSyncingTimestamp() {
+        assertEquals(Int.MIN_VALUE, "polygenelubricants".hashCode())
+
+        val ist = ZoneId.of("Asia/Kolkata")
+        assertEquals(
+            "Today",
+            MuhaasibDateFormatters.friendlyDate(
+                isoDate = "2026-12-25T20:30:00Z",
+                locale = Locale.forLanguageTag("en-IN"),
+                zoneId = ist,
+                today = LocalDate.of(2026, 12, 26),
+            ),
+        )
+        assertEquals(
+            "Today",
+            MuhaasibDateFormatters.friendlyDate(
+                isoDate = "2026-12-25T20:30:00+00:00",
+                locale = Locale.forLanguageTag("en-IN"),
+                zoneId = ist,
+                today = LocalDate.of(2026, 12, 26),
+            ),
+        )
+
+        composeRule.setContent {
+            MuhaasibTheme {
+                androidx.compose.foundation.layout.Column {
+                    InitialsAvatar(name = "polygenelubricants")
+                    CompactSyncRow(
+                        isOnline = true,
+                        isSyncing = true,
+                        lastSyncedEpochMs = null,
+                        onRefresh = {},
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithText("P").assertIsDisplayed()
+        composeRule.onNodeWithText("Syncing… · Not synced yet").assertIsDisplayed()
+    }
+
+    @Test
+    fun round1_inventoryOfflineProvisionalWarning_andLivePosUnitAndStatus() {
+        val liveLowStockKg = PosSearchResultDto(
+            productId = "p-kg",
+            name = "Steel Wire",
+            category = "Hardware",
+            sellPrice = BigDecimal("250.00"),
+            stockQty = BigDecimal("6"),
+            stockStatus = "LowStock",
+            unitOfMeasure = "kg",
+        )
+        composeRule.setContent {
+            MuhaasibTheme {
+                androidx.compose.foundation.layout.Column {
+                    InventoryScreen(
+                        state = InventoryUiState(
+                            isOnline = false,
+                            provisionalMovementCount = 2,
+                        ),
+                        onSearchQueryChanged = {},
+                        onCategorySelected = {},
+                        onSync = {},
+                        onDismissError = {},
+                        modifier = androidx.compose.ui.Modifier.weight(1f),
+                    )
+                    PosScreen(
+                        state = PosUiState(
+                            isOnline = true,
+                            liveSearchResults = listOf(liveLowStockKg),
+                        ),
+                        onSearchQueryChanged = {},
+                        onSyncCatalogue = {},
+                        onLiveSearch = {},
+                        onAddCachedItem = {},
+                        onAddLiveItem = {},
+                        onUpdateQty = { _, _ -> },
+                        onSelectCustomer = {},
+                        onCreateQuickCustomer = { _, _ -> },
+                        onDiscountChanged = {},
+                        onPaymentModeSelected = {},
+                        onAmountPaidChanged = {},
+                        onSubmitCheckout = {},
+                        onDismissReceipt = {},
+                        onDismissError = {},
+                        modifier = androidx.compose.ui.Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithText("Showing saved stock list. Refresh online for the latest counts.").assertIsDisplayed()
+        composeRule.onNodeWithText("6 kg · Low stock").assertIsDisplayed()
+    }
+
+    @Test
+    fun round1_refundedSalePillAndExcludedFromDueTotals() {
+        val refundedSale = SaleCacheEntity(
+            id = "s-ref",
+            branchId = "b-1",
+            invoiceNumber = "INV-REF-1",
+            saleDateIso = "2026-12-26",
+            customerName = "Raza Traders",
+            grandTotal = BigDecimal("500.00"),
+            amountPaid = BigDecimal("500.00"),
+            balance = BigDecimal("500.00"),
+            hasDue = false,
+            status = "Refunded",
+            invoiceType = "TaxInvoice",
+            paymentMode = "Cash",
+            lastSyncedAtEpochMs = 1L,
+        )
+        composeRule.setContent {
+            MuhaasibTheme {
+                SalesScreen(
+                    state = SalesUiState(sales = listOf(refundedSale)),
+                    onSearchQueryChanged = {},
+                    onDueOnlyChanged = {},
+                    onSyncSales = {},
+                    onOpenSale = {},
+                    onRecordPayment = { _, _, _ -> },
+                    onCloseSaleDetail = {},
+                    onDismissError = {},
+                )
+            }
+        }
+        composeRule.onNodeWithText("Refunded").assertIsDisplayed()
+        composeRule.onNodeWithText("Due ₹500.00").assertDoesNotExist()
+        composeRule.onNodeWithText("₹0.00").assertIsDisplayed()
+    }
+
+    @Test
+    fun loginScreen_localizesDeviceStatusPillInHindi() {
+        composeRule.setContent {
+            val baseContext = LocalContext.current
+            val hiContext = AppLocale.HINDI.createLocalizedContext(baseContext)
+            MuhaasibTheme {
+                CompositionLocalProvider(
+                    LocalContext provides hiContext,
+                    LocalConfiguration provides hiContext.resources.configuration,
+                    LocalLayoutDirection provides LayoutDirection.Ltr,
+                ) {
+                    LoginScreen(
+                        state = LoginUiState(
+                            deviceStatusBanner = "Pending",
+                            deviceId = "dev-123",
+                        ),
+                        onServerUrlChanged = {},
+                        onApplyServerUrl = {},
+                        onEmailChanged = {},
+                        onPasswordChanged = {},
+                        onSignIn = {},
+                        onRequestEnrollment = {},
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithText("लंबित").assertIsDisplayed()
+        composeRule.onNodeWithText("Pending").assertDoesNotExist()
     }
 }
