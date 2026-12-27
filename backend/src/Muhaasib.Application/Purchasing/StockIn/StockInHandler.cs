@@ -36,6 +36,13 @@ public class StockInHandler : IRequestHandler<StockInCommand, StockInResult>
 
     public async Task<StockInResult> Handle(StockInCommand request, CancellationToken ct)
     {
+        if (request.SourceExtractionDraftId.HasValue)
+        {
+            throw new Muhaasib.Domain.Exceptions.DomainValidationException(
+                "extraction_draft_direct_post_forbidden",
+                "AI-extracted drafts cannot be posted directly. Review and confirm them via /api/purchases/extraction-drafts/{id}/confirm.");
+        }
+
         var outcome = await PurchaseInvoicePostingService.PostAsync(
             _db,
             _scope,

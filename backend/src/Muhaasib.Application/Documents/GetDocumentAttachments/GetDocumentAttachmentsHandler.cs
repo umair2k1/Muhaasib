@@ -57,6 +57,31 @@ public sealed class GetDocumentAttachmentsHandler
             .OrderByDescending(d => d.UploadedAt)
             .ToListAsync(ct);
 
+        if (canonicalOwnerType == DocumentOwnerType.Purchase)
+        {
+            var sourceAttachmentId = await _db.Set<Muhaasib.Domain.Purchasing.PurchaseInvoice>().AsNoTracking()
+                .Where(pi => pi.TenantId == _scope.TenantId && pi.Id == resolvedOwnerId)
+                .Select(pi => pi.SourceAttachmentId)
+                .FirstOrDefaultAsync(ct);
+
+            if (sourceAttachmentId.HasValue && rows.All(r => r.Id != sourceAttachmentId.Value))
+            {
+                var sourceQuery = _db.Set<DocumentAttachment>().AsNoTracking()
+                    .Where(d => d.TenantId == _scope.TenantId && d.Id == sourceAttachmentId.Value);
+                if (!request.IncludeRemoved)
+                {
+                    sourceQuery = sourceQuery.Where(d => d.Status == DocumentAttachmentStatus.Active);
+                }
+
+                var sourceAttachment = await sourceQuery.FirstOrDefaultAsync(ct);
+                if (sourceAttachment is not null)
+                {
+                    rows.Add(sourceAttachment);
+                    rows = rows.OrderByDescending(d => d.UploadedAt).ToList();
+                }
+            }
+        }
+
         return rows.Select(DocumentStorageHelper.ToDto).ToList();
     }
 

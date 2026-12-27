@@ -46,7 +46,9 @@ internal sealed record PurchaseInvoicePostRequest(
     string? DuplicateOverrideReason = null,
     Guid? ImportBatchId = null,
     bool MirrorSingleLinePaymentTerms = false,
-    string AuditAction = "purchase_invoice.created");
+    string AuditAction = "purchase_invoice.created",
+    Guid? SourceExtractionDraftId = null,
+    Guid? SourceAttachmentId = null);
 
 internal sealed record PurchaseInvoicePostOutcome(
     PurchaseInvoice Invoice,
@@ -246,7 +248,9 @@ internal static class PurchaseInvoicePostingService
             createdAt: now,
             deviceId: deviceId,
             operationId: operationId,
-            mirrorSingleLinePaymentTerms: request.MirrorSingleLinePaymentTerms);
+            mirrorSingleLinePaymentTerms: request.MirrorSingleLinePaymentTerms,
+            sourceExtractionDraftId: request.SourceExtractionDraftId,
+            sourceAttachmentId: request.SourceAttachmentId);
 
         ApprovedThresholdCheckResult? approvedPaymentCheck = null;
         if (invoice.AmountPaid > 0m)
@@ -466,6 +470,8 @@ internal static class PurchaseInvoicePostingService
                 invoice.PaymentMode,
                 invoice.PaymentAccountId,
                 invoice.SupplierPaymentApprovalRequestId,
+                invoice.SourceExtractionDraftId,
+                invoice.SourceAttachmentId,
                 Lines = invoice.Lines.Select((l, idx) => new
                 {
                     l.Id,
@@ -753,7 +759,9 @@ internal static class PurchaseInvoicePostingService
             CreatedBy: invoice.CreatedBy,
             CreatedAt: invoice.CreatedAt,
             RowVersion: invoice.RowVersion,
-            Lines: lineDtos);
+            Lines: lineDtos,
+            SourceExtractionDraftId: invoice.SourceExtractionDraftId,
+            SourceAttachmentId: invoice.SourceAttachmentId);
     }
 
     private static bool IsImeiUniqueViolation(DbUpdateException ex)

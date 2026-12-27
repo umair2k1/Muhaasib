@@ -11,6 +11,7 @@ public static class DocumentOwnerType
     public const string DeliveryChallan = "DELIVERY_CHALLAN";
     public const string PaymentReceipt = "PAYMENT_RECEIPT";
     public const string Report = "REPORT";
+    public const string PurchaseExtractionDraft = "PURCHASE_EXTRACTION_DRAFT";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -22,7 +23,8 @@ public static class DocumentOwnerType
         DebitNote,
         DeliveryChallan,
         PaymentReceipt,
-        Report
+        Report,
+        PurchaseExtractionDraft
     };
 
     public static bool TryNormalize(string? value, out string canonical)

@@ -82,7 +82,9 @@ public class GetPurchaseInvoicesHandler : IRequestHandler<GetPurchaseInvoicesQue
                 pi.DuplicateOverrideByUserId,
                 pi.DuplicateOverrideReason,
                 pi.CreatedAt,
-                pi.RowVersion))
+                pi.RowVersion,
+                pi.SourceExtractionDraftId,
+                pi.SourceAttachmentId))
             .ToListAsync(ct);
 
         return new PagedResult<PurchaseInvoiceSummaryDto>(items, totalCount, page, pageSize);

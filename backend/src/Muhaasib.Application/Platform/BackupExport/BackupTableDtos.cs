@@ -164,7 +164,48 @@ public record BackupPurchaseInvoiceDto(
     Guid CreatedBy,
     DateTimeOffset CreatedAt,
     string? DeviceId = null,
-    string? OperationId = null
+    string? OperationId = null,
+    Guid? SourceExtractionDraftId = null,
+    Guid? SourceAttachmentId = null
+);
+
+public record BackupPurchaseExtractionDraftDto(
+    Guid Id,
+    Guid TenantId,
+    Guid BranchId,
+    Guid SourceAttachmentId,
+    string ExtractionSource,
+    string ExtractionEngine,
+    string? ExtractionEngineVersion,
+    bool OnDeviceProcessed,
+    string Status,
+    string ExtractedPayloadJson,
+    string? ReviewedPayloadJson,
+    string? RawOcrText,
+    string? SupplierInvoiceNo,
+    string? SupplierName,
+    DateOnly? PurchaseDate,
+    int LineCount,
+    int UncertainLineCount,
+    int UnmatchedLineCount,
+    bool HasUncertainMatches,
+    bool AllUncertainLinesResolved,
+    decimal? ComputedTotalAmount,
+    Guid CreatedByUserId,
+    string? CreatedByDeviceId,
+    string? OperationId,
+    DateTimeOffset CreatedAt,
+    Guid? ReviewedByUserId,
+    string? ReviewedByDeviceId,
+    DateTimeOffset? ReviewedAt,
+    Guid? ConfirmedByUserId,
+    string? ConfirmedByDeviceId,
+    DateTimeOffset? ConfirmedAt,
+    Guid? PostedPurchaseInvoiceId,
+    Guid? RejectedByUserId,
+    string? RejectedByDeviceId,
+    DateTimeOffset? RejectedAt,
+    string? RejectionReason
 );
 
 public record BackupPurchaseDto(

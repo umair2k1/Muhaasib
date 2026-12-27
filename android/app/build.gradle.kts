@@ -12,6 +12,10 @@ plugins {
 
 val generatedOpenApiDir = layout.buildDirectory.dir("generated/openapi")
 val openApiSpecFile = rootProject.layout.projectDirectory.file("../frontend/src/app/core/api/openapi.json")
+val enableInvoiceOcr = providers.gradleProperty("muhaasib.enableInvoiceOcr")
+    .orNull
+    ?.toBooleanStrictOrNull()
+    ?: true
 
 android {
     namespace = "com.muhaasib.app"
@@ -25,6 +29,7 @@ android {
         versionName = "0.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("boolean", "ENABLE_INVOICE_OCR", enableInvoiceOcr.toString())
     }
 
     buildTypes {
@@ -56,6 +61,7 @@ android {
     sourceSets {
         getByName("main") {
             kotlin.directories.add(generatedOpenApiDir.get().dir("src/main/kotlin").asFile.path)
+            kotlin.directories.add(if (enableInvoiceOcr) "src/ocrEnabled/kotlin" else "src/ocrDisabled/kotlin")
         }
     }
 
@@ -200,6 +206,11 @@ dependencies {
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
     implementation(libs.mlkit.barcode.scanning)
+
+    // Optional removable §21 OCR/AI invoice extraction module
+    if (enableInvoiceOcr) {
+        implementation(project(":feature-invoice-ocr"))
+    }
 
     testImplementation(libs.junit)
     testImplementation(libs.androidx.test.core)

@@ -88,6 +88,13 @@ public sealed class ReplaceDocumentAttachmentHandler
             .FirstOrDefaultAsync(d => d.Id == request.AttachmentId && d.TenantId == _scope.TenantId, ct)
             ?? throw new DomainException("attachment_not_found", $"Document attachment '{request.AttachmentId}' was not found.");
 
+        if (existing.OwnerType == DocumentOwnerType.PurchaseExtractionDraft)
+        {
+            throw new DomainException(
+                "attachment_locked_by_extraction_draft",
+                "Source documents linked to OCR/AI extraction drafts are immutable for audit traceability and cannot be replaced.");
+        }
+
         if (existing.Status == DocumentAttachmentStatus.Removed)
             throw new DomainValidationException("attachment_already_removed", "This document attachment has already been removed or replaced.");
 

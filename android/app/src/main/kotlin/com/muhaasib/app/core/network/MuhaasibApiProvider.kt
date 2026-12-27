@@ -16,6 +16,7 @@ import com.muhaasib.app.api.generated.apis.ExpensesApi
 import com.muhaasib.app.api.generated.apis.ExportsApi
 import com.muhaasib.app.api.generated.apis.ImportsApi
 import com.muhaasib.app.api.generated.apis.InventoryApi
+import com.muhaasib.app.api.generated.apis.InvoiceExtractionDraftsApi
 import com.muhaasib.app.api.generated.apis.KeyManagementApi
 import com.muhaasib.app.api.generated.apis.LiabilitiesApi
 import com.muhaasib.app.api.generated.apis.LocationTypesApi
@@ -413,6 +414,16 @@ class MuhaasibApiProvider @Inject constructor(
         retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(SavingsApi::class.java)
     fun purchasesApi(expectedGeneration: Long? = null, branchId: String? = null): PurchasesApi =
         retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(PurchasesApi::class.java)
+    fun invoiceExtractionDraftsApi(
+        expectedGeneration: Long? = null,
+        branchId: String? = null,
+        pinBranchHeader: Boolean = false,
+    ): InvoiceExtractionDraftsApi =
+        retrofitFor(
+            expectedGeneration = expectedGeneration,
+            branchId = branchId,
+            pinBranchHeader = pinBranchHeader,
+        ).create(InvoiceExtractionDraftsApi::class.java)
     fun suppliersApi(expectedGeneration: Long? = null, branchId: String? = null): SuppliersApi =
         retrofitFor(expectedGeneration = expectedGeneration, branchId = branchId).create(SuppliersApi::class.java)
     fun supplierReturnsApi(expectedGeneration: Long? = null, branchId: String? = null): SupplierReturnsApi =

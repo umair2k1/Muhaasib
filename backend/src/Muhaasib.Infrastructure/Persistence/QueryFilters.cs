@@ -69,6 +69,7 @@ public static class QueryFilters
         ApplyFilter<InventoryMovement>(modelBuilder, scopeAccess, (im, s) => im.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(im.BranchId)));
         ApplyFilter<InventoryImei>(modelBuilder, scopeAccess, (ii, s) => ii.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(ii.BranchId) || ii.Status == "InTransit"));
         ApplyFilter<PurchaseInvoice>(modelBuilder, scopeAccess, (pi, s) => pi.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(pi.BranchId)));
+        ApplyFilter<PurchaseExtractionDraft>(modelBuilder, scopeAccess, (d, s) => d.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(d.BranchId)));
         ApplyFilter<Purchase>(modelBuilder, scopeAccess, (p, s) => p.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(p.BranchId)));
         ApplyFilter<Supplier>(modelBuilder, scopeAccess, (su, s) => su.TenantId == s.TenantId);
         ApplyFilter<ImportBatch>(modelBuilder, scopeAccess, (ib, s) => ib.TenantId == s.TenantId && (ib.BranchId == null || s.AllBranches || s.BranchIds.Contains(ib.BranchId.Value)));

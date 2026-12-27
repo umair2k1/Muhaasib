@@ -16,7 +16,8 @@ public record StockInCommand(Guid ProductId, decimal Qty, decimal PurchaseRate,
     Guid? PaymentAccountId = null,
     string? DocumentClassification = null,
     Guid? SupplierPaymentApprovalRequestId = null,
-    string? Unit = null)
+    string? Unit = null,
+    Guid? SourceExtractionDraftId = null)
     : IRequest<StockInResult>, IRequiresPermission, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => "purchases:manage";

@@ -20,6 +20,9 @@ BEGIN
   IF to_regclass('public.purchase_invoices') IS NOT NULL THEN
     REVOKE DELETE, TRUNCATE ON public.purchase_invoices FROM storeos_app;
   END IF;
+  IF to_regclass('public.purchase_extraction_drafts') IS NOT NULL THEN
+    REVOKE DELETE, TRUNCATE ON public.purchase_extraction_drafts FROM storeos_app;
+  END IF;
   IF to_regclass('public.delivery_challans') IS NOT NULL THEN
     REVOKE DELETE, TRUNCATE ON public.delivery_challans FROM storeos_app;
   END IF;
@@ -50,7 +53,6 @@ BEGIN
        AND NULLIF(current_setting('app.tenant_id', true), '')::uuid IS DISTINCT FROM p_tenant_id THEN
         RAISE EXCEPTION 'Tenant mismatch for delete_tenant_data_for_restore' USING ERRCODE = '42501';
     END IF;
-    DELETE FROM public.document_attachments WHERE tenant_id = p_tenant_id;
     DELETE FROM public.opening_balance_journal_entries WHERE tenant_id = p_tenant_id;
     DELETE FROM public.opening_balance_staged_lines WHERE tenant_id = p_tenant_id;
     DELETE FROM public.opening_balance_batches WHERE tenant_id = p_tenant_id;
@@ -105,6 +107,8 @@ BEGIN
     DELETE FROM public.supplier_transactions WHERE tenant_id = p_tenant_id;
     DELETE FROM public.purchases WHERE tenant_id = p_tenant_id;
     DELETE FROM public.purchase_invoices WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.purchase_extraction_drafts WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.document_attachments WHERE tenant_id = p_tenant_id;
     DELETE FROM public.import_batches WHERE tenant_id = p_tenant_id;
     DELETE FROM public.suppliers WHERE tenant_id = p_tenant_id;
     DELETE FROM public.liability_payments WHERE tenant_id = p_tenant_id;
